@@ -58,4 +58,5 @@ Rules:
 - Subject at most 72 characters. Shorten the title, never the id. `type` is the story's main kind of change: feat, fix, refactor, docs, chore, test.
 - A pull request that isn't a story: subject `<type>: <what> (#<PR>)`; leave out Intent, Deviations, the plan review line and the Story, Plan and Notes links; keep the rest.
 - One merged before PLAT-0004 says under Reviews that it was merged without the script.
+- `## Looking back` and `## Handoff` in the notes are never copied into the message.
 - Nothing private: no secrets, email addresses or personal details (D-29).
