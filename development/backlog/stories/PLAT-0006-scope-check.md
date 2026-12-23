@@ -4,18 +4,18 @@ context: Platform
 epic: PLAT
 title: The scope check
 type: platform
-wave: 2
+wave: 3
 branch: story/PLAT-0006-scope-check
 model_tier: mid
 paths:
   - development/scripts/changed-scope.py
   - "development/scripts/tests/scope/**"
 depends_on: [PLAT-0002]
-decisions: [D-33, D-39, D-40, D-41]
+decisions: [D-33, D-39, D-40, D-41, D-60]
 blocked_by_oq: []
 acceptance:
   - "Given a story and a list of changed files, it exits 1 and names each file outside the story's paths; a renamed file counts at both its paths"
-  - "The files of D-39 pass: the story's own file, plan and notes, any follow-up and engineering decision file, GLOSSARY.md and development/threat-model.md"
+  - "The files of D-39 and D-60 pass: the story's own file, plan and notes, any follow-up, lesson and engineering decision file, GLOSSARY.md and development/threat-model.md"
   - "Cargo.lock and the workspace Cargo.toml pass when a crate's Cargo.toml inside the paths changed, and are refused otherwise"
   - "readiness.md passes when the story's file changed and only the text between its markers differs, and is refused otherwise"
   - "It lists separately every changed owner path: requirements/, .github/, check.sh and development/scripts/, also when the story's paths name it"

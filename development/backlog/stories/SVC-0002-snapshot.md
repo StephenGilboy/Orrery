@@ -17,7 +17,7 @@ blocked_by_oq: []
 acceptance:
   - "For the fixture Commit, the Snapshot's Systems, Files with their line counts, and Functions equal the lists written in the test"
   - "A Snapshot of the base parses the number of Files written in the test, and one of a head that changes one File parses exactly one"
-  - "A second Snapshot of the same Commit reads no blob but the manifests and parses none"
+  - "A second Snapshot of the same Commit equals the first, its binary and too-large Files included; it reads no blob but the manifests and parses none"
   - "A File that no Indexer knows is in the Snapshot with its line count and no Functions; a binary File, one over the size limit, a link and a submodule have a line count of 0"
   - "Problems from the tree and the manifests are carried in the Snapshot, and parse errors with their count per File"
   - "When the cache can't be written, the Snapshot is still complete and carries a problem that says so"

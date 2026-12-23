@@ -8,9 +8,9 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 | Story | Outcome | Depends on |
 | --- | --- | --- |
-| [APP-0001](../stories/APP-0001-ui-spike.md) | Spike: prove the interface stack | PLAT-0001 |
+| [APP-0001](../stories/APP-0001-ui-spike.md) | Spike: prove the interface stack | PLAT-0009 |
 | [APP-0002](../stories/APP-0002-strata-view.md) | The Strata view | APP-0001, CORE-0005 |
-| [APP-0003](../stories/APP-0003-steps-and-diff.md) | Step list, Narration and diff | APP-0001, SVC-0005 |
+| [APP-0003](../stories/APP-0003-steps-and-diff.md) | Step list, Narration and diff | APP-0002, SVC-0005 |
 | [APP-0004](../stories/APP-0004-opening-and-errors.md) | Opening, empty and error states | APP-0002, APP-0003 |
 | [APP-0005](../stories/APP-0005-running-app.md) | The running app | APP-0004, SVC-0004 |
 

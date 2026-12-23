@@ -9,8 +9,9 @@ The story files are what counts. They were cut from the drafts in `development/p
 | Story | Outcome | Depends on |
 | --- | --- | --- |
 | [PLAT-0001](../stories/PLAT-0001-workspace-and-gate.md) | Workspace, lints and the gate | Nothing |
-| [PLAT-0002](../stories/PLAT-0002-backlog-lint.md) | Backlog lint and the readiness table | PLAT-0001 |
-| [PLAT-0005](../stories/PLAT-0005-worktree-script.md) | The worktree script | PLAT-0001 |
+| [PLAT-0009](../stories/PLAT-0009-gate-checks.md) | The gate's checks on dependencies, secrets and scripts | PLAT-0001 |
+| [PLAT-0002](../stories/PLAT-0002-backlog-lint.md) | Backlog lint and the readiness table | PLAT-0009 |
+| [PLAT-0005](../stories/PLAT-0005-worktree-script.md) | The worktree script | PLAT-0009 |
 | [PLAT-0006](../stories/PLAT-0006-scope-check.md) | The scope check | PLAT-0002 |
 | [PLAT-0007](../stories/PLAT-0007-squash-message.md) | Review verdicts and the squash message | PLAT-0002 |
 | [PLAT-0008](../stories/PLAT-0008-macos-build.md) | The macOS build in CI | APP-0001 |

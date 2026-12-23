@@ -4,7 +4,7 @@ context: Platform
 epic: PLAT
 title: Backlog lint and the readiness table
 type: platform
-wave: 1
+wave: 2
 branch: story/PLAT-0002-backlog-lint
 model_tier: mid
 paths:
@@ -12,7 +12,7 @@ paths:
   - "development/scripts/tests/backlog-lint/**"
   - development/backlog/readiness.md
   - check.sh
-depends_on: [PLAT-0001]
+depends_on: [PLAT-0009]
 decisions: [D-33, D-37, D-40]
 blocked_by_oq: []
 acceptance:

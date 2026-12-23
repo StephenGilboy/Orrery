@@ -4,7 +4,7 @@ context: Platform
 epic: PLAT
 title: The merge script
 type: platform
-wave: 3
+wave: 4
 branch: story/PLAT-0004-merge-script
 model_tier: mid
 paths:

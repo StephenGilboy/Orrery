@@ -8,8 +8,9 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 | Story | Outcome | Depends on |
 | --- | --- | --- |
-| [MCP-0002](../stories/MCP-0002-claude-app-spike.md) | Spike: one tool called from the Claude app | PLAT-0001 |
+| [MCP-0002](../stories/MCP-0002-claude-app-spike.md) | Spike: one tool called from the Claude app | PLAT-0009 |
 | [MCP-0001](../stories/MCP-0001-local-server.md) | The local server for the Claude app | SVC-0004, MCP-0002 |
+| [MCP-0003](../stories/MCP-0003-real-rehearsal.md) | The local server against the running app | MCP-0001, APP-0005 |
 
 ## Later chunks
 

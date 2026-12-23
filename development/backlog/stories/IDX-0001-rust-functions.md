@@ -15,9 +15,9 @@ depends_on: [CORE-0001]
 decisions: [D-03, D-12, D-17, D-45, D-47]
 blocked_by_oq: []
 acceptance:
-  - "A free function, a method in an impl block and a function in a nested module are found and named f, Type::method and inner::g"
+  - "A free function, a method in an impl block and a function in a nested module are found and named f, Type::method and inner::g, and one in impl Trait for Type <Type as Trait>::method"
   - "The doc range is the unbroken run of /// lines directly above the item; the signature runs from the first attribute or item line to the line with the opening brace; the body is the rest"
-  - "A trait method with no body, and a function written on one line, have a signature and no body range"
+  - "A trait method with no body has a signature and no body range, and a function written on one line a body and no signature range"
   - "A function whose attribute is test or ends in ::test, or that sits inside a cfg(test) module, is flagged as a test"
   - "A function written inside another is a Function of its own, named outer::inner, and each line belongs to the innermost one"
   - "Two Functions that would get the same name in one File are numbered in source order: T::f and T::f#2"
@@ -37,7 +37,7 @@ A Hunk can be tied to the Function it changed, with its doc comment, signature a
 Implements CORE-0001's `Indexer`. Parsed with tree-sitter. Fixtures are source text written in the tests.
 
 ## Notes
-Before asking for review, the builder runs this code once on a real clone of Polyphony, outside CI, and puts the output in the notes: the number of Functions, the Files with parse errors, and the Functions of `crates/counterpoint/src/calls.rs` at `bafd109`. A method in `impl Trait for Type` is named `Type::method`, and a default method in a trait `Trait::method`. Code made by macros is not seen, and lines in it stay with the File. At trust boundary B2.
+Before asking for review, the builder runs this code once on a real clone of Polyphony, outside CI, and puts the output in the notes: the number of Functions, the Files with parse errors, and the Functions of `crates/counterpoint/src/calls.rs` at `bafd109`. In `<Type as Trait>::method` the trait keeps its generic arguments and loses its spaces, so `From<A>` and `From<B>` stay apart. A default method in a trait is named `Trait::method`. Code made by macros is not seen, and lines in it stay with the File. At trust boundary B2.
 
 ## Out of scope
 Who calls whom (milestone 1b).

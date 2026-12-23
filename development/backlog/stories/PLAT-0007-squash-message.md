@@ -4,7 +4,7 @@ context: Platform
 epic: PLAT
 title: Review verdicts and the squash message
 type: platform
-wave: 2
+wave: 3
 branch: story/PLAT-0007-squash-message
 model_tier: mid
 paths:

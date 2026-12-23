@@ -1,0 +1,43 @@
+---
+id: MCP-0003
+context: mcp
+epic: MCP
+title: The local server against the running app
+type: shell
+wave: 10
+branch: story/MCP-0003-real-rehearsal
+model_tier: mid
+paths:
+  - "development/rehearsal/**"
+  - development/connect-claude.md
+depends_on: [MCP-0001, APP-0005]
+decisions: [D-07, D-20, D-43, D-52, D-53, D-56]
+blocked_by_oq: []
+acceptance:
+  - "On the Mac mini, with the app open at #565, rehearse.py starts the built server, lists its six tools and calls each one; it exits 0 only if every answer holds the values written in it, such as 10 Files, three Steps and the source of claims_for_routed"
+  - "It writes a Narration for each of the three Steps and moves the Marker to Step 2, and the window shows both within a second with no key pressed; a screenshot of the Orrery window alone is in the notes"
+  - "With the app closed every tool returns the app is not running, and once it is open again the same server answers and the Narration is still there"
+  - "The run uses a data folder of its own, and the one Stephen will use is as it was before"
+  - "The message in development/connect-claude.md and the one the window shows are D-56's, word for word"
+  - "An agent has followed development/connect-claude.md up to the step in the Claude app, and the command it puts in the app's settings starts the server"
+tasks:
+  - "rehearse.py"
+  - "The run on the Mac mini"
+  - "Corrections to connect-claude.md"
+---
+
+## Intent
+The real server meets the real app before Stephen does. What an agent can find, Stephen should not have to.
+
+## Interface
+`python3 -I development/rehearsal/rehearse.py --server <path> --data-folder <path>`, with the app already started on the same data folder.
+
+## Notes
+- Until here the server was tested against a socket made by its own test, and the app against messages from its own. This story is the first time the two meet.
+- It is a Python script with no dependency, speaking MCP's JSON over the server's standard input and output. The process ban does not cover it, and it runs by hand, not in the gate.
+- The other data folder is named by the variable `ORRERY_DATA_FOLDER` (D-52), so the rehearsal's Narration never shows up in Stephen's walk.
+- Any line that fails is a gap in a fixture. It becomes a fixture first, then a fix, in the story file of the crate at fault.
+- HUMAN-03 comes after this has merged, and HUMAN-04 after that and PLAT-0003.
+
+## Out of scope
+The Claude app itself (HUMAN-03).

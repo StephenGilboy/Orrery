@@ -16,8 +16,8 @@ decisions: [D-07, D-20, D-50, D-52, D-53]
 blocked_by_oq: []
 acceptance:
   - "Messages are one JSON value a line, and each of the six returns what the matching query or command of SVC-0005 or SVC-0003 returns"
-  - "The socket is made under the app's data folder and its owner-only permissions are set before it accepts a connection; a path too long for a socket on macOS is refused at start with an error that gives the path and the limit"
-  - "A socket file that nothing answers on, left by a crash, is replaced; if another running Orrery answers, this one does not listen and says why, and the other goes on undisturbed"
+  - "The socket is bound only once its folder is seen to have mode 0700 and to belong to this user, and is itself made owner-only; a path too long for a socket on macOS is refused at start with an error that gives the path and the limit"
+  - "Of two Orrerys started together exactly one listens, held by a lock on narrator.lock; the other says why and leaves the first undisturbed, on its exit as well. A socket file left by a crash is replaced"
 security:
   - "Given another program running as you, when it sends a message outside the six, such as marking a Step Understood or opening a Repository, or adds an unknown field to one of the six, then it is refused and nothing changes"
   - "Given a regular file or a symbolic link already at the socket's path, when the app starts, then it refuses to listen there, says why and leaves the file as it was"
@@ -39,6 +39,7 @@ The closed list: `pull_request`, `steps`, `step`, `function_source`, `set_narrat
 
 ## Notes
 - Its review is two rounds and security-minded. `## Research` in the plan is required.
+- Binding a Unix socket already lets others connect, before its own permissions can be set. That is why the folder is checked first. The lock is held for as long as the app listens, and only its holder removes a socket file.
 - A macOS socket path holds at most 103 bytes. The path of D-52 is about 65 for a usual account name.
 - 4,000 characters escaped as JSON come to at most 48,000 bytes, so the 64 KB limit never refuses Narration that the Core would accept.
 - What stays open: any program running as you can do the six things. That is in the threat model's known gaps, and permissions can't close it.

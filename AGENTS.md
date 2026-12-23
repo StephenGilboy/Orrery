@@ -2,7 +2,7 @@
 
 Orrery is built by coding agents, the way Polyphony is built (D-30). Stephen is the human in the loop: he performs the gates and decides anything in `requirements/`, money, credentials and accounts, the licence, taste in what he will look at, repository settings and anything that cannot be undone. `development/plan.md` is the approved plan, and `development/orchestrator.md` says where things stand now.
 
-`check.sh` and everything under `development/scripts/` are named here before they exist. They arrive with PLAT-0001, PLAT-0002 and PLAT-0004, except `scoreboard.py`, which is there already. Until then, follow "Before the merge script exists" in `development/orchestrator.md`.
+`check.sh` and everything under `development/scripts/` are named here before they exist. They arrive with PLAT-0001, PLAT-0009, PLAT-0002 and the Platform stories after it, except `scoreboard.py`, which is there already. Until then, follow "Before the merge script exists" in `development/orchestrator.md`.
 
 ## How a story gets built
 
@@ -111,7 +111,7 @@ A story's `model_tier` is its builder's.
 | SVC-0004, MCP-0001, and anything later that runs code from a Repository | top | top | Two rounds, security-minded, with mutations |
 | CORE stories | mid | top | One round, with mutations |
 | Every PLAT story but PLAT-0003, and every other GIT, IDX, STO, SVC and APP story | mid | mid | One round, with mutations |
-| APP-0001, MCP-0002, PLAT-0003 and documents | mid, or cheaper for documents | cheaper | One lighter round |
+| APP-0001, MCP-0002, MCP-0003, PLAT-0003 and documents | mid, or cheaper for documents | cheaper | One lighter round |
 
 ## Files every story may change
 

@@ -21,7 +21,7 @@ acceptance:
   - "No two Blocks on one Plate overlap, for any generated input of up to 200 Blocks"
   - "Height is held between 3 and 120: a System of 11,825 Rust and TypeScript lines is 47.3 high, a File of 526 lines is 52.6, a Function of 30 lines is 30, and an empty File is 3"
   - "A Systems Block is Changed if a File of the Change set is in it, and Untouched otherwise; a Files Block carries its Kind and a Functions Block its Function change"
-  - "A label over 24 characters becomes its first 23 and an ellipsis, with the full name kept beside it"
+  - "A System's label is its name, a File's its file name and a Function's the last part of its name; one over 24 characters becomes its first 23 and an ellipsis; the full name or path is kept beside each"
 tasks:
   - "Slots"
   - "The three Plates"
@@ -35,7 +35,7 @@ You learn a map only if it holds still. Each System keeps its place from one Pul
 In: both Snapshots, the Change set, Kinds, Function changes and the slot table. Out: the `Scene` and the new slot table.
 
 ## Notes
-The grid, the sheets' heights and the order of Blocks are in D-51. A System's lines count only Rust and TypeScript Files: `.rs`, `.ts`, `.tsx`, `.mts` and `.cts`.
+The grid, the sheets' heights and the order of Blocks are in D-51. D-51 may be amended by what APP-0001 shows, so read its outcome first if it is there. A System's lines count only Rust and TypeScript Files: `.rs`, `.ts`, `.tsx`, `.mts` and `.cts`.
 
 ## Out of scope
 The camera and the colours (APP-0002). Which Step holds a File (SVC-0005).

@@ -18,7 +18,7 @@ decisions: [D-18, D-22, D-32, D-43, D-52, D-54]
 blocked_by_oq: []
 acceptance:
   - "run.sh builds the app and the server for the Narrator and starts the app natively on macOS on Apple Silicon; before it builds, it names everything that is missing, such as the Rust toolchain"
-  - "The app starts the socket of SVC-0004 and stops it on exit, leaving no socket file; if the socket can't be used, the app still runs and says that Claude can't connect"
+  - "The app starts the socket of SVC-0004 and stops it on exit, leaving no socket file of its own; if the socket can't be used, the app still runs and says that Claude can't connect"
   - "Return on a Files Block moves the Marker to that File's Step, on the map and in the step list"
   - "When Narration or a Marker move arrives over the socket, the window shows it without a restart and without a key pressed"
   - "The last Repository and Pull request reopen on the next launch"
@@ -35,7 +35,7 @@ tasks:
 The window meets the real service, and one command starts it on Stephen's Mac. After this there is something to walk.
 
 ## Interface
-`run.sh`, from the root of the repository.
+`run.sh`, from the root of the repository. The app's log lines go to standard error, so they show in the terminal that ran it.
 
 ## Notes
 - Until here the window was tested against written answers. This story is the first real call for APP-0002, APP-0003 and APP-0004.
@@ -43,4 +43,4 @@ The window meets the real service, and one command starts it on Stephen's Mac. A
 - `run.sh` is a script beside the workspace, so the process ban does not cover it.
 
 ## Out of scope
-Connecting Claude (HUMAN-03). A signed app to hand to someone else (open question 9).
+The server against the running app (MCP-0003). Connecting Claude (HUMAN-03). A signed app to hand to someone else (open question 9).

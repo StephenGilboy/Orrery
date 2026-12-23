@@ -4,19 +4,19 @@ context: mcp
 epic: MCP
 title: "Spike: one tool called from the Claude app"
 type: spike
-wave: 1
+wave: 2
 branch: story/MCP-0002-claude-app-spike
 model_tier: mid
 paths:
   - "spikes/mcp/**"
   - development/design/claude-app-spike.md
-depends_on: [PLAT-0001]
+depends_on: [PLAT-0009]
 decisions: [D-07, D-20, D-23, D-40, D-43]
 blocked_by_oq: []
 acceptance:
   - "A server built from spikes/mcp/ offers one tool, ping, over stdio, and a test calls it through an in-memory MCP client and gets back the text it sent"
   - "The Claude desktop app on Stephen's Mac lists the tool, and one call from a chat returns the text (HUMAN-06)"
-  - "A one-page note records the versions, where the app's settings file is, when the app starts and stops the server, and the name the app gives for itself"
+  - "A one-page note records the versions, where the app's settings file is, when the app starts and stops the server, and the name the app gives for itself, and how many copies of the server run with two chats open"
   - "The note records what the app does when the tool takes 90 seconds to answer, and when it answers with 1 MB of text"
   - "The last pull request records the outcome as a decision and deletes spikes/mcp/; a fail goes to Stephen, and SVC-0004 does not start"
 tasks:

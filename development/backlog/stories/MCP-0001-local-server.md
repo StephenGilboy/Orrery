@@ -11,7 +11,7 @@ paths:
   - "crates/mcp/**"
   - development/connect-claude.md
 depends_on: [SVC-0004, MCP-0002]
-decisions: [D-07, D-20, D-43, D-53]
+decisions: [D-07, D-20, D-43, D-53, D-56]
 blocked_by_oq: []
 acceptance:
   - "Listing tools through an in-memory MCP client returns exactly six, each with an input schema: pull_request, steps, step, function_source, set_narration and move_marker"
@@ -35,15 +35,15 @@ tasks:
 Claude can read the Pull request you have open and write an explanation beside it. It gets the six things and no way to anything else.
 
 ## Interface
-Stdio to the Claude app, and a client of SVC-0004's messages to the running app. The tools write nothing on standard output that is not MCP.
+Stdio to the Claude app, and a client of SVC-0004's messages to the running app. It connects once for each call and closes, so an idle server never holds one of the four places. Log lines go to standard error. The tools write nothing on standard output that is not MCP.
 
 ## Notes
 - Its review is two rounds and security-minded. `## Research` in the plan is required, the MCP security guidance included.
-- The tests use a socket served by the test. The first real call is HUMAN-03. What MCP-0002 found about the Claude app comes first in the survey.
+- The tests use a socket served by the test. The first real call is MCP-0003, before Stephen's HUMAN-03. What MCP-0002 found about the Claude app comes first in the survey.
 - Sending the same Narration again is safe: CORE-0004 proves that twice leaves the same state as once.
-- `development/connect-claude.md` holds HUMAN-03's exact steps, with a check of what must be in place first.
+- `development/connect-claude.md` holds HUMAN-03's exact steps, with a check of what must be in place first, and the message of D-56 word for word.
 - A very large Step may be more than Claude can take in one answer (FU-0005).
 - At trust boundary B4.
 
 ## Out of scope
-What Claude is asked to say, and how well. The first Narration you read is at HUMAN-04.
+The run against the real app (MCP-0003). How well Claude explains: the first Narration you read is at HUMAN-04.

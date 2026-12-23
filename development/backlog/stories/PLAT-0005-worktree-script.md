@@ -4,14 +4,14 @@ context: Platform
 epic: PLAT
 title: The worktree script
 type: platform
-wave: 1
+wave: 2
 branch: story/PLAT-0005-worktree-script
 model_tier: mid
 paths:
   - development/scripts/new-worktree.sh
   - "development/scripts/tests/worktree/**"
   - ".gitignore"
-depends_on: [PLAT-0001]
+depends_on: [PLAT-0009]
 decisions: [D-30, D-40]
 blocked_by_oq: []
 acceptance:

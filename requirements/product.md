@@ -14,7 +14,7 @@ In this file “you” is Stephen, the owner. The text is taken from his brief a
 
 **What it is not.** It does not write or edit code. It does not approve or merge pull requests. It never runs the code it is looking at while indexing. It is not a hosted service.
 
-**Done, for slice 1a.** You open Polyphony at pull request #565. The app shows 10 files sorted into 1 of code, 5 of tests and 4 of paper trail. The two functions that changed are marked on the map: one changed in its body, the other only in its doc comment. You walk three steps with the diff beside the map while Claude explains each one, and you mark each step understood.
+**Done, for slice 1a.** You open Polyphony at pull request #565. The app shows 10 files sorted into 1 of code, 5 of tests and 4 of paper trail. The eight functions it touches are marked on the map. Two are in the code file: one changed in its body, the other only in its doc comment. The other six are tests: one edited, three added and two removed, where a renamed test counts as one removed and one added. You walk three steps with the diff beside the map while Claude explains each one, and you mark each step understood.
 
 ## Milestones and their gates
 

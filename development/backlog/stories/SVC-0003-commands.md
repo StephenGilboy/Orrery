@@ -9,23 +9,27 @@ branch: story/SVC-0003-commands
 model_tier: mid
 paths:
   - crates/service/Cargo.toml
+  - "crates/service/src/folder/**"
   - "crates/service/src/api/commands/**"
   - crates/service/src/api/mod.rs
+  - crates/service/tests/folder.rs
   - crates/service/tests/commands.rs
 depends_on: [SVC-0001, CORE-0004]
 decisions: [D-10, D-20, D-49, D-50, D-52, D-53]
 blocked_by_oq: []
 acceptance:
   - "Opening a Repository and then a Pull request makes it the open one, with the Marker on Step 1 and progress 0 of 3"
-  - "Moving the Marker, setting and clearing Understood and setting Narration each return the new state, and an unknown Step or too long a Narration returns the Core's error and leaves the state as it was"
-  - "After a restart on the same data folder, opening the same Pull request gives the Marker, the Understood marks and the Narration as they were left"
-  - "On start, the last Repository and Pull request are given back; with none, or a Repository that is no longer there, none is"
-  - "A command that names a Pull request that is not the open one, or comes when none is open, returns NotOpen and changes nothing"
-  - "A failed open returns its typed error and leaves the Pull request that was open as it was"
+  - "Moving the Marker, setting and clearing Understood and setting Narration each return the new state; an unknown Step or too long a Narration returns the Core's error, and a command that names another Pull request than the open one, or comes when none is open, returns NotOpen; each leaves the state as it was"
+  - "After a restart on the same data folder the last Repository and Pull request are given back, and opening it again gives the Marker, the Understood marks and the Narration as they were left; with none, or a Repository that is no longer there, nothing is given back"
+  - "While an open is held back in the test, reading the state of the Pull request that is open and every command on it still answer"
+  - "When a second open starts before the first is done, the first one's result is dropped, whichever ends first; an open that fails returns its typed error and leaves the Pull request that was open as it was"
   - "A listener is told once after each accepted command, whoever sent it, and never after a refused one"
-  - "Each command writes one log line with its name, its duration and its outcome, and no Narration or source text"
+  - "Two checkouts get two data folders and the same checkout by another path gets the same one; every folder made has mode 0700, and one found with a looser mode is set to it before use"
+security:
+  - "Given Narration and source text that hold words written in the test, when any command runs or is refused, then its log line has its name, duration and outcome and none of those words"
 tasks:
-  - "The service handle and what is open"
+  - "The data folder"
+  - "The service handle, and opening off its lock"
   - "The four Walkthrough commands"
   - "Restart and the last opened"
   - "The listener"
@@ -35,10 +39,13 @@ tasks:
 The window and the Narrator change things only through these commands, so neither holds a rule and both see the same state.
 
 ## Interface
-A handle that the window's thread and the socket's can share. Commands: open a Repository, open a Pull request, move the Marker, set Understood, clear Understood, set Narration. Opening the same Pull request again adds no second Opened event unless its Steps differ.
+A handle that the window's thread and the socket's can share. Commands: open a Repository, open a Pull request, move the Marker, set Understood, clear Understood, set Narration. Opening the same Pull request again adds no second Opened event unless its Steps differ in their keys, their order or their `StepContents` (D-49). The module `folder` gives the data folder to the app and to the server for the Narrator (D-52).
 
 ## Notes
-The listener is what lets the window show Narration as it arrives (APP-0005) without either crate reaching into the other. Commands are tried against the service of the fixture, not a stand-in.
+- Opening takes seconds on a large Repository, so it holds no lock that a read or a command needs. Only one open at a time reads the slot table and saves it, so that two can't give one slot to two Systems. An open whose result is dropped adds no Opened event.
+- The handle takes the time from the clock and hands it to the Core with each command (D-50).
+- The listener is what lets the window show Narration as it arrives (APP-0005) without either crate reaching into the other.
+- Commands are tried against the service of the fixture, not a stand-in.
 
 ## Out of scope
 Everything that only reads (SVC-0005). Who may send what (SVC-0004).

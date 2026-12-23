@@ -4,7 +4,7 @@ context: Platform
 epic: PLAT
 title: The macOS build in CI
 type: platform
-wave: 2
+wave: 3
 branch: story/PLAT-0008-macos-build
 model_tier: mid
 paths:

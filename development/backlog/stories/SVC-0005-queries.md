@@ -22,7 +22,7 @@ acceptance:
   - "The source query returns a Function's text from the base or the head, its doc comment included, and a Function in neither Snapshot is refused with UnknownFunction"
   - "The Scene query returns the Scene and, for each Files Block, the number of the Step that holds it"
   - "The diagnostics query returns the last run's stage durations and counts, equal to the log lines, and none before the first run"
-  - "A query for a Step that does not exist returns UnknownStep, and one that needs a Pull request when none is open returns NotOpen"
+  - "A query for a Step that does not exist returns UnknownStep, and one that needs a Pull request when none is open returns NotOpen; while another open is held back, each query on the open Pull request answers"
 tasks:
   - "History and finding"
   - "State and Scene"

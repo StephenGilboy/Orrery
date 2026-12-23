@@ -40,7 +40,8 @@ The fixture builder writes any Commits a test describes: Files with modes and by
 
 ## Notes
 - This comes before GIT-0001 and GIT-0002, which open a Repository through it (D-40).
-- gitoxide reads a Repository's config when it opens one. That it can be kept from acting on it is what the last line tests.
+- gitoxide reads a Repository's config when it opens one. That it can be kept from acting on it is what the last line tests. Opening with the options `isolated()` is not enough: tried with gitoxide 0.91.0 on Dec 23, 2026, its default diff mode still started a filter the Repository's config named. Blobs are read from the object store as stored, with no conversion.
+- The rule for binary is CORE-0001's.
 - An ambiguous id is easiest to get in a test by asking for ids of blobs and Commits until two share four characters.
 - At trust boundary B1: `development/threat-model.md`.
 

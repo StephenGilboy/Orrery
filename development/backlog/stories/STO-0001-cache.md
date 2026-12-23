@@ -15,7 +15,7 @@ depends_on: [CORE-0001]
 decisions: [D-13, D-32, D-45, D-52]
 blocked_by_oq: []
 acceptance:
-  - "An entry stored for a blob id and a tag comes back identical, its line count and error count included"
+  - "An entry stored for a blob id and a tag comes back identical: text, binary or too large, its line count, its error count and its Functions"
   - "The same blob under another tag, or another version of the same tag, is a miss"
   - "When an entry of a new version is stored, the one of the old version is gone"
   - "Closing and reopening the cache keeps everything"
