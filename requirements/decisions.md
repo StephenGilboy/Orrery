@@ -1,6 +1,6 @@
 # Decisions
 
-One series of numbers, two homes (D-33). A decision is never renumbered and never edited away: it changes only by a new entry that names the one it amends.
+One series of numbers, two homes (D-33). A merged decision is never renumbered and never edited away: it changes only by a new entry that names the one it amends.
 
 - **`requirements/decisions/`** holds Stephen's decisions, tagged `[DECIDED <date>]`. A new one merges only with his OK.
 - **`development/decisions/`** holds the engineering decisions the Orchestrator makes, tagged `[ENGINEERING <date>]`. They merge like any story file and reach Stephen as a list. He can overturn one by saying so.

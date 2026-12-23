@@ -29,6 +29,8 @@ Four early pull requests change owner paths, so Stephen merges them: the first o
 
 Any other story that is ready before PLAT-0004 merges is merged by the Orchestrator on GitHub, as a squash, and only with a green check and an APPROVE verdict in its notes from a fresh reviewer. Its pull request says it was merged without the script.
 
+Until PLAT-0001 has merged there is no check to be green, so Stephen also merges any pull request opened before then, the one with the story files included.
+
 ## Limits
 
 - Two builders at a time until the gate is shown to be fast (D-31).
@@ -37,18 +39,22 @@ Any other story that is ready before PLAT-0004 merges is merged by the Orchestra
 
 ## State
 
-As of Dec 23, 2026, with the first pull request open.
+As of Dec 23, 2026, with the planning set merged and its review fixes open.
 
-- **Merged:** nothing. `main` holds one commit, a short `README.md`, pushed directly with Stephen's OK because the repository was empty and a pull request needs a base.
-- **Waiting on Stephen:** pull request #1, the planning set. It adds `requirements/` and `.github/`, so he merges it. No fresh reviewer has read it.
+- **Merged:** #1, the planning set, by Stephen. Before it, `main` held one commit, a short `README.md`, pushed directly with Stephen's OK because the repository was empty and a pull request needs a base.
+- **Waiting on Stephen:** the fixes from the review of #1, in a pull request of their own because #1 merged before they were pushed. It changes `requirements/decisions.md`, so he merges it. A fresh reviewer found what it fixes; the fixes have not been reviewed again.
 - **In flight:** no builder. There is no code, no gate and no CI yet.
 - **Next:**
-  1. The second pull request: the 28 slice 1a stories as story files, each put to the ready test, then challenged by a fresh reviewer, with the follow-ups folder and the readiness table. Check PLAT-0002, PLAT-0004 and SVC-0003 first for splitting. It can be prepared before #1 merges.
-  2. PLAT-0001, alone, once #1 has merged and its story file has passed the challenge.
+  1. The story files: the 28 slice 1a stories as story files, each put to the ready test, then challenged by a fresh reviewer, with the follow-ups folder and the readiness table. Check PLAT-0002, PLAT-0004 and SVC-0003 first for splitting. The review of #1 found four things for the story files to carry:
+     - PLAT-0001: the gate runs a secret scanner over the diff, as Polyphony's does. The draft has none.
+     - PLAT-0004: the merge script allows the files in D-39. The draft allows only `Cargo.lock` and the workspace `Cargo.toml`, so it would refuse every story.
+     - CORE-0004 or APP-0003: Narration never changes which Hunks are shown.
+     - SVC-0004 or STO-0002: what bounds a flood of Narration and Marker moves.
+  2. PLAT-0001, alone, once its story file has merged and passed the challenge.
 - **Owed by Stephen:**
-  - Merge #1.
-  - The repository settings, item 2 of "What you still owe" in the plan. Seen on Dec 23, 2026: merge commits and rebase merges are still allowed, and the default squash message is not the pull request's title and description. Whether GitHub Actions may approve pull requests could not be read from here.
+  - Merge the review fixes, then the story files.
+  - The repository settings, item 2 of "What you still owe" in the plan. Seen on Dec 23, 2026: merge commits and rebase merges are still allowed (#1 went in as a merge commit), and the default squash message is not the pull request's title and description. Whether GitHub Actions may approve pull requests could not be read from here.
   - Open question 17, the account the agents use. What happens today: agents reach GitHub through Stephen's own connected account, so pull requests appear as opened by `StephenGilboy`, and commits are authored as Claude. GitHub does not let an author approve their own pull request, so the rule on `main` (HUMAN-05) must not require an approval.
   - Later: HUMAN-02 to HUMAN-05, each brought to him with exact steps.
 - **Not set up yet:** the ledger and the scoreboard under Limits have no file. The Phase 1 design board, which the plan and several epics refer to for the look, is not in the repository; it is a file in the Claude project. The APP stories need it.
-- **Numbers used:** decisions up to D-38, follow-ups none.
+- **Numbers used:** decisions up to D-39, follow-ups none.

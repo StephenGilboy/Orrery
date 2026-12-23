@@ -3,7 +3,7 @@
 BLOCKING if any of these fail:
 
 1. Every `acceptance:` line has a test named after it, and the test fails without the change.
-2. Only files matching the story's `paths:` changed, as amended by the approved plan.
+2. Only files matching the story's `paths:` changed, as amended by the approved plan, and the files every story may change (`AGENTS.md`).
 3. Every rule is in `core`. No other crate classifies, orders, lays out or decides (D-10, D-11).
 4. Crate dependencies match `development/architecture.md`. `core` depends on nothing in the workspace.
 5. Nothing starts a process, runs anything from the opened Repository or writes into it (D-03, D-35).
