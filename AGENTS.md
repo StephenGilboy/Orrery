@@ -2,7 +2,7 @@
 
 Orrery is built by coding agents, the way Polyphony is built (D-30). Stephen is the human in the loop: he performs the gates and decides anything in `requirements/`, money, credentials and accounts, the licence, taste in what he will look at, repository settings and anything that cannot be undone. `development/plan.md` is the approved plan, and `development/orchestrator.md` says where things stand now.
 
-`check.sh` and everything under `development/scripts/` are named here before they exist. They arrive with PLAT-0001, PLAT-0002 and PLAT-0004. Until then, follow "Before the merge script exists" in `development/orchestrator.md`.
+`check.sh` and everything under `development/scripts/` are named here before they exist. They arrive with PLAT-0001, PLAT-0002 and PLAT-0004, except `scoreboard.py`, which is there already. Until then, follow "Before the merge script exists" in `development/orchestrator.md`.
 
 ## How a story gets built
 
@@ -47,7 +47,7 @@ Note every place where the story disagrees with what is now true. The current st
 3. Do the work in the planned order, one commit per step: `<type>(<ID>): <what>`, type in feat, fix, refactor, docs, chore.
 4. If building shows the plan was wrong, update the plan file with what changed and why. A big change (a crate the plan didn't name, a new trust boundary, dropping an acceptance line, changing the intent) goes back to plan review first.
 5. Run the gate, `check.sh`, in your own session. Push only when it is green there. CI runs the same script and is a last check, not your test runner. If a step can't run in your session, say which and why in the notes.
-6. Write `development/backlog/pr-notes/<ID>.md` with these headings: `## What was built`, `## Why`, `## How it's tested` (ending with the gate's result and the commit it ran on), `## Deviations from the approved plan`, `## New dependencies`, `## Blockers`, `## Follow-ups` (optional), `## Surprises`, and `## What slowed me down`: anything that cost you time that the next story will hit too, or "nothing". The squash message is built from them, and an empty one is refused.
+6. Write `development/backlog/pr-notes/<ID>.md` with these headings: `## What was built`, `## Why`, `## How it's tested` (ending with the gate's result and the commit it ran on), `## Deviations from the approved plan`, `## New dependencies`, `## Blockers`, `## Follow-ups` (optional), `## Surprises`, and `## What slowed me down`: anything that cost you time that the next story will hit too, or "nothing". The squash message is built from them, and an empty one is refused. Then add `## Looking back`, which the message leaves out: one to three lines on what went well, what you would change about how we work, and how the work felt from where you sat. Say it plainly; nobody scores it, and the retrospective quotes it. If something surprised you that others should know, add a lesson too (`development/learning/README.md`).
 7. Fill the description from `.github/pull_request_template.md`. It becomes the squash commit message on `main`, so every section must be true and complete. The last pull request of a story adds `status: done` under `title:` in the story file. Mark the pull request ready for review. Do not merge.
 
 Never invent product behaviour: if the intent can't be met without a product choice, say so in the plan and let the Plan reviewer ESCALATE. Never disable a lint, skip a test, weaken an assertion or add `#[allow]` to get green. If the change weakens a check, limit or guard on purpose, name it in the notes and say why. Never put a secret, an email address or private detail in the repository: it is public (D-29).
@@ -86,6 +86,10 @@ At every pause it rewrites the State section of `development/orchestrator.md`, s
 
 Once a week it rolls up the `What slowed me down` lines of the stories merged that week, and files a follow-up for anything that shows up in two or more.
 
+It keeps the learning practice in `development/learning/README.md` going: a row in `asks.md` each time it asks Stephen for something that isn't a pull request, the scoreboard at every pause, and a retrospective after each milestone's gate, before the next milestone is planned.
+
+A pull request that isn't a story also stays a draft until its review is done and the fixes are pushed. That is one lighter round by a fresh session, with the verdict under Reviews in the description. Ready means "please merge".
+
 ## Habits that save a round trip
 
 - **Pre-flight before any human step.** A script or runbook step that Stephen runs checks every prerequisite first, read-only, and prints every gap in one list before it changes anything.
@@ -113,7 +117,7 @@ A story's `model_tier` is its builder's.
 
 Besides its `paths:`, a story may always change (D-39):
 - its own story file, plan and notes;
-- a decision file under `development/decisions/`, and a follow-up file;
+- a decision file under `development/decisions/`, a follow-up file, and a lesson under `development/learning/lessons/` (D-60);
 - `GLOSSARY.md`, for a concept it adds, and `development/threat-model.md`, for a boundary it adds or moves;
 - the generated table in `development/backlog/readiness.md`, when its story file changed;
 - `Cargo.lock` and the workspace `Cargo.toml`, when a crate manifest inside its paths changed.
