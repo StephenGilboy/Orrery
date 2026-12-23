@@ -16,6 +16,9 @@ How a new session, another model or Stephen picks up the work. `AGENTS.md` says 
 | Notes and code review verdicts | `development/backlog/pr-notes/<ID>.md` | Implementer, Reviewer |
 | Follow-ups | `development/backlog/followups/`, one file each | Any role, with a number from the Orchestrator (D-37) |
 | Readiness table | `development/backlog/readiness.md` | By hand until PLAT-0002, then the lint |
+| Lessons and retrospectives | `development/learning/` | Any role writes a lesson; the Orchestrator writes the retrospective with Stephen |
+| What Stephen was asked for | `development/learning/asks.md`; pull requests waiting for him are on GitHub | The Orchestrator |
+| Scoreboard | `development/learning/scoreboard.md` | `development/scripts/scoreboard.py --write`, at every pause |
 | Pull requests and checks | GitHub | CI, people |
 | Repository settings | GitHub; changed only by Stephen | Stephen |
 
@@ -35,7 +38,7 @@ Until PLAT-0001 has merged there is no check to be green, so Stephen also merges
 
 - Two builders at a time until the gate is shown to be fast (D-31).
 - No spend (D-23).
-- A ledger in the repository records agent sessions used and each time Stephen was asked for something. A one-page scoreboard shows stories merged, in flight and waiting on him.
+- Agent sessions used and each time Stephen was asked for something are on the scoreboard, with stories merged, in flight and waiting on him (D-NEXT, `development/learning/README.md`).
 
 ## State
 
@@ -56,5 +59,5 @@ As of Dec 23, 2026, with the planning set merged and its review fixes open.
   - The repository settings, item 2 of "What you still owe" in the plan. Seen on Dec 23, 2026: merge commits and rebase merges are still allowed (#1 went in as a merge commit), and the default squash message is not the pull request's title and description. Whether GitHub Actions may approve pull requests could not be read from here.
   - Open question 17, the account the agents use. What happens today: agents reach GitHub through Stephen's own connected account, so pull requests appear as opened by `StephenGilboy`, and commits are authored as Claude. GitHub does not let an author approve their own pull request, so the rule on `main` (HUMAN-05) must not require an approval.
   - Later: HUMAN-02 to HUMAN-05, each brought to him with exact steps.
-- **Not set up yet:** the ledger and the scoreboard under Limits have no file. The Phase 1 design board, which the plan and several epics refer to for the look, is not in the repository; it is a file in the Claude project. The APP stories need it.
+- **Not set up yet:** the Phase 1 design board, which the plan and several epics refer to for the look, is not in the repository; it is a file in the Claude project. The APP stories need it.
 - **Numbers used:** decisions up to D-39, follow-ups none.
