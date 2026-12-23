@@ -1,0 +1,61 @@
+# Squash commit message
+
+Every pull request becomes one commit on `main`. This is what its title and description must hold; `.github/pull_request_template.md` starts every one with it. Once PLAT-0004 has merged, the merge script builds the message from the story's files. Until then the author fills in the description, and whoever merges copies it into the squash message, because the repository's default message is not yet the title and description. Wrap the body at 72 characters. Leave out a section only where it says so; never leave one empty.
+
+```text
+<type>(<ID>): <story title> (#<PR>)
+
+Intent
+<the story's intent in one to three sentences>
+
+What changed
+- <each meaningful change, in Glossary words>
+
+Why
+<the reasoning a future reader needs; alternatives rejected>
+
+Decisions: <D-nn, ...; new entries marked "new">
+Deviations from the story: <what changed from the story text and why, or "none">
+
+Security
+- <each security: scenario covered, or "not at a trust boundary">
+Research: <sources that shaped this, with dates, or "not a security story">
+
+Tests
+<the behaviours now pinned down; property tests; anything not tested and why>
+
+Reviews
+Plan review: <APPROVE in round n, by tier>
+Code review: <APPROVE in round n, by tier>
+Not checked: <what the code reviewer could not verify, or "nothing">
+
+Follow-ups: <FU-nnnn, ...> or none
+Surprises: <one line each, or none>
+
+Story: development/backlog/stories/<ID>-<slug>.md
+Plan: development/backlog/plans/<ID>.md
+Notes: development/backlog/pr-notes/<ID>.md
+PR: #<PR>
+
+<trailers, e.g. Co-Authored-By>
+```
+
+Where each part comes from:
+
+| Part | Source |
+| --- | --- |
+| Intent | the story's `## Intent` |
+| What changed, Why, Deviations, Tests, Surprises | the notes' `## What was built`, `## Why`, `## Deviations from the approved plan`, `## How it's tested`, `## Surprises` |
+| Decisions | the story's `decisions:` plus each decision file the pull request adds, marked "new" |
+| Security | the story's `security:` lines |
+| Research | the plan's `## Research` |
+| Reviews | the last verdict line in the plan's `## Plan review` and in the notes' `## Code review`; Not checked from the `#### Not checked` list under that last code review round |
+| Follow-ups | the numbers in the notes' `## Follow-ups` |
+| Subject | the title's `<type>`, the story's id and title, the pull request's number |
+| Trailers | the `Co-Authored-By` lines of the branch's commits |
+
+Rules:
+- Subject at most 72 characters. Shorten the title, never the id. `type` is the story's main kind of change: feat, fix, refactor, docs, chore, test.
+- A pull request that isn't a story: subject `<type>: <what> (#<PR>)`; leave out Intent, Deviations, the plan review line and the Story, Plan and Notes links; keep the rest.
+- One merged before PLAT-0004 says under Reviews that it was merged without the script.
+- Nothing private: no secrets, email addresses or personal details (D-29).
