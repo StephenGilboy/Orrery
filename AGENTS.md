@@ -1,6 +1,6 @@
 # Agents
 
-Orrery is built by coding agents, the way Polyphony is built (D-30). Stephen is the human in the loop: he performs the gates and decides anything in `requirements/`, money, credentials, the licence, repository settings and anything that cannot be undone. `development/plan.md` is the approved plan, and `development/orchestrator.md` says where things stand now.
+Orrery is built by coding agents, the way Polyphony is built (D-30). Stephen is the human in the loop: he performs the gates and decides anything in `requirements/`, money, credentials and accounts, the licence, taste in what he will look at, repository settings and anything that cannot be undone. `development/plan.md` is the approved plan, and `development/orchestrator.md` says where things stand now.
 
 `check.sh` and everything under `development/scripts/` are named here before they exist. They arrive with PLAT-0001, PLAT-0002 and PLAT-0004. Until then, follow "Before the merge script exists" in `development/orchestrator.md`.
 
@@ -42,7 +42,7 @@ Note every place where the story disagrees with what is now true. The current st
 **Plan review response.** On CHANGES, revise the plan and commit `plan(<ID>): ...` again. On APPROVE, apply the plan's story changes to the story file in one commit, `backlog(<ID>): story updated from approved plan`. If the plan needs an engineering decision, add it as its own file under `development/decisions/` in that commit, with its reason and its way back; ask the Orchestrator for the number (D-37). If it needs one that is Stephen's, say so and stop: the Orchestrator takes it to him.
 
 **Build.**
-1. Touch only files matching the story's `paths:` as amended by the approved plan.
+1. Touch only files matching the story's `paths:` as amended by the approved plan, and the files every story may change (below).
 2. Write the acceptance tests first, one or more per `acceptance:` line, each a behaviour in Glossary words, plus one or more per `security:` line, grouped as security tests. Add attacker scenarios you think of from `development/review/abuse-cases.md`; never remove one. Commit them failing: `test(<ID>): acceptance tests`.
 3. Do the work in the planned order, one commit per step: `<type>(<ID>): <what>`, type in feat, fix, refactor, docs, chore.
 4. If building shows the plan was wrong, update the plan file with what changed and why. A big change (a crate the plan didn't name, a new trust boundary, dropping an acceptance line, changing the intent) goes back to plan review first.
@@ -78,11 +78,13 @@ At most two fix rounds, and then only the fix is reviewed again. Still wrong aft
 
 Keeps the backlog, breaks milestones down by the rules in `development/plan.md`, starts builders and reviewers, and rules on their findings. It writes little code. At most two builders at a time (D-31). A story can start once everything in its `depends_on` has merged; the wave is only a reading order. PLAT-0001 goes first, alone.
 
-An ESCALATE comes to the Orchestrator. It decides engineering questions and records each as a numbered decision under `development/decisions/`. It takes to Stephen only what is his: the list above, and a story whose intent would change a gate or anything in `requirements/`.
+An ESCALATE comes to the Orchestrator. It decides engineering questions and records each as a numbered decision under `development/decisions/`. It takes to Stephen only what is his: the list at the top of this file, and a story whose intent would change a gate or anything in `requirements/`.
 
 Story pull requests merge through one script (PLAT-0004), as a squash with the message from `development/merge-message-template.md`. It never merges one that changes an owner path. Before a large story is built, it gets a fresh challenge. A plan that changes what another waiting story assumed gets a note as a follow-up on that story.
 
 At every pause it rewrites the State section of `development/orchestrator.md`, so a fresh session can carry on from the repository alone. Pull requests that need Stephen reach him as one list, with a short reading guide for each.
+
+Once a week it rolls up the `What slowed me down` lines of the stories merged that week, and files a follow-up for anything that shows up in two or more.
 
 ## Habits that save a round trip
 
@@ -106,6 +108,15 @@ A story's `model_tier` is its builder's.
 | CORE stories | mid | top | One round, with mutations |
 | PLAT-0001, PLAT-0002, PLAT-0004 and every other GIT, IDX, STO, SVC and APP story | mid | mid | One round, with mutations |
 | APP-0001, PLAT-0003 and documents | mid, or cheaper for documents | cheaper | One lighter round |
+
+## Files every story may change
+
+Besides its `paths:`, a story may always change (D-39):
+- its own story file, plan and notes;
+- a decision file under `development/decisions/`, and a follow-up file;
+- `GLOSSARY.md`, for a concept it adds, and `development/threat-model.md`, for a boundary it adds or moves;
+- the generated table in `development/backlog/readiness.md`, when its story file changed;
+- `Cargo.lock` and the workspace `Cargo.toml`, when a crate manifest inside its paths changed.
 
 ## Owner paths
 

@@ -36,4 +36,4 @@ Changed from Polyphony's `requirements/development.md` to fit Orrery (D-38).
 **Git**
 - One story, one branch `story/<ID>-<slug>`, one worktree. A chain of pull requests is allowed under one plan.
 - Commits `<type>(<ID>): <what>`, type in plan, backlog, test, feat, fix, refactor, docs, chore.
-- Every pull request is squashed into one commit on `main`, with a message from `development/merge-message-template.md`. Nobody pushes to `main` by hand, and nobody force-pushes it.
+- Every pull request is squashed into one commit on `main`, with a message from `development/merge-message-template.md`. Nobody pushes to `main` by hand, and nobody force-pushes it. Never disable or cancel CI.

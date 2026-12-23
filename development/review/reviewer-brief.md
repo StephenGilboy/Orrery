@@ -47,7 +47,7 @@ One line per round, then the findings, then `#### Not checked`:
 
 `commit <sha>` is the commit you reviewed. The APPROVE covers that commit and nothing pushed after it, apart from the commit that records your verdict.
 
-A file outside the story's `paths:` is a finding, and so is a path added to the story after the first code commit without a reason you accept. If you accept one, name the file and the reason in the verdict.
+A file outside the story's `paths:` and the files every story may change (`AGENTS.md`) is a finding, and so is a path added to the story after the first code commit without a reason you accept. If you accept one, name the file and the reason in the verdict.
 
 Keep earlier rounds. Write each CHANGES finding so a different session can check it next round without asking you. At most two CHANGES rounds, then ESCALATE.
 
