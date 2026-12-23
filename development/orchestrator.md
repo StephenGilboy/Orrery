@@ -18,7 +18,7 @@ How a new session, another model or Stephen picks up the work. `AGENTS.md` says 
 | Readiness table | `development/backlog/readiness.md` | By hand until PLAT-0002, then the lint |
 | Lessons and retrospectives | `development/learning/` | Any role writes a lesson; the Orchestrator writes the retrospective with Stephen |
 | What Stephen was asked for | `development/learning/asks.md`; pull requests waiting for him are on GitHub | The Orchestrator |
-| Scoreboard | `development/learning/scoreboard.md` | `development/scripts/scoreboard.py --write`, at every pause |
+| Scoreboard | Printed by `development/scripts/scoreboard.py`, never saved | Nobody; run at every pause |
 | Pull requests and checks | GitHub | CI, people |
 | Repository settings | GitHub; changed only by Stephen | Stephen |
 
@@ -38,7 +38,7 @@ Until PLAT-0001 has merged there is no check to be green, so Stephen also merges
 
 - Two builders at a time until the gate is shown to be fast (D-31).
 - No spend (D-23).
-- Agent sessions used and each time Stephen was asked for something are on the scoreboard, with stories merged, in flight and waiting on him (D-NEXT, `development/learning/README.md`).
+- Agent sessions used and each time Stephen was asked for something are on the scoreboard, with stories merged, in flight and waiting on him (D-60, `development/learning/README.md`).
 
 ## State
 
@@ -50,7 +50,7 @@ As of Dec 23, 2026, with the planning set merged and its review fixes open.
 - **Next:**
   1. The story files: the 28 slice 1a stories as story files, each put to the ready test, then challenged by a fresh reviewer, with the follow-ups folder and the readiness table. Check PLAT-0002, PLAT-0004 and SVC-0003 first for splitting. The review of #1 found four things for the story files to carry:
      - PLAT-0001: the gate runs a secret scanner over the diff, as Polyphony's does. The draft has none.
-     - PLAT-0004: the merge script allows the files in D-39. The draft allows only `Cargo.lock` and the workspace `Cargo.toml`, so it would refuse every story.
+     - PLAT-0004: the merge script allows the files in D-39 and D-60. The draft allows only `Cargo.lock` and the workspace `Cargo.toml`, so it would refuse every story.
      - CORE-0004 or APP-0003: Narration never changes which Hunks are shown.
      - SVC-0004 or STO-0002: what bounds a flood of Narration and Marker moves.
   2. PLAT-0001, alone, once its story file has merged and passed the challenge.

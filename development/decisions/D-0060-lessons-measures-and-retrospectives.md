@@ -1,4 +1,4 @@
-### D-NEXT Lessons, measures and a retrospective at each milestone [ENGINEERING 2026-12-23]
+### D-60 Lessons, measures and a retrospective at each milestone [ENGINEERING 2026-12-23]
 
 Stephen asked for lessons learned, measurement and retrospectives. They live in `development/learning/`, and its README says how they work. Lessons are one file each with no number. Agent sessions are counted from the review verdicts already in plans and notes, and pull requests from GitHub, so only the asks that aren't pull requests are written down by hand, in `asks.md`. `development/scripts/scoreboard.py` puts it on one page. A story's notes gain one heading, `## Looking back`. After a milestone's gate there is a retrospective, and the next milestone is planned after it. A story may always add a lesson file, which extends the list in D-39.
 

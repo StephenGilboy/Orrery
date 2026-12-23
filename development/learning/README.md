@@ -7,12 +7,14 @@ We write down what we learn, measure what we do, and stop at every milestone to 
 | Lessons | `lessons/`, one file each | Anyone, in the pull request where they learned it |
 | Looking back | `## Looking back` in a story's notes | The builder, one to three lines, before the session ends |
 | Asks | `asks.md` | The Orchestrator, each time Stephen is asked for something that isn't a pull request |
-| Scoreboard | `scoreboard.md` | `development/scripts/scoreboard.py`, run by the Orchestrator at every pause |
+| Scoreboard | Printed by `development/scripts/scoreboard.py`, never saved, so it is never stale | The Orchestrator runs it at every pause and pastes it into each retrospective |
 | Retrospective | `retros/<milestone>.md` | The Orchestrator with Stephen, after a milestone's gate and before the next milestone is planned |
 
 ## Lessons
 
 Write one when something surprised you and the next person would want to know. Copy `lessons/TEMPLATE.md` to a short name that says the lesson, like `keep-a-pull-request-in-draft-until-its-review-is-done.md`. There is no number to ask for, and two people never edit the same file.
+
+A reviewer commits only its verdict, so it puts a lesson under the verdict and the builder adds the file.
 
 A lesson says what happened, what we learned and **what changed because of it**: a rule, a test, a story, or "nothing yet" with the reason. A lesson that changes nothing is only a diary entry.
 
@@ -24,10 +26,10 @@ The rules agents follow stay in `AGENTS.md`, the briefs and the checklists. A le
 
 ## Measures
 
-`python3 development/scripts/scoreboard.py` prints one page: what is merged, in flight and waiting on Stephen, then the measures. `--write` saves it, and `--since` and `--until` limit it to one milestone. It counts:
+`python3 development/scripts/scoreboard.py` prints one page. The first section is now: what is merged, in flight and waiting on Stephen. The second can be limited to a milestone with `--since` and `--until`. The last, slowdowns, follow-ups and lessons, always counts from the start. It covers:
 
 - how long finished work waits, how big pull requests are, and how often CI fails, from GitHub;
-- how often a plan or the code is approved the first time, and the agent sessions used, from the verdict lines in plans and notes. Every review round is one session and every plan is one builder, so the count is a minimum: handoffs and the Orchestrator are not in it;
+- how often a plan or the code is approved the first time, and the agent sessions stories used, from the verdict lines in plans and notes. Every review round is one session and every reviewed plan is one builder. It is a minimum: handoffs, the Orchestrator and work that isn't a story are not in it;
 - how often Stephen was asked for something, from `asks.md`;
 - how many stories had something slow them down, from their notes.
 

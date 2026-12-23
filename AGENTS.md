@@ -88,7 +88,7 @@ Once a week it rolls up the `What slowed me down` lines of the stories merged th
 
 It keeps the learning practice in `development/learning/README.md` going: a row in `asks.md` each time it asks Stephen for something that isn't a pull request, the scoreboard at every pause, and a retrospective after each milestone's gate, before the next milestone is planned.
 
-A pull request that isn't a story also stays a draft until its review is done and the fixes are pushed. Ready means "please merge".
+A pull request that isn't a story also stays a draft until its review is done and the fixes are pushed. That is one lighter round by a fresh session, with the verdict under Reviews in the description. Ready means "please merge".
 
 ## Habits that save a round trip
 
@@ -117,7 +117,7 @@ A story's `model_tier` is its builder's.
 
 Besides its `paths:`, a story may always change (D-39):
 - its own story file, plan and notes;
-- a decision file under `development/decisions/`, a follow-up file, and a lesson under `development/learning/lessons/` (D-NEXT);
+- a decision file under `development/decisions/`, a follow-up file, and a lesson under `development/learning/lessons/` (D-60);
 - `GLOSSARY.md`, for a concept it adds, and `development/threat-model.md`, for a boundary it adds or moves;
 - the generated table in `development/backlog/readiness.md`, when its story file changed;
 - `Cargo.lock` and the workspace `Cargo.toml`, when a crate manifest inside its paths changed.
