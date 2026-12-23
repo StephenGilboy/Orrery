@@ -19,7 +19,7 @@ Changed from Polyphony's `requirements/development.md` to fit Orrery (D-38).
 - `unsafe` is forbidden. `unwrap`, `expect` and `panic!` are denied by lint outside tests.
 - Every dependency once in `[workspace.dependencies]`, at an exact version (D-21). A story that adds one says why in its notes.
 - Newtypes for every id and unit. No bare `String` or `u64` across a crate boundary.
-- Errors are values: one `thiserror` enum per crate, no `anyhow` in libraries.
+- Errors are values: one `thiserror` enum per module (D-41), no `anyhow` in libraries.
 - Data is immutable. No shared mutable state beyond what a function owns.
 - Every public item has a doc comment in Glossary words.
 

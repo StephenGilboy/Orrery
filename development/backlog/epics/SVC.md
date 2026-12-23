@@ -4,14 +4,15 @@ Owns: the use cases and queries.
 
 ## Slice 1a
 
-The drafts are in `development/plan.md`, under “Slice 1a: the stories”. Each becomes a story file under `development/backlog/stories/` once it passes the ready test, and from then on the story file is what counts.
+The story files are what counts. They were cut from the drafts in `development/plan.md` (D-40).
 
-| Story | Intent | Depends on |
+| Story | Outcome | Depends on |
 | --- | --- | --- |
-| SVC-0002 | Build the Snapshot of a Commit by joining git, the Indexers and the cache, so only changed Files are parsed | GIT-0003, IDX-0001, IDX-0002, IDX-0003, STO-0001 |
-| SVC-0001 | Open a Pull request end to end behind one call | GIT-0002, SVC-0002, CORE-0003, CORE-0005, STO-0002 |
-| SVC-0003 | Give the window and the Narrator every command and query they need, so neither holds a rule | SVC-0001, CORE-0004 |
-| SVC-0004 | Listen on a local socket for exactly the six things the Narrator may do, so an outside program can do nothing else | SVC-0003 |
+| [SVC-0002](../stories/SVC-0002-snapshot.md) | The Snapshot of a Commit | GIT-0003, IDX-0001, IDX-0002, IDX-0003, STO-0001 |
+| [SVC-0001](../stories/SVC-0001-open-a-pull-request.md) | Open a Pull request | GIT-0001, GIT-0002, SVC-0002, CORE-0003, CORE-0005, STO-0002 |
+| [SVC-0003](../stories/SVC-0003-commands.md) | Commands and the Walkthrough | SVC-0001, CORE-0004 |
+| [SVC-0005](../stories/SVC-0005-queries.md) | Queries | SVC-0003, CORE-0007 |
+| [SVC-0004](../stories/SVC-0004-narrator-socket.md) | The socket for the Narrator | SVC-0005, MCP-0002 |
 
 ## Later chunks
 

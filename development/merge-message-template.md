@@ -1,6 +1,6 @@
 # Squash commit message
 
-Every pull request becomes one commit on `main`. This is what its title and description must hold; `.github/pull_request_template.md` starts every one with it. Once PLAT-0004 has merged, the merge script builds the message from the story's files. Until then the author fills in the description, and whoever merges copies it into the squash message, because the repository's default message is not yet the title and description. Wrap the body at 72 characters. Leave out a section only where it says so; never leave one empty.
+Every pull request becomes one commit on `main`. This is what its title and description must hold; `.github/pull_request_template.md` starts every one with it. Once PLAT-0004 has merged, the merge script builds the message from the story's files. Until then the author fills in the description, and GitHub makes it the squash message: the repository allows squash merging only, and its default message is the pull request's title and description. Wrap the body at 72 characters. Leave out a section only where it says so; never leave one empty.
 
 ```text
 <type>(<ID>): <story title> (#<PR>)

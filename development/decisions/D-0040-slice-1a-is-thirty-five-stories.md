@@ -1,0 +1,7 @@
+### D-40 Slice 1a is thirty-five stories [ENGINEERING 2026-12-23]
+
+The 28 drafts became 35 story files. PLAT-0002 split into the backlog lint (PLAT-0002) and the worktree script (PLAT-0005). PLAT-0004 split into the scope check (PLAT-0006), the squash message (PLAT-0007) and the merge script that joins them (PLAT-0004). SVC-0003 split into commands (SVC-0003) and queries (SVC-0005). The rule for turning Hunks into diff lines left SVC-0003 for the Core (CORE-0007). The macOS build in CI left APP-0005 for the Platform (PLAT-0008). A second spike, MCP-0002, has the Claude app call one stub tool before anything is built on that. GIT-0003 now comes before GIT-0001 and GIT-0002, because it opens the Repository for both.
+
+*Why:* Each split follows a row of the table under “How to split” in `development/plan.md`. Only the refusals the stories name are built, and Polyphony's scripts are read for their reasons, not copied. Even so the three merge stories come to about 1,000 lines and as many of tests, estimated from the size of the functions they need, which is past what one story may be. The diff's context lines are a rule, and rules live in the Core (D-10). The macOS job changes `.github/`, which the app's epic does not own. The plan lists the Claude app reaching a local server as untried, and the drafts first tried it at the last task but one.
+
+*Way back:* Join two stories again under one plan. No id is reused.

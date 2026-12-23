@@ -1,0 +1,48 @@
+---
+id: SVC-0004
+context: service
+epic: SVC
+title: The socket for the Narrator
+type: security
+wave: 7
+branch: story/SVC-0004-narrator-socket
+model_tier: top
+paths:
+  - crates/service/Cargo.toml
+  - "crates/service/src/socket/**"
+  - crates/service/tests/socket.rs
+depends_on: [SVC-0005, MCP-0002]
+decisions: [D-07, D-20, D-50, D-52, D-53]
+blocked_by_oq: []
+acceptance:
+  - "Messages are one JSON value a line, and each of the six returns what the matching query or command of SVC-0005 or SVC-0003 returns"
+  - "The socket is made under the app's data folder and its owner-only permissions are set before it accepts a connection; a path too long for a socket on macOS is refused at start with an error that gives the path and the limit"
+  - "A socket file that nothing answers on, left by a crash, is replaced; if another running Orrery answers, this one does not listen and says why, and the other goes on undisturbed"
+security:
+  - "Given another program running as you, when it sends a message outside the six, such as marking a Step Understood or opening a Repository, or adds an unknown field to one of the six, then it is refused and nothing changes"
+  - "Given a regular file or a symbolic link already at the socket's path, when the app starts, then it refuses to listen there, says why and leaves the file as it was"
+  - "Given a line that does not parse or one longer than 64 KB, when it arrives, then an error goes back, the connection stays open and nothing changes; given a fifth connection while four are open, then it is closed"
+  - "Given Narration over 4,000 characters, a Step that does not exist or a Pull request that is not the open one, when it arrives, then it is refused and nothing changes"
+  - "Given all six messages sent, and a thousand Narrations for one Step, when the fixture Repository is compared with its state before, then its files are byte-identical and the state file is under 1 MB"
+tasks:
+  - "Research"
+  - "The message types"
+  - "Listening, permissions and leftovers"
+  - "Serving, with limits"
+---
+
+## Intent
+The Narrator can do exactly six things, and any other program running as you can do no more. Your Understood marks are worth something only because nothing but the window can set them.
+
+## Interface
+The closed list: `pull_request`, `steps`, `step`, `function_source`, `set_narration` and `move_marker`. The message types are public, because `mcp` uses them; the client is MCP-0001's.
+
+## Notes
+- Its review is two rounds and security-minded. `## Research` in the plan is required.
+- A macOS socket path holds at most 103 bytes. The path of D-52 is about 65 for a usual account name.
+- 4,000 characters escaped as JSON come to at most 48,000 bytes, so the 64 KB limit never refuses Narration that the Core would accept.
+- What stays open: any program running as you can do the six things. That is in the threat model's known gaps, and permissions can't close it.
+- At trust boundary B3. Update `development/threat-model.md` from “must prove” to what was built.
+
+## Out of scope
+The tools Claude sees (MCP-0001). Starting and stopping with the app (APP-0005).
