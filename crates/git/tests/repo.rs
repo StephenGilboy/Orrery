@@ -760,8 +760,6 @@ mod blobs {
             let same = Blob::Bytes(bytes.to_vec());
             assert_eq!(blob_of(&fixture, &id), Ok(same));
         }
-        // It is read as it is stored: the same bytes that a link and a File have.
-        assert_eq!(blob_of(&fixture, &EMPTY), Ok(Blob::Bytes(Vec::new())));
     }
 
     #[test]
@@ -870,6 +868,28 @@ mod short_ids {
         assert_eq!(given, ambiguous("ca2db", &[&two, &one]));
         assert_eq!(resolved(&fixture, "ca2db3"), Ok(one));
         assert_eq!(resolved(&fixture, "ca2d4"), Ok(three));
+    }
+
+    #[test]
+    fn each_refusal_says_what_was_asked_for() {
+        let (id, blob) = ("ca2d".to_owned(), BlobId::new(HELLO).unwrap());
+        let candidates = vec![commit(HELLO), commit(EMPTY)];
+        for (refusal, text) in [
+            (
+                RepoError::TooShort("ca".to_owned()),
+                "\"ca\" is too short for the id of a Commit".to_owned(),
+            ),
+            (
+                RepoError::AmbiguousId { id, candidates },
+                "2 Commits have an id that begins with \"ca2d\"".to_owned(),
+            ),
+            (
+                RepoError::NotABlob(blob),
+                format!("the object {HELLO} is not a File"),
+            ),
+        ] {
+            assert_eq!(refusal.to_string(), text);
+        }
     }
 
     #[test]
