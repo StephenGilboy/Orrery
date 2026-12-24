@@ -279,7 +279,7 @@ mod security {
         let new = [
             FILE("b/edited", b"1\n2\n3\nx\n"),
             FILE("b/moved", b"5\n"),
-            FILE("b/named", b"6\n7\ny\n"),
+            FILE("b/named", b"6\n7\ny\nz\n"),
         ];
         commits(&old, &new)
     }
@@ -300,9 +300,9 @@ mod security {
     #[test]
     fn given_too_many_bytes_to_look_for_renames_when_the_diff_is_read_then_a_problem_says_so() {
         let (fixture, base, head) = three_renames();
-        // Two Files of 8 bytes and two of 6, and 2,000 for the size of each. One that is only
+        // Three Files of 8 bytes and one of 6, and 2,000 for the size of each. One that is only
         // moved is not looked at. The two of one name come first.
-        for (bytes, renames) in [(8_028, 3), (8_027, 2), (4_016, 2), (4_015, 1), (0, 1)] {
+        for (bytes, renames) in [(8_030, 3), (8_029, 2), (4_016, 2), (4_015, 1), (0, 1)] {
             let limits = DiffLimits {
                 rename_bytes: ByteCount::new(bytes),
                 ..DiffLimits::USUAL
@@ -316,10 +316,27 @@ mod security {
     }
 
     #[test]
+    fn given_files_of_too_different_a_size_when_renames_are_looked_for_then_they_are_not_read() {
+        let old = [FILE("a", b"1\n2\n3\n4\n5\n")];
+        let new = [FILE("b", b"1\n2\n"), FILE("c", b"2\n3\n")];
+        let (fixture, base, head) = commits(&old, &new);
+        // The size of each of the three is looked up once.
+        for (bytes, problems) in [(6_000, vec![]), (5_999, vec![CUT_SHORT])] {
+            let limits = DiffLimits {
+                rename_bytes: ByteCount::new(bytes),
+                rename_steps: 0,
+                ..DiffLimits::USUAL
+            };
+            let diff = within(&fixture, &base, &head, limits).unwrap();
+            assert_eq!(found(&diff), (0, problems));
+        }
+    }
+
+    #[test]
     fn given_too_many_lines_to_look_for_renames_when_the_diff_is_read_then_a_problem_says_so() {
         let (fixture, base, head) = three_renames();
-        // Four lines on each side, and then three.
-        for (rename_steps, renames) in [(14, 3), (13, 2), (8, 2), (7, 1)] {
+        // Four lines on each side, and then three and four.
+        for (rename_steps, renames) in [(15, 3), (14, 2), (8, 2), (7, 1)] {
             let limits = DiffLimits {
                 rename_steps,
                 ..DiffLimits::USUAL
@@ -760,17 +777,20 @@ mod renames {
         let old = [
             FILE("a", b"1\n2\n3\n"),
             FILE("c", b"4\n"),
-            FILE("e", b"\0\n1\n2\n"),
+            FILE("e", b"\0\n7\n8\n"),
+            FILE("g", b"5\n6\n"),
         ];
         let new = [
             FILE("b", b"1\n2\nx\ny\n"),
             FixtureFile::executable("d", "4\n"),
-            FILE("f", b"\0\n1\n3\n"),
+            FILE("f", b"\0\n7\n9\n"),
+            FixtureFile::executable("h", "5\n0\n"),
         ];
         let expected = [
             "b from a Text +2 -1 3-3>3-4",
             "d from c Text +0 -0",
             "f from e Binary +0 -0",
+            "h from g Text +1 -1 2-2>2-2",
         ];
         assert_eq!(told(&between(&old, &new)), expected);
     }
@@ -879,7 +899,7 @@ mod renames {
             ),
             // Equally alike: an equal name first, then the first new path, then the first old.
             (
-                &[("a/k", "abcd"), ("b/k", "abcd12")],
+                &[("a/k", "abcd"), ("b/k", "abcd12345")],
                 &[("m/x", "abce"), ("n/k", "abcf"), ("o/k", "wxyz")],
                 "-b/k +m/x n/k<a/k +o/k",
             ),
@@ -915,6 +935,10 @@ mod renames {
         // As alike as the fourth is not enough, and more alike is.
         let given = moves(&old, &new("abcdefg5i"));
         assert_eq!(given, "m<a n<b o<c p<d z<e");
+        // The fourth is still looked at.
+        let mut three = new("abcdefghi");
+        three.remove(3);
+        assert_eq!(moves(&old, &three), "-e m<a n<b o<c z<d");
     }
 
     #[test]
@@ -978,6 +1002,9 @@ mod renames {
             FILE(path, &bytes)
         };
         assert_eq!(moves(&[large("a", b"1")], &[large("b", b"1")]), "b<a");
+        let bytes = [&b"line\n".repeat(400_000)[..], b"1"].concat();
+        let run = FixtureFile::executable("b", &bytes);
+        assert_eq!(moves(&[large("a", b"1")], &[run]), "b<a");
         assert_eq!(moves(&[large("a", b"1")], &[large("b", b"2")]), "-a +b");
         assert_eq!(moves(&[large("a", b"")], &[large("b", b"2")]), "-a +b");
         let edited = [&b"line\n".repeat(399_999)[..], b"LINE\n"].concat();
