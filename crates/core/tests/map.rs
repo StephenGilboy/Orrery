@@ -165,6 +165,10 @@ mod slot_table {
         assert_eq!(table.slot(Some(&package_id("a")), &child), None);
 
         // What one parent's children hold takes nothing from another's.
+        let one = SlotTable::default().with(None, [child.clone()]);
+        let two = one.with(root.clone(), [file_id("b")]);
+        assert_eq!(two.slot(None, &child), Some(Slot::new(0)));
+        assert_eq!(two.slot(root.as_ref(), &file_id("b")), Some(Slot::new(0)));
         let more = table.with(root.clone(), [file_id("b")]);
         assert_eq!(more.slot(root.as_ref(), &file_id("b")), Some(Slot::new(0)));
         assert_eq!(more.slot(None, &file_id("b")), None);
