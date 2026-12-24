@@ -967,6 +967,68 @@ mod files_and_functions {
     }
 
     #[test]
+    fn what_both_have_is_drawn_with_the_lines_of_the_head() {
+        let functions = [
+            ("a.rs", "f", 1, 40),
+            ("a.rs", "g", 50, 80),
+            ("a.rs", "old", 20, 25),
+        ];
+        let base = having(&base(&[], &[("a.rs", 900)]), &functions);
+        let functions = [("a.rs", "f", 30, 50), ("a.rs", "g", 1, 10)];
+        let head = having(&head(&[], &[("a.rs", 100)]), &functions);
+        let diff = diff(vec![("a.rs", FileStatus::Modified)]);
+        for edit in [Body, Signature, DocOnly] {
+            // `old` is only in the base, and stands among them by its line there.
+            let edits = [
+                edited("a.rs", "f", edit),
+                edited("a.rs", "g", edit),
+                edited("a.rs", "old", Removed),
+            ];
+            let scene = scene_with(&base, &head, &diff, &edits).unwrap();
+            assert_eq!(scene.blocks[1].height, 10.0);
+            let functions = on(&scene, PlateName::Functions).into_iter();
+            assert_eq!(
+                functions.map(|b| (b.id, b.height)).collect::<Vec<_>>(),
+                [
+                    (function_id("a.rs", "g"), 10.0),
+                    (function_id("a.rs", "old"), 6.0),
+                    (function_id("a.rs", "f"), 21.0),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_drawn_too() {
+        let unread = [
+            ("binary", Content::Binary),
+            ("large", Content::TooLarge),
+            ("link", Content::Link),
+            ("submodule", Content::Submodule),
+        ];
+        let blob = BlobId::new(&"c".repeat(40)).unwrap();
+        let entry = |(at, content): (&str, Content)| {
+            FileEntry::new(path(at), blob.clone(), content, LineCount::ZERO).unwrap()
+        };
+        let side = |digit| {
+            let packages = Packages::new(vec![]).unwrap();
+            let files = unread.map(entry).to_vec();
+            Snapshot::new(commit(digit), packages, files, vec![], vec![]).unwrap()
+        };
+        let change = |(at, content)| {
+            FileChange::new(path(at), FileStatus::Modified, content, vec![]).unwrap()
+        };
+        let pull_request = diff(vec![]).pull_request().clone();
+        let diff = Diff::new(pull_request, unread.map(change).to_vec(), vec![]).unwrap();
+        let scene = scene(&side('a'), &side('b'), &diff).unwrap();
+        assert_eq!(
+            ids_on(&scene, PlateName::Files),
+            unread.map(|(at, _)| format!("file:{at}"))
+        );
+        assert!(scene.blocks.iter().all(|block| block.height == 3.0));
+    }
+
+    #[test]
     fn a_new_file_at_the_old_path_of_a_renamed_one_keeps_its_functions_apart() {
         let base = having(&base(&[], &[("a.rs", 9)]), &[("a.rs", "f", 1, 9)]);
         let head = having(
@@ -1004,8 +1066,9 @@ mod files_and_functions {
 
     #[test]
     fn a_function_is_test_code_by_its_own_flag_or_by_the_kind_of_its_file() {
-        let files = [("a.rs", 9), ("a_test.rs", 9)];
+        let files = [("a.md", 9), ("a.rs", 9), ("a_test.rs", 9)];
         let functions = [
+            ("a.md", "h", 1, 1),
             ("a.rs", "flagged", 1, 1),
             ("a.rs", "code", 2, 2),
             ("a_test.rs", "g", 1, 1),
@@ -1014,6 +1077,7 @@ mod files_and_functions {
         let head = having(&head(&[], &files), &functions);
         // The Kind of a renamed File is that of its new path.
         let diff = diff(vec![
+            ("a.md", FileStatus::Added),
             ("a.rs", FileStatus::Modified),
             ("a_test.rs", renamed("old.rs")),
         ]);
@@ -1021,6 +1085,7 @@ mod files_and_functions {
             edited_test("a.rs", "flagged", Body, true),
             edited("a.rs", "code", Body),
             edited("a_test.rs", "g", Body),
+            edited("a.md", "h", Body),
         ];
         let scene = scene_with(&base, &head, &diff, &functions).unwrap();
         let states = on(&scene, PlateName::Functions)
@@ -1030,7 +1095,10 @@ mod files_and_functions {
             edit: Body,
             is_test,
         };
-        assert_eq!(states.collect::<Vec<_>>(), [true, false, true].map(state));
+        assert_eq!(
+            states.collect::<Vec<_>>(),
+            [false, true, false, true].map(state)
+        );
     }
 
     #[test]

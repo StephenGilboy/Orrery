@@ -29,8 +29,8 @@ pub enum MapError {
     /// A Function that changed is not in the Snapshot of the Commit that has it.
     #[error("{} changed in {} and is not in its Snapshot", .0.name, .0.path)]
     FunctionMissing(FunctionId),
-    /// A Function changed in a File that the Diff does not have.
-    #[error("{} changed in {}, which is not in the Diff", .0.name, .0.path)]
+    /// A Function changed in a File that the Diff does not have, or not on that side.
+    #[error("{} changed in {}, which the Diff does not have in that Commit", .0.name, .0.path)]
     FunctionOutsideDiff(FunctionId),
     /// Two changes would be one Block.
     #[error("{} of {} has two changes", .0.name, .0.path)]
