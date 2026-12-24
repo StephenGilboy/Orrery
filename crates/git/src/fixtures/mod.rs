@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use core_rules::model::{CommitId, ModelError};
 use gix::objs::{Kind, Write};
-use tempfile::TempDir;
 use thiserror::Error;
 
 /// Why a fixture can't be built.
@@ -115,12 +115,38 @@ impl FixtureFile {
     }
 }
 
+/// A new folder among the temporary ones, removed with everything in it when it is dropped.
+#[derive(Debug)]
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> io::Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let name = format!("orrery-fixture-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+            let path = std::env::temp_dir().join(name);
+            // Other tests, or an earlier run that was stopped, may have this one.
+            match fs::create_dir(&path) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                made => return made.map(|()| Self(path)),
+            }
+        }
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        // A folder that stays behind harms nobody.
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A Repository in a folder of its own, which is removed with it.
 ///
 /// Its checkout is empty. The same calls give the same ids.
 #[derive(Debug)]
 pub struct Fixture {
-    folder: TempDir,
+    folder: Folder,
     git: gix::Repository,
     commits: u64,
 }
@@ -128,8 +154,8 @@ pub struct Fixture {
 impl Fixture {
     /// A Repository with no Commit, on the branch `main`.
     pub fn new() -> Result<Self, FixtureError> {
-        let folder = tempfile::tempdir()?;
-        let git = folder.path().join(".git");
+        let folder = Folder::new()?;
+        let git = folder.0.join(".git");
         fs::create_dir_all(git.join("objects"))?;
         fs::create_dir_all(git.join("refs/heads"))?;
         fs::write(git.join("HEAD"), "ref: refs/heads/main\n")?;
@@ -146,7 +172,7 @@ impl Fixture {
 
     /// The checkout.
     pub fn folder(&self) -> &Path {
-        self.folder.path()
+        &self.folder.0
     }
 
     /// Commits these Files, and nothing else, and moves `main` to it.

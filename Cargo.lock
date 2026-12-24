@@ -256,7 +256,6 @@ dependencies = [
  "core-rules",
  "gix",
  "proptest",
- "tempfile",
  "thiserror",
 ]
 

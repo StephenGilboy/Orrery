@@ -7,12 +7,11 @@ publish.workspace = true
 
 [features]
 # Small Repositories for tests (D-22, D-41).
-fixtures = ["dep:tempfile"]
+fixtures = []
 
 [dependencies]
 core-rules.workspace = true
 gix.workspace = true
-tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [dev-dependencies]

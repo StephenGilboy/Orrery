@@ -688,6 +688,16 @@ mod fixtures {
     use super::*;
 
     #[test]
+    fn each_has_a_folder_of_its_own_that_goes_with_it() {
+        let (one, other) = (Fixture::new().unwrap(), Fixture::new().unwrap());
+        let folder = one.folder().to_owned();
+        assert_ne!(folder, other.folder());
+        assert!(folder.is_dir());
+        drop(one);
+        assert!(!folder.exists());
+    }
+
+    #[test]
     fn commits_are_what_git_would_write_and_main_is_the_newest() {
         let mut fixture = Fixture::new().unwrap();
         let base = fixture.commit(&[], "base", &[]).unwrap();
