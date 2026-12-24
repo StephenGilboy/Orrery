@@ -287,23 +287,17 @@ mod security {
     #[test]
     fn given_one_large_tree_named_many_times_when_it_is_listed_then_tree_too_large_comes_back() {
         let mut fixture = Fixture::new().unwrap();
-        let name = vec![b'n'; 5_000_000];
+        let name = vec![b'n'; 50_000];
         let blob = hello(&fixture);
         let large = fixture.tree(&[("100644", &name, &blob)]).unwrap();
-        // Each time it takes 10 MB, its path included, and there are 128 MB.
-        for (times, fits) in [(12_u32, true), (13, false), (1_000, false)] {
-            let names: Vec<String> = (0..times).map(|at| format!("{at:03}")).collect();
-            let entry = |name| ("40000", str::as_bytes(name), &large);
-            let entries: Vec<Entry> = names.iter().map(|name| entry(name)).collect();
-            let head = commit_of(&mut fixture, &entries);
-            match tree_of(&fixture, &head) {
-                Ok(tree) => assert!(fits && tree.files.len() == 12),
-                Err(given) => {
-                    assert!(!fits);
-                    assert_eq!(given, RepoError::TreeTooLarge(head));
-                }
-            }
-        }
+        // One entry in each, so that a limit on the number of entries would not see it.
+        let names: Vec<String> = (0..1_000).map(|at| format!("{at:03}")).collect();
+        let entry = |name| ("40000", str::as_bytes(name), &large);
+        let entries: Vec<Entry> = names.iter().map(|name| entry(name)).collect();
+        let head = commit_of(&mut fixture, &entries);
+        let budget = ByteCount::new(1_000_000);
+        let given = reading(&fixture, |repo| repo.tree_within(&head, budget));
+        assert_eq!(given, Err(RepoError::TreeTooLarge(head)));
     }
 
     #[test]
@@ -328,10 +322,14 @@ mod security {
             plant(&fixture, &tree, &bytes);
             assert_eq!(tree_of(&fixture, &head), Err(damaged(&tree)));
         }
-        // By its header alone, before it is unpacked.
-        plant(&fixture, &tree, &with("tree 999999999999999999"));
-        let given = tree_of(&fixture, &head);
-        assert_eq!(given, Err(RepoError::TreeTooLarge(head.clone())));
+        // Over the usual budget by its header alone, so it is not unpacked.
+        for size in ["128000001", "999999999999999999"] {
+            plant(&fixture, &tree, &with(&format!("tree {size}")));
+            let too_large = RepoError::TreeTooLarge(head.clone());
+            assert_eq!(tree_of(&fixture, &head), Err(too_large));
+        }
+        plant(&fixture, &tree, &with("tree 128000000"));
+        assert_eq!(tree_of(&fixture, &head), Err(damaged(&tree)));
 
         let other = fixture.tree(&[]).unwrap();
         let text = format!("commit 46\0tree {other}\n");
@@ -374,7 +372,7 @@ mod security {
             let mut fixture = Fixture::new().unwrap();
             let blob = hello(&fixture);
             let tree = fixture.object(ObjectKind::Tree, &bytes).unwrap();
-            let named: [Entry; 2] = [("100644", &name, &blob), ("40000", &name, &tree)];
+            let named: [Entry; 3] = [("40000", b"any tree", &tree), ("100644", &name, &blob), ("40000", &name, &tree)];
             let named = commit_of(&mut fixture, &named);
             let odd = fixture.object(ObjectKind::Commit, &bytes).unwrap();
             reading(&fixture, |repo| {
