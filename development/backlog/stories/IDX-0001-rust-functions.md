@@ -3,6 +3,7 @@ id: IDX-0001
 context: index
 epic: IDX
 title: Functions in Rust Files
+status: done
 type: shell
 wave: 2
 branch: story/IDX-0001-rust-functions
@@ -28,7 +29,7 @@ security:
   - "Given a File that nests without end in brackets, Functions or modules, when it is parsed on a usual thread, then a result comes back and the process lives"
   - "Given scopes nested so deep that the names would outgrow the File, when it is parsed, then no name is over 1,000 bytes, and what is left out counts as an error"
   - "Given a File over 2 MB or with a zero byte in its first 8,000 bytes, when it is parsed, then it has no Functions and no errors"
-  - "Given broken text under a sound Function that would take gigabytes to parse, when it is parsed, then it is given up early, with no Functions and one error; a File made to get round this is a known gap"
+  - "Given broken text under a sound Function that would take gigabytes to parse, when it is parsed, then it is given up early, with no Functions and one error, and a File that the parser reads without an error never is; a File made to get round this is a known gap"
   - "Given a File whose macros and attributes name programs, when it is parsed, then only Functions come back and nothing is run"
 tasks:
   - "Names"

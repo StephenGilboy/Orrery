@@ -18,7 +18,7 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 2 | CORE-0006 Function changes | CORE-0001 merged | yes |
 | 2 | CORE-0007 The lines of a diff | CORE-0001 merged | no |
 | 2 | GIT-0003 Opening a Repository, trees, blobs and short ids | CORE-0001 merged | yes |
-| 2 | IDX-0001 Functions in Rust Files | CORE-0001 merged | no |
+| 2 | IDX-0001 Functions in Rust Files | CORE-0001 merged | yes |
 | 2 | IDX-0002 Packages | CORE-0001 merged | no |
 | 2 | IDX-0003 Functions in TypeScript Files | CORE-0001 merged | no |
 | 2 | MCP-0002 Spike: one tool called from the Claude app | PLAT-0009 merged | yes |
