@@ -8,14 +8,22 @@ mod change;
 mod diff;
 mod error;
 mod file;
+mod function;
 mod ids;
+mod indexer;
 mod lines;
+mod parsed;
 mod problem;
 
 pub use change::{FileChange, FileStatus, Hunk};
 pub use diff::Diff;
 pub use error::ModelError;
 pub use file::{Content, FileEntry};
+pub use function::{
+    Function, FunctionChange, FunctionEdit, FunctionId, FunctionLines, QualifiedName,
+};
 pub use ids::{BlobId, CommitId, PullRequestId, RepoPath};
+pub use indexer::{Indexer, IndexerTag};
 pub use lines::{LineCount, LineNumber, LineRange};
+pub use parsed::{ErrorCount, ParsedFile, ParsedFunction};
 pub use problem::Problem;
