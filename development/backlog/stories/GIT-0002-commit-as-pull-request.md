@@ -3,6 +3,7 @@ id: GIT-0002
 context: git
 epic: GIT
 title: A Commit resolved as a Pull request
+status: done
 type: shell
 wave: 3
 branch: story/GIT-0002-commit-as-pull-request

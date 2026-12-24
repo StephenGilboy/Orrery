@@ -129,6 +129,11 @@ impl Message {
             sections: sections(body),
         }
     }
+
+    /// The title and the number alone.
+    pub(super) fn read_subject(bytes: &[u8]) -> (Title, Option<PullRequestNumber>) {
+        numbered(&split(&String::from_utf8_lossy(bytes)).0)
+    }
 }
 
 /// The subject is the first paragraph, on one line with a space behind, as in git's own list. The body starts at the
