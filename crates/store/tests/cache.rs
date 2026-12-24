@@ -841,26 +841,26 @@ mod moved_aside {
     fn given_a_cache_deleted_while_its_journal_stayed_when_opened_then_nothing_old_comes_back() {
         let (folder, key) = with_one_entry();
         let sqlite = folder.sqlite();
+        // With room for one page, SQLite soon writes into the file, and so into the journal.
         sqlite
             .execute_batch(
-                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
-                 INSERT INTO entries SELECT 'x' || i, 'rust', 1, hex(zeroblob(200)) FROM n;
-                 PRAGMA cache_size = 1; BEGIN; UPDATE entries SET parsed = 'cut off'",
+                "PRAGMA cache_size = 1; BEGIN; DELETE FROM entries;
+                 INSERT INTO entries VALUES ('z', 'rust', 1, hex(zeroblob(20000)));
+                 UPDATE entries SET version = 2",
             )
             .unwrap();
         let journal = fs::read(folder.at(JOURNAL)).unwrap();
         drop(sqlite);
-        fs::remove_file(folder.at(FILE)).unwrap();
-        fs::write(folder.at(JOURNAL), journal).unwrap();
 
-        let cache = folder.open();
-        assert_eq!(get_one(&cache, &key), None);
-        drop(cache);
+        // Beside a new cache with its table in place, it does bring the old entry back.
+        let made = Folder::new();
+        drop(made.open());
+        fs::write(made.at(JOURNAL), &journal).unwrap();
+        assert!(get_one(&made.open(), &key).is_some());
+
+        fs::remove_file(folder.at(FILE)).unwrap();
+        fs::write(folder.at(JOURNAL), &journal).unwrap();
+        assert_eq!(get_one(&folder.open(), &key), None);
         assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
-        let entries: u32 = folder
-            .sqlite()
-            .query_row("SELECT count(*) FROM entries", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(entries, 0);
     }
 }

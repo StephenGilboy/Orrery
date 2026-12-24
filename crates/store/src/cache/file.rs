@@ -136,3 +136,36 @@ fn connect(file: &Path) -> rusqlite::Result<Connection> {
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     Connection::open_with_flags(file, flags)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No test can make a disk fail, so SQLite's words for it are written here.
+    #[test]
+    fn only_what_sqlite_says_about_the_content_is_damage() {
+        let says = |code| is_damage(&rusqlite::Error::SqliteFailure(ffi::Error::new(code), None));
+        for code in [
+            ffi::SQLITE_CORRUPT,
+            ffi::SQLITE_CORRUPT_INDEX,
+            ffi::SQLITE_NOTADB,
+            ffi::SQLITE_READONLY,
+            ffi::SQLITE_ERROR,
+        ] {
+            assert!(says(code), "{code}");
+        }
+        for code in [
+            ffi::SQLITE_BUSY,
+            ffi::SQLITE_LOCKED,
+            ffi::SQLITE_IOERR,
+            ffi::SQLITE_IOERR_READ,
+            ffi::SQLITE_CANTOPEN,
+            ffi::SQLITE_FULL,
+            ffi::SQLITE_NOMEM,
+            ffi::SQLITE_PERM,
+        ] {
+            assert!(!says(code), "{code}");
+        }
+        assert!(!is_damage(&std::io::Error::other("no SQLite error")));
+    }
+}
