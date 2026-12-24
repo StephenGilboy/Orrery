@@ -6,5 +6,13 @@ Kind is one of: decision, task, gate, taste, access.
 
 | Asked | What | Kind | Answered |
 | --- | --- | --- | --- |
-| 2026-12-23 | Change the repository settings: squash merges only, with the pull request's title and description as the message | task | |
+| 2026-12-23 | Let agents push one README commit straight to `main`, since the repository was empty | access | 2026-12-23 |
+| 2026-12-23 | Change the repository settings: squash merges only, with the pull request's title and description as the message | task | 2026-12-23 |
 | 2026-12-23 | Open question 17: which account the agents use | decision | |
+| 2026-12-24 | What would count as “it helped” when walking #565 | gate | 2026-12-24 |
+| 2026-12-24 | Make one continuous zoom its own milestone, and drop Town | decision | 2026-12-24 |
+| 2026-12-24 | What System means: the whole codebase, or one crate or package | decision | 2026-12-24 |
+| 2026-12-24 | Which way of drawing the zoom | taste | |
+| 2026-12-24 | Judge what #565 touches in milestone 1b, since slice 1a can't draw it | gate | |
+| 2026-12-24 | The accepted terms for the map's levels, Entry point among them | decision | 2026-12-24 |
+| 2026-12-24 | HUMAN-05: the rule on `main` that asks for a pull request and a green check | task | 2026-12-24 |
