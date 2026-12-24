@@ -75,7 +75,6 @@ pub struct Title(String);
 
 impl Title {
     fn new(line: &str) -> Self {
-        let line = line.trim();
         if line.chars().nth(LONGEST).is_none() {
             return Self(line.to_owned());
         }
@@ -132,7 +131,7 @@ impl Message {
     }
 }
 
-/// The subject is the first paragraph, on one line, as in git's own list. The body starts at the
+/// The subject is the first paragraph, on one line with a space behind, as in git's own list. The body starts at the
 /// next line that is not blank.
 fn split(text: &str) -> (String, &str) {
     let mut rest = after_blank_lines(text);
@@ -140,10 +139,8 @@ fn split(text: &str) -> (String, &str) {
     while let Some(line) = rest.split_inclusive('\n').next()
         && !line.trim().is_empty()
     {
-        if !subject.is_empty() {
-            subject.push(' ');
-        }
         subject.push_str(line.trim_end());
+        subject.push(' ');
         rest = rest.get(line.len()..).unwrap_or_default();
     }
     (subject, after_blank_lines(rest))
@@ -167,7 +164,7 @@ fn numbered(subject: &str) -> (Title, Option<PullRequestNumber>) {
         Some((title, PullRequestNumber(number)))
     });
     match found {
-        Some((title, number)) => (Title::new(title), Some(number)),
+        Some((title, number)) => (Title::new(title.trim_end()), Some(number)),
         None => (Title::new(subject), None),
     }
 }

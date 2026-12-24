@@ -111,7 +111,7 @@ mod security {
     #[test]
     fn given_a_parent_line_that_stands_later_when_the_commit_is_read_then_it_is_none() {
         let fixture = Fixture::new().unwrap();
-        for text in ["author a\nparent P\n\nx", "\nparent P\n"] {
+        for text in ["author a\nparent P\n\nx", "\nparent P\n", "parents P\n\nx"] {
             let text = format!("tree {NOWHERE}\n{}", text.replace('P', NOWHERE));
             let id = raw_commit(&fixture, text.as_bytes());
             assert_eq!(pull_request(&fixture, &id), Err(CommitError::NoParent(id)));
@@ -238,6 +238,7 @@ mod subject {
     fn a_number_at_the_end_is_taken_off_the_title() {
         let given = subject("feat(X): Sharper claims (#12)");
         assert_eq!(given, titled("feat(X): Sharper claims", 12));
+        assert_eq!(subject("  x \t (#12) "), titled("x", 12));
         let given = subject("Revert \"feat: x (#12)\" (#13)\n");
         assert_eq!(given, titled("Revert \"feat: x (#12)\"", 13));
         let largest = format!("x (#{})", u64::MAX);
@@ -322,7 +323,11 @@ mod body {
         let ends = given.sections.iter().map(|section| {
             let mut lines = section.text().lines().filter(|line| !line.is_empty());
             let first = lines.next().unwrap();
-            (section.heading().unwrap(), first, lines.next_back().unwrap())
+            (
+                section.heading().unwrap(),
+                first,
+                lines.next_back().unwrap(),
+            )
         });
         let expected = [
             (
