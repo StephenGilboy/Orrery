@@ -14,8 +14,8 @@ pub struct Diff {
 }
 
 impl Diff {
-    /// Sorts the Files by path, and the problems. Refuses two at one path, and a File of the base that two of them
-    /// start from.
+    /// Sorts the Files by path, and the problems. Refuses two Files at one path, and a File of
+    /// the base that two of them start from.
     pub fn new(
         pull_request: PullRequestId,
         mut files: Vec<FileChange>,

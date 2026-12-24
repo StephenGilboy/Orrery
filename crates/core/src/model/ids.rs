@@ -1,5 +1,3 @@
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
 
 use super::ModelError;
@@ -84,6 +82,7 @@ impl TryFrom<String> for RepoPath {
     }
 }
 
+/// How to read the text of an id again.
 macro_rules! text_of {
     ($($id:ident)*) => {$(
         impl $id {
@@ -93,8 +92,8 @@ macro_rules! text_of {
             }
         }
 
-        impl fmt::Display for $id {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        impl std::fmt::Display for $id {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 f.write_str(&self.0)
             }
         }
@@ -106,6 +105,8 @@ macro_rules! text_of {
         }
     )*};
 }
+
+pub(super) use text_of;
 
 text_of!(CommitId BlobId RepoPath);
 
