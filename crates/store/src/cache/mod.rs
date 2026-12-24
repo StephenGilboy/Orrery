@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use core_rules::model::{BlobId, IndexerTag, ParsedFile};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 pub use error::CacheError;
 
@@ -84,9 +84,7 @@ impl Cache {
         &mut self,
         entries: impl IntoIterator<Item = (&'a CacheKey, &'a ParsedFile)>,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let transaction = self.connection.transaction()?;
         let mut insert = transaction.prepare(
             "INSERT OR REPLACE INTO entries (blob, indexer, version, parsed)
              VALUES (?1, ?2, ?3, ?4)",
