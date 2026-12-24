@@ -4,7 +4,7 @@ context: app
 epic: APP
 title: The running app
 type: shell
-wave: 9
+wave: 10
 branch: story/APP-0005-running-app
 model_tier: mid
 paths:
@@ -13,7 +13,7 @@ paths:
   - "crates/app/src/wire/**"
   - crates/app/tests/walkthrough.rs
   - run.sh
-depends_on: [APP-0004, APP-0006, SVC-0004]
+depends_on: [APP-0006, SVC-0004]
 decisions: [D-18, D-22, D-32, D-43, D-52, D-54, D-73]
 blocked_by_oq: []
 acceptance:

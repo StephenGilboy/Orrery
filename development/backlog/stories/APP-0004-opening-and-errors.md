@@ -35,7 +35,7 @@ tasks:
 The app can be used without a terminal, from the first launch to a failure. Every state has words, so you are never left in front of an empty window.
 
 ## Interface
-The folder chooser is behind a trait, since the system's own dialog can't be opened in a test. The three panes of APP-0002 and APP-0003 are put together here. APP-0006 adds to two of them in its own files meanwhile, and APP-0005 joins that to this window.
+The folder chooser is behind a trait, since the system's own dialog can't be opened in a test. The three panes of APP-0002 and APP-0003 are put together here.
 
 ## Notes
 Tested against answers written in the test. The first real call, the chooser included, is APP-0005 on the Mac mini. The chooser must not start a process: check what the crate does on macOS.

@@ -11,7 +11,7 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 
 **Map pane:** the three Plates in perspective, Packages on top, Files, then Functions, each named at its left edge. A legend at the top. A Package's label is its name, a File's its file name and a Function's the last part of its name, on two lines if it is long (D-70); the selected Block's full name is written out below the map. The board drew seven named blocks and Polyphony has 33, so the arrangement is not the board's but the one of [this image](ui-spike-map-better.png), which APP-0001 drew with real names.
 
-**Diff pane:** for each File of the Step its path, then its lines, with a gap between runs. The sign has a column of its own. The pane holds about 58 characters of a line; a longer line wraps in full, and only its first row has the sign and the line numbers. Above it a bar that stays in view says how many changes are shown and has “Previous change”, “Next change”, “Show all” and “Whole file”, and under each File's path its changes have a checkbox each (D-73). [This mock-up](one-change-at-a-time.png) shows it for #565 with one of two changes hidden; it lacks the line numbers.
+**Diff pane:** for each File of the Step its path, then its lines, with a gap between runs. The sign has a column of its own. The pane holds about 58 characters of a line; a longer line wraps in full, and only its first row has the sign and the line numbers. Above it a bar that stays in view says how many changes are shown and has “Previous change”, “Next change”, “Show all” and “Whole file”, and under each File's path its changes have a checkbox each (D-73). What happened to a Function is said in the same words here and on the map: added, removed, signature changed, body changed, or doc comment changed. [This mock-up](one-change-at-a-time.png) shows it for #565 with one of two changes hidden; it lacks the line numbers.
 
 ## Colours
 
@@ -24,10 +24,11 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 | Block changed: top; outline | `#FFB98A`; `#FF8A3D`, 3 wide |
 | Block untouched: top; text | `#4C627F`; `#E8EEF6` |
 | Tests on the map: a dashed light outline | `#DCE5F0`, dash 4 and 3 |
+| Block hidden: top; dotted outline; text | `#33445C`; `#7F91A8`; `#C6D0DC` |
 | Added line: background; text | `#DDF0E4`; `#0C5A2A` |
 | Removed line: background; text | `#FBE3DF`; `#8A1C0E` |
 
-A Block's two visible sides are its top colour darkened, to about 74% and 58%. A Paper trail Block has the untouched colours and a dotted outline. A Removed Block has no fill, and its label starts with “removed”. A hidden Block (D-73) is darker than an untouched one, with a dim dotted outline and the word “hidden” on a line of its own. None of these is on the board: they are my choice.
+A Block's two visible sides are its top colour darkened, to about 74% and 58%. A Paper trail Block has the untouched colours and a dotted outline. A Removed Block has no fill, and its label starts with “removed”. A hidden Block (D-73) is darker than an untouched one, with a dim dotted outline and the word “hidden” on a line of its own; a Removed one that is hidden has no fill, that outline and the words “removed, hidden”. None of these is on the board: they are my choice.
 
 ## Type
 

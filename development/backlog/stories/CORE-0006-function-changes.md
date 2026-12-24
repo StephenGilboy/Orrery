@@ -17,7 +17,7 @@ acceptance:
   - "A change only in the body is body, a pure deletion included; only in the doc is doc only; only in the signature is signature"
   - "Signature and body is signature, and doc and body is body"
   - "A Function only in the head is added and one only in the base is removed; one in both with no changed line is not reported"
-  - "A Hunk that spans two Functions is split between them by line, and a line inside a nested Function counts for the innermost only"
+  - "A Hunk that spans two Functions is split between them by line, and a line inside a nested Function counts for the innermost only; asked by side and number, each changed line names its Function change, or none"
   - "A Hunk outside every Function stays with its File"
   - "In a File renamed with one edited body, one Function is body and no other is reported"
   - "A change in a test function inside a code File carries the test flag, and the File stays code"

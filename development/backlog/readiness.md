@@ -44,9 +44,9 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 7 | APP-0003 Step list, Narration and diff | APP-0002 and SVC-0005 merged | no |
 | 7 | SVC-0004 The socket for the Narrator | SVC-0005 and MCP-0002 merged | no |
 | 8 | APP-0004 Opening, empty and error states | APP-0002 and APP-0003 merged | no |
-| 8 | APP-0006 Read one change at a time | APP-0002 and APP-0003 merged | no |
 | 8 | MCP-0001 The local server for the Claude app | SVC-0004 and MCP-0002 merged | no |
-| 9 | APP-0005 The running app | APP-0004, APP-0006 and SVC-0004 merged | no |
-| 10 | MCP-0003 The local server against the running app | MCP-0001 and APP-0005 merged | no |
+| 9 | APP-0006 Read one change at a time | APP-0004 merged | no |
+| 10 | APP-0005 The running app | APP-0006 and SVC-0004 merged | no |
+| 11 | MCP-0003 The local server against the running app | MCP-0001 and APP-0005 merged | no |
 
 <!-- backlog-lint:end -->

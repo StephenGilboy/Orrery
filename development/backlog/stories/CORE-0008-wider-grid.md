@@ -21,7 +21,7 @@ acceptance:
   - "Among Packages @polyphony/fugue, @polyphony/counterpoint and the crate counterpoint, the labels are fugue, then @polyphony/ and counterpoint on two lines, then counterpoint; a scope that only one Package has is kept"
   - "A Packages Block that is Changed or Removed says which Kinds of File changed in it and which one it is drawn as, the first of code, tests and paper trail: one with a code File and a test File says both and is drawn as code; an Untouched one says none"
   - "No two Blocks on one Plate overlap and none reaches past its sheet, for any generated input of up to 200 Blocks"
-  - "The order of the Blocks, the slots, the ids, the parents and every refusal are as before: the tests of CORE-0005 for them pass unchanged"
+  - "The order of the Blocks, the slots, the ids, the parents and every refusal are as before: in the tests of CORE-0005 only positions, sizes, heights, labels and a Package's state are given new values, and those for the ids, the slot table and the refusals pass unchanged"
 tasks:
   - "The grid, the sheets and the heights"
   - "Labels on two lines"
@@ -35,7 +35,7 @@ Every name on the map can be read, and a Package shows at a glance whether its c
 `lay_out` keeps its signature. A `Label` gives its lines and its full text. `PackageState` gives the Kinds. The word “removed” is not in the label: the window writes it from the state, on a line of its own.
 
 ## Notes
-D-70 has the numbers and the rule for cutting a name, and `development/design/ui-spike-map-better.png` is what it looks like. The code that drew it is in commit 14e2876, `spikes/ui/src/scene.rs`; it knows the one scope by name, and it has no Removed Package, no deleted File and no empty sheet. A scope is shared if two or more of the Packages drawn have it. The Kinds of a Removed Package are those of the Files that were in it. The tangent of 50 degrees is a constant in the code, so that the numbers are the same on every machine. A stored slot is only a number, so the state file is not touched.
+D-70 has the numbers and the rule for cutting a name, and `development/design/ui-spike-map-better.png` is what it looks like. The code that drew it is in commit 14e2876, `spikes/ui/src/scene.rs`; it knows the one scope by name, and it has no Removed Package, no deleted File and no empty sheet. A scope is shared if two or more of the Packages drawn have it. The Kinds of a Removed Package are those of the Files that were in it. A sheet still starts at x = -10, y = -10 (D-68), so the last Package of a row ends exactly at the edge, as in the image. This is the story that FU-0016 waits for: its missing test comes with this one, with the height it has on the new scale. The tangent of 50 degrees is a constant in the code, so that the numbers are the same on every machine. A stored slot is only a number, so the state file is not touched.
 
 ## Out of scope
 The camera, and the thin dark edge of an untouched Block (APP-0002). Which File belongs to which Package (FU-0004).
