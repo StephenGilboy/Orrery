@@ -6,9 +6,10 @@ use std::num::NonZeroU32;
 
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, ErrorCount, FileChange, FileEntry, FileStatus, Function,
-    FunctionChange, FunctionEdit, FunctionId, FunctionLines, Hunk, Indexer, IndexerTag, LineCount,
-    LineNumber, LineRange, ModelError, ParsedFile, ParsedFunction, Problem, PullRequestId,
-    QualifiedName, RepoPath,
+    FunctionChange, FunctionEdit, FunctionId, FunctionLines, Hunk, Indexer, IndexerTag, Kind,
+    LineCount, LineNumber, LineRange, ModelError, Package, PackageKind, PackageRoot, Packages,
+    ParsedFile, ParsedFunction, Problem, PullRequestId, QualifiedName, RepoPath, Snapshot,
+    StepContents, StepFile, StepKey,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -702,7 +703,7 @@ mod parsed_files {
     #[test]
     fn a_cache_entry_read_at_two_paths_gives_the_same_functions_at_each() {
         let doc = sides(Some((1, 1)));
-        let f = ParsedFunction::new("T::f", doc, None, sides(Some((2, 3))), true);
+        let f = ParsedFunction::new("T::f", doc, sides(Some((2, 2))), sides(Some((3, 3))), true);
         let entry = ParsedFile::read(TEXT, [f.clone()], ErrorCount::new(0));
         for at in ["a.rs", "b/c.rs"] {
             let id = FunctionId {
@@ -711,7 +712,7 @@ mod parsed_files {
             };
             let function = Function {
                 id,
-                lines: function_lines(Some((1, 1)), None, Some((2, 3))).unwrap(),
+                lines: function_lines(Some((1, 1)), Some((2, 2)), Some((3, 3))).unwrap(),
                 is_test: true,
             };
             assert_eq!(entry.functions_at(&path(at)), [function]);
@@ -868,6 +869,393 @@ mod indexers {
     }
 }
 
+mod packages {
+    use super::*;
+
+    fn crate_at(root: &str, called: &str) -> Package {
+        Package::new(path(root), called, PackageKind::Crate).unwrap()
+    }
+
+    #[test]
+    fn a_file_is_in_the_deepest_package_whose_root_contains_it() {
+        let packages = Packages::new(vec![
+            crate_at("a/b", "inner"),
+            crate_at("a", "outer"),
+            crate_at("a/b/c/d", "innermost"),
+        ])
+        .unwrap();
+        for (file, package) in [
+            ("a/b/x.rs", "inner"),
+            ("a/bc/x.rs", "outer"),
+            ("a/x.rs", "outer"),
+            ("x.rs", "(root)"),
+            ("a/b/c/x.rs", "inner"),
+            ("a/b/c/d/e/x.rs", "innermost"),
+            ("ab/x.rs", "(root)"),
+            // A File at the root's own path is not inside it.
+            ("a/b", "outer"),
+            ("a", "(root)"),
+        ] {
+            assert_eq!(packages.of(&path(file)).name(), package, "{file}");
+        }
+    }
+
+    #[test]
+    fn the_root_is_always_a_package_and_comes_first() {
+        let packages = Packages::new(vec![]).unwrap();
+        let root = packages.of(&path("x.rs"));
+        assert_eq!(root.root(), &PackageRoot::Repository);
+        assert_eq!((root.name(), root.kind()), ("(root)", PackageKind::Root));
+
+        let web = Package::new(path("web"), "@x/web", PackageKind::Npm).unwrap();
+        let packages = Packages::new(vec![web.clone(), crate_at("a", "z")]).unwrap();
+        let names: Vec<_> = packages.iter().map(Package::name).collect();
+        assert_eq!(names, ["(root)", "z", "@x/web"]);
+        assert_eq!(packages.iter().count(), 3);
+        assert_eq!(web.root(), &PackageRoot::Folder(path("web")));
+        assert_eq!(web.kind(), PackageKind::Npm);
+    }
+
+    #[test]
+    fn a_package_has_a_name_and_only_the_repository_s_root_is_the_root() {
+        let new = |called, kind| Package::new(path("a"), called, kind);
+        assert_eq!(new("", PackageKind::Npm), Err(ModelError::EmptyName));
+        let error = ModelError::RootInFolder(path("a"));
+        assert_eq!(new("a", PackageKind::Root), Err(error));
+        let twice = Packages::new(vec![crate_at("a", "one"), crate_at("a", "other")]);
+        assert_eq!(twice, Err(ModelError::PathTwice(path("a"))));
+        // The root is there already, so it can't be handed back in.
+        let all = Packages::new(vec![crate_at("a", "one")]).unwrap();
+        let again = Packages::new(all.iter().cloned().collect());
+        assert_eq!(again, Err(ModelError::NotOneRoot));
+    }
+
+    #[test]
+    fn packages_are_the_same_whatever_order_they_came_in() {
+        let members = ["b", "a", "c", "a/d"].map(|at| crate_at(at, "x")).to_vec();
+        let one = Packages::new(members.clone()).unwrap();
+        let mut turned = members;
+        turned.reverse();
+        assert_eq!(Packages::new(turned).unwrap(), one);
+        let roots: Vec<_> = one.iter().map(|p| p.root().to_string()).collect();
+        assert_eq!(roots, ["", "a", "a/d", "b", "c"]);
+        // Two at one path are found with others of the same length between them.
+        let apart = ["b", "a", "b"].map(|at| crate_at(at, "x")).to_vec();
+        assert_eq!(Packages::new(apart), Err(ModelError::PathTwice(path("b"))));
+    }
+
+    #[test]
+    fn json_of_packages_that_break_a_rule_is_refused() {
+        let json = |root: &str, name: &str, kind: &str| {
+            format!(r#"{{"root":"{root}","name":"{name}","kind":"{kind}"}}"#)
+        };
+        accepted_as_json::<Package>(&json("a", "a", "Crate"));
+        accepted_as_json::<Package>(&json("", "(root)", "Root"));
+        refused_as_json::<Package>(&json("../a", "a", "Crate"), "not one path");
+        refused_as_json::<Package>(&json("a", "", "Crate"), "no name");
+        refused_as_json::<Package>(&json("a", "a", "Root"), "is the root");
+        refused_as_json::<Package>(&json("", "a", "Crate"), "not the root");
+        refused_as_json::<Package>(&json("", "a", "Root"), "not the root");
+        refused_as_json::<Package>(&json("", "(root)", "Crate"), "not the root");
+
+        let (root, a) = (json("", "(root)", "Root"), json("a", "a", "Npm"));
+        accepted_as_json::<Packages>(&format!("[{root},{a}]"));
+        refused_as_json::<Packages>(&format!("[{root},{a},{a}]"), "twice");
+        refused_as_json::<Packages>(&format!("[{root},{root}]"), "one root");
+        refused_as_json::<Packages>(&format!("[{a}]"), "one root");
+    }
+}
+
+mod snapshots {
+    use super::*;
+
+    fn file(at: &str, content: Content, lines: u64) -> FileEntry {
+        let blob = BlobId::new(&"c".repeat(40)).unwrap();
+        FileEntry::new(path(at), blob, content, LineCount::new(lines)).unwrap()
+    }
+
+    fn function(at: &str, called: &str, body: (u32, u32)) -> Function {
+        Function {
+            id: FunctionId {
+                path: path(at),
+                name: name(called),
+            },
+            lines: function_lines(None, None, Some(body)).unwrap(),
+            is_test: false,
+        }
+    }
+
+    fn snapshot(files: Vec<FileEntry>, functions: Vec<Function>) -> Result<Snapshot, ModelError> {
+        let packages = Packages::new(vec![]).unwrap();
+        Snapshot::new(pull_request().head, packages, files, functions, vec![])
+    }
+
+    #[test]
+    fn a_snapshot_refuses_what_can_not_be_in_one_commit() {
+        let text = || vec![file("a.rs", Content::Text, 5)];
+        let f = function("a.rs", "f", (1, 5));
+        for (files, functions, error) in [
+            (
+                [text(), text()].concat(),
+                vec![],
+                ModelError::PathTwice(path("a.rs")),
+            ),
+            (
+                text(),
+                vec![f.clone(), function("a.rs", "f", (2, 3))],
+                ModelError::FunctionTwice(name("f")),
+            ),
+            (
+                text(),
+                vec![function("b.rs", "f", (1, 1))],
+                ModelError::FunctionWithoutFile(path("b.rs")),
+            ),
+            (
+                text(),
+                vec![function("a.rs", "f", (5, 6))],
+                ModelError::FunctionOutsideFile(name("f")),
+            ),
+            (
+                vec![file("a.rs", Content::Binary, 0)],
+                vec![f.clone()],
+                ModelError::FunctionOutsideFile(name("f")),
+            ),
+        ] {
+            assert_eq!(snapshot(files, functions), Err(error));
+        }
+        // The same name in two Files, and a Function up to the last line.
+        let files = vec![
+            file("a.rs", Content::Text, 5),
+            file("b.rs", Content::Text, 1),
+        ];
+        assert!(snapshot(files, vec![f, function("b.rs", "f", (1, 1))]).is_ok());
+    }
+
+    #[test]
+    fn a_snapshot_is_the_same_whatever_order_its_parts_came_in() {
+        let problem = |what: &str, place: &str| Problem {
+            what: what.to_owned(),
+            place: place.to_owned(),
+            count: NonZeroU32::MIN,
+        };
+        let build = |turn: bool| {
+            let mut files = ["b", "a/c", "a"]
+                .map(|at| file(at, Content::Text, 9))
+                .to_vec();
+            let mut functions = vec![
+                function("b", "z", (1, 1)),
+                function("a", "y", (1, 1)),
+                function("a", "x", (4, 4)),
+                // It starts first and ends last, around the others.
+                function("a", "w", (1, 9)),
+            ];
+            let mut problems = vec![
+                problem("b", "o"),
+                problem("a", "q"),
+                problem("a", "p"),
+                problem("a", "p"),
+            ];
+            if turn {
+                files.reverse();
+                functions.reverse();
+                problems.reverse();
+            }
+            let packages = Packages::new(vec![]).unwrap();
+            Snapshot::new(pull_request().head, packages, files, functions, problems).unwrap()
+        };
+        let one = build(false);
+        assert_eq!(build(true), one);
+        assert_eq!(one.commit(), &pull_request().head);
+        let paths: Vec<_> = one.files().iter().map(|f| f.path().as_str()).collect();
+        assert_eq!(paths, ["a", "a/c", "b"]);
+        // By File, and in a File in the order of the source.
+        let functions = one.functions().iter().map(|f| f.id.name.as_str());
+        assert_eq!(functions.collect::<Vec<_>>(), ["w", "y", "x", "z"]);
+        let problems = [("a", "p"), ("a", "p"), ("a", "q"), ("b", "o")];
+        assert_eq!(
+            one.problems(),
+            problems.map(|(what, place)| problem(what, place))
+        );
+        assert_eq!(one.packages().of(&path("b")).name(), "(root)");
+    }
+
+    #[test]
+    fn a_file_and_its_functions_are_found_by_path() {
+        let files = ["a", "a/c", "b"]
+            .map(|at| file(at, Content::Text, 9))
+            .to_vec();
+        let functions = vec![
+            function("a", "f", (1, 1)),
+            function("a", "g", (2, 2)),
+            function("b", "f", (1, 1)),
+        ];
+        let one = snapshot(files, functions).unwrap();
+        assert_eq!(
+            one.file(&path("a/c")).map(FileEntry::path),
+            Some(&path("a/c"))
+        );
+        assert_eq!(one.file(&path("c")), None);
+        let named = |at| -> Vec<_> {
+            let functions = one.functions_in(&path(at)).iter();
+            functions
+                .map(|f| (f.id.path.as_str(), f.id.name.as_str()))
+                .collect()
+        };
+        assert_eq!(named("a"), [("a", "f"), ("a", "g")]);
+        assert_eq!(named("a/c"), []);
+        assert_eq!(named("b"), [("b", "f")]);
+        assert_eq!(named("c"), []);
+    }
+
+    #[test]
+    fn json_of_a_snapshot_that_breaks_a_rule_is_refused() {
+        let (commit, blob) = ("a".repeat(40), "c".repeat(40));
+        let json = |files: usize| {
+            let file = format!(r#"{{"path":"a","blob":"{blob}","content":"Text","lines":1}}"#);
+            let files = vec![file; files].join(",");
+            let root = r#"{"root":"","name":"(root)","kind":"Root"}"#;
+            format!(
+                r#"{{"commit":"{commit}","packages":[{root}],"files":[{files}],"functions":[],"problems":[]}}"#
+            )
+        };
+        accepted_as_json::<Snapshot>(&json(1));
+        refused_as_json::<Snapshot>(&json(2), "twice");
+    }
+}
+
+mod steps {
+    use super::*;
+
+    fn step_file(at: &str, hunks: Vec<Hunk>) -> Result<StepFile, ModelError> {
+        StepFile::new(path(at), None, hunks)
+    }
+
+    #[test]
+    fn the_stored_json_of_a_step_key_is_its_text() {
+        for (key, text, kind) in [
+            (
+                StepKey::Code(PackageRoot::Folder(path("crates/counterpoint"))),
+                "code:crates/counterpoint",
+                Kind::Code,
+            ),
+            (StepKey::Code(PackageRoot::Repository), "code:", Kind::Code),
+            (StepKey::Tests, "tests", Kind::Tests),
+            (StepKey::PaperTrail, "paper-trail", Kind::PaperTrail),
+        ] {
+            assert_eq!(key.to_string(), text);
+            assert_eq!(serde_json::to_string(&key).unwrap(), format!("\"{text}\""));
+            assert_eq!(StepKey::parse(text), Ok(key.clone()));
+            assert_eq!(key.kind(), kind);
+        }
+        for bad in [
+            "",
+            "code",
+            "Tests",
+            "tests:",
+            "paper trail",
+            "code:../a",
+            "code:/a",
+        ] {
+            let error = ModelError::NotAStepKey(bad.to_owned());
+            assert_eq!(StepKey::parse(bad), Err(error));
+        }
+        refused_as_json::<StepKey>(r#""code""#, "not a Step's key");
+    }
+
+    #[test]
+    fn the_stored_json_of_step_contents_is_paths_and_ranges() {
+        let renamed = StepFile::new(
+            path("b.rs"),
+            Some(path("a.rs")),
+            vec![hunk(Some((3, 4)), Some((3, 3))), hunk(None, Some((9, 9)))],
+        );
+        let files = vec![renamed.unwrap(), step_file("a.png", vec![]).unwrap()];
+        let contents = StepContents::new(files).unwrap();
+        let json = concat!(
+            r#"[{"path":"a.png","old_path":null,"hunks":[]},"#,
+            r#"{"path":"b.rs","old_path":"a.rs","hunks":["#,
+            r#"{"old":null,"new":{"first":9,"last":9}},"#,
+            r#"{"old":{"first":3,"last":4},"new":{"first":3,"last":3}}]}]"#
+        );
+        assert_eq!(serde_json::to_string(&contents).unwrap(), json);
+        assert_eq!(
+            serde_json::from_str::<StepContents>(json).unwrap(),
+            contents
+        );
+    }
+
+    #[test]
+    fn step_contents_hold_something_and_nothing_twice() {
+        assert_eq!(StepContents::new(vec![]), Err(ModelError::EmptyStep));
+        let file = || step_file("a", vec![]).unwrap();
+        let twice = StepContents::new(vec![file(), file()]);
+        assert_eq!(twice, Err(ModelError::PathTwice(path("a"))));
+        let itself = StepFile::new(path("a"), Some(path("a")), vec![]);
+        assert_eq!(itself, Err(ModelError::RenamedToItself(path("a"))));
+
+        let (first, last) = (
+            hunk(Some((1, 3)), Some((1, 4))),
+            hunk(Some((9, 9)), Some((10, 10))),
+        );
+        for (why, other) in [
+            ("the same Hunk", first),
+            ("a shared old line", hunk(Some((3, 5)), Some((20, 20)))),
+            ("a shared new line", hunk(None, Some((4, 5)))),
+            ("a new range inside", hunk(Some((30, 30)), Some((2, 2)))),
+        ] {
+            // Also when another Hunk sorts between the two.
+            for hunks in [vec![first, other], vec![other, last, first]] {
+                let error = ModelError::HunkTwice(path("a"));
+                assert_eq!(step_file("a", hunks), Err(error), "{why}");
+            }
+        }
+        refused_as_json::<StepContents>("[]", "nothing");
+        let one = r#"{"old":{"first":1,"last":1},"new":null}"#;
+        let json = |hunks: &str| format!(r#"{{"path":"a","old_path":null,"hunks":[{hunks}]}}"#);
+        accepted_as_json::<StepFile>(&json(one));
+        refused_as_json::<StepFile>(&json(&format!("{one},{one}")), "twice");
+        refused_as_json::<StepFile>(r#"{"path":"a","hunks":[]}"#, "missing field `old_path`");
+    }
+
+    #[test]
+    fn step_contents_take_some_of_a_file_s_hunks_and_have_one_order() {
+        // The last two of three Hunks: they no longer fit together as in a FileChange.
+        let (one, other) = (
+            hunk(Some((9, 9)), Some((12, 12))),
+            hunk(Some((20, 20)), None),
+        );
+        let files = |hunks: Vec<Hunk>| {
+            [
+                step_file("b", hunks).unwrap(),
+                step_file("a", vec![]).unwrap(),
+            ]
+        };
+        let contents = StepContents::new(files(vec![one, other]).to_vec()).unwrap();
+        let mut turned = files(vec![other, one]).to_vec();
+        turned.reverse();
+        assert_eq!(StepContents::new(turned).unwrap(), contents);
+
+        let paths: Vec<_> = contents.files().iter().map(|f| f.path().as_str()).collect();
+        assert_eq!(paths, ["a", "b"]);
+        assert_eq!(contents.files()[1].hunks(), [one, other]);
+        assert_eq!(contents.files()[1].old_path(), None);
+    }
+
+    #[test]
+    fn a_changed_file_can_be_a_step_file_whole() {
+        // In the File the second Hunk is below the first, and in a Step it sorts before it.
+        let hunks = vec![hunk(Some((3, 3)), Some((3, 4))), hunk(None, Some((9, 9)))];
+        let change = change(renamed("src/b.rs"), hunks.clone()).unwrap();
+        let expected = StepFile::new(path("src/a.rs"), Some(path("src/b.rs")), hunks).unwrap();
+        assert_eq!(StepFile::whole(&change), expected);
+        // Only a renamed File has an old path.
+        for status in [FileStatus::Added, FileStatus::Deleted, FileStatus::Modified] {
+            let expected = StepFile::new(path("a"), None, vec![]).unwrap();
+            assert_eq!(StepFile::whole(&change_at("a", status)), expected);
+        }
+    }
+}
+
 mod round_trips {
     use super::*;
 
@@ -1004,6 +1392,59 @@ mod round_trips {
         })
     }
 
+    fn packages() -> impl Strategy<Value = Packages> {
+        let kinds = prop_oneof![Just(PackageKind::Crate), Just(PackageKind::Npm)];
+        proptest::collection::btree_map(paths(), (texts(), kinds), 0..5).prop_map(|packages| {
+            let package = |(root, (name, kind)): (_, (String, _))| Package::new(root, &name, kind);
+            let packages = packages.into_iter().map(|p| package(p).unwrap());
+            Packages::new(packages.collect()).unwrap()
+        })
+    }
+
+    /// Files with their own Functions, so that none is refused.
+    fn snapshots() -> impl Strategy<Value = Snapshot> {
+        let files = (object_ids(), parsed_files(), 0..9);
+        let files = proptest::collection::btree_map(paths(), files, 0..5);
+        let problems = proptest::collection::vec(problems(), 0..3);
+        (object_ids(), packages(), files, problems).prop_map(|(id, packages, files, problems)| {
+            let mut functions = vec![];
+            let mut entries = vec![];
+            for (at, (blob, parsed, what)) in files {
+                let (content, lines) = match what {
+                    0 => (Content::Link, LineCount::ZERO),
+                    1 => (Content::Submodule, LineCount::ZERO),
+                    _ => {
+                        functions.extend(parsed.functions_at(&at));
+                        (parsed.content(), parsed.lines())
+                    }
+                };
+                let blob = BlobId::new(&blob).unwrap();
+                entries.push(FileEntry::new(at, blob, content, lines).unwrap());
+            }
+            let commit = CommitId::new(&id).unwrap();
+            Snapshot::new(commit, packages, entries, functions, problems).unwrap()
+        })
+    }
+
+    fn step_keys() -> impl Strategy<Value = StepKey> {
+        prop_oneof![
+            paths().prop_map(|root| StepKey::Code(PackageRoot::Folder(root))),
+            Just(StepKey::Code(PackageRoot::Repository)),
+            Just(StepKey::Tests),
+            Just(StepKey::PaperTrail),
+        ]
+    }
+
+    fn step_contents() -> impl Strategy<Value = StepContents> {
+        proptest::collection::btree_map(paths(), changes(), 1..5).prop_map(|files| {
+            let files = files.into_iter().map(|(at, change)| {
+                let old_path = change.old_path().cloned().filter(|old| *old != at);
+                StepFile::new(at, old_path, change.hunks().to_vec()).unwrap()
+            });
+            StepContents::new(files.collect()).unwrap()
+        })
+    }
+
     fn problems() -> impl Strategy<Value = Problem> {
         (".*", ".*", 1..=u32::MAX).prop_map(|(what, place, count)| Problem {
             what,
@@ -1070,6 +1511,34 @@ mod round_trips {
         #[test]
         fn a_parsed_file_comes_back(file in parsed_files()) {
             comes_back(&file)?;
+        }
+
+        #[test]
+        fn packages_come_back(packages in packages()) {
+            comes_back(&packages)?;
+            for package in packages.iter() {
+                comes_back(package)?;
+                comes_back(package.root())?;
+            }
+        }
+
+        #[test]
+        fn a_snapshot_comes_back(snapshot in snapshots()) {
+            comes_back(&snapshot)?;
+        }
+
+        #[test]
+        fn a_step_comes_back(key in step_keys(), contents in step_contents()) {
+            comes_back(&key)?;
+            comes_back(&key.kind())?;
+            comes_back(&contents)?;
+        }
+
+        #[test]
+        fn any_text_is_refused_as_a_step_key_or_is_its_text(text in "(code:|tests)?[a/.]{0,4}") {
+            if let Ok(key) = StepKey::parse(&text) {
+                prop_assert_eq!(key.to_string(), text);
+            }
         }
 
         #[test]

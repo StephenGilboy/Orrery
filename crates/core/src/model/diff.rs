@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use super::ids::refuse_path_twice;
 use super::{FileChange, ModelError, Problem, PullRequestId};
 
 /// The Files and Hunks that differ between base and head.
@@ -23,13 +24,7 @@ impl Diff {
     ) -> Result<Self, ModelError> {
         problems.sort();
         files.sort_by(|one, other| one.path().cmp(other.path()));
-        let twice = files.windows(2).find_map(|pair| match pair {
-            [one, other] if one.path() == other.path() => Some(one.path().clone()),
-            _ => None,
-        });
-        if let Some(path) = twice {
-            return Err(ModelError::PathTwice(path));
-        }
+        refuse_path_twice(&files, FileChange::path)?;
         let mut used = BTreeSet::new();
         for path in files.iter().filter_map(FileChange::base_path) {
             if !used.insert(path) {

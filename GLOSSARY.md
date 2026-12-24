@@ -20,6 +20,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Strata | The map: Plates stacked one above another. Slice 1a draws three: Packages, Files and Functions. |
 | Plate | One Level drawn as a flat sheet that holds Blocks. |
 | Block | One Package, File or Function on a Plate. Its height is its Weight. |
+| Slot | The numbered place on the grid that a Package keeps from one Pull request to the next. |
 | Weight | A measure shown as height or tint. In slice 1a: lines of code. |
 | Scene | The finished list of Plates and Blocks, with positions and, for each Block, the one it belongs to if any, that the Core hands the interface to draw. |
 | Pull request | Two Commits, a base and a head, plus the message that came with the head. |

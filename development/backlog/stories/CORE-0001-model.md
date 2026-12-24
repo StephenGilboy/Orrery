@@ -3,6 +3,7 @@ id: CORE-0001
 context: core
 epic: CORE
 title: The model and the Indexer trait
+status: done
 type: domain
 wave: 1
 branch: story/CORE-0001-model
