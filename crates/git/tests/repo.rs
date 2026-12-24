@@ -212,7 +212,7 @@ mod security {
         let mut fixture = Fixture::new().unwrap();
         let blob = hello(&fixture);
         let inner: [Entry; 2] = [
-            ("100644", b"\xff\\\n", &blob),
+            ("100644", b"\xff\\\n\xe2\x80\xae", &blob),
             ("100644", b"good.rs", &blob),
         ];
         let inner = fixture.tree(&inner).unwrap();
@@ -223,13 +223,13 @@ mod security {
             ("100644", b"../up", &blob),
             ("120000", b"/etc/passwd", &blob),
             ("100644", b"dir/good.rs", &blob),
-            ("40000", b"dir", &inner),
+            ("40000", b"d\nr", &inner),
             ("40000", b"\xfe", &inner),
             ("100644", b"z.rs", &blob),
         ];
         let head = commit_of(&mut fixture, &entries);
         let tree = tree_of(&fixture, &head).unwrap();
-        assert_eq!(paths(&tree), ["dir/good.rs", "z.rs"]);
+        assert_eq!(paths(&tree), ["d\nr/good.rs", "z.rs"]);
         let outside = "left out: it is not one path inside the Repository";
         let slash = "left out: its name holds a /";
         let bytes = "left out: its path is not UTF-8";
@@ -241,7 +241,7 @@ mod security {
             ("/etc/passwd", slash),
             ("dir/good.rs", slash),
             ("\\xfe", bytes),
-            ("dir/\\xff\\\\\\n", bytes),
+            ("d\\nr/\\xff\\\\\\n\\u{202e}", bytes),
         ];
         assert_eq!(refused(&tree), expected);
     }
@@ -333,6 +333,12 @@ mod security {
         let text = format!("commit 46\0tree {other}\n");
         plant(&fixture, &ObjectId::from(&head), text.as_bytes());
         assert_eq!(tree_of(&fixture, &head), Err(damaged(&head)));
+        // Another object in its place, and one that is too large to be read for this.
+        plant(&fixture, &ObjectId::from(&head), b"blob 6\0hello\n");
+        assert_eq!(tree_of(&fixture, &head), Err(damaged(&head)));
+        plant(&fixture, &ObjectId::from(&head), b"blob 2000001\0hello\n");
+        let unknown = RepoError::UnknownCommit(head.to_string());
+        assert_eq!(tree_of(&fixture, &head), Err(unknown));
     }
 
     #[test]
@@ -424,6 +430,29 @@ mod opening {
     }
 
     #[test]
+    fn given_a_config_for_one_worktree_when_it_is_opened_then_that_says_whether_it_is_bare() {
+        // `git sparse-checkout` in a linked worktree moves the setting there.
+        let extension = "[extensions]\n worktreeConfig = true\n";
+        for (bare, extension, opens) in [
+            (true, extension, false),
+            (false, extension, true),
+            (true, "", true),
+            (false, "", false),
+        ] {
+            let mut fixture = Fixture::new().unwrap();
+            fixture.commit(&[], "one", &[]).unwrap();
+            let config = format!("[core]\n bare = {}\n{extension}", !bare);
+            fixture.raw("config", config.as_bytes()).unwrap();
+            let own = format!("[core]\n bare = {bare}\n");
+            fixture.raw("config.worktree", own.as_bytes()).unwrap();
+            let given = Repository::open(fixture.folder()).map(|_| ());
+            let not = RepoError::NotARepository(fixture.folder().to_owned());
+            assert_eq!(given, if opens { Ok(()) } else { Err(not) });
+            assert!(Repository::open(&linked_worktree(&fixture)).is_ok());
+        }
+    }
+
+    #[test]
     fn given_a_linked_worktree_when_it_is_opened_then_it_reads_the_commits_of_its_repository() {
         let mut fixture = Fixture::new().unwrap();
         let files = [FixtureFile::file("a.rs", "hello\n")];
@@ -439,16 +468,34 @@ mod opening {
     }
 
     #[test]
-    fn given_a_repository_that_cannot_be_read_when_it_is_opened_then_it_says_why() {
+    fn given_a_repository_that_cannot_be_read_when_it_is_opened_then_it_says_why_and_quotes_nothing()
+     {
         let sha256 = "[core]\n repositoryformatversion = 1\n[extensions]\n objectFormat = sha256\n";
-        for (config, why) in [("[core\nbroken", "config"), (sha256, "sha256")] {
+        let remote = "[remote \"o\"]\n url = https://me:TOKEN@example.invalid/x\n";
+        let quote = format!("[core]\n bare = \"false\n{remote}");
+        let merge = format!("[core]\n bare = false\n<<<<<<< ours\n{remote}");
+        for (config, why) in [
+            (
+                "[core\nbroken",
+                "its config can't be understood near line 1",
+            ),
+            (&quote, "its config can't be understood near line"),
+            (&merge, "its config can't be understood near line 3"),
+            (sha256, "it does not name its objects by SHA-1"),
+            (
+                "[core]\n repositoryformatversion = 9\n",
+                "its format is not 0 or 1",
+            ),
+        ] {
             let fixture = Fixture::new().unwrap();
             fixture.raw("config", config.as_bytes()).unwrap();
-            let RepoError::CannotOpen { folder, reason } = refusal(fixture.folder()) else {
+            let refusal = refusal(fixture.folder());
+            assert!(!format!("{refusal} {refusal:?}").contains("TOKEN"));
+            let RepoError::CannotOpen { folder, reason } = refusal else {
                 panic!("{config} is refused for something else");
             };
             assert_eq!(folder, fixture.folder());
-            assert!(reason.to_lowercase().contains(why), "{reason}");
+            assert!(reason.starts_with(why), "{reason}");
         }
     }
 
@@ -564,8 +611,9 @@ mod trees {
             let budget = ByteCount::new(budget);
             reading(&fixture, |repo| repo.tree_within(&head, budget))
         };
-        // The outer tree and the inner one, read twice, then the paths d, e, \xff, d/a and e/a.
-        let needed = (28 + 28 + 29) + 29 + 29 + 1 + 1 + 1 + 3 + 3;
+        // The outer tree and the inner one, read twice, then the paths d, e, \xff, d/a and e/a,
+        // then the problem: "left out: its path is not UTF-8" at "\xff", escaped.
+        let needed = (28 + 28 + 29) + 29 + 29 + 1 + 1 + 1 + 3 + 3 + 31 + 4;
         assert_eq!(paths(&within(needed).unwrap()), ["d/a", "e/a"]);
         let too_large = Err(RepoError::TreeTooLarge(head.clone()));
         assert_eq!(within(needed - 1), too_large);

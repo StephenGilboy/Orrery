@@ -29,6 +29,7 @@ security:
   - "Given a few small trees that name each other billions of times, or one large tree that is named many times, when the tree is listed, then TreeTooLarge comes back before the work is done"
   - "Given an object whose bytes are not those of its id, one with a flipped bit or a header that lies about its size included, when it is read, then Damaged comes back, naming it, unless its header alone makes it too large, and nothing panics"
   - "Given a Repository that replaces one blob by another, when the first is read, then its own bytes come back"
+  - "Given a config that can't be understood and holds a password, when the Repository is opened, then the error says what is wrong and where, and quotes nothing of it"
 tasks:
   - "The fixture builder"
   - "Opening with the Repository's own config held off"

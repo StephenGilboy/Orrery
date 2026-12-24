@@ -8,8 +8,8 @@ use gix::objs::{Kind, TreeRefIter};
 
 use super::{ByteCount, RepoError, Repository};
 
-/// What one listing may take: the trees it reads, each time it reads one, and the paths it
-/// makes. Linux needs about a tenth of it (D-67).
+/// What one listing may take: the trees it reads, each time it reads one, the paths it makes
+/// and the problems it names. Linux needs about a tenth of it (D-67).
 const BUDGET: ByteCount = ByteCount::new(128_000_000);
 
 /// How git keeps a File.
@@ -87,9 +87,12 @@ impl Repository {
                 let path = match path_of(&prefix, &entry, &mut names) {
                     Ok(path) => path,
                     Err(what) => {
+                        let what = format!("left out: {what}");
+                        let place = escaped(prefix.as_bytes()) + &escaped(entry.filename);
+                        spend((what.len() + place.len()) as u64)?;
                         problems.push(Problem {
-                            what: format!("left out: {what}"),
-                            place: escaped(prefix.as_bytes()) + &escaped(entry.filename),
+                            what,
+                            place,
                             count: NonZeroU32::MIN,
                         });
                         continue;
@@ -138,13 +141,14 @@ fn path_of<'a>(
     Ok(path)
 }
 
-/// Text to show for a name that may be anything: what isn't UTF-8, control characters and
-/// backslashes are escaped.
+/// Text to show for a name that may be anything. What isn't UTF-8, control characters, marks
+/// that turn the direction of the text, and backslashes are escaped.
 fn escaped(name: &[u8]) -> String {
     let mut text = String::new();
     for chunk in name.utf8_chunks() {
         for letter in chunk.valid().chars() {
-            if letter.is_control() || letter == '\\' {
+            let turns = matches!(letter, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+            if letter.is_control() || turns || letter == '\\' {
                 text.extend(letter.escape_default());
             } else {
                 text.push(letter);

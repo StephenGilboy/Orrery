@@ -25,7 +25,7 @@ pub enum FixtureError {
     /// The text of an id is none.
     #[error(transparent)]
     Model(#[from] ModelError),
-    /// A tree entry names no object.
+    /// The text names no object.
     #[error("{0:?} is not the id of an object")]
     NotAnId(String),
 }
@@ -208,7 +208,10 @@ impl Fixture {
 
     /// Takes away an object, as a shallow clone lacks it.
     pub fn remove(&self, id: &ObjectId) -> Result<(), FixtureError> {
-        let (folder, name) = id.as_str().split_at(2);
+        let (folder, name) = id
+            .as_str()
+            .split_at_checked(2)
+            .ok_or_else(|| FixtureError::NotAnId(id.to_string()))?;
         let path = self.folder().join(".git/objects").join(folder).join(name);
         Ok(fs::remove_file(path)?)
     }

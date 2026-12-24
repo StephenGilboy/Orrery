@@ -1,4 +1,4 @@
-use core_rules::model::CommitId;
+use core_rules::model::{CommitId, Content};
 use gix::ObjectId;
 use gix::objs::{CommitRefIter, Data, Kind};
 
@@ -57,6 +57,12 @@ impl Repository {
             Some(header) if header.kind == Kind::Commit => self.read(id, Kind::Commit),
             None if self.git.common_dir().join("shallow").exists() => {
                 Err(RepoError::MissingObject(id.to_string()))
+            }
+            // A damaged Commit may say that it is something else. What is too large is not read
+            // to find out.
+            Some(header) if !Content::is_too_large(header.size.get()) => {
+                self.read(id, header.kind)?;
+                Err(RepoError::UnknownCommit(id.to_string()))
             }
             _ => Err(RepoError::UnknownCommit(id.to_string())),
         }
