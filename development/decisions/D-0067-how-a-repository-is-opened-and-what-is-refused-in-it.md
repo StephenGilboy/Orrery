@@ -8,7 +8,7 @@ Every object that is read is compared with its id, and another one is `Damaged`.
 
 A listing of a Commit may take 128,000,000 bytes, for the trees it reads, each time it reads one, the paths it makes and the problems it names. Over that it is `TreeTooLarge`. An entry with a path that is no `RepoPath`, with a `/` in its name or with the path of an earlier entry is left out and named as a problem.
 
-A short id is looked for among Commits only, so a blob or a tree with the same first characters doesn't make it ambiguous. A Commit that isn't there is `UnknownCommit`, or `MissingObject` in a shallow clone.
+A short id is looked for among Commits only, so a blob or a tree with the same first characters doesn't make it ambiguous. An object that shares it and can't be read is `Damaged`, since it could be the Commit that is meant. A Commit that isn't there is `UnknownCommit`, or `MissingObject` in a shallow clone.
 
 *Why:* The cache is keyed by blob id and never reads a blob again (D-13), so an id must always mean its own bytes. gix 0.91.0 returns the first part of a loose object whose header says too little, and git's replacements swap one blob for another. Trees that name each other can hold billions of Files in 5 KB. Linux needs about 10 MB of the budget, by estimate, and Polyphony 0.4 MB. Git stores nothing over 512 MiB as a delta, so no smaller File can need such an object. In Polyphony 43% of the Commits share four characters with some object and 4% with another Commit, and git itself takes the one Commit when it is asked for one.
 

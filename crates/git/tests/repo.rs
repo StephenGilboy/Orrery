@@ -894,7 +894,21 @@ mod short_ids {
         plant(&fixture, &(&one).into(), b"commit 3\0one");
         // The first of them, by id.
         assert_eq!(resolved(&fixture, "ca2d"), Err(damaged(&two)));
-        assert_eq!(resolved(&fixture, "ca2d4"), Ok(three));
+        assert_eq!(resolved(&fixture, "ca2d4"), Ok(three.clone()));
+        // There by name, and nothing that can be read.
+        fixture.remove(&(&three).into()).unwrap();
+        let path = format!("objects/ca/{}/inside", &three.as_str()[2..]);
+        fixture.raw(&path, b"").unwrap();
+        assert_eq!(resolved(&fixture, "ca2d4"), Err(damaged(&three)));
+    }
+
+    #[test]
+    fn an_id_is_not_unknown_when_the_objects_cannot_be_looked_through() {
+        let (fixture, _) = alike();
+        let folder = fixture.folder().join(".git/objects/ca");
+        fs::remove_dir_all(&folder).unwrap();
+        std::os::unix::fs::symlink("ca", &folder).unwrap();
+        assert_eq!(resolved(&fixture, "ca2d"), Err(damaged(&"ca2d")));
     }
 
     #[test]
