@@ -584,6 +584,11 @@ mod functions {
                 (None, Some((1, 1)), Some((2, 3))),
             ),
             (
+                "a doc on the first of the code's lines",
+                (Some((1, 1)), Some((1, 3)), Some((4, 5))),
+                (None, Some((1, 3)), Some((4, 5))),
+            ),
+            (
                 "a doc that ends on the code's first line",
                 (Some((1, 3)), Some((3, 4)), Some((5, 6))),
                 (Some((1, 2)), Some((3, 4)), Some((5, 6))),
@@ -623,7 +628,7 @@ mod functions {
                 name: name("f"),
             };
             let (added, removed) = (LineCount::new(added), LineCount::new(removed));
-            FunctionChange::new(id, edit, false, added, removed)
+            FunctionChange::new(id, edit, true, added, removed)
         };
         // When `impl A {` becomes `impl B {`, its methods have new names and no changed line.
         for (edit, added, removed) in [
@@ -636,7 +641,8 @@ mod functions {
             (DocOnly, 0, 1),
         ] {
             let change = of(edit, added, removed).unwrap();
-            assert_eq!(change.edit(), edit);
+            assert_eq!((change.edit(), change.is_test()), (edit, true));
+            assert_eq!(change.id().name, name("f"));
             assert_eq!(change.added(), LineCount::new(added));
             assert_eq!(change.removed(), LineCount::new(removed));
         }
@@ -779,6 +785,8 @@ mod parsed_files {
         accepted_as_json::<ParsedFile>(&json("Text", 2, 1, &[("f", 2), ("g", 1)]));
         accepted_as_json::<ParsedFile>(&json("Binary", 0, 0, &[]));
         accepted_as_json::<ParsedFile>(&json("TooLarge", 0, 0, &[]));
+        let turned = json("Text", 2, 0, &[("g", 1), ("f", 1)]);
+        assert_eq!(names(&serde_json::from_str(&turned).unwrap()), ["f", "g"]);
         for (json, reason) in [
             (json("Text", 2, 0, &[("f", 3)]), "outside"),
             (json("Text", 2, 0, &[("f", 1), ("f", 2)]), "twice"),
