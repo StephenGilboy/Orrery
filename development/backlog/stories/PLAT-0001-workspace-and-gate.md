@@ -20,7 +20,7 @@ paths:
   - "development/scripts/tests/gate/**"
   - ".github/workflows/check.yml"
 depends_on: []
-decisions: [D-10, D-21, D-23, D-29, D-35, D-40, D-41, D-55, D-57]
+decisions: [D-10, D-21, D-23, D-29, D-35, D-40, D-41, D-55, D-57, D-59]
 blocked_by_oq: []
 acceptance:
   - "check.sh exits 0 on the new workspace, locally and in CI, inside a container it builds from development/gate/Dockerfile, whose Ubuntu base image is pinned by digest and whose packages come from a dated snapshot of Ubuntu's archive"
@@ -29,6 +29,9 @@ acceptance:
   - "check.sh exits non-zero on an unwrap(), expect() or panic! outside tests and on an unsafe block anywhere; the first three pass inside tests"
   - "check.sh exits non-zero on any use of std::process or tokio::process in the workspace, tests included"
   - "A test reads the CI workflow and fails if it has a build step besides check.sh, names a container image of its own, or gives its token more than reading the contents"
+security:
+  - "Given a workflow, changed or added, that has a build step, a container, a wider token, an action not pinned by commit id or a trigger that runs with this repository's rights, when the gate runs, then it fails and names what it found"
+  - "Given a proxy address and a certificate in the environment, when the image is built and the gate runs, then neither the address nor the certificate is on a command line or in the image"
 tasks:
   - "The manifest, the seven crates and their empty modules"
   - "The lints and the process ban"
@@ -56,6 +59,8 @@ Seven crates under `crates/`: `core`, `git`, `index`, `store`, `service`, `app`,
 - A linked worktree's `.git` is a file that points into the main checkout. With only the worktree mounted, git inside the container says `not a git repository`. Mount the folder that `git rev-parse --git-common-dir` names too, at the same path and read-only.
 - The image needs Python 3 and git as well as the Rust toolchain: the Platform stories are Python scripts tested against small git repositories. The process ban is for Rust code in the workspace, not for these scripts.
 - `fn main` returns a `Result`, since `std::process::ExitCode` falls under the ban too.
+- A file under `crates/*/tests/` starts with a `//!` line and `#![cfg(test)]`. Without the first it fails on a missing doc comment; without the second its helpers may not use `unwrap`, since clippy counts only `#[test]` functions and `#[cfg(test)]` code as tests.
+- The process ban is clippy and a scan of the source text (D-59).
 - Until PLAT-0009 there is no runner for suites: `check.sh` runs this story's own suite, `development/scripts/tests/gate/`, by name. It prints each step's name as it starts, and ends with OK or with FAILED and the step.
 - Polyphony's `development/scripts/check.sh` is 999 lines, most of it for Workers and deploys. Take its shape, not the whole.
 - The first real call is CI on this story's own pull request. It changes `.github/` and `check.sh`, so Stephen merges it, and HUMAN-05 follows.
