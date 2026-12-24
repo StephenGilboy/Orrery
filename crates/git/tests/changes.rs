@@ -87,6 +87,7 @@ fn limits(bytes: u64, work: u64) -> DiffLimits {
     DiffLimits {
         bytes: ByteCount::new(bytes),
         work,
+        ..DiffLimits::USUAL
     }
 }
 
@@ -232,10 +233,11 @@ mod security {
 
     #[test]
     fn given_a_crafted_pair_with_many_hunks_when_its_diff_is_read_then_it_is_refused() {
-        // Two Files under 2 MB that pack to little. To place their Hunks took 18 seconds.
-        let end = "\n".repeat(1_920_000);
-        let old = format!("{}E\n{end}", "\n".repeat(22_000));
-        let new = format!("{}E\n{end}", "x\n\n".repeat(22_000));
+        // Two Files under 2 MB that pack to little. To place their Hunks would take 2 minutes in
+        // a release build and far longer here, so this also shows that none is placed first.
+        let end = "\n".repeat(1_050_000);
+        let old = format!("{}E\n{end}", "\n".repeat(300_000));
+        let new = format!("{}E\n{end}", "x\n\n".repeat(300_000));
         let (fixture, base, head) =
             commits(&[FILE("f", old.as_bytes())], &[FILE("f", new.as_bytes())]);
         let given = within(&fixture, &base, &head, DiffLimits::USUAL);
@@ -258,7 +260,151 @@ mod security {
 
     #[test]
     fn the_usual_limits_are_those_of_d_74() {
-        assert_eq!(DiffLimits::USUAL, limits(512_000_000, 10_000_000_000));
+        let usual = DiffLimits {
+            bytes: ByteCount::new(512_000_000),
+            work: 10_000_000_000,
+            rename_bytes: ByteCount::new(64_000_000),
+            rename_steps: 500_000_000,
+        };
+        assert_eq!(DiffLimits::USUAL, usual);
+    }
+
+    /// One File is moved, one is moved and edited, and one is edited and has another name.
+    fn three_renames() -> (Fixture, CommitId, CommitId) {
+        let old = [
+            FILE("a/edited", b"1\n2\n3\n4\n"),
+            FILE("a/moved", b"5\n"),
+            FILE("a/other", b"6\n7\n8\n"),
+        ];
+        let new = [
+            FILE("b/edited", b"1\n2\n3\nx\n"),
+            FILE("b/moved", b"5\n"),
+            FILE("b/named", b"6\n7\ny\nz\n"),
+        ];
+        commits(&old, &new)
+    }
+
+    /// How many are renamed, and the problems with their places.
+    fn found(diff: &Diff) -> (usize, Vec<(&str, &str)>) {
+        let renames = diff.files().iter().filter(|file| file.old_path().is_some());
+        let problems = diff.problems().iter();
+        let problems = problems.map(|problem| (&*problem.place, &*problem.what));
+        (renames.count(), problems.collect())
+    }
+
+    const CUT_SHORT: (&str, &str) = (
+        ".",
+        "too much has changed to look for every renamed File: some may be listed as deleted and added",
+    );
+
+    #[test]
+    fn given_too_many_bytes_to_look_for_renames_when_the_diff_is_read_then_a_problem_says_so() {
+        let (fixture, base, head) = three_renames();
+        // Three Files of 8 bytes and one of 6, and 2,000 for the size of each. One that is only
+        // moved is not looked at. The two of one name come first.
+        for (bytes, renames) in [(8_030, 3), (8_029, 2), (4_016, 2), (4_015, 1), (0, 1)] {
+            let limits = DiffLimits {
+                rename_bytes: ByteCount::new(bytes),
+                ..DiffLimits::USUAL
+            };
+            let diff = within(&fixture, &base, &head, limits).unwrap();
+            let problems = if renames < 3 { vec![CUT_SHORT] } else { vec![] };
+            assert_eq!(found(&diff), (renames, problems), "{bytes}");
+            // What was not found is still there.
+            assert_eq!(diff.files().len(), 3 + 3 - renames);
+        }
+    }
+
+    #[test]
+    fn given_files_of_too_different_a_size_when_renames_are_looked_for_then_they_are_not_read() {
+        let old = [FILE("a", b"1\n2\n3\n4\n5\n")];
+        let new = [FILE("b", b"1\n2\n"), FILE("c", b"2\n3\n")];
+        let (fixture, base, head) = commits(&old, &new);
+        // The size of each of the three is looked up once.
+        for (bytes, problems) in [(6_000, vec![]), (5_999, vec![CUT_SHORT])] {
+            let limits = DiffLimits {
+                rename_bytes: ByteCount::new(bytes),
+                rename_steps: 0,
+                ..DiffLimits::USUAL
+            };
+            let diff = within(&fixture, &base, &head, limits).unwrap();
+            assert_eq!(found(&diff), (0, problems));
+        }
+    }
+
+    #[test]
+    fn given_too_many_lines_to_look_for_renames_when_the_diff_is_read_then_a_problem_says_so() {
+        let (fixture, base, head) = three_renames();
+        // Four lines on each side, and then three and four.
+        for (rename_steps, renames) in [(15, 3), (14, 2), (8, 2), (7, 1)] {
+            let limits = DiffLimits {
+                rename_steps,
+                ..DiffLimits::USUAL
+            };
+            let diff = within(&fixture, &base, &head, limits).unwrap();
+            let problems = if renames < 3 { vec![CUT_SHORT] } else { vec![] };
+            assert_eq!(found(&diff), (renames, problems), "{rename_steps}");
+        }
+    }
+
+    #[test]
+    fn given_more_than_a_million_pairs_when_the_diff_is_read_then_a_problem_says_so() {
+        // Links are pairs like all others, and cost nothing to compare.
+        let links = |side: &str, count: usize| -> Vec<FixtureFile> {
+            let names = (0..count).map(|at| format!("{side}{at}"));
+            names.map(|name| FixtureFile::link(&name, &name)).collect()
+        };
+        let mut old = links("old", 999);
+        let mut new = links("new", 999);
+        old.push(FILE("one", b"1\n2\n3\n"));
+        new.push(FILE("other", b"1\n2\nx\n"));
+        let (fixture, base, head) = commits(&old, &new);
+        let diff = diff_of(&fixture, &base, &head).unwrap();
+        assert_eq!(found(&diff), (1, vec![]));
+        new.push(FixtureFile::link("one more", "1"));
+        let (fixture, base, head) = commits(&old, &new);
+        let diff = diff_of(&fixture, &base, &head).unwrap();
+        assert_eq!(found(&diff), (0, vec![CUT_SHORT]));
+    }
+
+    #[test]
+    fn given_many_new_files_and_one_that_is_gone_when_the_diff_is_read_then_each_is_compared() {
+        let new: Vec<FixtureFile> = (0..1_001)
+            .map(|at| FILE(&format!("b/{at:04}"), format!("1\n2\n{at}\n").as_bytes()))
+            .collect();
+        let (fixture, base, head) = commits(&[FILE("a", b"1\n2\nx\n")], &new);
+        let diff = diff_of(&fixture, &base, &head).unwrap();
+        assert_eq!(found(&diff), (1, vec![]));
+    }
+
+    #[test]
+    fn given_one_file_and_two_like_it_when_renames_are_looked_for_then_it_is_read_once() {
+        let new = [FILE("b", b"1\n3\n"), FILE("c", b"1\n4\n")];
+        let (fixture, base, head) = commits(&[FILE("a", b"1\n2\n")], &new);
+        for (bytes, answer) in [(6_012, (1, vec![])), (6_011, (0, vec![CUT_SHORT]))] {
+            let limits = DiffLimits {
+                rename_bytes: ByteCount::new(bytes),
+                ..DiffLimits::USUAL
+            };
+            let diff = within(&fixture, &base, &head, limits).unwrap();
+            assert_eq!(found(&diff), answer);
+        }
+    }
+
+    #[test]
+    fn given_a_blob_that_is_missing_when_renames_are_looked_for_then_it_is_named() {
+        let mut fixture = Fixture::new().unwrap();
+        let gone = ObjectId::new(NOWHERE);
+        let blob = fixture.object(ObjectKind::Blob, b"1\n").unwrap();
+        let mut commit = |name: &[u8], id: &ObjectId| {
+            let tree = fixture.tree(&[("100644", name, id)]).unwrap();
+            fixture.commit_of(&tree, &[], "one").unwrap()
+        };
+        let (base, head) = (commit(b"a", &blob), commit(b"b", &gone));
+        let missing = Err(DiffError::Repo(RepoError::MissingObject(
+            NOWHERE.to_owned(),
+        )));
+        assert_eq!(diff_of(&fixture, &base, &head), missing);
     }
 
     #[test]
@@ -437,27 +583,15 @@ mod files {
 
     #[test]
     fn an_added_and_a_deleted_file_are_one_hunk_each() {
-        let old = [
-            FILE("d/empty", b""),
-            FILE("d/gone", b"1\n2\n3"),
-            FILE("same", b"0\n"),
-        ];
-        let new = [
-            FILE("a/bare", b""),
-            FILE("a/new", b"4\n5\n"),
-            FILE("same", b"0\n"),
-        ];
+        let old = [FILE("d/gone", b"1\n2\n3"), FILE("same", b"0\n")];
+        let new = [FILE("a/new", b"4\n5\n"), FILE("same", b"0\n")];
         let given = between(&old, &new);
         assert!(given.problems().is_empty());
-        let given: Vec<String> = told(&given)
-            .into_iter()
-            .filter(|line| line.contains("+0 -3") || line.contains("+2 -0"))
-            .collect();
         let expected = [
             "a/new added Text +2 -0 none>1-2",
             "d/gone deleted Text +0 -3 1-3>none",
         ];
-        assert_eq!(given, expected);
+        assert_eq!(told(&given), expected);
         let empty = between(&[], &[FILE("empty", b"")]);
         assert_eq!(told(&empty), ["empty added Text +0 -0"]);
         let empty = between(&[FILE("empty", b"")], &[]);
@@ -627,6 +761,351 @@ mod files {
             }
             expected.sort();
             prop_assert_eq!(listed, expected);
+        }
+    }
+}
+
+/// What is renamed is what git gives by default. Each case was tried with git 2.43, and the last
+/// line without a newline with what its release notes say of 2.44.
+mod renames {
+    use super::*;
+
+    /// Lines of ten bytes, one for each letter.
+    fn lines(letters: &str) -> Vec<u8> {
+        let lines = letters.chars().map(|letter| format!("{letter}........\n"));
+        lines.collect::<String>().into_bytes()
+    }
+
+    fn files(files: &[(&str, &str)]) -> Vec<FixtureFile> {
+        let files = files.iter();
+        files
+            .map(|(path, letters)| FILE(path, &lines(letters)))
+            .collect()
+    }
+
+    /// Where each File comes from: `new<old` if it is renamed, `+new` or `-old` if not.
+    fn moves(old: &[FixtureFile], new: &[FixtureFile]) -> String {
+        let diff = between(old, new);
+        assert!(diff.problems().is_empty());
+        let moves = diff.files().iter().map(|file| match file.status() {
+            FileStatus::Added => format!("+{}", file.path()),
+            FileStatus::Deleted => format!("-{}", file.path()),
+            FileStatus::Modified => file.path().to_string(),
+            FileStatus::Renamed { from } => format!("{}<{from}", file.path()),
+        });
+        moves.collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn a_renamed_file_is_reported_once_with_both_paths_and_the_hunks_of_its_edit() {
+        let old = [
+            FILE("a", b"1\n2\n3\n"),
+            FILE("c", b"4\n"),
+            FILE("e", b"\0\n7\n8\n"),
+            FILE("g", b"5\n6\n"),
+        ];
+        let new = [
+            FILE("b", b"1\n2\nx\ny\n"),
+            FixtureFile::executable("d", "4\n"),
+            FILE("f", b"\0\n7\n9\n"),
+            FixtureFile::executable("h", "5\n0\n"),
+        ];
+        let expected = [
+            "b from a Text +2 -1 3-3>3-4",
+            "d from c Text +0 -0",
+            "f from e Binary +0 -0",
+            "h from g Text +1 -1 2-2>2-2",
+        ];
+        assert_eq!(told(&between(&old, &new)), expected);
+    }
+
+    #[test]
+    fn of_equal_files_the_one_with_its_name_is_taken_and_else_the_first_unused() {
+        for (old, new, expected) in [
+            (&["x/a", "y/b"][..], &["z/b"][..], "-x/a z/b<y/b"),
+            (&["a", "b"], &["c", "d"], "c<a d<b"),
+            (&["a"], &["b", "c"], "b<a +c"),
+            (&["a/b/f", "c/d/g"], &["p/q/g"], "-a/b/f p/q/g<c/d/g"),
+            // The first new File takes `b`, which the second would have had by its name.
+            (
+                &["a/x", "b/y"],
+                &["c/x", "d/x", "e/y"],
+                "c/x<a/x d/x<b/y +e/y",
+            ),
+            (
+                &["a/x", "b/x", "c/y"],
+                &["d/x", "e/x"],
+                "-c/y d/x<a/x e/x<b/x",
+            ),
+        ] {
+            let all = |paths: &[&str]| -> Vec<FixtureFile> {
+                paths.iter().map(|path| FILE(path, b"same\n")).collect()
+            };
+            assert_eq!(moves(&all(old), &all(new)), expected);
+        }
+        assert_eq!(moves(&[FILE("a", b"")], &[FILE("b", b"")]), "b<a");
+    }
+
+    #[test]
+    fn of_very_many_equal_files_each_is_still_found_by_its_name() {
+        // Git gives up on the names after about a hundred.
+        let all = |folder: &str| -> Vec<FixtureFile> {
+            let paths = (0..3_000).map(|at| format!("{folder}/{at:04}"));
+            paths.map(|path| FILE(&path, b"same\n")).collect()
+        };
+        let old = all("a");
+        let new = [&all("b")[2_500..], &[FILE("b/x", b"same\n")]].concat();
+        let diff = between(&old, &new);
+        let renamed = diff.files().iter();
+        let renamed = renamed.filter_map(|file| Some((file.path(), file.old_path()?)));
+        let renamed: Vec<(String, String)> = renamed
+            .map(|(to, from)| (to.to_string(), from.to_string()))
+            .collect();
+        let mut expected: Vec<(String, String)> = (2_500..3_000)
+            .map(|at| (format!("b/{at:04}"), format!("a/{at:04}")))
+            .collect();
+        expected.push(("b/x".to_owned(), "a/0000".to_owned()));
+        assert_eq!(renamed, expected);
+    }
+
+    #[test]
+    fn a_file_is_renamed_if_half_of_the_larger_one_is_the_same() {
+        for (old, new, expected) in [
+            ("abcd", "abxy", "b<a"),
+            ("abcd", "ab", "b<a"),
+            ("ab", "abcd", "b<a"),
+            ("abcd", "axyz", "-a +b"),
+            // Lines count as often as both have them, in any order.
+            ("aabb", "bbca", "b<a"),
+            ("abbb", "aaab", "b<a"),
+            ("aaaa", "abcd", "-a +b"),
+            ("abcd", "aaaa", "-a +b"),
+        ] {
+            let (old, new) = (FILE("a", &lines(old)), FILE("b", &lines(new)));
+            assert_eq!(moves(&[old], &[new]), expected);
+        }
+        // Twenty bytes of 40, and of 41, on either side.
+        let one_more = [lines("abx"), b"y.........\n".to_vec()].concat();
+        let (one, other) = (FILE("a", &lines("abcd")), FILE("a", &one_more));
+        assert_eq!(moves(&[one], &[FILE("b", &one_more)]), "-a +b");
+        assert_eq!(moves(&[other], &[FILE("b", &lines("abcd"))]), "-a +b");
+        // 500 bytes of 1,000, and of 1,001.
+        let half = |other: &str, last: &str| {
+            let half = lines("a").repeat(50);
+            [half, lines(other).repeat(50), last.into()].concat()
+        };
+        let old = FILE("a", &half("b", ""));
+        let old = &[old];
+        assert_eq!(moves(old, &[FILE("b", &half("c", ""))]), "b<a");
+        assert_eq!(moves(old, &[FILE("b", &half("c", "\n"))]), "-a +b");
+    }
+
+    #[test]
+    fn the_only_two_files_of_one_name_go_together_if_three_quarters_are_the_same() {
+        // `y/z` is more alike to the old File than `y/a` is.
+        let old = files(&[("x/a", "abcdefgh")]);
+        let enough = files(&[("y/a", "abcdef12"), ("y/z", "abcdefg1")]);
+        assert_eq!(moves(&old, &enough), "y/a<x/a +y/z");
+        let less = files(&[("y/a", "abcde123"), ("y/z", "abcdefg1")]);
+        assert_eq!(moves(&old, &less), "+y/a y/z<x/a");
+        // With a second File of that name on either side it is no longer the only one.
+        let twice = files(&[
+            ("w/a", "12345678"),
+            ("y/a", "abcdef12"),
+            ("y/z", "abcdefg1"),
+        ]);
+        assert_eq!(moves(&old, &twice), "+w/a +y/a y/z<x/a");
+        let old = files(&[("w/a", "12345678"), ("x/a", "abcdefgh")]);
+        assert_eq!(moves(&old, &enough), "-w/a +y/a y/z<x/a");
+        // One that was moved without an edit no longer counts.
+        let old = files(&[("w/a", "12345678"), ("x/a", "abcdefgh")]);
+        let new = files(&[("v", "12345678"), ("y/a", "abcdef12"), ("y/z", "abcdefg1")]);
+        assert_eq!(moves(&old, &new), "v<w/a y/a<x/a +y/z");
+    }
+
+    #[test]
+    fn of_all_pairs_the_most_alike_go_first() {
+        for (old, new, expected) in [
+            // The second new File is more alike to `a`, so the first gets what is left.
+            (
+                &[("a", "abcdefgh"), ("b", "abcd1234")][..],
+                &[("m", "abcdef12"), ("n", "abcdefg1")][..],
+                "m<b n<a",
+            ),
+            // Equally alike: an equal name first, then the first new path, then the first old.
+            (
+                &[("a/k", "abcd"), ("b/k", "abcd12345")],
+                &[("m/x", "abce"), ("n/k", "abcf"), ("o/k", "wxyz")],
+                "-b/k +m/x n/k<a/k +o/k",
+            ),
+            (&[("a", "abcd")], &[("m", "abce"), ("n", "abcf")], "m<a +n"),
+            (&[("a", "abce"), ("b", "abcf")], &[("m", "abcd")], "-b m<a"),
+        ] {
+            assert_eq!(moves(&files(old), &files(new)), expected);
+        }
+    }
+
+    #[test]
+    fn a_new_file_is_held_against_its_four_most_alike_only() {
+        // Each of the first four goes with a new File of its own. The fifth is the next best for
+        // `z`, and is not looked at any more.
+        let old = files(&[
+            ("a", "abcdefgh1"),
+            ("b", "abcdefgh2"),
+            ("c", "abcdefgh3"),
+            ("d", "abcdefgh4"),
+            ("e", "abcdefg56"),
+        ]);
+        let new = |last: &'static str| {
+            files(&[
+                ("m", "abcdefgh1x"),
+                ("n", "abcdefgh2x"),
+                ("o", "abcdefgh3x"),
+                ("p", "abcdefgh4x"),
+                ("z", last),
+            ])
+        };
+        let given = moves(&old, &new("abcdefghi"));
+        assert_eq!(given, "-e m<a n<b o<c p<d +z");
+        // As alike as the fourth is not enough, and more alike is.
+        let given = moves(&old, &new("abcdefg5i"));
+        assert_eq!(given, "m<a n<b o<c p<d z<e");
+        // The fourth is still looked at.
+        let mut three = new("abcdefghi");
+        three.remove(3);
+        assert_eq!(moves(&old, &three), "-e m<a n<b o<c z<d");
+    }
+
+    #[test]
+    fn of_five_equally_alike_files_git_s_choice_is_taken() {
+        // The first four are kept, alike or not. The fifth takes the place of the first of the
+        // worst, `a`, and so comes before `b`.
+        let old = files(&[
+            ("a", "qwe"),
+            ("b", "1234"),
+            ("c", "rty"),
+            ("d", "uio"),
+            ("e", "1235"),
+        ]);
+        let given = moves(&old, &files(&[("z", "1236")]));
+        assert_eq!(given, "-a -b -c -d z<e");
+        // With `a` as alike as they are, `c` is the first of the worst, and `a` stays first.
+        let old = [&files(&[("a", "1237")]), &old[1..]].concat();
+        let given = moves(&old, &files(&[("z", "1236")]));
+        assert_eq!(given, "-b -c -d -e z<a");
+        // An equally good one takes no place, but for one with the same name.
+        let half = |last| {
+            files(&[
+                ("a", "12ab"),
+                ("b", "12cd"),
+                ("c", "12ef"),
+                ("d", "12gh"),
+                (last, "12ij"),
+            ])
+        };
+        let new = files(&[("z", "12xy")]);
+        assert_eq!(moves(&half("e"), &new), "-b -c -d -e z<a");
+        assert_eq!(moves(&half("e/z"), &new), "-a -b -c -d z<e/z");
+    }
+
+    #[test]
+    fn line_endings_long_lines_and_the_last_line_count_as_in_git() {
+        // The CR of a CRLF doesn't count as a change, and does in a binary File.
+        let (unix, dos) = (b"ab\ncd\nef\n", b"ab\r\ncd\r\nef\r\n");
+        assert_eq!(moves(&[FILE("a", unix)], &[FILE("b", dos)]), "b<a");
+        assert_eq!(moves(&[FILE("a", dos)], &[FILE("b", unix)]), "b<a");
+        let binary = |bytes: &[u8]| [b"\0\n", bytes].concat();
+        let (unix, dos) = (binary(unix), binary(dos));
+        assert_eq!(moves(&[FILE("a", &unix)], &[FILE("b", &dos)]), "-a +b");
+        // A line of 129 bytes is two pieces of 64 and its end.
+        let long = |start: char, end: char| {
+            let line = format!(
+                "{}{}\n",
+                start.to_string().repeat(64),
+                end.to_string().repeat(64)
+            );
+            FILE(if start == end { "a" } else { "b" }, line.as_bytes())
+        };
+        let last = |end: &str| format!("{}{end}", "x".repeat(65)).into_bytes();
+        assert_eq!(moves(&[long('y', 'y')], &[long('y', 'z')]), "b<a");
+        let (one, other) = (FILE("a", &last("1")), FILE("b", &last("2")));
+        assert_eq!(moves(&[one], &[other]), "b<a");
+        // A last line without a newline is a line, and not the same one as with it.
+        assert_eq!(
+            moves(&[FILE("a", b"1\n2345")], &[FILE("b", b"x\n2345")]),
+            "b<a"
+        );
+        assert_eq!(
+            moves(&[FILE("a", b"1\n2345")], &[FILE("b", b"x\n2345\n")]),
+            "-a +b"
+        );
+    }
+
+    #[test]
+    fn a_link_and_a_submodule_are_renamed_only_whole_and_to_their_own_kind() {
+        let commit = |digit: &str| CommitId::new(&digit.repeat(40)).unwrap();
+        let link = |path| FixtureFile::link(path, "to/a/long/target");
+        let submodule = |path, digit| FixtureFile::submodule(path, &commit(digit));
+        assert_eq!(moves(&[link("a")], &[link("b")]), "b<a");
+        assert_eq!(moves(&[submodule("a", "1")], &[submodule("b", "1")]), "b<a");
+        assert_eq!(
+            moves(&[submodule("a", "1")], &[submodule("b", "2")]),
+            "-a +b"
+        );
+        let file = |path| FILE(path, b"to/a/long/target");
+        assert_eq!(moves(&[file("a")], &[link("b")]), "-a +b");
+        assert_eq!(moves(&[link("a")], &[file("b")]), "-a +b");
+        // One line of two is the same, which would do for a File.
+        let two = |path, end| FixtureFile::link(path, &format!("a line\n{end}"));
+        assert_eq!(moves(&[two("a", "1")], &[two("b", "2")]), "-a +b");
+        let edited = FILE("b", b"a line\n2");
+        assert_eq!(moves(&[two("a", "1")], &[edited]), "-a +b");
+    }
+
+    #[test]
+    fn a_file_over_2_mb_is_renamed_only_without_an_edit() {
+        let large = |path: &str, last: &[u8]| {
+            let bytes = [&b"line\n".repeat(400_000)[..], last].concat();
+            FILE(path, &bytes)
+        };
+        assert_eq!(moves(&[large("a", b"1")], &[large("b", b"1")]), "b<a");
+        let bytes = [&b"line\n".repeat(400_000)[..], b"1"].concat();
+        let run = FixtureFile::executable("b", &bytes);
+        assert_eq!(moves(&[large("a", b"1")], &[run]), "b<a");
+        assert_eq!(moves(&[large("a", b"1")], &[large("b", b"2")]), "-a +b");
+        assert_eq!(moves(&[large("a", b"")], &[large("b", b"2")]), "-a +b");
+        let edited = [&b"line\n".repeat(399_999)[..], b"LINE\n"].concat();
+        assert_eq!(moves(&[large("a", b"")], &[FILE("b", &edited)]), "b<a");
+    }
+
+    #[test]
+    fn a_file_that_both_commits_have_at_its_path_is_never_the_source_or_the_target() {
+        let old = [FILE("a", &lines("abcd"))];
+        let link = FixtureFile::link("a", "b");
+        let new = [link, FILE("b", &lines("abcd"))];
+        assert_eq!(moves(&old, &new), "a +b");
+        assert_eq!(moves(&new, &old), "a -b");
+        // A copy is an added File.
+        let new = [FILE("a", &lines("abcd")), FILE("b", &lines("abcd"))];
+        assert_eq!(moves(&old, &new), "+b");
+    }
+
+    #[test]
+    fn whatever_the_config_says_about_renames_the_answer_is_the_same() {
+        let old = files(&[("a", "abcd"), ("c", "1234")]);
+        let new = files(&[("b", "abxy"), ("d", "1239")]);
+        let (fixture, base, head) = commits(&old, &new);
+        for renames in ["false", "copies"] {
+            let config =
+                format!("[core]\n bare = false\n[diff]\n renames = {renames}\n renameLimit = 1\n");
+            fixture.raw("config", config.as_bytes()).unwrap();
+            let diff = diff_of(&fixture, &base, &head).unwrap();
+            let from: Vec<_> = diff
+                .files()
+                .iter()
+                .map(|file| file.old_path().unwrap().as_str())
+                .collect();
+            assert_eq!(from, ["a", "c"]);
         }
     }
 }
