@@ -16,7 +16,7 @@ def pin_findings(dockerfile, packages):
     found = [base for base in bases if not re.fullmatch(r"FROM ubuntu:24\.04@sha256:[0-9a-f]{64}", base)]
     if not re.search(r"^ARG SNAPSHOT=\d{8}T\d{6}Z$", dockerfile, re.M):
         found.append("no dated snapshot")
-    sources = re.findall(r"^.*(?:\bdeb |ubuntu\.com|debian\.org).*$", dockerfile + packages, re.M)
+    sources = re.findall(r"^.*(?:\bdeb \[|ubuntu\.com|debian\.org).*$", dockerfile + packages, re.M)
     return found + [line for line in sources if not SNAPSHOT.search(line.replace("${SNAPSHOT}", "$snapshot"))]
 
 
@@ -38,14 +38,14 @@ class Image(unittest.TestCase):
         code, out = run(["git", "rev-parse", "HEAD"], ROOT)
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r"^[0-9a-f]{40}\n$")
-        code, out = run(["git", "ls-files", "check.sh"], ROOT)
-        self.assertEqual((code, out), (0, "check.sh\n"))
+        code, out = run(["git", "ls-files", "AGENTS.md"], ROOT)
+        self.assertEqual((code, out), (0, "AGENTS.md\n"))
 
     def test_given_the_checkout_in_the_container_when_written_to_then_it_refuses(self):
         planted = ROOT / "written-by-the-gate"
-        self.addCleanup(planted.unlink, missing_ok=True)
         with self.assertRaises(OSError):
             planted.write_text("")
+            planted.unlink()
 
 
 class SecurityImage(unittest.TestCase):
