@@ -102,6 +102,7 @@ fn given_what_the_app_changed_since_when_removed_then_only_our_server_goes() {
     let mut changed = settings(&places);
     changed["later"] = json!(true);
     changed["mcpServers"]["newer"] = json!({"command": "newer"});
+    changed["mcpServers"]["newest"] = json!({"command": "newest"});
     fs::write(&places.settings, changed.to_string()).unwrap();
     remove(&places).unwrap();
     changed["mcpServers"]
@@ -257,7 +258,7 @@ fn given_lines_of_an_earlier_try_when_set_up_then_check_does_not_count_them() {
 fn given_each_state_of_the_run_when_checked_then_it_says_how_far_it_came() {
     let folder = Folder::new();
     let places = with_settings(&folder, OTHERS);
-    assert!(check(&places).unwrap_err().contains("setup"));
+    assert!(check(&places).unwrap_err().contains("Run setup first"));
     setup(&places).unwrap();
     write_log(&places, &[(1, "a", Event::Started)]);
     assert!(check(&places).unwrap_err().contains("did not connect"));
@@ -294,4 +295,13 @@ fn given_a_log_when_removed_then_every_line_of_it_is_printed() {
     );
     let lines = fs::read_to_string(&places.log).unwrap();
     assert!(remove(&places).unwrap().contains(&lines));
+}
+
+#[test]
+fn given_settings_that_are_read_only_when_set_up_then_that_is_a_gap() {
+    let folder = Folder::new();
+    let places = with_settings(&folder, OTHERS);
+    fs::set_permissions(&places.settings, fs::Permissions::from_mode(0o444)).unwrap();
+    assert!(setup(&places).unwrap_err().contains("can't be written"));
+    assert_eq!(names(&folder), ["claude_desktop_config.json"]);
 }

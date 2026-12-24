@@ -34,7 +34,6 @@ where
     let input = Noticing {
         input,
         log: log.clone(),
-        ended: false,
     };
     let ping = Ping {
         log,
@@ -52,7 +51,6 @@ where
 struct Noticing<R> {
     input: R,
     log: Log,
-    ended: bool,
 }
 
 impl<R: AsyncRead + Unpin> AsyncRead for Noticing<R> {
@@ -63,8 +61,7 @@ impl<R: AsyncRead + Unpin> AsyncRead for Noticing<R> {
     ) -> Poll<std::io::Result<()>> {
         let before = buf.filled().len();
         let read = Pin::new(&mut self.input).poll_read(cx, buf);
-        if matches!(read, Poll::Ready(Ok(()))) && buf.filled().len() == before && !self.ended {
-            self.ended = true;
+        if matches!(read, Poll::Ready(Ok(()))) && buf.filled().len() == before {
             self.log.write(Event::StdinClosed);
         }
         read
