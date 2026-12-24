@@ -79,9 +79,12 @@ pub fn setup(places: &Places) -> Result<String, String> {
     if fs::metadata(&places.settings).is_ok_and(|file| file.permissions().readonly()) {
         gaps.push(format!("{settings} can't be written"));
     }
-    let mut taken = vec![places.copy(), new(&places.settings), new(&places.real())];
+    let beside = [places.copy(), new(&places.settings), new(&places.real())];
+    // By their real paths, since one folder can have two spellings, as /var has on macOS.
+    let real = beside.iter().filter_map(|path| fs::canonicalize(path).ok());
+    let mut taken: Vec<_> = real.filter(|path| path.is_dir()).collect();
     taken.dedup();
-    for path in taken.iter().filter(|path| path.is_dir()) {
+    for path in taken {
         gaps.push(format!("{} is a folder and in the way", path.display()));
     }
     let safe = places.copy_can_go(

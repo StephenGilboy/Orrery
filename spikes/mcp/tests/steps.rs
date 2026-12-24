@@ -226,6 +226,18 @@ fn given_several_gaps_when_set_up_then_all_are_listed_and_nothing_is_changed() {
     assert_eq!(fs::read_to_string(&places.settings).unwrap(), "[]");
 }
 
+/// On macOS every temporary folder has two spellings, since /var is a link.
+#[test]
+fn given_a_folder_reached_through_a_link_when_set_up_then_each_gap_is_listed_once() {
+    let folder = Folder::new();
+    let mut places = with_settings(&folder, OTHERS);
+    std::os::unix::fs::symlink(folder.path("Claude"), folder.path("link")).unwrap();
+    places.settings = folder.path("link/claude_desktop_config.json");
+    fs::create_dir(folder.path("Claude/claude_desktop_config.json.new")).unwrap();
+    let said = setup(&places).unwrap_err();
+    assert_eq!(said.matches("\n- ").count(), 1, "{said}");
+}
+
 #[test]
 fn given_no_folder_of_the_app_when_set_up_then_it_says_so_and_makes_none() {
     let folder = Folder::new();
