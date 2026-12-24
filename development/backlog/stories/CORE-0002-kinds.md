@@ -3,6 +3,7 @@ id: CORE-0002
 context: core
 epic: CORE
 title: Kinds
+status: done
 type: domain
 wave: 2
 branch: story/CORE-0002-kinds
