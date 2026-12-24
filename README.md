@@ -1,5 +1,30 @@
 # Orrery
 
-A desktop app for understanding a codebase: a 3D map of its systems and functions, and a walkthrough of one pull request at a time.
+A desktop app for understanding a codebase: a 3D map you can move through, and a walkthrough of one change at a time.
 
-Orrery is planned and not built yet.
+**Status:** planned, and nothing to run yet. The first story is being built.
+
+## The vision
+
+Understanding a codebase used to mean holding it in your head: its state, its pieces, how they connect, and being able to walk through it. Agents now write code faster than anyone can build that picture. Orrery gives the picture back, as something you can see.
+
+**One map that holds still.** The map is a 3D space made of abstract shapes, not a picture of buildings. You zoom in one continuous move, from the whole system to an application, a process, a function and a type. Nothing jumps on the way, so you keep your place.
+
+**Big things made of small things.** Functional programming builds a program by composing small functions. On the map you see it happen: small functions fit together into larger ones.
+
+**One path at a time.** You walk one change, or one path through the code. Fixed rules decide what you see. Claude explains it. Only you say when you understand it.
+
+**Nothing is decoration.** Every part of the picture is there to help you understand. If it doesn't, it doesn't belong.
+
+## Where it is now
+
+The vision is where Orrery is heading. The first milestone is smaller: open one pull request, see what it touches on the map, and walk it step by step. The continuous zoom comes later and is still being designed.
+
+- [What Orrery is, what it isn't, and its milestones](requirements/product.md)
+- [What the words mean](GLOSSARY.md)
+- [Where the work stands](development/orchestrator.md#state)
+- [How it gets built](AGENTS.md)
+
+## Licence
+
+[PolyForm Noncommercial 1.0.0](LICENSE)
