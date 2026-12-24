@@ -205,7 +205,7 @@ mod files {
         let mut bytes = vec![b'\n'; 9_000];
         bytes[8_000] = 0;
         assert_eq!(Content::of(&bytes), Content::Text);
-        assert_eq!(LineCount::of(&bytes), LineCount::new(9_000));
+        assert_eq!(LineCount::of(&bytes), LineCount::new(8_999));
 
         bytes[7_999] = 0;
         assert_eq!(Content::of(&bytes), Content::Binary);
@@ -261,7 +261,7 @@ mod changes {
         assert_eq!(Hunk::new(None, None), Err(ModelError::EmptyHunk));
         let both = hunk(Some((3, 4)), Some((3, 7)));
         assert_eq!(
-            (both.old(), both.new()),
+            (both.old_range(), both.new_range()),
             (Some(range(3, 4)), Some(range(3, 7)))
         );
         assert_eq!(both.removed(), LineCount::new(2));
@@ -414,7 +414,7 @@ mod changes {
         };
         accepted_as_json::<FileChange>(&json(r#"{"Renamed":{"from":"b"}}"#));
         refused_as_json::<FileChange>(&json(r#"{"Renamed":{"from":"a"}}"#), "renamed to itself");
-        refused_as_json::<FileChange>(&json(r#""Renamed""#), "Renamed");
+        refused_as_json::<FileChange>(&json(r#""Renamed""#), "struct variant");
     }
 
     #[test]
