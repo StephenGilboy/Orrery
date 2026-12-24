@@ -21,8 +21,9 @@ fn window(arrangement: Arrangement) -> Harness<'static, Window> {
     harness
 }
 
-/// Compares with the image in `development/design/`, pixel for pixel. The checkout is read-only
-/// in the gate, so the comparison happens on a copy, and what was drawn is kept beside it.
+/// Compares with the image in `development/design/`, byte for byte. egui_kittest passes over pixels
+/// that differ only in the smoothing of an edge, so it is asked just for how many others differ.
+/// The checkout is read-only in the gate, so it works on a copy, beside what was drawn.
 fn matches_stored(arrangement: Arrangement, name: &str) {
     let drawn = window(arrangement).render().unwrap();
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -30,9 +31,13 @@ fn matches_stored(arrangement: Arrangement, name: &str) {
     drawn.save(folder.join("drawn.png")).unwrap();
     let stored = PathBuf::from(format!("../../development/design/{name}.png"));
     std::fs::copy(&stored, folder.join("window.png")).unwrap();
+    if std::fs::read(folder.join("drawn.png")).unwrap() == std::fs::read(&stored).unwrap() {
+        return;
+    }
     let exact = SnapshotOptions::new().threshold(0.0).output_path(&folder);
-    if let Err(difference) = try_image_snapshot_options(&drawn, "window", &exact) {
-        panic!("{name}: {difference}");
+    match try_image_snapshot_options(&drawn, "window", &exact) {
+        Err(difference) => panic!("{name}: {difference}"),
+        Ok(()) => panic!("{name}: only smoothed pixels differ"),
     }
 }
 

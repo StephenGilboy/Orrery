@@ -224,8 +224,8 @@ impl Scene {
                 tall: 1.0,
             };
             let elevations = [400.0, 200.0, 0.0];
-            // Every sheet is as deep as the Packages', and 21 degrees is the steepest look at
-            // which none of them hides a Block of the next.
+            // Every sheet is as deep as the Packages'. A steeper look hides more of the lower
+            // Plates, and a flatter one leaves less of each Block's top.
             Self::laid(
                 [grid(), grid(), grid()],
                 plates,
