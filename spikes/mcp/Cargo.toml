@@ -1,0 +1,28 @@
+# Throwaway: finds out whether the Claude app starts a local server and calls its tool (MCP-0002).
+[package]
+name = "orrery-ping"
+version = "0.0.0"
+edition = "2024"
+license-file = "../../LICENSE"
+publish = false
+
+[workspace]
+
+[dependencies]
+# Without its default features, which bring chrono (RUSTSEC-2026-0543).
+rmcp = { version = "=3.17.0", default-features = false, features = ["macros", "server", "transport-io"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+# preserve_order, so that a settings file keeps the order it had.
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+tokio = { version = "=1.55.0", features = ["io-util", "macros", "io-std", "rt-multi-thread", "signal", "time"] }
+
+[dev-dependencies]
+rmcp = { version = "=3.17.0", default-features = false, features = ["client"] }
+tokio = { version = "=1.55.0", features = ["test-util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+panic = "deny"
+unwrap_used = "deny"
