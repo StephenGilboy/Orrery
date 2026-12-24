@@ -20,7 +20,7 @@ acceptance:
   - "It refuses a pull request whose check is red, still running or missing, or comes from another app than GitHub Actions"
   - "It refuses notes with no Code review APPROVE for the head: a commit after the one the verdict names passes only if it records the verdict or is a clean merge of main"
   - "It refuses a branch that does not contain the newest commit of main, and says to merge main in, so the check that counts ran on the merged tree; main moving while the script runs is a refusal too"
-  - "It never merges a pull request that changes an owner path; what decides the gate's refusals included (D-63); it says that Stephen merges it and prints the message for him"
+  - "It never merges a pull request that changes an owner path or what decides the gate's refusals (D-63); it says that Stephen merges it and prints the message for him"
   - "With --dry-run it prints the squash message and every problem, and writes nothing"
   - "With no problem it squash-merges with the built message and the head's commit id, so GitHub refuses if the head moved meanwhile"
 security:

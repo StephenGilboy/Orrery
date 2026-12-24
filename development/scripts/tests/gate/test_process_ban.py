@@ -24,6 +24,8 @@ REFUSED = {
     "a block that starts in a line comment": "use std::{fs, // a; /* b\n    process::Command}; // */",
     "a quote before a comment": "const Q: (char, &str) = ('\"', \"/*\"); use std::{fs, /* ; */ process};",
     "a raw string before a comment": 'const Q: &str = r#"a" // "#; use std::{fs, /* ; */ process};',
+    "a quote by its number before a comment": "const Q: [char; 2] = ['\\u{22}','\"']; use std::{fs, /* ; */ process};",
+    "a quote by its byte before a comment": "const Q: [char; 2] = ['\\x22','\"']; use std::{fs, /* ; */ process};",
     "a comment inside a comment": "use std::/* a /* b; */ c */process::Command;",
     "a comment": "// calls std::process::exit",
 }
@@ -49,6 +51,11 @@ class ProcessBan(unittest.TestCase):
                 code, out = self.ban(source)
                 self.assertEqual(code, 1, out)
                 self.assertIn("lib.rs:1: ", out)
+
+    def test_given_a_long_comment_before_an_import_when_read_then_the_line_is_right(self):
+        code, out = self.ban("/* one\ntwo\nthree */\nuse std::{fs, /* ; */ process};\n")
+        self.assertEqual(code, 1)
+        self.assertIn("lib.rs:4: ", out)
 
     def test_given_source_that_names_none_when_read_then_it_passes(self):
         for name, source in ALLOWED.items():

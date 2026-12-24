@@ -62,19 +62,42 @@ class SecuritySettings(WorkspaceCase):
                 self.assert_refused("settings", "crates/helper: a crate built from a folder")
 
     def test_given_a_crate_with_its_tests_switched_off_when_checked_then_it_is_named(self):
-        self.write("crates/sample/tests/some.rs", "//! Some.\n")
+        for name in ("tests/some", "examples/shown", "benches/timed"):
+            self.write(f"crates/sample/{name}.rs", "//! Some.\n\nfn main() {}\n")
         path = self.root / "crates/sample/Cargo.toml"
         manifest = path.read_text()
         for settings, part in {
             "\n[lib]\ntest = false\n": "sample",
             "\n[lib]\nharness = false\n": "the library",
             '\n[[test]]\nname = "some"\nharness = false\n': "some",
+            '\n[[test]]\nname = "some"\nrequired-features = ["nope"]\n': "some",
+            '\n[[bin]]\nname = "tool"\npath = "src/lib.rs"\nharness = false\n': "tool",
+            '\n[[example]]\nname = "shown"\nharness = false\n': "shown",
+            '\n[[bench]]\nname = "timed"\nharness = false\n': "timed",
+            '\n[[bench]]\nname = "timed"\nbench = false\n': "timed",
+            "\n[lib]\ndoctest = false\n": "sample's doc comments",
         }.items():
             with self.subTest(settings):
                 path.write_text(manifest + settings)
                 self.assert_refused("settings", f"the tests of {part} are switched off")
-        path.write_text(manifest.replace("[package]\n", "[package]\nautotests = false\n"))
-        self.assert_refused("settings", "the tests of tests/ are switched off")
+        for key, folder in {"autotests": "tests", "autoexamples": "examples", "autobenches": "benches", "autobins": "src/bin"}.items():
+            with self.subTest(key):
+                path.write_text(manifest.replace("[package]\n", f"[package]\n{key} = false\n"))
+                self.assert_refused("settings", f"the tests of {folder}/ are switched off")
+
+    def test_given_a_test_that_asks_for_a_feature_of_the_crate_when_checked_then_it_is_no_finding(self):
+        self.write("crates/sample/tests/some.rs", "//! Some.\n")
+        path = self.root / "crates/sample/Cargo.toml"
+        path.write_text(path.read_text() + '\n[[test]]\nname = "some"\nrequired-features = ["extra"]\n')
+        self.assert_passes("settings")
+
+    def test_given_a_python_test_that_no_step_runs_when_checked_then_it_is_named(self):
+        for name in ("gate/test_x.py", "scripts/tests/test_x.py", "scripts/tests/gate/deeper/test_x.py", "scripts/lib/tests.py"):
+            with self.subTest(name):
+                path = self.root / "development" / name
+                self.write(f"development/{name}", "")
+                self.assert_refused("settings", f"development/{name}: no step runs this test")
+                path.unlink()
 
     def test_given_an_example_when_checked_then_it_is_no_finding(self):
         self.write("crates/sample/examples/shown.rs", "//! Shown.\n\nfn main() {}\n")
@@ -83,7 +106,7 @@ class SecuritySettings(WorkspaceCase):
 
     def test_given_a_source_file_outside_crates_when_it_names_a_process_then_it_is_refused(self):
         self.write("shared/planted.rs", '#[cfg(target_os = "macos")]\nuse std::process::Command;\n')
-        self.assert_refused("process ban", "shared/planted.rs:2: ")
+        self.assert_refused("process-ban", "shared/planted.rs:2: ")
 
 
 if __name__ == "__main__":

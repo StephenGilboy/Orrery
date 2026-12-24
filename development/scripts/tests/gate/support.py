@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 SAMPLE = "//! A sample crate.\n"
+NOTHING = "import unittest\n\n\nclass Nothing(unittest.TestCase):\n    def test_nothing(self):\n        pass\n"
+FAILING = NOTHING.replace("pass", "self.fail('planted')")
 
 
 def run(args, cwd, env=None):
@@ -33,13 +35,12 @@ class WorkspaceCase(unittest.TestCase):
         for name in ("Cargo.toml", "clippy.toml", "rust-toolchain.toml", "check.sh", ".gitignore"):
             shutil.copy(ROOT / name, self.root / name)
         shutil.copytree(ROOT / "development/gate", self.root / "development/gate")
-        self.write(
-            "development/scripts/tests/gate/test_nothing.py",
-            "import unittest\n\n\nclass Nothing(unittest.TestCase):\n    def test_nothing(self):\n        pass\n",
-        )
+        self.write("development/scripts/tests/gate/test_nothing.py", NOTHING)
         self.manifest()
         self.write("crates/sample/src/lib.rs", SAMPLE)
+        self.write("development/scripts/test_nothing.py", NOTHING)
         self.git(self.root, "init", "-q")
+        self.commit("start")
 
     def write(self, path, text):
         """Writes a file of the workspace; a path that starts with ../ lands beside it."""
@@ -68,13 +69,24 @@ class WorkspaceCase(unittest.TestCase):
         code, out = run(["git", *args], folder)
         self.assertEqual(code, 0, out)
 
-    def check(self):
+    def commit(self, message):
+        self.git(self.root, "add", ".")
+        self.git(self.root, "-c", "user.name=Test", "-c", "user.email=", "commit", "-q", "--allow-empty", "-m", message)
+
+    def check(self, *step, **env):
+        """Runs the whole gate, or one step of it."""
         code, out = run(["cargo", "generate-lockfile", "--quiet"], self.root)
         self.assertEqual(code, 0, out)
-        return run(["./check.sh"], self.root, {**os.environ, "ORRERY_IN_GATE": "1"})
+        return run(["./check.sh", *step], self.root, {**os.environ, "ORRERY_IN_GATE": "1", **env})
 
-    def assert_refused(self, step, words):
-        code, out = self.check()
-        self.assertNotEqual(code, 0, out)
-        self.assertEqual(out.splitlines()[-1], f"FAILED: {step}", out)
+    def assert_refused(self, step, words, **env):
+        """The step fails when it runs alone. test_report.py holds what a whole run does with that."""
+        code, out = self.check(step, **env)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines()[-1], f"FAILED: {step}. To run it alone: ./check.sh {step}", out)
         self.assertIn(words, out)
+        return out
+
+    def assert_passes(self, step):
+        code, out = self.check(step)
+        self.assertEqual(code, 0, out)
