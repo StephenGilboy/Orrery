@@ -1,6 +1,7 @@
 //! The Strata layout: where every Block sits in the Scene.
 
 mod error;
+mod grid;
 mod id;
 mod layout;
 mod scene;

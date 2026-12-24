@@ -3,6 +3,7 @@ id: GIT-0003
 context: git
 epic: GIT
 title: Opening a Repository, trees, blobs and short ids
+status: done
 type: shell
 wave: 2
 branch: story/GIT-0003-trees-and-blobs

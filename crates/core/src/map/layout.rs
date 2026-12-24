@@ -1,30 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::grid::{Unplaced, fill, place, rows, sheet};
 use super::{
-    Block, BlockId, BlockState, Label, MapError, PackageState, Plate, PlateName, Scene, Sheet,
-    Slot, SlotTable,
+    Block, BlockId, BlockState, Label, MapError, PackageState, Plate, PlateName, Scene, SlotTable,
 };
-use crate::model::{Diff, FileChange, FileStatus, Package, PackageRoot, RepoPath, Snapshot};
-
-// The grid of D-51.
-const COLUMNS: u32 = 8;
-const COLUMN: f64 = 160.0;
-const ROW: f64 = 100.0;
-const WIDTH: f64 = 140.0;
-const DEPTH: f64 = 80.0;
-
-/// How far a sheet reaches beyond the Blocks at its edge: half the gap between two (D-68).
-const MARGIN: f64 = 10.0;
-
-// How high the sheets lie (D-51).
-const PACKAGES_AT: f64 = 400.0;
-const FILES_AT: f64 = 200.0;
-const FUNCTIONS_AT: f64 = 0.0;
-
-// Weight is lines, on a scale per Plate (D-34).
-const LINES_PER_UNIT_OF_PACKAGE: f64 = 250.0;
-const LOWEST: f64 = 3.0;
-const TALLEST: f64 = 120.0;
+use crate::model::{
+    Diff, FileChange, FileEntry, FileStatus, Function, FunctionChange, FunctionEdit, FunctionId,
+    Kind, Package, PackageRoot, QualifiedName, RepoPath, Snapshot,
+};
 
 /// The Files whose lines count for their Package.
 const COUNTED: [&str; 5] = [".rs", ".ts", ".tsx", ".mts", ".cts"];
@@ -38,35 +21,63 @@ pub struct Change<'a> {
     pub head: &'a Snapshot,
     /// What differs between the two.
     pub diff: &'a Diff,
+    /// What happened to each Function, in any order.
+    pub functions: &'a [FunctionChange],
+    /// Gives the Kind of a File from its path in the head, or in the base if it is deleted.
+    pub kind_of: &'a dyn Fn(&RepoPath) -> Kind,
+}
+
+impl<'a> Change<'a> {
+    /// The Snapshot a File of the Diff is drawn from: the base's if only the base has it.
+    fn side_of(&self, file: &FileChange) -> &'a Snapshot {
+        match file.status() {
+            FileStatus::Deleted => self.base,
+            _ => self.head,
+        }
+    }
+
+    /// The Package a File of the Diff is in (D-46).
+    fn package_of(&self, file: &FileChange) -> &'a Package {
+        self.side_of(file).packages().of(file.path())
+    }
 }
 
 /// Lays out the Scene of a Pull request, and gives back the slot table with the Packages it did
 /// not have yet.
 ///
-/// A Package that is drawn and has a slot in the table is drawn there. Refuses a Snapshot of another
-/// Commit than the Diff's, and a File of the Diff that its Snapshot lacks.
+/// A Package that is drawn and has a slot in the table is drawn there.
+///
+/// Refuses a Snapshot of another Commit than the Diff's, a File of the Diff that its Snapshot
+/// lacks, a Function change whose Function or File is not there, and two for one Function.
 pub fn lay_out(change: &Change<'_>, slots: &SlotTable) -> Result<(Scene, SlotTable), MapError> {
     refuse_other_commits(change)?;
-    refuse_missing_files(change)?;
 
     let drawn = drawn_packages(change);
     let ids = drawn.keys().map(|root| BlockId::package(root));
     let slots = slots.with(None, ids);
-    let (packages, package_rows) = packages_plate(change, &drawn, &slots);
+    let (mut blocks, package_rows) = packages_plate(change, &drawn, &slots);
 
-    let plate = |name, elevation| Plate {
+    let files = files_in_order(change, &slots)?;
+    let functions = functions_in_order(change, &files)?;
+    let files = files
+        .into_iter()
+        .map(|(file, lines)| draw_file(change, file, lines));
+    let (files, file_rows) = fill(PlateName::Files, files.collect());
+    let (functions, function_rows) = fill(PlateName::Functions, functions);
+    blocks.extend(files);
+    blocks.extend(functions);
+
+    let plate = |(name, rows): (PlateName, u32)| Plate {
         name,
-        sheet: sheet(package_rows, elevation),
+        sheet: sheet(name, rows.max(package_rows)),
     };
-    let scene = Scene {
-        plates: vec![
-            plate(PlateName::Packages, PACKAGES_AT),
-            plate(PlateName::Files, FILES_AT),
-            plate(PlateName::Functions, FUNCTIONS_AT),
-        ],
-        blocks: packages,
-    };
-    Ok((scene, slots))
+    let plates = [
+        (PlateName::Packages, package_rows),
+        (PlateName::Files, file_rows),
+        (PlateName::Functions, function_rows),
+    ];
+    let plates = plates.map(plate).into();
+    Ok((Scene { plates, blocks }, slots))
 }
 
 fn refuse_other_commits(change: &Change<'_>) -> Result<(), MapError> {
@@ -82,36 +93,12 @@ fn refuse_other_commits(change: &Change<'_>) -> Result<(), MapError> {
     Ok(())
 }
 
-fn refuse_missing_files(change: &Change<'_>) -> Result<(), MapError> {
-    for file in change.diff.files() {
-        let in_head = (*file.status() != FileStatus::Deleted).then_some(file.path());
-        for (path, snapshot) in [(file.base_path(), change.base), (in_head, change.head)] {
-            if let Some(path) = path
-                && snapshot.file(path).is_none()
-            {
-                return Err(MapError::FileMissing(path.clone()));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The Package a File of the Diff is in: read from the head, or from the base if only the base
-/// has the File (D-46).
-fn package_of<'a>(change: &Change<'a>, file: &FileChange) -> &'a Package {
-    let snapshot = match file.status() {
-        FileStatus::Deleted => change.base,
-        _ => change.head,
-    };
-    snapshot.packages().of(file.path())
-}
-
 type Drawn<'a> = BTreeMap<&'a PackageRoot, (&'a Package, PackageState)>;
 
 /// Every Package of the head, and those only the base has in which the Diff changes a File.
 fn drawn_packages<'a>(change: &Change<'a>) -> Drawn<'a> {
     let files = change.diff.files();
-    let changed: BTreeSet<_> = files.iter().map(|f| package_of(change, f).root()).collect();
+    let changed: BTreeSet<_> = files.iter().map(|f| change.package_of(f).root()).collect();
     let was_in = |path: &RepoPath| change.base.packages().of(path);
     let before = files.iter().filter_map(FileChange::base_path).map(was_in);
 
@@ -132,7 +119,7 @@ fn drawn_packages<'a>(change: &Change<'a>) -> Drawn<'a> {
 /// The Blocks of the Packages, by slot, and how many rows they fill.
 fn packages_plate(change: &Change<'_>, drawn: &Drawn<'_>, slots: &SlotTable) -> (Vec<Block>, u32) {
     let (in_base, in_head) = (lines_by_package(change.base), lines_by_package(change.head));
-    let mut placed: Vec<(Slot, Block)> = Vec::new();
+    let mut placed = BTreeMap::new();
     for (root, (package, state)) in drawn {
         let id = BlockId::package(root);
         // The table was given a slot for each of them.
@@ -143,25 +130,17 @@ fn packages_plate(change: &Change<'_>, drawn: &Drawn<'_>, slots: &SlotTable) -> 
             PackageState::Removed => &in_base,
             PackageState::Changed | PackageState::Untouched => &in_head,
         };
-        let lines = lines.get(root).copied().unwrap_or(0);
-        let (x, y) = corner(slot);
-        let block = Block {
+        let package = Unplaced {
             id,
             parent: None,
-            plate: PlateName::Packages,
-            x,
-            y,
-            width: WIDTH,
-            depth: DEPTH,
-            height: height(lines, LINES_PER_UNIT_OF_PACKAGE),
+            lines: lines.get(root).copied().unwrap_or(0),
             label: Label::new(package.name(), package.name()),
             state: BlockState::Package(*state),
         };
-        placed.push((slot, block));
+        placed.insert(slot, place(PlateName::Packages, slot, package));
     }
-    placed.sort_by_key(|(slot, _)| *slot);
-    let rows = placed.last().map_or(0, |(slot, _)| row(*slot) + 1);
-    (placed.into_iter().map(|(_, block)| block).collect(), rows)
+    let rows = rows(placed.keys().last());
+    (placed.into_values().collect(), rows)
 }
 
 /// The Rust and TypeScript lines of each Package that has a File.
@@ -178,26 +157,109 @@ fn lines_by_package(snapshot: &Snapshot) -> BTreeMap<&PackageRoot, u64> {
     lines
 }
 
-fn height(lines: u64, lines_per_unit: f64) -> f64 {
-    (lines as f64 / lines_per_unit).clamp(LOWEST, TALLEST)
+/// The Files of the Diff with their line counts, by the slot of their Package and then by path.
+fn files_in_order<'a>(
+    change: &Change<'a>,
+    slots: &SlotTable,
+) -> Result<Vec<(&'a FileChange, u64)>, MapError> {
+    let mut files = Vec::new();
+    for file in change.diff.files() {
+        if let Some(path) = file.base_path() {
+            entry(change.base, path)?;
+        }
+        let lines = entry(change.side_of(file), file.path())?.lines();
+        files.push((file, lines.get()));
+    }
+    // The Diff has them by path, and this keeps that order within a Package.
+    files.sort_by_key(|(file, _)| {
+        let package = BlockId::package(change.package_of(file).root());
+        slots.slot(None, &package)
+    });
+    Ok(files)
 }
 
-fn row(slot: Slot) -> u32 {
-    slot.get() / COLUMNS
+fn entry<'a>(snapshot: &'a Snapshot, path: &RepoPath) -> Result<&'a FileEntry, MapError> {
+    let missing = || MapError::FileMissing(path.clone());
+    snapshot.file(path).ok_or_else(missing)
 }
 
-/// Where the Block in a slot starts.
-fn corner(slot: Slot) -> (f64, f64) {
-    let column = slot.get() % COLUMNS;
-    (f64::from(column) * COLUMN, f64::from(row(slot)) * ROW)
+fn draw_file(change: &Change<'_>, file: &FileChange, lines: u64) -> Unplaced {
+    let path = file.path().as_str();
+    Unplaced {
+        id: BlockId::file(file.path()),
+        parent: Some(BlockId::package(change.package_of(file).root())),
+        lines,
+        label: Label::new(path.rsplit('/').next().unwrap_or(path), path),
+        state: BlockState::File {
+            kind: (change.kind_of)(file.path()),
+            is_removed: *file.status() == FileStatus::Deleted,
+        },
+    }
 }
 
-fn sheet(rows: u32, elevation: f64) -> Sheet {
-    Sheet {
-        x: -MARGIN,
-        y: -MARGIN,
-        width: f64::from(COLUMNS) * COLUMN,
-        depth: f64::from(rows) * ROW,
-        elevation,
+/// The Functions that changed, by the place of their File, then by first line, then by name.
+fn functions_in_order(
+    change: &Change<'_>,
+    files: &[(&FileChange, u64)],
+) -> Result<Vec<Unplaced>, MapError> {
+    // A Function has the path its File has in its own Commit.
+    let (mut in_base, mut in_head) = (BTreeMap::new(), BTreeMap::new());
+    for (place, (file, _)) in files.iter().enumerate() {
+        in_base.extend(file.base_path().map(|path| (path, (place, *file))));
+        in_head.insert(file.path(), (place, *file));
+    }
+
+    let mut ids = BTreeSet::new();
+    let mut functions = Vec::new();
+    for edited in change.functions {
+        let id = edited.id();
+        let (snapshot, by_path) = match edited.edit() {
+            FunctionEdit::Removed => (change.base, &in_base),
+            _ => (change.head, &in_head),
+        };
+        let Some((place, file)) = by_path.get(&id.path) else {
+            return Err(MapError::FunctionOutsideDiff(id.clone()));
+        };
+        let lines = find(snapshot, id)?.lines;
+        let (first, last) = (lines.first(), lines.last());
+        let block = BlockId::function(file.path(), &id.name);
+        if !ids.insert(block.clone()) {
+            return Err(MapError::FunctionTwice(id.clone()));
+        }
+        let is_in_tests = (change.kind_of)(file.path()) == Kind::Tests;
+        let function = Unplaced {
+            id: block,
+            parent: Some(BlockId::file(file.path())),
+            lines: u64::from(last.get() - first.get()) + 1,
+            label: Label::new(last_part(&id.name), id.name.as_str()),
+            state: BlockState::Function {
+                edit: edited.edit(),
+                is_test: edited.is_test() || is_in_tests,
+            },
+        };
+        functions.push(((*place, first, &id.name), function));
+    }
+    functions.sort_by_key(|(place, _)| *place);
+    Ok(functions
+        .into_iter()
+        .map(|(_, function)| function)
+        .collect())
+}
+
+fn find<'a>(snapshot: &'a Snapshot, id: &FunctionId) -> Result<&'a Function, MapError> {
+    let mut in_file = snapshot.functions_in(&id.path).iter();
+    in_file
+        .find(|function| function.id == *id)
+        .ok_or_else(|| MapError::FunctionMissing(id.clone()))
+}
+
+/// What follows the last `::` of a Rust name or the last `.` of a TypeScript one, or the whole
+/// name if nothing does.
+fn last_part(name: &QualifiedName) -> &str {
+    let whole = name.as_str();
+    let rest = whole.rsplit("::").next().unwrap_or(whole);
+    match rest.rsplit('.').next() {
+        Some(part) if !part.is_empty() => part,
+        _ => whole,
     }
 }
