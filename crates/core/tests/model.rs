@@ -924,6 +924,24 @@ mod packages {
         assert_eq!(new("a", PackageKind::Root), Err(error));
         let twice = Packages::new(vec![crate_at("a", "one"), crate_at("a", "other")]);
         assert_eq!(twice, Err(ModelError::PathTwice(path("a"))));
+        // The root is there already, so it can't be handed back in.
+        let all = Packages::new(vec![crate_at("a", "one")]).unwrap();
+        let again = Packages::new(all.iter().cloned().collect());
+        assert_eq!(again, Err(ModelError::NotOneRoot));
+    }
+
+    #[test]
+    fn packages_are_the_same_whatever_order_they_came_in() {
+        let members = ["b", "a", "c", "a/d"].map(|at| crate_at(at, "x")).to_vec();
+        let one = Packages::new(members.clone()).unwrap();
+        let mut turned = members;
+        turned.reverse();
+        assert_eq!(Packages::new(turned).unwrap(), one);
+        let roots: Vec<_> = one.iter().map(|p| p.root().to_string()).collect();
+        assert_eq!(roots, ["", "a", "a/d", "b", "c"]);
+        // Two at one path are found with others of the same length between them.
+        let apart = ["b", "a", "b"].map(|at| crate_at(at, "x")).to_vec();
+        assert_eq!(Packages::new(apart), Err(ModelError::PathTwice(path("b"))));
     }
 
     #[test]
@@ -1015,9 +1033,9 @@ mod snapshots {
 
     #[test]
     fn a_snapshot_is_the_same_whatever_order_its_parts_came_in() {
-        let problem = |what: &str| Problem {
+        let problem = |what: &str, place: &str| Problem {
             what: what.to_owned(),
-            place: String::new(),
+            place: place.to_owned(),
             count: NonZeroU32::MIN,
         };
         let build = |turn: bool| {
@@ -1028,9 +1046,15 @@ mod snapshots {
                 function("b", "z", (1, 1)),
                 function("a", "y", (1, 1)),
                 function("a", "x", (4, 4)),
-                function("a", "w", (1, 1)),
+                // It starts first and ends last, around the others.
+                function("a", "w", (1, 9)),
             ];
-            let mut problems = vec![problem("b"), problem("a")];
+            let mut problems = vec![
+                problem("b", "o"),
+                problem("a", "q"),
+                problem("a", "p"),
+                problem("a", "p"),
+            ];
             if turn {
                 files.reverse();
                 functions.reverse();
@@ -1047,7 +1071,11 @@ mod snapshots {
         // By File, and in a File in the order of the source.
         let functions = one.functions().iter().map(|f| f.id.name.as_str());
         assert_eq!(functions.collect::<Vec<_>>(), ["w", "y", "x", "z"]);
-        assert_eq!(one.problems(), [problem("a"), problem("b")]);
+        let problems = [("a", "p"), ("a", "p"), ("a", "q"), ("b", "o")];
+        assert_eq!(
+            one.problems(),
+            problems.map(|(what, place)| problem(what, place))
+        );
         assert_eq!(one.packages().of(&path("b")).name(), "(root)");
     }
 
@@ -1220,6 +1248,11 @@ mod steps {
         let change = change(renamed("src/b.rs"), hunks.clone()).unwrap();
         let expected = StepFile::new(path("src/a.rs"), Some(path("src/b.rs")), hunks).unwrap();
         assert_eq!(StepFile::whole(&change), expected);
+        // Only a renamed File has an old path.
+        for status in [FileStatus::Added, FileStatus::Deleted, FileStatus::Modified] {
+            let expected = StepFile::new(path("a"), None, vec![]).unwrap();
+            assert_eq!(StepFile::whole(&change_at("a", status)), expected);
+        }
     }
 }
 

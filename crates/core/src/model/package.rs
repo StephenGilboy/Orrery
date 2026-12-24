@@ -103,6 +103,10 @@ impl Package {
         }
     }
 
+    fn is_root(&self) -> bool {
+        self.root == PackageRoot::Repository
+    }
+
     /// The folder it holds.
     pub fn root(&self) -> &PackageRoot {
         &self.root
@@ -149,8 +153,12 @@ pub struct Packages {
 }
 
 impl Packages {
-    /// Adds the root to these members and sorts them by path. Refuses two at one path.
+    /// Adds the root to these members and sorts them by path. Refuses two at one path, and the
+    /// root itself, which would then be there twice.
     pub fn new(members: Vec<Package>) -> Result<Self, ModelError> {
+        if members.iter().any(Package::is_root) {
+            return Err(ModelError::NotOneRoot);
+        }
         Self::with(Package::of_the_repository(), members)
     }
 
@@ -186,8 +194,8 @@ impl TryFrom<Vec<Package>> for Packages {
     type Error = ModelError;
 
     fn try_from(packages: Vec<Package>) -> Result<Self, ModelError> {
-        let is_root = |package: &Package| package.root == PackageRoot::Repository;
-        let (mut roots, members): (Vec<_>, Vec<_>) = packages.into_iter().partition(is_root);
+        let (mut roots, members): (Vec<_>, Vec<_>) =
+            packages.into_iter().partition(Package::is_root);
         match (roots.pop(), roots.is_empty()) {
             (Some(root), true) => Self::with(root, members),
             _ => Err(ModelError::NotOneRoot),
