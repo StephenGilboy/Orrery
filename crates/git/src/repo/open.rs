@@ -55,8 +55,8 @@ fn reason(error: &gix::Error) -> String {
             let line = parsing.line_number();
             return format!("its config can't be understood near line {line}");
         }
-        if let Some(io) = cause.downcast_ref::<io::Error>() {
-            return format!("a file in its .git can't be read: {}", io.kind());
+        if cause.is::<io::Error>() {
+            return "a file or folder that its .git needs can't be read".to_owned();
         }
         let text = cause.to_string().to_lowercase();
         if text.contains("extensions.objectformat") {
