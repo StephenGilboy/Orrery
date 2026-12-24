@@ -1,0 +1,4 @@
+# The gate's image is built from these files and nothing else.
+*
+!rust-toolchain.toml
+!development/gate/install-packages.sh
