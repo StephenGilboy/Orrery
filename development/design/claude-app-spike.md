@@ -1,44 +1,36 @@
 # What the Claude app does with a local server
 
-MCP-0002. The program in `spikes/mcp/` is a stub server with one tool, `ping`. This page has the steps to try it in the Claude desktop app (HUMAN-06). The findings are added once they have been done.
+MCP-0002, tried on Dec 24, 2026. It works: the Claude desktop app started a stub server of ours and called its one tool, `ping`, from two chats. D-72 holds what follows from it.
 
-## Before the steps
+Stephen ran the steps once, on his Mac mini. The facts below come from the server's own log of that run and from what Claude wrote in the two chats. The stub, its log and the steps are in the history at c58f07b, under `spikes/mcp/` and in this file.
 
-An agent builds the program on the Mac and starts it once, with a log of its own. It also reads the versions of macOS and of the Claude app, and reads the app's again after the steps, since the app may update itself when it is opened. The program is built outside `Documents`, `Desktop` and `Downloads`, which macOS guards. No other agent may be working on that Mac through the Claude app, since the steps quit it twice.
+## Versions
 
-## The steps
-
-About 5 minutes, of which 90 seconds are waiting. `PROGRAM` is the full path of `orrery-ping`, which the agent gives.
-
-1. Quit the Claude app with Cmd-Q. Closing its window isn't enough. In Terminal, run `PROGRAM setup`. It says **Ready**, or lists all that is missing and changes nothing. If it isn't ready, stop and paste what it said.
-2. Open the Claude app, wait ten seconds, and run `PROGRAM check`. It says **It works**. Please paste what it says too. If it doesn't, run it once more after half a minute. If that doesn't help, go to step 5.
-3. Start a new chat and paste the first message below. When the app asks whether Claude may use `ping`, choose to always allow it. The chat is an ordinary one, not Cowork or Code.
-4. As soon as Claude has written about the second call, the third is waiting for 90 seconds. Start a second chat then, also if the first has stopped before that, and paste the second message. Then go back to the first chat and wait until it is done, stops with an error, or hasn't moved for five minutes.
-5. Quit the app with Cmd-Q and run `PROGRAM remove`. Paste all it prints, and what Claude wrote in both chats. The app can be opened again.
-
-If the app won't open after step 1, or `remove` says **Not removed**, run the `cp` command that `setup` and `remove` print. It puts the settings back as they were. If the app won't open and no command was printed, there were no settings before, and step 5 is enough. If `remove` says that a copy is kept, something other than these steps took entries out of the settings: tell the agent before you run the command. The settings may hold keys of other servers, so please don't paste the file.
-
-First message:
-
-> Please call the tool `ping` of `orrery-ping` four times, one after the other, never two at once. After each call, and before the next one, write down what came back: its first line and its last line, or the error word for word. Carry on if one fails, and don't repeat a call.
->
-> 1. text "one"
-> 2. text "two", bytes 100000
-> 3. text "three", seconds 90
-> 4. text "four", bytes 1000000
-
-Second message:
-
-> Please call the tool `ping` of `orrery-ping` once, with text "second chat" and seconds 1, and tell me what came back.
-
-## What answers which question
-
-| Question | Where the answer is |
+| What | Version |
 | --- | --- |
-| Which versions are these? | The agent reads them, with `sw_vers` and from the app's `Info.plist` |
-| Where is the app's settings file? | `~/Library/Application Support/Claude/claude_desktop_config.json`, by MCP's own page. **It works** in step 2 shows that the app read it there |
-| When does the app start a server, and stop it? | `started`, `stdin-closed` and `terminated` in the log. A copy without either of the last two was killed |
-| How many copies run with two chats open? | The copies that had started and not ended when the call with `seconds` 1 came, and whether the copy that answered it is the one that answered the first chat |
-| What does the app call itself? | `connected` in the log |
-| Does it list the tool? | `tools-listed` in the log, and Claude finds it |
-| What happens after 90 seconds, and with 100,000 and 1,000,000 bytes? | Claude's report. An answer is numbered lines and ends with `END`, so a cut shows. `answered` or `cancelled` in the log says whether the app gave up, and when. A `cancelled` after the copy's `stdin-closed` is only the copy ending |
+| macOS | 27.0.1, on Apple silicon |
+| Claude app | 19.56994.1, read before and after the run |
+| The stub | `rmcp` 3.17.0, Rust 1.100.1 |
+| MCP, as agreed between the two | 2025-11-25, with the `initialize` handshake. The app didn't ask by the newer `server/discover` |
+
+## What was found
+
+| Question | Answer |
+| --- | --- |
+| Where is the settings file? | `~/Library/Application Support/Claude/claude_desktop_config.json`, under `mcpServers`. The app read our entry there when it was next opened |
+| When does the app start a server? | When the app is opened, before any chat. The first call came 24 seconds later |
+| When does it stop it? | When the app is quit. It closes the server's stdin, for all copies in the same millisecond. No SIGTERM was seen |
+| How many copies run? | Two, a third of a second apart, both from the start until the app is quit. A second chat starts no other. One copy answered both chats. The other listed the tools and was never called |
+| What does the app call itself? | One copy is told `claude-ai` 0.1.0, the other `local-agent-mode-orrery-ping` 1.0.0, which has our server's name in it. The second is the one that was called |
+| A plain call | The text came back as sent |
+| An answer after 90 seconds | It arrived, with no error and nothing cancelled |
+| 100,000 bytes | Arrived whole, but not in the chat itself: it was saved to a file, and Claude read the first and last lines there |
+| 1,000,000 bytes | The same, and this time reported as an error: “result (1,000,000 characters across 21,279 lines) exceeds maximum allowed tokens. Output has been saved to …”. The file had every byte |
+
+## Not known
+
+- **From which size on an answer goes to a file.** It is somewhere below 100,000 bytes. Nothing between 11 and 100,000 bytes was tried.
+- **Where that file is.** Its path was in `/tmp/claude-tool-results/`, and its name began with `mcp-remote-devices-`. That reads as if the chat ran somewhere else and reached the server through the app, but it is a guess from a name.
+- **Whether a second chat is answered while a call of the first is waiting.** The second chat's call came 46 seconds after the long one had ended. Nothing Orrery plans waits that long.
+- **When the app gives up on a call.** 90 seconds is not too long. No longer one was tried.
+- **What a later version of the app does.** This is one run of one version.
