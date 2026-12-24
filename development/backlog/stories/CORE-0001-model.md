@@ -41,7 +41,7 @@ A starting point, not a contract:
 - `Hunk`: an old range, a new range, or both. `FileChange`: path, old path, status (added, deleted, modified, renamed), the same flag as `FileEntry`, Hunks, lines added and removed. `Diff`: base, head, FileChanges, problems.
 - `FunctionId`: path and qualified name. `Function`: id, doc range, signature range, body range, test flag. At least one of signature and body is there.
 - `ParsedFile`: the cache entry of D-45, text, binary or too large included. `IndexerTag`: name and version.
-- `Package`: root path, name, and whether it is a Rust package, an npm package or the root. `Snapshot`: Commit, Packages, FileEntries, Functions, problems.
+- `Package`: root path, name, and whether it is a crate, an npm package or the root. `Snapshot`: Commit, Packages, FileEntries, Functions, problems.
 - `Kind`. `FunctionChange`: id, what happened, test flag, lines added and removed.
 - `StepKey`, and `StepContents`: for each File of a Step its path, its old path and its Hunks' ranges, in a fixed order (D-49).
 - `Problem`: what, where and a count.

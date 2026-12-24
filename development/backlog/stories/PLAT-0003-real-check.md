@@ -18,7 +18,7 @@ acceptance:
   - "Opening Commit bafd109 gives 10 Files, 184 lines added and 35 removed, in three Steps"
   - "Code has 1 File, +10 and -14; tests have 5 Files, +76 and -18; paper trail has 4 Files, +98 and -3"
   - "In crates/counterpoint/src/calls.rs, claims_for_routed is a body change and BoundMotifs::claims_for_call is doc only; with one body change in entry_points.rs, and three Functions added and two removed in calls_behaviour.rs, that makes eight Function changes and eight marked Blocks"
-  - "The Snapshot has 32 Packages and the root: the 11 crates under crates/, and the 11 packages and 10 Workers under edge/"
+  - "The Snapshot has 32 Packages and the root: the 11 crates under crates/, and the 11 npm packages and 10 Workers under edge/"
   - "Four Packages are Changed: counterpoint, counterpoint-wasm, @polyphony/counterpoint and the root"
   - "It prints cold and warm indexing times for the checkout of 3,566 Files, and each stage's time"
   - "Opening Commit ca4d0d5b, pull request #64, gives 104 Files, 9,771 lines added and 273 removed (code 64, tests 34, paper trail 6), and prints each stage's time"

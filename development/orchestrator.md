@@ -45,7 +45,7 @@ Until PLAT-0001 has merged there is no check to be green, so Stephen also merges
 As of Dec 24, 2026, with the workspace, the gate and CI in, and the generally accepted terms of D-65.
 
 - **Merged:** #1, the planning set; #2, the fixes from its review; #3, lessons, measures and retrospectives; #4, the slice 1a story files; #5, the vision in the README; #6, PLAT-0001, the workspace and the gate. All by Stephen. #7, the Scene is a tree (D-61) and the buildable piece gets its own word (D-62), by the Orchestrator without the script.
-- **Terms:** Stephen asked on Dec 24, 2026 for generally accepted ones. Part is now Package and Change set is Diff (D-65). Whether the zoom's Process becomes Entry point is part of the proposal below.
+- **Terms:** Stephen asked on Dec 24, 2026 for generally accepted ones. Part is now Package and Change set is Diff (D-65).
 - **The story files:** the 28 drafts became 37 stories (D-40), challenged twice by fresh reviewers. Every finding is fixed but for one follow-up (FU-0006), and nobody has read the fixes from the second round.
 - **In flight:** PLAT-0009 and CORE-0001. The code on `main` is empty modules, and the gate runs on every pull request.
 - **Next:**

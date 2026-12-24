@@ -10,7 +10,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Commit | One commit in the Repository, named by its id. |
 | Snapshot | Everything the app knows about one Commit: its Packages, Files and Functions. |
 | System | One software system as a whole: everything a team builds and runs under one name. In slice 1a it is everything the Repository builds. Later its code may come from several Repositories. In Polyphony: all of it. |
-| Package | One member of a Cargo or pnpm workspace, as Cargo and pnpm use the word. In Polyphony: each crate, npm package and Worker. The Repository root is drawn as a Package too, and holds whatever no member contains. Older documents say System or Part for this (D-65). |
+| Package | One member of a Cargo or pnpm workspace, but not the workspace's own folder (D-46). In Polyphony: each crate, npm package and Worker. The Repository root is drawn as a Package too, and holds whatever no member contains. Older documents say System or Part for this (D-65). |
 | Directory | A folder inside a Package, such as `src/domain`. |
 | File | One source file. |
 | Function | A named function or method, with its doc comment, signature and body. |
