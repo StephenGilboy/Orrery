@@ -3,6 +3,7 @@ id: GIT-0001
 context: git
 epic: GIT
 title: The Diff between two Commits
+status: done
 type: shell
 wave: 3
 branch: story/GIT-0001-diff
@@ -17,7 +18,7 @@ blocked_by_oq: []
 acceptance:
   - "A modified File's Hunks equal the old and new line ranges git gives, written in the test, with no context lines; one fixture inserts a block that starts and ends with the same line, where a plain diff places the Hunk elsewhere"
   - "An added File is one Hunk with every line added, and a deleted File one Hunk with every line removed"
-  - "A renamed File is reported once, carrying both paths; a rename with no edit and a mode-only change are listed with no Hunks. Renames are those that git 2.44 and later find by default, but for more than a hundred equal Files and for an edited one over 2 MB (D-74)"
+  - "A renamed File is reported once, carrying both paths; a rename with no edit and a mode-only change are listed with no Hunks. Renames are those that git 2.44 and later find by default, but for more than a hundred equal Files, for an edited one over 2 MB, and where git takes different lines of a large File for equal (D-74)"
   - "A binary File, one over 2 MB, a changed link and a changed submodule are listed and flagged, with no Hunks, whichever side is so"
   - "Added and removed totals per File equal the numbers written in the test"
   - "An unknown commit id returns UnknownCommit, and a shallow clone that lacks the base returns MissingObject"

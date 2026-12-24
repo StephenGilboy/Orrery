@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 core-rules.workspace = true
+tree-sitter.workspace = true
+tree-sitter-rust.workspace = true
 
 [lints]
 workspace = true
