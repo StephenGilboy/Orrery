@@ -38,7 +38,7 @@ A Step can be read, explained and marked Understood in one place. Generated text
 In: the answers of SVC-0005. Out: the commands of SVC-0003, through a trait that a test can stand in for.
 
 ## Notes
-Tested against answers written in the test; the first real call is APP-0005. A command that is refused shows its reason in one line and changes nothing on screen. At trust boundary B5.
+Tested against answers written in the test; the first real call is APP-0005. The query is asked with nothing hidden and three lines of context; APP-0006 adds the choice, above and between the Files, so leave the place where a File's path stands easy to add to. A command that is refused shows its reason in one line and changes nothing on screen. At trust boundary B5.
 
 ## Out of scope
-The map (APP-0002). Asking Claude from the window.
+The map (APP-0002). Hiding changes and showing the whole File (APP-0006). Asking Claude from the window.

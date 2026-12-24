@@ -4,7 +4,7 @@ context: mcp
 epic: MCP
 title: The local server against the running app
 type: shell
-wave: 10
+wave: 11
 branch: story/MCP-0003-real-rehearsal
 model_tier: mid
 paths:
