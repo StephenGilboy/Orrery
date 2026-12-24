@@ -13,11 +13,15 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Snapshot | Everything the app knows about one Commit: its Packages, Files and Functions. |
 | System | One software system as a whole: everything a team builds and runs under one name. In slice 1a it is everything the Repository builds. Later its code may come from several Repositories. In Polyphony: all of it. |
 | Package | One member of a Cargo or pnpm workspace, but not the workspace's own folder (D-46). In Polyphony: each crate, npm package and Worker. The Repository root is drawn as a Package too, and holds whatever no member contains. Older documents say System or Part for this (D-65). |
+| Application | One or more Packages that make up one named thing that runs, or a library that others use. In Polyphony: Cadence is one Package, Counterpoint is three. From Zoom 1 (D-80). |
+| Entry point | One way into an Application, and what runs from there, such as a web request or a timer. A library has none. Zoom 2. |
 | Directory | A folder inside a Package, such as `src/domain`. |
 | File | One source file. |
 | Function | A named function or method, with its doc comment, signature and body. |
-| Level | Package, Directory, File or Function. |
-| Strata | The map: Plates stacked one above another. Slice 1a draws three: Packages, Files and Functions. |
+| Type | The shape of what goes into a Function or comes out of it. It opens into its fields. Zoom 2. |
+| Level | One step of the map from the whole to a detail. In slice 1a: Package, Directory, File or Function. From Zoom 1: System, Application, Entry point, Function or Type (D-80). |
+| Symbol | The 3D flowchart shape of one step inside a Function, such as a diamond that decides or a funnel that filters. A step in lower case is one such piece of a Function, and not a Step of a Walkthrough. From Zoom 1 (D-80). |
+| Strata | The map of slice 1a, until Zoom 1 replaces it (D-80): Plates stacked one above another. There are three: Packages, Files and Functions. |
 | Plate | One Level drawn as a flat sheet that holds Blocks. |
 | Block | One Package, File or Function on a Plate. Its height is its Weight. |
 | Slot | The numbered place on the grid that a Package keeps from one Pull request to the next. |
@@ -44,4 +48,4 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Indexer | The part that turns a File’s bytes into Functions. |
 | Core | The pure crate that holds every rule. |
 
-Reserved for later slices and not used yet: Run, Stand-in, Town.
+Reserved for later slices and not used yet: Run, Stand-in.

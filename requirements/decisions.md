@@ -26,5 +26,6 @@ Each decision is its own file, `D-<number>-<slug>.md`, with the number padded to
 | D-30 | [Built the way Polyphony is built](decisions/D-0030-built-the-way-polyphony-is-built.md) |
 | D-31 | [At most two builders at a time](decisions/D-0031-at-most-two-builders-at-a-time.md) |
 | D-36 | [Orrery is not on Lantern's board](decisions/D-0036-orrery-is-not-on-lantern-s-board.md) |
+| D-80 | [The map is one continuous zoom](decisions/D-0080-the-map-is-one-continuous-zoom.md) |
 
 The engineering decisions are listed by their folder, `development/decisions/`, and not here, so that adding one never touches `requirements/`.

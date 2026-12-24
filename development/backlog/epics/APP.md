@@ -19,12 +19,25 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Open questions are in `requirements/open-questions.md`.
 
+### Zoom 1: into a function
+
+| Chunk | Epic | Outcome | Known | Decide first |
+| --- | --- | --- | --- | --- |
+| Groups of Packages | CORE, then APP | Packages are grouped into Applications under your names | Slice 1a draws 32 Blocks and the root. Packages get a new place once | Open question 6 |
+| The zoom | APP | One camera move from the System into a Function and back, with the way you came in view | It replaces the three Plates of slice 1a. Colours, labels and the accessibility work carry over | Nothing |
+| Symbols | APP | Each step inside a Function is drawn as its flowchart symbol | D-80 lists the eight | Nothing |
+
 ### Milestone 1b: show what it reaches
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
-| Reached Blocks and edges | APP | Reached Blocks are outlined, and edges are drawn between Plates | The Phase 1 pull request board shows the look | Nothing |
-| Groups of Packages | CORE, then APP | Packages are grouped under your names | Slice 1a draws 32 Blocks and the root | Open question 6 |
+| Reached Blocks and edges | APP | Reached Blocks are outlined, and edges are drawn between Blocks | The Phase 1 pull request board shows the look, on the Plates that Zoom 1 replaces | Nothing |
+
+### Zoom 2: all five levels
+
+| Chunk | Epic | Outcome | Known | Decide first |
+| --- | --- | --- | --- | --- |
+| Entry points, links and Types | APP | All five levels are drawn. A link goes in to the one place the code has, and back out the way you came | D-80 | Nothing |
 
 ### Milestone 2: Score strip on a real path
 
@@ -38,7 +51,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | --- | --- | --- | --- | --- |
 | The input editor | APP | Inputs can be edited, from the Function’s types | The Phase 1 run board shows the look | Open question 15 |
 
-### Milestone 4: request walkthrough, and Town
+### Milestone 4: request walkthrough
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
