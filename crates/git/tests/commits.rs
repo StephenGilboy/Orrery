@@ -82,6 +82,8 @@ mod security {
             format!("{tree}parent {}\n\nx", &NOWHERE[1..]),
             format!("{tree}parent {NOWHERE}1\n\nx"),
             format!("{tree}parent {NOWHERE} \n\nx"),
+            format!("{tree}parent {NOWHERE}\nparent {}\n\nx", &NOWHERE[1..]),
+            format!("{tree}parent {NOWHERE}\nparent {NOWHERE}\nparent \n\nx"),
         ];
         for bytes in bad {
             let id = raw_commit(&fixture, bytes.as_bytes());
@@ -128,7 +130,15 @@ mod security {
         assert!(pull_request(&fixture, &id).is_ok());
         bytes.push(b'x');
         let id = raw_commit(&fixture, &bytes);
-        assert_eq!(pull_request(&fixture, &id), Err(CommitError::TooManyBytes));
+        let given = pull_request(&fixture, &id).unwrap_err();
+        assert_eq!(given, CommitError::TooManyBytes);
+        let told = "the Commits to read are too many or too large";
+        assert_eq!(given.to_string(), told);
+        // Any other object is no Commit, however large it is.
+        let id = fixture.object(ObjectKind::Blob, &bytes).unwrap();
+        let unknown = RepoError::UnknownCommit(id.to_string());
+        let given = pull_request(&fixture, &CommitId::new(id.as_str()).unwrap());
+        assert_eq!(given, Err(CommitError::Repo(unknown)));
     }
 
     #[test]

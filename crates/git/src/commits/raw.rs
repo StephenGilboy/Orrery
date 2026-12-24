@@ -1,5 +1,6 @@
 use core_rules::model::CommitId;
 use gix::ObjectId;
+use gix::objs::Kind;
 
 use crate::repo::{ByteCount, RepoError, Repository};
 
@@ -21,9 +22,10 @@ pub(super) fn commit_id(id: ObjectId) -> Result<CommitId, RepoError> {
 }
 
 impl Repository {
-    /// How many bytes a Commit says it has, or none if it isn't there.
+    /// How many bytes a Commit says it has. Zero if there is no such Commit.
     pub(super) fn commit_size(&self, id: ObjectId) -> Result<ByteCount, RepoError> {
         let header = self.header(id)?;
+        let header = header.filter(|header| header.kind == Kind::Commit);
         Ok(header.map_or(ByteCount::new(0), |header| header.size))
     }
 
@@ -44,12 +46,10 @@ fn parse(bytes: &[u8]) -> Option<RawCommit> {
     let mut lines = header.split(|byte| *byte == b'\n');
     let id = |line: &[u8], name: &[u8]| ObjectId::from_hex(line.strip_prefix(name)?).ok();
     id(lines.next()?, b"tree ")?;
-    let first_parent = match lines.next() {
-        Some(line) if line.starts_with(b"parent ") => Some(id(line, b"parent ")?),
-        _ => None,
-    };
+    let parents = lines.take_while(|line| line.starts_with(b"parent "));
+    let parents: Option<Vec<_>> = parents.map(|line| id(line, b"parent ")).collect();
     Some(RawCommit {
-        first_parent,
+        first_parent: parents?.first().copied(),
         message: message.to_vec(),
     })
 }
