@@ -3,6 +3,7 @@ id: PLAT-0009
 context: Platform
 epic: PLAT
 title: The gate's checks on dependencies, secrets and scripts
+status: done
 type: platform
 wave: 1
 branch: story/PLAT-0009-gate-checks
