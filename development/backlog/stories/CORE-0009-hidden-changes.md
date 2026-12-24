@@ -33,7 +33,7 @@ tasks:
 You can read one change at a time, with the others out of the way, and never see a line marked that belongs to a hidden one. The window asks for it and draws the answer.
 
 ## Interface
-In: a File's change with its base and head text, its Function changes with the Functions of both sides, the ids that are hidden, and three lines of context or the whole File. Out: the File's changes, each with its id, its Function change or none for the lines outside every Function, and its lines added and removed; and the runs of CORE-0007, where an added or removed line also names its change.
+In: a File's change with its base and head text, its Function changes as CORE-0006 gives them, the ids that are hidden, and three lines of context or the whole File. Out: the File's changes, each with its id, its Function change or none for the lines outside every Function, and its lines added and removed; and the runs of CORE-0007, where an added or removed line also names its change.
 
 ## Notes
 The types of CORE-0007 may grow for this; its tests keep every value they assert. The changes come in the order of their first line in the diff, as you meet them on the way down. Which Function a line belongs to is the rule of CORE-0006, used and not written again. The same goes for the runs of CORE-0007: hide first, then pick them. `map::Change` is something else, the input of the layout. The ids come from `core::map`, the one place that makes them (D-68).
