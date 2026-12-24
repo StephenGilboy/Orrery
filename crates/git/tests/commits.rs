@@ -741,6 +741,57 @@ mod history {
     }
 
     #[test]
+    fn a_parent_that_is_damaged_is_an_error_and_not_the_end() {
+        let (fixture, ids) = line_of(3);
+        let (folder, name) = ids[1].as_str().split_at(2);
+        let path = format!("objects/{folder}/{name}");
+        fixture.remove(&ObjectId::from(&ids[1])).unwrap();
+        fixture.raw(&path, &stored(b"commit 9\0")).unwrap();
+        let damaged = CommitError::Repo(RepoError::Damaged(ids[1].to_string()));
+        assert_eq!(page(&fixture, None), Err(damaged.clone()));
+        assert_eq!(find(&fixture, 1), Err(damaged.clone()));
+        fixture.raw("shallow", b"").unwrap();
+        assert_eq!(page(&fixture, None), Err(damaged));
+    }
+
+    #[test]
+    fn a_subject_is_read_in_the_list_as_it_is_in_a_pull_request() {
+        let mut fixture = Fixture::new().unwrap();
+        let mut last = fixture.commit(&[], "", &[]).unwrap();
+        let long = format!("{} (#4)", "x".repeat(1_001));
+        let messages: [&[u8]; 4] = [
+            b"\none\ntwo (#2)\n\nthree (#3)\n",
+            b"caf\xe9 (#8)\n\n\xff",
+            b"one\r\n\r\ntwo",
+            long.as_bytes(),
+        ];
+        for message in messages {
+            last = fixture.commit(&[&last], message, &[]).unwrap();
+        }
+        let list = page(&fixture, None).unwrap();
+        let told = list.iter().map(|entry| {
+            let number = entry.number.map(PullRequestNumber::get);
+            titled(entry.title.as_str(), number)
+        });
+        let cut = format!("{}…", "x".repeat(999));
+        let expected = [
+            titled(&cut, 4),
+            titled("one", None),
+            titled("caf\u{fffd}", 8),
+            titled("one two", 2),
+            titled("", None),
+        ];
+        assert_eq!(told.collect::<Vec<_>>(), expected);
+        for entry in &list[..4] {
+            let message = pull_request(&fixture, &entry.id).unwrap().message;
+            let same = (&message.title, message.number);
+            assert_eq!(same, (&entry.title, entry.number));
+        }
+        assert_eq!(find(&fixture, 8).as_ref(), Ok(&list[2].id));
+        assert_eq!(find(&fixture, 2).as_ref(), Ok(&list[3].id));
+    }
+
+    #[test]
     fn head_may_be_a_commit_or_a_branch_that_is_packed() {
         let (fixture, ids) = line_of(2);
         fixture
@@ -749,6 +800,11 @@ mod history {
         assert_eq!(titles(fixture.folder()).unwrap(), ["c1"]);
         fixture.raw("HEAD", b"ref: refs/heads/new\n").unwrap();
         assert_eq!(titles(fixture.folder()).unwrap(), [""; 0]);
+        // Git takes any name in `refs/`.
+        let one = format!("{}\n", ids[0]);
+        fixture.raw("refs/remotes/o/x", one.as_bytes()).unwrap();
+        fixture.raw("HEAD", b"ref: refs/remotes/o/x\n").unwrap();
+        assert_eq!(titles(fixture.folder()).unwrap(), ["c1"]);
         fixture.raw("HEAD", b"ref: refs/heads/main\n").unwrap();
         fs::remove_file(fixture.folder().join(".git/refs/heads/main")).unwrap();
         assert_eq!(titles(fixture.folder()).unwrap(), [""; 0]);
