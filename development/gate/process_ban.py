@@ -19,7 +19,7 @@ BANNED = {
     "an import of everything": rf"{CRATE}\s*::\s*(?:\*|\{{(?:[^;]*?,)?\s*\*)",
 }
 # What can hold the start of a comment that is none, a line comment, and the start of a block.
-TOKEN = re.compile(r"""r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|//[^\n]*|/\*""", re.S)
+TOKEN = re.compile(r"""r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\])'|//[^\n]*|/\*""", re.S)
 BLOCK_EDGE = re.compile(r"/\*|\*/")
 SKIPPED = {"target", ".worktrees"}
 

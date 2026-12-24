@@ -4,7 +4,8 @@
 
 Cargo, clippy and rustfmt take settings from files that lie beside the code, and code that is
 not in the workspace is not judged. So the only settings are the ones in the root folder, and
-every crate that is built from a folder is a member of the workspace under crates/ (D-59).
+every crate that is built from a folder is a member of the workspace under crates/ (D-59). A test
+that no step would run is refused as well, be it a crate's or one in Python.
 Exit 0 clean, 1 with one finding a line.
 """
 import json
@@ -16,6 +17,9 @@ from pathlib import Path, PurePosixPath
 # Each of these is read by a tool. None but the root's own may exist.
 ROOT_ONLY = {"clippy.toml", "rust-toolchain.toml"}
 NEVER = {".clippy.toml", "rustfmt.toml", ".rustfmt.toml", "rust-toolchain"}
+SCRIPTS = PurePosixPath("development/scripts")
+# Cargo finds the files of each folder by itself, unless a manifest says no.
+FOUND = {"autobins": "src/bin/", "autotests": "tests/", "autoexamples": "examples/", "autobenches": "benches/"}
 
 
 def file_findings(names):
@@ -31,7 +35,14 @@ def file_findings(names):
             found.append(f"{name}: settings of a tool belong in the root folder, in the file that is there")
         elif path.parts[0] in ("target", ".worktrees"):
             found.append(f"{name}: nothing in this folder is committed, since the gate does not read it")
+        elif path.match("test*.py") and path.parts[0] == "development" and not runs(path):
+            found.append(f"{name}: no step runs this test; it belongs directly in a folder of {SCRIPTS}/tests/")
     return found
+
+
+def runs(path):
+    """Whether check.sh would find this Python test."""
+    return path.parent == SCRIPTS or path.parent.parent == SCRIPTS / "tests"
 
 
 def crate_findings(metadata):
@@ -50,13 +61,19 @@ def crate_findings(metadata):
 
 def untested(package):
     """The parts of a crate whose tests Cargo would leave out, or run without checking them."""
-    # Cargo leaves these out unless asked, and they rarely hold a test.
-    other = {"custom-build", "example", "bench"}
-    names = [t["name"] for t in package["targets"] if not other & set(t["kind"]) and not t["test"]]
+    names = []
+    for target in package["targets"]:
+        kinds = set(target["kind"])
+        # Cargo marks examples and benches so by default, and check.sh asks for them by name.
+        off = not target["test"] and not kinds & {"custom-build", "example", "bench"}
+        if off or set(target.get("required-features", [])) - set(package["features"]):
+            names.append(target["name"])
+        if kinds & {"lib", "rlib", "proc-macro"} and not target["doctest"]:
+            names.append(f"{target['name']}'s doc comments")
     manifest = tomllib.loads(Path(package["manifest_path"]).read_text())
-    if manifest["package"].get("autotests") is False:
-        names.append("tests/")
-    parts = [manifest.get("lib", {}), *manifest.get("bin", []), *manifest.get("test", [])]
+    names += [folder for key, folder in FOUND.items() if manifest["package"].get(key) is False]
+    names += [bench["name"] for bench in manifest.get("bench", []) if bench.get("bench") is False]
+    parts = [manifest.get("lib", {}), *(part for kind in ("bin", "test", "example", "bench") for part in manifest.get(kind, []))]
     return names + [part.get("name", "the library") for part in parts if part.get("harness") is False]
 
 

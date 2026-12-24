@@ -49,7 +49,7 @@ class SecuritySecrets(WorkspaceCase):
         self.write("side.txt", "side\n")
         self.commit("side")
         self.git(self.root, "checkout", "-q", "-")
-        self.git(self.root, "merge", "-q", "--no-ff", "--no-commit", "side")
+        self.git(self.root, "-c", "user.name=Test", "-c", "user.email=", "merge", "-q", "--no-ff", "--no-commit", "side")
         self.write("merged.txt", self.line)
         self.commit("merge")
         self.assert_found("merged.txt")
