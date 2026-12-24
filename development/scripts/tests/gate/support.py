@@ -30,7 +30,7 @@ class WorkspaceCase(unittest.TestCase):
         self.outside = Path(folder.name)
         self.root = self.outside / "workspace"
         self.root.mkdir()
-        for name in ("Cargo.toml", "clippy.toml", "rust-toolchain.toml", "check.sh"):
+        for name in ("Cargo.toml", "clippy.toml", "rust-toolchain.toml", "check.sh", ".gitignore"):
             shutil.copy(ROOT / name, self.root / name)
         shutil.copytree(ROOT / "development/gate", self.root / "development/gate")
         self.write(
@@ -39,6 +39,7 @@ class WorkspaceCase(unittest.TestCase):
         )
         self.manifest()
         self.write("crates/sample/src/lib.rs", SAMPLE)
+        self.git(self.root, "init", "-q")
 
     def write(self, path, text):
         """Writes a file of the workspace; a path that starts with ../ lands beside it."""
@@ -54,13 +55,21 @@ class WorkspaceCase(unittest.TestCase):
         )
 
     def stand_in(self, name, source):
-        """A crate outside the workspace, so the gate's lints do not judge it."""
+        """A dependency from a git repository of its own, so the gate's lints do not judge it."""
+        folder = self.outside / name
         self.write(f"../{name}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.0.0"\nedition = "2024"\n')
         self.write(f"../{name}/src/lib.rs", source)
-        self.manifest(f'{name} = {{ path = "../../../{name}" }}\n')
+        self.git(folder, "init", "-q")
+        self.git(folder, "add", ".")
+        self.git(folder, "-c", "user.name=Test", "-c", "user.email=", "commit", "-q", "-m", "start")
+        self.manifest(f'{name} = {{ git = "file://{folder}" }}\n')
+
+    def git(self, folder, *args):
+        code, out = run(["git", *args], folder)
+        self.assertEqual(code, 0, out)
 
     def check(self):
-        code, out = run(["cargo", "generate-lockfile", "--offline"], self.root)
+        code, out = run(["cargo", "generate-lockfile", "--quiet"], self.root)
         self.assertEqual(code, 0, out)
         return run(["./check.sh"], self.root, {**os.environ, "ORRERY_IN_GATE": "1"})
 

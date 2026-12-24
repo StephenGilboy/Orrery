@@ -18,6 +18,9 @@ REFUSED = {
     "std renamed inside braces": "use std::{self as platform};",
     "everything in std": "use std::*;",
     "everything inside braces": "use std::{fs, *};",
+    "a comment that ends the search": "use std::{\n    fs, // read; then\n    process::Command,\n};",
+    "a comment inside the path": "use std::/* x */process::Command;",
+    "a comment inside a comment": "use std::/* a /* b; */ c */process::Command;",
     "a comment": "// calls std::process::exit",
 }
 ALLOWED = {
@@ -47,6 +50,15 @@ class ProcessBan(unittest.TestCase):
         for name, source in ALLOWED.items():
             with self.subTest(name):
                 self.assertEqual(self.ban(source), (0, ""))
+
+    def test_given_build_output_when_read_then_it_is_left_out(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("target/made.rs", "src/target/mine.rs"):
+                Path(folder, name).parent.mkdir(parents=True)
+                Path(folder, name).write_text("use std::process;")
+            code, out = run([sys.executable, "-I", ROOT / "development/gate/process_ban.py", folder], folder)
+        self.assertEqual((code, out.count("\n")), (1, 1))
+        self.assertIn("src/target/mine.rs", out)
 
     def test_given_no_rust_file_at_all_when_read_then_it_fails_instead_of_passing(self):
         self.assertEqual(self.ban(None)[0], 2)

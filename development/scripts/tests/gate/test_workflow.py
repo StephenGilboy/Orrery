@@ -41,10 +41,12 @@ class SecurityWorkflow(unittest.TestCase):
             "a wider token for the job": (runner, runner + "    permissions: write-all\n"),
             "no permissions": ("permissions:\n  contents: read\n", ""),
             "an action by tag": ("actions/checkout@", "actions/checkout@v7 # "),
+            "another commit of the action": ("checkout@3d3c", "checkout@0000"),
             "another action": ("actions/checkout@", "someone/checkout@"),
             "kept credentials": ("persist-credentials: false", "persist-credentials: true"),
             "a trigger with this repository's rights": ("  pull_request:\n", "  pull_request:\n  pull_request_target:\n"),
             "pull requests left out": ("  pull_request:\n", ""),
+            "main left out": ("  push:\n    branches: [main]\n", ""),
             "some pull requests left out": ("  pull_request:\n", "  pull_request:\n    paths: [crates/**]\n"),
         }
         for name, (old, new) in changes.items():

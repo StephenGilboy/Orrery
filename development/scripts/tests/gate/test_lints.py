@@ -33,7 +33,7 @@ class Lints(WorkspaceCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(out.splitlines()[-1], "OK")
         steps = [line[4:] for line in out.splitlines() if line.startswith("==> ")]
-        self.assertEqual(steps, ["format", "lint", "process ban", "tests", "gate suite"])
+        self.assertEqual(steps, ["settings", "format", "lint", "process ban", "tests", "gate suite"])
 
     def test_given_unformatted_code_when_checked_then_the_format_step_fails(self):
         self.write(LIB, SAMPLE + "\n/// Planted.\npub fn planted( ) {}\n")
@@ -43,6 +43,21 @@ class Lints(WorkspaceCase):
         self.write(LIB, SAMPLE + "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn fails() {\n        assert_eq!(1 + 1, 3);\n    }\n}\n")
         self.assert_refused("tests", "tests::fails")
 
+    def test_given_a_failing_test_behind_a_feature_or_in_a_file_of_its_own_when_checked_then_the_tests_step_fails(self):
+        failing = "#[test]\nfn fails() {\n    assert_eq!(1 + 1, 3);\n}\n"
+        for gate in ("#![cfg(test)]\n", '#![cfg(all(test, feature = "extra"))]\n'):
+            with self.subTest(gate):
+                self.write("crates/sample/tests/failing.rs", f"//! Planted.\n{gate}\n{failing}")
+                self.assert_refused("tests", "fails")
+
+    def test_given_a_plain_warning_when_checked_then_it_fails(self):
+        self.write(LIB, SAMPLE + "\nfn planted() {}\n")
+        self.assert_refused("lint", "function `planted` is never used")
+
+    def test_given_a_public_item_without_a_doc_comment_when_checked_then_it_fails(self):
+        self.write(LIB, SAMPLE + "\npub fn planted() {}\n")
+        self.assert_refused("lint", "missing documentation")
+
     def test_given_unwrap_outside_tests_when_checked_then_it_fails(self):
         self.write(LIB, function("value.unwrap()"))
         self.assert_refused("lint", "used `unwrap()`")
@@ -51,9 +66,18 @@ class Lints(WorkspaceCase):
         self.write(LIB, function("value.unwrap()").replace("pub fn", '#[cfg(feature = "extra")]\npub fn'))
         self.assert_refused("lint", "used `unwrap()`")
 
-    def test_given_unwrap_under_an_allow_when_checked_then_it_fails(self):
-        self.write(LIB, function("value.unwrap()").replace("pub fn", "#[allow(clippy::unwrap_used)]\npub fn"))
-        self.assert_refused("lint", "allow(clippy::unwrap_used)")
+    def test_given_a_banned_line_under_an_allow_when_checked_then_it_fails(self):
+        nothing = "pub fn planted()"
+        for lint, planted in {
+            "clippy::unwrap_used": function("value.unwrap()"),
+            "clippy::panic": function('panic!("planted")', nothing),
+            "clippy::disallowed_types": function('let _ = std::process::Command::new("true");', nothing),
+            "clippy::disallowed_methods": function("std::process::exit(1)", nothing),
+            "unsafe_code": function("unsafe { value.unwrap_unchecked() }"),
+        }.items():
+            with self.subTest(lint):
+                self.write(LIB, planted.replace("pub fn", f"#[allow({lint})]\npub fn"))
+                self.assert_refused("lint", f"allow({lint}) incompatible with previous forbid")
 
     def test_given_expect_outside_tests_when_checked_then_it_fails(self):
         self.write(LIB, function('value.expect("a value")'))

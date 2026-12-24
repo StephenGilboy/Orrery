@@ -1,9 +1,8 @@
 """What a workflow of this repository may hold. Anything not named here is a finding."""
-import re
-
 import yaml
 
-CHECKOUT = re.compile(r"actions/checkout@[0-9a-f]{40}")
+# v7.0.1. The whole id, because GitHub also answers with commits of forks under this name.
+CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 READ_ONLY = {"contents": "read"}
 # PyYAML reads the key `on` as True.
 WORKFLOW_KEYS = {"name", True, "permissions", "jobs"}
@@ -19,6 +18,8 @@ def findings(text):
     found += [f"trigger {name}" for name in triggers if name not in ("pull_request", "push")]
     if "pull_request" not in triggers or triggers["pull_request"] is not None:
         found.append("it does not run on every pull request")
+    if triggers.get("push") != {"branches": ["main"]}:
+        found.append("it does not run on every push to main")
     if flow.get("permissions") != READ_ONLY:
         found.append(f"permissions {flow.get('permissions')}")
     for name, job in flow.get("jobs", {}).items():
@@ -47,7 +48,7 @@ def checks_out(step):
     options = step.get("with", {})
     return (
         set(step) <= {"name", "uses", "with"}
-        and CHECKOUT.fullmatch(step.get("uses", "")) is not None
+        and step.get("uses") == CHECKOUT
         and set(options) <= {"persist-credentials", "fetch-depth"}
         and options.get("persist-credentials") is False
     )

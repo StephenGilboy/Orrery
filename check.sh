@@ -29,9 +29,10 @@ step() {
 
 run_steps() {
   export CARGO_HOME=$gate/cargo CARGO_TARGET_DIR=$gate/build
+  step "settings" python3 -I development/gate/settings.py
   step "format" cargo fmt --all --check
   step "lint" cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-  step "process ban" python3 -I development/gate/process_ban.py crates
+  step "process ban" python3 -I development/gate/process_ban.py .
   step "tests" cargo test --workspace --all-features --locked
   step "gate suite" python3 -I -m unittest discover -s development/scripts/tests/gate
   echo "OK"
@@ -39,7 +40,7 @@ run_steps() {
 
 run_in_container() {
   local name common certificate status=0
-  local build=(--platform linux/amd64 --file development/gate/Dockerfile --iidfile "$gate/image")
+  local build=(--platform linux/amd64 --provenance=false --file development/gate/Dockerfile --iidfile "$gate/image")
   local run=(--rm --init --platform linux/amd64 --user "$(id -u):$(id -g)" --workdir "$root")
 
   if ! docker info > /dev/null 2>&1; then

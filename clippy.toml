@@ -23,6 +23,7 @@ disallowed-methods = [
   "std::process::abort",
   "std::process::exit",
   "std::process::id",
+  "std::os::unix::process::CommandExt::exec",
   "std::process::Command::output",
   "std::process::Command::spawn",
   "std::process::Command::status",
