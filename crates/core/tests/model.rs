@@ -269,6 +269,14 @@ mod changes {
         assert_eq!(hunk(None, Some((1, 2))).removed(), LineCount::ZERO);
         assert_eq!(hunk(Some((1, 2)), None).added(), LineCount::ZERO);
         refused_as_json::<Hunk>(r#"{"old":null,"new":null}"#, "neither");
+        // A side that is missing or misspelt is not a side with no lines.
+        let side = r#"{"first":1,"last":1}"#;
+        accepted_as_json::<Hunk>(&format!(r#"{{"old":{side},"new":null}}"#));
+        refused_as_json::<Hunk>(&format!(r#"{{"old":{side}}}"#), "missing field `new`");
+        refused_as_json::<Hunk>(
+            &format!(r#"{{"odl":{side},"new":{side}}}"#),
+            "missing field `old`",
+        );
     }
 
     #[test]
@@ -278,12 +286,12 @@ mod changes {
             hunk(Some((3, 3)), Some((3, 4))),
             hunk(None, Some((12, 12))),
             hunk(Some((21, 21)), None),
-            hunk(Some((30, 31)), Some((31, 31))),
+            hunk(Some((30, 32)), Some((31, 31))),
         ];
         let file = change(FileStatus::Modified, hunks.clone()).unwrap();
         assert_eq!(file.hunks(), hunks);
         assert_eq!(file.added(), LineCount::new(4));
-        assert_eq!(file.removed(), LineCount::new(4));
+        assert_eq!(file.removed(), LineCount::new(5));
     }
 
     #[test]
@@ -332,7 +340,10 @@ mod changes {
                 path: path("src/a.rs"),
                 hunk: hunks.len(),
             };
-            assert_eq!(change(FileStatus::Modified, hunks), Err(error), "{why}");
+            for status in [FileStatus::Modified, renamed("src/b.rs")] {
+                let refused = change(status.clone(), hunks.clone());
+                assert_eq!(refused, Err(error.clone()), "{why}, {status:?}");
+            }
         }
         // One line between them is enough, and a first Hunk may start at line 1.
         let apart = vec![
@@ -468,6 +479,19 @@ mod changes {
         let mut turned = files.to_vec();
         turned.reverse();
         assert_eq!(diff(turned).unwrap(), one);
+    }
+
+    #[test]
+    fn a_diff_gives_its_problems_in_one_order() {
+        let problem = |what: &str| Problem {
+            what: what.to_owned(),
+            place: "a".to_owned(),
+            count: NonZeroU32::MIN,
+        };
+        let with = |problems| Diff::new(pull_request(), vec![], problems).unwrap();
+        let one = with(vec![problem("b"), problem("a")]);
+        assert_eq!(one.problems(), [problem("a"), problem("b")]);
+        assert_eq!(one, with(vec![problem("a"), problem("b")]));
     }
 
     #[test]

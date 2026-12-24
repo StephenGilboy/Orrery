@@ -42,7 +42,10 @@ impl Hunk {
 
 #[derive(Deserialize)]
 struct RawHunk {
+    // Named, so that serde refuses a side that is missing and doesn't read it as none.
+    #[serde(deserialize_with = "Option::deserialize")]
     old: Option<LineRange>,
+    #[serde(deserialize_with = "Option::deserialize")]
     new: Option<LineRange>,
 }
 

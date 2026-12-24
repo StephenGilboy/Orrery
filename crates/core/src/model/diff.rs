@@ -14,13 +14,14 @@ pub struct Diff {
 }
 
 impl Diff {
-    /// Sorts the Files by path. Refuses two at one path, and a File of the base that two of them
+    /// Sorts the Files by path, and the problems. Refuses two at one path, and a File of the base that two of them
     /// start from.
     pub fn new(
         pull_request: PullRequestId,
         mut files: Vec<FileChange>,
-        problems: Vec<Problem>,
+        mut problems: Vec<Problem>,
     ) -> Result<Self, ModelError> {
+        problems.sort();
         files.sort_by(|one, other| one.path().cmp(other.path()));
         let twice = files.windows(2).find_map(|pair| match pair {
             [one, other] if one.path() == other.path() => Some(one.path().clone()),
