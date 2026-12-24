@@ -1,1 +1,21 @@
 //! The checked types that every crate exchanges.
+//!
+//! A type with a rule has one constructor that checks it, and JSON is read through the same
+//! check, so a value that can't be right can't be made (D-66). A type with no rule has public
+//! fields. A list with no order of its own is sorted, so that equal contents are equal values.
+
+mod change;
+mod diff;
+mod error;
+mod file;
+mod ids;
+mod lines;
+mod problem;
+
+pub use change::{FileChange, FileStatus, Hunk};
+pub use diff::Diff;
+pub use error::ModelError;
+pub use file::{Content, FileEntry};
+pub use ids::{BlobId, CommitId, PullRequestId, RepoPath};
+pub use lines::{LineCount, LineNumber, LineRange};
+pub use problem::Problem;
