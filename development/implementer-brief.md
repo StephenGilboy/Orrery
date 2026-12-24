@@ -28,6 +28,8 @@ Changed from Polyphony's `requirements/development.md` to fit Orrery (D-38).
 - Security scenarios are written from the attacker's side and grouped in `mod security`.
 - No network in tests. A Repository a test needs is built inside the test run (D-22).
 - A line that says "for any generated input" is a property test (proptest).
+- Before asking for a code review, break your own code one change at a time, with a small script where there are many rules, and see a test fail each time. A change that no test notices is a missing case. The reviewer does the same (`development/review/reviewer-brief.md`, Mutations).
+- When you estimate a pull request, count test cases, not rules. Tests have often come to two to three times the first guess.
 
 **Logging**
 - Each command, and each stage of opening a Pull request, writes one structured log line with its duration.
