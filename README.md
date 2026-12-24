@@ -6,11 +6,11 @@ A desktop app for understanding a codebase: a 3D map you can move through, and a
 
 ## The vision
 
-Understanding a codebase used to mean holding it in your head: its state, its pieces, how they connect, and being able to walk through it. Agents now write code faster than anyone can build that picture. Orrery gives the picture back, as something you can see.
+Understanding a codebase used to mean holding it in your head: its state, its pieces, how they connect, and being able to walk through it. Agents now write code faster than anyone can build that picture. Orrery is meant to give the picture back, as something you can see.
 
-**One map that holds still.** The map is a 3D space made of abstract shapes, not a picture of buildings. You zoom in one continuous move, from the whole system to an application, a process, a function and a type. Nothing jumps on the way, so you keep your place.
+**One map that holds still.** The map is a 3D space made of abstract shapes, not a picture of buildings. You zoom in one continuous move, from the whole codebase to an application, a process, a function and a type. Nothing jumps on the way, so you keep your place.
 
-**Big things made of small things.** Functional programming builds a program by composing small functions. On the map you see it happen: small functions fit together into larger ones.
+**Big things made of small things.** Functional programming builds a program by composing small functions. On the map you will see it happen: small functions fit together into larger ones.
 
 **One path at a time.** You walk one change, or one path through the code. Fixed rules decide what you see. Claude explains it. Only you say when you understand it.
 
