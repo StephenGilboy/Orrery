@@ -1,7 +1,7 @@
 ---
 id: FU-0016
 picked_up_by: "CORE-0008"
-status: "open"
+status: "done in CORE-0008: such a File is 2.5 high on the scale of D-70"
 ---
 
 The height of a File on the map comes from its line count in the head, or in the base for one that the Diff deletes. No test has a renamed File that is shorter there than in the base, so a layout that takes the larger of the two counts for renamed Files alone passes every test. The last review of CORE-0005 found it. The code is right.

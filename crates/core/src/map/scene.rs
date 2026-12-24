@@ -5,7 +5,7 @@ use crate::model::{FunctionEdit, Kind};
 
 /// The map, ready to be drawn: nothing is left for the window to work out (D-11).
 ///
-/// Every length in it is in one unit, the one in which a Block is 140 wide (D-51). `x` runs
+/// Every length in it is in one unit, the one in which a sheet is 800 wide (D-70). `x` runs
 /// along a row of the grid and `y` from one row to the next.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
@@ -112,10 +112,60 @@ pub enum BlockState {
 pub enum PackageState {
     /// No File of the Diff is in it.
     Untouched,
-    /// A File of the Diff is in it.
-    Changed,
-    /// Only the base has it, and the Diff changes a File that was in it.
-    Removed,
+    /// Files of the Diff of these Kinds are in it. It is drawn as the first of them (D-70).
+    Changed(Kinds),
+    /// Only the base has it, and the Diff changes Files of these Kinds that were in it. It is
+    /// drawn as removed, whatever they are.
+    Removed(Kinds),
+}
+
+/// The Kinds of File that changed in a Package. There is always one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Kinds {
+    first: Kind,
+    has_tests: bool,
+    has_paper_trail: bool,
+}
+
+impl Kinds {
+    /// One Kind alone.
+    pub const fn of(kind: Kind) -> Self {
+        Self {
+            first: kind,
+            has_tests: matches!(kind, Kind::Tests),
+            has_paper_trail: matches!(kind, Kind::PaperTrail),
+        }
+    }
+
+    /// These and one more, which may be one of them.
+    #[must_use]
+    pub fn with(self, kind: Kind) -> Self {
+        Self {
+            first: self.first.min(kind),
+            has_tests: self.has_tests || kind == Kind::Tests,
+            has_paper_trail: self.has_paper_trail || kind == Kind::PaperTrail,
+        }
+    }
+
+    /// The first of code, tests and paper trail that is among them.
+    pub fn first(self) -> Kind {
+        self.first
+    }
+
+    /// Whether this Kind is among them.
+    pub fn contains(self, kind: Kind) -> bool {
+        match kind {
+            Kind::Code => self.first == Kind::Code,
+            Kind::Tests => self.has_tests,
+            Kind::PaperTrail => self.has_paper_trail,
+        }
+    }
+
+    /// Each of them, in the order code, tests and paper trail.
+    pub fn iter(self) -> impl Iterator<Item = Kind> {
+        let all = [Kind::Code, Kind::Tests, Kind::PaperTrail];
+        all.into_iter().filter(move |kind| self.contains(*kind))
+    }
 }
 
 /// The most characters of a label (D-51).
