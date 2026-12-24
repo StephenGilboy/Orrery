@@ -63,3 +63,5 @@ Yes. The images are drawn by Mesa's software driver, now in the gate's image, an
 | Warm, one file changed | 1.2 s, release | not timed; the tests alone take 6 s |
 
 2,017 lines by hand, tests and shader included, formatted by rustfmt.
+
+What it costs the gate: in CI, which keeps nothing between runs, the check took 4 min 11 s where the one before took under two and a half. Building egui is 1 min 48 s of that, and the drivers make the image bigger. The app will bring the same cost back, on every pull request.
