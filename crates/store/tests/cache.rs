@@ -636,10 +636,22 @@ mod moved_aside {
             fs::write(folder.at(FILE), &whole[..length]).unwrap();
             starts_again(&folder.0, "Damaged");
         }
+        fs::write(folder.at(FILE), [&whole[..], b"more"].concat()).unwrap();
+        starts_again(&folder.0, "Damaged");
         assert_eq!(
             folder.files(),
             [(OLD.to_owned(), 0o600), (FILE.to_owned(), 0o600)]
         );
+    }
+
+    #[test]
+    fn given_a_folder_behind_a_link_when_a_cache_is_moved_aside_then_the_log_has_the_folder_given()
+    {
+        let (folder, elsewhere) = (Folder::new(), Folder::new());
+        let link = elsewhere.at("link");
+        symlink(&folder.0, &link).unwrap();
+        fs::write(folder.at(FILE), "no database").unwrap();
+        starts_again(&link, "Damaged");
     }
 
     #[test]
