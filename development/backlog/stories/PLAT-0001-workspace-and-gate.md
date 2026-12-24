@@ -23,7 +23,7 @@ depends_on: []
 decisions: [D-10, D-21, D-23, D-29, D-35, D-40, D-41, D-55, D-57]
 blocked_by_oq: []
 acceptance:
-  - "check.sh exits 0 on the new workspace, locally and in CI, inside a container it builds from development/gate/Dockerfile, whose base image is pinned by digest and whose packages come from a dated snapshot"
+  - "check.sh exits 0 on the new workspace, locally and in CI, inside a container it builds from development/gate/Dockerfile, whose Ubuntu base image is pinned by digest and whose packages come from a dated snapshot of Ubuntu's archive"
   - "check.sh passes when it is run from a linked worktree, and git works inside the container there"
   - "check.sh passes in an agent's cloud container, where the network goes through a proxy with a CA certificate of its own; the notes hold that run, and nothing of the proxy or the certificate is left in the image"
   - "check.sh exits non-zero on an unwrap(), expect() or panic! outside tests and on an unsafe block anywhere; the first three pass inside tests"
@@ -52,7 +52,7 @@ Seven crates under `crates/`: `core`, `git`, `index`, `store`, `service`, `app`,
 
 ## Notes
 - `check.sh` starts the container itself when it is not already inside it, and the workflow only calls `check.sh` (D-57). Agent containers have Docker, but its daemon may have to be started first.
-- The proxy, tried on Dec 23, 2026: a plain `docker build` failed on the network and on the certificate. It worked with `--network host`, the proxy's variables passed in and the CA certificate installed. When the environment has no proxy, `check.sh` passes none. Give the certificate to the build as a secret mount, not with `COPY`.
+- The proxy, tried on Dec 23, 2026: a plain `docker build` failed on the network and on the certificate. It worked with `--network host`, the proxy's variables passed in and the CA certificate installed. When the environment has no proxy, `check.sh` passes none. Give the certificate to the build as a secret mount, not with `COPY`, and with mode 0444, since apt reads it as a user of its own. `deb.debian.org` and `snapshot.debian.org` can't be reached from there; `snapshot.ubuntu.com`, `static.rust-lang.org` and the crates registry can.
 - A linked worktree's `.git` is a file that points into the main checkout. With only the worktree mounted, git inside the container says `not a git repository`. Mount the folder that `git rev-parse --git-common-dir` names too, at the same path and read-only.
 - The image needs Python 3 and git as well as the Rust toolchain: the Platform stories are Python scripts tested against small git repositories. The process ban is for Rust code in the workspace, not for these scripts.
 - `fn main` returns a `Result`, since `std::process::ExitCode` falls under the ban too.

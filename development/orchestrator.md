@@ -46,7 +46,7 @@ As of Dec 23, 2026, with the planning set, the way of learning and measuring, an
 
 - **Merged:** #1, the planning set; #2, the fixes from its review; #3, lessons, measures and retrospectives. All by Stephen.
 - **Waiting on Stephen:** the pull request that holds the slice 1a story files, this text included. If you read this on `main`, it has merged. It also proposes one sentence of `requirements/product.md`.
-- **The story files:** the 28 drafts became 37 stories (D-40). A fresh reviewer challenged them and found 12 things that blocked and 10 that did not. All 12 are fixed, and so are the rest, but for one follow-up (FU-0006).
+- **The story files:** the 28 drafts became 37 stories (D-40). A fresh reviewer challenged them and found 12 things that blocked and 10 that did not. All 12 are fixed, and so are the rest, but for one follow-up (FU-0006). A second fresh reviewer checked only those fixes and found two more that blocked and six that did not. Those are fixed too, and nobody has read that last round.
 - **In flight:** no builder. There is no code, no gate and no CI yet.
 - **Next:**
   1. PLAT-0001, alone, once the story files have merged. Nothing else blocks it.

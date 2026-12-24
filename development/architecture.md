@@ -43,7 +43,7 @@ Arrows show who calls or reads whom. Dashed boxes sit outside the app. `service`
 - Nothing is written into the opened Repository.
 - Unsafe code is forbidden. `unwrap`, `expect` and `panic` are denied by lint, as in Polyphony.
 - Each command, and each stage of opening a Pull request, writes one structured log line with its duration. A diagnostics panel shows the last run.
-- The build and the gate run in one pinned container image, locally and in CI. The app itself runs natively.
+- The build and the gate run in one container, built from a pinned base image (D-57), locally and in CI. The app itself runs natively.
 
 ## What happens when a Pull request is opened
 

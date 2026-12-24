@@ -17,7 +17,7 @@ blocked_by_oq: []
 acceptance:
   - "A free function, a method in an impl block and a function in a nested module are found and named f, Type::method and inner::g, and one in impl Trait for Type <Type as Trait>::method"
   - "The doc range is the unbroken run of /// lines directly above the item; the signature runs from the first attribute or item line to the line with the opening brace; the body is the rest"
-  - "A trait method with no body has a signature and no body range, and a function written on one line a body and no signature range"
+  - "A trait method with no body has a signature and no body range, and a function with a body that is written on one line has a body and no signature range"
   - "A function whose attribute is test or ends in ::test, or that sits inside a cfg(test) module, is flagged as a test"
   - "A function written inside another is a Function of its own, named outer::inner, and each line belongs to the innermost one"
   - "Two Functions that would get the same name in one File are numbered in source order: T::f and T::f#2"

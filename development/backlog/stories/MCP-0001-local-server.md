@@ -11,7 +11,7 @@ paths:
   - "crates/mcp/**"
   - development/connect-claude.md
 depends_on: [SVC-0004, MCP-0002]
-decisions: [D-07, D-20, D-43, D-53, D-56]
+decisions: [D-07, D-20, D-43, D-52, D-53, D-56]
 blocked_by_oq: []
 acceptance:
   - "Listing tools through an in-memory MCP client returns exactly six, each with an input schema: pull_request, steps, step, function_source, set_narration and move_marker"
