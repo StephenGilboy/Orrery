@@ -14,6 +14,8 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [CORE-0005](../stories/CORE-0005-strata-layout.md) | The Strata layout | CORE-0001 |
 | [CORE-0006](../stories/CORE-0006-function-changes.md) | Function changes | CORE-0001 |
 | [CORE-0007](../stories/CORE-0007-diff-lines.md) | The lines of a diff | CORE-0001 |
+| [CORE-0008](../stories/CORE-0008-wider-grid.md) | The wider grid | CORE-0005 |
+| [CORE-0009](../stories/CORE-0009-hidden-changes.md) | The lines of a diff with some changes hidden | CORE-0005, CORE-0006, CORE-0007 |
 | [CORE-0003](../stories/CORE-0003-steps.md) | Steps in Reading order | CORE-0002, CORE-0006 |
 
 ## Later chunks

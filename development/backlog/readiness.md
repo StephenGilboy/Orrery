@@ -25,8 +25,9 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 2 | PLAT-0002 Backlog lint and the readiness table | PLAT-0009 merged | no |
 | 2 | PLAT-0005 The worktree script | PLAT-0009 merged | no |
 | 2 | STO-0001 The cache keyed by blob | CORE-0001 merged | no |
-| 3 | APP-0002 The Strata view | APP-0001 and CORE-0005 merged | no |
 | 3 | CORE-0003 Steps in Reading order | CORE-0002 and CORE-0006 merged | no |
+| 3 | CORE-0008 The wider grid | CORE-0005 merged | no |
+| 3 | CORE-0009 The lines of a diff with some changes hidden | CORE-0005, CORE-0006 and CORE-0007 merged | no |
 | 3 | GIT-0001 The Diff between two Commits | GIT-0003 merged | no |
 | 3 | GIT-0002 A Commit resolved as a Pull request | GIT-0003 merged | no |
 | 3 | PLAT-0006 The scope check | PLAT-0002 merged | no |
@@ -34,16 +35,18 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 3 | PLAT-0008 The macOS build in CI | APP-0001 merged | no |
 | 3 | STO-0002 Walkthrough events and the slot table | CORE-0004 and CORE-0005 merged | no |
 | 3 | SVC-0002 The Snapshot of a Commit | GIT-0003, IDX-0001, IDX-0002, IDX-0003 and STO-0001 merged | no |
+| 4 | APP-0002 The Strata view | APP-0001 and CORE-0008 merged | no |
 | 4 | PLAT-0004 The merge script | PLAT-0006 and PLAT-0007 merged | no |
 | 4 | SVC-0001 Open a Pull request | GIT-0001, GIT-0002, SVC-0002, CORE-0003, CORE-0005 and STO-0002 merged | no |
 | 5 | PLAT-0003 The real check on Polyphony | SVC-0001 merged | no |
 | 5 | SVC-0003 Commands and the Walkthrough | SVC-0001 and CORE-0004 merged | no |
-| 6 | SVC-0005 Queries | SVC-0003 and CORE-0007 merged | no |
+| 6 | SVC-0005 Queries | SVC-0003 and CORE-0009 merged | no |
 | 7 | APP-0003 Step list, Narration and diff | APP-0002 and SVC-0005 merged | no |
 | 7 | SVC-0004 The socket for the Narrator | SVC-0005 and MCP-0002 merged | no |
 | 8 | APP-0004 Opening, empty and error states | APP-0002 and APP-0003 merged | no |
+| 8 | APP-0006 Read one change at a time | APP-0002 and APP-0003 merged | no |
 | 8 | MCP-0001 The local server for the Claude app | SVC-0004 and MCP-0002 merged | no |
-| 9 | APP-0005 The running app | APP-0004 and SVC-0004 merged | no |
+| 9 | APP-0005 The running app | APP-0004, APP-0006 and SVC-0004 merged | no |
 | 10 | MCP-0003 The local server against the running app | MCP-0001 and APP-0005 merged | no |
 
 <!-- backlog-lint:end -->

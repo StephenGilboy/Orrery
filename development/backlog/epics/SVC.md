@@ -11,7 +11,7 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [SVC-0002](../stories/SVC-0002-snapshot.md) | The Snapshot of a Commit | GIT-0003, IDX-0001, IDX-0002, IDX-0003, STO-0001 |
 | [SVC-0001](../stories/SVC-0001-open-a-pull-request.md) | Open a Pull request | GIT-0001, GIT-0002, SVC-0002, CORE-0003, CORE-0005, STO-0002 |
 | [SVC-0003](../stories/SVC-0003-commands.md) | Commands and the Walkthrough | SVC-0001, CORE-0004 |
-| [SVC-0005](../stories/SVC-0005-queries.md) | Queries | SVC-0003, CORE-0007 |
+| [SVC-0005](../stories/SVC-0005-queries.md) | Queries | SVC-0003, CORE-0009 |
 | [SVC-0004](../stories/SVC-0004-narrator-socket.md) | The socket for the Narrator | SVC-0005, MCP-0002 |
 
 ## Later chunks

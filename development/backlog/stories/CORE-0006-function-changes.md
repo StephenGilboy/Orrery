@@ -32,7 +32,7 @@ tasks:
 A real change is told apart from a reworded comment. In #565 that is the difference between the one Function that behaves differently and the one whose description was brought up to date.
 
 ## Interface
-In: a `Diff` and the Functions of both Snapshots. Out: the `FunctionChange`s, and per File the lines that belong to no Function.
+In: a `Diff` and the Functions of both Snapshots. Out: the `FunctionChange`s, and per File the lines that belong to no Function. It can also say which Function change an added or a removed line belongs to, or none: CORE-0009 uses that, so the rule is written once.
 
 ## Notes
 The generated input for the last line must keep Hunks and Functions inside the File's lines, or the property says nothing.
