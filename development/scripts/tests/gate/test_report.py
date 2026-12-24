@@ -1,11 +1,9 @@
 """What check.sh prints about its steps, and that it finds every suite and every spike."""
 import unittest
 
-from support import FAILING, NOTHING, WorkspaceCase
+from support import FAILING, LOCK, NOTHING, SPIKE, WorkspaceCase
 
 STEPS = ["settings", "format", "lint", "lint-escapes", "process-ban", "dependencies", "secrets", "tests", "scripts", "suite:gate"]
-SPIKE = '[package]\nname = "ui"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n'
-LOCK = 'version = 4\n\n[[package]]\nname = "ui"\nversion = "0.0.0"\n'
 
 
 def report(out):
@@ -72,6 +70,24 @@ class Runner(WorkspaceCase):
         self.assert_passes("spikes/mcp")
         out = self.assert_refused("spikes/ui/deeper", "adds")
         self.assertEqual(list(report(out)), [*STEPS, "spikes/mcp", "spikes/ui/deeper"])
+
+    def test_given_a_test_in_any_part_of_a_spike_when_it_fails_then_the_spike_fails(self):
+        self.write("spikes/ui/Cargo.toml", SPIKE + "\n[features]\nextra = []\n")
+        self.write("spikes/ui/Cargo.lock", LOCK)
+        self.write("spikes/ui/src/main.rs", "fn main() {}\n")
+        self.assert_passes("spikes/ui")
+        test = "#[test]\nfn fails() {\n    assert_eq!(1 + 1, 3);\n}\n"
+        doc = "/// ```\n/// assert_eq!(1 + 1, 3);\n/// ```\npub fn fails() {}\n"
+        for path, text in {
+            "examples/shown.rs": f"fn main() {{}}\n{test}",
+            "benches/timed.rs": f"fn main() {{}}\n{test}",
+            "tests/behind.rs": f'#![cfg(feature = "extra")]\n{test}',
+            "src/lib.rs": doc,
+        }.items():
+            with self.subTest(path):
+                self.write(f"spikes/ui/{path}", text)
+                self.assert_refused("spikes/ui", "fails")
+                (self.root / "spikes/ui" / path).unlink()
 
 
 if __name__ == "__main__":

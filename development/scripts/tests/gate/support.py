@@ -9,6 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 SAMPLE = "//! A sample crate.\n"
 NOTHING = "import unittest\n\n\nclass Nothing(unittest.TestCase):\n    def test_nothing(self):\n        pass\n"
+SPIKE = '[package]\nname = "ui"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n'
+LOCK = 'version = 4\n\n[[package]]\nname = "ui"\nversion = "0.0.0"\n'
 FAILING = NOTHING.replace("pass", "self.fail('planted')")
 
 

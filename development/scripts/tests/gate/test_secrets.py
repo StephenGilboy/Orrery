@@ -67,6 +67,16 @@ class SecuritySecrets(WorkspaceCase):
         self.write(".gitleaksignore", f"{commit.strip()}:excused.txt:github-pat:1\n")
         self.assert_found("excused.txt")
 
+    def test_given_an_entry_in_the_gates_own_rules_when_checked_then_only_that_excuses_it(self):
+        self.write("known.txt", self.line)
+        self.commit("plant")
+        rules = self.root / "development/gate/secret-rules.toml"
+        rules.write_text(f"{rules.read_text()}\n[[allowlists]]\npaths = ['^known\\.txt$']\n")
+        self.assert_passes("secrets")
+        self.write("other.txt", self.line)
+        self.commit("plant another")
+        self.assertNotIn("known.txt", self.assert_found("other.txt"))
+
     def test_given_a_linked_worktree_when_checked_then_its_own_commits_are_read(self):
         self.git(self.root, "worktree", "add", "-q", "-b", "other", "../linked")
         self.root = self.outside / "linked"

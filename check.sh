@@ -48,7 +48,10 @@ run_step() {
     scripts) python3 -I -m unittest discover -s development/scripts ;;
     suite:*) python3 -I -m unittest discover -s "development/scripts/tests/${1#suite:}" ;;
     # Two spikes with a package of one name would take each other's build for their own.
-    spikes/*) CARGO_TARGET_DIR=$gate/$1 cargo test --manifest-path "$1/Cargo.toml" --all-features --locked ;;
+    # A spike may have no library, and then Cargo refuses --doc, so the first run is a plain one.
+    spikes/*) export CARGO_TARGET_DIR=$gate/$1
+      cargo test --manifest-path "$1/Cargo.toml" --all-features --locked \
+        && cargo test --manifest-path "$1/Cargo.toml" --examples --benches --all-features --locked ;;
     *) echo "nothing runs this step"; return 1 ;;
   esac
 }
@@ -61,7 +64,7 @@ run_steps() {
     if [[ -z $failed && ( -z $only || $name == "$only" ) ]]; then
       echo "==> $name"
       began=$SECONDS
-      if run_step "$name"; then result=passed; else result=FAILED failed=$name; fi
+      if (run_step "$name"); then result=passed; else result=FAILED failed=$name; fi
       result="$result in $((SECONDS - began)) s"
     fi
     report+=("$(printf '%-16s %s' "$name" "$result")")

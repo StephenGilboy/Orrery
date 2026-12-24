@@ -6,12 +6,14 @@ Cargo itself says what the workspace and each spike use, so a renamed, optional 
 dependency is seen as what it is. Path dependencies have no version; settings.py judges them.
 Exit 0 clean, 1 with one finding a line.
 """
-import json
 import re
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
+
+# With -I, Python does not look in this folder by itself.
+sys.path.append(str(Path(__file__).parent))
+import cargo
 
 EXACT = re.compile(r"=\s*\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?")
 FULL_COMMIT = re.compile(r"[?&]rev=[0-9a-f]{40}(?:[&#]|$)")
@@ -46,10 +48,11 @@ def table_findings(manifest):
 
 def core_findings(metadata):
     """What the Core uses and may not. It holds every rule, so it reaches nothing outside (D-10)."""
-    core = Path(metadata["workspace_root"], "crates/core/Cargo.toml")
+    folder = Path(metadata["workspace_root"], "crates/core/Cargo.toml")
     found = []
     for package in metadata["packages"]:
-        if Path(package.get("manifest_path", "")) != core:
+        # By either, so that moving or renaming the Core does not free it. test_workspace.py holds the name (D-55).
+        if package["name"] != "core-rules" and Path(package.get("manifest_path", "")) != folder:
             continue
         for used in package["dependencies"]:
             allowed = used["name"] in CORE_MAY_USE.get(used["kind"], ()) and used["source"] == CRATES_IO
@@ -61,22 +64,12 @@ def core_findings(metadata):
     return found
 
 
-def cargo_metadata(manifest):
-    command = ["cargo", "metadata", "--all-features", "--locked", "--format-version", "1", "--manifest-path", manifest]
-    return json.loads(subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout)
-
-
 def main():
-    spikes = sorted(p for p in Path("spikes").rglob("Cargo.toml") if "target" not in p.parts)
     found = []
-    for manifest in [Path("Cargo.toml"), *spikes]:
+    for manifest in [Path("Cargo.toml"), *cargo.spikes()]:
         found += table_findings(tomllib.loads(manifest.read_text()))
-        try:
-            metadata = cargo_metadata(manifest)
-        except subprocess.CalledProcessError:
-            found.append(f"{manifest}: Cargo could not read it; its own words are above")
-            continue
-        found += version_findings(metadata) + core_findings(metadata)
+        metadata = cargo.metadata(manifest)
+        found += version_findings(metadata) + core_findings(metadata) if metadata else [cargo.unread(manifest)]
     for line in dict.fromkeys(found):
         print(line)
     return 1 if found else 0

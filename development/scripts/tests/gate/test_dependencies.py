@@ -2,7 +2,7 @@
 import importlib.util
 import unittest
 
-from support import ROOT, WorkspaceCase, run
+from support import LOCK, ROOT, SPIKE, WorkspaceCase, run
 
 spec = importlib.util.spec_from_file_location("dependencies", ROOT / "development/gate/dependencies.py")
 dependencies = importlib.util.module_from_spec(spec)
@@ -82,6 +82,11 @@ class Rules(unittest.TestCase):
                 self.assert_named(dependencies.core_findings(metadata(used, crate="core")), used["name"])
                 self.assertEqual(dependencies.core_findings(metadata(used)), [])
 
+    def test_given_the_core_in_another_folder_or_under_another_name_when_read_then_it_is_still_the_core(self):
+        moved = metadata(dependency("tokio"), crate="rules")
+        moved["packages"][0]["name"] = "core-rules"
+        self.assert_named(dependencies.core_findings(moved), "tokio")
+
     def test_given_a_patch_that_swaps_what_the_core_uses_when_read_then_it_is_named(self):
         swapped = [("serde", f"git+https://a.example/serde?rev={COMMIT}#{COMMIT}")]
         found = dependencies.core_findings(metadata(dependency("serde"), crate="core", resolved=swapped))
@@ -113,6 +118,8 @@ class Step(WorkspaceCase):
         self.stand_in("thing", "")
         self.manifest(f'thing = {{ git = "file://{self.outside}/thing", version = "=0.0.0" }}\n')
         self.assert_refused("dependencies", "thing: ")
+        self.manifest(f'thing = {{ git = "file://{self.outside}/thing", version = "=0.0.0", optional = true }}\n')
+        self.assert_refused("dependencies", "thing: ")
 
     def test_given_a_loose_entry_in_the_workspaces_table_when_checked_then_it_is_named(self):
         settings = (self.root / "Cargo.toml").read_text()
@@ -137,6 +144,12 @@ class Step(WorkspaceCase):
         self.assert_refused("dependencies", "ui: thing ")
         (self.root / "spikes/ui/Cargo.lock").unlink()
         self.assert_refused("dependencies", "spikes/ui/Cargo.toml: ")
+
+    def test_given_a_loose_entry_in_a_spikes_own_table_when_checked_then_it_is_named(self):
+        self.write("spikes/ui/src/lib.rs", "")
+        self.write("spikes/ui/Cargo.toml", f'{SPIKE}\n[workspace.dependencies]\nthing = "1.2.3"\n')
+        self.write("spikes/ui/Cargo.lock", LOCK)
+        self.assert_refused("dependencies", "thing 1.2.3 is not an exact version")
 
 
 if __name__ == "__main__":

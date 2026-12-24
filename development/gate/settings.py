@@ -8,18 +8,30 @@ every crate that is built from a folder is a member of the workspace under crate
 that no step would run is refused as well, be it a crate's or one in Python.
 Exit 0 clean, 1 with one finding a line.
 """
-import json
 import subprocess
 import sys
 import tomllib
 from pathlib import Path, PurePosixPath
+
+# With -I, Python does not look in this folder by itself.
+sys.path.append(str(Path(__file__).parent))
+import cargo
 
 # Each of these is read by a tool. None but the root's own may exist.
 ROOT_ONLY = {"clippy.toml", "rust-toolchain.toml"}
 NEVER = {".clippy.toml", "rustfmt.toml", ".rustfmt.toml", "rust-toolchain"}
 SCRIPTS = PurePosixPath("development/scripts")
 # Cargo finds the files of each folder by itself, unless a manifest says no.
-FOUND = {"autobins": "src/bin/", "autotests": "tests/", "autoexamples": "examples/", "autobenches": "benches/"}
+FOUND = {
+    "autolib": "src/lib.rs",
+    "autobins": "src/bin/",
+    "autotests": "tests/",
+    "autoexamples": "examples/",
+    "autobenches": "benches/",
+}
+# Cargo runs the examples in the doc comments of these kinds of library and of no other.
+DOC_TESTED = {"lib", "rlib", "proc-macro"}
+NO_LIBRARY = {"bin", "test", "example", "bench", "custom-build"}
 
 
 def file_findings(names):
@@ -35,14 +47,18 @@ def file_findings(names):
             found.append(f"{name}: settings of a tool belong in the root folder, in the file that is there")
         elif path.parts[0] in ("target", ".worktrees"):
             found.append(f"{name}: nothing in this folder is committed, since the gate does not read it")
-        elif path.match("test*.py") and path.parts[0] == "development" and not runs(path):
-            found.append(f"{name}: no step runs this test; it belongs directly in a folder of {SCRIPTS}/tests/")
+        elif path.name == "Cargo.toml" and not (name == path.name or path.match("crates/*/*") or path.parts[0] == "spikes"):
+            found.append(f"{name}: no step reads this manifest; a crate's folder is in crates/, or under spikes/")
+        elif (path.match("test*.py") or path.match("*_test.py")) and not runs(path):
+            found.append(f"{name}: no step runs this test; it is a test_<name>.py, without a -, directly in a folder of {SCRIPTS}/tests/")
     return found
 
 
 def runs(path):
     """Whether check.sh would find this Python test."""
-    return path.parent == SCRIPTS or path.parent.parent == SCRIPTS / "tests"
+    suite = path.parent.parent == SCRIPTS / "tests" and not path.parent.name.startswith(".")
+    # Python's runner passes over a file that it could not import by its name.
+    return (suite or path.parent == SCRIPTS) and path.name.startswith("test") and path.stem.isidentifier()
 
 
 def crate_findings(metadata):
@@ -55,8 +71,12 @@ def crate_findings(metadata):
         folder = Path(package["manifest_path"]).parent
         if folder.parent != crates or package["id"] not in metadata["workspace_members"]:
             found.append(f"{folder}: a crate built from a folder is a member of the workspace, under crates/")
-        found += [f"{folder}: the tests of {name} are switched off" for name in untested(package)]
-    return found
+    return found + untested_findings(metadata)
+
+
+def untested_findings(metadata):
+    ours = [package for package in metadata["packages"] if package["source"] is None]
+    return [f"{Path(p['manifest_path']).parent}: the tests of {name} are switched off" for p in ours for name in untested(p)]
 
 
 def untested(package):
@@ -68,7 +88,7 @@ def untested(package):
         off = not target["test"] and not kinds & {"custom-build", "example", "bench"}
         if off or set(target.get("required-features", [])) - set(package["features"]):
             names.append(target["name"])
-        if kinds & {"lib", "rlib", "proc-macro"} and not target["doctest"]:
+        if not kinds & NO_LIBRARY and not (target["doctest"] and kinds & DOC_TESTED):
             names.append(f"{target['name']}'s doc comments")
     manifest = tomllib.loads(Path(package["manifest_path"]).read_text())
     names += [folder for key, folder in FOUND.items() if manifest["package"].get(key) is False]
@@ -86,7 +106,9 @@ def main():
     # Cargo is asked only once the files are clean, since it would read those settings too.
     found = file_findings(filter(None, names))
     if not found:
-        found = crate_findings(json.loads(output("cargo", "metadata", "--all-features", "--locked", "--format-version", "1")))
+        for manifest, judge in {"Cargo.toml": crate_findings, **dict.fromkeys(cargo.spikes(), untested_findings)}.items():
+            metadata = cargo.metadata(manifest)
+            found += judge(metadata) if metadata else [cargo.unread(manifest)]
     print("\n".join(found), end="\n" if found else "")
     return 1 if found else 0
 
