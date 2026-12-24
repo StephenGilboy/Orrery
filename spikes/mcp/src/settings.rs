@@ -43,6 +43,23 @@ pub fn has_server(text: &str, entry: &Value) -> Result<bool, String> {
     has(&parse(text)?, entry)
 }
 
+/// Whether these settings still name everything that the others do, each server too.
+pub fn holds(text: &str, others: &str) -> Result<bool, String> {
+    let (settings, others) = (parse(text)?, parse(others)?);
+    let server = |settings: &Map<String, Value>, name: &str| {
+        settings
+            .get(SERVERS)
+            .is_some_and(|all| all.get(name).is_some())
+    };
+    let mut servers = others
+        .get(SERVERS)
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(Map::keys);
+    Ok(others.keys().all(|key| settings.contains_key(key))
+        && servers.all(|name| server(&settings, name)))
+}
+
 fn has(settings: &Map<String, Value>, entry: &Value) -> Result<bool, String> {
     let Some(servers) = settings.get(SERVERS) else {
         return Ok(false);

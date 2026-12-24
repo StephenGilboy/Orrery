@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::log::{Event, read};
-use crate::settings::{NAME, entry, has_server, with_server, without_server};
+use crate::settings::{NAME, entry, has_server, holds, with_server, without_server};
 
 /// The files that the steps read and write.
 pub struct Places {
@@ -46,6 +46,14 @@ impl Places {
         )
     }
 
+    /// Whether nothing would be lost with the copy: there is none, or the settings still name all it does.
+    fn copy_can_go(&self, text: &str) -> bool {
+        match fs::read_to_string(self.copy()) {
+            Ok(copy) => holds(text, &copy).unwrap_or(false),
+            Err(e) => e.kind() == ErrorKind::NotFound,
+        }
+    }
+
     /// The settings file itself, when what lies in the app's folder is a link to it.
     fn real(&self) -> PathBuf {
         fs::canonicalize(&self.settings).unwrap_or_else(|_| self.settings.clone())
@@ -75,6 +83,19 @@ pub fn setup(places: &Places) -> Result<String, String> {
     taken.dedup();
     for path in taken.iter().filter(|path| path.is_dir()) {
         gaps.push(format!("{} is a folder and in the way", path.display()));
+    }
+    let safe = places.copy_can_go(
+        text.as_ref()
+            .ok()
+            .and_then(Option::as_deref)
+            .unwrap_or_default(),
+    );
+    if matches!(changed, Ok(Some(_))) && !places.copy().is_dir() && !safe {
+        gaps.push(format!(
+            "{} is from an earlier try and has entries that the app's settings lack. To put it back:\n  {}",
+            places.copy().display(),
+            places.put_back()
+        ));
     }
     if !places.log.parent().is_some_and(Path::is_dir) {
         gaps.push(format!(
@@ -139,33 +160,36 @@ pub fn check(places: &Places) -> Result<String, String> {
 /// Takes the server out of the app's settings, and prints what the log has.
 pub fn remove(places: &Places) -> Result<String, String> {
     let report = report(places);
-    match take_out(places) {
-        Ok(()) => Ok(format!(
-            "Removed. The app's settings no longer name {NAME}.\n\n{report}"
-        )),
-        Err(why) => {
-            let mut said = format!("Not removed. {}: {why}\n", places.settings.display());
-            if places.copy().exists() {
-                said += &format!(
-                    "With the app closed, this puts its settings back:\n  {}\n",
-                    places.put_back()
-                );
-            }
-            Err(format!("{said}\n{report}"))
+    let taken = take_out(places)
+        .map_err(|why| format!("Not removed. {}: {why}\n", places.settings.display()));
+    let mut said = match &taken {
+        Ok(()) => format!("Removed. The app's settings no longer name {NAME}.\n"),
+        Err(why) => why.clone(),
+    };
+    if places.copy().exists() {
+        if taken.is_ok() {
+            said +=
+                "The settings lack entries that they had before setup, so their copy is kept.\n";
         }
+        said += &format!(
+            "With the app closed, this puts the settings back as they were:\n  {}\n",
+            places.put_back()
+        );
     }
+    said += &format!("\n{report}");
+    if taken.is_ok() { Ok(said) } else { Err(said) }
 }
 
 fn take_out(places: &Places) -> Result<(), String> {
-    if let Some(text) = places.text()?
-        && let Some(changed) = without_server(&text, &places.entry())?
-    {
+    let mut text = places.text()?.unwrap_or_default();
+    if let Some(changed) = without_server(&text, &places.entry())? {
         replace(&places.real(), &changed).map_err(|e| e.to_string())?;
+        text = changed;
     }
-    match fs::remove_file(places.copy()) {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(format!("the copy can't be deleted: {e}")),
-        _ => Ok(()),
+    if places.copy().exists() && places.copy_can_go(&text) {
+        fs::remove_file(places.copy()).map_err(|e| format!("the copy can't be deleted: {e}"))?;
     }
+    Ok(())
 }
 
 fn report(places: &Places) -> String {

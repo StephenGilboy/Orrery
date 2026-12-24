@@ -152,12 +152,43 @@ fn given_a_setup_when_set_up_again_then_the_settings_and_the_first_copy_stay() {
 }
 
 #[test]
-fn given_a_copy_left_from_long_ago_when_set_up_then_the_copy_is_of_the_settings_now() {
+fn given_an_old_copy_with_nothing_of_its_own_when_set_up_then_the_copy_is_of_the_settings_now() {
     let folder = Folder::new();
     let places = with_settings(&folder, OTHERS);
-    fs::write(places.copy(), "old").unwrap();
+    fs::write(places.copy(), r#"{"zeta": 0, "mcpServers": {"mail": {}}}"#).unwrap();
     setup(&places).unwrap();
     assert_eq!(fs::read_to_string(places.copy()).unwrap(), OTHERS);
+}
+
+#[test]
+fn given_a_copy_that_cannot_be_read_when_set_up_then_it_is_not_overwritten() {
+    let folder = Folder::new();
+    let places = with_settings(&folder, OTHERS);
+    fs::write(places.copy(), "half a co").unwrap();
+    setup(&places).unwrap_err();
+    assert_eq!(fs::read_to_string(places.copy()).unwrap(), "half a co");
+}
+
+#[test]
+fn given_settings_that_lost_entries_since_when_set_up_again_or_removed_then_the_copy_stays() {
+    let fewer_servers = r#"{"zeta": 1, "alpha": {}, "mcpServers": {"notes": {}, "files": {}}}"#;
+    let fewer_settings = r#"{"zeta": 1, "mcpServers": {"notes": {}, "files": {}, "mail": {}}}"#;
+    for now in [None, Some("{}"), Some(fewer_servers), Some(fewer_settings)] {
+        let folder = Folder::new();
+        let places = with_settings(&folder, OTHERS);
+        setup(&places).unwrap();
+        match now {
+            Some(text) => fs::write(&places.settings, text).unwrap(),
+            None => fs::remove_file(&places.settings).unwrap(),
+        }
+        let refused = setup(&places).unwrap_err();
+        let removed = remove(&places).unwrap();
+        for said in [refused, removed] {
+            assert!(said.contains("cp ") && !said.contains("s3cret"), "{said}");
+        }
+        assert_eq!(fs::read_to_string(places.copy()).unwrap(), OTHERS);
+        assert_eq!(fs::read_to_string(&places.settings).ok().as_deref(), now);
+    }
 }
 
 #[test]
