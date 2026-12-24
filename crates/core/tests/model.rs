@@ -604,6 +604,11 @@ mod functions {
                 (None, Some((1, 4)), None),
             ),
             (
+                "a doc that ends below the code",
+                (Some((1, 5)), None, Some((3, 4))),
+                (Some((1, 2)), None, Some((3, 4))),
+            ),
+            (
                 "a blank line after the doc",
                 (Some((1, 1)), Some((3, 3)), None),
                 (Some((1, 1)), Some((3, 3)), None),
@@ -668,7 +673,13 @@ mod functions {
         };
         accepted_as_json::<FunctionLines>(&lines(r#"{"first":1,"last":1}"#));
         refused_as_json::<FunctionLines>(&lines(r#"{"first":1,"last":2}"#), "order");
-        refused_as_json::<FunctionLines>(r#"{"body":{"first":2,"last":3}}"#, "missing field");
+        for (json, missing) in [
+            (r#"{"signature":null,"body":{"first":2,"last":3}}"#, "`doc`"),
+            (r#"{"doc":null,"body":{"first":2,"last":3}}"#, "`signature`"),
+            (r#"{"doc":null,"signature":{"first":2,"last":3}}"#, "`body`"),
+        ] {
+            refused_as_json::<FunctionLines>(json, &format!("missing field {missing}"));
+        }
 
         let change = |added: u32| {
             let id = r#"{"path":"a","name":"f"}"#;
@@ -700,7 +711,7 @@ mod parsed_files {
             };
             let function = Function {
                 id,
-                lines: f.clone().unwrap().lines,
+                lines: function_lines(Some((1, 1)), None, Some((2, 3))).unwrap(),
                 is_test: true,
             };
             assert_eq!(entry.functions_at(&path(at)), [function]);
@@ -709,13 +720,13 @@ mod parsed_files {
 
     #[test]
     fn a_parsed_file_counts_its_own_lines_and_keeps_the_errors() {
-        let functions = [Ok(body_only("g", (3, 3))), Ok(body_only("f", (1, 3)))];
+        let functions = [Ok(body_only("a", (2, 2))), Ok(body_only("f", (1, 3)))];
         let file = ParsedFile::read(TEXT, functions, ErrorCount::new(2));
         assert_eq!(file.content(), Content::Text);
         assert_eq!(file.lines(), LineCount::new(3));
         assert_eq!(file.parse_errors(), ErrorCount::new(2));
-        // In the order of the source, one inside the other.
-        assert_eq!(names(&file), ["f", "g"]);
+        // By first line, not by name or last line, and one inside the other.
+        assert_eq!(names(&file), ["f", "a"]);
     }
 
     #[test]
@@ -735,9 +746,11 @@ mod parsed_files {
             Ok(body_only("past the end", (3, 4))),
             Ok(body_only("f", (2, 2))),
             Ok(body_only("on the last line", (3, 3))),
+            Ok(body_only("past the end", (3, 3))),
         ];
         let file = ParsedFile::read(TEXT, functions, ErrorCount::new(1));
-        assert_eq!(names(&file), ["f", "on the last line"]);
+        // One left out does not use up its name.
+        assert_eq!(names(&file), ["f", "on the last line", "past the end"]);
         // The first of two with one name is the one that stays.
         assert_eq!(file.functions()[0].lines.body(), Some(range(1, 1)));
         assert_eq!(file.parse_errors(), ErrorCount::new(5));

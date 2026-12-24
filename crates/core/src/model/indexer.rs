@@ -12,7 +12,8 @@ pub struct IndexerTag {
 }
 
 impl IndexerTag {
-    /// Refuses an empty name.
+    /// Refuses an empty name. The name `plain` is taken by [`IndexerTag::plain`]: an Indexer that
+    /// used it would share cache entries with Files that no Indexer knows.
     pub fn new(name: &str, version: u32) -> Result<Self, ModelError> {
         let name = name.to_owned();
         RawIndexerTag { name, version }.try_into()
