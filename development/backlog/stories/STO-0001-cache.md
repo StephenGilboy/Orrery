@@ -3,6 +3,7 @@ id: STO-0001
 context: store
 epic: STO
 title: The cache keyed by blob
+status: done
 type: shell
 wave: 2
 branch: story/STO-0001-cache
