@@ -24,15 +24,13 @@ How a new session, another model or Stephen picks up the work. `AGENTS.md` says 
 
 ## Merging
 
-Story pull requests merge through one script, once PLAT-0004 has merged. It refuses a file outside the story's `paths`, a red or missing check, and notes with no APPROVE for the commit under review. It never merges a pull request that changes an owner path: `requirements/`, `.github/`, `check.sh`, `development/scripts/`, or what decides the gate's refusals: `development/gate/`, `clippy.toml` and the lint tables of the workspace `Cargo.toml` (D-63). Those wait for Stephen.
+Story pull requests merge through one script, once PLAT-0004 has merged. It refuses a file outside the story's `paths`, a red or missing check, and notes with no APPROVE for the commit under review. It never merges a pull request that changes an owner path: `requirements/`, `.github/`, `check.sh`, `development/scripts/`, or what decides the gate's refusals: `development/gate/`, `clippy.toml`, `rust-toolchain.toml` and the lint tables of the workspace `Cargo.toml` (D-63, D-69). Those wait for Stephen.
 
 ### Before the merge script exists
 
 Stephen merges every pull request that changes an owner path. In slice 1a those are PLAT-0001, which adds `.github/` workflows and `check.sh` and is the first to run the check; PLAT-0009, which changes `check.sh`; PLAT-0002, PLAT-0005, PLAT-0006, PLAT-0007 and PLAT-0004, which add `development/scripts/`; PLAT-0008, which adds a workflow; and APP-0001, which changes `development/gate/`. Bring them to him together where the order allows it.
 
 Any other story that is ready before PLAT-0004 merges is merged by the Orchestrator on GitHub, as a squash, and only with a green check and an APPROVE verdict in its notes from a fresh reviewer. Its pull request says it was merged without the script.
-
-Until PLAT-0001 has merged there is no check to be green, so Stephen also merges any pull request opened before then, the one with the story files included.
 
 ## Limits
 
@@ -42,15 +40,15 @@ Until PLAT-0001 has merged there is no check to be green, so Stephen also merges
 
 ## State
 
-As of Dec 24, 2026, with the workspace, the gate and CI in, the generally accepted terms of D-65, and rules on `main`.
+As of Dec 24, 2026, with PLAT-0001, PLAT-0009 and CORE-0001 done: the workspace, the whole gate and the shared model.
 
-- **Merged:** #1, the planning set; #2, the fixes from its review; #3, lessons, measures and retrospectives; #4, the slice 1a story files; #5, the vision in the README; #6, PLAT-0001, the workspace and the gate. All by Stephen. #7, the Scene is a tree (D-61) and the buildable piece gets its own word (D-62), and #10, the accepted terms (D-65), by the Orchestrator without the script.
+- **Merged:** #1, the planning set; #2, the fixes from its review; #3, lessons, measures and retrospectives; #4, the slice 1a story files; #5, the vision in the README; #6, PLAT-0001, the workspace and the gate; #8, PLAT-0009, the rest of the gate's checks. All by Stephen or with his OK. By the Orchestrator without the script: #7, the Scene is a tree (D-61) and the buildable piece gets its own word (D-62); #10, the accepted terms (D-65); #11, the rules on `main`; #9, #12 and #13, CORE-0001, the shared model; #14 and #16, the first two of CORE-0005's three.
 - **Terms:** Stephen asked on Dec 24, 2026 for generally accepted ones. Part is now Package and Change set is Diff (D-65).
 - **The story files:** the 28 drafts became 37 stories (D-40), challenged twice by fresh reviewers. Every finding is fixed but for one follow-up (FU-0006), and nobody has read the fixes from the second round.
-- **In flight:** PLAT-0009 (#8) and CORE-0001 (#9), both drafts. The code on `main` is empty modules, and the gate runs on every pull request.
+- **In flight:** GIT-0003 (#15), opening a Repository and reading its trees and blobs, and the last part of CORE-0005 (#17), the Files and Functions Plates. The code on `main` is the shared model and the first part of the layout; the other crates are still empty modules.
 - **Next:**
-  1. Stephen merges PLAT-0009, since it changes `check.sh`. CORE-0001 uses the names of D-65.
-  2. Then APP-0001 and MCP-0002 early, since each tests something the rest stands on. APP-0001's image of the map with real names goes to Stephen.
+  1. APP-0001, when one of the two builders is done. It runs on the Mac mini, and Stephen merges it, since it changes `development/gate/`. Its image of the map with real names goes to Stephen.
+  2. Then MCP-0002 early, since it tests something the rest stands on too.
 - **The continuous zoom:** Stephen agreed on Dec 24, 2026 to make it a milestone of its own soon after slice 1a, without Town. How it looks and where it goes in the order is a proposal that waits for Stephen's view. It changes `requirements/`, so it gets its own pull request, for Stephen to merge. Slice 1a does not wait for it.
 - **Owed by Stephen:**
   - Two answers on that proposal: which way of drawing the zoom, and whether what #565 touches is judged in milestone 1b, since slice 1a can't draw it.
@@ -59,4 +57,4 @@ As of Dec 24, 2026, with the workspace, the gate and CI in, the generally accept
 - **Repository settings:** squash merging only, with the pull request's title and description as the message, and GitHub Actions can't approve pull requests. Checked on GitHub on Dec 23, 2026.
 - **Rules on `main`:** HUMAN-05 is done. Every change needs a pull request and a green `check`, squash only, and nobody can push directly, force-push or delete the branch. Nobody is on the bypass list, and changing the rules is Stephen's. GitHub asks only that something named `check` is green: it doesn't pin who reports it, and a pull request can change the gate it is judged by, so owner paths still wait for Stephen. GitHub does not ask that a branch holds the newest `main`, so whoever merges checks that. The file is `development/github/main-ruleset.json`; the live rules matched it on Dec 24, 2026, but for two defaults GitHub adds that have no effect here.
 - **The look:** the Phase 1 design board is a file in the Claude project. What slice 1a needs from it is in `development/design/pull-request-view.md`.
-- **Numbers used:** decisions up to D-65, with D-63 and D-64 held for PLAT-0009; follow-ups up to FU-0009.
+- **Numbers used:** decisions up to D-69, with D-67 held for GIT-0003; follow-ups up to FU-0013, with FU-0014 and FU-0015 held for GIT-0003, and FU-0016 and FU-0017 for CORE-0005.
