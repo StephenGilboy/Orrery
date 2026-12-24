@@ -1,0 +1,33 @@
+# Clippy counts only #[test] functions and #[cfg(test)] code as tests. A file under
+# crates/*/tests/ starts with a //! line and #![cfg(test)], so that its helpers count too.
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
+
+# Nothing in the workspace starts a process (D-35). This is one half of the ban, and
+# development/gate/process_ban.py is the other (D-59). std::process::ExitCode is left to
+# that half: the code Rust generates to run tests names it, so banning it here fails every test.
+disallowed-types = [
+  "std::process::Child",
+  "std::process::ChildStderr",
+  "std::process::ChildStdin",
+  "std::process::ChildStdout",
+  "std::process::Command",
+  "std::process::ExitStatus",
+  "std::process::Output",
+  "std::process::Stdio",
+  { path = "tokio::process::Child", allow-invalid = true },
+  { path = "tokio::process::Command", allow-invalid = true },
+]
+disallowed-methods = [
+  "std::process::abort",
+  "std::process::exit",
+  "std::process::id",
+  "std::os::unix::process::CommandExt::exec",
+  "std::process::Command::output",
+  "std::process::Command::spawn",
+  "std::process::Command::status",
+  { path = "tokio::process::Command::output", allow-invalid = true },
+  { path = "tokio::process::Command::spawn", allow-invalid = true },
+  { path = "tokio::process::Command::status", allow-invalid = true },
+]

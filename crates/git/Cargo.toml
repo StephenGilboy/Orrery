@@ -1,0 +1,16 @@
+[package]
+name = "git"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[features]
+# Small Repositories for tests (D-22, D-41).
+fixtures = []
+
+[dependencies]
+core-rules.workspace = true
+
+[lints]
+workspace = true

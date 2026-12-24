@@ -1,0 +1,7 @@
+//! The window. It draws what `service` answers and holds no rule.
+
+pub mod look;
+pub mod panels;
+pub mod shell;
+pub mod strata;
+pub mod wire;
