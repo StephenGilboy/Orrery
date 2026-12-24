@@ -737,6 +737,102 @@ mod whose_line {
     }
 }
 
+mod asked_by_line {
+    use super::*;
+
+    /// The name of the Function change of each line, or a dot, on the base's side and on the
+    /// head's. It asks for one line more than there is.
+    fn whose(text: &str) -> [String; 2] {
+        let file = file("src/b.rs", renamed("src/a.rs"), text);
+        let pull = Pull::of(std::slice::from_ref(&file));
+        let [read] = &pull.read()[..] else {
+            panic!("one File gives one answer");
+        };
+        let name = |change: Option<&FunctionChange>| {
+            change.map_or(".".to_owned(), |change| change.id().name.to_string())
+        };
+        let line = |line| LineNumber::new(line).unwrap();
+        let removed = (1..=file.base.lines + 1).map(|at| name(read.of_removed_line(line(at))));
+        let added = (1..=file.head.lines + 1).map(|at| name(read.of_added_line(line(at))));
+        [removed.collect::<Vec<_>>(), added.collect()].map(|names| names.join(" "))
+    }
+
+    #[test]
+    fn each_changed_line_of_a_hunk_over_two_functions_names_its_own() {
+        let whose = whose(
+            "
+            = fn f() {    | f.sig
+            - 1           | f.body
+            - }           | f.body
+            -             |
+            - fn g() {    | g.sig
+            + 2           | f.body
+            + }           | f.body
+            + //          |
+            +             |
+            + fn g(a) {   | g.sig
+            =   3         | g.body
+            - }           | g.body
+            + };          | g.body
+            =             |
+            ",
+        );
+        assert_eq!(whose, [". f f . g . g . .", ". f f . . g . g . ."]);
+    }
+
+    #[test]
+    fn a_line_in_a_nested_function_names_the_innermost() {
+        let whose = whose(
+            "
+            - fn f() {     | f.sig
+            + fn f(a) {    | f.sig
+            +   1          | f.body
+            +   fn in() {  | f.body f::in.sig
+            =     2        | f.body f::in.body
+            +   }          | f.body f::in.body
+            +   3          | f.body
+            - }            | f.body
+            + };           | f.body
+            ",
+        );
+        assert_eq!(whose, ["f . f .", "f f f::in . f::in f f ."]);
+    }
+
+    #[test]
+    fn a_line_number_names_another_function_on_each_side() {
+        let whose = whose(
+            "
+            - fn old() {}    | old.body
+            - fn f() {}      | f.body
+            + fn f() { }     | f.body
+            + fn new() {}    | new.body
+            ",
+        );
+        assert_eq!(whose, ["old f .", "f new ."]);
+    }
+
+    #[test]
+    fn a_function_whose_own_lines_did_not_change_is_named_by_none() {
+        let text = "- impl A { |\n+ impl B { |\n= fn f() {} | -A::f.body +B::f.body";
+        assert_eq!(whose(text), [". . .", ". . ."]);
+        assert_eq!(whose("= fn f() {} | f.body"), [". .", ". ."]);
+    }
+
+    #[test]
+    fn the_change_named_is_the_one_in_the_list() {
+        let text = "- fn f() {} | f.body\n- fn g() {} | g.body\n+ fn f() { } | f.body";
+        let read = Pull::of(&[file("a.rs", FileStatus::Modified, text)]).read();
+        let line = LineNumber::new(1).unwrap();
+        assert_eq!(told(read[0].of_removed_line(line).unwrap()), "f Body +1 -1");
+        assert_eq!(read[0].of_added_line(line), read[0].of_removed_line(line));
+        let second = LineNumber::new(2).unwrap();
+        assert_eq!(
+            told(read[0].of_removed_line(second).unwrap()),
+            "g Removed +0 -1"
+        );
+    }
+}
+
 mod tests_in_code {
     use super::*;
 
@@ -1004,6 +1100,29 @@ mod any_pull_request {
         told
     }
 
+    /// Every line of both sides, and one beyond, names the Function that has it if it changed.
+    fn asked_line_by_line(
+        file: &FileFunctions,
+        change: &FileChange,
+        old: &[Function],
+        new: &[Function],
+    ) -> Result<(), TestCaseError> {
+        let name = |found: Option<&FunctionChange>| found.map(|change| change.id().name.clone());
+        for at in 1..20 {
+            let line = LineNumber::new(at).unwrap();
+            let is_in = |range: Option<LineRange>| range.is_some_and(|range| range.contains(line));
+            let is_removed = change.hunks().iter().any(|hunk| is_in(hunk.old_range()));
+            let is_added = change.hunks().iter().any(|hunk| is_in(hunk.new_range()));
+            let removed = holder(old, at).filter(|_| is_removed);
+            let removed = removed.map(|(function, _)| function.id.name.clone());
+            let added = holder(new, at).filter(|_| is_added);
+            let added = added.map(|(function, _)| function.id.name.clone());
+            prop_assert_eq!(name(file.of_removed_line(line)), removed);
+            prop_assert_eq!(name(file.of_added_line(line)), added);
+        }
+        Ok(())
+    }
+
     #[test]
     fn every_changed_line_counts_once_and_the_layout_takes_the_result() {
         let seen = RefCell::new(BTreeSet::new());
@@ -1033,6 +1152,7 @@ mod any_pull_request {
                 let added: LineCount = added.chain([file.added_outside()]).sum();
                 let removed: LineCount = removed.chain([file.removed_outside()]).sum();
                 prop_assert_eq!((added, removed), (change.added(), change.removed()));
+                asked_line_by_line(file, change, old, new)?;
                 let edits = file.changes().iter().map(|c| format!("{:?}", c.edit()));
                 seen.borrow_mut().extend(edits);
             }
