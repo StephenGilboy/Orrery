@@ -2,7 +2,7 @@
 
 **Names.** Modules, traits, `impl` blocks and Functions give their name to what is in them, joined by `::`. Nothing else does. The type of an `impl` block loses its generic arguments, so `impl<T> Stack<T>` gives `Stack`; a type that is no plain name, such as `&Vec<T>`, stays whole. The trait keeps its arguments. Comments and spaces go, but for a space between two words, as in `dyn Error`. The second Function of one name is `f#2`, and a Function in it `f::inner#2`: numbers count whole names, in the order of the source. A byte that isn't UTF-8 becomes U+FFFD. A Function whose name would be over 1,000 bytes is left out and counts as an error.
 
-**What belongs to a Function.** The run of `///` lines nearest to it is its doc comment, if nothing but attributes stands between. An empty line or another comment ends it, and then the lines stay with the File. `/** */` and `#[doc]` are no doc comments here. A signature of several lines that ends in `{}` leaves no body.
+**What belongs to a Function.** The run of `///` lines nearest to it is its doc comment, if nothing but attributes stands between. An empty line or another comment directly under it cuts it off, and then the lines stay with the File. Further down, below an attribute, neither matters. `/** */` and `#[doc]` are no doc comments here. A signature of several lines that ends in `{}` leaves no body.
 
 **What is a test.** A Function with an attribute whose path is `test` or ends in `::test`, and everything in a module that is there only for tests: `cfg(test)` or `cfg(all(test, ...))`, above the module, inside it or at the top of the File. `any(test, ...)` and `not(test)` don't count, nor does `cfg(test)` on a Function or an `impl`.
 

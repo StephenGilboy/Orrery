@@ -3,6 +3,7 @@ id: IDX-0001
 context: index
 epic: IDX
 title: Functions in Rust Files
+status: done
 type: shell
 wave: 2
 branch: story/IDX-0001-rust-functions
