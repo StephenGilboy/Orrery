@@ -12,6 +12,8 @@ publish = false
 [workspace.dependencies]
 core-rules = { path = "crates/core" }
 git = { path = "crates/git" }
+# Without its default features, so that nothing in it runs a filter or a helper (D-67).
+gix = { version = "=0.91.0", default-features = false, features = ["parallel", "sha1"] }
 index = { path = "crates/index" }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 serde = { version = "=1.0.230", features = ["derive"] }
