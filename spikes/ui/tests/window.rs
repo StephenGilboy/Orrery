@@ -49,23 +49,62 @@ fn the_better_arrangement_matches_the_stored_image() {
 #[test]
 fn the_map_holds_565_on_the_grid_that_was_decided() {
     let scene = Scene::of_565(Arrangement::AsDecided);
-    let on = |plate| scene.blocks.iter().filter(move |b| b.plate == plate).collect::<Vec<_>>();
+    let on = |plate| {
+        scene
+            .blocks
+            .iter()
+            .filter(move |b| b.plate == plate)
+            .collect::<Vec<_>>()
+    };
     let packages = on(PlateName::Packages);
     let files = on(PlateName::Files);
     let functions = on(PlateName::Functions);
     assert_eq!((packages.len(), files.len(), functions.len()), (33, 10, 8));
 
     let seen = |b: &&ui_spike::scene::Block| (b.label.clone(), b.x, b.y, b.height);
-    assert_eq!(seen(&packages[0]), ("(root)".into(), 0.0, 0.0, 1094.0 / 250.0));
-    assert_eq!(seen(&packages[5]), ("counterpoint".into(), 800.0, 0.0, 29957.0 / 250.0));
-    assert_eq!(seen(&packages[30]), ("@polyphony/motif-reperto…".into(), 960.0, 300.0, 5886.0 / 250.0));
-    assert_eq!(seen(&packages[32]), ("@polyphony/overture".into(), 0.0, 400.0, 16289.0 / 250.0));
-    assert_eq!(seen(&files[1]), ("FU-0878-claims-carry-on…".into(), 160.0, 0.0, 3.0));
+    assert_eq!(
+        seen(&packages[0]),
+        ("(root)".into(), 0.0, 0.0, 1094.0 / 250.0)
+    );
+    assert_eq!(
+        seen(&packages[5]),
+        ("counterpoint".into(), 800.0, 0.0, 29957.0 / 250.0)
+    );
+    assert_eq!(
+        seen(&packages[30]),
+        (
+            "@polyphony/motif-repert…".into(),
+            960.0,
+            300.0,
+            5886.0 / 250.0
+        )
+    );
+    assert_eq!(
+        seen(&packages[32]),
+        ("@polyphony/overture".into(), 0.0, 400.0, 16289.0 / 250.0)
+    );
+    assert_eq!(
+        seen(&files[1]),
+        ("FU-0878-claims-carry-on…".into(), 160.0, 0.0, 3.0)
+    );
     assert_eq!(seen(&files[4]), ("calls.rs".into(), 640.0, 0.0, 52.6));
-    assert_eq!(seen(&files[9]), ("security.test.ts".into(), 160.0, 100.0, 45.3));
-    assert_eq!(seen(&functions[1]), ("claims_for_routed".into(), 160.0, 0.0, 29.0));
-    assert_eq!(seen(&functions[2]), ("removed given_a_token_allowing_…".into(), 320.0, 0.0, 15.0));
-    let sheets: Vec<_> = scene.sheets.iter().map(|s| (s.x, s.y, s.width, s.depth, s.elevation)).collect();
+    assert_eq!(
+        seen(&files[9]),
+        ("security.test.ts".into(), 160.0, 100.0, 45.3)
+    );
+    assert_eq!(
+        seen(&functions[1]),
+        ("claims_for_routed".into(), 160.0, 0.0, 29.0)
+    );
+    assert_eq!(
+        seen(&functions[2]),
+        ("removed given_a_token_allowing_…".into(), 320.0, 0.0, 15.0)
+    );
+    let sheets: Vec<_> = scene
+        .sheets
+        .iter()
+        .map(|s| (s.x, s.y, s.width, s.depth, s.elevation))
+        .collect();
     let sheet = |elevation| (-10.0, -10.0, 1280.0, 500.0, elevation);
     assert_eq!(sheets, [sheet(400.0), sheet(200.0), sheet(0.0)]);
 }
@@ -74,7 +113,13 @@ fn the_map_holds_565_on_the_grid_that_was_decided() {
 fn every_block_is_in_the_accessibility_tree_by_its_full_name_and_state() {
     for arrangement in [Arrangement::AsDecided, Arrangement::Better] {
         let harness = window(arrangement);
-        let names: BTreeSet<_> = harness.state().scene.blocks.iter().map(|b| b.spoken.clone()).collect();
+        let names: BTreeSet<_> = harness
+            .state()
+            .scene
+            .blocks
+            .iter()
+            .map(|b| b.spoken.clone())
+            .collect();
         assert_eq!(names.len(), 51);
         for name in &names {
             harness.get_by_label(name);
@@ -88,7 +133,9 @@ fn every_block_is_in_the_accessibility_tree_by_its_full_name_and_state() {
 fn the_next_step_button_is_found_in_the_accessibility_tree_and_pressed() {
     let mut harness = window(Arrangement::AsDecided);
     harness.get_by_label("Step 1 of 3");
-    harness.get_by_role_and_label(Role::Button, "Next step").click_accesskit();
+    harness
+        .get_by_role_and_label(Role::Button, "Next step")
+        .click_accesskit();
     harness.run();
     harness.get_by_label("Step 2 of 3");
     assert!(harness.query_by_label("Step 1 of 3").is_none());
@@ -98,7 +145,21 @@ fn the_next_step_button_is_found_in_the_accessibility_tree_and_pressed() {
 fn the_diff_has_200_lines() {
     let lines = data::diff();
     let count = |kind| lines.iter().filter(|line| line.kind == kind).count();
-    assert_eq!((count(Line::Added), count(Line::Removed), count(Line::Context)), (71, 31, 98));
+    assert_eq!(
+        (
+            count(Line::Added),
+            count(Line::Removed),
+            count(Line::Context)
+        ),
+        (71, 31, 98)
+    );
+}
+
+#[test]
+fn no_two_labels_of_the_better_arrangement_are_the_same() {
+    let better = Scene::of_565(Arrangement::Better);
+    let labels: BTreeSet<_> = better.blocks.iter().map(|b| &b.label).collect();
+    assert_eq!(labels.len(), 51);
 }
 
 #[test]
@@ -106,13 +167,31 @@ fn the_better_arrangement_loses_no_label() {
     let mut harness = window(Arrangement::Better);
     harness.step();
     let lost = harness.state().lost;
-    assert_eq!((lost.drawn, lost.wider, lost.touching, lost.floating), (51, 0, 0, 0));
+    assert_eq!(
+        (lost.drawn, lost.outside, lost.touching, lost.floating),
+        (51, 0, 0, 0)
+    );
+}
+
+#[test]
+fn the_decided_arrangement_loses_most_of_them() {
+    let mut harness = window(Arrangement::AsDecided);
+    harness.step();
+    let lost = harness.state().lost;
+    assert_eq!(
+        (lost.drawn, lost.outside, lost.touching, lost.floating),
+        (51, 51, 45, 13)
+    );
 }
 
 #[test]
 fn a_run_prints_its_95th_percentile_and_a_run_with_a_frame_not_shown_has_none() {
     let frames: Vec<_> = (1..=600).rev().map(Duration::from_millis).collect();
-    let run = |not_shown| Run { frames: frames.clone(), labels: vec![60; 600], not_shown };
+    let run = |not_shown| Run {
+        frames: frames.clone(),
+        labels: vec![60; 600],
+        not_shown,
+    };
     assert_eq!(run(0).p95(), Some(Duration::from_millis(570)));
     assert_eq!(run(1).p95(), None);
 }
