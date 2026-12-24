@@ -938,6 +938,7 @@ mod packages {
         refused_as_json::<Package>(&json("a", "a", "Root"), "is the root");
         refused_as_json::<Package>(&json("", "a", "Crate"), "not the root");
         refused_as_json::<Package>(&json("", "a", "Root"), "not the root");
+        refused_as_json::<Package>(&json("", "(root)", "Crate"), "not the root");
 
         let (root, a) = (json("", "(root)", "Root"), json("a", "a", "Npm"));
         accepted_as_json::<Packages>(&format!("[{root},{a}]"));
@@ -1214,7 +1215,8 @@ mod steps {
 
     #[test]
     fn a_changed_file_can_be_a_step_file_whole() {
-        let hunks = vec![hunk(Some((3, 3)), Some((3, 4)))];
+        // In the File the second Hunk is below the first, and in a Step it sorts before it.
+        let hunks = vec![hunk(Some((3, 3)), Some((3, 4))), hunk(None, Some((9, 9)))];
         let change = change(renamed("src/b.rs"), hunks.clone()).unwrap();
         let expected = StepFile::new(path("src/a.rs"), Some(path("src/b.rs")), hunks).unwrap();
         assert_eq!(StepFile::whole(&change), expected);
