@@ -17,6 +17,8 @@ gix = { version = "=0.91.0", default-features = false, features = ["parallel", "
 # The diff alone. gix's own feature for it brings filter code in (D-67).
 gix-imara-diff = { version = "=0.3.4", default-features = false }
 index = { path = "crates/index" }
+# With its fields for the numbers and names of a line (D-79).
+log = { version = "=0.4.35", features = ["kv"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 # With its own SQLite, so that the version tested is the one that runs (D-79).
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }

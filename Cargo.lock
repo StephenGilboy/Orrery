@@ -1444,6 +1444,7 @@ name = "store"
 version = "0.0.0"
 dependencies = [
  "core-rules",
+ "log",
  "proptest",
  "rusqlite",
  "serde_json",
