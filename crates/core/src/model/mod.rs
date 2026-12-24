@@ -12,8 +12,11 @@ mod function;
 mod ids;
 mod indexer;
 mod lines;
+mod package;
 mod parsed;
 mod problem;
+mod snapshot;
+mod step;
 
 pub use change::{FileChange, FileStatus, Hunk};
 pub use diff::Diff;
@@ -25,5 +28,8 @@ pub use function::{
 pub use ids::{BlobId, CommitId, PullRequestId, RepoPath};
 pub use indexer::{Indexer, IndexerTag};
 pub use lines::{LineCount, LineNumber, LineRange};
+pub use package::{Package, PackageKind, PackageRoot, Packages};
 pub use parsed::{ErrorCount, ParsedFile, ParsedFunction};
 pub use problem::Problem;
+pub use snapshot::Snapshot;
+pub use step::{Kind, StepContents, StepFile, StepKey};

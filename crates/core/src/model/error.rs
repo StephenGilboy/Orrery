@@ -58,7 +58,7 @@ pub enum ModelError {
     /// Two changes start from the same File of the base.
     #[error("{0} of the base is used twice")]
     BaseFileTwice(RepoPath),
-    /// A Function and an Indexer each have a name.
+    /// A Function, an Indexer and a Package each have a name.
     #[error("it has no name")]
     EmptyName,
     /// A Function has a signature, a body or both.
@@ -83,4 +83,25 @@ pub enum ModelError {
     /// Two Functions of one File have one name.
     #[error("the Function {0} is there twice")]
     FunctionTwice(QualifiedName),
+    /// A Function is in a File that the Snapshot does not have.
+    #[error("a Function is in {0}, which is not there")]
+    FunctionWithoutFile(RepoPath),
+    /// Only the root of the Repository is the root Package.
+    #[error("the Package at {0} is no crate or npm package but is the root")]
+    RootInFolder(RepoPath),
+    /// The root Package has one name and one kind.
+    #[error("the Package {0:?} at the root of the Repository is not the root Package")]
+    NotTheRoot(String),
+    /// The Packages of a Commit hold its root Package once.
+    #[error("a list of Packages does not have one root")]
+    NotOneRoot,
+    /// A Step's key is `tests`, `paper-trail`, or `code:` and the path of a Package.
+    #[error("{0:?} is not a Step's key")]
+    NotAStepKey(String),
+    /// A Step holds at least one File.
+    #[error("a Step holds nothing")]
+    EmptyStep,
+    /// Two Hunks of one File are equal, or share a line on one side.
+    #[error("a line of {0} is in a Step twice")]
+    HunkTwice(RepoPath),
 }

@@ -82,6 +82,21 @@ impl TryFrom<String> for RepoPath {
     }
 }
 
+/// Refuses two neighbours at one path, in a list that is sorted by path.
+pub(super) fn refuse_path_twice<T>(
+    sorted: &[T],
+    path: impl Fn(&T) -> &RepoPath,
+) -> Result<(), ModelError> {
+    for pair in sorted.windows(2) {
+        if let [one, other] = pair
+            && path(one) == path(other)
+        {
+            return Err(ModelError::PathTwice(path(one).clone()));
+        }
+    }
+    Ok(())
+}
+
 /// How to read the text of an id again.
 macro_rules! text_of {
     ($($id:ident)*) => {$(
