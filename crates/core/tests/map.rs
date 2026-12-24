@@ -1,7 +1,7 @@
 //! Where every Block of the Scene sits, what it is called and what it belongs to.
 #![cfg(test)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use core_rules::map::{
     Block, BlockId, BlockState, Change, Label, MapError, PackageState, Plate, PlateName, Scene,
@@ -555,16 +555,63 @@ mod packages_plate {
     }
 
     #[test]
+    fn the_package_of_a_file_both_have_is_the_one_in_the_head() {
+        let file = [("p/in/a", 1)];
+        let base = base(&[("p", "p")], &file);
+        let head = head(&[("p", "p"), ("p/in", "in")], &file);
+        let diff = diff(vec![("p/in/a", FileStatus::Modified)]);
+        let expected = [
+            ("package:", Untouched),
+            ("package:p", Untouched),
+            ("package:p/in", Changed),
+        ]
+        .map(|(id, state)| (id.to_owned(), state));
+        let scene = scene(&base, &head, &diff).unwrap();
+        assert_eq!(package_states(&scene), expected);
+    }
+
+    #[test]
+    fn a_file_that_comes_to_the_folder_of_a_package_only_the_base_has_does_not_draw_it() {
+        let base = base(&[("p", "p")], &[("p/x", 1), ("o", 1)]);
+        let head = head(&[], &[("p/x", 1), ("p/new", 1)]);
+        for status in [FileStatus::Added, renamed("o")] {
+            let scene = scene(&base, &head, &diff(vec![("p/new", status)])).unwrap();
+            assert_eq!(package_states(&scene), [("package:".to_owned(), Changed)]);
+        }
+    }
+
+    #[test]
+    fn a_removed_package_counts_every_line_it_had() {
+        let base = base(&[("p", "p")], &[("p/a.rs", 1000), ("p/b.rs", 1000)]);
+        let head = head(&[], &[("p/b.rs", 1000)]);
+        let scene = scene(&base, &head, &diff(vec![("p/a.rs", FileStatus::Deleted)])).unwrap();
+        assert_eq!(scene.blocks[1].height, 8.0);
+    }
+
+    #[test]
+    fn a_package_that_is_gone_does_not_deepen_the_sheets() {
+        let (base, head, diff) = (base(&[], &[]), head(&[], &[]), diff(vec![]));
+        let change = Change {
+            base: &base,
+            head: &head,
+            diff: &diff,
+        };
+        let (scene, _) = lay_out(&change, &slots(&[("gone", 9)])).unwrap();
+        assert_eq!(scene.plates, plates([100.0; 3]));
+    }
+
+    #[test]
     fn a_package_counts_the_lines_of_its_rust_and_typescript_files_between_3_and_120() {
         for (files, height) in [
             (vec![("a.rs", 11_825)], 47.3),
             (vec![], 3.0),
+            (vec![("a.rs", 749)], 3.0),
             (vec![("a.rs", 750)], 3.0),
             (vec![("a.rs", 751)], 3.004),
             (vec![("a.rs", 29_999)], 119.996),
             (vec![("a.rs", 30_000)], 120.0),
             (vec![("a.rs", 30_001)], 120.0),
-            (vec![("a.rs", u64::MAX), ("b.rs", u64::MAX)], 120.0),
+            (vec![("a.rs", u64::MAX), ("b.rs", 1)], 120.0),
             (
                 vec![
                     ("a.rs", 1000),
@@ -648,6 +695,13 @@ mod labels {
     }
 
     #[test]
+    fn a_package_both_have_is_called_by_its_name_in_the_head() {
+        let (base, head) = (base(&[("p", "old")], &[]), head(&[("p", "new")], &[]));
+        let scene = scene(&base, &head, &diff(vec![])).unwrap();
+        assert_eq!(scene.blocks[1].label, Label::new("new", "new"));
+    }
+
+    #[test]
     fn each_plate_has_a_name() {
         let names = [PlateName::Packages, PlateName::Files, PlateName::Functions];
         assert_eq!(
@@ -682,6 +736,7 @@ mod refusals {
             (FileStatus::Modified, &[], &both, "a"),
             (FileStatus::Deleted, &[], &both, "a"),
             (renamed("b"), &both, &both, "b"),
+            (renamed("b"), &[("b", 1)], &[("b", 1)], "a"),
         ] {
             let (base, head) = (base(&[], in_base), head(&[], in_head));
             assert_eq!(
@@ -790,6 +845,66 @@ mod any_pull_request {
             && block.y + block.depth <= sheet.y + sheet.depth
     }
 
+    /// The folder of the deepest Package that holds a File, worked out by itself.
+    fn holder<'a>(packages: &[&'a str], file: &str) -> &'a str {
+        let holds = |folder: &&&str| folder.is_empty() || file.starts_with(&format!("{folder}/"));
+        packages
+            .iter()
+            .filter(holds)
+            .max_by_key(|p| p.len())
+            .unwrap()
+    }
+
+    fn folders(snapshot: &Snapshot) -> Vec<&str> {
+        snapshot
+            .packages()
+            .iter()
+            .map(|package| match package.root() {
+                PackageRoot::Repository => "",
+                PackageRoot::Folder(at) => at.as_str(),
+            })
+            .collect()
+    }
+
+    /// The state and height every Package has to have, worked out the slow way.
+    fn expected_packages(of: &Generated) -> BTreeMap<BlockId, (PackageState, f64)> {
+        let (old, new) = (folders(&of.base), folders(&of.head));
+        let lines = |side: &Snapshot, packages: &[&str], folder: &str| -> u64 {
+            let its = side.files().iter();
+            its.filter(|f| holder(packages, f.path().as_str()) == folder)
+                .map(|f| f.lines().get())
+                .sum()
+        };
+        let mut expected = BTreeMap::new();
+        for folder in &new {
+            let is_in_it = |file: &FileChange| {
+                let side = if *file.status() == FileStatus::Deleted {
+                    &old
+                } else {
+                    &new
+                };
+                holder(side, file.path().as_str()) == *folder
+            };
+            let changed = of.diff.files().iter().any(is_in_it);
+            let state = if changed {
+                PackageState::Changed
+            } else {
+                PackageState::Untouched
+            };
+            expected.insert(package_id(folder), (state, lines(&of.head, &new, folder)));
+        }
+        for file in of.diff.files().iter().filter_map(FileChange::base_path) {
+            let folder = holder(&old, file.as_str());
+            if !new.contains(&folder) {
+                let lines = lines(&of.base, &old, folder);
+                expected.insert(package_id(folder), (PackageState::Removed, lines));
+            }
+        }
+        let height = |lines: u64| (lines as f64 / 250.0).clamp(3.0, 120.0);
+        let with_height = |(id, (state, lines))| (id, (state, height(lines)));
+        expected.into_iter().map(with_height).collect()
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig { failure_persistence: None, ..Default::default() })]
 
@@ -811,10 +926,14 @@ mod any_pull_request {
                 prop_assert!((3.0..=120.0).contains(&block.height));
             }
 
-            // Every Package of the head is drawn, and nothing that has a slot moves.
-            for package in of.head.packages().iter() {
-                prop_assert!(ids.contains(&BlockId::package(package.root())));
-            }
+            let packages = scene.blocks.iter().map(|block| match block.state {
+                BlockState::Package(state) => (block.id.clone(), (state, block.height)),
+            });
+            prop_assert_eq!(packages.collect::<BTreeMap<_, _>>(), expected_packages(&of));
+            let rows = scene.blocks.iter().map(|block| block.y).fold(0.0, f64::max) / 100.0 + 1.0;
+            prop_assert_eq!(&scene.plates, &plates([rows * 100.0; 3]));
+
+            // Nothing that has a slot moves.
             for old in of.slots.entries() {
                 prop_assert_eq!(after.slot(None, &old.child), Some(old.slot));
             }

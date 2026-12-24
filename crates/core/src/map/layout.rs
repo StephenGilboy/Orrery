@@ -43,7 +43,7 @@ pub struct Change<'a> {
 /// Lays out the Scene of a Pull request, and gives back the slot table with the Packages it did
 /// not have yet.
 ///
-/// Every Package that has a slot in the table is drawn there. Refuses a Snapshot of another
+/// A Package that is drawn and has a slot in the table is drawn there. Refuses a Snapshot of another
 /// Commit than the Diff's, and a File of the Diff that its Snapshot lacks.
 pub fn lay_out(change: &Change<'_>, slots: &SlotTable) -> Result<(Scene, SlotTable), MapError> {
     refuse_other_commits(change)?;
