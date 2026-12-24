@@ -10,5 +10,8 @@ core-rules.workspace = true
 tree-sitter.workspace = true
 tree-sitter-rust.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [lints]
 workspace = true
