@@ -53,7 +53,10 @@ mod naming {
             impl Type { pub fn method(&self) {} }
             mod inner {
                 fn g() {}
-                pub mod deeper { fn h() {} impl T { fn i() {} } }
+                pub mod deeper {
+                    fn h() {}
+                    impl T { fn i() {} }
+                }
                 fn j() {}
             }
             impl Trait for Type { fn method() {} }
@@ -155,7 +158,7 @@ mod naming {
 
     #[test]
     fn a_raw_name_and_one_in_another_script_are_kept_as_written() {
-        let source = "fn r#match() {} mod grüße { fn 名() {} }";
+        let source = "fn r#match() {}\nmod grüße { fn 名() {} }";
         assert_eq!(names(source), ["r#match", "grüße::名"]);
     }
 

@@ -1,17 +1,27 @@
 //! Functions in Rust Files.
 
-use core_rules::model::{Indexer, IndexerTag, ParsedFile, RepoPath};
+mod names;
+mod walk;
 
-/// Finds the Functions of a Rust File.
+use core_rules::model::{Content, ErrorCount, Indexer, IndexerTag, ParsedFile, RepoPath};
+
+/// Finds the Functions of a Rust File with tree-sitter (D-12). Code made by a macro, or written
+/// inside the call of one, is not seen.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RustIndexer;
 
 impl Indexer for RustIndexer {
-    fn tag(&self, _: &RepoPath) -> Option<IndexerTag> {
-        None
+    fn tag(&self, path: &RepoPath) -> Option<IndexerTag> {
+        if !path.as_str().ends_with(".rs") {
+            return None;
+        }
+        IndexerTag::new("rust", 1).ok()
     }
 
-    fn parse(&self, _: &RepoPath, bytes: &[u8]) -> ParsedFile {
-        ParsedFile::plain(bytes)
+    fn parse(&self, path: &RepoPath, bytes: &[u8]) -> ParsedFile {
+        if self.tag(path).is_none() || Content::of(bytes) != Content::Text {
+            return ParsedFile::plain(bytes);
+        }
+        ParsedFile::read(bytes, walk::functions(bytes), ErrorCount::default())
     }
 }
