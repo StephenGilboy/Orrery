@@ -8,10 +8,11 @@ ADD --checksum=sha256:6feae1120bdccd6ed2c8895b965f83868e6d9bbe02ea95a37c1546ac86
     https://snapshot.ubuntu.com/ubuntu/${SNAPSHOT}/pool/main/c/ca-certificates/ca-certificates_20261130ubuntu0.24.04.1_all.deb \
     /tmp/packages/certificates.deb
 COPY development/gate/install-packages.sh /tmp/packages/
+# libvulkan1 and mesa-vulkan-drivers draw the window's stored images without a GPU (APP-0001).
 # The secret is the certificate of a proxy, when the machine has one. It is never copied in.
 RUN --mount=type=secret,id=ca,mode=0444 \
     bash /tmp/packages/install-packages.sh "$SNAPSHOT" \
-      ca-certificates curl gcc git libc6-dev python3 python3-yaml; \
+      ca-certificates curl gcc git libc6-dev libvulkan1 mesa-vulkan-drivers python3 python3-yaml; \
     rm -r /tmp/packages
 
 ENV RUSTUP_HOME=/opt/rustup PATH=/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
