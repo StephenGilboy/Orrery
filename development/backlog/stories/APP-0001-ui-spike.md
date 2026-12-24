@@ -3,6 +3,7 @@ id: APP-0001
 context: app
 epic: APP
 title: "Spike: prove the interface stack"
+status: done
 type: spike
 wave: 2
 branch: story/APP-0001-ui-spike
