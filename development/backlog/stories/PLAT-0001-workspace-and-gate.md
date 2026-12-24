@@ -3,6 +3,7 @@ id: PLAT-0001
 context: Platform
 epic: PLAT
 title: Workspace, lints and the gate
+status: done
 type: platform
 wave: 0
 branch: story/PLAT-0001-workspace-and-gate
@@ -32,6 +33,7 @@ acceptance:
 security:
   - "Given a workflow, changed or added, that has a build step, a container, a wider token, an action not pinned by commit id or a trigger that runs with this repository's rights, when the gate runs, then it fails and names what it found"
   - "Given a proxy address and a certificate in the environment, when the image is built and the gate runs, then neither the address nor the certificate is on a command line or in the image"
+  - "Given a settings file of Cargo, clippy or rustfmt beside the code, committed build output, or a crate built from outside the workspace, when the gate runs, then it fails and names it"
 tasks:
   - "The manifest, the seven crates and their empty modules"
   - "The lints and the process ban"
