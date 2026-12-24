@@ -2,8 +2,12 @@
 
 mod error;
 mod id;
+mod layout;
+mod scene;
 mod slots;
 
 pub use error::MapError;
 pub use id::BlockId;
+pub use layout::{Change, lay_out};
+pub use scene::{Block, BlockState, Label, PackageState, Plate, PlateName, Scene, Sheet};
 pub use slots::{Slot, SlotEntry, SlotTable};
