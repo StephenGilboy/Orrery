@@ -558,6 +558,30 @@ mod matching {
     }
 }
 
+mod order {
+    use super::*;
+
+    #[test]
+    fn a_function_of_both_commits_stands_where_the_head_has_it() {
+        let told = tell_text(
+            "
+            + fn g() {}   | g.body
+            - fn f() {}   | f.body
+            + fn f() { }  | f.body
+            = x           |
+            - fn g() {}   | g.body
+            ",
+        );
+        assert_eq!(told, ["g Body +1 -1", "f Body +1 -1", "outside +0 -0"]);
+    }
+
+    #[test]
+    fn the_first_line_of_a_function_is_its_doc_s() {
+        let told = tell_text("+ /// Z | z.doc\n+ fn a() {} | a.body\n+ fn z() {} | z.body");
+        assert_eq!(told, ["z Added +2 -0", "a Added +1 -0", "outside +0 -0"]);
+    }
+}
+
 mod whose_line {
     use super::*;
 
@@ -800,6 +824,29 @@ mod refusals {
         assert_eq!(function_changes(&no_base, &head, &diff), missing("a.rs"));
         let no_head = snapshot('b', vec![]);
         assert_eq!(function_changes(&base, &no_head, &diff), missing("b.rs"));
+    }
+
+    #[test]
+    fn a_file_of_any_status_that_its_snapshot_lacks_is_refused() {
+        let missing = Err(FunctionsError::FileMissing(path("c.rs")));
+        // Each with whether the base and the head have the File.
+        for (status, text, [in_base, in_head]) in [
+            (FileStatus::Added, "+ x |", [false, true]),
+            (FileStatus::Deleted, "- x |", [true, false]),
+            (FileStatus::Modified, "- x |\n+ y |", [true, true]),
+            (FileStatus::Modified, "= x |", [true, true]),
+        ] {
+            let why = format!("{status:?} {text}");
+            let Pull { base, head, diff } = Pull::of(&[file("c.rs", status, text)]);
+            assert!(function_changes(&base, &head, &diff).is_ok(), "{why}");
+            let (no_base, no_head) = (snapshot('a', vec![]), snapshot('b', vec![]));
+            if in_base {
+                assert_eq!(function_changes(&no_base, &head, &diff), missing, "{why}");
+            }
+            if in_head {
+                assert_eq!(function_changes(&base, &no_head, &diff), missing, "{why}");
+            }
+        }
     }
 }
 
