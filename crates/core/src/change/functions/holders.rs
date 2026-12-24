@@ -11,7 +11,7 @@ pub(super) enum Part {
     Signature,
 }
 
-/// For each line of some ranges, the innermost Function that has it, and in which part. None for
+/// Each line of some ranges with the innermost Function that has it, and in which part. None for
 /// a line in no Function.
 ///
 /// The Functions are those of one side of a File, and the ranges go down that side. It is one
@@ -19,7 +19,7 @@ pub(super) enum Part {
 pub(super) fn holders(
     functions: &[Function],
     ranges: impl Iterator<Item = LineRange>,
-) -> impl Iterator<Item = Option<(&Function, Part)>> {
+) -> impl Iterator<Item = (u32, Option<(&Function, Part)>)> {
     // The inner of two Functions comes after the outer one: it starts later or ends earlier, and
     // if both are on one line, its name begins with the outer one's.
     let mut inwards: Vec<_> = functions.iter().collect();
@@ -50,7 +50,9 @@ pub(super) fn holders(
         while begun.peek().is_some_and(|(_, _, last)| *last < line) {
             begun.pop();
         }
-        let (depth, part, _) = begun.peek()?;
-        inwards.get(*depth).map(|function| (*function, *part))
+        let innermost = begun.peek();
+        let holder = innermost
+            .and_then(|(depth, part, _)| inwards.get(*depth).map(|function| (*function, *part)));
+        (line, holder)
     })
 }

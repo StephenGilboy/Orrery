@@ -3,6 +3,7 @@ id: CORE-0006
 context: core
 epic: CORE
 title: Function changes
+status: done
 type: domain
 wave: 2
 branch: story/CORE-0006-function-changes

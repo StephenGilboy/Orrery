@@ -4,7 +4,7 @@ use super::FunctionsError;
 use super::holders::{Part, holders};
 use crate::model::{
     CommitId, Diff, FileChange, FileStatus, Function, FunctionChange, FunctionEdit, FunctionLines,
-    Hunk, LineCount, QualifiedName, RepoPath, Snapshot,
+    Hunk, LineCount, LineNumber, QualifiedName, RepoPath, Snapshot,
 };
 
 /// What happened to the Functions of one File of a Diff, and its changed lines outside them.
@@ -12,8 +12,19 @@ use crate::model::{
 pub struct FileFunctions {
     path: RepoPath,
     changes: Vec<FunctionChange>,
+    added: Vec<Run<usize>>,
+    removed: Vec<Run<usize>>,
     added_outside: LineCount,
     removed_outside: LineCount,
+}
+
+/// Changed lines that follow each other on one side and are all of one Function: its name, and
+/// later the place of its change in the list. The runs of a side go down the File.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Run<T> {
+    first: u32,
+    last: u32,
+    of: T,
 }
 
 impl FileFunctions {
@@ -25,6 +36,27 @@ impl FileFunctions {
     /// Its Function changes, by the first line of each Function in its own Commit, then by name.
     pub fn changes(&self) -> &[FunctionChange] {
         &self.changes
+    }
+
+    /// The change that a line of the base counts for. None if it is in no Function, or wasn't
+    /// removed.
+    pub fn of_removed_line(&self, line: LineNumber) -> Option<&FunctionChange> {
+        self.change_at(&self.removed, line)
+    }
+
+    /// The change that a line of the head counts for. None if it is in no Function, or wasn't
+    /// added.
+    pub fn of_added_line(&self, line: LineNumber) -> Option<&FunctionChange> {
+        self.change_at(&self.added, line)
+    }
+
+    fn change_at(&self, runs: &[Run<usize>], line: LineNumber) -> Option<&FunctionChange> {
+        let line = line.get();
+        let run = runs.get(runs.partition_point(|run| run.last < line))?;
+        if run.first > line {
+            return None;
+        }
+        self.changes.get(run.of)
     }
 
     /// How many added lines are in no Function.
@@ -106,7 +138,7 @@ fn of_file(
         [] => (&[][..], &[][..]),
         _ => (base, head),
     };
-    let (lines, outside) = count(file.hunks(), base, head);
+    let counted = count(file.hunks(), base, head);
 
     let mut changes = Vec::new();
     let mut push = |function: &Function, edit, changed: Option<&Changed>| {
@@ -119,7 +151,7 @@ fn of_file(
     };
     let mut only_in_base: BTreeMap<_, _> = base.iter().map(|f| (&f.id.name, f)).collect();
     for new in head {
-        let changed = lines.get(&new.id.name);
+        let changed = counted.by_name.get(&new.id.name);
         match only_in_base.remove(&new.id.name) {
             None => push(new, FunctionEdit::Added, changed)?,
             Some(old) => {
@@ -130,44 +162,92 @@ fn of_file(
         }
     }
     for (name, old) in only_in_base {
-        push(old, FunctionEdit::Removed, lines.get(name))?;
+        push(old, FunctionEdit::Removed, counted.by_name.get(name))?;
     }
     changes.sort_by(|(one_line, one), (other_line, other)| {
         (one_line, &one.id().name).cmp(&(other_line, &other.id().name))
     });
 
+    let changes: Vec<_> = changes.into_iter().map(|(_, change)| change).collect();
+    let places = changes.iter().enumerate();
+    let places: BTreeMap<_, _> = places.map(|(at, change)| (&change.id().name, at)).collect();
+    // Every Function with a changed line has a change in the list.
+    let placed = |run: Run<&QualifiedName>| {
+        let of = *places.get(run.of)?;
+        Some(Run {
+            first: run.first,
+            last: run.last,
+            of,
+        })
+    };
+    let added = counted.added.into_iter().filter_map(placed).collect();
+    let removed = counted.removed.into_iter().filter_map(placed).collect();
     Ok(FileFunctions {
         path: file.path().clone(),
-        changes: changes.into_iter().map(|(_, change)| change).collect(),
-        added_outside: LineCount::new(outside.added),
-        removed_outside: LineCount::new(outside.removed),
+        changes,
+        added,
+        removed,
+        added_outside: LineCount::new(counted.outside.added),
+        removed_outside: LineCount::new(counted.outside.removed),
     })
 }
 
-/// The changed lines of each Function, by name, and those outside every Function.
-fn count<'a>(
-    hunks: &[Hunk],
-    base: &'a [Function],
-    head: &'a [Function],
-) -> (BTreeMap<&'a QualifiedName, Changed>, Changed) {
-    let removed = holders(base, hunks.iter().filter_map(|hunk| hunk.old_range()));
-    let added = holders(head, hunks.iter().filter_map(|hunk| hunk.new_range()));
-    let lines = removed.map(|holder| (holder, 0, 1));
-    let lines = lines.chain(added.map(|holder| (holder, 1, 0)));
+/// The changed lines of a File: how many each Function has, how many are in none, and the runs
+/// of each side.
+struct Counted<'a> {
+    by_name: BTreeMap<&'a QualifiedName, Changed>,
+    outside: Changed,
+    added: Vec<Run<&'a QualifiedName>>,
+    removed: Vec<Run<&'a QualifiedName>>,
+}
 
-    let mut by_name: BTreeMap<_, Changed> = BTreeMap::new();
-    let mut outside = Changed::default();
-    for (holder, added, removed) in lines {
-        let part = holder.map(|(_, part)| part);
-        let changed = match holder {
-            Some((function, _)) => by_name.entry(&function.id.name).or_default(),
-            None => &mut outside,
-        };
-        changed.part = changed.part.max(part);
-        changed.added += added;
-        changed.removed += removed;
+fn count<'a>(hunks: &[Hunk], base: &'a [Function], head: &'a [Function]) -> Counted<'a> {
+    let mut counted = Counted {
+        by_name: BTreeMap::new(),
+        outside: Changed::default(),
+        added: Vec::new(),
+        removed: Vec::new(),
+    };
+    for (line, holder) in holders(base, hunks.iter().filter_map(|hunk| hunk.old_range())) {
+        counted.changed(holder).removed += 1;
+        extend(&mut counted.removed, line, holder);
     }
-    (by_name, outside)
+    for (line, holder) in holders(head, hunks.iter().filter_map(|hunk| hunk.new_range())) {
+        counted.changed(holder).added += 1;
+        extend(&mut counted.added, line, holder);
+    }
+    counted
+}
+
+impl<'a> Counted<'a> {
+    /// Where a line counts that this Function has in this part, or that is in none.
+    fn changed(&mut self, holder: Option<(&'a Function, Part)>) -> &mut Changed {
+        let Some((function, part)) = holder else {
+            return &mut self.outside;
+        };
+        let changed = self.by_name.entry(&function.id.name).or_default();
+        changed.part = changed.part.max(Some(part));
+        changed
+    }
+}
+
+/// Puts the next line of a side into its last run, or into a new one.
+fn extend<'a>(
+    runs: &mut Vec<Run<&'a QualifiedName>>,
+    line: u32,
+    holder: Option<(&'a Function, Part)>,
+) {
+    let Some((Function { id, .. }, _)) = holder else {
+        return;
+    };
+    match runs.last_mut() {
+        Some(run) if run.of == &id.name && run.last + 1 == line => run.last = line,
+        _ => runs.push(Run {
+            first: line,
+            last: line,
+            of: &id.name,
+        }),
+    }
 }
 
 /// What happened to a Function of both Commits, from the strongest part that changed.
