@@ -232,7 +232,8 @@ fn snapshot(digit: char, files: Vec<(String, Side, bool)>) -> Snapshot {
         };
         let blob = BlobId::new(&"c".repeat(40)).unwrap();
         entries.push(FileEntry::new(path(&at), blob, content, LineCount::new(lines)).unwrap());
-        let found = side.functions.iter();
+        // Only text has Functions.
+        let found = side.functions.iter().filter(|_| !is_binary);
         functions.extend(found.filter_map(|(name, parts)| parts.function(&at, name)));
     }
     let packages = Packages::new(vec![]).unwrap();
@@ -349,7 +350,6 @@ mod the_five_edits {
     fn a_function_on_one_line_with_only_its_doc_changed_is_doc_only() {
         let told = tell_text("- /** a */ | f.doc\n+ /** b */ | f.doc\n= f = () => a | f.body");
         assert_eq!(told, ["f DocOnly +1 -1", "outside +0 -0"]);
-        // The doc's last line moves onto the code's line and back.
         let told = tell_text("- /** a */ | f.doc\n= f = () => a | f.body\n= x |");
         assert_eq!(told, ["f DocOnly +0 -1", "outside +0 -0"]);
     }
