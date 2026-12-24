@@ -15,7 +15,7 @@ The tests were also larger than planned: 640 lines where the plan of the first p
 ## What we learned
 A test that passes shows that the code does something right, not that the test would notice if it stopped. A small script that flips a comparison, changes a number or drops a call, runs the tests and undoes the change finds some of the gaps in a minute, where each one left for the review costs part of a round.
 
-It does not find them all, and a clean run proves little. CORE-0005's builder ran such a script, and the reviews still found rules that no test held: a filter left out, a path looked up in the wrong Snapshot. So after the script, go through the rules by hand and ask of each which test fails without it.
+It does not find them all, and a clean run proves little. CORE-0005's builder ran such a script, and the reviews still found rules that no test held: a filter left out, a path looked up in the wrong Snapshot. So after the script, go through the rules by hand and ask of each which test fails without it. What to try by hand is in `development/learning/lessons/try-the-wrong-one-of-two-inputs-when-you-break-your-own-code.md`.
 
 Estimates went wrong because they counted rules, and tests are written per case. Count the cases, or take two to three times the first guess.
 
