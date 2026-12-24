@@ -4,16 +4,17 @@ Owns: every rule: Kinds, Function changes, Steps, the Strata layout, Walkthrough
 
 ## Slice 1a
 
-The drafts are in `development/plan.md`, under “Slice 1a: the stories”. Each becomes a story file under `development/backlog/stories/` once it passes the ready test, and from then on the story file is what counts.
+The story files are what counts. They were cut from the drafts in `development/plan.md` (D-40).
 
-| Story | Intent | Depends on |
+| Story | Outcome | Depends on |
 | --- | --- | --- |
-| CORE-0001 | Give every crate the same checked types and the Indexer trait, so stories built side by side agree on what they exchange | PLAT-0001 |
-| CORE-0002 | Sort Files into Kinds, so code, tests and paper trail are read apart | CORE-0001 |
-| CORE-0006 | Say what happened to each Function, so a real change is told apart from a reworded comment | CORE-0001 |
-| CORE-0003 | Build the Steps in Reading order with every Hunk in exactly one of them, which is the guarantee the walkthrough rests on | CORE-0002, CORE-0006 |
-| CORE-0004 | Keep Walkthrough state as a fold of events, so the Marker, Understood and Narration can be stored and replayed | CORE-0001 |
-| CORE-0005 | Lay out the Strata Scene so that a System stays in the same place from one Pull request to the next | CORE-0001 |
+| [CORE-0001](../stories/CORE-0001-model.md) | The model and the Indexer trait | PLAT-0001 |
+| [CORE-0002](../stories/CORE-0002-kinds.md) | Kinds | CORE-0001 |
+| [CORE-0004](../stories/CORE-0004-walkthrough-state.md) | Walkthrough state | CORE-0001 |
+| [CORE-0005](../stories/CORE-0005-strata-layout.md) | The Strata layout | CORE-0001 |
+| [CORE-0006](../stories/CORE-0006-function-changes.md) | Function changes | CORE-0001 |
+| [CORE-0007](../stories/CORE-0007-diff-lines.md) | The lines of a diff | CORE-0001 |
+| [CORE-0003](../stories/CORE-0003-steps.md) | Steps in Reading order | CORE-0002, CORE-0006 |
 
 ## Later chunks
 

@@ -1,0 +1,38 @@
+# The Pull request view
+
+What the window looks like in slice 1a. Taken from the board “Pull request walkthrough” of the Phase 1 design board that Stephen picked Strata from (D-01). The board itself is a file in the Claude project and is not in this repository. Where the plan or a decision differs from the board, this page follows the plan. The APP stories draw what is here, and a reviewer compares each stored snapshot image with it.
+
+## Layout, at 1440 by 900
+
+- A top bar, 60 high: the Repository's name, a tag with the number (`PR #565`), the base and head as short ids (`ca7b004 → bafd109`), and at the right the button “Pick another pull request”.
+- Under it three panes: steps 420 wide on the left, the map 580 in the middle, the diff 440 on the right. A wider window gives its extra width to the map and the diff.
+
+**Steps pane**, top to bottom: the title. Three tiles, Code, Tests and Paper trail, each with its number of Files and lines, `+10 −14`. One line of totals, with the number of problems if there are any. “Step 1 of 3” and “Understood 0 of 3” over a bar with one segment per Step. The step list, each row with its number, its title and what it holds, the current one tinted. The Narration, under a “generated” label, or the message of D-56 with a button that copies it. At the bottom the buttons “Back”, “Next step” (the main one) and “Understood”.
+
+**Map pane:** the three Plates in perspective, Systems on top, Files, then Functions, each named at its left edge. A legend at the top. A System's label is its name, a File's its file name and a Function's the last part of its name, cut at 24 characters (D-51); the selected Block's full name is written out below the map. The board drew seven Systems and Polyphony has 33: APP-0001 finds out whether that many labels can be read.
+
+**Diff pane:** for each File of the Step its path, then its lines, with a gap between runs. The sign has a column of its own. The pane holds about 58 characters of a line; a longer line wraps in full, and only its first row has the sign and the line numbers.
+
+## Colours
+
+| Use | Value |
+| --- | --- |
+| Text; secondary text | `#0E1A2B`; `#4A5565` |
+| Pane; tile background | `#FFFFFF`; `#F3F5F7` |
+| Main button; current Step's tint; done segment | `#B93F0B`; `#FDEBDD`; `#D9480F` |
+| Map background; sheet; sheet's edge | `#0E1A2B`; `#16263B`; `#3A5375` |
+| Block changed: top; outline | `#FFB98A`; `#FF8A3D`, 3 wide |
+| Block untouched: top; text | `#4C627F`; `#E8EEF6` |
+| Tests on the map: a dashed light outline | `#DCE5F0`, dash 4 and 3 |
+| Added line: background; text | `#DDF0E4`; `#0C5A2A` |
+| Removed line: background; text | `#FBE3DF`; `#8A1C0E` |
+
+A Block's two visible sides are its top colour darkened, to about 74% and 58%. A Paper trail Block has the untouched colours and a dotted outline. A Removed Block has no fill, and its label starts with “removed”. Neither is on the board: they are my choice.
+
+## Type
+
+The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for code, paths and counts. All three are under the SIL Open Font License. Text is 13 to 14.5, titles 23, diff lines 11.5 on an 18 line, labels on the map 11.
+
+## On the board and not in slice 1a
+
+Reached Blocks and the edges between Plates (1b), the strip on a real path (2), “Same input, before and after” (3), “Ask” and “Step in”. The threads that join a Block to what it breaks into are on the board and in no milestone yet (FU-0004).

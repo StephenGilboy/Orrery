@@ -4,13 +4,13 @@ Owns: the Indexers and Systems.
 
 ## Slice 1a
 
-The drafts are in `development/plan.md`, under “Slice 1a: the stories”. Each becomes a story file under `development/backlog/stories/` once it passes the ready test, and from then on the story file is what counts.
+The story files are what counts. They were cut from the drafts in `development/plan.md` (D-40).
 
-| Story | Intent | Depends on |
+| Story | Outcome | Depends on |
 | --- | --- | --- |
-| IDX-0001 | Find Functions and their doc, signature and body ranges in Rust Files, so a Hunk can be tied to a Function | CORE-0001 |
-| IDX-0003 | The same for TypeScript Files | CORE-0001 |
-| IDX-0002 | Find Systems from a Commit’s paths and manifests, so every File has a place on the map | CORE-0001 |
+| [IDX-0001](../stories/IDX-0001-rust-functions.md) | Functions in Rust Files | CORE-0001 |
+| [IDX-0002](../stories/IDX-0002-systems.md) | Systems | CORE-0001 |
+| [IDX-0003](../stories/IDX-0003-typescript-functions.md) | Functions in TypeScript Files | CORE-0001 |
 
 ## Later chunks
 

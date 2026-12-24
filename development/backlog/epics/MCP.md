@@ -4,11 +4,13 @@ Owns: the local server for the Narrator.
 
 ## Slice 1a
 
-The drafts are in `development/plan.md`, under “Slice 1a: the stories”. Each becomes a story file under `development/backlog/stories/` once it passes the ready test, and from then on the story file is what counts.
+The story files are what counts. They were cut from the drafts in `development/plan.md` (D-40).
 
-| Story | Intent | Depends on |
+| Story | Outcome | Depends on |
 | --- | --- | --- |
-| MCP-0001 | Let the Claude app read the open Pull request and write Narration, through that socket | SVC-0004 |
+| [MCP-0002](../stories/MCP-0002-claude-app-spike.md) | Spike: one tool called from the Claude app | PLAT-0009 |
+| [MCP-0001](../stories/MCP-0001-local-server.md) | The local server for the Claude app | SVC-0004, MCP-0002 |
+| [MCP-0003](../stories/MCP-0003-real-rehearsal.md) | The local server against the running app | MCP-0001, APP-0005 |
 
 ## Later chunks
 

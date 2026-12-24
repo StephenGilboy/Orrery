@@ -28,7 +28,7 @@ Story pull requests merge through one script, once PLAT-0004 has merged. It refu
 
 ### Before the merge script exists
 
-Four early pull requests change owner paths, so Stephen merges them: the first one, which adds `requirements/`; PLAT-0001, which adds `.github/` workflows and `check.sh` and is the first to run the check; and PLAT-0002 and PLAT-0004, which add `development/scripts/`.
+Stephen merges every pull request that changes an owner path. In slice 1a those are PLAT-0001, which adds `.github/` workflows and `check.sh` and is the first to run the check; PLAT-0009, which changes `check.sh`; PLAT-0002, PLAT-0005, PLAT-0006, PLAT-0007 and PLAT-0004, which add `development/scripts/`; and PLAT-0008, which adds a workflow. Bring them to him together where the order allows it.
 
 Any other story that is ready before PLAT-0004 merges is merged by the Orchestrator on GitHub, as a squash, and only with a green check and an APPROVE verdict in its notes from a fresh reviewer. Its pull request says it was merged without the script.
 
@@ -42,22 +42,20 @@ Until PLAT-0001 has merged there is no check to be green, so Stephen also merges
 
 ## State
 
-As of Dec 23, 2026, with the planning set merged and its review fixes open.
+As of Dec 23, 2026, with the planning set, the way of learning and measuring, and the story files in.
 
-- **Merged:** #1, the planning set, by Stephen. Before it, `main` held one commit, a short `README.md`, pushed directly with Stephen's OK because the repository was empty and a pull request needs a base.
-- **Waiting on Stephen:** the fixes from the review of #1, in a pull request of their own because #1 merged before they were pushed. It changes `requirements/decisions.md`, so he merges it. A fresh reviewer found what it fixes; the fixes have not been reviewed again.
+- **Merged:** #1, the planning set; #2, the fixes from its review; #3, lessons, measures and retrospectives. All by Stephen.
+- **Waiting on Stephen:** the pull request that holds the slice 1a story files, this text included. If you read this on `main`, it has merged. It also proposes one sentence of `requirements/product.md`.
+- **The story files:** the 28 drafts became 37 stories (D-40). A fresh reviewer challenged them and found 12 things that blocked and 10 that did not. All 12 are fixed, and so are the rest, but for one follow-up (FU-0006). A second fresh reviewer checked only those fixes and found two more that blocked and six that did not. Those are fixed too, and nobody has read that last round.
 - **In flight:** no builder. There is no code, no gate and no CI yet.
 - **Next:**
-  1. The story files: the 28 slice 1a stories as story files, each put to the ready test, then challenged by a fresh reviewer, with the follow-ups folder and the readiness table. Check PLAT-0002, PLAT-0004 and SVC-0003 first for splitting. The review of #1 found four things for the story files to carry:
-     - PLAT-0001: the gate runs a secret scanner over the diff, as Polyphony's does. The draft has none.
-     - PLAT-0004: the merge script allows the files in D-39 and D-60. The draft allows only `Cargo.lock` and the workspace `Cargo.toml`, so it would refuse every story.
-     - CORE-0004 or APP-0003: Narration never changes which Hunks are shown.
-     - SVC-0004 or STO-0002: what bounds a flood of Narration and Marker moves.
-  2. PLAT-0001, alone, once its story file has merged and passed the challenge.
+  1. PLAT-0001, alone, once the story files have merged. Nothing else blocks it.
+  2. Then PLAT-0009 and CORE-0001, side by side: one finishes the gate, and most stories wait for the other.
+  3. Then APP-0001 and MCP-0002 early, since each tests something the rest stands on. APP-0001's image of the map with real names goes to Stephen.
 - **Owed by Stephen:**
-  - Merge the review fixes, then the story files.
-  - The repository settings, item 2 of "What you still owe" in the plan. Seen on Dec 23, 2026: merge commits and rebase merges are still allowed (#1 went in as a merge commit), and the default squash message is not the pull request's title and description. Whether GitHub Actions may approve pull requests could not be read from here.
+  - Merge the story files.
   - Open question 17, the account the agents use. What happens today: agents reach GitHub through Stephen's own connected account, so pull requests appear as opened by `StephenGilboy`, and commits are authored as Claude. GitHub does not let an author approve their own pull request, so the rule on `main` (HUMAN-05) must not require an approval.
-  - Later: HUMAN-02 to HUMAN-05, each brought to him with exact steps.
-- **Not set up yet:** the Phase 1 design board, which the plan and several epics refer to for the look, is not in the repository; it is a file in the Claude project. The APP stories need it.
-- **Numbers used:** decisions up to D-39, follow-ups none.
+  - Later, each brought to him with exact steps: HUMAN-05 after PLAT-0001; HUMAN-06, about 5 minutes, the Claude app calls a stub tool (MCP-0002); HUMAN-07, only if the Rust toolchain is missing on the Mac mini (APP-0001); HUMAN-03 after MCP-0003; HUMAN-04 after that and PLAT-0003. HUMAN-02 is retired (D-43).
+- **Repository settings:** squash merging only, with the pull request's title and description as the message, and GitHub Actions can't approve pull requests. Checked on GitHub on Dec 23, 2026.
+- **The look:** the Phase 1 design board is a file in the Claude project. What slice 1a needs from it is in `development/design/pull-request-view.md`.
+- **Numbers used:** decisions up to D-58, and D-60; follow-ups up to FU-0006.

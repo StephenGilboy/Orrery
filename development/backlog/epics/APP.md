@@ -4,15 +4,15 @@ Owns: the window.
 
 ## Slice 1a
 
-The drafts are in `development/plan.md`, under “Slice 1a: the stories”. Each becomes a story file under `development/backlog/stories/` once it passes the ready test, and from then on the story file is what counts.
+The story files are what counts. They were cut from the drafts in `development/plan.md` (D-40).
 
-| Story | Intent | Depends on |
+| Story | Outcome | Depends on |
 | --- | --- | --- |
-| APP-0001 | A spike. Prove that an all-Rust window can draw the map and a diff, and be tested with no display, before anything depends on that choice | PLAT-0001 |
-| APP-0002 | Draw the Strata Scene so it can be used by keyboard and read through the accessibility tree | APP-0001, CORE-0005 |
-| APP-0003 | Show the step list, Narration and the diff beside the map, so a Step can be read and marked Understood | APP-0001, SVC-0003 |
-| APP-0004 | Cover opening a Repository and the empty and error states, so the app is usable without a terminal | APP-0002, APP-0003 |
-| APP-0005 | Wire the real service and the socket into the running app, and start it on your Mac with one command | APP-0004, SVC-0004 |
+| [APP-0001](../stories/APP-0001-ui-spike.md) | Spike: prove the interface stack | PLAT-0009 |
+| [APP-0002](../stories/APP-0002-strata-view.md) | The Strata view | APP-0001, CORE-0005 |
+| [APP-0003](../stories/APP-0003-steps-and-diff.md) | Step list, Narration and diff | APP-0002, SVC-0005 |
+| [APP-0004](../stories/APP-0004-opening-and-errors.md) | Opening, empty and error states | APP-0002, APP-0003 |
+| [APP-0005](../stories/APP-0005-running-app.md) | The running app | APP-0004, SVC-0004 |
 
 ## Later chunks
 

@@ -1,0 +1,46 @@
+---
+id: PLAT-0003
+context: Platform
+epic: PLAT
+title: The real check on Polyphony
+type: platform
+wave: 5
+branch: story/PLAT-0003-real-check
+model_tier: mid
+paths:
+  - check-real.sh
+  - crates/service/Cargo.toml
+  - crates/service/tests/real.rs
+depends_on: [SVC-0001]
+decisions: [D-08, D-22, D-24, D-46, D-47]
+blocked_by_oq: []
+acceptance:
+  - "Opening Commit bafd109 gives 10 Files, 184 lines added and 35 removed, in three Steps"
+  - "Code has 1 File, +10 and -14; tests have 5 Files, +76 and -18; paper trail has 4 Files, +98 and -3"
+  - "In crates/counterpoint/src/calls.rs, claims_for_routed is a body change and BoundMotifs::claims_for_call is doc only; with one body change in entry_points.rs, and three Functions added and two removed in calls_behaviour.rs, that makes eight Function changes and eight marked Blocks"
+  - "The Snapshot has 32 Systems and the root: the 11 crates under crates/, and the 11 packages and 10 Workers under edge/"
+  - "Four Systems are Changed: counterpoint, counterpoint-wasm, @polyphony/counterpoint and the root"
+  - "It prints cold and warm indexing times for the checkout of 3,566 Files, and each stage's time"
+  - "Opening Commit ca4d0d5b, pull request #64, gives 104 Files, 9,771 lines added and 273 removed (code 64, tests 34, paper trail 6), and prints each stage's time"
+  - "Without the path to a checkout, or on a clone that lacks the Commit, it stops and says what is missing"
+tasks:
+  - "The ignored test"
+  - "check-real.sh with its checks up front"
+---
+
+## Intent
+The built fixtures show that the code does what we think Polyphony looks like. This run on the real checkout finds what they hid, before Stephen does.
+
+## Interface
+`check-real.sh <path to a full clone of Polyphony>`. The test reads the path from an environment variable.
+
+## Notes
+- The builder runs it on a full clone and puts the output in the notes. It never runs in CI.
+- The six manifests that are not Systems: the workspace root `edge/package.json`, the `package.json` under `development/scripts/lib/bootstrap/` and under `development/templates/motif/worker/`, the two spikes under `infra/`, and the virtual workspace in the root `Cargo.toml`.
+- The six in the tests: `given_bound_motifs_when_routing_and_issuing_claims_then_counterpoints_call_rules_apply` has a new body; two tests were renamed, so each counts as one removed and one added (D-47); and one is new, `given_a_token_with_a_read_and_a_write_scope_when_claims_are_built_for_a_read_tool_then_a_write_tool_refuses_them`. A test inside `proptest!` changed as well: code inside a macro is not seen, and its lines stay with the File. So do the changes in the three TypeScript test Files, whose tests are calls and not Functions.
+- There is no pass mark for the times yet. These first numbers set one.
+- #64 is one of Polyphony's largest pull requests. Its totals come from `git diff --numstat` and D-16's rules. It is there to show what a big one costs, and how many Steps and Blocks it makes: put both numbers in the notes.
+- Any line that fails is a gap in the fixtures. It becomes a fixture first, then a fix, in the story file of the crate at fault.
+
+## Out of scope
+Fixing what it finds in another crate.

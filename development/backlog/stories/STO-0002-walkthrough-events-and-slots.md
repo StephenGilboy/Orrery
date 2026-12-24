@@ -1,0 +1,45 @@
+---
+id: STO-0002
+context: store
+epic: STO
+title: Walkthrough events and the slot table
+type: shell
+wave: 3
+branch: story/STO-0002-walkthrough-events-and-slots
+model_tier: mid
+paths:
+  - crates/store/Cargo.toml
+  - "crates/store/src/state/**"
+  - crates/store/tests/state.rs
+  - "crates/store/tests/data/**"
+depends_on: [CORE-0004, CORE-0005]
+decisions: [D-25, D-32, D-49, D-50, D-52]
+blocked_by_oq: []
+acceptance:
+  - "Events added for a Pull request come back in the same order, each with its time and an Opened with its StepContents, after the file is closed and reopened, and another Pull request's are not among them"
+  - "A slot, once given to a System, is never changed by a later write"
+  - "After ten thousand Narrations of 4,000 characters over three Steps and ten thousand Marker moves, one Narration for each Step and one Marker move are left, every Opened is still there, and the file is under 1 MB"
+  - "Deleting the cache file leaves this file byte-identical"
+  - "A file with an older schema is migrated and keeps every event and every slot; the test starts from a stored version-1 file"
+  - "A damaged file is moved aside and never deleted, a new one is started and the caller is told where the old one is; one from a newer schema is refused and left as it was"
+  - "The last Repository and Pull request written to recent.json come back after a restart, and a missing or damaged recent.json reads as none"
+security:
+  - "Given Narration and a System path that hold quotes, a semicolon and a newline, when they are stored and read, then they come back unchanged and nothing else has changed"
+tasks:
+  - "The schema and migrations"
+  - "Events, with the ones replaced taken out"
+  - "Slots"
+  - "recent.json"
+---
+
+## Intent
+What you marked Understood and where the Systems sit are the two things a rebuild could not bring back. They live in a file that is migrated and never rebuilt.
+
+## Interface
+Events by Pull request, the slot table by System path, and `recent.json` beside the Repositories' folders.
+
+## Notes
+Which events a new one replaces comes from CORE-0004; an Opened is never one of them. The time is handed in with the event, in milliseconds of UTC: the file is never rebuilt, so a time left out now could not be added later. A migration needs an older version to start from: the first schema is version 1, and version 2 adds the Repository's path, so that a person can tell the folders apart.
+
+## Out of scope
+Settings (D-48).

@@ -1,0 +1,46 @@
+---
+id: APP-0005
+context: app
+epic: APP
+title: The running app
+type: shell
+wave: 9
+branch: story/APP-0005-running-app
+model_tier: mid
+paths:
+  - crates/app/Cargo.toml
+  - crates/app/src/main.rs
+  - "crates/app/src/wire/**"
+  - crates/app/tests/walkthrough.rs
+  - run.sh
+depends_on: [APP-0004, SVC-0004]
+decisions: [D-18, D-22, D-32, D-43, D-52, D-54]
+blocked_by_oq: []
+acceptance:
+  - "run.sh builds the app and the server for the Narrator and starts the app natively on macOS on Apple Silicon; before it builds, it names everything that is missing, such as the Rust toolchain"
+  - "The app starts the socket of SVC-0004 and stops it on exit, leaving no socket file of its own; if the socket can't be used, the app still runs and says that Claude can't connect"
+  - "Return on a Files Block moves the Marker to that File's Step, on the map and in the step list"
+  - "When Narration or a Marker move arrives over the socket, the window shows it without a restart and without a key pressed"
+  - "The last Repository and Pull request reopen on the next launch"
+  - "A test with no display opens the fixture Repository through the real service, walks its three Steps and marks each Understood"
+  - "The service's work is off the window's thread: with an open held back in the test, the window still draws and answers"
+tasks:
+  - "Wire the service"
+  - "The socket and the listener"
+  - "run.sh"
+  - "The run on the Mac mini"
+---
+
+## Intent
+The window meets the real service, and one command starts it on Stephen's Mac. After this there is something to walk.
+
+## Interface
+`run.sh`, from the root of the repository. The app's log lines go to standard error, so they show in the terminal that ran it.
+
+## Notes
+- Until here the window was tested against written answers. This story is the first real call for APP-0002, APP-0003 and APP-0004.
+- The builder runs it on the Mac mini from the pushed branch, opens Polyphony at #565 and puts a screenshot and the times in the notes, before HUMAN-03 (D-43). Which checkout of Polyphony to use there is asked first if there is none.
+- `run.sh` is a script beside the workspace, so the process ban does not cover it.
+
+## Out of scope
+The server against the running app (MCP-0003). Connecting Claude (HUMAN-03). A signed app to hand to someone else (open question 9).
