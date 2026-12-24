@@ -10,7 +10,7 @@ Sixteen things are not decided. Only question 17 is needed for slice 1a, and it 
 | 8 | Where the rules for crossing from TypeScript into Rust and across a Worker binding live: built in, or in the per-Repository settings. | The Orchestrator | Milestone 1b |
 | 9 | Handing the app to anyone else. A signed macOS build needs a paid Apple developer account. Running from source needs nothing. | You, because it costs money | Only if the app is distributed |
 | 10 | Whether a pinned analyser, which is not part of the opened Repository, may be started as a process. The gate bans starting any process today. | The Orchestrator, with a two-round security review | Milestone 1b |
-| 11 | Where path files live, and links written down by hand, given that Orrery never writes into the opened Repository. | The Orchestrator proposes, you confirm | Milestone Zoom 2 |
+| 11 | Where path files and links written down by hand live, given that Orrery never writes into the opened Repository. | The Orchestrator proposes, you confirm | Milestone Zoom 2 |
 | 12 | How code from a Repository is run safely: the sandbox, and how both Commits are built without trusting their build scripts. | You, after the Orchestrator sets out the options | Milestone 3 |
 | 13 | How deep Reach goes, and what counts as a Guard in Polyphony. | The Orchestrator proposes, you confirm | Milestone 1b |
 | 14 | Who writes the first path file, and who keeps a path file current when the code moves. | The Orchestrator | Milestone 2 |
