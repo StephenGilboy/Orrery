@@ -7,7 +7,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use folder::Folder;
-use orrery_ping::log::{Entry, Event, read, summary};
+use orrery_ping::log::{Entry, Event};
 use orrery_ping::steps::{Places, check, remove, setup};
 use serde_json::{Value, json};
 
@@ -280,88 +280,18 @@ fn given_an_empty_log_when_removed_then_it_names_the_apps_own_log() {
 }
 
 #[test]
-fn given_two_copies_and_three_calls_when_summed_up_then_each_call_has_its_copy_and_how_many_ran() {
+fn given_a_log_when_removed_then_every_line_of_it_is_printed() {
     let folder = Folder::new();
     let places = with_settings(&folder, OTHERS);
     setup(&places).unwrap();
-    let called = |call, seconds, bytes| Event::Called {
-        call,
-        seconds,
-        bytes,
-    };
     write_log(
         &places,
         &[
-            (1_000, "a", Event::Started),
-            (1_100, "b", Event::Started),
-            (1_200, "a", connected()),
-            (1_300, "a", Event::ToolsListed),
-            (5_000, "a", called(1, 0, 0)),
-            (
-                5_002,
-                "a",
-                Event::Answered {
-                    call: 1,
-                    after_ms: 2,
-                },
-            ),
-            (6_000, "b", Event::StdinClosed),
-            (7_000, "a", called(2, 90, 0)),
-            (8_000, "c", Event::Started),
-            (9_000, "c", called(1, 1, 0)),
-            (
-                10_000,
-                "c",
-                Event::Answered {
-                    call: 1,
-                    after_ms: 1_000,
-                },
-            ),
-            (
-                67_000,
-                "a",
-                Event::Cancelled {
-                    call: 2,
-                    after_ms: 60_000,
-                },
-            ),
-            (70_000, "c", Event::Terminated),
+            (1, "a", Event::Started),
+            (2, "b", connected()),
+            (3, "a", Event::StdinClosed),
         ],
     );
-    let expected = "\
-Copies started: 3
-Copy 1: from 0.0 s, no line for its end
-  0.2 s: connected, claude 1.2, protocol 2025-11-25
-  0.3 s: asked for the list of tools
-  4.0 s: call with 0 seconds and 0 bytes, 2 copies running: answered after 0.0 s
-  6.0 s: call with 90 seconds and 0 bytes, 1 copy running: cancelled after 60.0 s
-Copy 2: from 0.1 s to 5.0 s, its stdin was closed
-Copy 3: from 7.0 s to 69.0 s, by SIGTERM
-  8.0 s: call with 1 seconds and 0 bytes, 2 copies running: answered after 1.0 s
-";
-    assert_eq!(summary(&read(&places.log).unwrap()), expected);
-    assert!(remove(&places).unwrap().contains(expected));
-}
-
-#[test]
-fn given_a_call_without_an_end_when_summed_up_then_it_says_so() {
-    let entry = |at_ms, event| Entry {
-        at_ms,
-        copy: "a".into(),
-        event,
-    };
-    let entries = [
-        entry(0, Event::Started),
-        entry(
-            1_000,
-            Event::Called {
-                call: 1,
-                seconds: 90,
-                bytes: 7,
-            },
-        ),
-    ];
-    assert!(
-        summary(&entries).contains("90 seconds and 7 bytes, 1 copy running: no answer in the log")
-    );
+    let lines = fs::read_to_string(&places.log).unwrap();
+    assert!(remove(&places).unwrap().contains(&lines));
 }
