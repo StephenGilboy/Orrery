@@ -2,10 +2,14 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
 
+use std::fs;
+use std::num::NonZeroU64;
+use std::path::Path;
+
 use core_rules::model::{CommitId, PullRequestId};
-use git::commits::{CommitError, Heading, Message, PullRequest, PullRequestNumber};
+use git::commits::{CommitError, Heading, HistoryEntry, Message, PullRequest, PullRequestNumber};
 use git::fixtures::{Fixture, ObjectId, ObjectKind};
-use git::repo::{RepoError, Repository};
+use git::repo::{ByteCount, RepoError, Repository};
 use proptest::prelude::*;
 
 /// The id of no object at all.
@@ -59,14 +63,157 @@ fn section(heading: &'static str, text: &str) -> (&'static str, String) {
     (heading, text.to_owned())
 }
 
+/// Bytes as a loose object is kept, stored and not made smaller.
+fn stored(bytes: &[u8]) -> Vec<u8> {
+    let length = u16::try_from(bytes.len()).unwrap();
+    let start = [0x78, 0x01, 0x01];
+    [
+        &start[..],
+        &length.to_le_bytes(),
+        &(!length).to_le_bytes(),
+        bytes,
+    ]
+    .concat()
+}
+
 /// Writes a Commit of any bytes.
 fn raw_commit(fixture: &Fixture, bytes: &[u8]) -> CommitId {
     let id = fixture.object(ObjectKind::Commit, bytes).unwrap();
     CommitId::new(id.as_str()).unwrap()
 }
 
+/// A page of history, from HEAD or after a Commit.
+fn page(fixture: &Fixture, after: Option<&CommitId>) -> Result<Vec<HistoryEntry>, CommitError> {
+    reading(fixture, |repository| repository.history(after))
+}
+
+/// The titles of the newest page.
+fn titles(folder: &Path) -> Result<Vec<String>, CommitError> {
+    let page = Repository::open(folder).unwrap().history(None)?;
+    let titles = page.iter().map(|entry| entry.title.as_str().to_owned());
+    Ok(titles.collect())
+}
+
+fn number(number: u64) -> PullRequestNumber {
+    PullRequestNumber::new(NonZeroU64::new(number).unwrap())
+}
+
+fn find(fixture: &Fixture, wanted: u64) -> Result<CommitId, CommitError> {
+    reading(fixture, |repository| {
+        repository.find_pull_request(number(wanted))
+    })
+}
+
+/// A history of this many Commits, `c1 (#1)` and on, and their ids, the oldest first.
+fn line_of(count: u64) -> (Fixture, Vec<CommitId>) {
+    let mut fixture = Fixture::new().unwrap();
+    let mut ids: Vec<CommitId> = Vec::new();
+    for at in 1..=count {
+        let parents: Vec<_> = ids.last().into_iter().collect();
+        let id = fixture.commit(&parents, format!("c{at} (#{at})"), &[]);
+        ids.push(id.unwrap());
+    }
+    (fixture, ids)
+}
+
 mod security {
     use super::*;
+
+    #[test]
+    fn given_a_head_in_another_format_when_the_history_is_listed_then_it_says_so() {
+        let (fixture, ids) = line_of(1);
+        let config = |storage: &str| {
+            let text = format!(
+                "[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = {storage}\n"
+            );
+            fixture.raw("config", text.as_bytes()).unwrap();
+        };
+        let reason = "it keeps its branches in a format that can't be read here";
+        let refused = CommitError::CannotReadHead(reason);
+        for storage in ["reftable", "reftable://elsewhere", "Files", "odd"] {
+            config(storage);
+            assert_eq!(page(&fixture, None), Err(refused.clone()));
+            assert_eq!(find(&fixture, 1), Err(refused.clone()));
+        }
+        assert_eq!(
+            refused.to_string(),
+            format!("the history can't be listed: {reason}")
+        );
+        // A Commit that is named can still be read.
+        assert_eq!(page(&fixture, Some(&ids[0])), Ok(vec![]));
+        config("files");
+        assert_eq!(page(&fixture, None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn given_a_head_that_makes_no_sense_when_the_history_is_listed_then_it_is_never_empty() {
+        let main = "refs/heads/main";
+        for (path, text) in [
+            ("HEAD", "secret\n"),
+            ("HEAD", "ref: refs/heads/.invalid\n"),
+            ("HEAD", "ref: ../../secret\n"),
+            ("HEAD", "ref: secret/main\n"),
+            ("HEAD", "ref: refs-secret/main\n"),
+            (main, "secret\n"),
+            (main, ""),
+            (main, "ref: refs/heads/main\n"),
+            ("packed-refs", "secret secret\n"),
+        ] {
+            let (fixture, _) = line_of(1);
+            if path == "packed-refs" {
+                fs::remove_file(fixture.folder().join(".git").join(main)).unwrap();
+            }
+            fixture.raw(path, text.as_bytes()).unwrap();
+            let given = page(&fixture, None).unwrap_err();
+            let expected = CommitError::CannotReadHead("its HEAD or its branch makes no sense");
+            assert_eq!(given, expected, "{path} {text}");
+            assert_eq!(find(&fixture, 1), Err(expected), "{path} {text}");
+        }
+    }
+
+    #[test]
+    fn given_a_long_history_when_it_is_listed_or_searched_then_too_many_bytes_comes_back() {
+        let (fixture, ids) = line_of(3);
+        // The first Commit has 129 bytes, and a parent is 48 more.
+        let all = 3 * (2_000 + 129) + 2 * 48;
+        let within = |limit| {
+            reading(&fixture, |repository| {
+                let limit = ByteCount::new(limit);
+                let list = repository.history_within(None, limit);
+                (list, repository.find_pull_request_within(number(9), limit))
+            })
+        };
+        let (list, found) = within(all);
+        assert_eq!(list.unwrap().len(), 3);
+        assert_eq!(found, Err(CommitError::UnknownPullRequest(number(9))));
+        let (list, found) = within(all - 1);
+        assert_eq!(list, Err(CommitError::TooManyBytes));
+        assert_eq!(found, Err(CommitError::TooManyBytes));
+        // What is found before the limit is reached is found.
+        let newest = reading(&fixture, |repository| {
+            repository.find_pull_request_within(number(3), ByteCount::new(2_300))
+        });
+        assert_eq!(newest.as_ref(), Ok(&ids[2]));
+    }
+
+    #[test]
+    fn given_the_usual_limit_when_a_history_is_read_then_it_is_512_million_bytes() {
+        let (fixture, ids) = line_of(1);
+        let (folder, name) = ids[0].as_str().split_at(2);
+        let path = format!("objects/{folder}/{name}");
+        // Only the header is there, so what the limit lets through is damaged.
+        for (size, refused) in [(511_998_000, false), (511_998_001, true)] {
+            fixture.remove(&ObjectId::from(&ids[0])).unwrap();
+            let header = format!("commit {size}\0");
+            fixture.raw(&path, &stored(header.as_bytes())).unwrap();
+            let expected = match refused {
+                true => CommitError::TooManyBytes,
+                false => CommitError::Repo(RepoError::Damaged(ids[0].to_string())),
+            };
+            assert_eq!(page(&fixture, None), Err(expected));
+        }
+        assert_eq!(find(&fixture, 1), Err(CommitError::TooManyBytes));
+    }
 
     #[test]
     fn given_a_commit_that_makes_no_sense_when_it_is_read_then_it_is_damaged() {
@@ -146,16 +293,10 @@ mod security {
         let mut fixture = Fixture::new().unwrap();
         let id = fixture.commit(&[], "x", &[]).unwrap();
         let (folder, name) = id.as_str().split_at(2);
-        // An object as it is kept, stored and not packed: only its header is sound.
-        let header = b"commit 2000001\0";
-        let length = u16::try_from(header.len()).unwrap();
-        let mut bytes = vec![0x78, 0x01, 0x01];
-        bytes.extend(length.to_le_bytes());
-        bytes.extend((!length).to_le_bytes());
-        bytes.extend(header);
         let path = format!("objects/{folder}/{name}");
         fixture.remove(&ObjectId::from(&id)).unwrap();
-        fixture.raw(&path, &bytes).unwrap();
+        // Only its header is sound.
+        fixture.raw(&path, &stored(b"commit 2000001\0")).unwrap();
         assert_eq!(pull_request(&fixture, &id), Err(CommitError::TooManyBytes));
     }
 
@@ -479,6 +620,229 @@ mod body {
                 expected.push(String::new());
             }
             prop_assert_eq!(given, expected);
+        }
+    }
+}
+
+mod history {
+    use super::*;
+
+    #[test]
+    fn the_history_is_listed_newest_first_and_thirty_at_a_time() {
+        let (fixture, ids) = line_of(61);
+        let mut after = None;
+        let mut given = Vec::new();
+        for length in [30, 30, 1, 0] {
+            let page = page(&fixture, after.as_ref()).unwrap();
+            assert_eq!(page.len(), length);
+            after = page.last().map(|entry| entry.id.clone()).or(after);
+            given.extend(page);
+        }
+        let given = given.into_iter().map(|entry| {
+            let number = entry.number.map(PullRequestNumber::get);
+            (entry.id, entry.title.as_str().to_owned(), number)
+        });
+        let expected = (1..=61).rev().zip(ids.into_iter().rev());
+        let expected = expected.map(|(at, id)| (id, format!("c{at}"), Some(at)));
+        let expected: Vec<_> = expected.collect();
+        assert_eq!(given.collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn a_repository_with_no_commit_lists_none_and_a_search_finds_none() {
+        let fixture = Fixture::new().unwrap();
+        assert_eq!(page(&fixture, None), Ok(vec![]));
+        let unknown = CommitError::UnknownPullRequest(number(12));
+        assert_eq!(find(&fixture, 12), Err(unknown.clone()));
+        let told = "no Commit in the history that is here carries the number #12";
+        assert_eq!(unknown.to_string(), told);
+    }
+
+    #[test]
+    fn only_first_parents_are_listed_and_searched() {
+        let mut fixture = Fixture::new().unwrap();
+        let one = fixture.commit(&[], "one", &[]).unwrap();
+        let side = fixture.commit(&[&one], "side (#12)", &[]).unwrap();
+        let two = fixture.commit(&[&one], "two (#2)", &[]).unwrap();
+        fixture.commit(&[&two, &side], "merge", &[]).unwrap();
+        assert_eq!(titles(fixture.folder()).unwrap(), ["merge", "two", "one"]);
+        let unknown = CommitError::UnknownPullRequest(number(12));
+        assert_eq!(find(&fixture, 12), Err(unknown));
+        // After any Commit, on the first-parent history or not.
+        let after = page(&fixture, Some(&side)).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].id, one);
+    }
+
+    #[test]
+    fn a_number_gives_its_commit_and_the_newest_if_two_carry_it() {
+        let mut fixture = Fixture::new().unwrap();
+        let old = fixture.commit(&[], "old (#12)", &[]).unwrap();
+        let only = fixture.commit(&[&old], "only (#120)", &[]).unwrap();
+        let new = fixture.commit(&[&only], "new (#12)", &[]).unwrap();
+        let mut last = fixture
+            .commit(&[&new], "Revert \"new (#12)\"", &[])
+            .unwrap();
+        // It is more than a page away.
+        for _ in 0..40 {
+            last = fixture.commit(&[&last], "x", &[]).unwrap();
+        }
+        assert_eq!(find(&fixture, 12), Ok(new));
+        assert_eq!(find(&fixture, 120), Ok(only));
+        let unknown = CommitError::UnknownPullRequest(number(1));
+        assert_eq!(find(&fixture, 1), Err(unknown));
+    }
+
+    #[test]
+    fn a_shallow_clone_s_history_ends_where_its_commits_do() {
+        let (fixture, ids) = line_of(4);
+        fixture.remove(&ObjectId::from(&ids[1])).unwrap();
+        fixture
+            .raw("shallow", format!("{}\n", ids[2]).as_bytes())
+            .unwrap();
+        assert_eq!(titles(fixture.folder()).unwrap(), ["c4", "c3"]);
+        assert_eq!(page(&fixture, Some(&ids[2])), Ok(vec![]));
+        let unknown = CommitError::UnknownPullRequest(number(2));
+        assert_eq!(find(&fixture, 2), Err(unknown));
+        // What HEAD or the caller names has to be there.
+        let missing = RepoError::MissingObject(ids[1].to_string());
+        let missing = CommitError::Repo(missing);
+        assert_eq!(page(&fixture, Some(&ids[1])), Err(missing.clone()));
+        let head = format!("{}\n", ids[1]);
+        fixture.raw("HEAD", head.as_bytes()).unwrap();
+        assert_eq!(page(&fixture, None), Err(missing));
+    }
+
+    #[test]
+    fn a_parent_that_is_missing_anywhere_else_is_an_error() {
+        let (fixture, ids) = line_of(3);
+        fixture.remove(&ObjectId::from(&ids[0])).unwrap();
+        let missing = RepoError::MissingObject(ids[0].to_string());
+        let missing = CommitError::Repo(missing);
+        assert_eq!(page(&fixture, None), Err(missing.clone()));
+        assert_eq!(find(&fixture, 1), Err(missing));
+        assert_eq!(find(&fixture, 2).as_ref(), Ok(&ids[1]));
+        let unknown = RepoError::UnknownCommit(ids[0].to_string());
+        let given = page(&fixture, Some(&ids[0]));
+        assert_eq!(given, Err(CommitError::Repo(unknown)));
+    }
+
+    #[test]
+    fn a_parent_that_is_no_commit_is_an_error_in_a_shallow_clone_too() {
+        let mut fixture = Fixture::new().unwrap();
+        let blob = fixture.object(ObjectKind::Blob, b"x").unwrap();
+        let blob = CommitId::new(blob.as_str()).unwrap();
+        fixture.commit(&[&blob], "x", &[]).unwrap();
+        for _ in 0..2 {
+            let missing = RepoError::MissingObject(blob.to_string());
+            assert_eq!(page(&fixture, None), Err(CommitError::Repo(missing)));
+            fixture.raw("shallow", b"").unwrap();
+        }
+    }
+
+    #[test]
+    fn a_parent_that_is_damaged_is_an_error_and_not_the_end() {
+        let (fixture, ids) = line_of(3);
+        let (folder, name) = ids[1].as_str().split_at(2);
+        let path = format!("objects/{folder}/{name}");
+        fixture.remove(&ObjectId::from(&ids[1])).unwrap();
+        fixture.raw(&path, &stored(b"commit 9\0")).unwrap();
+        let damaged = CommitError::Repo(RepoError::Damaged(ids[1].to_string()));
+        assert_eq!(page(&fixture, None), Err(damaged.clone()));
+        assert_eq!(find(&fixture, 1), Err(damaged.clone()));
+        fixture.raw("shallow", b"").unwrap();
+        assert_eq!(page(&fixture, None), Err(damaged));
+    }
+
+    #[test]
+    fn a_subject_is_read_in_the_list_as_it_is_in_a_pull_request() {
+        let mut fixture = Fixture::new().unwrap();
+        let mut last = fixture.commit(&[], "", &[]).unwrap();
+        let long = format!("{} (#4)", "x".repeat(1_001));
+        let messages: [&[u8]; 4] = [
+            b"\none\ntwo (#2)\n\nthree (#3)\n",
+            b"caf\xe9 (#8)\n\n\xff",
+            b"one\r\n\r\ntwo",
+            long.as_bytes(),
+        ];
+        for message in messages {
+            last = fixture.commit(&[&last], message, &[]).unwrap();
+        }
+        let list = page(&fixture, None).unwrap();
+        let told = list.iter().map(|entry| {
+            let number = entry.number.map(PullRequestNumber::get);
+            titled(entry.title.as_str(), number)
+        });
+        let cut = format!("{}…", "x".repeat(999));
+        let expected = [
+            titled(&cut, 4),
+            titled("one", None),
+            titled("caf\u{fffd}", 8),
+            titled("one two", 2),
+            titled("", None),
+        ];
+        assert_eq!(told.collect::<Vec<_>>(), expected);
+        for entry in &list[..4] {
+            let message = pull_request(&fixture, &entry.id).unwrap().message;
+            let same = (&message.title, message.number);
+            assert_eq!(same, (&entry.title, entry.number));
+        }
+        assert_eq!(find(&fixture, 8).as_ref(), Ok(&list[2].id));
+        assert_eq!(find(&fixture, 2).as_ref(), Ok(&list[3].id));
+    }
+
+    #[test]
+    fn head_may_be_a_commit_or_a_branch_that_is_packed() {
+        let (fixture, ids) = line_of(2);
+        fixture
+            .raw("HEAD", format!("{}\n", ids[0]).as_bytes())
+            .unwrap();
+        assert_eq!(titles(fixture.folder()).unwrap(), ["c1"]);
+        fixture.raw("HEAD", b"ref: refs/heads/new\n").unwrap();
+        assert_eq!(titles(fixture.folder()).unwrap(), [""; 0]);
+        // Git takes any name in `refs/`.
+        let one = format!("{}\n", ids[0]);
+        fixture.raw("refs/remotes/o/x", one.as_bytes()).unwrap();
+        fixture.raw("HEAD", b"ref: refs/remotes/o/x\n").unwrap();
+        assert_eq!(titles(fixture.folder()).unwrap(), ["c1"]);
+        fixture.raw("HEAD", b"ref: refs/heads/main\n").unwrap();
+        fs::remove_file(fixture.folder().join(".git/refs/heads/main")).unwrap();
+        assert_eq!(titles(fixture.folder()).unwrap(), [""; 0]);
+        // The line below a ref says what a tag stands for, and nothing has checked it.
+        let packed = format!("{} refs/heads/main\n^{}\n", ids[1], ids[0]);
+        fixture.raw("packed-refs", packed.as_bytes()).unwrap();
+        assert_eq!(titles(fixture.folder()).unwrap(), ["c2", "c1"]);
+    }
+
+    #[test]
+    fn a_linked_worktree_has_a_head_of_its_own() {
+        let (fixture, ids) = line_of(2);
+        let linked = fixture.folder().join("linked");
+        let own = fixture.folder().join(".git/worktrees/linked");
+        fs::create_dir(&linked).unwrap();
+        fs::write(linked.join(".git"), format!("gitdir: {}\n", own.display())).unwrap();
+        let back = format!("{}\n", linked.join(".git").display());
+        let head = format!("{}\n", ids[0]);
+        for (name, text) in [
+            ("HEAD", &*head),
+            ("commondir", "../..\n"),
+            ("gitdir", &back),
+        ] {
+            let path = format!("worktrees/linked/{name}");
+            fixture.raw(&path, text.as_bytes()).unwrap();
+        }
+        assert_eq!(titles(&linked).unwrap(), ["c1"]);
+        assert_eq!(titles(fixture.folder()).unwrap(), ["c2", "c1"]);
+    }
+
+    #[test]
+    fn a_head_that_names_no_commit_is_unknown() {
+        let (fixture, _) = line_of(1);
+        let tag = fixture.object(ObjectKind::Tag, b"x").unwrap();
+        for id in [NOWHERE, tag.as_str()] {
+            fixture.raw("HEAD", format!("{id}\n").as_bytes()).unwrap();
+            let unknown = RepoError::UnknownCommit(id.to_owned());
+            assert_eq!(page(&fixture, None), Err(CommitError::Repo(unknown)));
         }
     }
 }
