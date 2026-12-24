@@ -42,8 +42,10 @@ const MAP_LABEL: f32 = 11.0;
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Lost {
     pub drawn: usize,
-    /// Wider or taller than its Block's top.
-    pub outside: usize,
+    /// Wider than its Block's top.
+    pub wider: usize,
+    /// Taller than its Block's top.
+    pub taller: usize,
     /// On top of another label.
     pub touching: usize,
     /// Its Block's top is behind another Block or a sheet, and the label floats over that.
@@ -333,8 +335,8 @@ impl Window {
             painter.galley(at, galley, colour);
             lost.drawn += 1;
             if self.measuring.is_none() {
-                lost.outside +=
-                    usize::from(text.width() > on_top.width() || text.height() > on_top.height());
+                lost.wider += usize::from(text.width() > on_top.width());
+                lost.taller += usize::from(text.height() > on_top.height());
                 lost.floating += usize::from(self.scene.is_hidden(block, camera));
                 placed.push(text);
             }

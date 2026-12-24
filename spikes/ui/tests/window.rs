@@ -168,8 +168,14 @@ fn the_better_arrangement_loses_no_label() {
     harness.step();
     let lost = harness.state().lost;
     assert_eq!(
-        (lost.drawn, lost.outside, lost.touching, lost.floating),
-        (51, 0, 0, 0)
+        (
+            lost.drawn,
+            lost.wider,
+            lost.taller,
+            lost.touching,
+            lost.floating
+        ),
+        (51, 0, 0, 0, 0)
     );
 }
 
@@ -179,8 +185,14 @@ fn the_decided_arrangement_loses_most_of_them() {
     harness.step();
     let lost = harness.state().lost;
     assert_eq!(
-        (lost.drawn, lost.outside, lost.touching, lost.floating),
-        (51, 51, 45, 13)
+        (
+            lost.drawn,
+            lost.wider,
+            lost.taller,
+            lost.touching,
+            lost.floating
+        ),
+        (51, 49, 51, 45, 13)
     );
 }
 
