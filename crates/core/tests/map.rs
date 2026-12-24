@@ -169,6 +169,10 @@ mod slot_table {
         let two = one.with(root.clone(), [file_id("b")]);
         assert_eq!(two.slot(None, &child), Some(Slot::new(0)));
         assert_eq!(two.slot(root.as_ref(), &file_id("b")), Some(Slot::new(0)));
+        // Nor the other way round, and not when it is the same child.
+        let one = SlotTable::default().with(root.clone(), [child.clone()]);
+        let two = one.with(None, [child.clone()]);
+        assert_eq!(two.slot(None, &child), Some(Slot::new(0)));
         let more = table.with(root.clone(), [file_id("b")]);
         assert_eq!(more.slot(root.as_ref(), &file_id("b")), Some(Slot::new(0)));
         assert_eq!(more.slot(None, &file_id("b")), None);
@@ -210,5 +214,60 @@ mod slot_table {
         // The same two under different parents are fine.
         let entries = vec![entry(None, a.clone(), 1), entry(root, a, 1)];
         assert!(SlotTable::new(entries).is_ok());
+    }
+
+    /// Up to twelve entries for five children under three parents, none twice.
+    fn any_table() -> impl Strategy<Value = Vec<SlotEntry>> {
+        prop::collection::vec((0..3_usize, 0..5_usize, 0..7_u32), 0..12).prop_map(|given| {
+            let mut entries: Vec<SlotEntry> = vec![];
+            for (parent, child, slot) in given {
+                let new = entry(parents()[parent].clone(), children()[child].clone(), slot);
+                let clash = |old: &SlotEntry| {
+                    old.parent == new.parent && (old.child == new.child || old.slot == new.slot)
+                };
+                if !entries.iter().any(clash) {
+                    entries.push(new);
+                }
+            }
+            entries
+        })
+    }
+
+    fn parents() -> [Option<BlockId>; 3] {
+        [None, Some(package_id("")), Some(package_id("a"))]
+    }
+
+    /// In the order of their ids.
+    fn children() -> [BlockId; 5] {
+        ["", "a", "a/b", "b", "c"].map(package_id)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..Default::default() })]
+
+        #[test]
+        fn new_children_take_the_lowest_free_slots_of_their_parent_and_nothing_else_changes(
+            given in any_table(),
+            under in 0..3_usize,
+            asked in prop::collection::vec(0..5_usize, 0..6),
+        ) {
+            let parent = parents()[under].clone();
+            let table = SlotTable::new(given.clone()).unwrap();
+            let after = table.with(parent.clone(), asked.iter().map(|c| children()[*c].clone()));
+
+            // The same again, one child at a time.
+            let mut expected = given;
+            for (number, child) in children().into_iter().enumerate() {
+                let (held, siblings): (Vec<_>, Vec<_>) = expected
+                    .iter()
+                    .filter(|e| e.parent == parent)
+                    .partition(|e| e.child == child);
+                if held.is_empty() && asked.contains(&number) {
+                    let free = (0..).find(|slot| siblings.iter().all(|e| e.slot.get() != *slot));
+                    expected.push(entry(parent.clone(), child, free.unwrap()));
+                }
+            }
+            prop_assert_eq!(after, SlotTable::new(expected).unwrap());
+        }
     }
 }
