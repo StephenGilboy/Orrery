@@ -40,6 +40,7 @@ The built fixtures show that the code does what we think Polyphony looks like. T
 - The six in the tests: `given_bound_motifs_when_routing_and_issuing_claims_then_counterpoints_call_rules_apply` has a new body; two tests were renamed, so each counts as one removed and one added (D-47); and one is new, `given_a_token_with_a_read_and_a_write_scope_when_claims_are_built_for_a_read_tool_then_a_write_tool_refuses_them`. A test inside `proptest!` changed as well: code inside a macro is not seen, and its lines stay with the File. So do the changes in the three TypeScript test Files, whose tests are calls and not Functions.
 - There is no pass mark for the times yet. These first numbers set one.
 - #64 is one of Polyphony's largest pull requests. Its totals come from `git diff --numstat` and D-16's rules. It is there to show what a big one costs, and how many Steps and Blocks it makes: put both numbers in the notes.
+- Compare Hunks with plain `git diff`, not with `git diff -U0`. Without context git leaves the equal end of two texts out of its search, and then 35 of 16,860 Files of Polyphony have a Hunk elsewhere (GIT-0001's notes).
 - Any line that fails is a gap in the fixtures. It becomes a fixture first, then a fix, in the story file of the crate at fault.
 
 ## Out of scope

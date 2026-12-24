@@ -4,8 +4,12 @@
 //! attributes ask for. What one Diff may take is limited (D-74).
 
 mod error;
+mod likeness;
 mod lines;
 mod pairs;
+mod renames;
+
+use std::num::NonZeroU32;
 
 use core_rules::model::{
     CommitId, Content, Diff, FileChange, FileStatus, Hunk, Problem, PullRequestId,
@@ -18,6 +22,10 @@ use pairs::Pair;
 /// What it costs to find and unpack a File, in bytes read.
 const LOOK: u64 = 2_000;
 
+/// Said when the search for renames is cut short.
+const NOT_ALL_RENAMES: &str =
+    "too much has changed to look for every renamed File: some may be listed as deleted and added";
+
 /// What one Diff may take (D-74).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiffLimits {
@@ -26,6 +34,11 @@ pub struct DiffLimits {
     /// The lines of each pair of texts, times the rounds in which they may be searched, and an
     /// eighth of all its lines for each Hunk that is placed.
     pub work: u64,
+    /// The bytes of the Files that are compared to find renames, and 2,000 more for each whose
+    /// size is looked up. Over it, or the next one, no more renames are looked for.
+    pub rename_bytes: ByteCount,
+    /// The lines that are stepped through to compare them.
+    pub rename_steps: u64,
 }
 
 impl DiffLimits {
@@ -33,6 +46,8 @@ impl DiffLimits {
     pub const USUAL: Self = Self {
         bytes: ByteCount::new(512_000_000),
         work: 10_000_000_000,
+        rename_bytes: ByteCount::new(64_000_000),
+        rename_steps: 500_000_000,
     };
 }
 
@@ -51,14 +66,24 @@ impl Repository {
         limits: DiffLimits,
     ) -> Result<Diff, DiffError> {
         let (old, new) = (self.tree(base)?, self.tree(head)?);
-        let problems = problems_of(&old, &new);
+        let mut problems = problems_of(&old, &new);
+        let pairs = pairs::changed(old.files, new.files);
+        let (pairs, complete) = renames::join(self, pairs, limits)?;
+        if !complete {
+            problems.push(Problem {
+                what: NOT_ALL_RENAMES.to_owned(),
+                // It is about no one File, so its place is the root of the Repository.
+                place: ".".to_owned(),
+                count: NonZeroU32::MIN,
+            });
+        }
         let mut comparison = Comparison {
             repository: self,
             bytes: limits.bytes.get(),
             work: limits.work,
         };
-        let pairs = pairs::changed(old.files, new.files).into_iter();
-        let files = pairs.map(|pair| comparison.change_of(pair));
+        let files = pairs.into_iter();
+        let files = files.map(|pair| comparison.change_of(pair));
         let files = files.collect::<Result<_, _>>()?;
         let pull_request = PullRequestId {
             base: base.clone(),
@@ -95,7 +120,12 @@ impl Comparison<'_> {
             }
             Pair::Both { old, new } => {
                 let (content, hunks) = self.compare(Some(&old), Some(&new))?;
-                (new.path, FileStatus::Modified, content, hunks)
+                let status = if old.path == new.path {
+                    FileStatus::Modified
+                } else {
+                    FileStatus::Renamed { from: old.path }
+                };
+                (new.path, status, content, hunks)
             }
         };
         Ok(FileChange::new(path, status, content, hunks)?)
