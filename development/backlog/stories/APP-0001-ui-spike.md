@@ -12,6 +12,7 @@ paths:
   - "development/gate/**"
   - development/design/ui-spike.md
   - development/design/ui-spike-map.png
+  - development/design/ui-spike-map-better.png
 depends_on: [PLAT-0009]
 decisions: [D-11, D-19, D-23, D-28, D-43, D-51, D-65]
 blocked_by_oq: []
@@ -19,7 +20,7 @@ acceptance:
   - "A window draws D-51's real grid for #565: its 33 Packages, ten Files and eight Functions, each labelled by its real name under D-51's rule, and beside it a 200-line diff with added and removed lines; an image of it at 1440 by 900 is kept in development/design/ for Stephen to see"
   - "Its test renders that window with no display attached and matches a stored image, in the gate's container and on the CI runner"
   - "A test finds the Next step button through the accessibility tree and activates it"
-  - "The spike prints the 95th-percentile frame time over 600 frames of a map of 300 Blocks with 60 labels; run on Stephen's Mac mini it is under 16 ms"
+  - "The spike prints the 95th-percentile frame time, with vsync off, over 600 frames of a map of 300 Blocks with 60 labels; run on Stephen's Mac mini it is under 16 ms"
   - "It also prints, as a number to report and not a limit, the 95th-percentile frame time over 600 frames of a steady zoom through 3,000 Blocks on which every label in view is laid out again at a new size on every frame, run on the same machine, and how many labels were drawn"
   - "A one-page note records both frame times and the machine, cold and warm build times and the spike's line count"
   - "The last pull request records the outcome as a decision and deletes spikes/ui/; a fail goes to Stephen, and APP-0002 does not start"
