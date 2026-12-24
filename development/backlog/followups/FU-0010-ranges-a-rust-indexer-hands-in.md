@@ -1,7 +1,7 @@
 ---
 id: FU-0010
 picked_up_by: "IDX-0001"
-status: "open"
+status: "done in IDX-0001"
 ---
 
 The Core now settles which lines a doc comment keeps, and counts refused Functions as errors (CORE-0001, D-66). That changes four things for IDX-0001:
