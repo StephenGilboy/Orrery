@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::grid::{Unplaced, fill, place, rows, sheet};
+use super::grid::{Unplaced, fill, place, plates, rows};
+use super::label;
 use super::{
-    Block, BlockId, BlockState, Label, MapError, PackageState, Plate, PlateName, Scene, SlotTable,
+    Block, BlockId, BlockState, Kinds, Label, MapError, PackageState, PlateName, Scene, SlotTable,
 };
 use crate::model::{
     Diff, FileChange, FileEntry, FileStatus, Function, FunctionChange, FunctionEdit, FunctionId,
@@ -67,16 +68,7 @@ pub fn lay_out(change: &Change<'_>, slots: &SlotTable) -> Result<(Scene, SlotTab
     blocks.extend(files);
     blocks.extend(functions);
 
-    let plate = |(name, rows): (PlateName, u32)| Plate {
-        name,
-        sheet: sheet(name, rows.max(package_rows)),
-    };
-    let plates = [
-        (PlateName::Packages, package_rows),
-        (PlateName::Files, file_rows),
-        (PlateName::Functions, function_rows),
-    ];
-    let plates = plates.map(plate).into();
+    let plates = plates(package_rows, file_rows, function_rows);
     Ok((Scene { plates, blocks }, slots))
 }
 
@@ -97,49 +89,67 @@ type Drawn<'a> = BTreeMap<&'a PackageRoot, (&'a Package, PackageState)>;
 
 /// Every Package of the head, and those only the base has in which the Diff changes a File.
 fn drawn_packages<'a>(change: &Change<'a>) -> Drawn<'a> {
-    let files = change.diff.files();
-    let changed: BTreeSet<_> = files.iter().map(|f| change.package_of(f).root()).collect();
-    let was_in = |path: &RepoPath| change.base.packages().of(path);
-    let before = files.iter().filter_map(FileChange::base_path).map(was_in);
+    // A File has one Kind, also in a Package it was renamed out of (D-76).
+    let (mut now, mut before) = (BTreeMap::new(), BTreeMap::new());
+    for file in change.diff.files() {
+        let kind = (change.kind_of)(file.path());
+        add(&mut now, change.package_of(file), kind);
+        if let Some(path) = file.base_path() {
+            add(&mut before, change.base.packages().of(path), kind);
+        }
+    }
 
-    let removed = before.map(|package| (package.root(), (package, PackageState::Removed)));
+    let removed = before
+        .into_iter()
+        .map(|(root, (package, kinds))| (root, (package, PackageState::Removed(kinds))));
     let mut drawn: Drawn<'a> = removed.collect();
     // One that the head has too is not removed, and this takes its place.
     drawn.extend(change.head.packages().iter().map(|package| {
-        let state = if changed.contains(package.root()) {
-            PackageState::Changed
-        } else {
-            PackageState::Untouched
+        let state = match now.get(package.root()) {
+            Some((_, kinds)) => PackageState::Changed(*kinds),
+            None => PackageState::Untouched,
         };
         (package.root(), (package, state))
     }));
     drawn
 }
 
+/// Adds the Kind of a File to those of the Package it is in.
+fn add<'a>(
+    to: &mut BTreeMap<&'a PackageRoot, (&'a Package, Kinds)>,
+    package: &'a Package,
+    kind: Kind,
+) {
+    let its = to.entry(package.root());
+    let (_, kinds) = its.or_insert_with(|| (package, Kinds::of(kind)));
+    *kinds = kinds.with(kind);
+}
+
 /// The Blocks of the Packages, by slot, and how many rows they fill.
 fn packages_plate(change: &Change<'_>, drawn: &Drawn<'_>, slots: &SlotTable) -> (Vec<Block>, u32) {
     let (in_base, in_head) = (lines_by_package(change.base), lines_by_package(change.head));
+    let labels = label::of_packages(drawn.values().map(|(package, _)| *package));
     let mut placed = BTreeMap::new();
-    for (root, (package, state)) in drawn {
+    for ((root, (_, state)), label) in drawn.iter().zip(labels) {
         let id = BlockId::package(root);
         // The table was given a slot for each of them.
         let Some(slot) = slots.slot(None, &id) else {
             continue;
         };
         let lines = match state {
-            PackageState::Removed => &in_base,
-            PackageState::Changed | PackageState::Untouched => &in_head,
+            PackageState::Removed(_) => &in_base,
+            PackageState::Changed(_) | PackageState::Untouched => &in_head,
         };
         let package = Unplaced {
             id,
             parent: None,
             lines: lines.get(root).copied().unwrap_or(0),
-            label: Label::new(package.name(), package.name()),
+            label,
             state: BlockState::Package(*state),
         };
         placed.insert(slot, place(PlateName::Packages, slot, package));
     }
-    let rows = rows(placed.keys().last());
+    let rows = rows(PlateName::Packages, placed.keys().last());
     (placed.into_values().collect(), rows)
 }
 
@@ -189,7 +199,11 @@ fn draw_file(change: &Change<'_>, file: &FileChange, lines: u64) -> Unplaced {
         id: BlockId::file(file.path()),
         parent: Some(BlockId::package(change.package_of(file).root())),
         lines,
-        label: Label::new(path.rsplit('/').next().unwrap_or(path), path),
+        label: Label::new(
+            PlateName::Files,
+            path.rsplit('/').next().unwrap_or(path),
+            path,
+        ),
         state: BlockState::File {
             kind: (change.kind_of)(file.path()),
             is_removed: *file.status() == FileStatus::Deleted,
@@ -231,7 +245,7 @@ fn functions_in_order(
             id: block,
             parent: Some(BlockId::file(file.path())),
             lines: u64::from(last.get() - first.get()) + 1,
-            label: Label::new(last_part(&id.name), id.name.as_str()),
+            label: Label::new(PlateName::Functions, last_part(&id.name), id.name.as_str()),
             state: BlockState::Function {
                 edit: edited.edit(),
                 is_test: edited.is_test() || is_in_tests,

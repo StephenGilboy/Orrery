@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use core_rules::map::{
-    Block, BlockId, BlockState, Change, Label, MapError, PackageState, Plate, PlateName, Scene,
-    Sheet, Slot, SlotEntry, SlotTable, lay_out,
+    Block, BlockId, BlockState, Change, Kinds, Label, MapError, PackageState, Plate, PlateName,
+    Scene, Sheet, Slot, SlotEntry, SlotTable, lay_out,
 };
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionChange,
@@ -195,26 +195,33 @@ fn ids_on(scene: &Scene, plate: PlateName) -> Vec<String> {
         .collect()
 }
 
+/// The tangent of 50 degrees.
+const STEEPNESS: f64 = 1.191_753_592_594_21;
+
 fn sheet(depth: f64, elevation: f64) -> Sheet {
     Sheet {
         x: -10.0,
         y: -10.0,
-        width: 1280.0,
+        width: 800.0,
         depth,
         elevation,
     }
 }
 
+/// Three sheets of these depths, each above the next by its own depth on a slope of 50 degrees
+/// and 70 more.
 fn plates(depths: [f64; 3]) -> Vec<Plate> {
     let [packages, files, functions] = depths;
+    let above_functions = files * STEEPNESS + 70.0;
+    let above_files = above_functions + (packages * STEEPNESS + 70.0);
     vec![
         Plate {
             name: PlateName::Packages,
-            sheet: sheet(packages, 400.0),
+            sheet: sheet(packages, above_files),
         },
         Plate {
             name: PlateName::Files,
-            sheet: sheet(files, 200.0),
+            sheet: sheet(files, above_functions),
         },
         Plate {
             name: PlateName::Functions,
@@ -237,13 +244,25 @@ fn package_block(
         plate: PlateName::Packages,
         x,
         y,
-        width: 140.0,
-        depth: 80.0,
+        width: 150.0,
+        depth: 74.0,
         height,
-        label: Label::new(name, name),
+        label: Label::new(PlateName::Packages, name, name),
         state: BlockState::Package(state),
     }
 }
+
+/// The Kinds of a Package in which these changed.
+fn kinds(of: &[Kind]) -> Kinds {
+    let (first, more) = of.split_first().unwrap();
+    more.iter()
+        .fold(Kinds::of(*first), |kinds, kind| kinds.with(*kind))
+}
+
+/// The state of a Package in which only code changed.
+const CHANGED: PackageState = PackageState::Changed(Kinds::of(Kind::Code));
+/// The state of one that only the base has, and that lost only code.
+const REMOVED: PackageState = PackageState::Removed(Kinds::of(Kind::Code));
 
 /// The state of each Package that is drawn, by the text of its id.
 fn package_states(scene: &Scene) -> Vec<(String, PackageState)> {
@@ -490,6 +509,7 @@ mod slot_table {
 
 mod packages_plate {
     use super::*;
+    use Kind::{Code, PaperTrail, Tests};
     use PackageState::{Changed, Removed, Untouched};
 
     #[test]
@@ -523,13 +543,13 @@ mod packages_plate {
         let (scene, slots_after) = lay_out(&change, &given).unwrap();
 
         let expected = Scene {
-            plates: plates([200.0, 200.0, 200.0]),
+            plates: plates([180.0, 90.0, 122.0]),
             blocks: vec![
-                package_block("web", "@orrery/web", (160.0, 0.0), 3.0, Untouched),
-                package_block("old", "gone", (320.0, 0.0), 6.0, Removed),
-                package_block("", "(root)", (480.0, 0.0), 44.0, Untouched),
-                package_block("crates/a/in", "inner", (640.0, 0.0), 4.5, Untouched),
-                package_block("crates/a", "a", (160.0, 100.0), 8.0, Changed),
+                package_block("web", "@orrery/web", (160.0, 0.0), 0.75, Untouched),
+                package_block("old", "gone", (320.0, 0.0), 1.5, REMOVED),
+                package_block("", "(root)", (480.0, 0.0), 11.0, Untouched),
+                package_block("crates/a/in", "inner", (640.0, 0.0), 1.125, Untouched),
+                package_block("crates/a", "a", (640.0, 90.0), 2.0, CHANGED),
             ],
         };
         assert_eq!(scene.plates, expected.plates);
@@ -564,7 +584,7 @@ mod packages_plate {
         let one = corners(&[("a/x.rs", 1)], FileStatus::Modified);
         let other = corners(&[("c/y.rs", 7), ("b/z.rs", 9000)], FileStatus::Deleted);
         assert_eq!(one, other);
-        assert_eq!(one[3], (package_id("b"), 0.0, 100.0));
+        assert_eq!(one[3], (package_id("b"), 480.0, 90.0));
     }
 
     #[test]
@@ -600,17 +620,17 @@ mod packages_plate {
         ]);
         let scene = scene(&base, &head, &diff).unwrap();
         let expected = [
-            ("package:", Changed),
-            ("package:deleted", Removed),
-            ("package:modified", Removed),
-            ("package:renamed", Removed),
+            ("package:", CHANGED),
+            ("package:deleted", REMOVED),
+            ("package:modified", REMOVED),
+            ("package:renamed", REMOVED),
             ("package:stays", Untouched),
-            ("package:to", Changed),
+            ("package:to", CHANGED),
         ]
         .map(|(id, state)| (id.to_owned(), state));
         assert_eq!(package_states(&scene), expected);
         // Its lines are the base's.
-        assert_eq!(scene.blocks[1].height, 120.0);
+        assert_eq!(scene.blocks[1].height, 30.0);
     }
 
     #[test]
@@ -632,11 +652,11 @@ mod packages_plate {
         ]);
         let expected = [
             ("package:", Untouched),
-            ("package:added", Changed),
-            ("package:deleted", Changed),
-            ("package:modified", Changed),
+            ("package:added", CHANGED),
+            ("package:deleted", Changed(kinds(&[PaperTrail]))),
+            ("package:modified", CHANGED),
             ("package:outer", Untouched),
-            ("package:outer/in", Changed),
+            ("package:outer/in", CHANGED),
         ]
         .map(|(id, state)| (id.to_owned(), state));
         let scene = scene(&base, &head, &diff).unwrap();
@@ -652,7 +672,7 @@ mod packages_plate {
         let expected = [
             ("package:", Untouched),
             ("package:p", Untouched),
-            ("package:p/in", Changed),
+            ("package:p/in", CHANGED),
         ]
         .map(|(id, state)| (id.to_owned(), state));
         let scene = scene(&base, &head, &diff).unwrap();
@@ -665,7 +685,7 @@ mod packages_plate {
         let head = head(&[], &[("p/x", 1), ("p/new", 1)]);
         for status in [FileStatus::Added, renamed("o")] {
             let scene = scene(&base, &head, &diff(vec![("p/new", status)])).unwrap();
-            assert_eq!(package_states(&scene), [("package:".to_owned(), Changed)]);
+            assert_eq!(package_states(&scene), [("package:".to_owned(), CHANGED)]);
         }
     }
 
@@ -674,7 +694,7 @@ mod packages_plate {
         let base = base(&[("p", "p")], &[("p/a.rs", 1000), ("p/b.rs", 1000)]);
         let head = head(&[], &[("p/b.rs", 1000)]);
         let scene = scene(&base, &head, &diff(vec![("p/a.rs", FileStatus::Deleted)])).unwrap();
-        assert_eq!(scene.blocks[1].height, 8.0);
+        assert_eq!(scene.blocks[1].height, 2.0);
     }
 
     #[test]
@@ -682,21 +702,22 @@ mod packages_plate {
         let (base, head, diff) = (base(&[], &[]), head(&[], &[]), diff(vec![]));
         let change = change(&base, &head, &diff);
         let (scene, _) = lay_out(&change, &slots(&[("gone", 9)])).unwrap();
-        assert_eq!(scene.plates, plates([100.0; 3]));
+        assert_eq!(scene.plates, plates([90.0, 90.0, 122.0]));
     }
 
     #[test]
-    fn a_package_counts_the_lines_of_its_rust_and_typescript_files_between_3_and_120() {
+    fn a_package_counts_the_lines_of_its_rust_and_typescript_files_between_three_quarters_and_30() {
         for (files, height) in [
-            (vec![("a.rs", 11_825)], 47.3),
-            (vec![], 3.0),
-            (vec![("a.rs", 749)], 3.0),
-            (vec![("a.rs", 750)], 3.0),
-            (vec![("a.rs", 751)], 3.004),
-            (vec![("a.rs", 29_999)], 119.996),
-            (vec![("a.rs", 30_000)], 120.0),
-            (vec![("a.rs", 30_001)], 120.0),
-            (vec![("a.rs", u64::MAX), ("b.rs", 1)], 120.0),
+            (vec![("a.rs", 11_825)], 11.825),
+            (vec![], 0.75),
+            (vec![("a.rs", 749)], 0.75),
+            (vec![("a.rs", 750)], 0.75),
+            (vec![("a.rs", 751)], 0.751),
+            (vec![("a.rs", 29_999)], 29.999),
+            (vec![("a.rs", 30_000)], 30.0),
+            (vec![("a.rs", 30_001)], 30.0),
+            (vec![("a.rs", 1 << 32)], 30.0),
+            (vec![("a.rs", u64::MAX), ("b.rs", 1)], 30.0),
             (
                 vec![
                     ("a.rs", 1000),
@@ -705,7 +726,7 @@ mod packages_plate {
                     ("d.mts", 8000),
                     ("e/f.d.cts", 10_000),
                 ],
-                100.0,
+                25.0,
             ),
             (
                 vec![
@@ -716,7 +737,7 @@ mod packages_plate {
                     ("ts/d.jsx", 1000),
                     ("exts", 1000),
                 ],
-                3.0,
+                0.75,
             ),
         ] {
             let scene = scene(&base(&[], &files), &head(&[], &files), &diff(vec![])).unwrap();
@@ -728,21 +749,108 @@ mod packages_plate {
     fn an_empty_diff_gives_three_plates_and_a_block_for_each_package() {
         let (base, head) = (base(&[], &[]), head(&[], &[]));
         let expected = Scene {
-            plates: plates([100.0; 3]),
-            blocks: vec![package_block("", "(root)", (0.0, 0.0), 3.0, Untouched)],
+            plates: plates([90.0, 90.0, 122.0]),
+            blocks: vec![package_block("", "(root)", (0.0, 0.0), 0.75, Untouched)],
         };
         assert_eq!(scene(&base, &head, &diff(vec![])), Ok(expected));
     }
 
     #[test]
-    fn a_sheet_has_a_row_for_every_eight_slots() {
+    fn the_packages_sheet_has_a_row_for_every_five_slots_and_the_others_do_not_follow() {
         let (base, head) = (base(&[], &[]), head(&[], &[]));
         let diff = diff(vec![]);
         let change = change(&base, &head, &diff);
-        for (slot, depth) in [(7, 100.0), (8, 200.0), (u32::MAX, 53_687_091_200.0)] {
+        for (slot, depth) in [
+            (4, 90.0),
+            (5, 180.0),
+            (9, 180.0),
+            (u32::MAX, 77_309_411_400.0),
+        ] {
             let (scene, _) = lay_out(&change, &slots(&[("", slot)])).unwrap();
-            assert_eq!(scene.plates, plates([depth; 3]));
+            assert_eq!(scene.plates, plates([depth, 90.0, 122.0]));
+            assert_eq!(scene.blocks[0].y, depth - 90.0);
         }
+    }
+
+    #[test]
+    fn a_package_says_which_kinds_of_file_changed_in_it_and_the_most_telling_one_first() {
+        for (files, expected) in [
+            (&["p/a.rs"][..], &[Code][..]),
+            (&["p/a_test.rs"], &[Tests]),
+            (&["p/a.md"], &[PaperTrail]),
+            (&["p/a_test.rs", "p/b.rs"], &[Code, Tests]),
+            (&["p/a.md", "p/b.rs"], &[Code, PaperTrail]),
+            (&["p/a.md", "p/b_test.rs"], &[Tests, PaperTrail]),
+            (
+                &["p/a.md", "p/b_test.rs", "p/c.rs"],
+                &[Code, Tests, PaperTrail],
+            ),
+            (&["p/a.rs", "p/b.rs", "p/c.rs"], &[Code]),
+        ] {
+            let in_it: Vec<_> = files.iter().map(|at| (*at, 1)).collect();
+            let members = [("p", "p"), ("q", "q")];
+            let changes =
+                |status: FileStatus| diff(files.iter().map(|at| (*at, status.clone())).collect());
+            // Of the root and of `q` no File changed.
+            let (none, all) = (base(&members, &[]), head(&members, &in_it));
+            let added = scene(&none, &all, &changes(FileStatus::Added)).unwrap();
+            let state = |state| {
+                [
+                    ("package:", Untouched),
+                    ("package:p", state),
+                    ("package:q", Untouched),
+                ]
+                .map(|(id, state)| (id.to_owned(), state))
+            };
+            assert_eq!(package_states(&added), state(Changed(kinds(expected))));
+
+            let (all, none) = (base(&members, &in_it), head(&members[1..], &[]));
+            let removed = scene(&all, &none, &changes(FileStatus::Deleted)).unwrap();
+            assert_eq!(package_states(&removed), state(Removed(kinds(expected))));
+
+            let of_it = kinds(expected);
+            assert_eq!(of_it.first(), expected[0]);
+            assert_eq!(of_it.iter().collect::<Vec<_>>(), expected);
+            for kind in [Code, Tests, PaperTrail] {
+                assert_eq!(of_it.contains(kind), expected.contains(&kind));
+            }
+        }
+    }
+
+    #[test]
+    fn the_kinds_of_a_package_are_the_same_in_any_order() {
+        let all = kinds(&[Code, Tests, PaperTrail]);
+        assert_eq!(kinds(&[PaperTrail, Tests, Code]), all);
+        assert_eq!(kinds(&[Tests, Code, PaperTrail, Tests]), all);
+        assert_eq!(kinds(&[Tests, Code]), kinds(&[Code, Tests]));
+        assert_ne!(kinds(&[Tests, Code]), all);
+    }
+
+    #[test]
+    fn a_renamed_file_counts_with_its_new_kind_in_the_package_it_left_and_the_one_it_came_to() {
+        let base = base(
+            &[("old", "old"), ("stays", "stays")],
+            &[("old/a_test.rs", 1), ("old/b.md", 1), ("stays/c.rs", 1)],
+        );
+        let head = head(
+            &[("new", "new"), ("new/in", "in"), ("stays", "stays")],
+            &[("new/a.rs", 1), ("new/in/c_test.rs", 1)],
+        );
+        let diff = diff(vec![
+            ("new/a.rs", renamed("old/a_test.rs")),
+            ("new/in/c_test.rs", renamed("stays/c.rs")),
+            ("old/b.md", FileStatus::Deleted),
+        ]);
+        let expected = [
+            ("package:", Untouched),
+            ("package:new", CHANGED),
+            ("package:new/in", Changed(kinds(&[Tests]))),
+            ("package:old", Removed(kinds(&[Code, PaperTrail]))),
+            ("package:stays", Untouched),
+        ]
+        .map(|(id, state)| (id.to_owned(), state));
+        let scene = scene(&base, &head, &diff).unwrap();
+        assert_eq!(package_states(&scene), expected);
     }
 }
 
@@ -763,10 +871,10 @@ mod files_and_functions {
             plate: PlateName::Files,
             x,
             y,
-            width: 140.0,
-            depth: 80.0,
+            width: 800.0 / 3.0 - 12.0,
+            depth: 74.0,
             height,
-            label: Label::new(at.rsplit('/').next().unwrap(), at),
+            label: Label::new(PlateName::Files, at.rsplit('/').next().unwrap(), at),
             state: BlockState::File { kind, is_removed },
         }
     }
@@ -784,16 +892,16 @@ mod files_and_functions {
             plate: PlateName::Functions,
             x,
             y,
-            width: 140.0,
-            depth: 80.0,
+            width: 800.0 / 3.0 - 12.0,
+            depth: 106.0,
             height,
-            label: Label::new(label, name),
+            label: Label::new(PlateName::Functions, label, name),
             state: BlockState::Function { edit, is_test },
         }
     }
 
     #[test]
-    fn five_packages_their_files_and_functions_sit_where_the_grid_puts_them() {
+    fn six_packages_their_files_and_functions_sit_where_the_grid_puts_them() {
         let base = having(
             &base(
                 &[("a", "a"), ("b", "b"), ("gone", "gone")],
@@ -815,7 +923,7 @@ mod files_and_functions {
         );
         let head = having(
             &head(
-                &[("a", "a"), ("b", "b"), ("new", "new")],
+                &[("a", "a"), ("b", "b"), ("new", "new"), ("six", "six")],
                 &[
                     ("README.md", 50),
                     ("a/mod_test.rs", 526),
@@ -823,6 +931,7 @@ mod files_and_functions {
                     ("b/logo.bin", 0),
                     ("b/to.rs", 300),
                     ("new/added.ts", 45),
+                    ("six/same.ts", 11_825),
                 ],
             ),
             &[
@@ -859,70 +968,94 @@ mod files_and_functions {
             functions: &functions,
             ..change(&base, &head, &diff)
         };
-        let (scene, _) = lay_out(&change, &slots(&[("b", 0), ("a", 9)])).unwrap();
+        let (scene, _) = lay_out(&change, &slots(&[("b", 0), ("a", 4)])).unwrap();
 
-        let (changed, gone) = (PackageState::Changed, PackageState::Removed);
+        let untouched = PackageState::Untouched;
+        let paper_trail = PackageState::Changed(kinds(&[Kind::PaperTrail]));
+        let both = PackageState::Changed(kinds(&[Kind::Code, Kind::Tests]));
         let code = (Kind::Code, false);
-        let column = |n: u32| (f64::from(n) * 160.0, 0.0);
+        // The three columns of the Files and Functions Plates.
+        let (one, two, three) = (0.0, 800.0 / 3.0, 1600.0 / 3.0);
         let expected = Scene {
-            plates: plates([200.0; 3]),
+            plates: plates([180.0, 270.0, 366.0]),
             blocks: vec![
-                package_block("b", "b", (0.0, 0.0), 3.0, changed),
-                package_block("", "(root)", (160.0, 0.0), 3.0, changed),
-                package_block("gone", "gone", (320.0, 0.0), 6.0, gone),
-                package_block("new", "new", (480.0, 0.0), 3.0, changed),
-                package_block("a", "a", (160.0, 100.0), 3.0, changed),
-                file_block(("b/logo.bin", "b"), column(0), 3.0, code),
-                file_block(("b/to.rs", "b"), column(1), 30.0, code),
-                file_block(("README.md", ""), column(2), 5.0, (Kind::PaperTrail, false)),
-                file_block(("gone/x.rs", "gone"), column(3), 120.0, (Kind::Code, true)),
-                file_block(("new/added.ts", "new"), column(4), 4.5, code),
-                file_block(("a/del.rs", "a"), column(5), 4.0, (Kind::Code, true)),
+                package_block("b", "b", (0.0, 0.0), 0.75, CHANGED),
+                package_block("", "(root)", (160.0, 0.0), 0.75, paper_trail),
+                package_block("gone", "gone", (320.0, 0.0), 1.5, REMOVED),
+                package_block("new", "new", (480.0, 0.0), 0.75, CHANGED),
+                package_block("a", "a", (640.0, 0.0), 0.75, both),
+                package_block("six", "six", (0.0, 90.0), 11.825, untouched),
+                file_block(("b/logo.bin", "b"), (one, 0.0), 0.75, code),
+                file_block(("b/to.rs", "b"), (two, 0.0), 7.5, code),
+                file_block(
+                    ("README.md", ""),
+                    (three, 0.0),
+                    1.25,
+                    (Kind::PaperTrail, false),
+                ),
+                file_block(("gone/x.rs", "gone"), (one, 90.0), 30.0, (Kind::Code, true)),
+                file_block(("new/added.ts", "new"), (two, 90.0), 1.125, code),
+                file_block(("a/del.rs", "a"), (three, 90.0), 1.0, (Kind::Code, true)),
                 file_block(
                     ("a/mod_test.rs", "a"),
-                    column(6),
-                    52.6,
+                    (one, 180.0),
+                    13.15,
                     (Kind::Tests, false),
                 ),
-                function_block(("b/to.rs", "T::run", "run"), column(0), 7.0, (Body, false)),
+                function_block(
+                    ("b/to.rs", "T::run", "run"),
+                    (one, 0.0),
+                    1.75,
+                    (Body, false),
+                ),
                 function_block(
                     ("b/to.rs", "T::old", "old"),
-                    column(1),
-                    30.0,
+                    (two, 0.0),
+                    7.5,
                     (Removed, false),
                 ),
                 function_block(
                     ("gone/x.rs", "all", "all"),
-                    column(2),
-                    120.0,
+                    (three, 0.0),
+                    30.0,
                     (Removed, false),
                 ),
-                function_block(("new/added.ts", "C.m", "m"), column(3), 3.0, (Added, false)),
-                function_block(("a/del.rs", "d", "d"), column(4), 20.0, (Removed, false)),
+                function_block(
+                    ("new/added.ts", "C.m", "m"),
+                    (one, 122.0),
+                    0.75,
+                    (Added, false),
+                ),
+                function_block(("a/del.rs", "d", "d"), (two, 122.0), 5.0, (Removed, false)),
                 function_block(
                     ("a/mod_test.rs", "s", "s"),
-                    column(5),
-                    50.0,
+                    (three, 122.0),
+                    12.5,
                     (Signature, true),
                 ),
                 function_block(
                     ("a/mod_test.rs", "helper", "helper"),
-                    column(6),
-                    4.0,
+                    (one, 244.0),
+                    1.0,
                     (DocOnly, true),
                 ),
-                function_block(("a/mod_test.rs", "t", "t"), column(7), 120.0, (Body, true)),
+                function_block(
+                    ("a/mod_test.rs", "t", "t"),
+                    (two, 244.0),
+                    30.0,
+                    (Body, true),
+                ),
                 function_block(
                     ("a/mod_test.rs", "u", "u"),
-                    (0.0, 100.0),
-                    4.0,
+                    (three, 244.0),
+                    1.0,
                     (Added, true),
                 ),
             ],
         };
         assert_eq!(scene, expected);
         // Its id is written with the path its File has now.
-        assert_eq!(scene.blocks[13].id.to_string(), "function:b/to.rs//T::old");
+        assert_eq!(scene.blocks[14].id.to_string(), "function:b/to.rs//T::old");
     }
 
     #[test]
@@ -960,7 +1093,7 @@ mod files_and_functions {
             .iter()
             .map(|b| b.height)
             .collect::<Vec<_>>();
-        assert_eq!(heights, [90.0, 31.0, 3.0, 11.0, 3.0]);
+        assert_eq!(heights, [22.5, 7.75, 0.75, 2.75, 0.75]);
         // The order they are handed in makes no difference.
         functions.reverse();
         assert_eq!(scene_with(&base, &head, &diff, &functions), Ok(one));
@@ -973,10 +1106,13 @@ mod files_and_functions {
             ("a.rs", "g", 50, 80),
             ("a.rs", "old", 20, 25),
         ];
-        let base = having(&base(&[], &[("a.rs", 900)]), &functions);
+        let base = having(&base(&[], &[("a.rs", 900), ("old.rs", 900)]), &functions);
         let functions = [("a.rs", "f", 30, 50), ("a.rs", "g", 1, 10)];
-        let head = having(&head(&[], &[("a.rs", 100)]), &functions);
-        let diff = diff(vec![("a.rs", FileStatus::Modified)]);
+        let head = having(&head(&[], &[("a.rs", 100), ("b.rs", 100)]), &functions);
+        let diff = diff(vec![
+            ("a.rs", FileStatus::Modified),
+            ("b.rs", renamed("old.rs")),
+        ]);
         for edit in [Body, Signature, DocOnly] {
             // `old` is only in the base, and stands among them by its line there.
             let edits = [
@@ -985,14 +1121,15 @@ mod files_and_functions {
                 edited("a.rs", "old", Removed),
             ];
             let scene = scene_with(&base, &head, &diff, &edits).unwrap();
-            assert_eq!(scene.blocks[1].height, 10.0);
+            let heights = on(&scene, PlateName::Files).into_iter().map(|b| b.height);
+            assert_eq!(heights.collect::<Vec<_>>(), [2.5, 2.5]);
             let functions = on(&scene, PlateName::Functions).into_iter();
             assert_eq!(
                 functions.map(|b| (b.id, b.height)).collect::<Vec<_>>(),
                 [
-                    (function_id("a.rs", "g"), 10.0),
-                    (function_id("a.rs", "old"), 6.0),
-                    (function_id("a.rs", "f"), 21.0),
+                    (function_id("a.rs", "g"), 2.5),
+                    (function_id("a.rs", "old"), 1.5),
+                    (function_id("a.rs", "f"), 5.25),
                 ]
             );
         }
@@ -1025,7 +1162,7 @@ mod files_and_functions {
             ids_on(&scene, PlateName::Files),
             unread.map(|(at, _)| format!("file:{at}"))
         );
-        assert!(scene.blocks.iter().all(|block| block.height == 3.0));
+        assert!(scene.blocks.iter().all(|block| block.height == 0.75));
     }
 
     #[test]
@@ -1051,13 +1188,13 @@ mod files_and_functions {
                 (
                     "function:a.rs//f".to_owned(),
                     Some(file_id("a.rs")),
-                    5.0,
+                    1.25,
                     state(Added)
                 ),
                 (
                     "function:b.rs//f".to_owned(),
                     Some(file_id("b.rs")),
-                    9.0,
+                    2.25,
                     state(Removed)
                 ),
             ]
@@ -1118,18 +1255,18 @@ mod files_and_functions {
     }
 
     #[test]
-    fn the_height_of_a_file_and_of_a_function_is_held_between_3_and_120() {
+    fn the_height_of_a_file_and_of_a_function_is_held_between_three_quarters_and_30() {
         for (lines, file, function) in [
-            (1, 3.0, 3.0),
-            (3, 3.0, 3.0),
-            (4, 3.0, 4.0),
-            (30, 3.0, 30.0),
-            (31, 3.1, 31.0),
-            (119, 11.9, 119.0),
-            (121, 12.1, 120.0),
-            (526, 52.6, 120.0),
-            (1199, 119.9, 120.0),
-            (1201, 120.0, 120.0),
+            (1, 0.75, 0.75),
+            (3, 0.75, 0.75),
+            (4, 0.75, 1.0),
+            (30, 0.75, 7.5),
+            (31, 0.775, 7.75),
+            (119, 2.975, 29.75),
+            (121, 3.025, 30.0),
+            (526, 13.15, 30.0),
+            (1199, 29.975, 30.0),
+            (1201, 30.0, 30.0),
         ] {
             let base = base(&[], &[]);
             let head = having(
@@ -1151,33 +1288,69 @@ mod files_and_functions {
             &diff(vec![("a", FileStatus::Added)]),
         )
         .unwrap();
-        assert_eq!(scene.blocks[1].height, 3.0);
+        assert_eq!(scene.blocks[1].height, 0.75);
+    }
+
+    /// The Scene with this many Packages, Files in the root and Functions in the first File.
+    fn crowded(packages: usize, files: usize, functions: usize) -> Scene {
+        let names: Vec<_> = (10..50).map(|n| format!("n{n}")).collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        // The root is a Package too.
+        let members: Vec<_> = names[1..packages].iter().map(|n| (*n, *n)).collect();
+        let paths: Vec<_> = names[..files].iter().map(|n| format!("{n}.rs")).collect();
+        let at: Vec<_> = paths.iter().map(|at| (at.as_str(), 90)).collect();
+        let of: Vec<_> = names[..functions]
+            .iter()
+            .map(|n| (at[0].0, *n, 1, 9))
+            .collect();
+        let (base, head) = (base(&members, &[]), having(&head(&members, &at), &of));
+        let diff = diff(at.iter().map(|(at, _)| (*at, FileStatus::Added)).collect());
+        let edits: Vec<_> = of.iter().map(|(at, n, ..)| edited(at, n, Added)).collect();
+        scene_with(&base, &head, &diff, &edits).unwrap()
     }
 
     #[test]
-    fn a_sheet_is_as_deep_as_its_own_rows_and_at_least_as_the_packages_sheet() {
-        let names: Vec<_> = (10..35).map(|n| format!("f{n}")).collect();
-        for (files, functions, depths) in [
-            (8, 8, [100.0, 100.0, 100.0]),
-            (9, 8, [100.0, 200.0, 100.0]),
-            (1, 25, [100.0, 100.0, 400.0]),
+    fn a_sheet_is_as_deep_as_its_own_rows_and_one_row_when_it_is_empty() {
+        for (packages, files, functions, depths) in [
+            (1, 0, 0, [90.0, 90.0, 122.0]),
+            (1, 1, 0, [90.0, 90.0, 122.0]),
+            (5, 3, 3, [90.0, 90.0, 122.0]),
+            (6, 3, 4, [180.0, 90.0, 244.0]),
+            (1, 4, 3, [90.0, 180.0, 122.0]),
+            (10, 6, 6, [180.0, 180.0, 244.0]),
+            (11, 7, 7, [270.0, 270.0, 366.0]),
+            (31, 1, 25, [630.0, 90.0, 1098.0]),
         ] {
-            let at: Vec<_> = names[..files].iter().map(|n| (n.as_str(), 90)).collect();
-            let of: Vec<_> = names[..functions]
-                .iter()
-                .map(|n| (at[0].0, n.as_str(), 1, 9))
-                .collect();
-            let (base, head) = (base(&[], &[]), having(&head(&[], &at), &of));
-            let diff = diff(at.iter().map(|(at, _)| (*at, FileStatus::Added)).collect());
-            let edits: Vec<_> = of.iter().map(|(at, n, ..)| edited(at, n, Added)).collect();
-            let scene = scene_with(&base, &head, &diff, &edits).unwrap();
-            assert_eq!(scene.plates, plates(depths));
+            let scene = crowded(packages, files, functions);
+            assert_eq!(
+                scene.plates,
+                plates(depths),
+                "{packages} {files} {functions}"
+            );
         }
-        // Packages in two rows, and one File.
-        let (base, head) = (base(&[], &[]), head(&[], &[("a", 1)]));
-        let diff = diff(vec![("a", FileStatus::Added)]);
-        let (scene, _) = lay_out(&change(&base, &head, &diff), &slots(&[("", 15)])).unwrap();
-        assert_eq!(scene.plates, plates([200.0; 3]));
+    }
+
+    #[test]
+    fn given_33_packages_ten_files_and_eight_functions_then_the_sheets_lie_at_1320_499_and_0() {
+        let scene = crowded(33, 10, 8);
+        let sheets = scene.plates.iter().map(|plate| {
+            let to_one_decimal = format!("{:.1}", plate.sheet.elevation);
+            (plate.name, plate.sheet.depth, to_one_decimal)
+        });
+        let expected = [
+            (PlateName::Packages, 630.0, "1319.8"),
+            (PlateName::Files, 360.0, "499.0"),
+            (PlateName::Functions, 366.0, "0.0"),
+        ]
+        .map(|(name, depth, elevation)| (name, depth, elevation.to_owned()));
+        assert_eq!(sheets.collect::<Vec<_>>(), expected);
+        let sides = |plate: &Plate| (plate.sheet.x, plate.sheet.y, plate.sheet.width);
+        assert!(
+            scene
+                .plates
+                .iter()
+                .all(|p| sides(p) == (-10.0, -10.0, 800.0))
+        );
     }
 
     #[test]
@@ -1220,30 +1393,319 @@ mod files_and_functions {
 mod labels {
     use super::*;
 
+    use PackageKind::{Crate, Npm};
+    use PlateName::{Files, Functions, Packages as PackagesPlate};
+
+    fn lines(label: &Label) -> Vec<&str> {
+        label.lines().collect()
+    }
+
     #[test]
-    fn a_label_over_24_characters_is_its_first_23_and_an_ellipsis() {
-        for (text, short) in [
-            ("a", "a"),
-            ("abcdefghijklmnopqrstuvwx", "abcdefghijklmnopqrstuvwx"),
-            ("abcdefghijklmnopqrstuvwxy", "abcdefghijklmnopqrstuvw…"),
-            ("éééééééééééééééééééééééé", "éééééééééééééééééééééééé"),
-            ("ééééééééééééééééééééééééé", "ééééééééééééééééééééééé…"),
+    fn a_name_too_long_for_a_line_is_broken_after_the_last_joint_that_fits() {
+        for (plate, name, expected) in [
+            (PackagesPlate, "a", &["a"][..]),
+            // 14 characters fit on a Package, and 20 on the others.
+            (PackagesPlate, "abcdefghijklmn", &["abcdefghijklmn"]),
+            (PackagesPlate, "abcdefghijklmno", &["abcdefghijklmn", "o"]),
+            (PackagesPlate, "a-bcdefghijklm", &["a-bcdefghijklm"]),
+            (PackagesPlate, "repertoire-wasm", &["repertoire-", "wasm"]),
+            (Files, "a-name.of_twenty.txt", &["a-name.of_twenty.txt"]),
+            (
+                Files,
+                "a-name.of_twenty1.txt",
+                &["a-name.of_twenty1.", "txt"],
+            ),
+            (
+                Functions,
+                "abcdefghijklmnopqrstuvwxyzabcd",
+                &["abcdefghijklmnopqrst", "uvwxyzabcd"],
+            ),
+            // Each of the joints, and the last of them.
+            (PackagesPlate, "abc-defghijklmn", &["abc-", "defghijklmn"]),
+            (PackagesPlate, "abc_defghijklmn", &["abc_", "defghijklmn"]),
+            (PackagesPlate, "abc.defghijklmn", &["abc.", "defghijklmn"]),
+            (PackagesPlate, "abc/defghijklmn", &["abc/", "defghijklmn"]),
+            (PackagesPlate, "abc:defghijklmn", &["abc:defghijklm", "n"]),
+            (
+                PackagesPlate,
+                "a/b-c.d_efghijklm",
+                &["a/b-c.d_", "efghijklm"],
+            ),
+            // The joint is the last character that fits, and the first that does not.
+            (PackagesPlate, "abcdefghijklm-n", &["abcdefghijklm-", "n"]),
+            (PackagesPlate, "abcdefghijklmn-", &["abcdefghijklmn", "-"]),
+            (PackagesPlate, "a-cdefghijklmn-", &["a-", "cdefghijklmn-"]),
+            // More than one byte to a letter.
+            (PackagesPlate, "éééééééééééééé", &["éééééééééééééé"]),
+            (PackagesPlate, "ééééééééééééééé", &["éééééééééééééé", "é"]),
+            (PackagesPlate, "ééé-ééééééééééé", &["ééé-", "ééééééééééé"]),
         ] {
-            let label = Label::new(text, "crates/the whole of it");
-            assert_eq!(label.short(), short);
+            let label = Label::new(plate, name, "crates/the whole of it");
+            assert_eq!(lines(&label), expected, "{name}");
             assert_eq!(label.full(), "crates/the whole of it");
         }
     }
 
     #[test]
-    fn a_package_is_called_by_its_name_and_keeps_the_whole_of_it() {
-        let packages = [("a", "@orrery/a-package-with-a-long-name")];
-        let (base, head) = (base(&packages, &[]), head(&packages, &[]));
-        let scene = scene(&base, &head, &diff(vec![])).unwrap();
-        assert_eq!(scene.blocks[1].label.short(), "@orrery/a-package-with-…");
+    fn a_second_line_that_is_still_too_long_is_an_ellipsis_and_the_end() {
+        for (plate, name, expected) in [
+            (
+                Functions,
+                "given_a_token_allowing_the_tool_when_claims_are_built_then_audience_scopes_and_times_are_the_routed_motifs",
+                ["given_a_token_", "…the_routed_motifs"],
+            ),
+            // A rest as long as the line, and one longer.
+            (
+                PackagesPlate,
+                "abc-defghijklmnopq",
+                ["abc-", "defghijklmnopq"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklmnopqr",
+                ["abc-", "…fghijklmnopqr"],
+            ),
+            (
+                Files,
+                "abc-defghijklmnopqrstuvwxyz",
+                ["abc-", "…hijklmnopqrstuvwxyz"],
+            ),
+            // Only what stands before the first joint goes.
+            (
+                PackagesPlate,
+                "abc-defghijklmno.ijk-lm_nopq",
+                ["abc-", "…ijk-lm_nopq"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklmno/pqrstuv",
+                ["abc-", "…pqrstuv"],
+            ),
+            // The first of the 13 characters kept is a joint, or the last that is not kept.
+            (
+                PackagesPlate,
+                "abc-defghijklmno-pqrstuvwxyza",
+                ["abc-", "…pqrstuvwxyza"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklmno-pqrstuvwxyzab",
+                ["abc-", "…pqrstuvwxyzab"],
+            ),
+            // A name that ends in a joint keeps its end.
+            (
+                PackagesPlate,
+                "abc-defghijklmnopqrstu_",
+                ["abc-", "…jklmnopqrstu_"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklmnopqrst__",
+                ["abc-", "…jklmnopqrst__"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklm_nopqrst_",
+                ["abc-", "…nopqrst_"],
+            ),
+            (
+                PackagesPlate,
+                "ééé-éééééééééééééééé",
+                ["ééé-", "…ééééééééééééé"],
+            ),
+            (
+                PackagesPlate,
+                "------------------------------",
+                ["--------------", "…-------------"],
+            ),
+        ] {
+            let label = Label::new(plate, name, name);
+            assert_eq!(lines(&label), expected, "{name}");
+            assert_eq!(label.full(), name);
+        }
+    }
+
+    /// The label of each Package that is drawn, but for the root: its lines and its full name.
+    fn labels_of(base: &Snapshot, head: &Snapshot, diff: &Diff) -> Vec<(String, String)> {
+        let blocks = on(&scene(base, head, diff).unwrap(), PackagesPlate);
+        let labels = blocks.iter().filter(|b| b.id != package_id("")).map(|b| {
+            let label = &b.label;
+            (lines(label).join("|"), label.full().to_owned())
+        });
+        labels.collect()
+    }
+
+    /// The Snapshot with these Packages, each in a folder that is its number.
+    fn holding(snapshot: &Snapshot, packages: &[(&str, PackageKind)]) -> Snapshot {
+        let folder = |n: usize| path(&format!("p{n:02}"));
+        let packages = packages.iter().enumerate();
+        let packages =
+            packages.map(|(n, (name, kind))| Package::new(folder(n), name, *kind).unwrap());
+        Snapshot::new(
+            snapshot.commit().clone(),
+            Packages::new(packages.collect()).unwrap(),
+            snapshot.files().to_vec(),
+            vec![],
+            vec![],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_scope_that_two_npm_packages_share_is_left_off_unless_two_names_would_be_equal() {
+        for of in [
+            &[
+                ("@polyphony/fugue", Npm, "fugue"),
+                ("@polyphony/counterpoint", Npm, "@polyphony/|counterpoint"),
+                ("counterpoint", Crate, "counterpoint"),
+            ][..],
+            // What is left is broken like any other name, and only what is left counts.
+            &[
+                ("@polyphony/motif-repertoire", Npm, "motif-|repertoire"),
+                ("@polyphony/abcdefghijklmn", Npm, "abcdefghijklmn"),
+            ],
+            // A scope of one Package is a part of its name.
+            &[
+                ("@solo/x", Npm, "@solo/x"),
+                ("@solitary/fugue", Npm, "@solitary/|fugue"),
+                ("x", Crate, "x"),
+            ],
+            // Only `@a/` is shared, so only it is left off.
+            &[
+                ("@a/x", Npm, "x"),
+                ("@a/y", Npm, "y"),
+                ("@b/x", Npm, "@b/x"),
+            ],
+            // Both are shared, and both have an `x`.
+            &[
+                ("@a/x", Npm, "@a/|x"),
+                ("@a/y", Npm, "y"),
+                ("@b/x", Npm, "@b/|x"),
+                ("@b/z", Npm, "z"),
+            ],
+            // A crate has no scope, whatever it is called.
+            &[("@a/x", Npm, "@a/x"), ("@a/y", Crate, "@a/y")],
+            &[
+                ("@a/x", Npm, "x"),
+                ("@a/y", Npm, "y"),
+                ("@a/z", Crate, "@a/z"),
+            ],
+            // Nor has a name without an `@` at the start or without a `/`.
+            &[("a@b/x", Npm, "a@b/x"), ("a@b/y", Npm, "a@b/y")],
+            &[("@ax", Npm, "@ax"), ("@ay", Npm, "@ay")],
+            // Nothing comes after this one.
+            &[("@a/", Npm, "@a/"), ("@a/x", Npm, "@a/x")],
+            &[("@a/", Npm, "@a/"), ("@a/x", Npm, "x"), ("@a/y", Npm, "y")],
+            // It ends at the first `/`.
+            &[("@a/b/x", Npm, "b/x"), ("@a/c/x", Npm, "c/x")],
+            &[("@a/(root)", Npm, "@a/|(root)"), ("@a/y", Npm, "y")],
+        ] {
+            let packages: Vec<_> = of.iter().map(|(name, kind, _)| (*name, *kind)).collect();
+            let (base, head) = (base(&[], &[]), holding(&head(&[], &[]), &packages));
+            let expected: Vec<_> = of
+                .iter()
+                .map(|(name, _, label)| (label.to_string(), name.to_string()))
+                .collect();
+            assert_eq!(labels_of(&base, &head, &diff(vec![])), expected);
+        }
+    }
+
+    #[test]
+    fn a_scope_that_is_kept_and_the_name_after_it_are_each_cut_to_14_characters() {
+        for (scope, name, expected) in [
+            ("@long-organisation/", "x", ["@long-organis…", "x"]),
+            ("@twelve-char/", "x", ["@twelve-char/", "x"]),
+            ("@twelve-chars/", "x", ["@twelve-chars/", "x"]),
+            ("@twelve-charss/", "x", ["@twelve-chars…", "x"]),
+            ("@éééééééééééé/", "x", ["@éééééééééééé/", "x"]),
+            ("@ééééééééééééé/", "x", ["@éééééééééééé…", "x"]),
+            // There is no third line for a joint to break the name to.
+            ("@a/", "repertoire-was", ["@a/", "repertoire-was"]),
+            ("@a/", "repertoire-wasm", ["@a/", "…wasm"]),
+            ("@a/", "abcdefghijklmno", ["@a/", "…cdefghijklmno"]),
+        ] {
+            let full = format!("{scope}{name}");
+            let other = format!("{scope}other");
+            let packages = [(full.as_str(), Npm), (&other, Npm), (name, Crate)];
+            let (base, head) = (base(&[], &[]), holding(&head(&[], &[]), &packages));
+            let labels = labels_of(&base, &head, &diff(vec![]));
+            assert_eq!(labels[0], (expected.join("|"), full.clone()));
+            assert_eq!(labels[1], ("other".to_owned(), other.clone()));
+            assert_eq!(
+                Label::under_scope(scope, name, &full)
+                    .lines()
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn a_package_that_only_the_base_has_counts_for_the_scopes_if_it_is_drawn() {
+        for (packages, drawn, not_drawn) in [
+            // Without the one that is gone, no other has the scope.
+            (
+                &[("@a/x", Npm), ("@a/y", Npm)][..],
+                &["x", "y"][..],
+                &["@a/x"][..],
+            ),
+            // Without the crate that is gone, no other is called `x`.
+            (
+                &[("@a/x", Npm), ("@a/y", Npm), ("x", Crate)],
+                &["@a/|x", "y", "x"],
+                &["x", "y"],
+            ),
+        ] {
+            // The last is gone, and is drawn if a File was deleted in it.
+            let last = packages.len() - 1;
+            let gone = format!("p{last:02}/f.rs");
+            let before = holding(&base(&[], &[(&gone, 1)]), packages);
+            let after = holding(&head(&[], &[]), &packages[..last]);
+            for (changes, expected) in [
+                (vec![(gone.as_str(), FileStatus::Deleted)], drawn),
+                (vec![], not_drawn),
+            ] {
+                let labels = labels_of(&before, &after, &diff(changes)).into_iter();
+                let labels: Vec<_> = labels.map(|(label, _)| label).collect();
+                assert_eq!(labels, expected);
+            }
+        }
+    }
+
+    /// The labels when the folder `old` became `p00`: the Package as it is now, the others of the
+    /// head, and the Package as it was.
+    fn labels_after_a_move(of: &[(&str, PackageKind)]) -> Vec<String> {
+        let (name, kind) = of[0];
+        let was = Package::new(path("old"), name, kind).unwrap();
+        let before = base(&[], &[("old/f.rs", 1)]);
+        let before = Snapshot::new(
+            commit('a'),
+            Packages::new(vec![was]).unwrap(),
+            before.files().to_vec(),
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        let after = holding(&head(&[], &[("p00/f.rs", 1)]), of);
+        let diff = diff(vec![("p00/f.rs", renamed("old/f.rs"))]);
+        let mut blocks = on(&scene(&before, &after, &diff).unwrap(), PackagesPlate);
+        blocks.retain(|block| block.id != package_id(""));
+        blocks.sort_by_key(|block| block.id == package_id("old"));
+        blocks.iter().map(|b| lines(&b.label).join("|")).collect()
+    }
+
+    #[test]
+    fn a_package_whose_folder_was_renamed_does_not_keep_its_scope_for_itself() {
+        // Alone it is two Packages with one scope.
+        assert_eq!(labels_after_a_move(&[("@a/x", Npm)]), ["x", "x"]);
         assert_eq!(
-            scene.blocks[1].label.full(),
-            "@orrery/a-package-with-a-long-name"
+            labels_after_a_move(&[("@a/x", Npm), ("@a/y", Npm)]),
+            ["x", "y", "x"]
+        );
+        // A crate has the name too.
+        assert_eq!(
+            labels_after_a_move(&[("@a/x", Npm), ("x", Crate)]),
+            ["@a/|x", "x", "@a/|x"]
         );
     }
 
@@ -1251,7 +1713,10 @@ mod labels {
     fn a_package_both_have_is_called_by_its_name_in_the_head() {
         let (base, head) = (base(&[("p", "old")], &[]), head(&[("p", "new")], &[]));
         let scene = scene(&base, &head, &diff(vec![])).unwrap();
-        assert_eq!(scene.blocks[1].label, Label::new("new", "new"));
+        assert_eq!(
+            scene.blocks[1].label,
+            Label::new(PackagesPlate, "new", "new")
+        );
     }
 
     #[test]
@@ -1260,12 +1725,13 @@ mod labels {
         let files = [("README.md", 1), (at, 1)];
         let diff = diff(files.map(|(at, _)| (at, FileStatus::Added)).to_vec());
         let scene = scene(&base(&[], &[]), &head(&[], &files), &diff).unwrap();
-        let labels = on(&scene, PlateName::Files).into_iter().map(|b| b.label);
+        let blocks = on(&scene, Files);
+        let labels = blocks.iter().map(|b| (lines(&b.label), b.label.full()));
         assert_eq!(
             labels.collect::<Vec<_>>(),
             [
-                Label::new("README.md", "README.md"),
-                Label::new("a_file_with_a_rather_lo…", at),
+                (vec!["README.md"], "README.md"),
+                (vec!["a_file_with_a_", "rather_long_name.rs"], at),
             ]
         );
     }
@@ -1284,18 +1750,45 @@ mod labels {
             ("odd::", "odd::"),
             ("odd.", "odd."),
             ("a::odd.", "a::odd."),
-            ("Type::a_name_of_twenty_four_ch", "a_name_of_twenty_four_ch"),
-            (
-                "Type::a_name_of_twenty_five_chr",
-                "a_name_of_twenty_five_c…",
-            ),
+            ("Type::a_name_of_20_letters", "a_name_of_20_letters"),
+            ("Type::a_name_of_21_letters_", "a_name_of_21_|letters_"),
         ] {
             let head = having(&head(&[], &[("a", 1)]), &[("a", name, 1, 1)]);
             let diff = diff(vec![("a", FileStatus::Added)]);
             let edit = [edited("a", name, FunctionEdit::Added)];
             let scene = scene_with(&base(&[], &[]), &head, &diff, &edit).unwrap();
             let label = &scene.blocks[2].label;
-            assert_eq!((label.short(), label.full()), (short, name));
+            assert_eq!(
+                (lines(label).join("|").as_str(), label.full()),
+                (short, name)
+            );
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..Default::default() })]
+
+        #[test]
+        fn no_line_is_too_long_or_empty_and_both_come_from_the_name(
+            name in "[ab…é_./-]{1,50}|[a-z]{1,8}([-_./][a-z]{1,12}){0,8}",
+            plate in prop::sample::select(vec![PackagesPlate, Files, Functions]),
+        ) {
+            let longest = if plate == PackagesPlate { 14 } else { 20 };
+            let label = Label::new(plate, &name, &name);
+            let lines = lines(&label);
+            for line in &lines {
+                prop_assert!((1..=longest).contains(&line.chars().count()), "{:?}", lines);
+            }
+            prop_assert_eq!(lines.len() == 1, name.chars().count() <= longest);
+            if lines.concat() != name {
+                prop_assert_eq!(lines.len(), 2);
+                prop_assert!(name.starts_with(lines[0]));
+                let end = lines[1].strip_prefix('…').unwrap();
+                prop_assert!(!end.is_empty() && name.ends_with(end));
+                // Something is left out, and not without need.
+                let rest = &name[lines[0].len()..];
+                prop_assert!(rest.chars().count() > longest);
+            }
         }
     }
 
@@ -1468,9 +1961,10 @@ mod any_pull_request {
             let (mut old, mut new, mut changes) = (vec![], vec![], vec![]);
             let (mut were, mut are, mut functions) = (vec![], vec![], vec![]);
             for (n, (at, from, status, lines, inside)) in files.into_iter().enumerate() {
-                let ending = if n % 3 == 0 { "_test.rs" } else { ".rs" };
+                let ending = ["_test.rs", ".rs", ".md"][n % 3];
                 let at = format!("{}/f{n}{ending}", folder(at));
-                let from = format!("{}/old{n}.rs", folder(from));
+                // Another Kind than it has now.
+                let from = format!("{}/old{n}{}", folder(from), [".rs", ".md", ""][n % 3]);
                 let status = match status {
                     0 => None,
                     1 => Some(FileStatus::Added),
@@ -1580,13 +2074,14 @@ mod any_pull_request {
         let (old, new) = (folders(&of.base), folders(&of.head));
         let lines = |side: &Snapshot, packages: &[&str], folder: &str| -> u64 {
             let its = side.files().iter();
-            its.filter(|f| holder(packages, f.path().as_str()) == folder)
+            its.filter(|f| f.path().as_str().ends_with(".rs"))
+                .filter(|f| holder(packages, f.path().as_str()) == folder)
                 .map(|f| f.lines().get())
                 .sum()
         };
         let mut expected = BTreeMap::new();
         for folder in &new {
-            let is_in_it = |file: &FileChange| {
+            let is_in_it = |file: &&FileChange| {
                 let side = if *file.status() == FileStatus::Deleted {
                     &old
                 } else {
@@ -1594,27 +2089,37 @@ mod any_pull_request {
                 };
                 holder(side, file.path().as_str()) == *folder
             };
-            let changed = of.diff.files().iter().any(is_in_it);
-            let state = if changed {
-                PackageState::Changed
-            } else {
-                PackageState::Untouched
+            let its: Vec<_> = of.diff.files().iter().filter(|f| is_in_it(f)).collect();
+            let state = match its.is_empty() {
+                true => PackageState::Untouched,
+                false => PackageState::Changed(kinds_of(&its)),
             };
             expected.insert(package_id(folder), (state, lines(&of.head, &new, folder)));
         }
-        for file in of.diff.files().iter().filter_map(FileChange::base_path) {
-            let folder = holder(&old, file.as_str());
-            if !new.contains(&folder) {
+        for folder in old.iter().filter(|folder| !new.contains(folder)) {
+            let was_in_it = |file: &&FileChange| {
+                let before = file.base_path().map(RepoPath::as_str);
+                before.is_some_and(|at| holder(&old, at) == *folder)
+            };
+            let its: Vec<_> = of.diff.files().iter().filter(was_in_it).collect();
+            if !its.is_empty() {
+                let state = PackageState::Removed(kinds_of(&its));
                 let lines = lines(&of.base, &old, folder);
-                expected.insert(package_id(folder), (PackageState::Removed, lines));
+                expected.insert(package_id(folder), (state, lines));
             }
         }
-        let with_height = |(id, (state, lines))| (id, (state, height(lines, 250.0)));
+        let with_height = |(id, (state, lines))| (id, (state, height(lines, 1000.0)));
         expected.into_iter().map(with_height).collect()
     }
 
+    /// The Kinds these Files have where they are now.
+    fn kinds_of(files: &[&FileChange]) -> Kinds {
+        let of: Vec<_> = files.iter().map(|file| kind_of(file.path())).collect();
+        kinds(&of)
+    }
+
     fn height(lines: u64, per: f64) -> f64 {
-        (lines as f64 / per).clamp(3.0, 120.0)
+        (lines as f64 / per).clamp(0.75, 30.0)
     }
 
     type Expected = (BlockId, Option<BlockId>, f64, BlockState);
@@ -1638,7 +2143,7 @@ mod any_pull_request {
             let block = (
                 file_id(file.path().as_str()),
                 Some(package.clone()),
-                height(lines, 10.0),
+                height(lines, 40.0),
                 state,
             );
             files.push(((slots.slot(None, &package), file.path().clone()), block));
@@ -1662,7 +2167,7 @@ mod any_pull_request {
             let block = (
                 BlockId::function(file, &id.name),
                 Some(BlockId::file(file)),
-                height(u64::from(last - first + 1), 1.0),
+                height(u64::from(last - first + 1), 4.0),
                 BlockState::Function { edit, is_test },
             );
             functions.push(((place, first, id.name.clone()), block));
@@ -1693,7 +2198,7 @@ mod any_pull_request {
                 for other in &scene.blocks[..n] {
                     prop_assert!(block.plate != other.plate || apart(block, other));
                 }
-                prop_assert!((3.0..=120.0).contains(&block.height));
+                prop_assert!((0.75..=30.0).contains(&block.height));
             }
 
             let packages = scene.blocks.iter().filter_map(|block| match block.state {
@@ -1702,10 +2207,13 @@ mod any_pull_request {
             });
             prop_assert_eq!(packages.collect::<BTreeMap<_, _>>(), expected_packages(&of));
             let (files, functions) = expected_changes(&of, &after);
-            for (plate, expected) in [(PlateName::Files, files), (PlateName::Functions, functions)] {
+            for (plate, row, expected) in [
+                (PlateName::Files, 90.0, files),
+                (PlateName::Functions, 122.0, functions),
+            ] {
                 let blocks = on(&scene, plate);
                 for (n, block) in (0_u32..).zip(&blocks) {
-                    let place = (f64::from(n % 8) * 160.0, f64::from(n / 8) * 100.0);
+                    let place = (f64::from(n % 3) * (800.0 / 3.0), f64::from(n / 3) * row);
                     prop_assert_eq!((block.x, block.y), place);
                 }
                 let found = blocks.into_iter().map(|b| (b.id, b.parent, b.height, b.state));
@@ -1722,13 +2230,14 @@ mod any_pull_request {
                 prop_assert_eq!(parent.is_some(), block.parent.is_some());
             }
 
-            let depth = |plate| {
-                let furthest = on(&scene, plate).iter().map(|block| block.y).fold(0.0, f64::max);
-                furthest + 100.0
-            };
-            let of_packages = depth(PlateName::Packages);
-            let depths = [PlateName::Packages, PlateName::Files, PlateName::Functions];
-            let depths = depths.map(|plate| depth(plate).max(of_packages));
+            let depths = [
+                (PlateName::Packages, 90.0),
+                (PlateName::Files, 90.0),
+                (PlateName::Functions, 122.0),
+            ];
+            let depths = depths.map(|(plate, row)| {
+                on(&scene, plate).iter().map(|block| block.y).fold(0.0, f64::max) + row
+            });
             prop_assert_eq!(&scene.plates, &plates(depths));
 
             // Nothing that has a slot moves.

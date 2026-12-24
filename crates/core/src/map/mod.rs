@@ -3,12 +3,14 @@
 mod error;
 mod grid;
 mod id;
+mod label;
 mod layout;
 mod scene;
 mod slots;
 
 pub use error::MapError;
 pub use id::BlockId;
+pub use label::Label;
 pub use layout::{Change, lay_out};
-pub use scene::{Block, BlockState, Label, PackageState, Plate, PlateName, Scene, Sheet};
+pub use scene::{Block, BlockState, Kinds, PackageState, Plate, PlateName, Scene, Sheet};
 pub use slots::{Slot, SlotEntry, SlotTable};
