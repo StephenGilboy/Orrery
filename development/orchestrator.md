@@ -58,4 +58,4 @@ As of Dec 23, 2026, with the planning set, the way of learning and measuring, an
   - Later, each brought to him with exact steps: HUMAN-05 after PLAT-0001; HUMAN-06, about 5 minutes, the Claude app calls a stub tool (MCP-0002); HUMAN-07, only if the Rust toolchain is missing on the Mac mini (APP-0001); HUMAN-03 after MCP-0003; HUMAN-04 after that and PLAT-0003. HUMAN-02 is retired (D-43).
 - **Repository settings:** squash merging only, with the pull request's title and description as the message, and GitHub Actions can't approve pull requests. Checked on GitHub on Dec 23, 2026.
 - **The look:** the Phase 1 design board is a file in the Claude project. What slice 1a needs from it is in `development/design/pull-request-view.md`.
-- **Numbers used:** decisions up to D-58, D-60 and D-61; follow-ups up to FU-0006.
+- **Numbers used:** decisions up to D-58, and D-60 to D-62; follow-ups up to FU-0006.

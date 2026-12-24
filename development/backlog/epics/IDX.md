@@ -1,6 +1,6 @@
 # IDX: `crates/index`
 
-Owns: the Indexers and Systems.
+Owns: the Indexers and Parts.
 
 ## Slice 1a
 
@@ -9,7 +9,7 @@ The story files are what counts. They were cut from the drafts in `development/p
 | Story | Outcome | Depends on |
 | --- | --- | --- |
 | [IDX-0001](../stories/IDX-0001-rust-functions.md) | Functions in Rust Files | CORE-0001 |
-| [IDX-0002](../stories/IDX-0002-systems.md) | Systems | CORE-0001 |
+| [IDX-0002](../stories/IDX-0002-parts.md) | Parts | CORE-0001 |
 | [IDX-0003](../stories/IDX-0003-typescript-functions.md) | Functions in TypeScript Files | CORE-0001 |
 
 ## Later chunks

@@ -13,10 +13,10 @@ paths:
   - development/design/ui-spike.md
   - development/design/ui-spike-map.png
 depends_on: [PLAT-0009]
-decisions: [D-11, D-19, D-23, D-28, D-43, D-51]
+decisions: [D-11, D-19, D-23, D-28, D-43, D-51, D-62]
 blocked_by_oq: []
 acceptance:
-  - "A window draws D-51's real grid for #565: its 33 Systems, ten Files and eight Functions, each labelled by its real name under D-51's rule, and beside it a 200-line diff with added and removed lines; an image of it at 1440 by 900 is kept in development/design/ for Stephen to see"
+  - "A window draws D-51's real grid for #565: its 33 Parts, ten Files and eight Functions, each labelled by its real name under D-51's rule, and beside it a 200-line diff with added and removed lines; an image of it at 1440 by 900 is kept in development/design/ for Stephen to see"
   - "Its test renders that window with no display attached and matches a stored image, in the gate's container and on the CI runner"
   - "A test finds the Next step button through the accessibility tree and activates it"
   - "The spike prints the 95th-percentile frame time over 600 frames of a map of 300 Blocks with 60 labels; run on Stephen's Mac mini it is under 16 ms"

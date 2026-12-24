@@ -23,7 +23,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
 | Reached Blocks and edges | APP | Reached Blocks are outlined, and edges are drawn between Plates | The Phase 1 pull request board shows the look | Nothing |
-| Groups of Systems | CORE, then APP | Systems are grouped under your names | Slice 1a draws 32 Blocks and the root | Open question 6 |
+| Groups of Parts | CORE, then APP | Parts are grouped under your names | Slice 1a draws 32 Blocks and the root | Open question 6 |
 
 ### Milestone 2: Score strip on a real path
 
