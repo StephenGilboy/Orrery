@@ -40,7 +40,7 @@ You see at a glance where a change sits in the whole. The map works from the key
 In: a `Scene`, the Marker's Step and which Files Blocks it holds. Out: which Block is selected and which was activated.
 
 ## Notes
-The module `look` holds the one table of colours and sizes and the three fonts of the design page, with their licence files beside them; APP-0003 and APP-0004 use it. Tested against a Scene fixture, with no service; the first real one is APP-0005. The view works out nothing about the change: a missing fact goes into the Scene. It takes the Plates from the Scene and does not assume there are three, and it keeps the selection by a Block's id (D-61). The decision of APP-0001 must be a pass, and says whether D-51 changed.
+The module `look` holds the one table of colours and sizes and the three fonts of the design page, with their licence files beside them; APP-0003 and APP-0004 use it. Tested against a Scene fixture, with no service; the first real one is APP-0005. The view works out nothing about the change: a missing fact goes into the Scene. It takes the Plates from the Scene and does not assume there are three, and it names the selected Block by its id (D-61). Opening another Pull request starts the selection again, as the third line says. The decision of APP-0001 must be a pass, and says whether D-51 changed.
 
 ## Out of scope
 What Return on a Block does (APP-0005). Threads between Plates (FU-0004). Reached Blocks (1b).

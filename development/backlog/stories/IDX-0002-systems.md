@@ -12,12 +12,12 @@ paths:
   - "crates/index/src/systems/**"
   - crates/index/tests/systems.rs
 depends_on: [CORE-0001]
-decisions: [D-03, D-24, D-46]
+decisions: [D-03, D-24, D-46, D-61]
 blocked_by_oq: []
 acceptance:
   - "The fixture gives four Systems, named from Cargo.toml and package.json, and (root), which holds the README"
   - "The package.json outside both workspaces is not a System, and its Files belong to the root"
-  - "A workspace file that lists no members adds no System, and neither does a workspace file's own folder"
+  - "A workspace file that lists no members adds no System, and neither does a workspace file's own folder; a folder that is a member of both a Cargo and a pnpm workspace is one System, a crate, named from Cargo.toml"
   - "Member patterns of the form dir/* and plain paths are matched, relative to the workspace file's folder; any other pattern, and an exclude list, is a named problem and the other Systems are still found"
   - "A folder that matches dir/* and holds no manifest is passed over; a plain path that holds none is a named problem"
   - "A manifest that does not parse, or has no name, is a named problem, and the other Systems are still found"

@@ -39,7 +39,7 @@ What you marked Understood and where the Systems sit are the two things a rebuil
 Events by Pull request, the slot table by parent and child (D-61), and `recent.json` beside the Repositories' folders.
 
 ## Notes
-In slice 1a every slot is a System's and has no parent. SQLite counts two NULLs in a unique key as different, so “no parent” is stored as a value and not as NULL. Which events a new one replaces comes from CORE-0004; an Opened is never one of them. The time is handed in with the event, in milliseconds of UTC: the file is never rebuilt, so a time left out now could not be added later. A migration needs an older version to start from: the first schema is version 1, and version 2 adds the Repository's path, so that a person can tell the folders apart.
+In slice 1a every slot is a System's and has no parent. SQLite counts two NULLs in a unique key as different, so “no parent” is stored as a value and not as NULL. Parent and child are both in version 1 of the schema, stored as the ids of CORE-0005, the kind of thing included. Which events a new one replaces comes from CORE-0004; an Opened is never one of them. The time is handed in with the event, in milliseconds of UTC: the file is never rebuilt, so a time left out now could not be added later. A migration needs an older version to start from: the first schema is version 1, and version 2 adds the Repository's path, so that a person can tell the folders apart.
 
 ## Out of scope
 Settings (D-48).
