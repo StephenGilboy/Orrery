@@ -1,0 +1,15 @@
+### D-78 How a Commit is read as a Pull request [ENGINEERING 2026-12-24]
+
+Of a Commit's bytes only the tree line, the parents and the message count, as in git. The base is the first parent, and its id is given even if a shallow clone lacks that Commit.
+
+**The message.** Bytes that are not UTF-8 become replacement characters, and an `encoding` header is not looked at. The subject is the first paragraph, on one line. The number is ` (#12)` at its very end: after some title and a space, with no leading zero. The title is the rest, at most 1,000 characters; a longer one keeps 999 and ends in `…`. The body starts at the first line after the subject that isn't blank. A line is a heading if it is one of the six names with nothing before it and only white space after it, and comes later in the template's order than the heading before. Any other line is text of the section it stands in, and what stands before the first heading is a section without one. White space is what Unicode calls so, and a line that holds nothing else is blank.
+
+**The history.** It goes from HEAD to first parents, through `Repository::read_commit` (D-67). It ends at a Commit with no parent and, in a shallow clone, at a parent that isn't there. Elsewhere such a parent is `MissingObject`, and so is one that is there and is no Commit. HEAD may name a branch, a packed one too, or a Commit. When it names a tag's own object the answer is `UnknownCommit`; git would go on to the tagged Commit, but writes no such HEAD itself. `CannotReadHead` comes back when `extensions.refStorage` names anything but `files`, or when HEAD, or what it leads to, can't be understood or is outside `refs/`. Opening a Commit by its id still works there.
+
+Packed refs that claim to be sorted and aren't can hide a branch, and the history then looks empty where git would find it. The library trusts the claim, and only a file made by hand is like that.
+
+**Limits.** One Commit that is opened may have 2,000,000 bytes, as a File may (D-44). One page of history, or one search, may read 512,000,000, and each Commit counts 2,000 more. Over either it is `TooManyBytes`. For a search that means that the number is not among the Commits that were read, and may be on an older one.
+
+*Why:* Polyphony's Commits are written by its merge script and GitHub, so these forms are what stands there (D-08). Each rule was tried on its 543 Commits: 16 have a heading with no blank line above it, so a blank line can't be asked for, and two have one out of order. The limits hold a history that was made to be long, or its messages huge, to about 3 seconds. They allow about 236,000 Commits with the smallest messages and 63,000 like Polyphony's. Titles are cut because a page of 30 could otherwise hold hundreds of megabytes that a window would try to lay out. Git refuses a Repository with reftables altogether when it doesn't know them; here its Commits can still be read by id.
+
+*Way back:* Each limit is one constant, and each rule one function in one module.
