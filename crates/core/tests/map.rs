@@ -130,6 +130,7 @@ mod slot_table {
         assert_eq!(after.with(None, children), after);
         assert_eq!(held(&after, "a"), Some(2));
         assert_eq!(held(&before, "a"), None);
+        assert_eq!(before.with(Some(package_id("")), []), before);
     }
 
     #[test]
