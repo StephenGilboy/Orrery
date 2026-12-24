@@ -4,12 +4,15 @@
 //! says the rest (D-78). Nothing but the Repository is asked.
 
 mod error;
+mod head;
+mod history;
 mod message;
 mod raw;
 
 use core_rules::model::{CommitId, PullRequestId};
 
 pub use error::CommitError;
+pub use history::HistoryEntry;
 pub use message::{Heading, Message, PullRequestNumber, Section, Title};
 
 use crate::repo::{ByteCount, Repository};
