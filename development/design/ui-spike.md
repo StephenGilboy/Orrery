@@ -2,7 +2,7 @@
 
 APP-0001, Dec 24, 2026. Rust 1.100.1, egui, eframe and egui_kittest 0.38.1, wgpu 30. The spike drew pull request #565 of Polyphony: its 33 Packages, ten Files and eight Functions, and 200 lines of its diff.
 
-**In short:** the interface stack draws the map and the diff, and can be tested with no display. Whether it is fast enough on a Mac is still to be measured. The arrangement of D-51 does not: its map can't be read. Another arrangement of the same Blocks can.
+**In short:** the interface stack draws the map and the diff, and can be tested with no display. On Stephen's Mac mini it is well inside 16 ms a frame. The map of D-51 can't be read, though. Another arrangement of the same Blocks can.
 
 ## Can the map be read?
 
@@ -35,15 +35,19 @@ With only their first 23 characters, as D-51 keeps them, the names of the change
 
 ## Is it fast enough?
 
-The 95th percentile of 600 frames, from the start of one to the start of the next, with vsync off and the whole window drawn, at 1440 by 900 points (in the container, as many pixels):
+The 95th percentile of 600 frames, from the start of one to the start of the next, with vsync off and the whole window drawn, at 1440 by 900 pixels. On the Mac mini each is the slowest of four runs, two at ba46e73 and two at 08bbbb8:
 
 | | Stephen's Mac mini | A cloud container, no GPU |
 | --- | --- | --- |
-| 300 Blocks, 60 labels, still | not measured yet | 24.5 ms |
-| 3,000 Blocks, zooming in | not measured yet | 76.8 ms |
-| Labels drawn in the zoom: least, middle, most | not measured yet | 23, 280, 3,000 |
+| 300 Blocks, 60 labels, still | 7.52 ms (7.03 at best) | 24.5 ms |
+| 3,000 Blocks, zooming in | 10.98 ms (10.76 at best) | 76.8 ms |
+| Labels drawn in the zoom: least, middle, most | 23, 280, 3,000 | 23, 280, 3,000 |
 
-The Mac mini has an Apple M4 with a GPU of 10 cores, macOS 27.0.1 and a screen of 2560 by 1440 at 144 Hz. Its frame times are still to come.
+The Mac mini has an Apple M4 with a GPU of 10 cores, macOS 27.0.1 and a screen of 2560 by 1440 at 144 Hz. The limit of 16 ms was for the first line, and it holds with half to spare. The zoom needs no way round.
+
+- **The slowest single frames** took longer: 10.6 to 26.4 ms in the still runs, one of them over 16, and 17.4 to 21.7 ms in the zoom. The middle frame took 2.1 to 3.8 ms.
+- **In the zoom the CPU is what takes the time.** Alone it is 10.70 to 10.92 ms at the 95th percentile, nearly the whole frame, which points at laying out and drawing the text. The still map needs 1.62 to 1.77 ms of it.
+- **Not measured:** a screen at twice the scale, such as a MacBook's, which has four times the pixels. This one is at one pixel a point.
 
 **One trap.** egui keeps a letter by its exact size. All labels of a frame at one new size is what the zoom measures. When each label had a size of its own, as perspective would give it, 3,000 of them took more than a second a frame, all of it CPU. Whoever builds the zoom gives a frame one label size, or a few fixed ones.
 
