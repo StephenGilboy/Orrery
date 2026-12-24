@@ -3,6 +3,7 @@ id: CORE-0008
 context: core
 epic: CORE
 title: The wider grid
+status: done
 type: domain
 wave: 3
 branch: story/CORE-0008-wider-grid

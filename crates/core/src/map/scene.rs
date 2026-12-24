@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::BlockId;
+use super::{BlockId, Label};
 use crate::model::{FunctionEdit, Kind};
 
 /// The map, ready to be drawn: nothing is left for the window to work out (D-11).
@@ -165,41 +165,5 @@ impl Kinds {
     pub fn iter(self) -> impl Iterator<Item = Kind> {
         let all = [Kind::Code, Kind::Tests, Kind::PaperTrail];
         all.into_iter().filter(move |kind| self.contains(*kind))
-    }
-}
-
-/// The most characters of a label (D-51).
-const LONGEST: usize = 24;
-
-/// What a Block is called, short enough to be drawn on it, and the whole of it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Label {
-    short: String,
-    full: String,
-}
-
-impl Label {
-    /// Cuts a short text of over 24 characters to its first 23 and an ellipsis.
-    pub fn new(short: &str, full: &str) -> Self {
-        let short = if short.chars().count() > LONGEST {
-            let kept = short.chars().take(LONGEST - 1);
-            kept.chain(['…']).collect()
-        } else {
-            short.to_owned()
-        };
-        Self {
-            short,
-            full: full.to_owned(),
-        }
-    }
-
-    /// The text on the Block, of at most 24 characters.
-    pub fn short(&self) -> &str {
-        &self.short
-    }
-
-    /// Its full name or path.
-    pub fn full(&self) -> &str {
-        &self.full
     }
 }
