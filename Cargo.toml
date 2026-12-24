@@ -1,0 +1,34 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license-file = "LICENSE"
+publish = false
+
+# Every dependency stands here once, a third-party one at an exact version (D-21).
+[workspace.dependencies]
+core-rules = { path = "crates/core" }
+git = { path = "crates/git" }
+index = { path = "crates/index" }
+service = { path = "crates/service" }
+store = { path = "crates/store" }
+
+[workspace.lints.rust]
+missing_docs = "deny"
+unsafe_code = "forbid"
+
+# An #[allow] can't lift a "forbid". expect_used is only "deny", because the code that
+# #[tokio::main] writes allows it and would not compile.
+[workspace.lints.clippy]
+disallowed_methods = "forbid"
+disallowed_types = "forbid"
+expect_used = "deny"
+panic = "forbid"
+unwrap_used = "forbid"
+
+# The crates are declared before they have code to use each other with.
+[workspace.lints.cargo]
+unused_dependencies = "allow"
