@@ -1,6 +1,6 @@
 ---
 id: FU-0016
-picked_up_by: ""
+picked_up_by: "CORE-0008"
 status: "open"
 ---
 
