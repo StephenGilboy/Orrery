@@ -1,0 +1,9 @@
+---
+id: FU-0015
+picked_up_by: "SVC-0003"
+status: "open"
+---
+
+A listing has a budget for the bytes its trees hold, not for the work of unpacking them (D-67). A tree of 29 bytes can be stored as a delta against one of 100 MB, and each read unpacks both. The plan review of GIT-0003 built a pack of 103 KB that would keep one listing busy for about 15 hours, reckoned from 300 reads that took 16 seconds.
+
+A time limit in `git` would also refuse a sound Repository on a slow disk. In SVC-0003 an open can be called off. That drops its result, but the listing would run on. What would settle it: `Repository::tree` is told whether it was called off and looks between two reads. That needs `crates/git/src/repo/**` in the paths of the story that does it.
