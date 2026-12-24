@@ -504,15 +504,23 @@ mod changes {
 
     #[test]
     fn a_diff_gives_its_problems_in_one_order() {
-        let problem = |what: &str| Problem {
+        let problem = |what: &str, place: &str, count: u32| Problem {
             what: what.to_owned(),
-            place: "a".to_owned(),
-            count: NonZeroU32::MIN,
+            place: place.to_owned(),
+            count: NonZeroU32::new(count).unwrap(),
         };
-        let with = |problems| Diff::new(pull_request(), vec![], problems).unwrap();
-        let one = with(vec![problem("b"), problem("a")]);
-        assert_eq!(one.problems(), [problem("a"), problem("b")]);
-        assert_eq!(one, with(vec![problem("a"), problem("b")]));
+        // By what, then where, then count, and one that is told twice stays twice.
+        let sorted = vec![
+            problem("a", "p", 1),
+            problem("a", "p", 1),
+            problem("a", "p", 2),
+            problem("a", "q", 1),
+            problem("b", "o", 1),
+        ];
+        let mut turned = sorted.clone();
+        turned.reverse();
+        let diff = Diff::new(pull_request(), vec![], turned).unwrap();
+        assert_eq!(diff.problems(), sorted);
     }
 
     #[test]

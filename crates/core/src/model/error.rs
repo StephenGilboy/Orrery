@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use super::RepoPath;
+use super::{QualifiedName, RepoPath};
 
 /// Why the model refuses a value.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -58,4 +58,29 @@ pub enum ModelError {
     /// Two changes start from the same File of the base.
     #[error("{0} of the base is used twice")]
     BaseFileTwice(RepoPath),
+    /// A Function and an Indexer each have a name.
+    #[error("it has no name")]
+    EmptyName,
+    /// A Function has a signature, a body or both.
+    #[error("a Function has neither a signature nor a body")]
+    NoCode,
+    /// A Function's doc stands above its signature, and that above its body.
+    #[error("the doc, signature and body of a Function are not in that order")]
+    PartsOutOfOrder,
+    /// An added Function has no removed lines, a removed one no added lines, and any other edit
+    /// has at least one line.
+    #[error("the lines added and removed do not fit what happened to {0}")]
+    LinesDoNotFitEdit(QualifiedName),
+    /// Only text has Functions, and errors in parsing them.
+    #[error("a parsed File is not text and has lines, errors or Functions")]
+    ParsedWithoutText,
+    /// An Indexer is given the bytes of Files only.
+    #[error("a link or a submodule is never parsed")]
+    NeverParsed,
+    /// A Function lies past the last line of its File.
+    #[error("{0} lies outside its File")]
+    FunctionOutsideFile(QualifiedName),
+    /// Two Functions of one File have one name.
+    #[error("the Function {0} is there twice")]
+    FunctionTwice(QualifiedName),
 }
