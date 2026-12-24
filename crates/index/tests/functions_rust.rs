@@ -826,7 +826,7 @@ mod security {
             below_sound_rust,
             "(;".repeat(10_000),
             "[;r#\"x \" y \"#".repeat(10_000),
-            // This one takes hours and not gigabytes.
+            // This one takes minutes and not gigabytes.
             "r#\"".repeat(100_000),
         ] {
             let file = parse(format!("fn f() {{}}\n{text}"));
@@ -838,10 +838,14 @@ mod security {
 
     #[test]
     fn given_many_errors_when_they_are_parsed_then_the_file_is_given_up_from_a_known_cost() {
-        // So many errors cost about one and a half times the square of their number.
-        for (errors, functions) in [(5_500, 1), (5_900, 0)] {
-            let file = parse(format!("fn f() {{}}\n{}", "a?".repeat(errors)));
-            assert_eq!(file.functions().len(), functions, "{errors}");
+        // An error costs as many as the tokens before it, and in the second text each looks at
+        // all that is left of the text.
+        for (error, passes, too_many) in [("a?", 5_500, 5_900), ("r#\"", 4_300, 4_700)] {
+            let left = |errors| {
+                let file = parse(format!("fn f() {{}}\n{}", error.repeat(errors)));
+                file.functions().len()
+            };
+            assert_eq!((left(passes), left(too_many)), (1, 0), "{error}");
         }
     }
 

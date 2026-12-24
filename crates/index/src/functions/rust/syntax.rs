@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tree_sitter::{LogType, ParseOptions, ParseState, Parser, Tree};
 
 /// A File whose errors cost more is given up. Some broken texts would take all the memory there
-/// is, and one of this cost takes about 200 MB.
+/// is, and those that stay below this take about 1 GB at most.
 const HIGHEST_COST: usize = 50_000_000;
 
-/// None if the File was given up. That takes errors: a sound one of 2 MB, the most that is
-/// parsed, costs 4 million at most.
+/// None if the File was given up. One in which the parser finds no error never is: at 2 MB, the
+/// most that is parsed, it costs 4 million at most. But the parser doesn't know all of Rust.
 pub(super) fn parse(bytes: &[u8]) -> Option<Tree> {
     let cost = Arc::new(AtomicUsize::new(0));
     let mut parser = Parser::new();
