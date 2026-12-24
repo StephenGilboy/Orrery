@@ -368,6 +368,30 @@ mod security {
     }
 
     #[test]
+    fn given_many_new_files_and_one_that_is_gone_when_the_diff_is_read_then_each_is_compared() {
+        let new: Vec<FixtureFile> = (0..1_001)
+            .map(|at| FILE(&format!("b/{at:04}"), format!("1\n2\n{at}\n").as_bytes()))
+            .collect();
+        let (fixture, base, head) = commits(&[FILE("a", b"1\n2\nx\n")], &new);
+        let diff = diff_of(&fixture, &base, &head).unwrap();
+        assert_eq!(found(&diff), (1, vec![]));
+    }
+
+    #[test]
+    fn given_one_file_and_two_like_it_when_renames_are_looked_for_then_it_is_read_once() {
+        let new = [FILE("b", b"1\n3\n"), FILE("c", b"1\n4\n")];
+        let (fixture, base, head) = commits(&[FILE("a", b"1\n2\n")], &new);
+        for (bytes, answer) in [(6_012, (1, vec![])), (6_011, (0, vec![CUT_SHORT]))] {
+            let limits = DiffLimits {
+                rename_bytes: ByteCount::new(bytes),
+                ..DiffLimits::USUAL
+            };
+            let diff = within(&fixture, &base, &head, limits).unwrap();
+            assert_eq!(found(&diff), answer);
+        }
+    }
+
+    #[test]
     fn given_a_blob_that_is_missing_when_renames_are_looked_for_then_it_is_named() {
         let mut fixture = Fixture::new().unwrap();
         let gone = ObjectId::new(NOWHERE);
@@ -801,6 +825,7 @@ mod renames {
             (&["x/a", "y/b"][..], &["z/b"][..], "-x/a z/b<y/b"),
             (&["a", "b"], &["c", "d"], "c<a d<b"),
             (&["a"], &["b", "c"], "b<a +c"),
+            (&["a/b/f", "c/d/g"], &["p/q/g"], "-a/b/f p/q/g<c/d/g"),
             // The first new File takes `b`, which the second would have had by its name.
             (
                 &["a/x", "b/y"],
@@ -854,6 +879,7 @@ mod renames {
             ("aabb", "bbca", "b<a"),
             ("abbb", "aaab", "b<a"),
             ("aaaa", "abcd", "-a +b"),
+            ("abcd", "aaaa", "-a +b"),
         ] {
             let (old, new) = (FILE("a", &lines(old)), FILE("b", &lines(new)));
             assert_eq!(moves(&[old], &[new]), expected);
@@ -863,6 +889,15 @@ mod renames {
         let (one, other) = (FILE("a", &lines("abcd")), FILE("a", &one_more));
         assert_eq!(moves(&[one], &[FILE("b", &one_more)]), "-a +b");
         assert_eq!(moves(&[other], &[FILE("b", &lines("abcd"))]), "-a +b");
+        // 500 bytes of 1,000, and of 1,001.
+        let half = |other: &str, last: &str| {
+            let half = lines("a").repeat(50);
+            [half, lines(other).repeat(50), last.into()].concat()
+        };
+        let old = FILE("a", &half("b", ""));
+        let old = &[old];
+        assert_eq!(moves(old, &[FILE("b", &half("c", ""))]), "b<a");
+        assert_eq!(moves(old, &[FILE("b", &half("c", "\n"))]), "-a +b");
     }
 
     #[test]
@@ -939,6 +974,38 @@ mod renames {
         let mut three = new("abcdefghi");
         three.remove(3);
         assert_eq!(moves(&old, &three), "-e m<a n<b o<c z<d");
+    }
+
+    #[test]
+    fn of_five_equally_alike_files_git_s_choice_is_taken() {
+        // The first four are kept, alike or not. The fifth takes the place of the first of the
+        // worst, `a`, and so comes before `b`.
+        let old = files(&[
+            ("a", "qwe"),
+            ("b", "1234"),
+            ("c", "rty"),
+            ("d", "uio"),
+            ("e", "1235"),
+        ]);
+        let given = moves(&old, &files(&[("z", "1236")]));
+        assert_eq!(given, "-a -b -c -d z<e");
+        // With `a` as alike as they are, `c` is the first of the worst, and `a` stays first.
+        let old = [&files(&[("a", "1237")]), &old[1..]].concat();
+        let given = moves(&old, &files(&[("z", "1236")]));
+        assert_eq!(given, "-b -c -d -e z<a");
+        // An equally good one takes no place, but for one with the same name.
+        let half = |last| {
+            files(&[
+                ("a", "12ab"),
+                ("b", "12cd"),
+                ("c", "12ef"),
+                ("d", "12gh"),
+                (last, "12ij"),
+            ])
+        };
+        let new = files(&[("z", "12xy")]);
+        assert_eq!(moves(&half("e"), &new), "-b -c -d -e z<a");
+        assert_eq!(moves(&half("e/z"), &new), "-a -b -c -d z<e/z");
     }
 
     #[test]

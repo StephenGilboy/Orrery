@@ -134,6 +134,8 @@ fn pieces_of(bytes: &[u8]) -> Vec<Piece> {
         }
         same
     });
+    // Many equal lines leave much room unused, and every File is kept.
+    pieces.shrink_to_fit();
     pieces
 }
 

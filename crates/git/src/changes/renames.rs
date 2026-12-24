@@ -20,7 +20,7 @@ const ALIKE_BY_NAME: u64 = ALL / 4 * 3;
 /// With more pairs than these, not every pair is looked at.
 const MOST_PAIRS: usize = 1_000_000;
 
-/// How many Files that are gone each new one is held against, the most alike.
+/// How many Files that are gone are kept for each new one, the most alike.
 const CANDIDATES: usize = 4;
 
 /// The places of a File that is gone and of the new one that it is now.
@@ -163,6 +163,23 @@ fn same_name<'a>(
     Ok(renames)
 }
 
+/// How much a pair is alike, then whether it has one name, and the places of its Files.
+type Ranked = ((u64, bool), Rename);
+
+/// Keeps the pair as git does: while there is room, and then in the place of the worst, or the
+/// first of equally bad ones. So where a pair stands may not be the order of the paths, and of
+/// equally good ones the first in this list goes first.
+fn keep_best(best: &mut Vec<Ranked>, pair: Ranked) {
+    if best.len() < CANDIDATES {
+        best.push(pair);
+        return;
+    }
+    let worst = best.iter_mut().min_by_key(|(rank, _)| *rank);
+    if let Some(worst) = worst.filter(|worst| pair.0 > worst.0) {
+        *worst = pair;
+    }
+}
+
 /// Of all pairs the most alike first, and of equal ones those with one name.
 fn all_pairs<'a>(
     old: &Files<'a>,
@@ -174,19 +191,16 @@ fn all_pairs<'a>(
     }
     let mut ranked = Vec::new();
     for (to, new) in new {
-        let mut best = Vec::new();
+        let mut best = Vec::with_capacity(CANDIDATES);
         for (from, old) in old {
-            let alike = likeness.of(old, new)?;
-            if alike >= ALIKE {
-                best.push((Reverse((alike, name(old) == name(new))), (*from, *to)));
-            }
+            let rank = (likeness.of(old, new)?, name(old) == name(new));
+            // Also one that is not alike at all, since it takes a place in the list.
+            keep_best(&mut best, (rank, (*from, *to)));
         }
-        // Sorting keeps equal ones in the order of their paths.
-        best.sort_by_key(|(rank, _)| *rank);
-        best.truncate(CANDIDATES);
-        ranked.extend(best);
+        ranked.extend(best.into_iter().filter(|((alike, _), _)| *alike >= ALIKE));
     }
-    ranked.sort_by_key(|(rank, _)| *rank);
+    // Sorting keeps equal ones in their order.
+    ranked.sort_by_key(|(rank, _)| Reverse(*rank));
     let (mut gone, mut found) = (HashSet::new(), HashSet::new());
     let mut renames = Vec::new();
     for (_, (from, to)) in ranked {
