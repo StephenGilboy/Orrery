@@ -1,8 +1,16 @@
 //! Where every Block of the Scene sits, what it is called and what it belongs to.
 #![cfg(test)]
 
-use core_rules::map::{BlockId, MapError, Slot, SlotEntry, SlotTable};
-use core_rules::model::{PackageRoot, QualifiedName, RepoPath};
+use std::collections::BTreeSet;
+
+use core_rules::map::{
+    Block, BlockId, BlockState, Change, Label, MapError, PackageState, Plate, PlateName, Scene,
+    Sheet, Slot, SlotEntry, SlotTable, lay_out,
+};
+use core_rules::model::{
+    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, LineCount, Package,
+    PackageKind, PackageRoot, Packages, PullRequestId, QualifiedName, RepoPath, Snapshot,
+};
 use proptest::prelude::*;
 
 fn path(text: &str) -> RepoPath {
@@ -36,6 +44,119 @@ fn slots(of: &[(&str, u32)]) -> SlotTable {
         .iter()
         .map(|(folder, slot)| entry(None, package_id(folder), *slot));
     SlotTable::new(entries.collect()).unwrap()
+}
+
+fn commit(digit: char) -> CommitId {
+    CommitId::new(&digit.to_string().repeat(40)).unwrap()
+}
+
+/// A Snapshot of Packages, by folder and name, and Files, by path and line count.
+fn snapshot(digit: char, packages: &[(&str, &str)], files: &[(&str, u64)]) -> Snapshot {
+    let member = |(folder, name): &(&str, &str)| {
+        Package::new(path(folder), name, PackageKind::Crate).unwrap()
+    };
+    let entry = |(at, lines): &(&str, u64)| {
+        let blob = BlobId::new(&"c".repeat(40)).unwrap();
+        FileEntry::new(path(at), blob, Content::Text, LineCount::new(*lines)).unwrap()
+    };
+    Snapshot::new(
+        commit(digit),
+        Packages::new(packages.iter().map(member).collect()).unwrap(),
+        files.iter().map(entry).collect(),
+        vec![],
+        vec![],
+    )
+    .unwrap()
+}
+
+fn base(packages: &[(&str, &str)], files: &[(&str, u64)]) -> Snapshot {
+    snapshot('a', packages, files)
+}
+
+fn head(packages: &[(&str, &str)], files: &[(&str, u64)]) -> Snapshot {
+    snapshot('b', packages, files)
+}
+
+fn renamed(from: &str) -> FileStatus {
+    FileStatus::Renamed { from: path(from) }
+}
+
+/// A Diff between those two Commits.
+fn diff(files: Vec<(&str, FileStatus)>) -> Diff {
+    let pull_request = PullRequestId {
+        base: commit('a'),
+        head: commit('b'),
+    };
+    let change = |(at, status)| FileChange::new(path(at), status, Content::Text, vec![]).unwrap();
+    Diff::new(
+        pull_request,
+        files.into_iter().map(change).collect(),
+        vec![],
+    )
+    .unwrap()
+}
+
+/// The Scene of a Pull request on an empty slot table.
+fn scene(base: &Snapshot, head: &Snapshot, diff: &Diff) -> Result<Scene, MapError> {
+    lay_out(&Change { base, head, diff }, &SlotTable::default()).map(|(scene, _)| scene)
+}
+
+fn sheet(depth: f64, elevation: f64) -> Sheet {
+    Sheet {
+        x: -10.0,
+        y: -10.0,
+        width: 1280.0,
+        depth,
+        elevation,
+    }
+}
+
+fn plates(depths: [f64; 3]) -> Vec<Plate> {
+    let [packages, files, functions] = depths;
+    vec![
+        Plate {
+            name: PlateName::Packages,
+            sheet: sheet(packages, 400.0),
+        },
+        Plate {
+            name: PlateName::Files,
+            sheet: sheet(files, 200.0),
+        },
+        Plate {
+            name: PlateName::Functions,
+            sheet: sheet(functions, 0.0),
+        },
+    ]
+}
+
+/// A Block of the Packages Plate, by folder, name, corner and height.
+fn package_block(
+    folder: &str,
+    name: &str,
+    (x, y): (f64, f64),
+    height: f64,
+    state: PackageState,
+) -> Block {
+    Block {
+        id: package_id(folder),
+        parent: None,
+        plate: PlateName::Packages,
+        x,
+        y,
+        width: 140.0,
+        depth: 80.0,
+        height,
+        label: Label::new(name, name),
+        state: BlockState::Package(state),
+    }
+}
+
+/// The state of each Package that is drawn, by the text of its id.
+fn package_states(scene: &Scene) -> Vec<(String, PackageState)> {
+    let packages = scene.blocks.iter().map(|block| match block.state {
+        BlockState::Package(state) => (block.id.to_string(), state),
+    });
+    packages.collect()
 }
 
 mod ids {
@@ -268,6 +389,436 @@ mod slot_table {
                 }
             }
             prop_assert_eq!(after, SlotTable::new(expected).unwrap());
+        }
+    }
+}
+
+mod packages_plate {
+    use super::*;
+    use PackageState::{Changed, Removed, Untouched};
+
+    #[test]
+    fn five_packages_sit_in_their_slots_with_the_height_of_their_lines() {
+        let base = base(
+            &[("crates/a", "a"), ("crates/a/in", "inner"), ("old", "gone")],
+            &[("crates/a/x.rs", 1), ("old/x.rs", 1000), ("old/y.ts", 500)],
+        );
+        let head = head(
+            &[
+                ("crates/a", "a"),
+                ("crates/a/in", "inner"),
+                ("web", "@orrery/web"),
+            ],
+            &[
+                ("crates/a/x.rs", 2000),
+                ("crates/a/in/x.rs", 1125),
+                ("crates/ab/x.rs", 11_000),
+                ("web/a.tsx", 700),
+                ("web/b.mts", 50),
+                ("README.md", 9000),
+            ],
+        );
+        let diff = diff(vec![
+            ("crates/a/x.rs", FileStatus::Modified),
+            ("old/x.rs", FileStatus::Deleted),
+            ("old/y.ts", FileStatus::Deleted),
+        ]);
+        let given = slots(&[("crates/a", 9), ("left", 0), ("old", 2), ("web", 1)]);
+        let change = Change {
+            base: &base,
+            head: &head,
+            diff: &diff,
+        };
+        let (scene, slots_after) = lay_out(&change, &given).unwrap();
+
+        let expected = Scene {
+            plates: plates([200.0, 200.0, 200.0]),
+            blocks: vec![
+                package_block("web", "@orrery/web", (160.0, 0.0), 3.0, Untouched),
+                package_block("old", "gone", (320.0, 0.0), 6.0, Removed),
+                package_block("", "(root)", (480.0, 0.0), 44.0, Untouched),
+                package_block("crates/a/in", "inner", (640.0, 0.0), 4.5, Untouched),
+                package_block("crates/a", "a", (160.0, 100.0), 8.0, Changed),
+            ],
+        };
+        assert_eq!(scene, expected);
+        assert_eq!(
+            slots_after,
+            slots(&[
+                ("crates/a", 9),
+                ("left", 0),
+                ("old", 2),
+                ("web", 1),
+                ("", 3),
+                ("crates/a/in", 4),
+            ])
+        );
+    }
+
+    #[test]
+    fn two_pull_requests_with_one_table_place_every_package_alike() {
+        let packages = [("a", "a"), ("b", "b"), ("c", "c")];
+        let given = slots(&[("", 5), ("a", 3), ("b", 8), ("c", 0)]);
+        let corners = |files: &[(&str, u64)], status: FileStatus| {
+            let (base, head) = (base(&packages, files), head(&packages, files));
+            let diff = diff(vec![(files[0].0, status)]);
+            let change = Change {
+                base: &base,
+                head: &head,
+                diff: &diff,
+            };
+            let (scene, after) = lay_out(&change, &given).unwrap();
+            assert_eq!(after, given);
+            let corner = |b: &Block| (b.id.clone(), b.x, b.y);
+            scene.blocks.iter().map(corner).collect::<Vec<_>>()
+        };
+        let one = corners(&[("a/x.rs", 1)], FileStatus::Modified);
+        let other = corners(&[("c/y.rs", 7), ("b/z.rs", 9000)], FileStatus::Deleted);
+        assert_eq!(one, other);
+        assert_eq!(one[3], (package_id("b"), 0.0, 100.0));
+    }
+
+    #[test]
+    fn a_package_only_the_base_has_is_drawn_if_a_changed_file_was_in_it() {
+        let members = ["deleted", "modified", "nothing", "renamed", "stays"].map(|p| (p, p));
+        let base = base(
+            &members,
+            &[
+                ("deleted/a.rs", 250_000),
+                ("modified/a.rs", 1),
+                ("nothing/a.rs", 1),
+                ("renamed/a.rs", 1),
+                ("stays/a.rs", 1),
+                ("stays/b.rs", 1),
+            ],
+        );
+        let head = head(
+            &[("stays", "stays"), ("to", "to")],
+            &[
+                ("modified/a.rs", 2),
+                ("nothing/a.rs", 1),
+                ("stays/a.rs", 1),
+                ("to/a.rs", 1),
+                ("to/b.rs", 1),
+            ],
+        );
+        let diff = diff(vec![
+            ("deleted/a.rs", FileStatus::Deleted),
+            ("modified/a.rs", FileStatus::Modified),
+            ("to/a.rs", renamed("renamed/a.rs")),
+            // One that both have loses a File to another.
+            ("to/b.rs", renamed("stays/b.rs")),
+        ]);
+        let scene = scene(&base, &head, &diff).unwrap();
+        let expected = [
+            ("package:", Changed),
+            ("package:deleted", Removed),
+            ("package:modified", Removed),
+            ("package:renamed", Removed),
+            ("package:stays", Untouched),
+            ("package:to", Changed),
+        ]
+        .map(|(id, state)| (id.to_owned(), state));
+        assert_eq!(package_states(&scene), expected);
+        // Its lines are the base's.
+        assert_eq!(scene.blocks[1].height, 120.0);
+    }
+
+    #[test]
+    fn a_package_is_changed_by_a_file_that_is_added_modified_or_deleted_in_it() {
+        let members = ["added", "deleted", "modified", "outer", "outer/in"].map(|p| (p, p));
+        let base = base(
+            &members,
+            &[("deleted/a.md", 1), ("modified/a", 1), ("outer/in/a", 1)],
+        );
+        let head = head(
+            &members,
+            &[("added/a", 1), ("modified/a", 1), ("outer/in/a", 2)],
+        );
+        let diff = diff(vec![
+            ("added/a", FileStatus::Added),
+            ("deleted/a.md", FileStatus::Deleted),
+            ("modified/a", FileStatus::Modified),
+            ("outer/in/a", FileStatus::Modified),
+        ]);
+        let expected = [
+            ("package:", Untouched),
+            ("package:added", Changed),
+            ("package:deleted", Changed),
+            ("package:modified", Changed),
+            ("package:outer", Untouched),
+            ("package:outer/in", Changed),
+        ]
+        .map(|(id, state)| (id.to_owned(), state));
+        let scene = scene(&base, &head, &diff).unwrap();
+        assert_eq!(package_states(&scene), expected);
+    }
+
+    #[test]
+    fn a_package_counts_the_lines_of_its_rust_and_typescript_files_between_3_and_120() {
+        for (files, height) in [
+            (vec![("a.rs", 11_825)], 47.3),
+            (vec![], 3.0),
+            (vec![("a.rs", 750)], 3.0),
+            (vec![("a.rs", 751)], 3.004),
+            (vec![("a.rs", 29_999)], 119.996),
+            (vec![("a.rs", 30_000)], 120.0),
+            (vec![("a.rs", 30_001)], 120.0),
+            (vec![("a.rs", u64::MAX), ("b.rs", u64::MAX)], 120.0),
+            (
+                vec![
+                    ("a.rs", 1000),
+                    ("b.ts", 2000),
+                    ("c.tsx", 4000),
+                    ("d.mts", 8000),
+                    ("e/f.d.cts", 10_000),
+                ],
+                100.0,
+            ),
+            (
+                vec![
+                    ("a.js", 1000),
+                    ("b.rs.bak", 1000),
+                    ("rs", 1000),
+                    ("c.RS", 1000),
+                    ("ts/d.jsx", 1000),
+                    ("exts", 1000),
+                ],
+                3.0,
+            ),
+        ] {
+            let scene = scene(&base(&[], &files), &head(&[], &files), &diff(vec![])).unwrap();
+            assert_eq!(scene.blocks[0].height, height, "{files:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_diff_gives_three_plates_and_a_block_for_each_package() {
+        let (base, head) = (base(&[], &[]), head(&[], &[]));
+        let expected = Scene {
+            plates: plates([100.0; 3]),
+            blocks: vec![package_block("", "(root)", (0.0, 0.0), 3.0, Untouched)],
+        };
+        assert_eq!(scene(&base, &head, &diff(vec![])), Ok(expected));
+    }
+
+    #[test]
+    fn a_sheet_has_a_row_for_every_eight_slots() {
+        let (base, head) = (base(&[], &[]), head(&[], &[]));
+        let change = Change {
+            base: &base,
+            head: &head,
+            diff: &diff(vec![]),
+        };
+        for (slot, depth) in [(7, 100.0), (8, 200.0), (u32::MAX, 53_687_091_200.0)] {
+            let (scene, _) = lay_out(&change, &slots(&[("", slot)])).unwrap();
+            assert_eq!(scene.plates, plates([depth; 3]));
+        }
+    }
+}
+
+mod labels {
+    use super::*;
+
+    #[test]
+    fn a_label_over_24_characters_is_its_first_23_and_an_ellipsis() {
+        for (text, short) in [
+            ("a", "a"),
+            ("abcdefghijklmnopqrstuvwx", "abcdefghijklmnopqrstuvwx"),
+            ("abcdefghijklmnopqrstuvwxy", "abcdefghijklmnopqrstuvw…"),
+            ("éééééééééééééééééééééééé", "éééééééééééééééééééééééé"),
+            ("ééééééééééééééééééééééééé", "ééééééééééééééééééééééé…"),
+        ] {
+            let label = Label::new(text, "crates/the whole of it");
+            assert_eq!(label.short(), short);
+            assert_eq!(label.full(), "crates/the whole of it");
+        }
+    }
+
+    #[test]
+    fn a_package_is_called_by_its_name_and_keeps_the_whole_of_it() {
+        let packages = [("a", "@orrery/a-package-with-a-long-name")];
+        let (base, head) = (base(&packages, &[]), head(&packages, &[]));
+        let scene = scene(&base, &head, &diff(vec![])).unwrap();
+        assert_eq!(scene.blocks[1].label.short(), "@orrery/a-package-with-…");
+        assert_eq!(
+            scene.blocks[1].label.full(),
+            "@orrery/a-package-with-a-long-name"
+        );
+    }
+
+    #[test]
+    fn each_plate_has_a_name() {
+        let names = [PlateName::Packages, PlateName::Files, PlateName::Functions];
+        assert_eq!(
+            names.map(|name| name.to_string()),
+            ["Packages", "Files", "Functions"]
+        );
+    }
+}
+
+mod refusals {
+    use super::*;
+
+    #[test]
+    fn a_snapshot_of_another_commit_is_refused() {
+        let (base, head, diff) = (base(&[], &[]), head(&[], &[]), diff(vec![]));
+        let other = |expected, found| {
+            Err(MapError::OtherCommit {
+                expected: commit(expected),
+                found: commit(found),
+            })
+        };
+        assert_eq!(scene(&head, &head, &diff), other('a', 'b'));
+        assert_eq!(scene(&base, &base, &diff), other('b', 'a'));
+    }
+
+    #[test]
+    fn a_file_of_the_diff_that_its_snapshot_lacks_is_refused() {
+        let both = [("a", 1)];
+        for (status, in_base, in_head, missing) in [
+            (FileStatus::Added, &[][..], &[][..], "a"),
+            (FileStatus::Modified, &both, &[], "a"),
+            (FileStatus::Modified, &[], &both, "a"),
+            (FileStatus::Deleted, &[], &both, "a"),
+            (renamed("b"), &both, &both, "b"),
+        ] {
+            let (base, head) = (base(&[], in_base), head(&[], in_head));
+            assert_eq!(
+                scene(&base, &head, &diff(vec![("a", status)])),
+                Err(MapError::FileMissing(path(missing)))
+            );
+        }
+    }
+}
+
+mod any_pull_request {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Generated {
+        base: Snapshot,
+        head: Snapshot,
+        diff: Diff,
+        slots: SlotTable,
+    }
+
+    /// Folder `n`. Each odd one lies in the even one before it.
+    fn folder(n: usize) -> String {
+        match n % 2 {
+            0 => format!("p{n}"),
+            _ => format!("p{}/q{n}", n - 1),
+        }
+    }
+
+    fn by_ref(files: &[(String, u64)]) -> Vec<(&str, u64)> {
+        files
+            .iter()
+            .map(|(at, lines)| (at.as_str(), *lines))
+            .collect()
+    }
+
+    /// Up to 199 Packages and the root, of which the base, the head or both have some; a File in
+    /// some of them, changed or not; and a table with some of them and some that are gone.
+    fn generated() -> impl Strategy<Value = Generated> {
+        let members = prop::collection::btree_map(0..199_usize, 1..4_u8, 0..199);
+        let files =
+            prop::collection::vec((0..210_usize, 0..210_usize, 0..5_u8, 0..40_000_u64), 0..60);
+        let held = prop::collection::vec((0..210_usize, 0..250_u32), 0..150);
+        (members, files, held).prop_map(|(members, files, held)| {
+            let folders: Vec<_> = members.iter().map(|(n, on)| (folder(*n), *on)).collect();
+            let of = |side: u8| -> Vec<(&str, &str)> {
+                let on_it = folders.iter().filter(|(_, on)| on & side != 0);
+                on_it.map(|(at, _)| (at.as_str(), at.as_str())).collect()
+            };
+            let (mut old, mut new, mut changes) = (vec![], vec![], vec![]);
+            for (n, (at, from, status, lines)) in files.into_iter().enumerate() {
+                let at = format!("{}/f{n}.rs", folder(at));
+                let from = format!("{}/old{n}.rs", folder(from));
+                let status = match status {
+                    0 => None,
+                    1 => Some(FileStatus::Added),
+                    2 => Some(FileStatus::Deleted),
+                    3 => Some(FileStatus::Modified),
+                    _ => Some(renamed(&from)),
+                };
+                match &status {
+                    Some(FileStatus::Added) => {}
+                    Some(FileStatus::Renamed { .. }) => old.push((from, lines / 2)),
+                    _ => old.push((at.clone(), lines / 2)),
+                }
+                if status != Some(FileStatus::Deleted) {
+                    new.push((at.clone(), lines));
+                }
+                changes.extend(status.map(|status| (at, status)));
+            }
+            let mut entries: Vec<SlotEntry> = vec![];
+            for (n, slot) in held {
+                let new = entry(None, package_id(&folder(n)), slot);
+                if entries
+                    .iter()
+                    .all(|e| e.child != new.child && e.slot != new.slot)
+                {
+                    entries.push(new);
+                }
+            }
+            Generated {
+                base: base(&of(1), &by_ref(&old)),
+                head: head(&of(2), &by_ref(&new)),
+                diff: diff(
+                    changes
+                        .iter()
+                        .map(|(p, s)| (p.as_str(), s.clone()))
+                        .collect(),
+                ),
+                slots: SlotTable::new(entries).unwrap(),
+            }
+        })
+    }
+
+    fn apart(one: &Block, other: &Block) -> bool {
+        one.x + one.width <= other.x
+            || other.x + other.width <= one.x
+            || one.y + one.depth <= other.y
+            || other.y + other.depth <= one.y
+    }
+
+    fn lies_on(block: &Block, sheet: &Sheet) -> bool {
+        sheet.x <= block.x
+            && sheet.y <= block.y
+            && block.x + block.width <= sheet.x + sheet.width
+            && block.y + block.depth <= sheet.y + sheet.depth
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..Default::default() })]
+
+        #[test]
+        fn every_block_has_a_place_and_an_id_of_its_own(of in generated()) {
+            let change = Change { base: &of.base, head: &of.head, diff: &of.diff };
+            let (scene, after) = lay_out(&change, &of.slots).unwrap();
+
+            let names: Vec<_> = scene.plates.iter().map(|plate| plate.name).collect();
+            prop_assert_eq!(names, [PlateName::Packages, PlateName::Files, PlateName::Functions]);
+            let ids: BTreeSet<_> = scene.blocks.iter().map(|block| &block.id).collect();
+            prop_assert_eq!(ids.len(), scene.blocks.len());
+            for (n, block) in scene.blocks.iter().enumerate() {
+                let plate = scene.plates.iter().find(|plate| plate.name == block.plate).unwrap();
+                prop_assert!(lies_on(block, &plate.sheet), "{:?}", block);
+                for other in &scene.blocks[..n] {
+                    prop_assert!(block.plate != other.plate || apart(block, other));
+                }
+                prop_assert!((3.0..=120.0).contains(&block.height));
+            }
+
+            // Every Package of the head is drawn, and nothing that has a slot moves.
+            for package in of.head.packages().iter() {
+                prop_assert!(ids.contains(&BlockId::package(package.root())));
+            }
+            for old in of.slots.entries() {
+                prop_assert_eq!(after.slot(None, &old.child), Some(old.slot));
+            }
+            prop_assert_eq!(lay_out(&change, &after).unwrap(), (scene, after));
         }
     }
 }
