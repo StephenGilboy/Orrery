@@ -49,7 +49,7 @@ Seven crates under `crates/`: `core`, `git`, `index`, `store`, `service`, `app`,
 
 - `core`: `model`, `change/kinds`, `change/functions`, `change/lines`, `steps`, `walk`, `map`
 - `git`: `repo`, `commits`, `changes`, and `fixtures` behind the feature `fixtures`
-- `index`: `functions/rust`, `functions/typescript`, `systems`
+- `index`: `functions/rust`, `functions/typescript`, `parts`
 - `store`: `cache`, `state`
 - `service`: `folder`, `snapshot`, `open`, `api/commands`, `api/queries`, `socket`
 - `app`: `look`, `strata`, `panels`, `shell`, `wire`, and a `main.rs`

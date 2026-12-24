@@ -29,7 +29,7 @@ Arrows show who calls or reads whom. Dashed boxes sit outside the app. `service`
 | --- | --- | --- | --- |
 | `core` | The change rules (Kinds, Function changes, Steps), the Strata layout, the Walkthrough state | Nothing | Nothing in the workspace |
 | `git` | Reading a Repository: Commits, trees, blobs, the Change set between two Commits | The checkout, read only | `core` |
-| `index` | The Indexers: Functions from Rust and TypeScript Files, Systems from manifests | Only the bytes it is handed | `core` |
+| `index` | The Indexers: Functions from Rust and TypeScript Files, Parts from manifests | Only the bytes it is handed | `core` |
 | `store` | The cache of parsed Files, keyed by blob id. The Walkthrough event log and the slot table | Two SQLite files per Repository, in the app’s own data folder: a cache that can be rebuilt, and a state file that never is (D-32) | `core` |
 | `service` | The use cases: open a Pull request, move the Marker, mark Understood, set Narration. Also the queries the interface and Claude read | Calls the three crates above | `core`, `git`, `index`, `store` |
 | `app` | The window: Strata view, step list, diff pane, empty and error states | Screen, keyboard, pointer | `service` |
