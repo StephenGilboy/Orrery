@@ -1,1 +1,154 @@
 //! The Diff between two Commits.
+//!
+//! It is git's own answer about the stored bytes, whatever the Repository's config and
+//! attributes ask for. What one Diff may take is limited (D-74).
+
+mod error;
+mod lines;
+mod pairs;
+
+use core_rules::model::{
+    CommitId, Content, Diff, FileChange, FileStatus, Hunk, Problem, PullRequestId,
+};
+
+use crate::repo::{Blob, ByteCount, FileMode, Repository, Tree, TreeFile};
+pub use error::DiffError;
+use pairs::Pair;
+
+/// What it costs to find and unpack a File, in bytes read.
+const LOOK: u64 = 2_000;
+
+/// What one Diff may take (D-74).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiffLimits {
+    /// The bytes of the Files that changed, each time one is read, and 2,000 more for each.
+    pub bytes: ByteCount,
+    /// The lines of each pair of texts, times the rounds in which they may be searched, and an
+    /// eighth of all its lines for each Hunk that is placed.
+    pub work: u64,
+}
+
+impl DiffLimits {
+    /// What [`Repository::diff`] uses.
+    pub const USUAL: Self = Self {
+        bytes: ByteCount::new(512_000_000),
+        work: 10_000_000_000,
+    };
+}
+
+impl Repository {
+    /// The Files and Hunks that differ between any two Commits.
+    pub fn diff(&self, base: &CommitId, head: &CommitId) -> Result<Diff, DiffError> {
+        self.diff_within(base, head, DiffLimits::USUAL)
+    }
+
+    /// The same with other limits than the usual ones, for tests. Callers use
+    /// [`Repository::diff`].
+    pub fn diff_within(
+        &self,
+        base: &CommitId,
+        head: &CommitId,
+        limits: DiffLimits,
+    ) -> Result<Diff, DiffError> {
+        let (old, new) = (self.tree(base)?, self.tree(head)?);
+        let problems = problems_of(&old, &new);
+        let mut comparison = Comparison {
+            repository: self,
+            bytes: limits.bytes.get(),
+            work: limits.work,
+        };
+        let pairs = pairs::changed(old.files, new.files).into_iter();
+        let files = pairs.map(|pair| comparison.change_of(pair));
+        let files = files.collect::<Result<_, _>>()?;
+        let pull_request = PullRequestId {
+            base: base.clone(),
+            head: head.clone(),
+        };
+        Ok(Diff::new(pull_request, files, problems)?)
+    }
+}
+
+/// The entries that either Commit leaves out, each once if both leave it out alike.
+fn problems_of(old: &Tree, new: &Tree) -> Vec<Problem> {
+    let only_old = old.problems.iter();
+    let only_old = only_old.filter(|problem| new.problems.binary_search(problem).is_err());
+    new.problems.iter().chain(only_old).cloned().collect()
+}
+
+/// One Diff in the making, and what it may still take.
+struct Comparison<'a> {
+    repository: &'a Repository,
+    bytes: u64,
+    work: u64,
+}
+
+impl Comparison<'_> {
+    fn change_of(&mut self, pair: Pair) -> Result<FileChange, DiffError> {
+        let (path, status, content, hunks) = match pair {
+            Pair::Added(new) => {
+                let (content, hunks) = self.compare(None, Some(&new))?;
+                (new.path, FileStatus::Added, content, hunks)
+            }
+            Pair::Deleted(old) => {
+                let (content, hunks) = self.compare(Some(&old), None)?;
+                (old.path, FileStatus::Deleted, content, hunks)
+            }
+            Pair::Both { old, new } => {
+                let (content, hunks) = self.compare(Some(&old), Some(&new))?;
+                (new.path, FileStatus::Modified, content, hunks)
+            }
+        };
+        Ok(FileChange::new(path, status, content, hunks)?)
+    }
+
+    /// Text only if both sides are, and only text has Hunks. A side that isn't there is an
+    /// empty text.
+    fn compare(
+        &mut self,
+        old: Option<&TreeFile>,
+        new: Option<&TreeFile>,
+    ) -> Result<(Content, Vec<Hunk>), DiffError> {
+        let (old_content, old) = self.read(old)?;
+        let (new_content, new) = self.read(new)?;
+        // Of two reasons to be no text, the first of these is given.
+        let reasons = [
+            Content::Submodule,
+            Content::Link,
+            Content::TooLarge,
+            Content::Binary,
+        ];
+        let mut reasons = reasons.into_iter();
+        match reasons.find(|reason| [old_content, new_content].contains(reason)) {
+            Some(reason) => Ok((reason, Vec::new())),
+            None => Ok((Content::Text, lines::hunks(&old, &new, &mut self.work)?)),
+        }
+    }
+
+    /// What stands on one side, and its bytes if it is a File that isn't too large.
+    fn read(&mut self, file: Option<&TreeFile>) -> Result<(Content, Vec<u8>), DiffError> {
+        let Some(file) = file else {
+            return Ok((Content::Text, Vec::new()));
+        };
+        match file.mode {
+            FileMode::Link => return Ok((Content::Link, Vec::new())),
+            FileMode::Submodule => return Ok((Content::Submodule, Vec::new())),
+            FileMode::Regular | FileMode::Executable => {}
+        }
+        self.spend(LOOK)?;
+        match self.repository.blob(&file.blob)? {
+            Blob::TooLarge(_) => Ok((Content::TooLarge, Vec::new())),
+            Blob::Bytes(bytes) => {
+                self.spend(bytes.len() as u64)?;
+                Ok((Content::of(&bytes), bytes))
+            }
+        }
+    }
+
+    fn spend(&mut self, bytes: u64) -> Result<(), DiffError> {
+        self.bytes = self
+            .bytes
+            .checked_sub(bytes)
+            .ok_or(DiffError::TooManyBytes)?;
+        Ok(())
+    }
+}
