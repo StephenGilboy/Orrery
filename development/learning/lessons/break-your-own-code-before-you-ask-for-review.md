@@ -8,14 +8,14 @@ evidence: ["https://github.com/StephenGilboy/Orrery/pull/9", "https://github.com
 ---
 
 ## What happened
-CORE-0001, the shared model, came in three pull requests, and the first code review of each asked for changes. The reviewers broke the code on purpose, 269 times in all and one change at a time. In 22 cases every test still passed. A few of those changed nothing that can be seen; the rest were gaps in the tests, and only the third review found a fault in the code itself. For the first pull request the builder had done the same before the review, and found three gaps in a minute.
+CORE-0001, the shared model, came in three pull requests, and the first code review of each asked for changes. The reviewers broke the code on purpose, 269 times in those three reviews and one change at a time. In 22 cases every test still passed. A few of those changed nothing that can be seen; the rest were gaps in the tests, and only the third review found a fault in the code itself. Before the reviews of the second and the third, the builder had done the same, and found three gaps and then two. The reviews of both still found more.
 
 The tests were also larger than planned: 640 lines where the plan of the first pull request said 220. PLAT-0001 had gone the same way, with 820 where its plan said 330.
 
 ## What we learned
-A test that passes shows that the code does something right, not that the test would notice if it stopped. A small script that flips a comparison, changes a number or drops a call, runs the tests and undoes the change finds most of the gaps in a minute, where a review round costs far more.
+A test that passes shows that the code does something right, not that the test would notice if it stopped. A small script that flips a comparison, changes a number or drops a call, runs the tests and undoes the change finds some of the gaps in a minute, where each one left for the review costs part of a round.
 
-It does not find them all. CORE-0005's builder ran such a script, and the reviews still found rules that no test held: a filter left out, a path looked up in the wrong Snapshot. So after the script, go through the rules by hand and ask of each which test fails without it.
+It does not find them all, and a clean run proves little. CORE-0005's builder ran such a script, and the reviews still found rules that no test held: a filter left out, a path looked up in the wrong Snapshot. So after the script, go through the rules by hand and ask of each which test fails without it.
 
 Estimates went wrong because they counted rules, and tests are written per case. Count the cases, or take two to three times the first guess.
 
