@@ -3,6 +3,7 @@ id: GIT-0001
 context: git
 epic: GIT
 title: The Diff between two Commits
+status: done
 type: shell
 wave: 3
 branch: story/GIT-0001-diff
