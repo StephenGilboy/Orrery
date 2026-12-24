@@ -17,7 +17,7 @@ acceptance:
   - "A change only in the body is body, a pure deletion included; only in the doc is doc only; only in the signature is signature"
   - "Signature and body is signature, and doc and body is body"
   - "A Function only in the head is added and one only in the base is removed; one in both with no changed line is not reported"
-  - "A Hunk that spans two Functions is split between them by line, and a line inside a nested Function counts for the innermost only"
+  - "A Hunk that spans two Functions is split between them by line, and a line inside a nested Function counts for the innermost only; asked by side and number, each changed line names its Function change, or none"
   - "A Hunk outside every Function stays with its File"
   - "In a File renamed with one edited body, one Function is body and no other is reported"
   - "A change in a test function inside a code File carries the test flag, and the File stays code"
@@ -32,7 +32,7 @@ tasks:
 A real change is told apart from a reworded comment. In #565 that is the difference between the one Function that behaves differently and the one whose description was brought up to date.
 
 ## Interface
-In: a `Diff` and the Functions of both Snapshots. Out: the `FunctionChange`s, and per File the lines that belong to no Function.
+In: a `Diff` and the Functions of both Snapshots. Out: the `FunctionChange`s, and per File the lines that belong to no Function. It can also say which Function change an added or a removed line belongs to, or none: CORE-0009 uses that, so the rule is written once.
 
 ## Notes
 The generated input for the last line must keep Hunks and Functions inside the File's lines, or the property says nothing.

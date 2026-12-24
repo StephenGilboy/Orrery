@@ -35,7 +35,7 @@ What you read in the diff pane is put together by one rule, tested apart from an
 In: a File's Hunks, its base text and its head text. Out: runs of lines, each `Added`, `Removed` or `Context` with its numbers and its text.
 
 ## Notes
-The number of context lines is a constant of the Core, 3. A carriage return at the end of a line stays part of its text.
+The number of context lines is a constant of the Core, 3. CORE-0009 comes after this and hides some changes before the runs are picked, or gives the whole File in one run, so keep putting the lines in order apart from picking the runs. A carriage return at the end of a line stays part of its text.
 
 ## Out of scope
-Highlighting syntax or changed words.
+Highlighting syntax or changed words. Hiding a change, and the whole File (CORE-0009).

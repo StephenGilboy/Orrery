@@ -12,7 +12,7 @@ paths:
   - "crates/service/src/socket/**"
   - crates/service/tests/socket.rs
 depends_on: [SVC-0005, MCP-0002]
-decisions: [D-07, D-20, D-50, D-52, D-53]
+decisions: [D-07, D-20, D-50, D-52, D-53, D-73]
 blocked_by_oq: []
 acceptance:
   - "Messages are one JSON value a line, and each of the six returns what the matching query or command of SVC-0005 or SVC-0003 returns"
@@ -35,7 +35,7 @@ tasks:
 The Narrator can do exactly six things, and any other program running as you can do no more. Your Understood marks are worth something only because nothing but the window can set them.
 
 ## Interface
-The closed list: `pull_request`, `steps`, `step`, `function_source`, `set_narration` and `move_marker`. The message types are public, because `mcp` uses them; the client is MCP-0001's.
+The closed list: `pull_request`, `steps`, `step`, `function_source`, `set_narration` and `move_marker`. `step` asks the diff query with nothing hidden and three lines of context, and has no field to ask otherwise (D-73). The message types are public, because `mcp` uses them; the client is MCP-0001's.
 
 ## Notes
 - Its review is two rounds and security-minded. `## Research` in the plan is required.
