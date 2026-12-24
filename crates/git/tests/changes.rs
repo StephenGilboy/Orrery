@@ -317,9 +317,28 @@ mod hunks_and_totals {
             ("\n\n\n", "\n\n", "+0 -1 3-3>none"),
             ("a\nb\n", "", "+0 -2 1-2>none"),
             ("", "a\nb", "+2 -0 none>1-2"),
+            // Git's histogram diff gives none>1-3 2-4>none.
+            (
+                "d\nc\nc\nb\n",
+                "c\na\nc\nd\n",
+                "+2 -2 1-1>none none>2-2 4-4>4-4",
+            ),
         ] {
             assert_eq!(told_of(old.as_bytes(), new.as_bytes()), expected, "{old:?}");
         }
+    }
+
+    #[test]
+    fn a_search_that_takes_long_is_cut_off_where_git_cuts_it_off() {
+        let text = |step: u32| -> String {
+            let lines = 0..3_000_u32;
+            lines
+                .map(|at| format!("{}\n", (at * at + step * at) / 7 % 50))
+                .collect()
+        };
+        let given = told_of(text(1).as_bytes(), text(5).as_bytes());
+        // With git's --minimal it is 2,108.
+        assert!(given.starts_with("+2112 -2112 "), "{given}");
     }
 
     #[test]
