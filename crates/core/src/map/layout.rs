@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::grid::{Unplaced, fill, place, plates, rows};
+use super::label;
 use super::{
     Block, BlockId, BlockState, Kinds, Label, MapError, PackageState, PlateName, Scene, SlotTable,
 };
@@ -127,8 +128,9 @@ fn add<'a>(
 /// The Blocks of the Packages, by slot, and how many rows they fill.
 fn packages_plate(change: &Change<'_>, drawn: &Drawn<'_>, slots: &SlotTable) -> (Vec<Block>, u32) {
     let (in_base, in_head) = (lines_by_package(change.base), lines_by_package(change.head));
+    let labels = label::of_packages(drawn.values().map(|(package, _)| *package));
     let mut placed = BTreeMap::new();
-    for (root, (package, state)) in drawn {
+    for ((root, (_, state)), label) in drawn.iter().zip(labels) {
         let id = BlockId::package(root);
         // The table was given a slot for each of them.
         let Some(slot) = slots.slot(None, &id) else {
@@ -142,7 +144,7 @@ fn packages_plate(change: &Change<'_>, drawn: &Drawn<'_>, slots: &SlotTable) -> 
             id,
             parent: None,
             lines: lines.get(root).copied().unwrap_or(0),
-            label: Label::new(package.name(), package.name()),
+            label,
             state: BlockState::Package(*state),
         };
         placed.insert(slot, place(PlateName::Packages, slot, package));
@@ -197,7 +199,11 @@ fn draw_file(change: &Change<'_>, file: &FileChange, lines: u64) -> Unplaced {
         id: BlockId::file(file.path()),
         parent: Some(BlockId::package(change.package_of(file).root())),
         lines,
-        label: Label::new(path.rsplit('/').next().unwrap_or(path), path),
+        label: Label::new(
+            PlateName::Files,
+            path.rsplit('/').next().unwrap_or(path),
+            path,
+        ),
         state: BlockState::File {
             kind: (change.kind_of)(file.path()),
             is_removed: *file.status() == FileStatus::Deleted,
@@ -239,7 +245,7 @@ fn functions_in_order(
             id: block,
             parent: Some(BlockId::file(file.path())),
             lines: u64::from(last.get() - first.get()) + 1,
-            label: Label::new(last_part(&id.name), id.name.as_str()),
+            label: Label::new(PlateName::Functions, last_part(&id.name), id.name.as_str()),
             state: BlockState::Function {
                 edit: edited.edit(),
                 is_test: edited.is_test() || is_in_tests,

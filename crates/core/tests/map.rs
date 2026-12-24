@@ -247,7 +247,7 @@ fn package_block(
         width: 150.0,
         depth: 74.0,
         height,
-        label: Label::new(name, name),
+        label: Label::new(PlateName::Packages, name, name),
         state: BlockState::Package(state),
     }
 }
@@ -716,6 +716,7 @@ mod packages_plate {
             (vec![("a.rs", 29_999)], 29.999),
             (vec![("a.rs", 30_000)], 30.0),
             (vec![("a.rs", 30_001)], 30.0),
+            (vec![("a.rs", 1 << 32)], 30.0),
             (vec![("a.rs", u64::MAX), ("b.rs", 1)], 30.0),
             (
                 vec![
@@ -767,6 +768,7 @@ mod packages_plate {
         ] {
             let (scene, _) = lay_out(&change, &slots(&[("", slot)])).unwrap();
             assert_eq!(scene.plates, plates([depth, 90.0, 122.0]));
+            assert_eq!(scene.blocks[0].y, depth - 90.0);
         }
     }
 
@@ -872,7 +874,7 @@ mod files_and_functions {
             width: 800.0 / 3.0 - 12.0,
             depth: 74.0,
             height,
-            label: Label::new(at.rsplit('/').next().unwrap(), at),
+            label: Label::new(PlateName::Files, at.rsplit('/').next().unwrap(), at),
             state: BlockState::File { kind, is_removed },
         }
     }
@@ -893,7 +895,7 @@ mod files_and_functions {
             width: 800.0 / 3.0 - 12.0,
             depth: 106.0,
             height,
-            label: Label::new(label, name),
+            label: Label::new(PlateName::Functions, label, name),
             state: BlockState::Function { edit, is_test },
         }
     }
@@ -1391,30 +1393,319 @@ mod files_and_functions {
 mod labels {
     use super::*;
 
+    use PackageKind::{Crate, Npm};
+    use PlateName::{Files, Functions, Packages as PackagesPlate};
+
+    fn lines(label: &Label) -> Vec<&str> {
+        label.lines().collect()
+    }
+
     #[test]
-    fn a_label_over_24_characters_is_its_first_23_and_an_ellipsis() {
-        for (text, short) in [
-            ("a", "a"),
-            ("abcdefghijklmnopqrstuvwx", "abcdefghijklmnopqrstuvwx"),
-            ("abcdefghijklmnopqrstuvwxy", "abcdefghijklmnopqrstuvw…"),
-            ("éééééééééééééééééééééééé", "éééééééééééééééééééééééé"),
-            ("ééééééééééééééééééééééééé", "ééééééééééééééééééééééé…"),
+    fn a_name_too_long_for_a_line_is_broken_after_the_last_joint_that_fits() {
+        for (plate, name, expected) in [
+            (PackagesPlate, "a", &["a"][..]),
+            // 14 characters fit on a Package, and 20 on the others.
+            (PackagesPlate, "abcdefghijklmn", &["abcdefghijklmn"]),
+            (PackagesPlate, "abcdefghijklmno", &["abcdefghijklmn", "o"]),
+            (PackagesPlate, "a-bcdefghijklm", &["a-bcdefghijklm"]),
+            (PackagesPlate, "repertoire-wasm", &["repertoire-", "wasm"]),
+            (Files, "a-name.of_twenty.txt", &["a-name.of_twenty.txt"]),
+            (
+                Files,
+                "a-name.of_twenty1.txt",
+                &["a-name.of_twenty1.", "txt"],
+            ),
+            (
+                Functions,
+                "abcdefghijklmnopqrstuvwxyzabcd",
+                &["abcdefghijklmnopqrst", "uvwxyzabcd"],
+            ),
+            // Each of the joints, and the last of them.
+            (PackagesPlate, "abc-defghijklmn", &["abc-", "defghijklmn"]),
+            (PackagesPlate, "abc_defghijklmn", &["abc_", "defghijklmn"]),
+            (PackagesPlate, "abc.defghijklmn", &["abc.", "defghijklmn"]),
+            (PackagesPlate, "abc/defghijklmn", &["abc/", "defghijklmn"]),
+            (PackagesPlate, "abc:defghijklmn", &["abc:defghijklm", "n"]),
+            (
+                PackagesPlate,
+                "a/b-c.d_efghijklm",
+                &["a/b-c.d_", "efghijklm"],
+            ),
+            // The joint is the last character that fits, and the first that does not.
+            (PackagesPlate, "abcdefghijklm-n", &["abcdefghijklm-", "n"]),
+            (PackagesPlate, "abcdefghijklmn-", &["abcdefghijklmn", "-"]),
+            (PackagesPlate, "a-cdefghijklmn-", &["a-", "cdefghijklmn-"]),
+            // More than one byte to a letter.
+            (PackagesPlate, "éééééééééééééé", &["éééééééééééééé"]),
+            (PackagesPlate, "ééééééééééééééé", &["éééééééééééééé", "é"]),
+            (PackagesPlate, "ééé-ééééééééééé", &["ééé-", "ééééééééééé"]),
         ] {
-            let label = Label::new(text, "crates/the whole of it");
-            assert_eq!(label.short(), short);
+            let label = Label::new(plate, name, "crates/the whole of it");
+            assert_eq!(lines(&label), expected, "{name}");
             assert_eq!(label.full(), "crates/the whole of it");
         }
     }
 
     #[test]
-    fn a_package_is_called_by_its_name_and_keeps_the_whole_of_it() {
-        let packages = [("a", "@orrery/a-package-with-a-long-name")];
-        let (base, head) = (base(&packages, &[]), head(&packages, &[]));
-        let scene = scene(&base, &head, &diff(vec![])).unwrap();
-        assert_eq!(scene.blocks[1].label.short(), "@orrery/a-package-with-…");
+    fn a_second_line_that_is_still_too_long_is_an_ellipsis_and_the_end() {
+        for (plate, name, expected) in [
+            (
+                Functions,
+                "given_a_token_allowing_the_tool_when_claims_are_built_then_audience_scopes_and_times_are_the_routed_motifs",
+                ["given_a_token_", "…the_routed_motifs"],
+            ),
+            // A rest as long as the line, and one longer.
+            (
+                PackagesPlate,
+                "abc-defghijklmnopq",
+                ["abc-", "defghijklmnopq"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklmnopqr",
+                ["abc-", "…fghijklmnopqr"],
+            ),
+            (
+                Files,
+                "abc-defghijklmnopqrstuvwxyz",
+                ["abc-", "…hijklmnopqrstuvwxyz"],
+            ),
+            // Only what stands before the first joint goes.
+            (
+                PackagesPlate,
+                "abc-defghijklmno.ijk-lm_nopq",
+                ["abc-", "…ijk-lm_nopq"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklmno/pqrstuv",
+                ["abc-", "…pqrstuv"],
+            ),
+            // The first of the 13 characters kept is a joint, or the last that is not kept.
+            (
+                PackagesPlate,
+                "abc-defghijklmno-pqrstuvwxyza",
+                ["abc-", "…pqrstuvwxyza"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklmno-pqrstuvwxyzab",
+                ["abc-", "…pqrstuvwxyzab"],
+            ),
+            // A name that ends in a joint keeps its end.
+            (
+                PackagesPlate,
+                "abc-defghijklmnopqrstu_",
+                ["abc-", "…jklmnopqrstu_"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklmnopqrst__",
+                ["abc-", "…jklmnopqrst__"],
+            ),
+            (
+                PackagesPlate,
+                "abc-defghijklm_nopqrst_",
+                ["abc-", "…nopqrst_"],
+            ),
+            (
+                PackagesPlate,
+                "ééé-éééééééééééééééé",
+                ["ééé-", "…ééééééééééééé"],
+            ),
+            (
+                PackagesPlate,
+                "------------------------------",
+                ["--------------", "…-------------"],
+            ),
+        ] {
+            let label = Label::new(plate, name, name);
+            assert_eq!(lines(&label), expected, "{name}");
+            assert_eq!(label.full(), name);
+        }
+    }
+
+    /// The label of each Package that is drawn, but for the root: its lines and its full name.
+    fn labels_of(base: &Snapshot, head: &Snapshot, diff: &Diff) -> Vec<(String, String)> {
+        let blocks = on(&scene(base, head, diff).unwrap(), PackagesPlate);
+        let labels = blocks.iter().filter(|b| b.id != package_id("")).map(|b| {
+            let label = &b.label;
+            (lines(label).join("|"), label.full().to_owned())
+        });
+        labels.collect()
+    }
+
+    /// The Snapshot with these Packages, each in a folder that is its number.
+    fn holding(snapshot: &Snapshot, packages: &[(&str, PackageKind)]) -> Snapshot {
+        let folder = |n: usize| path(&format!("p{n:02}"));
+        let packages = packages.iter().enumerate();
+        let packages =
+            packages.map(|(n, (name, kind))| Package::new(folder(n), name, *kind).unwrap());
+        Snapshot::new(
+            snapshot.commit().clone(),
+            Packages::new(packages.collect()).unwrap(),
+            snapshot.files().to_vec(),
+            vec![],
+            vec![],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_scope_that_two_npm_packages_share_is_left_off_unless_two_names_would_be_equal() {
+        for of in [
+            &[
+                ("@polyphony/fugue", Npm, "fugue"),
+                ("@polyphony/counterpoint", Npm, "@polyphony/|counterpoint"),
+                ("counterpoint", Crate, "counterpoint"),
+            ][..],
+            // What is left is broken like any other name, and only what is left counts.
+            &[
+                ("@polyphony/motif-repertoire", Npm, "motif-|repertoire"),
+                ("@polyphony/abcdefghijklmn", Npm, "abcdefghijklmn"),
+            ],
+            // A scope of one Package is a part of its name.
+            &[
+                ("@solo/x", Npm, "@solo/x"),
+                ("@solitary/fugue", Npm, "@solitary/|fugue"),
+                ("x", Crate, "x"),
+            ],
+            // Only `@a/` is shared, so only it is left off.
+            &[
+                ("@a/x", Npm, "x"),
+                ("@a/y", Npm, "y"),
+                ("@b/x", Npm, "@b/x"),
+            ],
+            // Both are shared, and both have an `x`.
+            &[
+                ("@a/x", Npm, "@a/|x"),
+                ("@a/y", Npm, "y"),
+                ("@b/x", Npm, "@b/|x"),
+                ("@b/z", Npm, "z"),
+            ],
+            // A crate has no scope, whatever it is called.
+            &[("@a/x", Npm, "@a/x"), ("@a/y", Crate, "@a/y")],
+            &[
+                ("@a/x", Npm, "x"),
+                ("@a/y", Npm, "y"),
+                ("@a/z", Crate, "@a/z"),
+            ],
+            // Nor has a name without an `@` at the start or without a `/`.
+            &[("a@b/x", Npm, "a@b/x"), ("a@b/y", Npm, "a@b/y")],
+            &[("@ax", Npm, "@ax"), ("@ay", Npm, "@ay")],
+            // Nothing comes after this one.
+            &[("@a/", Npm, "@a/"), ("@a/x", Npm, "@a/x")],
+            &[("@a/", Npm, "@a/"), ("@a/x", Npm, "x"), ("@a/y", Npm, "y")],
+            // It ends at the first `/`.
+            &[("@a/b/x", Npm, "b/x"), ("@a/c/x", Npm, "c/x")],
+            &[("@a/(root)", Npm, "@a/|(root)"), ("@a/y", Npm, "y")],
+        ] {
+            let packages: Vec<_> = of.iter().map(|(name, kind, _)| (*name, *kind)).collect();
+            let (base, head) = (base(&[], &[]), holding(&head(&[], &[]), &packages));
+            let expected: Vec<_> = of
+                .iter()
+                .map(|(name, _, label)| (label.to_string(), name.to_string()))
+                .collect();
+            assert_eq!(labels_of(&base, &head, &diff(vec![])), expected);
+        }
+    }
+
+    #[test]
+    fn a_scope_that_is_kept_and_the_name_after_it_are_each_cut_to_14_characters() {
+        for (scope, name, expected) in [
+            ("@long-organisation/", "x", ["@long-organis…", "x"]),
+            ("@twelve-char/", "x", ["@twelve-char/", "x"]),
+            ("@twelve-chars/", "x", ["@twelve-chars/", "x"]),
+            ("@twelve-charss/", "x", ["@twelve-chars…", "x"]),
+            ("@éééééééééééé/", "x", ["@éééééééééééé/", "x"]),
+            ("@ééééééééééééé/", "x", ["@éééééééééééé…", "x"]),
+            // There is no third line for a joint to break the name to.
+            ("@a/", "repertoire-was", ["@a/", "repertoire-was"]),
+            ("@a/", "repertoire-wasm", ["@a/", "…wasm"]),
+            ("@a/", "abcdefghijklmno", ["@a/", "…cdefghijklmno"]),
+        ] {
+            let full = format!("{scope}{name}");
+            let other = format!("{scope}other");
+            let packages = [(full.as_str(), Npm), (&other, Npm), (name, Crate)];
+            let (base, head) = (base(&[], &[]), holding(&head(&[], &[]), &packages));
+            let labels = labels_of(&base, &head, &diff(vec![]));
+            assert_eq!(labels[0], (expected.join("|"), full.clone()));
+            assert_eq!(labels[1], ("other".to_owned(), other.clone()));
+            assert_eq!(
+                Label::under_scope(scope, name, &full)
+                    .lines()
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn a_package_that_only_the_base_has_counts_for_the_scopes_if_it_is_drawn() {
+        for (packages, drawn, not_drawn) in [
+            // Without the one that is gone, no other has the scope.
+            (
+                &[("@a/x", Npm), ("@a/y", Npm)][..],
+                &["x", "y"][..],
+                &["@a/x"][..],
+            ),
+            // Without the crate that is gone, no other is called `x`.
+            (
+                &[("@a/x", Npm), ("@a/y", Npm), ("x", Crate)],
+                &["@a/|x", "y", "x"],
+                &["x", "y"],
+            ),
+        ] {
+            // The last is gone, and is drawn if a File was deleted in it.
+            let last = packages.len() - 1;
+            let gone = format!("p{last:02}/f.rs");
+            let before = holding(&base(&[], &[(&gone, 1)]), packages);
+            let after = holding(&head(&[], &[]), &packages[..last]);
+            for (changes, expected) in [
+                (vec![(gone.as_str(), FileStatus::Deleted)], drawn),
+                (vec![], not_drawn),
+            ] {
+                let labels = labels_of(&before, &after, &diff(changes)).into_iter();
+                let labels: Vec<_> = labels.map(|(label, _)| label).collect();
+                assert_eq!(labels, expected);
+            }
+        }
+    }
+
+    /// The labels when the folder `old` became `p00`: the Package as it is now, the others of the
+    /// head, and the Package as it was.
+    fn labels_after_a_move(of: &[(&str, PackageKind)]) -> Vec<String> {
+        let (name, kind) = of[0];
+        let was = Package::new(path("old"), name, kind).unwrap();
+        let before = base(&[], &[("old/f.rs", 1)]);
+        let before = Snapshot::new(
+            commit('a'),
+            Packages::new(vec![was]).unwrap(),
+            before.files().to_vec(),
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        let after = holding(&head(&[], &[("p00/f.rs", 1)]), of);
+        let diff = diff(vec![("p00/f.rs", renamed("old/f.rs"))]);
+        let mut blocks = on(&scene(&before, &after, &diff).unwrap(), PackagesPlate);
+        blocks.retain(|block| block.id != package_id(""));
+        blocks.sort_by_key(|block| block.id == package_id("old"));
+        blocks.iter().map(|b| lines(&b.label).join("|")).collect()
+    }
+
+    #[test]
+    fn a_package_whose_folder_was_renamed_does_not_keep_its_scope_for_itself() {
+        // Alone it is two Packages with one scope.
+        assert_eq!(labels_after_a_move(&[("@a/x", Npm)]), ["x", "x"]);
         assert_eq!(
-            scene.blocks[1].label.full(),
-            "@orrery/a-package-with-a-long-name"
+            labels_after_a_move(&[("@a/x", Npm), ("@a/y", Npm)]),
+            ["x", "y", "x"]
+        );
+        // A crate has the name too.
+        assert_eq!(
+            labels_after_a_move(&[("@a/x", Npm), ("x", Crate)]),
+            ["@a/|x", "x", "@a/|x"]
         );
     }
 
@@ -1422,7 +1713,10 @@ mod labels {
     fn a_package_both_have_is_called_by_its_name_in_the_head() {
         let (base, head) = (base(&[("p", "old")], &[]), head(&[("p", "new")], &[]));
         let scene = scene(&base, &head, &diff(vec![])).unwrap();
-        assert_eq!(scene.blocks[1].label, Label::new("new", "new"));
+        assert_eq!(
+            scene.blocks[1].label,
+            Label::new(PackagesPlate, "new", "new")
+        );
     }
 
     #[test]
@@ -1431,12 +1725,13 @@ mod labels {
         let files = [("README.md", 1), (at, 1)];
         let diff = diff(files.map(|(at, _)| (at, FileStatus::Added)).to_vec());
         let scene = scene(&base(&[], &[]), &head(&[], &files), &diff).unwrap();
-        let labels = on(&scene, PlateName::Files).into_iter().map(|b| b.label);
+        let blocks = on(&scene, Files);
+        let labels = blocks.iter().map(|b| (lines(&b.label), b.label.full()));
         assert_eq!(
             labels.collect::<Vec<_>>(),
             [
-                Label::new("README.md", "README.md"),
-                Label::new("a_file_with_a_rather_lo…", at),
+                (vec!["README.md"], "README.md"),
+                (vec!["a_file_with_a_", "rather_long_name.rs"], at),
             ]
         );
     }
@@ -1455,18 +1750,45 @@ mod labels {
             ("odd::", "odd::"),
             ("odd.", "odd."),
             ("a::odd.", "a::odd."),
-            ("Type::a_name_of_twenty_four_ch", "a_name_of_twenty_four_ch"),
-            (
-                "Type::a_name_of_twenty_five_chr",
-                "a_name_of_twenty_five_c…",
-            ),
+            ("Type::a_name_of_20_letters", "a_name_of_20_letters"),
+            ("Type::a_name_of_21_letters_", "a_name_of_21_|letters_"),
         ] {
             let head = having(&head(&[], &[("a", 1)]), &[("a", name, 1, 1)]);
             let diff = diff(vec![("a", FileStatus::Added)]);
             let edit = [edited("a", name, FunctionEdit::Added)];
             let scene = scene_with(&base(&[], &[]), &head, &diff, &edit).unwrap();
             let label = &scene.blocks[2].label;
-            assert_eq!((label.short(), label.full()), (short, name));
+            assert_eq!(
+                (lines(label).join("|").as_str(), label.full()),
+                (short, name)
+            );
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..Default::default() })]
+
+        #[test]
+        fn no_line_is_too_long_or_empty_and_both_come_from_the_name(
+            name in "[ab…é_./-]{1,50}|[a-z]{1,8}([-_./][a-z]{1,12}){0,8}",
+            plate in prop::sample::select(vec![PackagesPlate, Files, Functions]),
+        ) {
+            let longest = if plate == PackagesPlate { 14 } else { 20 };
+            let label = Label::new(plate, &name, &name);
+            let lines = lines(&label);
+            for line in &lines {
+                prop_assert!((1..=longest).contains(&line.chars().count()), "{:?}", lines);
+            }
+            prop_assert_eq!(lines.len() == 1, name.chars().count() <= longest);
+            if lines.concat() != name {
+                prop_assert_eq!(lines.len(), 2);
+                prop_assert!(name.starts_with(lines[0]));
+                let end = lines[1].strip_prefix('…').unwrap();
+                prop_assert!(!end.is_empty() && name.ends_with(end));
+                // Something is left out, and not without need.
+                let rest = &name[lines[0].len()..];
+                prop_assert!(rest.chars().count() > longest);
+            }
         }
     }
 

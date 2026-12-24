@@ -12,6 +12,7 @@ fixtures = []
 [dependencies]
 core-rules.workspace = true
 gix.workspace = true
+gix-imara-diff.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
