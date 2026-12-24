@@ -2,7 +2,7 @@
 
 APP-0001, Dec 24, 2026. Rust 1.100.1, egui, eframe and egui_kittest 0.38.1, wgpu 30. The spike drew pull request #565 of Polyphony: its 33 Packages, ten Files and eight Functions, and 200 lines of its diff.
 
-The code is gone from `main`; it is in commit 14e2876, under `spikes/ui/`. D-71 records the outcome for the stack, D-70 the new arrangement.
+The code is gone from `main`; it is in commit 14e2876, under `spikes/ui/`. D-71 records the outcome for the stack. Whether the better arrangement below replaces D-51's is decided apart from it, as D-70.
 
 **In short:** the interface stack draws the map and the diff, and can be tested with no display. On Stephen's Mac mini it is well inside 16 ms a frame. The map of D-51 can't be read, though. Another arrangement of the same Blocks can.
 
