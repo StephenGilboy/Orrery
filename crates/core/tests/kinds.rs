@@ -162,3 +162,14 @@ fn with_no_rules_every_file_is_code() {
         assert_eq!(kind(&rules, path), Kind::Code, "{path}");
     }
 }
+
+#[test]
+fn the_strata_layout_can_ask_the_rules() {
+    let rules = KindRules::default();
+    // The type of `kind_of` in `map::Change`.
+    let kind_of: &dyn Fn(&RepoPath) -> Kind = &|path| rules.kind_of(path);
+    assert_eq!(
+        kind_of(&RepoPath::new("docs/a.md").unwrap()),
+        Kind::PaperTrail
+    );
+}
