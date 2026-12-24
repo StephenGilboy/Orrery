@@ -322,7 +322,7 @@ mod body {
         let ends = given.sections.iter().map(|section| {
             let mut lines = section.text().lines().filter(|line| !line.is_empty());
             let first = lines.next().unwrap();
-            (section.heading().unwrap(), first, lines.last().unwrap())
+            (section.heading().unwrap(), first, lines.next_back().unwrap())
         });
         let expected = [
             (
