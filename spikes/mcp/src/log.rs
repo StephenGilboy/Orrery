@@ -56,7 +56,7 @@ pub struct Log {
 impl Log {
     pub fn new(path: PathBuf) -> Result<Self, String> {
         let file = OpenOptions::new().append(true).create(true).open(&path);
-        // The gate bans std::process, and the process id with it.
+        // The gate lets nothing here ask for the id of the process (D-35).
         let copy = format!("{:016x}", RandomState::new().hash_one(0));
         Ok(Self {
             copy,
