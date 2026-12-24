@@ -14,14 +14,14 @@ paths:
   - crates/service/src/lib.rs
   - crates/service/tests/open.rs
 depends_on: [GIT-0001, GIT-0002, SVC-0002, CORE-0003, CORE-0005, STO-0002]
-decisions: [D-14, D-15, D-25, D-44, D-47, D-48, D-53, D-62]
+decisions: [D-14, D-15, D-25, D-44, D-47, D-48, D-53, D-65]
 blocked_by_oq: []
 acceptance:
   - "The summary gives the id, title and number, the message's sections, the problems, and Files and line totals per Kind equal to the written values"
   - "Three Steps come back, and the Hunks of Step 1 are exactly the code File's"
   - "Step 1's two Function changes are one body and one doc only, on the expected names, and Step 2's six are one body, three added and two removed, so the Scene marks eight Functions Blocks"
   - "Opening the same Pull request again parses zero Files"
-  - "The slot table is read from the store, handed to the Core and saved again; a Part first seen in a later Pull request does not move the earlier ones"
+  - "The slot table is read from the store, handed to the Core and saved again; a Package first seen in a later Pull request does not move the earlier ones"
   - "Each of the stages git, index and core writes one log line with a duration, and the same durations and counts come back with the answer"
   - "NotARepository, UnknownCommit, MissingObject, NoParent and EmptyChange come back as typed errors, and after each the slot table is as it was"
   - "A state file that was damaged and moved aside comes back as a warning beside a complete answer"
