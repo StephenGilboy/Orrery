@@ -18,7 +18,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Plate | One Level drawn as a flat sheet that holds Blocks. |
 | Block | One System, File or Function on a Plate. Its height is its Weight. |
 | Weight | A measure shown as height or tint. In slice 1a: lines of code. |
-| Scene | The finished list of Plates and Blocks, with positions, that the Core hands the interface to draw. |
+| Scene | The finished list of Plates and Blocks, with positions and the Block each one belongs to, that the Core hands the interface to draw. |
 | Pull request | Two Commits, a base and a head, plus the message that came with the head. |
 | Change set | The Files and Hunks that differ between base and head. |
 | Hunk | One run of removed and added lines in one File. |

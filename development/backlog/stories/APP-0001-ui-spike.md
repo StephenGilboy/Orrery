@@ -20,7 +20,8 @@ acceptance:
   - "Its test renders that window with no display attached and matches a stored image, in the gate's container and on the CI runner"
   - "A test finds the Next step button through the accessibility tree and activates it"
   - "The spike prints the 95th-percentile frame time over 600 frames of a map of 300 Blocks with 60 labels; run on Stephen's Mac mini it is under 16 ms"
-  - "A one-page note records the frame time and the machine, cold and warm build times and the spike's line count"
+  - "It also prints, as a number to report and not a limit, the 95th-percentile frame time over 600 frames of a steady zoom through 3,000 Blocks on which every label in view changes size on every frame, and how many labels were drawn"
+  - "A one-page note records both frame times and the machine, cold and warm build times and the spike's line count"
   - "The last pull request records the outcome as a decision and deletes spikes/ui/; a fail goes to Stephen, and APP-0002 does not start"
 tasks:
   - "The window"
@@ -40,6 +41,8 @@ Everything in the window rests on one choice: Rust, egui and wgpu. This proves i
 - The names come from the manifests at `bafd109`, typed into the spike.
 - An agent runs it on the Mac mini from the pushed branch (D-43). It first checks for the Rust toolchain there with `rustc --version`. Only if it is missing is there a task for Stephen, HUMAN-07: one command to install it, about 5 minutes, or his OK for the agent to do it. Until then the rest of the story goes on.
 - `egui_kittest` renders through wgpu, so the image needs a software Vulkan driver. That it gives the same image locally and in CI is what the second line finds out.
+
+- The zoom is measured because egui may be weak there, and it is cheap to find out while the window is being proved. In epaint 0.38.1, read on Dec 24, 2026, a glyph is kept in the atlas by its exact size in pixels (`text/glyph_atlas.rs`), so a label that changes size on every frame is drawn into the atlas again on every frame. When the atlas is more than 80% full, it and every laid-out text are thrown away at the start of the next frame (`Fonts::begin_pass`). Check this against the version the spike pins. If the number is over 16 ms, the note says so and names one way round it, such as a few fixed label sizes or labels drawn by wgpu. It does not fail the spike, and it promises no zoom in the app.
 
 ## Out of scope
 Code that the app keeps.
