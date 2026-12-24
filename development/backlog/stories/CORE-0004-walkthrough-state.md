@@ -11,7 +11,7 @@ paths:
   - "crates/core/src/walk/**"
   - crates/core/tests/walk.rs
 depends_on: [CORE-0001]
-decisions: [D-10, D-20, D-49, D-50, D-62]
+decisions: [D-10, D-20, D-49, D-50, D-65]
 blocked_by_oq: []
 acceptance:
   - "Folding Opened with three Steps, Marker moved to 2 and Understood 1 gives the Marker on Step 2 and progress 1 of 3; with Opened alone the Marker is on Step 1 and progress is 0 of 3"

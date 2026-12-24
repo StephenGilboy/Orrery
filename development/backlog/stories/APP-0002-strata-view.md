@@ -15,10 +15,10 @@ paths:
   - crates/app/tests/strata.rs
   - "crates/app/tests/snapshots/strata/**"
 depends_on: [APP-0001, CORE-0005]
-decisions: [D-01, D-11, D-25, D-28, D-51, D-54, D-61, D-62]
+decisions: [D-01, D-11, D-25, D-28, D-51, D-54, D-61, D-65]
 blocked_by_oq: []
 acceptance:
-  - "The view of a Scene fixture shaped like #565, its 33 Parts and eight Functions included, matches the stored image, and the reviewer has compared that image with development/design/pull-request-view.md"
+  - "The view of a Scene fixture shaped like #565, its 33 Packages and eight Functions included, matches the stored image, and the reviewer has compared that image with development/design/pull-request-view.md"
   - "Every Block is in the accessibility tree with its full name and state, for example claims_for_routed, body changed, and the selected one shows both in full below the map"
   - "With the focus on the map, the selection starts on the first Files Block of the current Step; arrow keys move it to the next Block in that direction and stop at the edge, and Page Up and Page Down move it to the Plate above or below"
   - "Orbit and zoom are bound to the pointer and to keys listed in the view, and reset returns the camera to the values written in the test"

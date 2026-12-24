@@ -13,7 +13,7 @@ paths:
   - "crates/git/src/fixtures/**"
   - crates/git/tests/repo.rs
 depends_on: [CORE-0001]
-decisions: [D-14, D-22, D-35, D-41, D-44]
+decisions: [D-14, D-22, D-35, D-41, D-44, D-65]
 blocked_by_oq: []
 acceptance:
   - "The tree of a Commit lists every File with its path and blob id, equal to the list written in the test; a submodule and a symbolic link are listed, flagged and never followed"
@@ -46,4 +46,4 @@ The fixture builder writes any Commits a test describes: Files with modes and by
 - At trust boundary B1: `development/threat-model.md`.
 
 ## Out of scope
-The Change set (GIT-0001). Titles and history (GIT-0002).
+The Diff (GIT-0001). Titles and history (GIT-0002).

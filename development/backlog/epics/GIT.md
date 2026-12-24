@@ -9,7 +9,7 @@ The story files are what counts. They were cut from the drafts in `development/p
 | Story | Outcome | Depends on |
 | --- | --- | --- |
 | [GIT-0003](../stories/GIT-0003-trees-and-blobs.md) | Opening a Repository, trees, blobs and short ids | CORE-0001 |
-| [GIT-0001](../stories/GIT-0001-change-set.md) | The Change set between two Commits | GIT-0003 |
+| [GIT-0001](../stories/GIT-0001-diff.md) | The Diff between two Commits | GIT-0003 |
 | [GIT-0002](../stories/GIT-0002-commit-as-pull-request.md) | A Commit resolved as a Pull request | GIT-0003 |
 
 ## Later chunks

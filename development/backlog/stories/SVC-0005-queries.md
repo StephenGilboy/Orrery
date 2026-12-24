@@ -12,7 +12,7 @@ paths:
   - "crates/service/src/api/queries/**"
   - crates/service/tests/queries.rs
 depends_on: [SVC-0003, CORE-0007]
-decisions: [D-11, D-15, D-40, D-44, D-52, D-53]
+decisions: [D-11, D-15, D-40, D-44, D-52, D-53, D-65]
 blocked_by_oq: []
 acceptance:
   - "Commits are listed 30 at a time, newest first, with titles and numbers, for the Repository that is open"
