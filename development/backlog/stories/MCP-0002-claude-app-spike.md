@@ -3,6 +3,7 @@ id: MCP-0002
 context: mcp
 epic: MCP
 title: "Spike: one tool called from the Claude app"
+status: done
 type: spike
 wave: 2
 branch: story/MCP-0002-claude-app-spike
