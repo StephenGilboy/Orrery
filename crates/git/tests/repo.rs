@@ -6,9 +6,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use core_rules::model::CommitId;
+use core_rules::model::{BlobId, CommitId};
 use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
-use git::repo::{ByteCount, FileMode, RepoError, Repository, Tree};
+use git::repo::{Blob, ByteCount, FileMode, RepoError, Repository, Tree};
 use proptest::prelude::*;
 
 const HELLO: &str = "ce013625030ba8dba906f756967f9e9ca394464a";
@@ -28,6 +28,19 @@ fn reading<T>(fixture: &Fixture, read: impl FnOnce(&Repository) -> T) -> T {
 
 fn tree_of(fixture: &Fixture, commit: &CommitId) -> Result<Tree, RepoError> {
     reading(fixture, |repo| repo.tree(commit))
+}
+
+fn blob_of(fixture: &Fixture, id: &impl ToString) -> Result<Blob, RepoError> {
+    let id = BlobId::new(&id.to_string()).unwrap();
+    reading(fixture, |repo| repo.blob(&id))
+}
+
+fn resolved(fixture: &Fixture, id: &str) -> Result<CommitId, RepoError> {
+    reading(fixture, |repo| repo.resolve(id))
+}
+
+fn refusal(folder: &Path) -> RepoError {
+    Repository::open(folder).map(|_| ()).unwrap_err()
 }
 
 fn commit(text: &str) -> CommitId {
@@ -63,6 +76,14 @@ fn refused(tree: &Tree) -> Vec<(&str, &str)> {
 
 fn missing(id: &impl ToString) -> RepoError {
     RepoError::MissingObject(id.to_string())
+}
+
+fn unknown(id: &impl ToString) -> RepoError {
+    RepoError::UnknownCommit(id.to_string())
+}
+
+fn not_a_blob(id: &impl ToString) -> RepoError {
+    RepoError::NotABlob(BlobId::new(&id.to_string()).unwrap())
 }
 
 fn damaged(id: &impl ToString) -> RepoError {
@@ -204,6 +225,12 @@ mod security {
         let gone = ObjectId::new(NOWHERE);
         let head = commit_of(&mut fixture, &[("40000", b"gone", &gone)]);
         assert_eq!(tree_of(&fixture, &head), Err(missing(&gone)));
+        assert_eq!(blob_of(&fixture, &gone), Err(missing(&gone)));
+        assert_eq!(resolved(&fixture, NOWHERE), Err(unknown(&NOWHERE)));
+        for file in &tree.files[1..] {
+            let bytes = Blob::Bytes(b"hello\n".to_vec());
+            assert_eq!(blob_of(&fixture, &file.blob), Ok(bytes));
+        }
         assert_eq!(markers(&fixture), Vec::<PathBuf>::new());
     }
 
@@ -244,6 +271,18 @@ mod security {
             ("d\\nr/\\xff\\\\\\n\\u{202e}", bytes),
         ];
         assert_eq!(refused(&tree), expected);
+    }
+
+    #[test]
+    fn given_a_name_with_marks_that_turn_text_when_it_is_refused_then_they_are_escaped() {
+        let marks = "\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+        let mut fixture = Fixture::new().unwrap();
+        let blob = hello(&fixture);
+        let name = format!("ü{marks}/");
+        let head = commit_of(&mut fixture, &[("100644", name.as_bytes(), &blob)]);
+        let tree = tree_of(&fixture, &head).unwrap();
+        let place = format!("ü{}/", marks.escape_unicode());
+        assert_eq!(refused(&tree), [(&*place, "left out: its name holds a /")]);
     }
 
     #[test]
@@ -372,6 +411,92 @@ mod security {
         assert_eq!(paths(&tree_of(&fixture, &own).unwrap()), ["own.rs"]);
     }
 
+    #[test]
+    fn given_a_repository_that_cannot_be_read_when_it_is_opened_then_it_says_why_and_quotes_nothing()
+     {
+        let sha256 = "[core]\n repositoryformatversion = 1\n[extensions]\n objectFormat = sha256\n";
+        let remote = "[remote \"o\"]\n url = https://me:TOKEN@example.invalid/x\n";
+        let quote = format!("[core]\n bare = \"false\n{remote}");
+        let merge = format!("[core]\n bare = false\n<<<<<<< ours\n{remote}");
+        for (config, why) in [
+            (
+                "[core\nbroken",
+                "its config can't be understood near line 1",
+            ),
+            (&quote, "its config can't be understood near line"),
+            (&merge, "its config can't be understood near line 3"),
+            (sha256, "it does not name its objects by SHA-1"),
+            (
+                "[core]\n repositoryformatversion = 9\n",
+                "its format is not 0 or 1",
+            ),
+        ] {
+            let fixture = Fixture::new().unwrap();
+            fixture.raw("config", config.as_bytes()).unwrap();
+            let refusal = refusal(fixture.folder());
+            assert!(!format!("{refusal} {refusal:?}").contains("TOKEN"));
+            let RepoError::CannotOpen { folder, reason } = refusal else {
+                panic!("{config} is refused for something else");
+            };
+            assert_eq!(folder, fixture.folder());
+            assert!(reason.starts_with(why), "{reason}");
+        }
+        // A linked worktree whose Repository is gone.
+        let fixture = Fixture::new().unwrap();
+        let linked = linked_worktree(&fixture);
+        let gone = b"/nowhere/TOKEN\n";
+        fixture.raw("worktrees/linked/commondir", gone).unwrap();
+        let reason = "a file or folder that its .git needs can't be read".to_owned();
+        let folder = linked.clone();
+        assert_eq!(refusal(&linked), RepoError::CannotOpen { folder, reason });
+    }
+
+    #[test]
+    fn given_a_blob_that_is_not_what_its_id_says_when_it_is_read_then_damaged_names_it() {
+        let fixture = Fixture::new().unwrap();
+        let blob = hello(&fixture);
+        for bytes in [
+            &b"blob 6\0jello\n"[..],
+            b"blob 5\0hello\n",
+            b"blob 7\0hello\n",
+            // Any File of up to 2 MB is read, and this one says it is one.
+            b"blob 2000000\0hello\n",
+            b"tree 6\0hello\n",
+            b"nothing",
+        ] {
+            plant(&fixture, &blob, bytes);
+            assert_eq!(blob_of(&fixture, &blob), Err(damaged(&blob)));
+            // It could be the Commit that is meant.
+            assert_eq!(resolved(&fixture, "ce01"), Err(damaged(&blob)));
+            assert_eq!(resolved(&fixture, HELLO), Err(damaged(&blob)));
+        }
+        // What is too large by its header alone is not unpacked.
+        for size in [2_000_001, 999_999_999_999_999_999] {
+            plant(&fixture, &blob, format!("blob {size}\0hello\n").as_bytes());
+            let too_large = Blob::TooLarge(ByteCount::new(size));
+            assert_eq!(blob_of(&fixture, &blob), Ok(too_large));
+            plant(&fixture, &blob, format!("tree {size}\0hello\n").as_bytes());
+            assert_eq!(blob_of(&fixture, &blob), Err(not_a_blob(&blob)));
+            assert_eq!(resolved(&fixture, "ce01"), Err(unknown(&"ce01")));
+        }
+    }
+
+    #[test]
+    fn given_a_blob_replaced_by_another_when_it_is_read_then_its_own_bytes_come_back() {
+        let mut fixture = Fixture::new().unwrap();
+        let blob = hello(&fixture);
+        let other = fixture.object(ObjectKind::Blob, b"other\n").unwrap();
+        let own = fixture.commit(&[], "own", &[]).unwrap();
+        let another = fixture.commit(&[], "another", &[]).unwrap();
+        for (one, by) in [(&blob, &other), (&(&own).into(), &(&another).into())] {
+            let path = format!("refs/replace/{one}");
+            fixture.raw(&path, format!("{by}\n").as_bytes()).unwrap();
+        }
+        let bytes = Blob::Bytes(b"hello\n".to_vec());
+        assert_eq!(blob_of(&fixture, &blob), Ok(bytes));
+        assert_eq!(resolved(&fixture, &own.as_str()[..8]), Ok(own));
+    }
+
     proptest! {
         #[test]
         fn given_any_bytes_as_a_tree_or_a_commit_when_they_are_read_then_nothing_panics(
@@ -390,15 +515,25 @@ mod security {
                 assert_eq!(repo.tree(&commit(odd.as_str())), Err(damaged(&odd)));
             });
         }
+
+        #[test]
+        fn given_any_text_as_an_id_when_it_is_resolved_then_no_commit_comes_back(
+            text in "\\PC{0,6}|[0-9a-fA-F]{0,70}",
+        ) {
+            let mut fixture = Fixture::new().unwrap();
+            let head = fixture.commit(&[], "one", &[]).unwrap();
+            let given = reading(&fixture, |repo| repo.resolve(&text));
+            if text.chars().count() < 4 {
+                assert_eq!(given, Err(RepoError::TooShort(text)));
+            } else if !head.as_str().starts_with(&text.to_lowercase()) {
+                assert_eq!(given, Err(unknown(&text)));
+            }
+        }
     }
 }
 
 mod opening {
     use super::*;
-
-    fn refusal(folder: &Path) -> RepoError {
-        Repository::open(folder).map(|_| ()).unwrap_err()
-    }
 
     #[test]
     fn given_a_folder_that_is_no_checkout_when_it_is_opened_then_not_a_repository_comes_back() {
@@ -465,38 +600,6 @@ mod opening {
             assert_eq!(paths(&tree), ["a.rs"]);
         }
         assert!(fixture.contents().unwrap() == before);
-    }
-
-    #[test]
-    fn given_a_repository_that_cannot_be_read_when_it_is_opened_then_it_says_why_and_quotes_nothing()
-     {
-        let sha256 = "[core]\n repositoryformatversion = 1\n[extensions]\n objectFormat = sha256\n";
-        let remote = "[remote \"o\"]\n url = https://me:TOKEN@example.invalid/x\n";
-        let quote = format!("[core]\n bare = \"false\n{remote}");
-        let merge = format!("[core]\n bare = false\n<<<<<<< ours\n{remote}");
-        for (config, why) in [
-            (
-                "[core\nbroken",
-                "its config can't be understood near line 1",
-            ),
-            (&quote, "its config can't be understood near line"),
-            (&merge, "its config can't be understood near line 3"),
-            (sha256, "it does not name its objects by SHA-1"),
-            (
-                "[core]\n repositoryformatversion = 9\n",
-                "its format is not 0 or 1",
-            ),
-        ] {
-            let fixture = Fixture::new().unwrap();
-            fixture.raw("config", config.as_bytes()).unwrap();
-            let refusal = refusal(fixture.folder());
-            assert!(!format!("{refusal} {refusal:?}").contains("TOKEN"));
-            let RepoError::CannotOpen { folder, reason } = refusal else {
-                panic!("{config} is refused for something else");
-            };
-            assert_eq!(folder, fixture.folder());
-            assert!(reason.starts_with(why), "{reason}");
-        }
     }
 
     #[test]
@@ -641,6 +744,233 @@ mod trees {
         let deep = fixture.commit_of(&deep, &[], "deep").unwrap();
         let expected = "d/".repeat(5_000) + "f";
         assert!(paths(&tree_of(&fixture, &deep).unwrap()) == [expected]);
+    }
+}
+
+mod blobs {
+    use super::*;
+
+    #[test]
+    fn a_blob_comes_back_byte_for_byte() {
+        let fixture = Fixture::new().unwrap();
+        for bytes in [&b"hello\n"[..], b"", b"\0\xff\r\n"] {
+            let id = fixture.object(ObjectKind::Blob, bytes).unwrap();
+            let same = Blob::Bytes(bytes.to_vec());
+            assert_eq!(blob_of(&fixture, &id), Ok(same));
+        }
+        // It is read as it is stored: the same bytes that a link and a File have.
+        assert_eq!(blob_of(&fixture, &EMPTY), Ok(Blob::Bytes(Vec::new())));
+    }
+
+    #[test]
+    fn a_blob_of_two_million_bytes_is_read_and_one_with_a_byte_more_is_too_large() {
+        let fixture = Fixture::new().unwrap();
+        let mut bytes = vec![b'x'; 2_000_000];
+        let id = fixture.object(ObjectKind::Blob, &bytes).unwrap();
+        assert!(blob_of(&fixture, &id) == Ok(Blob::Bytes(bytes.clone())));
+        bytes.push(b'x');
+        let id = fixture.object(ObjectKind::Blob, &bytes).unwrap();
+        let too_large = Blob::TooLarge(ByteCount::new(2_000_001));
+        assert_eq!(blob_of(&fixture, &id), Ok(too_large));
+    }
+
+    #[test]
+    fn the_id_of_anything_else_is_not_a_blob() {
+        let mut fixture = Fixture::new().unwrap();
+        let tree = fixture.tree(&[]).unwrap();
+        let tag = fixture.object(ObjectKind::Tag, b"a tag").unwrap();
+        let head = fixture.commit_of(&tree, &[], "one").unwrap();
+        for id in [tree, tag, (&head).into()] {
+            assert_eq!(blob_of(&fixture, &id), Err(not_a_blob(&id)));
+        }
+    }
+
+    #[test]
+    fn a_blob_that_is_not_there_is_a_missing_object_in_a_shallow_clone_too() {
+        let fixture = Fixture::new().unwrap();
+        // The second is an id by SHA-256, which no object here has.
+        let ids = [NOWHERE.to_owned(), "1".repeat(64)];
+        for id in &ids {
+            assert_eq!(blob_of(&fixture, id), Err(missing(id)));
+        }
+        fixture.raw("shallow", b"").unwrap();
+        for id in &ids {
+            assert_eq!(blob_of(&fixture, id), Err(missing(id)));
+        }
+    }
+}
+
+mod short_ids {
+    use super::*;
+
+    /// Three Commits, a blob and a tag that share four digits. Their texts were searched for.
+    /// All but the last Commit share five.
+    fn alike() -> (Fixture, [CommitId; 3]) {
+        let mut fixture = Fixture::new().unwrap();
+        let one = fixture.commit(&[], "one", &[]).unwrap();
+        let two = fixture.commit(&[], "119109", &[]).unwrap();
+        fixture.object(ObjectKind::Blob, b"33094").unwrap();
+        let tag = format!(
+            "object {one}\ntype commit\ntag 6106\ntagger Somebody <> 1700000000 +0000\n\nx\n"
+        );
+        fixture.object(ObjectKind::Tag, tag.as_bytes()).unwrap();
+        let mut other = Fixture::new().unwrap();
+        other.commit(&[], "one", &[]).unwrap();
+        let three = other.commit(&[], "160344", &[]).unwrap();
+        for (id, start) in [(&one, "ca2db3"), (&two, "ca2db2"), (&three, "ca2d4")] {
+            assert!(id.as_str().starts_with(start));
+        }
+        let path = format!("objects/ca/{}", &three.as_str()[2..]);
+        let bytes = fs::read(other.folder().join(".git").join(&path)).unwrap();
+        fixture.raw(&path, &bytes).unwrap();
+        (fixture, [one, two, three])
+    }
+
+    #[test]
+    fn an_id_of_four_digits_or_more_gives_its_commit() {
+        let mut fixture = Fixture::new().unwrap();
+        let head = fixture.commit(&[], "one", &[]).unwrap();
+        let whole = head.as_str();
+        for length in [4, 5, 39, 40] {
+            let text = &whole[..length];
+            assert_eq!(resolved(&fixture, text), Ok(head.clone()));
+            assert_eq!(resolved(&fixture, &text.to_uppercase()), Ok(head.clone()));
+        }
+        for text in ["", "c", &whole[..3], "ééé"] {
+            let too_short = RepoError::TooShort(text.to_owned());
+            assert_eq!(resolved(&fixture, text), Err(too_short));
+        }
+        let longer = format!("{whole}0");
+        for text in [
+            &*longer,
+            &"c".repeat(64),
+            "ca2e",
+            "ca2g",
+            " ca2d",
+            "HEAD",
+            "main",
+        ] {
+            assert_eq!(resolved(&fixture, text), Err(unknown(&text)));
+        }
+    }
+
+    #[test]
+    fn an_id_that_several_commits_share_is_ambiguous_and_names_them_in_order() {
+        let (fixture, [one, two, three]) = alike();
+        let ambiguous = |id: &str, commits: &[&CommitId]| {
+            let candidates = commits.iter().copied().cloned().collect();
+            let id = id.to_owned();
+            Err(RepoError::AmbiguousId { id, candidates })
+        };
+        let given = resolved(&fixture, "CA2D");
+        assert_eq!(given, ambiguous("CA2D", &[&three, &two, &one]));
+        let given = resolved(&fixture, "ca2db");
+        assert_eq!(given, ambiguous("ca2db", &[&two, &one]));
+        assert_eq!(resolved(&fixture, "ca2db3"), Ok(one));
+        assert_eq!(resolved(&fixture, "ca2d4"), Ok(three));
+    }
+
+    #[test]
+    fn a_blob_or_a_tag_that_shares_the_id_does_not_make_it_ambiguous() {
+        let (fixture, [one, two, three]) = alike();
+        fixture.remove(&(&two).into()).unwrap();
+        fixture.remove(&(&three).into()).unwrap();
+        assert_eq!(resolved(&fixture, "ca2d"), Ok(one.clone()));
+        // Of a blob or a tag alone there is no Commit, whole or short.
+        fixture.remove(&(&one).into()).unwrap();
+        let blob = "ca2db9af99ebd9f72b5128a288c2c0afcba5b707";
+        let tag = "ca2da7269a091f767b6cab54ec0521f8cd51d646";
+        for id in ["ca2d", blob, tag] {
+            assert_eq!(resolved(&fixture, id), Err(unknown(&id)));
+        }
+    }
+
+    #[test]
+    fn a_damaged_object_that_shares_the_id_is_named() {
+        let (fixture, [one, two, three]) = alike();
+        plant(&fixture, &(&two).into(), b"commit 3\0two");
+        plant(&fixture, &(&one).into(), b"commit 3\0one");
+        // The first of them, by id.
+        assert_eq!(resolved(&fixture, "ca2d"), Err(damaged(&two)));
+        assert_eq!(resolved(&fixture, "ca2d4"), Ok(three));
+    }
+
+    #[test]
+    fn only_a_whole_id_can_be_missing_from_a_shallow_clone() {
+        let mut fixture = Fixture::new().unwrap();
+        let base = fixture.commit(&[], "base", &[]).unwrap();
+        let head = fixture.commit(&[&base], "head", &[]).unwrap();
+        fixture.remove(&(&base).into()).unwrap();
+        let whole = base.as_str();
+        assert_eq!(resolved(&fixture, whole), Err(unknown(&whole)));
+        let shallow = format!("{head}\n");
+        fixture.raw("shallow", shallow.as_bytes()).unwrap();
+        let given = resolved(&fixture, &whole.to_uppercase());
+        assert_eq!(given, Err(missing(&whole)));
+        let short = &whole[..12];
+        assert_eq!(resolved(&fixture, short), Err(unknown(&short)));
+    }
+}
+
+mod packs {
+    use super::*;
+
+    /// A Repository whose objects are in a pack, and whose one Commit is loose as well.
+    ///
+    /// `git pack-objects` (git 2.43) made the pack from the same objects. `two.rs` is in it as a
+    /// delta of `one.rs`, and `larger.txt` as one of `large.txt`.
+    fn packed() -> (Fixture, CommitId, [(&'static str, Vec<u8>); 4]) {
+        let line = |at| format!("fn line_{at}() {{}}\n");
+        let one: String = (0..300).map(line).collect();
+        let two = one.replace(&line(150), "");
+        let long = "0123456789abcdef".repeat(125_000);
+        let files = [
+            ("large.txt", format!("{long}ab").into_bytes()),
+            ("larger.txt", format!("{long}a").into_bytes()),
+            ("one.rs", one.into_bytes()),
+            ("two.rs", two.into_bytes()),
+        ];
+        let made = files.each_ref();
+        let made = made.map(|(path, bytes)| FixtureFile::file(path, bytes));
+        let mut fixture = Fixture::new().unwrap();
+        let head = fixture.commit(&[], "packed", &made).unwrap();
+        for id in [
+            "0de537f01022d41dcf48ceb69b8338c2c42b53cc",
+            "0509b77db7854ae21b12c8a969f50ee4e896f08e",
+            "a35c8d26e5cbed35c6c890efcde3c768bbfe0638",
+            "9809a0d79ebfcc9b6bfecf6338f046b47c16e95a",
+            "406da4448252c6169071296b3637b17b686d3595",
+        ] {
+            fixture.remove(&ObjectId::new(id)).unwrap();
+        }
+        let pack = include_bytes!("packs/small.pack");
+        let index = include_bytes!("packs/small.idx");
+        fixture.raw("objects/pack/pack-small.pack", pack).unwrap();
+        fixture.raw("objects/pack/pack-small.idx", index).unwrap();
+        (fixture, head, files)
+    }
+
+    #[test]
+    fn files_in_a_pack_are_listed_and_read_and_a_size_is_that_of_the_whole_file() {
+        let (fixture, head, files) = packed();
+        let tree = tree_of(&fixture, &head).unwrap();
+        assert_eq!(paths(&tree), files.each_ref().map(|(path, _)| *path));
+        for (listed, (path, bytes)) in tree.files.iter().zip(files) {
+            let expected = match path {
+                "large.txt" => Blob::TooLarge(ByteCount::new(2_000_002)),
+                "larger.txt" => Blob::TooLarge(ByteCount::new(2_000_001)),
+                _ => Blob::Bytes(bytes),
+            };
+            assert!(blob_of(&fixture, &listed.blob) == Ok(expected), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_commit_that_is_packed_and_loose_is_one_commit() {
+        let (fixture, head, _) = packed();
+        assert_eq!(resolved(&fixture, "b0f9"), Ok(head.clone()));
+        fixture.remove(&(&head).into()).unwrap();
+        assert_eq!(resolved(&fixture, "b0f9"), Ok(head));
     }
 }
 
