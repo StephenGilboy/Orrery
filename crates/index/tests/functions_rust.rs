@@ -837,7 +837,7 @@ mod security {
     fn given_macros_and_attributes_that_name_programs_when_parsed_then_only_functions_come_back() {
         let source = "
             #![doc = run!(\"/bin/false\")]
-            #[path = \"/dev/stdin\"] mod other;
+            #[runner = \"/bin/false\"] mod other;
             env!(\"PATH\");
             run! { \"/bin/false\" }
             #[derive(Run)] #[run(\"/bin/false\")] struct S;
