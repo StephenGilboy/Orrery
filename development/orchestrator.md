@@ -24,11 +24,11 @@ How a new session, another model or Stephen picks up the work. `AGENTS.md` says 
 
 ## Merging
 
-Story pull requests merge through one script, once PLAT-0004 has merged. It refuses a file outside the story's `paths`, a red or missing check, and notes with no APPROVE for the commit under review. It never merges a pull request that changes an owner path: `requirements/`, `.github/`, `check.sh` or `development/scripts/`. Those wait for Stephen.
+Story pull requests merge through one script, once PLAT-0004 has merged. It refuses a file outside the story's `paths`, a red or missing check, and notes with no APPROVE for the commit under review. It never merges a pull request that changes an owner path: `requirements/`, `.github/`, `check.sh`, `development/scripts/`, or what decides the gate's refusals: `development/gate/`, `clippy.toml` and the lint tables of the workspace `Cargo.toml` (D-63). Those wait for Stephen.
 
 ### Before the merge script exists
 
-Stephen merges every pull request that changes an owner path. In slice 1a those are PLAT-0001, which adds `.github/` workflows and `check.sh` and is the first to run the check; PLAT-0009, which changes `check.sh`; PLAT-0002, PLAT-0005, PLAT-0006, PLAT-0007 and PLAT-0004, which add `development/scripts/`; and PLAT-0008, which adds a workflow. Bring them to him together where the order allows it.
+Stephen merges every pull request that changes an owner path. In slice 1a those are PLAT-0001, which adds `.github/` workflows and `check.sh` and is the first to run the check; PLAT-0009, which changes `check.sh`; PLAT-0002, PLAT-0005, PLAT-0006, PLAT-0007 and PLAT-0004, which add `development/scripts/`; PLAT-0008, which adds a workflow; and APP-0001, which changes `development/gate/`. Bring them to him together where the order allows it.
 
 Any other story that is ready before PLAT-0004 merges is merged by the Orchestrator on GitHub, as a squash, and only with a green check and an APPROVE verdict in its notes from a fresh reviewer. Its pull request says it was merged without the script.
 

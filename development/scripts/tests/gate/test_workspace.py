@@ -44,6 +44,11 @@ class Workspace(unittest.TestCase):
             with self.subTest(name):
                 self.assertLessEqual(self.uses[name] & set(MAY_DEPEND_ON), MAY_DEPEND_ON[name])
 
+    def test_given_the_repositories_made_for_tests_when_built_then_only_their_feature_brings_them(self):
+        lib = (ROOT / "crates/git/src/lib.rs").read_text()
+        self.assertIn('#[cfg(feature = "fixtures")]\npub mod fixtures;', lib)
+        self.assertEqual(self.crates["git"]["features"], {"fixtures": []})
+
 
 if __name__ == "__main__":
     unittest.main()

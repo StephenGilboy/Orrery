@@ -28,6 +28,9 @@ RUN --mount=type=secret,id=ca,mode=0444 \
     rm rustup-init; \
     rustup toolchain install
 
+# The secret scanner, from its project's own image (D-64).
+COPY --from=zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f /usr/bin/gitleaks /usr/local/bin/
+
 # The container runs as whoever calls check.sh, who may not own the checkout in Docker's eyes.
 RUN git config --system safe.directory '*'
 ENV HOME=/tmp GIT_OPTIONAL_LOCKS=0 PYTHONDONTWRITEBYTECODE=1 ORRERY_IN_GATE=1

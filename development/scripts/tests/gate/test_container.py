@@ -43,13 +43,13 @@ class ContainerCase(unittest.TestCase):
         code, out = run(["git", *args], self.main)
         self.assertEqual(code, 0, out)
 
-    def check(self, checkout=None, **extra):
+    def check(self, checkout=None, step=(), **extra):
         """Runs check.sh as on a machine outside the container; returns code, output and docker's calls."""
         dropped = (*PROXY_NAMES, "ORRERY_IN_GATE", "SSL_CERT_FILE", "CURL_CA_BUNDLE")
         env = {k: v for k, v in os.environ.items() if k not in dropped}
         env.update(PATH=f"{self.top}/bin:{env['PATH']}", FAKE_LOG=str(self.log), **extra)
-        code, out = run(["./check.sh"], checkout or self.main, env)
-        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        code, out = run(["./check.sh", *step], checkout or self.main, env)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
         return code, out, {call[0]: call for call in calls}
 
     def assert_pair(self, call, flag, value):
@@ -75,7 +75,8 @@ class Container(ContainerCase):
         self.assertEqual(mounts, [self.bind(self.main), self.bind(self.main / "target/gate", readonly=False)])
         self.assertTrue((self.main / "target/gate").is_dir())
         self.assert_pair(calls["run"], "--user", f"{os.getuid()}:{os.getgid()}")
-        self.assert_pair(calls["build"], "--platform", "linux/amd64")
+        for call in (calls["build"], calls["run"]):
+            self.assert_pair(call, "--platform", "linux/amd64")
         self.assertEqual(calls["run"][-2:], ["sha256:made-now", "./check.sh"])
 
     def test_given_a_linked_worktree_when_checked_then_the_common_git_folder_is_mounted_read_only(self):
@@ -90,6 +91,7 @@ class Container(ContainerCase):
         code, out, calls = self.check(FAKE_INFO="1")
         self.assertEqual(code, 1)
         self.assertIn("dockerd", out)
+        self.assertEqual(out.splitlines()[-1], "FAILED: docker. Nothing was checked.")
         self.assertNotIn("build", calls)
 
     def test_given_the_image_does_not_build_when_checked_then_it_fails_and_runs_no_older_one(self):
@@ -97,15 +99,28 @@ class Container(ContainerCase):
         self.log.unlink()
         code, out, calls = self.check(FAKE_BUILD="1")
         self.assertNotEqual(code, 0)
-        self.assertEqual(out.splitlines()[-1], "FAILED: image")
+        self.assertEqual(out.splitlines()[-1], "FAILED: image. Nothing was checked.")
         self.assertNotIn("run", calls)
 
     def test_given_the_gate_fails_inside_when_checked_then_it_fails_outside(self):
         self.assertEqual(self.check(FAKE_RUN="1")[0], 1)
 
-    def test_given_an_argument_when_checked_then_it_is_refused(self):
-        env = {**os.environ, "ORRERY_IN_GATE": "1"}
-        self.assertEqual(run(["./check.sh", "lint"], self.main, env)[0], 2)
+    def test_given_the_container_dies_when_checked_then_it_says_that_the_gate_did_not_finish(self):
+        for status in (125, 137):
+            with self.subTest(status):
+                code, out, _ = self.check(FAKE_RUN=str(status))
+                self.assertEqual((code, out.splitlines()[-1]), (1, "FAILED: container. It stopped before the end."))
+
+    def test_given_a_step_when_checked_then_the_container_runs_that_step(self):
+        _, _, calls = self.check(step=["lint"])
+        self.assertEqual(calls["run"][-3:], ["sha256:made-now", "./check.sh", "lint"])
+
+    def test_given_an_unknown_step_when_checked_then_it_lists_the_steps_and_starts_nothing(self):
+        for step in (["nonsense"], ["lint", "tests"], [""]):
+            with self.subTest(step):
+                code, out, calls = self.check(step=step)
+                self.assertEqual((code, calls), (2, {}))
+                self.assertIn("process-ban", out)
 
 
 class SecurityProxy(ContainerCase):
@@ -122,6 +137,8 @@ class SecurityProxy(ContainerCase):
                     self.assertNotIn("hidden", " ".join(call))
                     self.assertNotIn("a certificate", " ".join(call))
                 self.assertNotIn("hidden", out)
+                for told in ("SSL_CERT_FILE", "CURL_CA_BUNDLE", "CARGO_HTTP_CAINFO"):
+                    self.assert_pair(calls["run"], "--env", f"{told}=/run/ca.pem")
                 self.assert_pair(calls["build"], "--secret", f"id=ca,src={self.certificate}")
                 self.assert_pair(calls["run"], "--mount", f"type=bind,src={self.certificate},dst=/run/ca.pem,readonly")
 

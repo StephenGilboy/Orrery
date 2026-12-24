@@ -69,13 +69,15 @@ class Scoreboard(unittest.TestCase):
                 pr(4, "docs: merged", files=owner),
                 pr(5, "docs: not a story", "OPEN"),
                 pr(6, "feat(PLAT-0002): lint", "OPEN", (("check.sh", 1, 0),)),
+                pr(8, "feat(PLAT-0002): rules", "OPEN", (("development/gate/settings.py", 1, 0),)),
+                pr(9, "feat(PLAT-0002): lists", "OPEN", (("clippy.toml", 1, 0),)),
                 {**pr(7, "feat(CORE-0002): big", "OPEN"), "changedFiles": 101},
             ],
             [],
             NOW,
         )
         waiting = text.split("Waiting on Stephen:")[1].split("## ")[0]
-        for present in ("#1 docs: owner", "#5", "#6", "#7"):
+        for present in ("#1 docs: owner", "#5", "#6", "#7", "#8", "#9"):
             self.assertIn(present, waiting)
         self.assertIn("Approve the colours", waiting)
         for absent in ("#2", "#3", "#4", "Old one"):

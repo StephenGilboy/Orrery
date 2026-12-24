@@ -10,6 +10,9 @@ from support import ROOT, run
 
 GATE = ROOT / "development/gate"
 SNAPSHOT = re.compile(r"https://snapshot\.ubuntu\.com/ubuntu/(\d{8}T\d{6}Z|\$snapshot)[/ ]")
+GITLEAKS = re.compile(
+    r"^COPY --from=zricethezav/gitleaks:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64} /usr/bin/gitleaks /usr/local/bin/$", re.M
+)
 
 
 def pin_findings(dockerfile, packages, toolchain):
@@ -22,6 +25,8 @@ def pin_findings(dockerfile, packages, toolchain):
     sources = re.findall(r"^.*(?:\bdeb (?:\[|http)|ubuntu\.com|debian\.org).*$", both, re.M)
     found += [line for line in sources if not SNAPSHOT.search(line.replace("${SNAPSHOT}", "$snapshot"))]
     found += re.findall(r"^ADD (?!--checksum=sha256:[0-9a-f]{64} ).*$", dockerfile, re.M)
+    # The one other image that files may come from, and the one file (D-64).
+    both = GITLEAKS.sub("", both)
     found += re.findall(r"COPY --from|trusted=yes|Verify-Peer|--insecure|allow-unauthenticated", both, re.I)
     if not re.search(r"[0-9a-f]{64}  rustup-init\" \| sha256sum -c -", dockerfile):
         found.append("rustup-init is not checked")
@@ -40,6 +45,8 @@ class Image(unittest.TestCase):
             "a tag": (re.sub(r"@sha256:\w+", "", dockerfile, count=1), packages, toolchain),
             "a second base": (dockerfile + "from debian:13\n", packages, toolchain),
             "files of another image": (dockerfile + "COPY --from=debian:13 /a /a\n", packages, toolchain),
+            "gitleaks by tag": (re.sub(r"(gitleaks:v[\d.]+)@sha256:\w+", r"\1", dockerfile), packages, toolchain),
+            "more of gitleaks' image": (dockerfile.replace("/usr/bin/gitleaks /usr", "/ /usr"), packages, toolchain),
             "no date": (re.sub(r"SNAPSHOT=\w+", "SNAPSHOT=latest", dockerfile), packages, toolchain),
             "the moving archive": (dockerfile, archive, toolchain),
             "another mirror": (dockerfile, packages + "echo deb http://mirror.example/ubuntu noble main\n", toolchain),
