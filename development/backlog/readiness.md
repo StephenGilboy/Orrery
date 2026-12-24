@@ -10,7 +10,7 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | --- | --- | --- | --- |
 | 0 | PLAT-0001 Workspace, lints and the gate | now | yes |
 | 1 | CORE-0001 The model and the Indexer trait | PLAT-0001 merged | yes |
-| 1 | PLAT-0009 The gate's checks on dependencies, secrets and scripts | PLAT-0001 merged | no |
+| 1 | PLAT-0009 The gate's checks on dependencies, secrets and scripts | PLAT-0001 merged | yes |
 | 2 | APP-0001 Spike: prove the interface stack | PLAT-0009 merged | no |
 | 2 | CORE-0002 Kinds | CORE-0001 merged | no |
 | 2 | CORE-0004 Walkthrough state | CORE-0001 merged | no |
