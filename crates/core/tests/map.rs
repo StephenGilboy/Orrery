@@ -1034,6 +1034,22 @@ mod files_and_functions {
     }
 
     #[test]
+    fn a_file_renamed_out_of_the_tests_is_code_and_so_is_what_was_removed_from_it() {
+        let base = having(&base(&[], &[("a_test.rs", 9)]), &[("a_test.rs", "f", 1, 1)]);
+        let head = head(&[], &[("a.rs", 9)]);
+        let diff = diff(vec![("a.rs", renamed("a_test.rs"))]);
+        let removed = [edited("a_test.rs", "f", Removed)];
+        let scene = scene_with(&base, &head, &diff, &removed).unwrap();
+        let (kind, is_removed) = (Kind::Code, false);
+        assert_eq!(scene.blocks[1].state, BlockState::File { kind, is_removed });
+        let (edit, is_test) = (Removed, false);
+        assert_eq!(
+            scene.blocks[2].state,
+            BlockState::Function { edit, is_test }
+        );
+    }
+
+    #[test]
     fn the_height_of_a_file_and_of_a_function_is_held_between_3_and_120() {
         for (lines, file, function) in [
             (1, 3.0, 3.0),

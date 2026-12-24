@@ -3,6 +3,7 @@ id: CORE-0005
 context: core
 epic: CORE
 title: The Strata layout
+status: done
 type: domain
 wave: 2
 branch: story/CORE-0005-strata-layout
