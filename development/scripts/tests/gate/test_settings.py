@@ -91,6 +91,11 @@ class SecuritySettings(WorkspaceCase):
                 path.write_text(manifest.replace("[package]\n", f"[package]\n{key} = false\n"))
                 self.assert_refused("settings", f"the tests of {folder} are switched off")
 
+    def test_given_a_crate_of_an_edition_that_looks_for_no_tests_when_checked_then_it_is_named(self):
+        path = self.root / "crates/sample/Cargo.toml"
+        path.write_text(path.read_text().replace('"2024"', '"2015"'))
+        self.assert_refused("settings", "by edition 2015, are switched off")
+
     def test_given_a_test_that_asks_for_a_feature_of_the_crate_when_checked_then_it_is_no_finding(self):
         self.write("crates/sample/tests/some.rs", "//! Some.\n")
         path = self.root / "crates/sample/Cargo.toml"
@@ -114,7 +119,7 @@ class SecuritySettings(WorkspaceCase):
                 (self.root / name).unlink()
 
     def test_given_a_manifest_that_no_step_reads_when_checked_then_it_is_named(self):
-        for name in ("tools/helper/Cargo.toml", "crates/sample/deeper/Cargo.toml", "crates/Cargo.toml"):
+        for name in ("tools/helper/Cargo.toml", "crates/sample/deeper/Cargo.toml", "crates/Cargo.toml", "tools/crates/helper/Cargo.toml", "spikes/ui/target/Cargo.toml"):
             with self.subTest(name):
                 self.write(name, HELPER)
                 self.assert_refused("settings", f"{name}: no step reads this manifest")

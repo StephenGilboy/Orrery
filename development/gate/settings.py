@@ -47,11 +47,17 @@ def file_findings(names):
             found.append(f"{name}: settings of a tool belong in the root folder, in the file that is there")
         elif path.parts[0] in ("target", ".worktrees"):
             found.append(f"{name}: nothing in this folder is committed, since the gate does not read it")
-        elif path.name == "Cargo.toml" and not (name == path.name or path.match("crates/*/*") or path.parts[0] == "spikes"):
+        elif path.name == "Cargo.toml" and not read_by_cargo(path):
             found.append(f"{name}: no step reads this manifest; a crate's folder is in crates/, or under spikes/")
         elif (path.match("test*.py") or path.match("*_test.py")) and not runs(path):
             found.append(f"{name}: no step runs this test; it is a test_<name>.py, without a -, directly in a folder of {SCRIPTS}/tests/")
     return found
+
+
+def read_by_cargo(path):
+    """Whether this manifest is the workspace's, a crate's or a spike's."""
+    spike = path.parts[0] == "spikes" and "target" not in path.parts
+    return len(path.parts) == 1 or spike or (path.parts[0] == "crates" and len(path.parts) == 3)
 
 
 def runs(path):
@@ -92,6 +98,8 @@ def untested(package):
             names.append(f"{target['name']}'s doc comments")
     manifest = tomllib.loads(Path(package["manifest_path"]).read_text())
     names += [folder for key, folder in FOUND.items() if manifest["package"].get(key) is False]
+    if package["edition"] == "2015":
+        names.append("every file that the manifest does not name, by edition 2015,")
     names += [bench["name"] for bench in manifest.get("bench", []) if bench.get("bench") is False]
     parts = [manifest.get("lib", {}), *(part for kind in ("bin", "test", "example", "bench") for part in manifest.get(kind, []))]
     return names + [part.get("name", "the library") for part in parts if part.get("harness") is False]

@@ -12,6 +12,8 @@ REFUSED = {
     "an allow under a condition": "#[cfg_attr(all(), allow(clippy::expect_used))]",
     "an allow under a condition for the whole file": "#![cfg_attr(\n    all(),\n    allow(dead_code)\n)]",
     "an expect under a condition": "#[cfg_attr(all(), expect(dead_code))]",
+    "a raw name": "#[r#allow(clippy::expect_used)]",
+    "a raw name under a condition": "#[cfg_attr(all(), r#allow(clippy::expect_used))]",
     "a comment inside the attribute": "#[allow /* why */ (clippy::expect_used)]",
     "a bracket in a string before it": '#[cfg_attr(all(), doc = "[x]", allow(clippy::expect_used))]',
     "a semicolon in a string before it": '#[cfg_attr(all(), doc = "a; {b}", allow(clippy::expect_used))]',

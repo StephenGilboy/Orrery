@@ -82,6 +82,7 @@ class Runner(WorkspaceCase):
             "examples/shown.rs": f"fn main() {{}}\n{test}",
             "benches/timed.rs": f"fn main() {{}}\n{test}",
             "tests/behind.rs": f'#![cfg(feature = "extra")]\n{test}',
+            "examples/behind.rs": f'#![cfg(feature = "extra")]\nfn main() {{}}\n{test}',
             "src/lib.rs": doc,
         }.items():
             with self.subTest(path):

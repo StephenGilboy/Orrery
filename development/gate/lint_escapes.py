@@ -20,7 +20,7 @@ from process_ban import without_comments
 UNSAFE = r"\bunsafe\s*(?:\{|(?:fn|impl|trait|extern)\b)"
 # Up to the item that the attribute stands on.
 CFG_ATTR = r"\bcfg_attr\s*\([^;{]*?"
-LIFTS = r"(?<![.\w])(?:allow|expect)\s*\("
+LIFTS = r"(?<![.\w#])(?:r#)?(?:allow|expect)\s*\("
 REFUSED = {
     "an attribute that lifts a lint": rf"#\s*!?\s*\[\s*{LIFTS}|{CFG_ATTR}{LIFTS}",
     "a test that is skipped": rf"#\s*\[\s*ignore\b|{CFG_ATTR}\bignore\b",
