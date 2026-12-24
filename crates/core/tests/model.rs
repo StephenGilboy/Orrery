@@ -5,8 +5,10 @@ use std::fmt::Debug;
 use std::num::NonZeroU32;
 
 use core_rules::model::{
-    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Hunk, LineCount,
-    LineNumber, LineRange, ModelError, Problem, PullRequestId, RepoPath,
+    BlobId, CommitId, Content, Diff, ErrorCount, FileChange, FileEntry, FileStatus, Function,
+    FunctionChange, FunctionEdit, FunctionId, FunctionLines, Hunk, Indexer, IndexerTag, LineCount,
+    LineNumber, LineRange, ModelError, ParsedFile, ParsedFunction, Problem, PullRequestId,
+    QualifiedName, RepoPath,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -47,6 +49,25 @@ fn pull_request() -> PullRequestId {
 
 fn diff(files: Vec<FileChange>) -> Result<Diff, ModelError> {
     Diff::new(pull_request(), files, vec![])
+}
+
+fn name(text: &str) -> QualifiedName {
+    QualifiedName::new(text).unwrap()
+}
+
+fn sides(ends: Option<(u32, u32)>) -> Option<LineRange> {
+    ends.map(|(first, last)| range(first, last))
+}
+
+type Ends = Option<(u32, u32)>;
+
+fn function_lines(doc: Ends, signature: Ends, body: Ends) -> Result<FunctionLines, ModelError> {
+    FunctionLines::new(sides(doc), sides(signature), sides(body))
+}
+
+/// A Function with a body and nothing else.
+fn body_only(called: &str, body: (u32, u32)) -> ParsedFunction {
+    ParsedFunction::new(called, None, None, sides(Some(body)), false).unwrap()
 }
 
 /// The type refuses this JSON, and for the reason given, not for a field that is misspelt.
@@ -501,6 +522,323 @@ mod changes {
     }
 }
 
+mod functions {
+    use super::*;
+
+    #[test]
+    fn a_function_has_a_name_and_a_signature_or_a_body() {
+        assert_eq!(QualifiedName::new(""), Err(ModelError::EmptyName));
+        assert_eq!(name("<A as B>::f#2\n\";").as_str(), "<A as B>::f#2\n\";");
+        assert_eq!(function_lines(None, None, None), Err(ModelError::NoCode));
+        let only_doc = function_lines(Some((1, 1)), None, None);
+        assert_eq!(only_doc, Err(ModelError::NoCode));
+        assert!(function_lines(None, Some((1, 1)), None).is_ok());
+        assert!(function_lines(None, None, Some((1, 1))).is_ok());
+    }
+
+    #[test]
+    fn the_parts_of_a_function_stand_in_order_and_share_no_line() {
+        let lines = function_lines(Some((1, 2)), Some((4, 5)), Some((6, 9))).unwrap();
+        assert_eq!(lines.doc(), Some(range(1, 2)));
+        assert_eq!(lines.signature(), Some(range(4, 5)));
+        assert_eq!(lines.body(), Some(range(6, 9)));
+        assert_eq!((lines.first().get(), lines.last().get()), (1, 9));
+        let lines = function_lines(None, Some((4, 5)), None).unwrap();
+        assert_eq!((lines.first().get(), lines.last().get()), (4, 5));
+
+        for (why, doc, signature, body) in [
+            ("a shared line", None, Some((1, 2)), Some((2, 3))),
+            ("the body first", None, Some((5, 6)), Some((2, 3))),
+            ("the doc below", Some((5, 5)), Some((1, 2)), Some((3, 4))),
+            ("the doc below a body", Some((5, 5)), None, Some((3, 4))),
+        ] {
+            let lines = function_lines(doc, signature, body);
+            assert_eq!(lines, Err(ModelError::PartsOutOfOrder), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_line_shared_by_a_doc_and_the_code_is_settled() {
+        for (why, handed_in, kept) in [
+            (
+                "an attribute above the doc",
+                (Some((2, 3)), Some((1, 4)), Some((5, 6))),
+                (Some((2, 3)), Some((4, 4)), Some((5, 6))),
+            ),
+            (
+                "an attribute above the doc of a one-line function",
+                (Some((2, 2)), None, Some((1, 3))),
+                (Some((2, 2)), None, Some((3, 3))),
+            ),
+            (
+                "a doc on the code's own line",
+                (Some((1, 1)), Some((1, 1)), Some((2, 3))),
+                (None, Some((1, 1)), Some((2, 3))),
+            ),
+            (
+                "a doc that ends on the code's first line",
+                (Some((1, 3)), Some((3, 4)), Some((5, 6))),
+                (Some((1, 2)), Some((3, 4)), Some((5, 6))),
+            ),
+            (
+                "the same with a body only",
+                (Some((1, 3)), None, Some((3, 3))),
+                (Some((1, 2)), None, Some((3, 3))),
+            ),
+            (
+                "a doc that ends on the code's last line",
+                (Some((2, 4)), Some((1, 4)), None),
+                (None, Some((1, 4)), None),
+            ),
+            (
+                "a blank line after the doc",
+                (Some((1, 1)), Some((3, 3)), None),
+                (Some((1, 1)), Some((3, 3)), None),
+            ),
+        ] {
+            let settled = function_lines(handed_in.0, handed_in.1, handed_in.2).unwrap();
+            assert_eq!(settled.doc(), sides(kept.0), "{why}");
+            assert_eq!(settled.signature(), sides(kept.1), "{why}");
+            assert_eq!(settled.body(), sides(kept.2), "{why}");
+            let again =
+                FunctionLines::new(settled.doc(), settled.signature(), settled.body()).unwrap();
+            assert_eq!(again, settled, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_function_change_has_the_lines_its_edit_can_have() {
+        use FunctionEdit::{Added, Body, DocOnly, Removed, Signature};
+        let of = |edit, added, removed| {
+            let id = FunctionId {
+                path: path("a.rs"),
+                name: name("f"),
+            };
+            let (added, removed) = (LineCount::new(added), LineCount::new(removed));
+            FunctionChange::new(id, edit, false, added, removed)
+        };
+        // When `impl A {` becomes `impl B {`, its methods have new names and no changed line.
+        for (edit, added, removed) in [
+            (Added, 0, 0),
+            (Added, 3, 0),
+            (Removed, 0, 0),
+            (Removed, 0, 3),
+            (Signature, 1, 1),
+            (Body, 1, 0),
+            (DocOnly, 0, 1),
+        ] {
+            let change = of(edit, added, removed).unwrap();
+            assert_eq!(change.edit(), edit);
+            assert_eq!(change.added(), LineCount::new(added));
+            assert_eq!(change.removed(), LineCount::new(removed));
+        }
+        for (edit, added, removed) in [
+            (Added, 0, 1),
+            (Added, 3, 1),
+            (Removed, 1, 0),
+            (Removed, 1, 3),
+            (Signature, 0, 0),
+            (Body, 0, 0),
+            (DocOnly, 0, 0),
+        ] {
+            let error = ModelError::LinesDoNotFitEdit(name("f"));
+            assert_eq!(of(edit, added, removed), Err(error), "{edit:?}");
+        }
+    }
+
+    #[test]
+    fn json_of_a_function_that_breaks_a_rule_is_refused() {
+        refused_as_json::<QualifiedName>(r#""""#, "no name");
+        let lines = |signature: &str| {
+            format!(r#"{{"doc":null,"signature":{signature},"body":{{"first":2,"last":3}}}}"#)
+        };
+        accepted_as_json::<FunctionLines>(&lines(r#"{"first":1,"last":1}"#));
+        refused_as_json::<FunctionLines>(&lines(r#"{"first":1,"last":2}"#), "order");
+        refused_as_json::<FunctionLines>(r#"{"body":{"first":2,"last":3}}"#, "missing field");
+
+        let change = |added: u32| {
+            let id = r#"{"path":"a","name":"f"}"#;
+            format!(r#"{{"id":{id},"edit":"Body","is_test":false,"added":{added},"removed":0}}"#)
+        };
+        accepted_as_json::<FunctionChange>(&change(1));
+        refused_as_json::<FunctionChange>(&change(0), "do not fit");
+    }
+}
+
+mod parsed_files {
+    use super::*;
+
+    const TEXT: &[u8] = b"one\ntwo\nthree\n";
+
+    fn names(file: &ParsedFile) -> Vec<&str> {
+        file.functions().iter().map(|f| f.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_cache_entry_read_at_two_paths_gives_the_same_functions_at_each() {
+        let doc = sides(Some((1, 1)));
+        let f = ParsedFunction::new("T::f", doc, None, sides(Some((2, 3))), true);
+        let entry = ParsedFile::read(TEXT, [f.clone()], ErrorCount::new(0));
+        for at in ["a.rs", "b/c.rs"] {
+            let id = FunctionId {
+                path: path(at),
+                name: name("T::f"),
+            };
+            let function = Function {
+                id,
+                lines: f.clone().unwrap().lines,
+                is_test: true,
+            };
+            assert_eq!(entry.functions_at(&path(at)), [function]);
+        }
+    }
+
+    #[test]
+    fn a_parsed_file_counts_its_own_lines_and_keeps_the_errors() {
+        let functions = [Ok(body_only("g", (3, 3))), Ok(body_only("f", (1, 3)))];
+        let file = ParsedFile::read(TEXT, functions, ErrorCount::new(2));
+        assert_eq!(file.content(), Content::Text);
+        assert_eq!(file.lines(), LineCount::new(3));
+        assert_eq!(file.parse_errors(), ErrorCount::new(2));
+        // In the order of the source, one inside the other.
+        assert_eq!(names(&file), ["f", "g"]);
+    }
+
+    #[test]
+    fn two_functions_on_one_line_are_both_kept_in_one_order() {
+        let (f, g) = (Ok(body_only("f", (2, 2))), Ok(body_only("g", (2, 2))));
+        let one = ParsedFile::read(TEXT, [f.clone(), g.clone()], ErrorCount::new(0));
+        assert_eq!(names(&one), ["f", "g"]);
+        assert_eq!(ParsedFile::read(TEXT, [g, f], ErrorCount::new(0)), one);
+    }
+
+    #[test]
+    fn a_refused_function_is_left_out_and_counted_as_an_error() {
+        let functions = [
+            Ok(body_only("f", (1, 1))),
+            ParsedFunction::new("no code", None, None, None, false),
+            ParsedFunction::new("", None, None, sides(Some((1, 1))), false),
+            Ok(body_only("past the end", (3, 4))),
+            Ok(body_only("f", (2, 2))),
+            Ok(body_only("on the last line", (3, 3))),
+        ];
+        let file = ParsedFile::read(TEXT, functions, ErrorCount::new(1));
+        assert_eq!(names(&file), ["f", "on the last line"]);
+        // The first of two with one name is the one that stays.
+        assert_eq!(file.functions()[0].lines.body(), Some(range(1, 1)));
+        assert_eq!(file.parse_errors(), ErrorCount::new(5));
+
+        let refused = ParsedFunction::new("f", None, None, None, false);
+        let file = ParsedFile::read(TEXT, [refused], ErrorCount::new(u32::MAX));
+        assert_eq!(file.parse_errors(), ErrorCount::new(u32::MAX));
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_has_no_functions_and_no_errors() {
+        let large = vec![b'\n'; 2_000_001];
+        for (bytes, content) in [
+            (b"a\0b\n".as_slice(), Content::Binary),
+            (large.as_slice(), Content::TooLarge),
+        ] {
+            let functions = [Ok(body_only("f", (1, 1)))];
+            let file = ParsedFile::read(bytes, functions, ErrorCount::new(3));
+            assert_eq!(file.content(), content);
+            assert_eq!(file.lines(), LineCount::ZERO);
+            assert_eq!(file.parse_errors(), ErrorCount::new(0));
+            assert_eq!(names(&file), [""; 0]);
+            assert_eq!(ParsedFile::plain(bytes), file);
+        }
+        assert_eq!(ParsedFile::too_large(), ParsedFile::plain(&large));
+        assert_eq!(ParsedFile::plain(TEXT).lines(), LineCount::new(3));
+    }
+
+    #[test]
+    fn json_of_a_parsed_file_that_breaks_a_rule_is_refused() {
+        let json = |content: &str, lines: u32, errors: u32, functions: &[(&str, u32)]| {
+            let functions: Vec<_> = functions
+                .iter()
+                .map(|(name, last)| {
+                    let body = format!(r#"{{"first":1,"last":{last}}}"#);
+                    let lines = format!(r#"{{"doc":null,"signature":null,"body":{body}}}"#);
+                    format!(r#"{{"name":"{name}","lines":{lines},"is_test":false}}"#)
+                })
+                .collect();
+            let functions = functions.join(",");
+            format!(
+                r#"{{"content":"{content}","lines":{lines},"parse_errors":{errors},"functions":[{functions}]}}"#
+            )
+        };
+        accepted_as_json::<ParsedFile>(&json("Text", 2, 1, &[("f", 2), ("g", 1)]));
+        accepted_as_json::<ParsedFile>(&json("Binary", 0, 0, &[]));
+        accepted_as_json::<ParsedFile>(&json("TooLarge", 0, 0, &[]));
+        for (json, reason) in [
+            (json("Text", 2, 0, &[("f", 3)]), "outside"),
+            (json("Text", 2, 0, &[("f", 1), ("f", 2)]), "twice"),
+            (json("Binary", 1, 0, &[]), "not text"),
+            (json("Binary", 0, 1, &[]), "not text"),
+            (json("TooLarge", 0, 0, &[("f", 1)]), "not text"),
+            (json("Link", 0, 0, &[]), "never parsed"),
+            (json("Submodule", 0, 0, &[]), "never parsed"),
+        ] {
+            refused_as_json::<ParsedFile>(&json, reason);
+        }
+    }
+}
+
+mod indexers {
+    use super::*;
+
+    /// Finds a Function on every line `fn <name>` of a `.toy` File. `fn` alone has no name.
+    struct Toy;
+
+    impl Indexer for Toy {
+        fn tag(&self, path: &RepoPath) -> Option<IndexerTag> {
+            let known = path.as_str().ends_with(".toy");
+            known.then(|| IndexerTag::new("toy", 3).unwrap())
+        }
+
+        fn parse(&self, path: &RepoPath, bytes: &[u8]) -> ParsedFile {
+            if self.tag(path).is_none() {
+                return ParsedFile::plain(bytes);
+            }
+            let text = String::from_utf8_lossy(bytes);
+            let functions = (1..).zip(text.lines()).filter_map(|(line, text)| {
+                let name = text.strip_prefix("fn")?.trim();
+                let body = sides(Some((line, line)));
+                Some(ParsedFunction::new(name, None, None, body, false))
+            });
+            ParsedFile::read(bytes, functions, ErrorCount::new(0))
+        }
+    }
+
+    #[test]
+    fn an_indexer_is_called_through_the_trait() {
+        let indexer: &dyn Indexer = &Toy;
+        let tag = indexer.tag(&path("src/a.toy")).unwrap();
+        assert_eq!((tag.name(), tag.version()), ("toy", 3));
+        assert_eq!(indexer.tag(&path("src/a.rs")), None);
+
+        let file = indexer.parse(&path("a.toy"), b"fn f\nfn\n\nfn g");
+        let found: Vec<_> = file.functions().iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(found, ["f", "g"]);
+        assert_eq!(file.lines(), LineCount::new(4));
+        assert_eq!(file.parse_errors(), ErrorCount::new(1));
+
+        let binary = indexer.parse(&path("a.toy"), b"fn f\n\0");
+        assert_eq!(binary, ParsedFile::plain(b"\0"));
+        assert_eq!(binary.content(), Content::Binary);
+        let unknown = indexer.parse(&path("a.rs"), b"fn f\n");
+        assert_eq!(unknown, ParsedFile::plain(b"fn f\n"));
+    }
+
+    #[test]
+    fn a_tag_has_a_name_and_a_path_no_indexer_knows_is_plain() {
+        assert_eq!(IndexerTag::new("", 1), Err(ModelError::EmptyName));
+        refused_as_json::<IndexerTag>(r#"{"name":"","version":1}"#, "no name");
+        assert_eq!(IndexerTag::plain().name(), "plain");
+    }
+}
+
 mod round_trips {
     use super::*;
 
@@ -592,6 +930,51 @@ mod round_trips {
         )
     }
 
+    fn texts() -> impl Strategy<Value = String> {
+        proptest::string::string_regex("(?s).{1,8}").unwrap()
+    }
+
+    /// The parts of a Function in lines 1 to 9, before the Core settles them.
+    fn parts() -> impl Strategy<Value = [Option<LineRange>; 3]> {
+        let ends = || proptest::option::of((1..9_u32, 1..9_u32));
+        let sorted = |ends: Ends| sides(ends.map(|(a, b)| (a.min(b), a.max(b))));
+        [ends(), ends(), ends()].prop_map(move |parts| parts.map(sorted))
+    }
+
+    fn parsed_functions() -> impl Strategy<Value = Result<ParsedFunction, ModelError>> {
+        (texts(), parts(), any::<bool>()).prop_map(|(name, [doc, signature, body], is_test)| {
+            ParsedFunction::new(&name, doc, signature, body, is_test)
+        })
+    }
+
+    fn parsed_files() -> impl Strategy<Value = ParsedFile> {
+        let functions = proptest::collection::vec(parsed_functions(), 0..8);
+        let bytes = prop_oneof![9 => Just(b"\n".repeat(7)), 1 => any::<Vec<u8>>()];
+        (bytes, functions, any::<u32>()).prop_map(|(bytes, functions, errors)| {
+            ParsedFile::read(&bytes, functions, ErrorCount::new(errors))
+        })
+    }
+
+    fn function_changes() -> impl Strategy<Value = FunctionChange> {
+        let lines = || (0..9_u64).prop_map(LineCount::new);
+        let what = (0..5, any::<bool>(), lines(), lines());
+        (paths(), texts(), what).prop_map(|(path, text, (edit, is_test, added, removed))| {
+            let one = LineCount::new(added.get() + 1);
+            let (edit, added, removed) = match edit {
+                0 => (FunctionEdit::Added, added, LineCount::ZERO),
+                1 => (FunctionEdit::Removed, LineCount::ZERO, removed),
+                2 => (FunctionEdit::Signature, one, removed),
+                3 => (FunctionEdit::Body, removed, one),
+                _ => (FunctionEdit::DocOnly, one, removed),
+            };
+            let id = FunctionId {
+                path,
+                name: name(&text),
+            };
+            FunctionChange::new(id, edit, is_test, added, removed).unwrap()
+        })
+    }
+
     fn problems() -> impl Strategy<Value = Problem> {
         (".*", ".*", 1..=u32::MAX).prop_map(|(what, place, count)| Problem {
             what,
@@ -642,6 +1025,38 @@ mod round_trips {
         #[test]
         fn a_diff_comes_back(diff in diffs()) {
             comes_back(&diff)?;
+        }
+
+        #[test]
+        fn a_function_and_its_change_come_back(change in function_changes(), found in parsed_functions()) {
+            comes_back(&change)?;
+            comes_back(change.id())?;
+            if let Ok(found) = found {
+                comes_back(&found)?;
+                let ParsedFunction { lines, is_test, .. } = found;
+                comes_back(&Function { id: change.id().clone(), lines, is_test })?;
+            }
+        }
+
+        #[test]
+        fn a_parsed_file_comes_back(file in parsed_files()) {
+            comes_back(&file)?;
+        }
+
+        #[test]
+        fn an_indexer_tag_comes_back(name in texts(), version in any::<u32>()) {
+            comes_back(&IndexerTag::new(&name, version).unwrap())?;
+        }
+
+        #[test]
+        fn any_parts_of_a_function_are_refused_or_share_no_line([doc, signature, body] in parts()) {
+            if let Ok(lines) = FunctionLines::new(doc, signature, body) {
+                let kept: Vec<_> = [lines.doc(), lines.signature(), lines.body()].into_iter().flatten().collect();
+                prop_assert!(kept.windows(2).all(|pair| pair[0].last() < pair[1].first()));
+                prop_assert_eq!(kept.first().map(|part| part.first()), Some(lines.first()));
+                prop_assert_eq!(kept.last().map(|part| part.last()), Some(lines.last()));
+                prop_assert_eq!(FunctionLines::new(lines.doc(), lines.signature(), lines.body()), Ok(lines));
+            }
         }
 
         #[test]
