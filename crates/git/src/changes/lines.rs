@@ -9,9 +9,12 @@ use super::DiffError;
 /// what is left, and refuses before it is done if that is too little.
 pub(super) fn hunks(old: &[u8], new: &[u8], left: &mut u64) -> Result<Vec<Hunk>, DiffError> {
     let input = InternedInput::new(old, new);
-    let rest = left.checked_sub(work(&input.before, &input.after));
-    *left = rest.ok_or(DiffError::TooMuchWork)?;
+    spend(left, search(&input.before, &input.after))?;
     let mut diff = Diff::compute(Algorithm::Myers, &input);
+    // To place a Hunk the library may read both texts to their ends, equal lines included. It
+    // reads eight lines or more in the time of one step of a search.
+    let lines = (input.before.len() + input.after.len()) as u64;
+    spend(left, diff.hunks().count() as u64 * lines / 8)?;
     diff.postprocess_lines(&input);
     let hunks = diff.hunks();
     let hunks = hunks.map(|hunk| Hunk::new(range(hunk.before)?, range(hunk.after)?));
@@ -24,8 +27,14 @@ fn range(lines: Range<u32>) -> Result<Option<LineRange>, ModelError> {
     range.transpose()
 }
 
-/// What it takes at most to compare two texts (D-74), in steps of the library's search.
-fn work(old: &[Token], new: &[Token]) -> u64 {
+/// Takes work off what is left before it is done, or refuses it.
+fn spend(left: &mut u64, work: u64) -> Result<(), DiffError> {
+    *left = left.checked_sub(work).ok_or(DiffError::TooMuchWork)?;
+    Ok(())
+}
+
+/// What it takes at most to find the lines that differ (D-74): lines times rounds.
+fn search(old: &[Token], new: &[Token]) -> u64 {
     fn alike<'a>(
         old: impl Iterator<Item = &'a Token>,
         new: impl Iterator<Item = &'a Token>,

@@ -23,7 +23,8 @@ const LOOK: u64 = 2_000;
 pub struct DiffLimits {
     /// The bytes of the Files that changed, each time one is read, and 2,000 more for each.
     pub bytes: ByteCount,
-    /// The lines of each pair of texts, times the rounds in which they may be searched.
+    /// The lines of each pair of texts, times the rounds in which they may be searched, and an
+    /// eighth of all its lines for each Hunk that is placed.
     pub work: u64,
 }
 

@@ -175,7 +175,7 @@ mod security {
     #[test]
     fn given_files_slow_to_compare_when_their_diff_is_read_then_too_much_work_comes_back() {
         let (fixture, base, head) = two_changed_files();
-        // One line on each side, times 256, and two Files.
+        // One line on each side, times 256, and two Files. To place a Hunk in six lines is free.
         let all = within(&fixture, &base, &head, limits(u64::MAX, 1_024));
         assert_eq!(all.unwrap().files().len(), 2);
         let given = within(&fixture, &base, &head, limits(u64::MAX, 1_023));
@@ -191,11 +191,55 @@ mod security {
             let old = [FILE("f", format!("same\n{old}end\nend\n").as_bytes())];
             let new = [FILE("f", format!("same\n{new}end\nend\n").as_bytes())];
             let (fixture, base, head) = commits(&old, &new);
+            // And one Hunk is placed among all lines, the equal ones too.
+            let work = work + (2 * lines as u64 + 6) / 8;
             let given = within(&fixture, &base, &head, limits(u64::MAX, work)).unwrap();
             assert_eq!(given.files()[0].added().get(), lines as u64);
             let given = within(&fixture, &base, &head, limits(u64::MAX, work - 1));
             assert_eq!(given, Err(DiffError::TooMuchWork));
         }
+    }
+
+    #[test]
+    fn given_a_short_text_and_a_long_one_when_they_are_compared_then_the_lines_of_both_count() {
+        let long = "b\n".repeat(1_000);
+        let (fixture, one, other) = commits(&[FILE("f", b"a\n")], &[FILE("f", long.as_bytes())]);
+        // 1,001 lines are searched, and then one Hunk is placed among them.
+        for (base, head) in [(&one, &other), (&other, &one)] {
+            let given = within(&fixture, base, head, limits(u64::MAX, 1_001 * 256 + 125));
+            assert_eq!(given.unwrap().files().len(), 1);
+            let given = within(&fixture, base, head, limits(u64::MAX, 1_001 * 256 + 124));
+            assert_eq!(given, Err(DiffError::TooMuchWork));
+        }
+    }
+
+    #[test]
+    fn given_many_hunks_before_many_equal_lines_when_they_are_placed_then_each_costs_an_eighth_of_all_lines()
+     {
+        // The library would read the equal lines at the end once for each Hunk.
+        let end = "\n".repeat(50_000);
+        let old = format!("{}E\n{end}", "\n".repeat(100));
+        let new = format!("{}E\n{end}", "x\n\n".repeat(100));
+        let (fixture, base, head) =
+            commits(&[FILE("f", old.as_bytes())], &[FILE("f", new.as_bytes())]);
+        // What differs is 99 lines against 199, and there are 100 Hunks.
+        let work = 298 * 256 + 100 * (50_101 + 50_201) / 8;
+        let given = within(&fixture, &base, &head, limits(u64::MAX, work)).unwrap();
+        assert_eq!(given.files()[0].hunks().len(), 100);
+        let given = within(&fixture, &base, &head, limits(u64::MAX, work - 1));
+        assert_eq!(given, Err(DiffError::TooMuchWork));
+    }
+
+    #[test]
+    fn given_a_crafted_pair_with_many_hunks_when_its_diff_is_read_then_it_is_refused() {
+        // Two Files under 2 MB that pack to little. To place their Hunks took 18 seconds.
+        let end = "\n".repeat(1_920_000);
+        let old = format!("{}E\n{end}", "\n".repeat(22_000));
+        let new = format!("{}E\n{end}", "x\n\n".repeat(22_000));
+        let (fixture, base, head) =
+            commits(&[FILE("f", old.as_bytes())], &[FILE("f", new.as_bytes())]);
+        let given = within(&fixture, &base, &head, DiffLimits::USUAL);
+        assert_eq!(given, Err(DiffError::TooMuchWork));
     }
 
     #[test]

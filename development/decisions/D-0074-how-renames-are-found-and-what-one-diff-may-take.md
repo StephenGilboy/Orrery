@@ -15,7 +15,7 @@ Two differences from git are on purpose. With more than about a hundred equal Fi
 | Limit | Usual | Over it |
 | --- | --- | --- |
 | Bytes of the changed Files, each time one is read, and 2,000 more for each | 512,000,000 | `TooManyBytes`, no Diff |
-| Work of comparing lines. For a pair of texts: the lines of both without the equal ones at the start and the end, times the power of two above their square root, at least 256 | 10,000,000,000 | `TooMuchWork`, no Diff |
+| Work of comparing lines. For a pair of texts: the lines of both without the equal ones at the start and the end, times the power of two above their square root, at least 256. Then an eighth of all lines of both, for each Hunk that is placed | 10,000,000,000 | `TooMuchWork`, no Diff |
 | Bytes of the Files compared for a rename, and 2,000 more for each File whose size is looked up | 64,000,000 | No more renames are looked for |
 | Lines stepped through for that | 500,000,000 | The same |
 
@@ -23,8 +23,8 @@ Where the search for renames is cut short, or its third step left out, the Files
 
 Both parts are in the `git` crate and not in the Core. They repeat git's answer and are no rule of Orrery's, and the search reads Files as it goes.
 
-*Why:* `gix-imara-diff` finds no renames, and the crate of gitoxide that does brings filter code in (D-67). A File that was moved and edited would otherwise read as all new, and each of its Functions as removed and added. Compared with git 2.43 on Dec 24, 2026: the same renames in all 2,524 Commits of Polyphony with one parent. In 800 made-up pairs of Commits, 43 had others, all explained by the CR and by a last line without a newline, which git before 2.44 didn't count.
+*Why:* `gix-imara-diff` finds no renames, and the crate of gitoxide that does brings filter code in (D-67). A File that was moved and edited would otherwise read as all new, and each of its Functions as removed and added. Compared with git 2.43 on Dec 24, 2026: the same renames in all 2,524 Commits of Polyphony with one parent, and, with lines of context, the same Hunks in every File. Without context git leaves the equal end of two texts out of its search, and then 35 of 16,839 Files have a Hunk elsewhere. In 800 made-up pairs of Commits, 43 had others, all explained by the CR and by a last line without a newline, which git before 2.44 didn't count.
 
-The limits stop a crafted Commit that would keep the app busy for hours. The second counts as the library does, which stops a search after that power of two. All of it took 16 to 64 seconds for random lines, from 300 to 1,000,000 a side. A limit on time would give another answer on a slow disk.
+The limits stop a crafted Commit that would keep the app busy for hours. The second counts as the library does. It stops a search after that power of two, and all of the limit took 16 to 64 seconds for random lines, from 300 to 1,000,000 a side. To place a Hunk it may read both texts to their ends, which took up to 16 seconds for all of the limit. A limit on time would give another answer on a slow disk.
 
 *Way back:* Each limit is one constant, and the search for renames is one module behind the same function.
