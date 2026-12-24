@@ -433,11 +433,14 @@ mod tests_among_them {
             "tokio :: test",
             "a::b::test",
             "tokio::test(flavor = \"current_thread\")",
+            "/* why */ test /* b */",
+            "// why\ntest",
         ] {
             assert!(flag(&format!("#[{attribute}]\nfn f() {{}}")), "{attribute}");
         }
         for attribute in [
             "testing",
+            "fastest",
             "test::other",
             "a::testing",
             "inline(test)",
@@ -509,6 +512,10 @@ mod tests_among_them {
             "all(unix, test)",
             "all(unix, all(test))",
             "all(any(a, b), test)",
+            "/* why */ test",
+            "test /* why */",
+            "all(unix, test // why\n)",
+            "all /* why */ (test)",
         ] {
             assert!(
                 flag(&format!("#[cfg({condition})] mod m {{ fn f() {{}} }}")),
@@ -532,6 +539,7 @@ mod tests_among_them {
         }
         assert!(!flag("#[cfg_attr(test, a)] mod m { fn f() {} }"));
         assert!(!flag("#[a(test)] mod m { fn f() {} }"));
+        assert!(flag("#[/* why */ cfg(test)] mod m { fn f() {} }"));
     }
 
     #[test]
@@ -735,8 +743,8 @@ mod security {
 
     #[test]
     fn given_a_file_that_nests_without_end_when_it_is_parsed_then_the_process_lives() {
-        // The first overflows the stack of a usual thread inside the parser, which would end
-        // this test and all others with it.
+        // The first overflows the stack of a usual thread inside the parser if nothing stops
+        // it, which would end this test and all others with it.
         for piece in ["{[<", "fn f(){", "mod a{", "impl A for ", "((", "/*"] {
             let file = parse(piece.repeat(100_000 / piece.len()));
             assert!(file.parse_errors().get() > 0, "{piece}");
@@ -767,6 +775,10 @@ mod security {
         let names: Vec<_> = file.functions().iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, [long.as_str(), "c"]);
         assert_eq!(file.parse_errors().get(), 2);
+
+        // The number of the second would come on top.
+        let file = parse(format!("fn {long}() {{}} fn {long}() {{}}"));
+        assert_eq!((file.functions().len(), file.parse_errors().get()), (1, 1));
 
         let many = "Type, ".repeat(100_000);
         let file = parse(format!(
@@ -803,7 +815,6 @@ mod security {
         let spaced = ";-                    ".repeat(10_000);
         let with_comments = ";-/*x x x x x /* x */ x x*/".repeat(10_000);
         let with_line_comments = ";-//x x x x x x x x x x\n".repeat(10_000);
-        let with_strings = ";-\"x x x \\\" x x x x x\"".repeat(10_000);
         let below_a_comment = format!("/*{}*/{costly}", "x ".repeat(100_000));
         let below_sound_rust = format!("{}{costly}", "fn g() { a(1, 2); }\n".repeat(10_000));
         for text in [
@@ -811,9 +822,12 @@ mod security {
             spaced,
             with_comments,
             with_line_comments,
-            with_strings,
             below_a_comment,
             below_sound_rust,
+            "(;".repeat(10_000),
+            "[;r#\"x \" y \"#".repeat(10_000),
+            // This one takes hours and not gigabytes.
+            "r#\"".repeat(100_000),
         ] {
             let file = parse(format!("fn f() {{}}\n{text}"));
             let start: String = text.chars().take(30).collect();
@@ -823,10 +837,39 @@ mod security {
     }
 
     #[test]
+    fn given_many_errors_when_they_are_parsed_then_the_file_is_given_up_from_a_known_cost() {
+        // So many errors cost about one and a half times the square of their number.
+        for (errors, functions) in [(5_500, 1), (5_900, 0)] {
+            let file = parse(format!("fn f() {{}}\n{}", "a?".repeat(errors)));
+            assert_eq!(file.functions().len(), functions, "{errors}");
+        }
+    }
+
+    #[test]
+    fn given_long_sound_calls_of_macros_when_they_are_parsed_then_they_are_not_given_up() {
+        // The parser takes many steps for each token of these.
+        for (start, line, end) in [
+            (
+                "fn a() { json!({",
+                r#""a": { "b": [1, 2.5, -3, null], "c": true },"#,
+                "}); }",
+            ),
+            ("static M: T = phf_map! {", r#""aa" => A::B(1, "x"),"#, "};"),
+            ("", r#"test_case!(name_a, "input", Ok(vec![1, 2]));"#, ""),
+            ("const A: &[i32] = &[", "-1, -2, -3,", "];"),
+        ] {
+            let lines = line.repeat(300_000 / line.len());
+            let file = parse(format!("{start}{lines}{end}\nfn f() {{}}"));
+            let last = file.functions().last().unwrap();
+            assert_eq!((last.name.as_str(), file.parse_errors().get()), ("f", 0));
+        }
+    }
+
+    #[test]
     fn given_a_long_sound_file_when_it_is_parsed_then_it_is_not_given_up() {
-        let table = "    (1, 2, 'a', \"b\"), // c\n".repeat(20_000);
+        let table = "    (1, 2, 'a', \"b\"), // c\n".repeat(70_000);
         let source = format!("const A: &[T] = &[\n{table}];\nfn f() {{}}\n");
-        assert_eq!(found(&source), ["f body 20003-20003"]);
+        assert_eq!(found(&source), ["f body 70003-70003"]);
         assert_eq!(
             names(&"fn g() { a(&b[1..], c?); }\n".repeat(20_000)).len(),
             20_000

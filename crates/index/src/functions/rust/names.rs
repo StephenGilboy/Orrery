@@ -37,11 +37,10 @@ fn in_short(node: Node, bytes: &[u8]) -> String {
     let mut cursor = node.walk();
     loop {
         let node = cursor.node();
-        let comment = matches!(node.kind(), "line_comment" | "block_comment");
-        if !comment && cursor.goto_first_child() {
+        if !is_comment(node) && cursor.goto_first_child() {
             continue;
         }
-        if !comment {
+        if !is_comment(node) {
             let part = text(node, bytes);
             if short.ends_with(in_a_word) && part.starts_with(in_a_word) {
                 short.push(' ');
@@ -59,6 +58,10 @@ fn in_short(node: Node, bytes: &[u8]) -> String {
     }
 }
 
+pub(super) fn is_comment(node: Node) -> bool {
+    matches!(node.kind(), "line_comment" | "block_comment")
+}
+
 fn in_a_word(letter: char) -> bool {
     letter.is_alphanumeric() || letter == '_'
 }
@@ -66,6 +69,10 @@ fn in_a_word(letter: char) -> bool {
 /// A name with the scope it is in, or none if that is too long.
 pub(super) fn inside(scope: &str, name: &str) -> Option<String> {
     let joint = if scope.is_empty() { "" } else { "::" };
-    let name = [scope, joint, name].concat();
+    short_enough([scope, joint, name].concat())
+}
+
+/// The name, or none if it is too long.
+pub(super) fn short_enough(name: String) -> Option<String> {
     (name.len() <= LONGEST).then_some(name)
 }

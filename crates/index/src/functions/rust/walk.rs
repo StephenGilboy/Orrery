@@ -7,7 +7,7 @@ use core_rules::model::{LineRange, ModelError, ParsedFunction};
 use tree_sitter::{Node, Tree};
 
 use super::attributes::{is_cfg_test, is_test};
-use super::names::{inside, of_impl, text};
+use super::names::{inside, of_impl, short_enough, text};
 
 /// The attributes and the doc comment seen so far above the next item. Rows count from 0.
 #[derive(Default)]
@@ -118,9 +118,8 @@ fn open(
     };
     let path = scope.path.as_ref().and_then(|path| inside(path, &name));
     if matches!(node.kind(), "function_item" | "function_signature_item") {
-        match &path {
-            Some(path) => {
-                let name = found.numbered(path);
+        match path.as_ref().and_then(|path| found.numbered(path)) {
+            Some(name) => {
                 let is_test = above.is_test || scope.in_tests;
                 let function = function(node, &name, above, is_test);
                 found.functions.push(function);
@@ -135,14 +134,15 @@ fn open(
 }
 
 impl Found {
-    /// The name as it is for the first Function that has it, `name#2` for the second.
-    fn numbered(&mut self, name: &str) -> String {
+    /// The name as it is for the first Function that has it, `name#2` for the second. None if
+    /// the number makes it too long.
+    fn numbered(&mut self, name: &str) -> Option<String> {
         let nth = self.names.entry(name.to_owned()).or_default();
         *nth += 1;
-        match *nth {
+        short_enough(match *nth {
             1 => name.to_owned(),
             nth => format!("{name}#{nth}"),
-        }
+        })
     }
 }
 
