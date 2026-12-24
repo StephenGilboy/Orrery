@@ -441,14 +441,13 @@ mod security {
             assert_eq!(folder, fixture.folder());
             assert!(reason.starts_with(why), "{reason}");
         }
-        // A linked worktree whose Repository is gone.
+        // A file in `.git` that sends the reader on to a folder that isn't there.
         let fixture = Fixture::new().unwrap();
-        let linked = linked_worktree(&fixture);
-        let gone = b"/nowhere/TOKEN\n";
-        fixture.raw("worktrees/linked/commondir", gone).unwrap();
+        fixture.raw("commondir", b"/nowhere/TOKEN\n").unwrap();
         let reason = "a file or folder that its .git needs can't be read".to_owned();
-        let folder = linked.clone();
-        assert_eq!(refusal(&linked), RepoError::CannotOpen { folder, reason });
+        let folder = fixture.folder().to_owned();
+        let given = refusal(fixture.folder());
+        assert_eq!(given, RepoError::CannotOpen { folder, reason });
     }
 
     #[test]
@@ -526,7 +525,10 @@ mod security {
             if text.chars().count() < 4 {
                 assert_eq!(given, Err(RepoError::TooShort(text)));
             } else if !head.as_str().starts_with(&text.to_lowercase()) {
-                assert_eq!(given, Err(unknown(&text)));
+                let Err(RepoError::UnknownCommit(named)) = given else {
+                    panic!("{given:?}");
+                };
+                assert!(named.eq_ignore_ascii_case(&text));
             }
         }
     }

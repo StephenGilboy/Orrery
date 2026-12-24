@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use core_rules::model::CommitId;
+use core_rules::model::{BlobId, CommitId};
 use thiserror::Error;
 
 /// Why a Repository can't be opened or read.
@@ -14,7 +14,7 @@ pub enum RepoError {
     CannotOpen {
         /// The checkout.
         folder: PathBuf,
-        /// What stands in the way, in the words of the library that reads it.
+        /// What stands in the way, in our own words, since the config may hold a password.
         reason: String,
     },
     /// No Commit has this id.
@@ -29,4 +29,18 @@ pub enum RepoError {
     /// The Commit holds more Files than one listing may take.
     #[error("the Commit {0} holds too many Files to list")]
     TreeTooLarge(CommitId),
+    /// The object is a tree, a Commit or a tag.
+    #[error("the object {0} is not a File")]
+    NotABlob(BlobId),
+    /// A short id needs four characters.
+    #[error("{0:?} is too short for the id of a Commit")]
+    TooShort(String),
+    /// More than one Commit has an id that begins like this.
+    #[error("{} Commits have an id that begins with {id:?}", candidates.len())]
+    AmbiguousId {
+        /// The text that was given.
+        id: String,
+        /// The Commits, by id.
+        candidates: Vec<CommitId>,
+    },
 }

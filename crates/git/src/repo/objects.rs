@@ -50,19 +50,27 @@ impl Repository {
         Ok(object.detach().data)
     }
 
+    /// Whether an object is of this kind. A damaged one may say that it is of another, so that is
+    /// checked, unless it is too large to be read for it.
+    pub(crate) fn is_a(
+        &self,
+        kind: Kind,
+        id: ObjectId,
+        header: &Header,
+    ) -> Result<bool, RepoError> {
+        if header.kind != kind && !Content::is_too_large(header.size.get()) {
+            self.read(id, header.kind)?;
+        }
+        Ok(header.kind == kind)
+    }
+
     /// The bytes of a Commit. One that isn't there is missing from a shallow clone, and unknown
     /// anywhere else.
     pub(crate) fn read_commit(&self, id: ObjectId) -> Result<Vec<u8>, RepoError> {
         match self.header(id)? {
-            Some(header) if header.kind == Kind::Commit => self.read(id, Kind::Commit),
+            Some(header) if self.is_a(Kind::Commit, id, &header)? => self.read(id, Kind::Commit),
             None if self.git.common_dir().join("shallow").exists() => {
                 Err(RepoError::MissingObject(id.to_string()))
-            }
-            // A damaged Commit may say that it is something else. What is too large is not read
-            // to find out.
-            Some(header) if !Content::is_too_large(header.size.get()) => {
-                self.read(id, header.kind)?;
-                Err(RepoError::UnknownCommit(id.to_string()))
             }
             _ => Err(RepoError::UnknownCommit(id.to_string())),
         }
