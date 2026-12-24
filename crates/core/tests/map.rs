@@ -8,8 +8,9 @@ use core_rules::map::{
     Sheet, Slot, SlotEntry, SlotTable, lay_out,
 };
 use core_rules::model::{
-    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, LineCount, Package,
-    PackageKind, PackageRoot, Packages, PullRequestId, QualifiedName, RepoPath, Snapshot,
+    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionChange,
+    FunctionEdit, FunctionId, FunctionLines, Kind, LineCount, LineRange, Package, PackageKind,
+    PackageRoot, Packages, PullRequestId, QualifiedName, RepoPath, Snapshot,
 };
 use proptest::prelude::*;
 
@@ -96,9 +97,102 @@ fn diff(files: Vec<(&str, FileStatus)>) -> Diff {
     .unwrap()
 }
 
+fn function_in(at: &str, name: &str) -> FunctionId {
+    FunctionId {
+        path: path(at),
+        name: QualifiedName::new(name).unwrap(),
+    }
+}
+
+/// The Snapshot with these Functions, by File, name, first and last line.
+fn having(snapshot: &Snapshot, functions: &[(&str, &str, u32, u32)]) -> Snapshot {
+    let function = |(at, name, first, last): &(&str, &str, u32, u32)| Function {
+        id: function_in(at, name),
+        lines: FunctionLines::new(None, None, LineRange::new(*first, *last).ok()).unwrap(),
+        is_test: false,
+    };
+    with_functions(snapshot, functions.iter().map(function).collect())
+}
+
+fn with_functions(snapshot: &Snapshot, functions: Vec<Function>) -> Snapshot {
+    Snapshot::new(
+        snapshot.commit().clone(),
+        snapshot.packages().clone(),
+        snapshot.files().to_vec(),
+        functions,
+        vec![],
+    )
+    .unwrap()
+}
+
+/// What happened to a Function, by its File and name.
+fn edited(at: &str, name: &str, edit: FunctionEdit) -> FunctionChange {
+    edited_test(at, name, edit, false)
+}
+
+fn edited_test(at: &str, name: &str, edit: FunctionEdit, is_test: bool) -> FunctionChange {
+    let lines = |on| LineCount::new(u64::from(on));
+    let (added, removed) = (edit != FunctionEdit::Removed, edit != FunctionEdit::Added);
+    FunctionChange::new(
+        function_in(at, name),
+        edit,
+        is_test,
+        lines(added),
+        lines(removed),
+    )
+    .unwrap()
+}
+
+/// Rules of its own, so that a Kind can only come from here.
+fn kind_of(file: &RepoPath) -> Kind {
+    match file.as_str() {
+        at if at.ends_with("_test.rs") => Kind::Tests,
+        at if at.ends_with(".md") => Kind::PaperTrail,
+        _ => Kind::Code,
+    }
+}
+
+/// A Pull request without Function changes.
+fn change<'a>(base: &'a Snapshot, head: &'a Snapshot, diff: &'a Diff) -> Change<'a> {
+    Change {
+        base,
+        head,
+        diff,
+        functions: &[],
+        kind_of: &kind_of,
+    }
+}
+
 /// The Scene of a Pull request on an empty slot table.
 fn scene(base: &Snapshot, head: &Snapshot, diff: &Diff) -> Result<Scene, MapError> {
-    lay_out(&Change { base, head, diff }, &SlotTable::default()).map(|(scene, _)| scene)
+    scene_with(base, head, diff, &[])
+}
+
+fn scene_with(
+    base: &Snapshot,
+    head: &Snapshot,
+    diff: &Diff,
+    functions: &[FunctionChange],
+) -> Result<Scene, MapError> {
+    let change = Change {
+        functions,
+        ..change(base, head, diff)
+    };
+    lay_out(&change, &SlotTable::default()).map(|(scene, _)| scene)
+}
+
+/// The Blocks of one Plate.
+fn on(scene: &Scene, plate: PlateName) -> Vec<Block> {
+    let blocks = scene.blocks.iter().filter(|block| block.plate == plate);
+    blocks.cloned().collect()
+}
+
+/// The ids of the Blocks of one Plate, in their order.
+fn ids_on(scene: &Scene, plate: PlateName) -> Vec<String> {
+    on(scene, plate)
+        .iter()
+        .map(|block| block.id.to_string())
+        .collect()
 }
 
 fn sheet(depth: f64, elevation: f64) -> Sheet {
@@ -153,8 +247,9 @@ fn package_block(
 
 /// The state of each Package that is drawn, by the text of its id.
 fn package_states(scene: &Scene) -> Vec<(String, PackageState)> {
-    let packages = scene.blocks.iter().map(|block| match block.state {
-        BlockState::Package(state) => (block.id.to_string(), state),
+    let packages = scene.blocks.iter().filter_map(|block| match block.state {
+        BlockState::Package(state) => Some((block.id.to_string(), state)),
+        _ => None,
     });
     packages.collect()
 }
@@ -424,11 +519,7 @@ mod packages_plate {
             ("old/y.ts", FileStatus::Deleted),
         ]);
         let given = slots(&[("crates/a", 9), ("left", 0), ("old", 2), ("web", 1)]);
-        let change = Change {
-            base: &base,
-            head: &head,
-            diff: &diff,
-        };
+        let change = change(&base, &head, &diff);
         let (scene, slots_after) = lay_out(&change, &given).unwrap();
 
         let expected = Scene {
@@ -441,7 +532,8 @@ mod packages_plate {
                 package_block("crates/a", "a", (160.0, 100.0), 8.0, Changed),
             ],
         };
-        assert_eq!(scene, expected);
+        assert_eq!(scene.plates, expected.plates);
+        assert_eq!(on(&scene, PlateName::Packages), expected.blocks);
         assert_eq!(
             slots_after,
             slots(&[
@@ -462,15 +554,12 @@ mod packages_plate {
         let corners = |files: &[(&str, u64)], status: FileStatus| {
             let (base, head) = (base(&packages, files), head(&packages, files));
             let diff = diff(vec![(files[0].0, status)]);
-            let change = Change {
-                base: &base,
-                head: &head,
-                diff: &diff,
-            };
+            let change = change(&base, &head, &diff);
             let (scene, after) = lay_out(&change, &given).unwrap();
             assert_eq!(after, given);
             let corner = |b: &Block| (b.id.clone(), b.x, b.y);
-            scene.blocks.iter().map(corner).collect::<Vec<_>>()
+            let packages = on(&scene, PlateName::Packages);
+            packages.iter().map(corner).collect::<Vec<_>>()
         };
         let one = corners(&[("a/x.rs", 1)], FileStatus::Modified);
         let other = corners(&[("c/y.rs", 7), ("b/z.rs", 9000)], FileStatus::Deleted);
@@ -591,11 +680,7 @@ mod packages_plate {
     #[test]
     fn a_package_that_is_gone_does_not_deepen_the_sheets() {
         let (base, head, diff) = (base(&[], &[]), head(&[], &[]), diff(vec![]));
-        let change = Change {
-            base: &base,
-            head: &head,
-            diff: &diff,
-        };
+        let change = change(&base, &head, &diff);
         let (scene, _) = lay_out(&change, &slots(&[("gone", 9)])).unwrap();
         assert_eq!(scene.plates, plates([100.0; 3]));
     }
@@ -652,14 +737,482 @@ mod packages_plate {
     #[test]
     fn a_sheet_has_a_row_for_every_eight_slots() {
         let (base, head) = (base(&[], &[]), head(&[], &[]));
-        let change = Change {
-            base: &base,
-            head: &head,
-            diff: &diff(vec![]),
-        };
+        let diff = diff(vec![]);
+        let change = change(&base, &head, &diff);
         for (slot, depth) in [(7, 100.0), (8, 200.0), (u32::MAX, 53_687_091_200.0)] {
             let (scene, _) = lay_out(&change, &slots(&[("", slot)])).unwrap();
             assert_eq!(scene.plates, plates([depth; 3]));
+        }
+    }
+}
+
+mod files_and_functions {
+    use super::*;
+    use FunctionEdit::{Added, Body, DocOnly, Removed, Signature};
+
+    /// A Block of the Files Plate, by path, the folder of its Package, corner and height.
+    fn file_block(
+        (at, package): (&str, &str),
+        (x, y): (f64, f64),
+        height: f64,
+        (kind, is_removed): (Kind, bool),
+    ) -> Block {
+        Block {
+            id: file_id(at),
+            parent: Some(package_id(package)),
+            plate: PlateName::Files,
+            x,
+            y,
+            width: 140.0,
+            depth: 80.0,
+            height,
+            label: Label::new(at.rsplit('/').next().unwrap(), at),
+            state: BlockState::File { kind, is_removed },
+        }
+    }
+
+    /// A Block of the Functions Plate, by its File, name and label, corner and height.
+    fn function_block(
+        (at, name, label): (&str, &str, &str),
+        (x, y): (f64, f64),
+        height: f64,
+        (edit, is_test): (FunctionEdit, bool),
+    ) -> Block {
+        Block {
+            id: function_id(at, name),
+            parent: Some(file_id(at)),
+            plate: PlateName::Functions,
+            x,
+            y,
+            width: 140.0,
+            depth: 80.0,
+            height,
+            label: Label::new(label, name),
+            state: BlockState::Function { edit, is_test },
+        }
+    }
+
+    #[test]
+    fn five_packages_their_files_and_functions_sit_where_the_grid_puts_them() {
+        let base = having(
+            &base(
+                &[("a", "a"), ("b", "b"), ("gone", "gone")],
+                &[
+                    ("README.md", 7),
+                    ("a/del.rs", 40),
+                    ("a/from.rs", 100),
+                    ("a/mod_test.rs", 9),
+                    ("b/logo.bin", 0),
+                    ("gone/x.rs", 1500),
+                ],
+            ),
+            &[
+                ("a/del.rs", "d", 1, 20),
+                ("a/from.rs", "T::old", 10, 39),
+                ("a/from.rs", "T::run", 50, 99),
+                ("gone/x.rs", "all", 1, 1500),
+            ],
+        );
+        let head = having(
+            &head(
+                &[("a", "a"), ("b", "b"), ("new", "new")],
+                &[
+                    ("README.md", 50),
+                    ("a/mod_test.rs", 526),
+                    ("a/same.rs", 1),
+                    ("b/logo.bin", 0),
+                    ("b/to.rs", 300),
+                    ("new/added.ts", 45),
+                ],
+            ),
+            &[
+                ("a/mod_test.rs", "helper", 200, 203),
+                ("a/mod_test.rs", "s", 100, 149),
+                ("a/mod_test.rs", "t", 300, 419),
+                ("a/mod_test.rs", "u", 500, 503),
+                ("a/mod_test.rs", "untouched", 1, 2),
+                ("b/to.rs", "T::run", 3, 9),
+                ("new/added.ts", "C.m", 2, 4),
+            ],
+        );
+        let diff = diff(vec![
+            ("README.md", FileStatus::Modified),
+            ("a/del.rs", FileStatus::Deleted),
+            ("a/mod_test.rs", FileStatus::Modified),
+            ("b/logo.bin", FileStatus::Modified),
+            ("b/to.rs", renamed("a/from.rs")),
+            ("gone/x.rs", FileStatus::Deleted),
+            ("new/added.ts", FileStatus::Added),
+        ]);
+        let functions = [
+            edited("a/del.rs", "d", Removed),
+            edited("a/from.rs", "T::old", Removed),
+            edited("a/mod_test.rs", "helper", DocOnly),
+            edited("a/mod_test.rs", "s", Signature),
+            edited_test("a/mod_test.rs", "t", Body, true),
+            edited("a/mod_test.rs", "u", Added),
+            edited("b/to.rs", "T::run", Body),
+            edited("gone/x.rs", "all", Removed),
+            edited("new/added.ts", "C.m", Added),
+        ];
+        let change = Change {
+            functions: &functions,
+            ..change(&base, &head, &diff)
+        };
+        let (scene, _) = lay_out(&change, &slots(&[("b", 0), ("a", 9)])).unwrap();
+
+        let (changed, gone) = (PackageState::Changed, PackageState::Removed);
+        let code = (Kind::Code, false);
+        let column = |n: u32| (f64::from(n) * 160.0, 0.0);
+        let expected = Scene {
+            plates: plates([200.0; 3]),
+            blocks: vec![
+                package_block("b", "b", (0.0, 0.0), 3.0, changed),
+                package_block("", "(root)", (160.0, 0.0), 3.0, changed),
+                package_block("gone", "gone", (320.0, 0.0), 6.0, gone),
+                package_block("new", "new", (480.0, 0.0), 3.0, changed),
+                package_block("a", "a", (160.0, 100.0), 3.0, changed),
+                file_block(("b/logo.bin", "b"), column(0), 3.0, code),
+                file_block(("b/to.rs", "b"), column(1), 30.0, code),
+                file_block(("README.md", ""), column(2), 5.0, (Kind::PaperTrail, false)),
+                file_block(("gone/x.rs", "gone"), column(3), 120.0, (Kind::Code, true)),
+                file_block(("new/added.ts", "new"), column(4), 4.5, code),
+                file_block(("a/del.rs", "a"), column(5), 4.0, (Kind::Code, true)),
+                file_block(
+                    ("a/mod_test.rs", "a"),
+                    column(6),
+                    52.6,
+                    (Kind::Tests, false),
+                ),
+                function_block(("b/to.rs", "T::run", "run"), column(0), 7.0, (Body, false)),
+                function_block(
+                    ("b/to.rs", "T::old", "old"),
+                    column(1),
+                    30.0,
+                    (Removed, false),
+                ),
+                function_block(
+                    ("gone/x.rs", "all", "all"),
+                    column(2),
+                    120.0,
+                    (Removed, false),
+                ),
+                function_block(("new/added.ts", "C.m", "m"), column(3), 3.0, (Added, false)),
+                function_block(("a/del.rs", "d", "d"), column(4), 20.0, (Removed, false)),
+                function_block(
+                    ("a/mod_test.rs", "s", "s"),
+                    column(5),
+                    50.0,
+                    (Signature, true),
+                ),
+                function_block(
+                    ("a/mod_test.rs", "helper", "helper"),
+                    column(6),
+                    4.0,
+                    (DocOnly, true),
+                ),
+                function_block(("a/mod_test.rs", "t", "t"), column(7), 120.0, (Body, true)),
+                function_block(
+                    ("a/mod_test.rs", "u", "u"),
+                    (0.0, 100.0),
+                    4.0,
+                    (Added, true),
+                ),
+            ],
+        };
+        assert_eq!(scene, expected);
+        // Its id is written with the path its File has now.
+        assert_eq!(scene.blocks[13].id.to_string(), "function:b/to.rs//T::old");
+    }
+
+    #[test]
+    fn functions_stand_by_first_line_and_then_by_name() {
+        let lines = |doc: Option<(u32, u32)>, body: (u32, u32)| {
+            let range = |(first, last)| LineRange::new(first, last).unwrap();
+            FunctionLines::new(doc.map(range), None, Some(range(body))).unwrap()
+        };
+        let function = |name, lines| Function {
+            id: function_in("x.rs", name),
+            lines,
+            is_test: false,
+        };
+        // `outer` starts first and ends last; the doc comment of `doc` starts above `a`.
+        let head = with_functions(
+            &head(&[], &[("x.rs", 90)]),
+            vec![
+                function("outer", lines(None, (1, 90))),
+                function("a", lines(None, (20, 21))),
+                function("doc", lines(Some((10, 18)), (30, 40))),
+                function("z", lines(None, (50, 50))),
+                function("y", lines(None, (50, 60))),
+            ],
+        );
+        let base = base(&[], &[("x.rs", 1)]);
+        let mut functions = ["a", "doc", "outer", "y", "z"].map(|name| edited("x.rs", name, Body));
+        let diff = diff(vec![("x.rs", FileStatus::Modified)]);
+        let one = scene_with(&base, &head, &diff, &functions).unwrap();
+        assert_eq!(
+            ids_on(&one, PlateName::Functions),
+            ["outer", "doc", "a", "y", "z"].map(|name| format!("function:x.rs//{name}"))
+        );
+        // From the first line to the last, the doc comment and what follows it included.
+        let heights = on(&one, PlateName::Functions)
+            .iter()
+            .map(|b| b.height)
+            .collect::<Vec<_>>();
+        assert_eq!(heights, [90.0, 31.0, 3.0, 11.0, 3.0]);
+        // The order they are handed in makes no difference.
+        functions.reverse();
+        assert_eq!(scene_with(&base, &head, &diff, &functions), Ok(one));
+    }
+
+    #[test]
+    fn what_both_have_is_drawn_with_the_lines_of_the_head() {
+        let functions = [
+            ("a.rs", "f", 1, 40),
+            ("a.rs", "g", 50, 80),
+            ("a.rs", "old", 20, 25),
+        ];
+        let base = having(&base(&[], &[("a.rs", 900)]), &functions);
+        let functions = [("a.rs", "f", 30, 50), ("a.rs", "g", 1, 10)];
+        let head = having(&head(&[], &[("a.rs", 100)]), &functions);
+        let diff = diff(vec![("a.rs", FileStatus::Modified)]);
+        for edit in [Body, Signature, DocOnly] {
+            // `old` is only in the base, and stands among them by its line there.
+            let edits = [
+                edited("a.rs", "f", edit),
+                edited("a.rs", "g", edit),
+                edited("a.rs", "old", Removed),
+            ];
+            let scene = scene_with(&base, &head, &diff, &edits).unwrap();
+            assert_eq!(scene.blocks[1].height, 10.0);
+            let functions = on(&scene, PlateName::Functions).into_iter();
+            assert_eq!(
+                functions.map(|b| (b.id, b.height)).collect::<Vec<_>>(),
+                [
+                    (function_id("a.rs", "g"), 10.0),
+                    (function_id("a.rs", "old"), 6.0),
+                    (function_id("a.rs", "f"), 21.0),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_drawn_too() {
+        let unread = [
+            ("binary", Content::Binary),
+            ("large", Content::TooLarge),
+            ("link", Content::Link),
+            ("submodule", Content::Submodule),
+        ];
+        let blob = BlobId::new(&"c".repeat(40)).unwrap();
+        let entry = |(at, content): (&str, Content)| {
+            FileEntry::new(path(at), blob.clone(), content, LineCount::ZERO).unwrap()
+        };
+        let side = |digit| {
+            let packages = Packages::new(vec![]).unwrap();
+            let files = unread.map(entry).to_vec();
+            Snapshot::new(commit(digit), packages, files, vec![], vec![]).unwrap()
+        };
+        let change = |(at, content)| {
+            FileChange::new(path(at), FileStatus::Modified, content, vec![]).unwrap()
+        };
+        let pull_request = diff(vec![]).pull_request().clone();
+        let diff = Diff::new(pull_request, unread.map(change).to_vec(), vec![]).unwrap();
+        let scene = scene(&side('a'), &side('b'), &diff).unwrap();
+        assert_eq!(
+            ids_on(&scene, PlateName::Files),
+            unread.map(|(at, _)| format!("file:{at}"))
+        );
+        assert!(scene.blocks.iter().all(|block| block.height == 3.0));
+    }
+
+    #[test]
+    fn a_new_file_at_the_old_path_of_a_renamed_one_keeps_its_functions_apart() {
+        let base = having(&base(&[], &[("a.rs", 9)]), &[("a.rs", "f", 1, 9)]);
+        let head = having(
+            &head(&[], &[("a.rs", 5), ("b.rs", 5)]),
+            &[("a.rs", "f", 1, 5)],
+        );
+        let diff = diff(vec![("a.rs", FileStatus::Added), ("b.rs", renamed("a.rs"))]);
+        let functions = [edited("a.rs", "f", Removed), edited("a.rs", "f", Added)];
+        let scene = scene_with(&base, &head, &diff, &functions).unwrap();
+        let found = on(&scene, PlateName::Functions)
+            .into_iter()
+            .map(|b| (b.id.to_string(), b.parent, b.height, b.state));
+        let state = |edit| BlockState::Function {
+            edit,
+            is_test: false,
+        };
+        assert_eq!(
+            found.collect::<Vec<_>>(),
+            [
+                (
+                    "function:a.rs//f".to_owned(),
+                    Some(file_id("a.rs")),
+                    5.0,
+                    state(Added)
+                ),
+                (
+                    "function:b.rs//f".to_owned(),
+                    Some(file_id("b.rs")),
+                    9.0,
+                    state(Removed)
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_function_is_test_code_by_its_own_flag_or_by_the_kind_of_its_file() {
+        let files = [("a.md", 9), ("a.rs", 9), ("a_test.rs", 9)];
+        let functions = [
+            ("a.md", "h", 1, 1),
+            ("a.rs", "flagged", 1, 1),
+            ("a.rs", "code", 2, 2),
+            ("a_test.rs", "g", 1, 1),
+        ];
+        let base = base(&[], &[("a.rs", 9), ("old.rs", 9)]);
+        let head = having(&head(&[], &files), &functions);
+        // The Kind of a renamed File is that of its new path.
+        let diff = diff(vec![
+            ("a.md", FileStatus::Added),
+            ("a.rs", FileStatus::Modified),
+            ("a_test.rs", renamed("old.rs")),
+        ]);
+        let functions = [
+            edited_test("a.rs", "flagged", Body, true),
+            edited("a.rs", "code", Body),
+            edited("a_test.rs", "g", Body),
+            edited("a.md", "h", Body),
+        ];
+        let scene = scene_with(&base, &head, &diff, &functions).unwrap();
+        let states = on(&scene, PlateName::Functions)
+            .into_iter()
+            .map(|b| b.state);
+        let state = |is_test| BlockState::Function {
+            edit: Body,
+            is_test,
+        };
+        assert_eq!(
+            states.collect::<Vec<_>>(),
+            [false, true, false, true].map(state)
+        );
+    }
+
+    #[test]
+    fn a_file_renamed_out_of_the_tests_is_code_and_so_is_what_was_removed_from_it() {
+        let base = having(&base(&[], &[("a_test.rs", 9)]), &[("a_test.rs", "f", 1, 1)]);
+        let head = head(&[], &[("a.rs", 9)]);
+        let diff = diff(vec![("a.rs", renamed("a_test.rs"))]);
+        let removed = [edited("a_test.rs", "f", Removed)];
+        let scene = scene_with(&base, &head, &diff, &removed).unwrap();
+        let (kind, is_removed) = (Kind::Code, false);
+        assert_eq!(scene.blocks[1].state, BlockState::File { kind, is_removed });
+        let (edit, is_test) = (Removed, false);
+        assert_eq!(
+            scene.blocks[2].state,
+            BlockState::Function { edit, is_test }
+        );
+    }
+
+    #[test]
+    fn the_height_of_a_file_and_of_a_function_is_held_between_3_and_120() {
+        for (lines, file, function) in [
+            (1, 3.0, 3.0),
+            (3, 3.0, 3.0),
+            (4, 3.0, 4.0),
+            (30, 3.0, 30.0),
+            (31, 3.1, 31.0),
+            (119, 11.9, 119.0),
+            (121, 12.1, 120.0),
+            (526, 52.6, 120.0),
+            (1199, 119.9, 120.0),
+            (1201, 120.0, 120.0),
+        ] {
+            let base = base(&[], &[]);
+            let head = having(
+                &head(&[], &[("a", u64::from(lines))]),
+                &[("a", "f", 1, lines)],
+            );
+            let diff = diff(vec![("a", FileStatus::Added)]);
+            let scene = scene_with(&base, &head, &diff, &[edited("a", "f", Added)]).unwrap();
+            let heights = scene.blocks[1..]
+                .iter()
+                .map(|b| b.height)
+                .collect::<Vec<_>>();
+            assert_eq!(heights, [file, function], "{lines}");
+        }
+        let empty = head(&[], &[("a", 0)]);
+        let scene = scene(
+            &base(&[], &[]),
+            &empty,
+            &diff(vec![("a", FileStatus::Added)]),
+        )
+        .unwrap();
+        assert_eq!(scene.blocks[1].height, 3.0);
+    }
+
+    #[test]
+    fn a_sheet_is_as_deep_as_its_own_rows_and_at_least_as_the_packages_sheet() {
+        let names: Vec<_> = (10..35).map(|n| format!("f{n}")).collect();
+        for (files, functions, depths) in [
+            (8, 8, [100.0, 100.0, 100.0]),
+            (9, 8, [100.0, 200.0, 100.0]),
+            (1, 25, [100.0, 100.0, 400.0]),
+        ] {
+            let at: Vec<_> = names[..files].iter().map(|n| (n.as_str(), 90)).collect();
+            let of: Vec<_> = names[..functions]
+                .iter()
+                .map(|n| (at[0].0, n.as_str(), 1, 9))
+                .collect();
+            let (base, head) = (base(&[], &[]), having(&head(&[], &at), &of));
+            let diff = diff(at.iter().map(|(at, _)| (*at, FileStatus::Added)).collect());
+            let edits: Vec<_> = of.iter().map(|(at, n, ..)| edited(at, n, Added)).collect();
+            let scene = scene_with(&base, &head, &diff, &edits).unwrap();
+            assert_eq!(scene.plates, plates(depths));
+        }
+        // Packages in two rows, and one File.
+        let (base, head) = (base(&[], &[]), head(&[], &[("a", 1)]));
+        let diff = diff(vec![("a", FileStatus::Added)]);
+        let (scene, _) = lay_out(&change(&base, &head, &diff), &slots(&[("", 15)])).unwrap();
+        assert_eq!(scene.plates, plates([200.0; 3]));
+    }
+
+    #[test]
+    fn a_thing_has_the_same_id_in_the_scenes_of_two_pull_requests() {
+        let packages = [("p", "p"), ("q", "q")];
+        let both = base(&packages, &[("p/a.rs", 9), ("q/b.rs", 9)]);
+        let both = having(&both, &[("p/a.rs", "f", 2, 3)]);
+        let one = having(
+            &head(&packages, &[("p/a.rs", 20)]),
+            &[("p/a.rs", "f", 5, 9)],
+        );
+        let other = head(&packages, &[("q/b.rs", 9)]);
+        let one = scene_with(
+            &both,
+            &one,
+            &diff(vec![
+                ("p/a.rs", FileStatus::Modified),
+                ("q/b.rs", FileStatus::Deleted),
+            ]),
+            &[edited("p/a.rs", "f", Signature)],
+        );
+        let other = scene_with(
+            &both,
+            &other,
+            &diff(vec![("p/a.rs", FileStatus::Deleted)]),
+            &[edited("p/a.rs", "f", Removed)],
+        );
+        let (one, other) = (one.unwrap(), other.unwrap());
+        for id in [
+            package_id("p"),
+            file_id("p/a.rs"),
+            function_id("p/a.rs", "f"),
+        ] {
+            let is_in = |scene: &Scene| scene.blocks.iter().any(|block| block.id == id);
+            assert!(is_in(&one) && is_in(&other), "{id}");
         }
     }
 }
@@ -699,6 +1252,51 @@ mod labels {
         let (base, head) = (base(&[("p", "old")], &[]), head(&[("p", "new")], &[]));
         let scene = scene(&base, &head, &diff(vec![])).unwrap();
         assert_eq!(scene.blocks[1].label, Label::new("new", "new"));
+    }
+
+    #[test]
+    fn a_file_is_called_by_its_file_name_and_keeps_its_path() {
+        let at = "src/deep/a_file_with_a_rather_long_name.rs";
+        let files = [("README.md", 1), (at, 1)];
+        let diff = diff(files.map(|(at, _)| (at, FileStatus::Added)).to_vec());
+        let scene = scene(&base(&[], &[]), &head(&[], &files), &diff).unwrap();
+        let labels = on(&scene, PlateName::Files).into_iter().map(|b| b.label);
+        assert_eq!(
+            labels.collect::<Vec<_>>(),
+            [
+                Label::new("README.md", "README.md"),
+                Label::new("a_file_with_a_rather_lo…", at),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_function_is_called_by_the_last_part_of_its_name_and_keeps_the_whole() {
+        for (name, short) in [
+            ("f", "f"),
+            ("Type::method", "method"),
+            ("Type::method#2", "method#2"),
+            ("<T as From<a::B>>::from", "from"),
+            ("outer::inner::g", "g"),
+            ("Class.method", "method"),
+            ("Class.#secret", "#secret"),
+            ("outer.a::b.c", "c"),
+            ("odd::", "odd::"),
+            ("odd.", "odd."),
+            ("a::odd.", "a::odd."),
+            ("Type::a_name_of_twenty_four_ch", "a_name_of_twenty_four_ch"),
+            (
+                "Type::a_name_of_twenty_five_chr",
+                "a_name_of_twenty_five_c…",
+            ),
+        ] {
+            let head = having(&head(&[], &[("a", 1)]), &[("a", name, 1, 1)]);
+            let diff = diff(vec![("a", FileStatus::Added)]);
+            let edit = [edited("a", name, FunctionEdit::Added)];
+            let scene = scene_with(&base(&[], &[]), &head, &diff, &edit).unwrap();
+            let label = &scene.blocks[2].label;
+            assert_eq!((label.short(), label.full()), (short, name));
+        }
     }
 
     #[test]
@@ -745,6 +1343,61 @@ mod refusals {
             );
         }
     }
+
+    #[test]
+    fn a_function_change_that_does_not_belong_is_refused() {
+        use FunctionEdit::{Added, Body, Removed};
+        let files = [("a", 9), ("c", 9), ("same", 9)];
+        let base = having(
+            &base(&[], &[("a", 9), ("from", 9), ("same", 9), ("gone", 9)]),
+            &[
+                ("a", "f", 1, 1),
+                ("a", "old", 1, 1),
+                ("from", "f", 1, 1),
+                ("same", "f", 1, 1),
+            ],
+        );
+        let head = having(
+            &head(&[], &[files[0], files[1], files[2], ("to", 9)]),
+            &[
+                ("a", "f", 1, 1),
+                ("a", "new", 1, 1),
+                ("c", "f", 1, 1),
+                ("same", "f", 1, 1),
+                ("to", "f", 1, 1),
+            ],
+        );
+        let diff = diff(vec![
+            ("a", FileStatus::Modified),
+            ("c", FileStatus::Added),
+            ("gone", FileStatus::Deleted),
+            ("to", renamed("from")),
+        ]);
+        let refused =
+            |functions: &[FunctionChange]| scene_with(&base, &head, &diff, functions).unwrap_err();
+        let missing = |at, name| MapError::FunctionMissing(function_in(at, name));
+        assert_eq!(refused(&[edited("a", "old", Body)]), missing("a", "old"));
+        assert_eq!(refused(&[edited("a", "new", Removed)]), missing("a", "new"));
+        assert_eq!(refused(&[edited("gone", "f", Added)]), missing("gone", "f"));
+
+        let outside = |at| MapError::FunctionOutsideDiff(function_in(at, "f"));
+        assert_eq!(refused(&[edited("same", "f", Body)]), outside("same"));
+        assert_eq!(refused(&[edited("same", "f", Removed)]), outside("same"));
+        // The base has no `c` and no `to`, and the head no `from`.
+        assert_eq!(refused(&[edited("c", "f", Removed)]), outside("c"));
+        assert_eq!(refused(&[edited("to", "f", Removed)]), outside("to"));
+        assert_eq!(refused(&[edited("from", "f", Body)]), outside("from"));
+
+        let twice = |at| MapError::FunctionTwice(function_in(at, "f"));
+        let f = edited("a", "f", Body);
+        assert_eq!(
+            refused(&[f.clone(), edited("a", "new", Added), f]),
+            twice("a")
+        );
+        // One id from two paths.
+        let both = [edited("from", "f", Removed), edited("to", "f", Added)];
+        assert_eq!(refused(&both), twice("to"));
+    }
 }
 
 mod any_pull_request {
@@ -755,7 +1408,17 @@ mod any_pull_request {
         base: Snapshot,
         head: Snapshot,
         diff: Diff,
+        functions: Vec<FunctionChange>,
         slots: SlotTable,
+    }
+
+    impl Generated {
+        fn change(&self) -> Change<'_> {
+            Change {
+                functions: &self.functions,
+                ..change(&self.base, &self.head, &self.diff)
+            }
+        }
     }
 
     /// Folder `n`. Each odd one lies in the even one before it.
@@ -773,12 +1436,28 @@ mod any_pull_request {
             .collect()
     }
 
+    fn named(functions: &[(String, String, u32, u32)]) -> Vec<(&str, &str, u32, u32)> {
+        functions
+            .iter()
+            .map(|(at, name, first, last)| (at.as_str(), name.as_str(), *first, *last))
+            .collect()
+    }
+
     /// Up to 199 Packages and the root, of which the base, the head or both have some; a File in
-    /// some of them, changed or not; and a table with some of them and some that are gone.
+    /// some of them, changed or not, with up to two changed Functions; and a table with some of
+    /// them and some that are gone.
     fn generated() -> impl Strategy<Value = Generated> {
         let members = prop::collection::btree_map(0..199_usize, 1..4_u8, 0..199);
-        let files =
-            prop::collection::vec((0..210_usize, 0..210_usize, 0..5_u8, 0..40_000_u64), 0..60);
+        let function = (0..5_u8, 0..9_u32, 0..200_u32, any::<bool>());
+        let functions = prop::collection::vec(function, 0..3);
+        let file = (
+            0..210_usize,
+            0..210_usize,
+            0..5_u8,
+            0..40_000_u64,
+            functions,
+        );
+        let files = prop::collection::vec(file, 0..60);
         let held = prop::collection::vec((0..210_usize, 0..250_u32), 0..150);
         (members, files, held).prop_map(|(members, files, held)| {
             let folders: Vec<_> = members.iter().map(|(n, on)| (folder(*n), *on)).collect();
@@ -787,8 +1466,10 @@ mod any_pull_request {
                 on_it.map(|(at, _)| (at.as_str(), at.as_str())).collect()
             };
             let (mut old, mut new, mut changes) = (vec![], vec![], vec![]);
-            for (n, (at, from, status, lines)) in files.into_iter().enumerate() {
-                let at = format!("{}/f{n}.rs", folder(at));
+            let (mut were, mut are, mut functions) = (vec![], vec![], vec![]);
+            for (n, (at, from, status, lines, inside)) in files.into_iter().enumerate() {
+                let ending = if n % 3 == 0 { "_test.rs" } else { ".rs" };
+                let at = format!("{}/f{n}{ending}", folder(at));
                 let from = format!("{}/old{n}.rs", folder(from));
                 let status = match status {
                     0 => None,
@@ -797,6 +1478,33 @@ mod any_pull_request {
                     3 => Some(FileStatus::Modified),
                     _ => Some(renamed(&from)),
                 };
+                for (m, (edit, first, count, is_test)) in inside.into_iter().enumerate() {
+                    let edit = match (&status, edit) {
+                        (None, _) => continue,
+                        (Some(FileStatus::Added), _) => FunctionEdit::Added,
+                        (Some(FileStatus::Deleted), _) => FunctionEdit::Removed,
+                        (_, 0) => FunctionEdit::Added,
+                        (_, 1) => FunctionEdit::Removed,
+                        (_, 2) => FunctionEdit::Signature,
+                        (_, 3) => FunctionEdit::Body,
+                        _ => FunctionEdit::DocOnly,
+                    };
+                    let is_old = edit == FunctionEdit::Removed;
+                    let in_it = u32::try_from(if is_old { lines / 2 } else { lines }).unwrap();
+                    if in_it <= first {
+                        continue;
+                    }
+                    let its_path = match &status {
+                        Some(FileStatus::Renamed { .. }) if is_old => &from,
+                        _ => &at,
+                    };
+                    // Named against their order, so that names and lines disagree.
+                    let name = format!("f{}", 9 - m);
+                    let last = in_it.min(first + 1 + count);
+                    let side = if is_old { &mut were } else { &mut are };
+                    side.push((its_path.clone(), name.clone(), first + 1, last));
+                    functions.push(edited_test(its_path, &name, edit, is_test));
+                }
                 match &status {
                     Some(FileStatus::Added) => {}
                     Some(FileStatus::Renamed { .. }) => old.push((from, lines / 2)),
@@ -818,8 +1526,9 @@ mod any_pull_request {
                 }
             }
             Generated {
-                base: base(&of(1), &by_ref(&old)),
-                head: head(&of(2), &by_ref(&new)),
+                base: having(&base(&of(1), &by_ref(&old)), &named(&were)),
+                head: having(&head(&of(2), &by_ref(&new)), &named(&are)),
+                functions,
                 diff: diff(
                     changes
                         .iter()
@@ -900,9 +1609,70 @@ mod any_pull_request {
                 expected.insert(package_id(folder), (PackageState::Removed, lines));
             }
         }
-        let height = |lines: u64| (lines as f64 / 250.0).clamp(3.0, 120.0);
-        let with_height = |(id, (state, lines))| (id, (state, height(lines)));
+        let with_height = |(id, (state, lines))| (id, (state, height(lines, 250.0)));
         expected.into_iter().map(with_height).collect()
+    }
+
+    fn height(lines: u64, per: f64) -> f64 {
+        (lines as f64 / per).clamp(3.0, 120.0)
+    }
+
+    type Expected = (BlockId, Option<BlockId>, f64, BlockState);
+
+    /// The id, parent, height and state of every File and then every Function, in their order,
+    /// worked out the slow way.
+    fn expected_changes(of: &Generated, slots: &SlotTable) -> (Vec<Expected>, Vec<Expected>) {
+        let (old, new) = (folders(&of.base), folders(&of.head));
+        let mut files = vec![];
+        for file in of.diff.files() {
+            let is_removed = *file.status() == FileStatus::Deleted;
+            let (side, packages) = if is_removed {
+                (&of.base, &old)
+            } else {
+                (&of.head, &new)
+            };
+            let package = package_id(holder(packages, file.path().as_str()));
+            let lines = side.file(file.path()).unwrap().lines().get();
+            let kind = kind_of(file.path());
+            let state = BlockState::File { kind, is_removed };
+            let block = (
+                file_id(file.path().as_str()),
+                Some(package.clone()),
+                height(lines, 10.0),
+                state,
+            );
+            files.push(((slots.slot(None, &package), file.path().clone()), block));
+        }
+        files.sort_by(|(one, _), (other, _)| one.cmp(other));
+
+        let mut functions = vec![];
+        for edited in &of.functions {
+            let (edit, id) = (edited.edit(), edited.id());
+            let is_old = edit == FunctionEdit::Removed;
+            let side = if is_old { &of.base } else { &of.head };
+            let its_file = |file: &&FileChange| match is_old {
+                true => file.base_path() == Some(&id.path),
+                false => *file.path() == id.path,
+            };
+            let file = of.diff.files().iter().find(its_file).unwrap().path();
+            let place = files.iter().position(|((_, at), _)| at == file).unwrap();
+            let lines = side.functions().iter().find(|f| f.id == *id).unwrap().lines;
+            let (first, last) = (lines.first().get(), lines.last().get());
+            let is_test = edited.is_test() || kind_of(file) == Kind::Tests;
+            let block = (
+                BlockId::function(file, &id.name),
+                Some(BlockId::file(file)),
+                height(u64::from(last - first + 1), 1.0),
+                BlockState::Function { edit, is_test },
+            );
+            functions.push(((place, first, id.name.clone()), block));
+        }
+        functions.sort_by(|(one, _), (other, _)| one.cmp(other));
+        let blocks = files.into_iter().map(|(_, block)| block).collect();
+        (
+            blocks,
+            functions.into_iter().map(|(_, block)| block).collect(),
+        )
     }
 
     proptest! {
@@ -910,7 +1680,7 @@ mod any_pull_request {
 
         #[test]
         fn every_block_has_a_place_and_an_id_of_its_own(of in generated()) {
-            let change = Change { base: &of.base, head: &of.head, diff: &of.diff };
+            let change = of.change();
             let (scene, after) = lay_out(&change, &of.slots).unwrap();
 
             let names: Vec<_> = scene.plates.iter().map(|plate| plate.name).collect();
@@ -926,12 +1696,40 @@ mod any_pull_request {
                 prop_assert!((3.0..=120.0).contains(&block.height));
             }
 
-            let packages = scene.blocks.iter().map(|block| match block.state {
-                BlockState::Package(state) => (block.id.clone(), (state, block.height)),
+            let packages = scene.blocks.iter().filter_map(|block| match block.state {
+                BlockState::Package(state) => Some((block.id.clone(), (state, block.height))),
+                _ => None,
             });
             prop_assert_eq!(packages.collect::<BTreeMap<_, _>>(), expected_packages(&of));
-            let rows = scene.blocks.iter().map(|block| block.y).fold(0.0, f64::max) / 100.0 + 1.0;
-            prop_assert_eq!(&scene.plates, &plates([rows * 100.0; 3]));
+            let (files, functions) = expected_changes(&of, &after);
+            for (plate, expected) in [(PlateName::Files, files), (PlateName::Functions, functions)] {
+                let blocks = on(&scene, plate);
+                for (n, block) in (0_u32..).zip(&blocks) {
+                    let place = (f64::from(n % 8) * 160.0, f64::from(n / 8) * 100.0);
+                    prop_assert_eq!((block.x, block.y), place);
+                }
+                let found = blocks.into_iter().map(|b| (b.id, b.parent, b.height, b.state));
+                prop_assert_eq!(found.collect::<Vec<_>>(), expected);
+            }
+            let above = |plate| match plate {
+                PlateName::Packages => None,
+                PlateName::Files => Some(PlateName::Packages),
+                PlateName::Functions => Some(PlateName::Files),
+            };
+            for block in &scene.blocks {
+                let parent = scene.blocks.iter().find(|other| Some(&other.id) == block.parent.as_ref());
+                prop_assert_eq!(parent.map(|parent| parent.plate), above(block.plate));
+                prop_assert_eq!(parent.is_some(), block.parent.is_some());
+            }
+
+            let depth = |plate| {
+                let furthest = on(&scene, plate).iter().map(|block| block.y).fold(0.0, f64::max);
+                furthest + 100.0
+            };
+            let of_packages = depth(PlateName::Packages);
+            let depths = [PlateName::Packages, PlateName::Files, PlateName::Functions];
+            let depths = depths.map(|plate| depth(plate).max(of_packages));
+            prop_assert_eq!(&scene.plates, &plates(depths));
 
             // Nothing that has a slot moves.
             for old in of.slots.entries() {

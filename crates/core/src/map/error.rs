@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use super::{BlockId, Slot};
-use crate::model::{CommitId, RepoPath};
+use crate::model::{CommitId, FunctionId, RepoPath};
 
 /// Why there is no layout, or no slot table to make one from.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -26,4 +26,13 @@ pub enum MapError {
     /// A File of the Diff is not in the Snapshot of a Commit that has it.
     #[error("{0} is in the Diff and not in its Snapshot")]
     FileMissing(RepoPath),
+    /// A Function that changed is not in the Snapshot of the Commit that has it.
+    #[error("{} changed in {} and is not in its Snapshot", .0.name, .0.path)]
+    FunctionMissing(FunctionId),
+    /// A Function changed in a File that the Diff does not have, or not on that side.
+    #[error("{} changed in {}, which the Diff does not have in that Commit", .0.name, .0.path)]
+    FunctionOutsideDiff(FunctionId),
+    /// Two changes would be one Block.
+    #[error("{} of {} has two changes", .0.name, .0.path)]
+    FunctionTwice(FunctionId),
 }

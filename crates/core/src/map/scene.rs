@@ -1,6 +1,7 @@
 use std::fmt;
 
 use super::BlockId;
+use crate::model::{FunctionEdit, Kind};
 
 /// The map, ready to be drawn: nothing is left for the window to work out (D-11).
 ///
@@ -60,7 +61,7 @@ pub struct Sheet {
     pub elevation: f64,
 }
 
-/// One Package on its Plate.
+/// One Package, File or Function on its Plate.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Block {
     /// What names it in this Scene and in any other.
@@ -90,6 +91,20 @@ pub struct Block {
 pub enum BlockState {
     /// It is a Package.
     Package(PackageState),
+    /// It is a File of the Diff.
+    File {
+        /// What the File is for.
+        kind: Kind,
+        /// Whether only the base has it.
+        is_removed: bool,
+    },
+    /// It is a Function that changed.
+    Function {
+        /// What happened to it.
+        edit: FunctionEdit,
+        /// Whether it is test code: a test, or any Function in a File of tests (D-68).
+        is_test: bool,
+    },
 }
 
 /// What happened to a Package.
