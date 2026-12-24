@@ -7,6 +7,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Barrier, Mutex, Once};
+use std::thread;
 
 use core_rules::model::{
     BlobId, Content, ErrorCount, IndexerTag, LineRange, ModelError, ParsedFile, ParsedFunction,
@@ -17,6 +19,7 @@ use store::cache::{Cache, CacheError, CacheKey};
 
 const FILE: &str = "cache.sqlite";
 const JOURNAL: &str = "cache.sqlite-journal";
+const OLD: &str = "cache.old.sqlite";
 
 /// A folder of the test's own, removed with it. Its name is short, because a socket's path has to
 /// be.
@@ -109,8 +112,112 @@ fn unavailable<T>(given: Result<T, CacheError>) -> PathBuf {
     folder
 }
 
+/// Keeps every log line of this run, written on one line as a logger would.
+struct Lines(Mutex<Vec<String>>);
+
+static LINES: Lines = Lines(Mutex::new(Vec::new()));
+
+impl log::Log for Lines {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record) {
+        struct Fields(String);
+        impl<'a> log::kv::VisitSource<'a> for Fields {
+            fn visit_pair(
+                &mut self,
+                key: log::kv::Key<'a>,
+                value: log::kv::Value<'a>,
+            ) -> Result<(), log::kv::Error> {
+                self.0 += &format!(" {key}={value}");
+                Ok(())
+            }
+        }
+        let mut line = Fields(format!("{} {}", record.level(), record.args()));
+        record.key_values().visit(&mut line).unwrap();
+        self.0.lock().unwrap().push(line.0);
+    }
+
+    fn flush(&self) {}
+}
+
+/// Has to be called before the cache is opened.
+fn listen() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        log::set_logger(&LINES).unwrap();
+        log::set_max_level(log::LevelFilter::Trace);
+    });
+}
+
+/// The lines about this folder. Each has it in quotes, so one name can't be the start of another.
+fn lines_about(folder: &Path) -> Vec<String> {
+    let named = format!("{folder:?}");
+    let lines = LINES.0.lock().unwrap();
+    lines
+        .iter()
+        .filter(|line| line.contains(&named))
+        .cloned()
+        .collect()
+}
+
+fn moved_aside(folder: &Path, reason: &str) -> String {
+    format!(
+        "WARN the cache can't be used and starts again empty \
+         folder={folder:?} moved_to={OLD} reason={reason}"
+    )
+}
+
+/// A cache with one entry, closed.
+fn with_one_entry() -> (Folder, CacheKey) {
+    let (folder, key) = (Folder::new(), key(1, "rust", 1));
+    folder.open().put([(&key, &with_function("old"))]).unwrap();
+    (folder, key)
+}
+
+/// Opens a folder whose file is no good: it stands under the other name as it was, and an empty
+/// cache that works has its place.
+fn starts_again(folder: &Path, reason: &str) {
+    listen();
+    let earlier = lines_about(folder).len();
+    let bytes = fs::read(folder.join(FILE)).unwrap();
+    let mut cache = Cache::open(folder).unwrap();
+    assert!(fs::read(folder.join(OLD)).unwrap() == bytes);
+    assert_eq!(
+        lines_about(folder)[earlier..],
+        [moved_aside(folder, reason)]
+    );
+
+    let sqlite = Connection::open(folder.join(FILE)).unwrap();
+    let entries: u32 = sqlite
+        .query_row("SELECT count(*) FROM entries", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(entries, 0);
+    drop(sqlite);
+    let key = key(8, "rust", 1);
+    cache.put([(&key, &with_function("new"))]).unwrap();
+    drop(cache);
+    let again = Cache::open(folder).unwrap();
+    assert_eq!(get_one(&again, &key), Some(with_function("new")));
+    assert_eq!(lines_about(folder).len(), earlier + 1);
+}
+
 mod security {
     use super::*;
+
+    #[test]
+    fn given_a_folder_whose_name_holds_a_newline_when_a_cache_is_moved_aside_then_the_log_has_one_line()
+     {
+        let folder = Folder::new();
+        let inside = folder.at("a\nWARN b\u{1b}");
+        fs::create_dir(&inside).unwrap();
+        fs::write(inside.join(FILE), "no database").unwrap();
+        starts_again(&inside, "Damaged");
+        let lines = lines_about(&inside);
+        assert_eq!(lines.len(), 1);
+        assert!(!lines[0].contains(char::is_control), "{lines:?}");
+    }
 
     #[test]
     fn given_a_function_name_that_reads_like_sql_when_it_is_stored_then_it_comes_back_unchanged() {
@@ -512,13 +619,248 @@ mod file {
         assert_eq!(unavailable(given), folder.0);
         assert_eq!(get_one(&cache, &good), None);
     }
+}
+
+mod moved_aside {
+    use super::*;
 
     #[test]
-    fn given_a_file_that_is_no_cache_when_opened_then_cache_unavailable() {
-        for bytes in [&b"no database"[..], b""] {
-            let folder = Folder::new();
-            fs::write(folder.at(FILE), bytes).unwrap();
-            assert_eq!(unavailable(Cache::open(&folder.0)), folder.0);
+    fn given_a_cache_file_cut_short_anywhere_when_opened_then_an_empty_one_takes_its_place() {
+        let (folder, _) = with_one_entry();
+        let whole = fs::read(folder.at(FILE)).unwrap();
+        let page = 4096;
+        assert!(whole.len() > 2 * page && whole.len() % page == 0);
+        let ends = [0, 1, 50, 99, 100, 101, page - 1, page, page + 1, 2 * page];
+        let from_the_end = [page, page - 1, 100, 2, 1].map(|cut| whole.len() - cut);
+        for length in ends.into_iter().chain(from_the_end) {
+            fs::write(folder.at(FILE), &whole[..length]).unwrap();
+            starts_again(&folder.0, "Damaged");
         }
+        fs::write(folder.at(FILE), [&whole[..], b"more"].concat()).unwrap();
+        starts_again(&folder.0, "Damaged");
+        assert_eq!(
+            folder.files(),
+            [(OLD.to_owned(), 0o600), (FILE.to_owned(), 0o600)]
+        );
+    }
+
+    #[test]
+    fn given_a_folder_behind_a_link_when_a_cache_is_moved_aside_then_the_log_has_the_folder_given()
+    {
+        let (folder, elsewhere) = (Folder::new(), Folder::new());
+        let link = elsewhere.at("link");
+        symlink(&folder.0, &link).unwrap();
+        fs::write(folder.at(FILE), "no database").unwrap();
+        starts_again(&link, "Damaged");
+    }
+
+    #[test]
+    fn given_another_schema_version_when_opened_then_an_empty_cache_takes_its_place() {
+        for version in [0, 2, -1] {
+            let (folder, _) = with_one_entry();
+            let set = format!("PRAGMA user_version = {version}");
+            folder.sqlite().execute_batch(&set).unwrap();
+            starts_again(&folder.0, "OtherSchema");
+        }
+    }
+
+    #[test]
+    fn given_a_table_that_isnt_ours_when_opened_then_an_empty_cache_takes_its_place() {
+        for change in [
+            "ALTER TABLE entries RENAME COLUMN blob TO file",
+            "ALTER TABLE entries ADD COLUMN more TEXT",
+            "CREATE TABLE more (a)",
+            "CREATE INDEX more ON entries (version)",
+            "DROP TABLE entries",
+        ] {
+            let (folder, _) = with_one_entry();
+            folder.sqlite().execute_batch(change).unwrap();
+            starts_again(&folder.0, "OtherSchema");
+        }
+    }
+
+    #[test]
+    fn given_an_index_that_leads_to_another_blobs_entry_when_opened_then_the_cache_starts_again() {
+        let (folder, _) = with_one_entry();
+        let (three, two) = (key(3, "rust", 1), key(2, "rust", 1));
+        folder
+            .open()
+            .put([(&three, &with_function("three"))])
+            .unwrap();
+        // The index holds the blob beside the name, and the table the version in between.
+        let entry = |key: &CacheKey| format!("{}rust", key.blob).into_bytes();
+        let mut bytes = fs::read(folder.at(FILE)).unwrap();
+        let places: Vec<_> = bytes
+            .windows(44)
+            .enumerate()
+            .filter(|(_, window)| *window == entry(&three))
+            .map(|(at, _)| at)
+            .collect();
+        // Its page is a leaf of an index, which SQLite marks with a 10.
+        let in_index = |at: &usize| bytes[at / 4096 * 4096] == 10;
+        let place = places.into_iter().find(in_index).unwrap();
+        bytes[place..place + 44].copy_from_slice(&entry(&two));
+        fs::write(folder.at(FILE), bytes).unwrap();
+        let wrong: String = folder
+            .sqlite()
+            .query_row(
+                "SELECT parsed FROM entries WHERE blob = ?1 AND indexer = 'rust'",
+                [two.blob.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(wrong.contains("three"));
+        starts_again(&folder.0, "Damaged");
+    }
+
+    #[test]
+    fn given_any_flipped_bit_in_the_header_when_opened_then_a_cache_is_there_that_can_be_written() {
+        listen();
+        let (folder, key) = with_one_entry();
+        let whole = fs::read(folder.at(FILE)).unwrap();
+        for bit in 0..800 {
+            let mut bytes = whole.clone();
+            bytes[bit / 8] ^= 1 << (bit % 8);
+            fs::write(folder.at(FILE), bytes).unwrap();
+            let mut cache = Cache::open(&folder.0).unwrap_or_else(|e| panic!("bit {bit}: {e}"));
+            if let Some(given) = get_one(&cache, &key) {
+                assert_eq!(given, with_function("old"), "bit {bit}");
+            }
+            let written = cache.put([(&key, &with_function("old"))]);
+            assert_eq!(written, Ok(()), "bit {bit}");
+        }
+    }
+
+    #[test]
+    fn any_bytes_in_place_of_the_cache_are_moved_aside() {
+        let folder = Folder::new();
+        let bytes = proptest::collection::vec(any::<u8>(), 0..2000);
+        let config = ProptestConfig::with_cases(64);
+        proptest!(config, |(bytes in bytes, header in any::<bool>())| {
+            let start = if header { &b"SQLite format 3\0"[..] } else { b"" };
+            let bytes = [start, &bytes].concat();
+            listen();
+            fs::write(folder.at(FILE), &bytes).unwrap();
+            let cache = Cache::open(&folder.0).unwrap();
+            prop_assert!(fs::read(folder.at(OLD)).unwrap() == bytes);
+            prop_assert_eq!(get_one(&cache, &key(1, "rust", 1)), None);
+        });
+    }
+
+    #[test]
+    fn given_a_folder_in_place_of_the_old_file_when_opened_then_the_damaged_one_stays() {
+        listen();
+        let folder = Folder::new();
+        fs::write(folder.at(FILE), "no database").unwrap();
+        fs::create_dir(folder.at(OLD)).unwrap();
+        assert_eq!(unavailable(Cache::open(&folder.0)), folder.0);
+        assert_eq!(fs::read(folder.at(FILE)).unwrap(), b"no database");
+        assert_eq!(lines_about(&folder.0), [""; 0]);
+    }
+
+    #[test]
+    fn given_a_cache_that_is_in_use_when_opened_then_it_stays_and_the_answer_is_unavailable() {
+        listen();
+        let (folder, key) = with_one_entry();
+        let before = fs::read(folder.at(FILE)).unwrap();
+        let other = folder.sqlite();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        assert_eq!(unavailable(Cache::open(&folder.0)), folder.0);
+        assert!(fs::read(folder.at(FILE)).unwrap() == before);
+        assert_eq!(folder.files().len(), 1);
+        assert_eq!(lines_about(&folder.0), [""; 0]);
+        other.execute_batch("COMMIT").unwrap();
+        assert!(get_one(&folder.open(), &key).is_some());
+    }
+
+    #[test]
+    fn given_a_cache_that_is_written_to_all_the_time_when_opened_then_it_is_never_moved() {
+        listen();
+        let (folder, _) = with_one_entry();
+        let mut writer = folder.open();
+        let last = thread::scope(|scope| {
+            let writing = scope.spawn(move || {
+                for blob in 0..150 {
+                    writer
+                        .put([(&key(blob, "ts", 1), &with_function("f"))])
+                        .unwrap();
+                }
+                key(149, "ts", 1)
+            });
+            while !writing.is_finished() {
+                folder.open();
+            }
+            writing.join().unwrap()
+        });
+        assert!(get_one(&folder.open(), &last).is_some());
+        assert_eq!(folder.files().len(), 1);
+        assert_eq!(lines_about(&folder.0), [""; 0]);
+    }
+
+    #[test]
+    fn given_an_outdated_cache_when_many_open_it_at_once_then_it_is_moved_once_and_all_can_write() {
+        listen();
+        for _ in 0..10 {
+            let (folder, _) = with_one_entry();
+            folder
+                .sqlite()
+                .execute_batch("PRAGMA user_version = 0")
+                .unwrap();
+            let outdated = fs::read(folder.at(FILE)).unwrap();
+            let start = Barrier::new(8);
+            thread::scope(|scope| {
+                for blob in 10..18 {
+                    let (folder, start) = (&folder, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        let mut cache = folder.open();
+                        cache
+                            .put([(&key(blob, "rust", 1), &with_function("f"))])
+                            .unwrap();
+                    });
+                }
+            });
+            assert!(fs::read(folder.at(OLD)).unwrap() == outdated);
+            assert_eq!(
+                lines_about(&folder.0),
+                [moved_aside(&folder.0, "OtherSchema")]
+            );
+            // The next round may get a folder of the same name.
+            LINES
+                .0
+                .lock()
+                .unwrap()
+                .retain(|line| !line.contains(&format!("{:?}", folder.0)));
+            let keys: Vec<_> = (10..18).map(|blob| key(blob, "rust", 1)).collect();
+            assert_eq!(folder.open().get(&keys).unwrap().len(), 8);
+        }
+    }
+
+    /// SQLite would play the journal into a new file that already holds a table.
+    #[test]
+    fn given_a_cache_deleted_while_its_journal_stayed_when_opened_then_nothing_old_comes_back() {
+        let (folder, key) = with_one_entry();
+        let sqlite = folder.sqlite();
+        // With room for one page, SQLite soon writes into the file, and so into the journal.
+        sqlite
+            .execute_batch(
+                "PRAGMA cache_size = 1; BEGIN; DELETE FROM entries;
+                 INSERT INTO entries VALUES ('z', 'rust', 1, hex(zeroblob(20000)));
+                 UPDATE entries SET version = 2",
+            )
+            .unwrap();
+        let journal = fs::read(folder.at(JOURNAL)).unwrap();
+        drop(sqlite);
+
+        // Beside a new cache with its table in place, it does bring the old entry back.
+        let made = Folder::new();
+        drop(made.open());
+        fs::write(made.at(JOURNAL), &journal).unwrap();
+        assert!(get_one(&made.open(), &key).is_some());
+
+        fs::remove_file(folder.at(FILE)).unwrap();
+        fs::write(folder.at(JOURNAL), &journal).unwrap();
+        assert_eq!(get_one(&folder.open(), &key), None);
+        assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
     }
 }
