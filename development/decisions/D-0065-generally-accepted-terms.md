@@ -1,0 +1,9 @@
+### D-65 Generally accepted terms [ENGINEERING 2026-12-24]
+
+Where the trade has a settled word for something, Orrery uses it. A member of a Cargo or pnpm workspace is a Package, no longer a Part. The Files and Hunks that differ between two Commits are a Diff, no longer a Change set. A folder inside a Package is a Directory, no longer a Module. A System is one software system as a whole, and its code may later come from several Repositories. In the code the types are `Package` and `Diff`, and the module that finds Packages is `packages`. Things only Orrery has, such as Strata, Plate and Score, keep their own names. In D-61 and D-62 read Package for Part. In decisions up to D-60, `requirements/` and `development/plan.md` read Package for System, and in every earlier text read Diff for Change set. Amends D-62.
+
+*Why:* Stephen asked for generally accepted terms on Dec 24, 2026, since the map could later show how several codebases depend on each other, for people who have never read this Glossary. Cargo and pnpm both call a workspace member a package. Git's glossary says that “changeset” is another tool's word for a commit and makes no sense with Git. A module is a namespace in Rust and a file in TypeScript, and in neither a folder. C4 calls the highest level a software system and lets an organisation have many. The Repository root is not always a package to Cargo or pnpm; it is drawn as one so that every File has a place (D-46). Looked up on Dec 24, 2026: the Cargo Book's glossary and its page on workspaces, pnpm's page on `pnpm-workspace.yaml`, gitglossary, the TypeScript handbook on modules, c4model.com on software systems.
+
+No id gets a Repository in it now. Each lives inside one Snapshot, which is one Commit of one Repository, and the state file is one per Repository (D-32). The Core builds the Scene's ids in one place, so a Repository can be added there.
+
+*Way back:* None is cheap once CORE-0001 has merged.

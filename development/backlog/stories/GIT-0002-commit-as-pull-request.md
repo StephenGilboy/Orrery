@@ -13,7 +13,7 @@ paths:
   - crates/git/tests/commits.rs
   - "crates/git/tests/data/**"
 depends_on: [GIT-0003]
-decisions: [D-08, D-14, D-22, D-35]
+decisions: [D-08, D-14, D-22, D-35, D-65]
 blocked_by_oq: []
 acceptance:
   - "A Commit with one parent resolves to that parent as base, with two parents to the first, and with none returns NoParent"
@@ -39,4 +39,4 @@ A section heading is a line that holds only one of the six names, in the templat
 Before asking for review, the builder runs this code once on a real clone of Polyphony, outside CI, and puts the output in the notes: the title, number and sections of `bafd109`, and any of the last 100 titles with no number. The #565 body is copied from Polyphony's Commit `bafd109` with its `Co-Authored-By` trailer left out, since no address goes in this repository. A shallow clone's history ends where its Commits do.
 
 ## Out of scope
-The Change set (GIT-0001).
+The Diff (GIT-0001).

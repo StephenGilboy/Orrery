@@ -1,1 +1,1 @@
-//! The Change set between two Commits.
+//! The Diff between two Commits.

@@ -19,7 +19,7 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 2 | CORE-0007 The lines of a diff | CORE-0001 merged | no |
 | 2 | GIT-0003 Opening a Repository, trees, blobs and short ids | CORE-0001 merged | no |
 | 2 | IDX-0001 Functions in Rust Files | CORE-0001 merged | no |
-| 2 | IDX-0002 Parts | CORE-0001 merged | no |
+| 2 | IDX-0002 Packages | CORE-0001 merged | no |
 | 2 | IDX-0003 Functions in TypeScript Files | CORE-0001 merged | no |
 | 2 | MCP-0002 Spike: one tool called from the Claude app | PLAT-0009 merged | no |
 | 2 | PLAT-0002 Backlog lint and the readiness table | PLAT-0009 merged | no |
@@ -27,7 +27,7 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 2 | STO-0001 The cache keyed by blob | CORE-0001 merged | no |
 | 3 | APP-0002 The Strata view | APP-0001 and CORE-0005 merged | no |
 | 3 | CORE-0003 Steps in Reading order | CORE-0002 and CORE-0006 merged | no |
-| 3 | GIT-0001 The Change set between two Commits | GIT-0003 merged | no |
+| 3 | GIT-0001 The Diff between two Commits | GIT-0003 merged | no |
 | 3 | GIT-0002 A Commit resolved as a Pull request | GIT-0003 merged | no |
 | 3 | PLAT-0006 The scope check | PLAT-0002 merged | no |
 | 3 | PLAT-0007 Review verdicts and the squash message | PLAT-0002 merged | no |

@@ -28,8 +28,8 @@ Arrows show who calls or reads whom. Dashed boxes sit outside the app. `service`
 | Crate | Owns | Touches | May depend on |
 | --- | --- | --- | --- |
 | `core` | The change rules (Kinds, Function changes, Steps), the Strata layout, the Walkthrough state | Nothing | Nothing in the workspace |
-| `git` | Reading a Repository: Commits, trees, blobs, the Change set between two Commits | The checkout, read only | `core` |
-| `index` | The Indexers: Functions from Rust and TypeScript Files, Parts from manifests | Only the bytes it is handed | `core` |
+| `git` | Reading a Repository: Commits, trees, blobs, the Diff between two Commits | The checkout, read only | `core` |
+| `index` | The Indexers: Functions from Rust and TypeScript Files, Packages from manifests | Only the bytes it is handed | `core` |
 | `store` | The cache of parsed Files, keyed by blob id. The Walkthrough event log and the slot table | Two SQLite files per Repository, in the app’s own data folder: a cache that can be rebuilt, and a state file that never is (D-32) | `core` |
 | `service` | The use cases: open a Pull request, move the Marker, mark Understood, set Narration. Also the queries the interface and Claude read | Calls the three crates above | `core`, `git`, `index`, `store` |
 | `app` | The window: Strata view, step list, diff pane, empty and error states | Screen, keyboard, pointer | `service` |
@@ -48,7 +48,7 @@ Arrows show who calls or reads whom. Dashed boxes sit outside the app. `service`
 ## What happens when a Pull request is opened
 
 1. `service` asks `git` for the head Commit and its first parent, the base.
-2. `git` returns the Change set: Files and Hunks. Nothing from the Repository is executed.
+2. `git` returns the Diff: Files and Hunks. Nothing from the Repository is executed.
 3. `service` asks for a Snapshot of each Commit. `store` already holds every File whose blob it has seen, so only changed Files reach an Indexer.
 4. The Core sorts Files into Kinds, attaches each Hunk to a Function and builds the Steps. It refuses a result that leaves a Hunk out.
 5. The Core lays out the Scene.

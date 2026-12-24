@@ -1,4 +1,4 @@
-//! The rules about a Change set.
+//! The rules about a Diff.
 
 pub mod functions;
 pub mod kinds;

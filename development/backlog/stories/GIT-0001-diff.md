@@ -2,17 +2,17 @@
 id: GIT-0001
 context: git
 epic: GIT
-title: The Change set between two Commits
+title: The Diff between two Commits
 type: shell
 wave: 3
-branch: story/GIT-0001-change-set
+branch: story/GIT-0001-diff
 model_tier: mid
 paths:
   - crates/git/Cargo.toml
   - "crates/git/src/changes/**"
   - crates/git/tests/changes.rs
 depends_on: [GIT-0003]
-decisions: [D-14, D-15, D-22, D-35, D-44, D-58]
+decisions: [D-14, D-15, D-22, D-35, D-44, D-58, D-65]
 blocked_by_oq: []
 acceptance:
   - "A modified File's Hunks equal the old and new line ranges git gives, written in the test, with no context lines; one fixture inserts a block that starts and ends with the same line, where a plain diff places the Hunk elsewhere"
@@ -23,7 +23,7 @@ acceptance:
   - "An unknown commit id returns UnknownCommit, and a shallow clone that lacks the base returns MissingObject"
   - "The result is the same whatever the Repository's config says about the diff algorithm or renames"
 security:
-  - "Given a Repository whose config and attributes name an external diff, a text conversion and a filter that would each write a marker file, when its Change set is read, then no marker exists and the Hunks are those of the stored bytes"
+  - "Given a Repository whose config and attributes name an external diff, a text conversion and a filter that would each write a marker file, when its Diff is read, then no marker exists and the Hunks are those of the stored bytes"
 tasks:
   - "Files changed and renames"
   - "Hunks and totals"
@@ -34,7 +34,7 @@ tasks:
 Everything the walkthrough shows starts from which lines differ. Hunks sit where git puts them, but for a rare File (D-58), and nothing is run to get them.
 
 ## Interface
-In: an opened Repository and two Commit ids, any two. Out: a `ChangeSet`.
+In: an opened Repository and two Commit ids, any two. Out: a `Diff`.
 
 ## Notes
 - Git's default diff algorithm and its rename threshold of 50% are set in code, not read from config. gitoxide can take both from the Repository's config, so the seventh line matters.
