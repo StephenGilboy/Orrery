@@ -239,13 +239,11 @@ mod security {
             ("..", outside),
             ("../up", slash),
             ("/etc/passwd", slash),
+            ("dir/good.rs", slash),
             ("\\xfe", bytes),
             ("dir/\\xff\\\\\\n", bytes),
-            ("dir/good.rs", slash),
         ];
-        let mut given = refused(&tree);
-        given.sort_unstable();
-        assert_eq!(given, expected);
+        assert_eq!(refused(&tree), expected);
     }
 
     #[test]
@@ -343,6 +341,11 @@ mod security {
         let odd = fixture.object(ObjectKind::Tree, b"100644 a\0short");
         let odd = odd.unwrap();
         let head = fixture.commit_of(&odd, &[], "odd").unwrap();
+        assert_eq!(tree_of(&fixture, &head), Err(damaged(&odd)));
+        // The bytes of a good tree, but as a File.
+        let entry = [&b"100644 a\0"[..], &[1; 20]].concat();
+        let odd = fixture.object(ObjectKind::Blob, &entry).unwrap();
+        let head = commit_of(&mut fixture, &[("40000", b"d", &odd)]);
         assert_eq!(tree_of(&fixture, &head), Err(damaged(&odd)));
         let odd = fixture.object(ObjectKind::Commit, b"no tree\n").unwrap();
         let given = tree_of(&fixture, &commit(odd.as_str()));
@@ -446,6 +449,19 @@ mod opening {
             };
             assert_eq!(folder, fixture.folder());
             assert!(reason.to_lowercase().contains(why), "{reason}");
+        }
+    }
+
+    #[test]
+    fn given_a_config_that_leads_elsewhere_when_it_is_opened_then_it_is_not_followed() {
+        for config in ["[core]\n worktree =\n", "[include]\n path = more\n"] {
+            let mut fixture = Fixture::new().unwrap();
+            let files = [FixtureFile::file("a.rs", "hello\n")];
+            let head = fixture.commit(&[], "one", &files).unwrap();
+            let config = format!("[core]\n bare = false\n{config}");
+            fixture.raw("config", config.as_bytes()).unwrap();
+            fixture.raw("more", b"[core]\n bare = true\n").unwrap();
+            assert_eq!(paths(&tree_of(&fixture, &head).unwrap()), ["a.rs"]);
         }
     }
 
@@ -556,7 +572,7 @@ mod trees {
     }
 
     #[test]
-    fn a_hundred_thousand_files_and_a_file_five_thousand_folders_deep_are_listed() {
+    fn a_hundred_thousand_files_a_long_name_and_five_thousand_folders_are_listed() {
         let mut fixture = Fixture::new().unwrap();
         let blob = hello(&fixture);
         let names: Vec<String> = (0..100_000).map(|at| format!("{at:06}.rs")).collect();
@@ -564,6 +580,11 @@ mod trees {
         let entries: Vec<Entry> = names.iter().map(|name| entry(name)).collect();
         let wide = commit_of(&mut fixture, &entries);
         assert!(paths(&tree_of(&fixture, &wide).unwrap()) == names);
+
+        // gix alone stops at 16 MiB for a Repository it doesn't trust.
+        let long = "n".repeat(17_000_000);
+        let long = commit_of(&mut fixture, &[("100644", long.as_bytes(), &blob)]);
+        assert_eq!(tree_of(&fixture, &long).unwrap().files.len(), 1);
 
         let mut deep = fixture.tree(&[("100644", b"f", &blob)]).unwrap();
         for _ in 0..5_000 {
@@ -612,5 +633,47 @@ mod missing_objects {
         assert_eq!(tree_of(&fixture, &head), Err(missing(&gone)));
         let head = commit_of(&mut fixture, &[("100644", b"f", &gone)]);
         assert_eq!(paths(&tree_of(&fixture, &head).unwrap()), ["f"]);
+    }
+}
+
+mod fixtures {
+    use super::*;
+
+    #[test]
+    fn commits_are_what_git_would_write_and_main_is_the_newest() {
+        let mut fixture = Fixture::new().unwrap();
+        let base = fixture.commit(&[], "base", &[]).unwrap();
+        let other = fixture.commit(&[], "other", &[]).unwrap();
+        let both = [&base, &other];
+        let merge = fixture.commit(&both, b"merge \xff", &[]).unwrap();
+        // The ids that git gives to these three.
+        assert_eq!(base.as_str(), "07eac40bfb277827a42239d25a15210ba20783b9");
+        assert_eq!(other.as_str(), "c18ffcb48db535567af78703e4b3861e23578589");
+        assert_eq!(merge.as_str(), "c398c7e68a7fe61f25c2ae6ab6a8553d2c2a5b0a");
+        let main = &fixture.contents().unwrap()[Path::new(".git/refs/heads/main")];
+        assert_eq!(*main, format!("{merge}\n").into_bytes());
+    }
+
+    #[test]
+    fn contents_tell_every_change_of_a_file_a_folder_or_a_link() {
+        let fixture = Fixture::new().unwrap();
+        let at = |name: &str| fixture.folder().join(name);
+        let mut seen = vec![fixture.contents().unwrap()];
+        let mut look = || {
+            let now = fixture.contents().unwrap();
+            assert!(!seen.contains(&now));
+            seen.push(now);
+        };
+        fs::create_dir_all(at("a/b")).unwrap();
+        look();
+        fs::write(at("a/b/file"), "one").unwrap();
+        look();
+        fs::write(at("a/b/file"), "two").unwrap();
+        look();
+        std::os::unix::fs::symlink("one", at("link")).unwrap();
+        look();
+        fs::remove_file(at("link")).unwrap();
+        std::os::unix::fs::symlink("two", at("link")).unwrap();
+        look();
     }
 }
