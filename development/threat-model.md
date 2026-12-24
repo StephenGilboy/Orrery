@@ -50,6 +50,7 @@ None of these has been accepted by Stephen. Each is here so that a story or a de
 - A named pipe in place of a file in `.git`, such as `config`, blocks the opening for good. A clone can't bring one; an unpacked archive can.
 - A Repository may name another object folder on this machine (`objects/info/alternates`), and a `.git` file may point at any other Repository. Both are followed, as git does. They make more objects readable, to you only.
 - Any program running as you can write the state file directly, and so set Understood without the socket. Nothing in slice 1a prevents or detects that.
+- Any program running as you can write a cache with wrong entries in it, and the map would show their Functions. Deleting `cache.sqlite` ends that (D-79).
 - Any program running as you can also send Narration and Marker moves without limit. The state file stays small (D-50), but the program can keep the window busy and overwrite Claude's Narration.
 - Any program running as you can connect to the socket and do the six things: read the open Pull request, move the Marker and write Narration. Permissions keep out other users, not your own programs. Narration records the client's name as the client gives it. Four connections held open by such a program shut Claude out until it lets go.
 - The Narrator is the Claude app, so source text it reads leaves the machine under that app's terms. That matters once a private Repository is opened.
