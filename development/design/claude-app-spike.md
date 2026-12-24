@@ -10,7 +10,7 @@ Stephen ran the steps once, on his Mac mini. The facts below come from the serve
 | --- | --- |
 | macOS | 27.0.1, on Apple silicon |
 | Claude app | 19.56994.1, read before and after the run |
-| The stub | `rmcp` 3.17.0, Rust 1.100.1 |
+| The stub | `rmcp` 3.17.0, built with Rust 1.100.1 |
 | MCP, as agreed between the two | 2025-11-25, with the `initialize` handshake. The app didn't ask by the newer `server/discover` |
 
 ## What was found
