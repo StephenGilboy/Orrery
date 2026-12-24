@@ -19,18 +19,19 @@ BANNED = {
     "an import of everything": rf"{CRATE}\s*::\s*(?:\*|\{{(?:[^;]*?,)?\s*\*)",
 }
 # What can hold the start of a comment that is none, a line comment, and the start of a block.
-TOKEN = re.compile(r"""r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|//[^\n]*|/\*""", re.S)
+TOKEN = re.compile(r"""r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\])'|//[^\n]*|/\*""", re.S)
 BLOCK_EDGE = re.compile(r"/\*|\*/")
 SKIPPED = {"target", ".worktrees"}
 
 
-def without_comments(source):
-    """The same text with spaces for comments, so that every line keeps its number."""
+def without_comments(source, strings=True):
+    """The same text with spaces for comments, and for strings if asked, so that every line keeps its number."""
     kept, at = [], 0
     while token := TOKEN.search(source, at):
         end = block_end(source, token.start()) if token[0] == "/*" else token.end()
         text = source[token.start() : end]
-        kept += [source[at : token.start()], re.sub(r"[^\n]", " ", text) if text.startswith("/") else text]
+        blank = text.startswith("/") or not strings
+        kept += [source[at : token.start()], re.sub(r"[^\n]", " ", text) if blank else text]
         at = end
     return "".join(kept) + source[at:]
 

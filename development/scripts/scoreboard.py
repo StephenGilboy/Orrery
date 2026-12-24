@@ -19,7 +19,8 @@ from statistics import median
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = ("StephenGilboy", "Orrery")
-OWNER_PATHS = ("requirements/", ".github/", "check.sh", "development/scripts/")
+# The lint tables of Cargo.toml count too (D-63), but a path does not tell them from a new dependency.
+OWNER_PATHS = ("requirements/", ".github/", "check.sh", "development/scripts/", "development/gate/", "clippy.toml")
 # Not hand-written code or tests, so not counted against the size budget in AGENTS.md.
 UNCOUNTED = (
     "Cargo.lock",

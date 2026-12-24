@@ -124,4 +124,4 @@ Besides its `paths:`, a story may always change (D-39):
 
 ## Owner paths
 
-A change to `requirements/`, `.github/`, `check.sh` or `development/scripts/` merges only with Stephen's OK. A story may propose one. It waits for him.
+A change to `requirements/`, `.github/`, `check.sh` or `development/scripts/` merges only with Stephen's OK. So does one to `development/gate/`, `clippy.toml` or the lint tables of the workspace `Cargo.toml`, because they decide what the gate refuses (D-63). A story may propose one. It waits for him.
