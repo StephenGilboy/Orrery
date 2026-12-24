@@ -50,6 +50,10 @@ class Lints(WorkspaceCase):
                 self.write("crates/sample/tests/failing.rs", f"//! Planted.\n{gate}\n{failing}")
                 self.assert_refused("tests", "fails")
 
+    def test_given_a_failing_example_in_a_doc_comment_when_checked_then_the_tests_step_fails(self):
+        self.write(LIB, f"{SAMPLE}\n/// Planted.\n/// ```\n/// assert_eq!(1 + 1, 3);\n/// ```\npub fn planted() {{}}\n")
+        self.assert_refused("tests", "planted")
+
     def test_given_a_plain_warning_when_checked_then_it_fails(self):
         self.write(LIB, SAMPLE + "\nfn planted() {}\n")
         self.assert_refused("lint", "function `planted` is never used")
@@ -121,6 +125,9 @@ class ProcessBan(WorkspaceCase):
         self.stand_in("runner", 'pub fn make() -> std::process::Command {\n    std::process::Command::new("true")\n}\n')
         self.write(LIB, function("let _ = runner::make().spawn();", "pub fn planted()"))
         self.assert_refused("lint", "disallowed method `std::process::Command::spawn`")
+        replaced = "let _ = std::os::unix::process::CommandExt::exec(&mut runner::make());"
+        self.write(LIB, function(replaced, "pub fn planted()"))
+        self.assert_refused("lint", "disallowed method `std::os::unix::process::CommandExt::exec`")
 
     def test_given_a_tokio_command_when_checked_then_it_fails(self):
         self.stand_in("tokio", "pub mod process {\n    pub struct Command;\n}\n")

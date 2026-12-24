@@ -20,6 +20,10 @@ REFUSED = {
     "everything inside braces": "use std::{fs, *};",
     "a comment that ends the search": "use std::{\n    fs, // read; then\n    process::Command,\n};",
     "a comment inside the path": "use std::/* x */process::Command;",
+    "a web address inside a comment": "use std::{fs, /* see https://a.example/fs; then */ process::Command};",
+    "a block that starts in a line comment": "use std::{fs, // a; /* b\n    process::Command}; // */",
+    "a quote before a comment": "const Q: (char, &str) = ('\"', \"/*\"); use std::{fs, /* ; */ process};",
+    "a raw string before a comment": 'const Q: &str = r#"a" // "#; use std::{fs, /* ; */ process};',
     "a comment inside a comment": "use std::/* a /* b; */ c */process::Command;",
     "a comment": "// calls std::process::exit",
 }
@@ -51,9 +55,9 @@ class ProcessBan(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.ban(source), (0, ""))
 
-    def test_given_build_output_when_read_then_it_is_left_out(self):
+    def test_given_build_output_or_another_checkout_when_read_then_it_is_left_out(self):
         with tempfile.TemporaryDirectory() as folder:
-            for name in ("target/made.rs", "src/target/mine.rs"):
+            for name in ("target/made.rs", ".worktrees/a/lib.rs", "src/target/mine.rs"):
                 Path(folder, name).parent.mkdir(parents=True)
                 Path(folder, name).write_text("use std::process;")
             code, out = run([sys.executable, "-I", ROOT / "development/gate/process_ban.py", folder], folder)

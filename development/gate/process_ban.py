@@ -18,21 +18,31 @@ BANNED = {
     "another name for the crate": rf"{CRATE}\s+as\b|{CRATE}\s*::\s*\{{[^;]*?\bself\s+as\b",
     "an import of everything": rf"{CRATE}\s*::\s*(?:\*|\{{(?:[^;]*?,)?\s*\*)",
 }
-INNERMOST_COMMENT = re.compile(r"/\*(?:(?!/\*|\*/).)*\*/", re.S)
-LINE_COMMENT = re.compile(r"//[^\n]*")
+# What can hold the start of a comment that is none, a line comment, and the start of a block.
+TOKEN = re.compile(r"""r(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|//[^\n]*|/\*""", re.S)
+BLOCK_EDGE = re.compile(r"/\*|\*/")
 SKIPPED = {"target", ".worktrees"}
 
 
 def without_comments(source):
     """The same text with spaces for comments, so that every line keeps its number."""
-    source = LINE_COMMENT.sub(blank, source)
-    while INNERMOST_COMMENT.search(source):
-        source = INNERMOST_COMMENT.sub(blank, source)
-    return source
+    kept, at = [], 0
+    while token := TOKEN.search(source, at):
+        end = block_end(source, token.start()) if token[0] == "/*" else token.end()
+        text = source[token.start() : end]
+        kept += [source[at : token.start()], re.sub(r"[^\n]", " ", text) if text.startswith("/") else text]
+        at = end
+    return "".join(kept) + source[at:]
 
 
-def blank(match):
-    return re.sub(r"[^\n]", " ", match[0])
+def block_end(source, start):
+    """Where a block comment ends. One can hold others."""
+    depth = 0
+    for edge in BLOCK_EDGE.finditer(source, start):
+        depth += 1 if edge[0] == "/*" else -1
+        if depth == 0:
+            return edge.end()
+    return len(source)
 
 
 def findings(source):
