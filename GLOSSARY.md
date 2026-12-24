@@ -2,6 +2,8 @@
 
 One name per concept, used by you, the stories and the code. Capitalised words in the plan, the stories and the code mean exactly this. In this file “you” is Stephen. A story that adds a concept adds its word here in the same pull request.
 
+Use the word most engineers already know for a thing. Make one up only when nothing accepted fits (D-65).
+
 A pull request in lower case is one of Orrery’s own on GitHub. A Pull request is the thing the app opens.
 
 | Term | Meaning |
