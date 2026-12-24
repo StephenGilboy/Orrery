@@ -26,7 +26,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | --- | --- | --- | --- | --- |
 | Reach, Boundary and Guard | CORE | From a Function change: its callers to a set depth, each Boundary crossed and the Guard on it | For #565, read by hand: `claims_for_call` and `check_call` end in `claims_for_routed` | Open question 13 |
 | A fourth Step | CORE | “What it reaches”, after “What changed” | The Reading order already names it | Nothing |
-| Groups of Parts | CORE, then APP | Parts are grouped under your names | Slice 1a draws 32 Blocks and the root | Open question 6 |
+| Groups of Packages | CORE, then APP | Packages are grouped under your names | Slice 1a draws 32 Blocks and the root | Open question 6 |
 | Renamed Functions | CORE | A renamed Function is shown as one change | Slice 1a shows a removal and an addition | Open question 7 |
 
 ### Milestone 2: Score strip on a real path
@@ -34,7 +34,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
 | Path and Stop | CORE | A path file’s format, and a check that every Stop is a Function in the Snapshot | Two hops of a Polyphony request cannot be followed by reading code: the MCP SDK’s callback and the service binding. That is why a Path is written down and not derived | Open question 11 |
-| The Score layout | CORE | One staff per Part, Stops left to right | The Phase 1 board, Direction A | Nothing |
+| The Score layout | CORE | One staff per Package, Stops left to right | The Phase 1 board, Direction A | Nothing |
 
 ### Milestone 3: before and after
 

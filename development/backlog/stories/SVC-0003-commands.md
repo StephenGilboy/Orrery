@@ -15,7 +15,7 @@ paths:
   - crates/service/tests/folder.rs
   - crates/service/tests/commands.rs
 depends_on: [SVC-0001, CORE-0004]
-decisions: [D-10, D-20, D-49, D-50, D-52, D-53, D-62]
+decisions: [D-10, D-20, D-49, D-50, D-52, D-53, D-65]
 blocked_by_oq: []
 acceptance:
   - "Opening a Repository and then a Pull request makes it the open one, with the Marker on Step 1 and progress 0 of 3"
@@ -42,7 +42,7 @@ The window and the Narrator change things only through these commands, so neithe
 A handle that the window's thread and the socket's can share. Commands: open a Repository, open a Pull request, call off an open, move the Marker, set Understood, clear Understood, set Narration. Opening the same Pull request again adds no second Opened event unless its Steps differ in their keys, their order or their `StepContents` (D-49). The module `folder` gives the data folder to the app and to the server for the Narrator (D-52).
 
 ## Notes
-- Opening takes seconds on a large Repository, so it holds no lock that a read or a command needs. Only one open at a time reads the slot table and saves it, so that two can't give one slot to two Parts. An open whose result is dropped adds no Opened event.
+- Opening takes seconds on a large Repository, so it holds no lock that a read or a command needs. Only one open at a time reads the slot table and saves it, so that two can't give one slot to two Packages. An open whose result is dropped adds no Opened event.
 - The handle takes the time from the clock and hands it to the Core with each command (D-50).
 - The listener is what lets the window show Narration as it arrives (APP-0005) without either crate reaching into the other.
 - Commands are tried against the service of the fixture, not a stand-in.

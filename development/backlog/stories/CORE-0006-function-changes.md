@@ -11,7 +11,7 @@ paths:
   - "crates/core/src/change/functions/**"
   - crates/core/tests/function_changes.rs
 depends_on: [CORE-0001]
-decisions: [D-17, D-26, D-47]
+decisions: [D-17, D-26, D-47, D-65]
 blocked_by_oq: []
 acceptance:
   - "A change only in the body is body, a pure deletion included; only in the doc is doc only; only in the signature is signature"
@@ -21,7 +21,7 @@ acceptance:
   - "A Hunk outside every Function stays with its File"
   - "In a File renamed with one edited body, one Function is body and no other is reported"
   - "A change in a test function inside a code File carries the test flag, and the File stays code"
-  - "For any generated input, added and removed lines summed over Function changes and what stays with Files equal the Change set's totals; an empty Change set gives no Function changes"
+  - "For any generated input, added and removed lines summed over Function changes and what stays with Files equal the Diff's totals; an empty Diff gives no Function changes"
 tasks:
   - "Matching within a File"
   - "Attributing lines"
@@ -32,7 +32,7 @@ tasks:
 A real change is told apart from a reworded comment. In #565 that is the difference between the one Function that behaves differently and the one whose description was brought up to date.
 
 ## Interface
-In: a `ChangeSet` and the Functions of both Snapshots. Out: the `FunctionChange`s, and per File the lines that belong to no Function.
+In: a `Diff` and the Functions of both Snapshots. Out: the `FunctionChange`s, and per File the lines that belong to no Function.
 
 ## Notes
 The generated input for the last line must keep Hunks and Functions inside the File's lines, or the property says nothing.
