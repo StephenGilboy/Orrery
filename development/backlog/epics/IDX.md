@@ -20,7 +20,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
-| Steps inside a Function | IDX | What each part of a body does to the data: decide, filter, map, reduce, call another Function, or anything else | In the Functions of #565 read by hand, the syntax was enough, and the parser of slice 1a gives that | Which code gets which symbol. The Orchestrator decides |
+| The inside of a Function | IDX | What each part of a body does to the data: decide, filter, map, reduce, call another Function, or anything else | In the Functions of #565 read by hand, the syntax was enough, and the parser of slice 1a gives that | What counts as one step, what is left out, and which code gets which symbol. The gate of Zoom 1 is checked by that rule. The Orchestrator decides |
 
 ### Milestone 1b: show what it reaches
 
@@ -35,5 +35,6 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
+| What remembers | IDX | A step that reads or writes something that is kept is told from the others | In Cadence: the registry | How it is told. The Orchestrator decides |
 | Entry points | IDX | The ways into each Application are found by rule | In Cadence: a web request, a timer, its registry and the public chat | Open questions 18 and 19 |
 | Types and their fields | IDX | Named Types, with their fields | `ScopeClaims` has eight. TypeScript that leaves a type out needs a type checker | Open question 10, for the types left out |

@@ -28,7 +28,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | --- | --- | --- | --- | --- |
 | Groups of Packages | CORE, then APP | Packages are grouped into Applications under your names | Slice 1a draws 32 Blocks and the root. Packages get a new place once | Open question 6 |
 | The Scene of the zoom | CORE | Each level holds the next, and everything in it has one place that it keeps | The Scene is a tree, and the slot table is keyed by parent and child (D-61) | Nothing |
-| Steps before and after | CORE | The steps inside a changed Function at both Commits, and which of them changed | #565, read by hand: in `claims_for_routed` one Scope took the place of a filter | Nothing |
+| The inside of a Function, before and after | CORE | The steps inside a changed Function at both Commits, and which of them changed | #565, read by hand: in `claims_for_routed` one Scope took the place of a filter | Nothing |
 
 ### Milestone 1b: show what it reaches
 
@@ -42,6 +42,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
+| Links written down by hand | CORE | A link that can't be read from the code is written down, checked against the Snapshot and drawn dashed | Cadence hands `callMotif` to the MCP library, which calls it back. D-04 does the same for a Path | Nothing |
 | Links between Applications | CORE | Code used in one Application and placed in another is a link, and Functions that only pass a call on are folded into it | Between Cadence and `check_call` three Functions do that. It needs the call edges of 1b | Open question 20 |
 
 ### Milestone 2: Score strip on a real path

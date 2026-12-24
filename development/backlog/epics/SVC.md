@@ -22,7 +22,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
-| Steps in the Snapshot and the queries | SVC | The Snapshot carries the steps inside a Function, and a query opens one level | SVC-0002 and SVC-0005 are the pattern | Nothing |
+| The inside of a Function in the Snapshot | SVC | The Snapshot carries the steps inside a Function, and a query opens one level | SVC-0002 and SVC-0005 are the pattern | Nothing |
 
 ### Milestone 1b: show what it reaches
 

@@ -25,7 +25,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | --- | --- | --- | --- | --- |
 | Groups of Packages | CORE, then APP | Packages are grouped into Applications under your names | Slice 1a draws 32 Blocks and the root. Packages get a new place once | Open question 6 |
 | The zoom | APP | One camera move from the System into a Function and back, with the way you came in view | It replaces the three Plates of slice 1a. Colours, labels and the accessibility work carry over | Nothing |
-| Symbols | APP | Each step inside a Function is drawn as its flowchart symbol | D-80 lists the eight | Nothing |
+| Symbols | APP | Each step inside a Function is drawn as its flowchart symbol. A Type is shown and doesn't open yet | D-80 lists the six that Zoom 1 draws | Nothing |
 
 ### Milestone 1b: show what it reaches
 
@@ -37,7 +37,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
-| Entry points, links and Types | APP | All five levels are drawn. A link goes in to the one place the code has, and back out the way you came | D-80 | Nothing |
+| Entry points, links and Types | APP | All five levels are drawn, with the symbols for a link and for something that remembers. A link goes in to the one place the code has, and back out the way you came | D-80 | Nothing |
 
 ### Milestone 2: Score strip on a real path
 

@@ -18,7 +18,7 @@ In this file “you” is Stephen, the owner. The text is taken from his brief a
 
 ## Milestones and their gates
 
-Seven milestones, in this order. Each ends at a gate you can check yourself, and the next one is planned and challenged only after that gate passes. There are no dates. The chunks each one is cut into are in `development/plan.md` and in the epic files.
+Seven milestones, in this order. Each ends at a gate you can check yourself, and the next one is planned and challenged only after that gate passes. There are no dates. The chunks each one is cut into are in the epic files, `development/backlog/epics/`.
 
 | Milestone | Outcome | Gate |
 | --- | --- | --- |

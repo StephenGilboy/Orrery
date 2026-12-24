@@ -13,20 +13,21 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Snapshot | Everything the app knows about one Commit: its Packages, Files and Functions. |
 | System | One software system as a whole: everything a team builds and runs under one name. In slice 1a it is everything the Repository builds. Later its code may come from several Repositories. In Polyphony: all of it. |
 | Package | One member of a Cargo or pnpm workspace, but not the workspace's own folder (D-46). In Polyphony: each crate, npm package and Worker. The Repository root is drawn as a Package too, and holds whatever no member contains. Older documents say System or Part for this (D-65). |
-| Application | One or more Packages that make up one named thing that runs, or a library that others use. In Polyphony: Cadence is one Package, Counterpoint is three. From Zoom 1 (D-80). |
-| Entry point | One way into an Application, and what runs from there, such as a web request or a timer. A library has none. Zoom 2. |
+| Application | One or more Packages that make up one named thing that runs. In Polyphony: Cadence, which is one Package. Libraries and the Repository root stand at the same level. From Zoom 1 (D-80). |
+| Library | One or more Packages that others use and that don't run by themselves. In Polyphony: Counterpoint, which is three. It has no Entry point, so it opens straight into its Functions. From Zoom 1 (D-80). |
+| Entry point | One way into an Application, and what runs from there, such as a web request or a timer. From Zoom 2 (D-80). |
 | Directory | A folder inside a Package, such as `src/domain`. |
 | File | One source file. |
 | Function | A named function or method, with its doc comment, signature and body. |
-| Type | The shape of what goes into a Function or comes out of it. It opens into its fields. Zoom 2. |
-| Level | One step of the map from the whole to a detail. In slice 1a: Package, Directory, File or Function. From Zoom 1: System, Application, Entry point, Function or Type (D-80). |
-| Symbol | The 3D flowchart shape of one step inside a Function, such as a diamond that decides or a funnel that filters. A step in lower case is one such piece of a Function, and not a Step of a Walkthrough. From Zoom 1 (D-80). |
+| Type | The shape of what goes into a Function or comes out of it. Zoom 1 shows it, and in Zoom 2 it opens into its fields (D-80). |
+| Level | How far into the code the map shows. In slice 1a: Package, Directory, File or Function. In Zoom 1: System, Application or Function. Zoom 2 adds Entry point and Type (D-80). |
+| Symbol | The 3D flowchart shape of one step inside a Function, such as a diamond that decides or a funnel that filters. A step inside a Function is not a Step of a Walkthrough. From Zoom 1 (D-80). |
 | Strata | The map of slice 1a, until Zoom 1 replaces it (D-80): Plates stacked one above another. There are three: Packages, Files and Functions. |
-| Plate | One Level drawn as a flat sheet that holds Blocks. |
-| Block | One Package, File or Function on a Plate. Its height is its Weight. |
+| Plate | One Level drawn as a flat sheet that holds Blocks. Slice 1a only (D-80). |
+| Block | One Package, File or Function on a Plate. From Zoom 1, any cube that opens (D-80). Its height is its Weight. |
 | Slot | The numbered place on the grid that a Package keeps from one Pull request to the next. |
 | Weight | A measure shown as height or tint. In slice 1a: lines of code. |
-| Scene | The finished list of Plates and Blocks, with positions and, for each Block, the one it belongs to if any, that the Core hands the interface to draw. |
+| Scene | The finished list of Plates and Blocks, with positions and, for each Block, the one it belongs to if any, that the Core hands the interface to draw. From Zoom 1 it has no Plates (D-80). |
 | Pull request | Two Commits, a base and a head, plus the message that came with the head. |
 | Diff | The Files and Hunks that differ between base and head. |
 | Hunk | One run of removed and added lines in one File. |
