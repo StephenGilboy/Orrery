@@ -9,7 +9,7 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 
 **Steps pane**, top to bottom: the title. Three tiles, Code, Tests and Paper trail, each with its number of Files and lines, `+10 −14`. One line of totals, with the number of problems if there are any. “Step 1 of 3” and “Understood 0 of 3” over a bar with one segment per Step. The step list, each row with its number, its title and what it holds, the current one tinted. The Narration, under a “generated” label, or the message of D-56 with a button that copies it. At the bottom the buttons “Back”, “Next step” (the main one) and “Understood”.
 
-**Map pane:** the three Plates in perspective, Systems on top, Files, then Functions, each named at its left edge. A legend at the top. A System's label is its name, a File's its file name and a Function's the last part of its name, cut at 24 characters (D-51); the selected Block's full name is written out below the map. The board drew seven Systems and Polyphony has 33: APP-0001 finds out whether that many labels can be read.
+**Map pane:** the three Plates in perspective, Parts on top, Files, then Functions, each named at its left edge. A legend at the top. A Part's label is its name, a File's its file name and a Function's the last part of its name, cut at 24 characters (D-51); the selected Block's full name is written out below the map. The board drew seven named blocks and Polyphony has 33: APP-0001 finds out whether that many labels can be read.
 
 **Diff pane:** for each File of the Step its path, then its lines, with a gap between runs. The sign has a column of its own. The pane holds about 58 characters of a line; a longer line wraps in full, and only its first row has the sign and the line numbers.
 

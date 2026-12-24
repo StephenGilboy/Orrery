@@ -42,20 +42,21 @@ Until PLAT-0001 has merged there is no check to be green, so Stephen also merges
 
 ## State
 
-As of Dec 23, 2026, with the planning set, the way of learning and measuring, and the story files in.
+As of Dec 24, 2026, with the workspace, the gate and CI in, and this pull request.
 
-- **Merged:** #1, the planning set; #2, the fixes from its review; #3, lessons, measures and retrospectives. All by Stephen.
-- **Waiting on Stephen:** the pull request that holds the slice 1a story files, this text included. If you read this on `main`, it has merged. It also proposes one sentence of `requirements/product.md`.
-- **The story files:** the 28 drafts became 37 stories (D-40). A fresh reviewer challenged them and found 12 things that blocked and 10 that did not. All 12 are fixed, and so are the rest, but for one follow-up (FU-0006). A second fresh reviewer checked only those fixes and found two more that blocked and six that did not. Those are fixed too, and nobody has read that last round.
-- **In flight:** no builder. There is no code, no gate and no CI yet.
+- **Merged:** #1, the planning set; #2, the fixes from its review; #3, lessons, measures and retrospectives; #4, the slice 1a story files; #5, the vision in the README; #6, PLAT-0001, the workspace and the gate. All by Stephen.
+- **This pull request:** the Scene is a tree (D-61), and the buildable piece is a Part (D-62). It changes thirteen stories, most of them only in that word, and renames one empty module. It has no owner path, so the Orchestrator merges it. If you read this on `main`, it has merged.
+- **The story files:** the 28 drafts became 37 stories (D-40), challenged twice by fresh reviewers. Every finding is fixed but for one follow-up (FU-0006), and nobody has read the fixes from the second round.
+- **In flight:** no builder. The code is empty modules, and the gate runs on every pull request.
 - **Next:**
-  1. PLAT-0001, alone, once the story files have merged. Nothing else blocks it.
-  2. Then PLAT-0009 and CORE-0001, side by side: one finishes the gate, and most stories wait for the other.
+  1. PLAT-0009, which finishes the gate. Stephen merges it, since it changes `check.sh`.
+  2. CORE-0001 beside it, but only once this pull request has merged: it writes the type `Part`. The readiness table shows it as free earlier, because the table knows only stories.
   3. Then APP-0001 and MCP-0002 early, since each tests something the rest stands on. APP-0001's image of the map with real names goes to Stephen.
+- **Waiting on Stephen's view:** a proposal to make the map one continuous zoom, as a milestone after slice 1a. It changes `requirements/`, so it gets its own pull request, for Stephen to merge. Slice 1a does not wait for it.
 - **Owed by Stephen:**
-  - Merge the story files.
+  - HUMAN-05, due now that PLAT-0001 has merged: the rule on `main` that asks for a pull request and a green check, and not for an approval.
   - Open question 17, the account the agents use. What happens today: agents reach GitHub through Stephen's own connected account, so pull requests appear as opened by `StephenGilboy`, and commits are authored as Claude. GitHub does not let an author approve their own pull request, so the rule on `main` (HUMAN-05) must not require an approval.
-  - Later, each brought to him with exact steps: HUMAN-05 after PLAT-0001; HUMAN-06, about 5 minutes, the Claude app calls a stub tool (MCP-0002); HUMAN-07, only if the Rust toolchain is missing on the Mac mini (APP-0001); HUMAN-03 after MCP-0003; HUMAN-04 after that and PLAT-0003. HUMAN-02 is retired (D-43).
+  - Later, each brought to him with exact steps: HUMAN-06, about 5 minutes, the Claude app calls a stub tool (MCP-0002); HUMAN-07, only if the Rust toolchain is missing on the Mac mini (APP-0001); HUMAN-03 after MCP-0003; HUMAN-04 after that and PLAT-0003. HUMAN-02 is retired (D-43).
 - **Repository settings:** squash merging only, with the pull request's title and description as the message, and GitHub Actions can't approve pull requests. Checked on GitHub on Dec 23, 2026.
 - **The look:** the Phase 1 design board is a file in the Claude project. What slice 1a needs from it is in `development/design/pull-request-view.md`.
-- **Numbers used:** decisions up to D-58, and D-60; follow-ups up to FU-0006.
+- **Numbers used:** decisions up to D-62; follow-ups up to FU-0008.
