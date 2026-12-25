@@ -1343,7 +1343,7 @@ mod the_diff_pane {
     #[test]
     fn a_second_answer_for_a_step_takes_the_place_of_the_first() {
         let making = adding(&["one", "two"]);
-        let mut window = window_with(&making);
+        let mut window = window(making.state());
         let mut less = making.diff(1);
         less.files.clear();
         window.read(less);
