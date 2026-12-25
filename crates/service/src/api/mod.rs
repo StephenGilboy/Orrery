@@ -19,6 +19,7 @@ pub use core_rules::steps::StepNumber;
 pub use core_rules::walk::{
     Command, Narration, NarratorName, Progress, WalkError, WalkStep, Walkthrough,
 };
+pub use git::commits::{CommitError, HistoryEntry, PullRequestNumber, Title};
 pub use git::repo::RepoError;
 pub use store::state::{Recent, StateError};
 
