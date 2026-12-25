@@ -3,6 +3,7 @@ id: IDX-0002
 context: index
 epic: IDX
 title: Packages
+status: done
 type: shell
 wave: 2
 branch: story/IDX-0002-packages
