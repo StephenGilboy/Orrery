@@ -15,12 +15,27 @@ pub(super) struct Angle {
     pub(super) steepness: f64,
 }
 
+/// How far the camera turns to either side, so that Right on the keyboard stays right on screen.
+const TURN: f64 = 45.0;
+/// How level and how steep it looks at most.
+const STEEPNESS: [f64; 2] = [20.0, 80.0];
+
 impl Angle {
     /// The first camera's (D-70).
     pub(super) const FIRST: Self = Self {
         turn: 5.0,
         steepness: 50.0,
     };
+
+    /// Turned by so many degrees to the side, and looking from so many degrees steeper, as far as
+    /// the camera goes.
+    pub(super) fn turned(self, turn: f64, steeper: f64) -> Self {
+        let [least, most] = STEEPNESS;
+        Self {
+            turn: (self.turn + turn).clamp(-TURN, TURN),
+            steepness: (self.steepness + steeper).clamp(least, most),
+        }
+    }
 }
 
 /// How far away the camera stands at least, in widths of the map.
@@ -116,24 +131,43 @@ impl Camera {
         self.middle + vec2(on_screen(right), on_screen(down))
     }
 
-    /// Where it stands along a row, which says which side of a Block it sees.
-    pub(super) fn eye_x(&self) -> f64 {
-        self.target[0] + self.distance * self.steepness.cos() * self.turn.sin()
+    /// Where it stands along a row and across the rows, which says which sides of a Block it sees.
+    pub(super) fn eye(&self) -> [f64; 2] {
+        let away = self.distance * self.steepness.cos();
+        let (aside, ahead) = self.turn.sin_cos();
+        [self.target[0] + away * aside, self.target[1] + away * ahead]
     }
 
-    /// Where the faces of a Block that can be seen are on screen: its top, its front, and the side
-    /// towards the eye.
+    /// How far it is turned to the side, in degrees.
+    pub(super) fn turn(&self) -> f64 {
+        self.turn.to_degrees()
+    }
+
+    /// Where the faces of a Block that can be seen are on screen: its top, its front or back, and
+    /// its left or right side.
     pub(super) fn faces(&self, scene: &Scene, block: &Block) -> [[Pos2; 4]; 3] {
         let z = elevation(scene, block);
         let [back_left, back_right, front_right, front_left] =
             block_corners(block, z).map(|corner| self.project(corner));
         let top = block_corners(block, z + block.height).map(|corner| self.project(corner));
-        let side = if self.eye_x() > block.x + block.width / 2.0 {
+        let [eye_x, eye_y] = self.eye();
+        let across = if eye_y > block.y + block.depth / 2.0 {
+            [top[3], top[2], front_right, front_left]
+        } else {
+            [top[0], top[1], back_right, back_left]
+        };
+        let along = if eye_x > block.x + block.width / 2.0 {
             [top[1], top[2], front_right, back_right]
         } else {
             [top[0], top[3], front_left, back_left]
         };
-        [top, [top[3], top[2], front_right, front_left], side]
+        [top, across, along]
+    }
+
+    /// The middle of a Block's top on screen.
+    pub(super) fn middle_of(&self, scene: &Scene, block: &Block) -> Pos2 {
+        let z = elevation(scene, block) + block.height;
+        self.project([block.x + block.width / 2.0, block.y + block.depth / 2.0, z])
     }
 
     /// The Block at this point of the screen.
@@ -273,7 +307,7 @@ fn overlap(one: &[Pos2; 4], other: &[Pos2; 4]) -> bool {
 }
 
 /// Whether a point is inside an outline without a dent: on the same hand of all its sides.
-fn contains(outline: &[Pos2; 4], at: Pos2) -> bool {
+pub(super) fn contains(outline: &[Pos2; 4], at: Pos2) -> bool {
     let hands = [0, 1, 2, 3].map(|i| {
         let side = outline[(i + 1) % 4] - outline[i];
         side.rot90().dot(at - outline[i])

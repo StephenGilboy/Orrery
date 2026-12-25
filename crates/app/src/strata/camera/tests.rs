@@ -271,3 +271,83 @@ fn beside_the_blocks_there_is_none() {
         assert_eq!(camera.block_at(&scene, at), None, "{at}");
     }
 }
+
+#[test]
+fn the_camera_turns_and_tilts_as_far_as_its_limits() {
+    let angle = |turn, steepness| Angle { turn, steepness };
+    assert_eq!(Angle::FIRST, angle(5.0, 50.0));
+    assert_eq!(Angle::FIRST.turned(5.0, -5.0), angle(10.0, 45.0));
+    assert_eq!(Angle::FIRST.turned(40.0, 30.0), angle(45.0, 80.0));
+    assert_eq!(Angle::FIRST.turned(41.0, 31.0), angle(45.0, 80.0));
+    assert_eq!(Angle::FIRST.turned(-50.0, -30.0), angle(-45.0, 20.0));
+    assert_eq!(Angle::FIRST.turned(-51.0, -31.0), angle(-45.0, 20.0));
+}
+
+/// The first view and angles all over what the camera can do.
+fn all_angles() -> impl Iterator<Item = Angle> {
+    let turns = [-45.0, -20.0, 0.0, 20.0, 45.0];
+    let all = turns
+        .into_iter()
+        .flat_map(|turn| [20.0, 50.0, 80.0].map(|steepness| Angle { turn, steepness }));
+    std::iter::once(Angle::FIRST).chain(all)
+}
+
+#[test]
+fn at_any_angle_all_of_the_map_is_in_the_pane_and_as_large_as_that_allows() {
+    let panes = [vec2(556.0, 686.0), vec2(1400.0, 90.0), vec2(90.0, 700.0)];
+    for (name, scene) in all_sizes() {
+        let distance = Camera::distance(&scene);
+        for angle in all_angles() {
+            for size in panes {
+                let pane = Rect::from_min_size(pos2(12.0, 52.0), size);
+                let camera = Camera::whole(&scene, angle, distance, pane);
+                let corners = corners_of(&scene).map(|corner| camera.project(corner));
+                let map = Rect::from_points(&corners.collect::<Vec<_>>());
+                assert!(
+                    pane.expand(0.01).contains_rect(map),
+                    "{name} {angle:?}: {map}"
+                );
+                let free = pane.size() - map.size();
+                assert!(free.min_elem() < 0.01, "{name} {angle:?}: {map}");
+                assert!(
+                    map.center().distance(pane.center()) < 0.01,
+                    "{name} {angle:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The side of a Block that is drawn, across the rows and along them, is the one that looks to
+/// the eye. Where the eye is between the two of them, neither does.
+#[test]
+fn at_any_angle_the_sides_of_a_block_that_are_drawn_look_to_the_eye() {
+    let mut far_sides = 0;
+    for (name, scene) in all_sizes() {
+        for angle in all_angles() {
+            let camera = Camera::unscaled(&scene, angle, Camera::distance(&scene));
+            let [eye_x, eye_y, _] = eye(&camera);
+            for block in &scene.blocks {
+                let [_, across, along] = camera.faces(&scene, block);
+                let z = elevation(&scene, block);
+                let corner = |x: f64, y: f64| {
+                    camera.project([block.x + x * block.width, block.y + y * block.depth, z])
+                };
+                let near = [corner(1.0, 1.0), corner(0.0, 1.0)];
+                let far = [corner(1.0, 0.0), corner(0.0, 0.0)];
+                if eye_y > block.y + block.depth {
+                    assert_eq!(across[2..], near, "{name} {angle:?}");
+                } else if eye_y < block.y {
+                    assert_eq!(across[2..], far, "{name} {angle:?}");
+                    far_sides += 1;
+                }
+                if eye_x > block.x + block.width {
+                    assert_eq!(along[2..], [near[0], far[0]], "{name} {angle:?}");
+                } else if eye_x < block.x {
+                    assert_eq!(along[2..], [near[1], far[1]], "{name} {angle:?}");
+                }
+            }
+        }
+    }
+    assert!(far_sides > 50, "{far_sides}");
+}

@@ -942,6 +942,17 @@ impl Window {
     }
 }
 
+/// A key that goes down.
+fn key(key: Key, modifiers: Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
 mod the_selection {
     use super::scenes::file_id;
     use super::*;
@@ -985,10 +996,13 @@ mod the_selection {
             Modifiers::CTRL,
             Modifiers::COMMAND,
         ] {
-            window.harness.key_press_modifiers(with, Key::ArrowDown);
-            window.harness.run();
-            assert_eq!(window.selected(), walk[6], "{with:?}");
+            for key in [Key::ArrowDown, Key::PageDown, Key::Enter] {
+                window.harness.key_press_modifiers(with, key);
+                window.harness.run();
+                assert_eq!(window.selected(), walk[6], "{with:?}");
+            }
         }
+        assert_eq!(window.harness.state().activated, []);
     }
 
     #[test]
@@ -1136,6 +1150,28 @@ mod the_selection {
     }
 
     #[test]
+    fn a_key_after_a_click_in_one_frame_goes_from_the_block_that_was_clicked() {
+        let mut window = at_calls();
+        let pos = window.place_of("claims_for_call, doc comment changed");
+        window.harness.hover_at(pos);
+        window.harness.run();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let events = &mut window.harness.input_mut().events;
+        events.extend([
+            button(true),
+            button(false),
+            key(Key::ArrowRight, Modifiers::NONE),
+        ]);
+        window.harness.run();
+        assert_eq!(window.selected(), "claims_for_routed, body changed");
+    }
+
+    #[test]
     fn a_double_click_gives_the_block_once() {
         let mut window = window_at(scenes::pull_request_565(), step(1, &[]), PANE, 1.0);
         let (words, _) = window
@@ -1280,6 +1316,195 @@ mod the_selection {
                 left.len()
             );
         }
+    }
+}
+
+mod turning {
+    use super::*;
+
+    /// How many times Shift and this arrow are pressed.
+    type Presses = (Key, usize);
+
+    fn turn(window: &mut Window, presses: &[Presses]) {
+        for (key, times) in presses {
+            for _ in 0..*times {
+                window.harness.key_press_modifiers(Modifiers::SHIFT, *key);
+            }
+        }
+        window.harness.run();
+    }
+
+    /// #565 with the focus on it, turned like this.
+    fn turned(presses: &[Presses]) -> Window {
+        let mut window = focused(scenes::pull_request_565(), step(1, &[CALLS]));
+        turn(&mut window, presses);
+        window
+    }
+
+    fn drag(window: &mut Window, from: egui::Pos2, way: egui::Vec2) {
+        window.harness.hover_at(from);
+        window.harness.drag_at(from);
+        // The first part is less than egui takes for a drag.
+        for part in [0.005, 0.5, 1.0] {
+            window.harness.hover_at(from + part * way);
+        }
+        window.harness.drop_at(from + way);
+        window.harness.run();
+    }
+
+    fn picture(window: &mut Window) -> RgbaImage {
+        window.harness.render().unwrap()
+    }
+
+    #[test]
+    fn given_pull_request_565_turned_and_from_steeper_then_it_matches_the_stored_image() {
+        let mut window = turned(&[(Key::ArrowLeft, 8), (Key::ArrowDown, 3)]);
+        let picture = picture(&mut window);
+        assert_matches_stored(
+            &picture,
+            window.is_the_gates_driver,
+            "pull-request-565-turned",
+        );
+    }
+
+    #[test]
+    fn shift_and_an_arrow_moves_the_near_side_of_the_map_that_way() {
+        // Both are in the first column of the Packages.
+        let [far, near] = [
+            "(root), changed: paper trail",
+            "@polyphony/motif-repertoire, untouched",
+        ];
+        let way = |key| {
+            let window = turned(&[(key, 2)]);
+            window.place_of(near) - window.place_of(far)
+        };
+        let first = turned(&[]);
+        let first = first.place_of(near) - first.place_of(far);
+        assert!(way(Key::ArrowRight).x > first.x + 20.0);
+        assert!(way(Key::ArrowLeft).x < first.x - 20.0);
+        assert!(way(Key::ArrowDown).y > first.y + 10.0);
+        assert!(way(Key::ArrowUp).y < first.y - 10.0);
+    }
+
+    #[test]
+    fn a_drag_turns_as_far_as_the_keys_do_and_the_same_way() {
+        for (key, way) in [
+            (Key::ArrowRight, [40.0, 0.0]),
+            (Key::ArrowLeft, [-40.0, 0.0]),
+            (Key::ArrowDown, [0.0, 40.0]),
+            (Key::ArrowUp, [0.0, -40.0]),
+        ] {
+            let by_key = picture(&mut turned(&[(key, 2)]));
+            let mut window = turned(&[]);
+            drag(&mut window, egui::pos2(300.0, 300.0), way.into());
+            assert!(are_alike(&by_key, &picture(&mut window)), "{key:?}");
+            // And it selects nothing.
+            assert!(window.selected().contains("calls.rs"));
+        }
+    }
+
+    #[test]
+    fn a_drag_with_another_button_does_nothing_and_one_with_the_main_button_takes_the_focus() {
+        let mut window = window(scenes::pull_request_565(), PANE, 1.0);
+        let first = picture(&mut window);
+        let at = egui::pos2(300.0, 300.0);
+        for (pos, pressed) in [(at, true), (at + egui::vec2(90.0, 0.0), false)] {
+            window.harness.hover_at(pos);
+            window.harness.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        window.harness.remove_cursor();
+        window.harness.run();
+        assert!(are_alike(&first, &picture(&mut window)));
+        assert!(!window.map().accesskit_node().is_focused_in_tree());
+        drag(&mut window, at, egui::vec2(90.0, 0.0));
+        assert!(window.map().accesskit_node().is_focused_in_tree());
+    }
+
+    #[test]
+    fn zero_brings_the_first_view_back() {
+        let first = picture(&mut turned(&[]));
+        for with in [Modifiers::NONE, Modifiers::SHIFT] {
+            let mut window = turned(&[(Key::ArrowLeft, 5), (Key::ArrowUp, 4)]);
+            assert!(!are_alike(&first, &picture(&mut window)));
+            window.harness.key_press_modifiers(with, Key::Num0);
+            window.harness.run();
+            assert!(are_alike(&first, &picture(&mut window)), "{with:?}");
+        }
+    }
+
+    #[test]
+    fn with_ctrl_alt_or_cmd_no_key_turns_the_map_or_brings_the_first_view_back() {
+        let mut window = turned(&[(Key::ArrowLeft, 5)]);
+        let before = picture(&mut window);
+        for with in [Modifiers::ALT, Modifiers::CTRL, Modifiers::COMMAND] {
+            for key in [Key::Num0, Key::ArrowLeft, Key::ArrowUp] {
+                window.harness.key_press_modifiers(with, key);
+                window
+                    .harness
+                    .key_press_modifiers(with | Modifiers::SHIFT, key);
+            }
+        }
+        // egui makes all of the window another size with Ctrl and 0.
+        window.harness.run();
+        assert!(are_alike(&before, &picture(&mut window)));
+    }
+
+    #[test]
+    fn a_move_is_complete_in_the_next_frame() {
+        let mut window = turned(&[]);
+        let first = picture(&mut window);
+        // Straight into the next frame. An event that is queued gets frames of its own.
+        let events = &mut window.harness.input_mut().events;
+        events.push(key(Key::ArrowLeft, Modifiers::SHIFT));
+        window.harness.step();
+        let next = picture(&mut window);
+        assert!(!are_alike(&first, &next));
+        window.harness.run_steps(30);
+        assert!(are_alike(&next, &picture(&mut window)));
+    }
+
+    #[test]
+    fn another_step_leaves_the_view_as_it_is() {
+        let mut window = turned(&[(Key::ArrowLeft, 8)]);
+        let place = |window: &Window| window.place_of("(root), changed: paper trail");
+        let before = place(&window);
+        let other = step(2, &["GLOSSARY.md"]);
+        window.harness.state_mut().strata.go_to(other);
+        window.harness.run();
+        assert!(window.selected().contains("GLOSSARY.md"));
+        assert_eq!(place(&window), before);
+    }
+
+    #[test]
+    fn a_map_with_no_block_turns_too() {
+        let mut window = focused(scenes::empty_sheets(&[PlateName::Files]), step(1, &[]));
+        let first = picture(&mut window);
+        turn(&mut window, &[(Key::ArrowLeft, 4)]);
+        assert!(!are_alike(&first, &picture(&mut window)));
+        window.press(Key::Num0);
+        assert!(are_alike(&first, &picture(&mut window)));
+    }
+
+    /// From 80 degrees up, the eye is behind the front rows of a map that is deep enough.
+    #[test]
+    fn of_a_block_that_is_nearer_than_the_eye_the_far_side_is_drawn() {
+        let mut scene = scenes::one_block(BlockState::Package(PackageState::Untouched));
+        scene.plates[0].sheet.depth = 10_000.0;
+        let block = &mut scene.blocks[0];
+        (block.y, block.depth) = (8_500.0, 1_000.0);
+        (block.x, block.width, block.height) = (0.0, 700.0, 1_500.0);
+        let mut window = focused(scene, step(1, &[]));
+        turn(&mut window, &[(Key::ArrowDown, 6), (Key::ArrowLeft, 8)]);
+        let [r, g, b, _] = look::UNTOUCHED
+            .to_array()
+            .map(|part| (f32::from(part) * 0.74).round() as u8);
+        let side = areas(&picture(&mut window), Color32::from_rgb(r, g, b), 30);
+        assert_eq!(side, 1);
     }
 }
 
