@@ -1,0 +1,352 @@
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
+use service::api::{
+    ChangeInFile, ChangedPart, CommitId, FileStatus, LineMark, LineNumber, LineRun, NoHunks,
+    PullRequestId, RepoPath, StepNumber,
+};
+use service::map::BlockId;
+
+use super::super::letters::{Letters, tests::in_a_window};
+use super::*;
+use crate::look;
+use crate::strata::marks;
+
+/// Each row of a line begins with `+`, `-` or a space. One that ends with `$` has no newline.
+fn file(path: &str, runs: &[&[&str]]) -> FileDiff {
+    let at = LineNumber::new(7).unwrap();
+    let path = RepoPath::new(path).unwrap();
+    let change = Arc::new(BlockId::file(&path));
+    let line = |row: &&str| {
+        let change = Arc::clone(&change);
+        DiffLine {
+            mark: match &row[..1] {
+                "+" => LineMark::Added { new: at, change },
+                "-" => LineMark::Removed { old: at, change },
+                _ => LineMark::Context {
+                    old: Some(at),
+                    new: at,
+                },
+            },
+            text: row[1..].trim_end_matches('$').to_owned(),
+            has_newline: !row.ends_with('$'),
+        }
+    };
+    let runs = runs.iter().map(|run| LineRun {
+        lines: run.iter().map(line).collect(),
+    });
+    FileDiff {
+        path: path.clone(),
+        status: FileStatus::Modified,
+        changes: vec![ChangeInFile {
+            id: BlockId::file(&path),
+            part: ChangedPart::Outside {
+                added: LineCount::new(12),
+                removed: LineCount::new(3),
+            },
+        }],
+        lines: FileLines::Runs(runs.collect()),
+    }
+}
+
+fn diff(files: Vec<FileDiff>) -> StepDiff {
+    let [base, head] = ["a", "b"].map(|digit| CommitId::new(&digit.repeat(40)).unwrap());
+    StepDiff {
+        pull_request: PullRequestId { base, head },
+        step: StepNumber::FIRST,
+        files,
+    }
+}
+
+/// One wide, but for a few.
+fn width_of(c: char) -> Option<f32> {
+    match c {
+        'W' => Some(3.0),
+        '\u{202e}' | '\r' | '中' | '\u{10ffff}' => None,
+        _ => Some(1.0),
+    }
+}
+
+fn rows_of(diff: &StepDiff, width: f32, letters: usize) -> Rows {
+    let widths = Widths {
+        line: width,
+        other: 1_000.0,
+    };
+    Rows::new(diff, widths, letters, &mut width_of)
+}
+
+/// The text of each row.
+fn told(diff: &StepDiff, rows: &Rows) -> Vec<String> {
+    let all = rows.get(diff, 0..rows.len());
+    let told = all.map(|row| {
+        let text = rows.text(diff, row.item)[row.bytes].to_owned();
+        match row.item {
+            Item::Space => "(space)".to_owned(),
+            Item::Gap => "(gap)".to_owned(),
+            _ => text,
+        }
+    });
+    told.collect()
+}
+
+fn wrapped(text: &str, width: f32) -> Vec<String> {
+    // The second line keeps the first from being taken for one that ends the Windows way.
+    let diff = diff(vec![file("a", &[&[&format!("+{text}"), " "]])]);
+    let mut rows = told(&diff, &rows_of(&diff, width, LETTERS)).split_off(1);
+    rows.pop();
+    rows
+}
+
+#[test]
+fn a_line_is_broken_after_a_blank_or_anywhere_if_a_row_has_none() {
+    let cases: [(&str, &[&str]); 11] = [
+        ("", &[""]),
+        ("abcde", &["abcde"]),
+        ("ab cdef", &["ab ", "cdef"]),
+        ("ab cd ef", &["ab cd", " ef"]),
+        ("abcdefgh", &["abcde", "fgh"]),
+        ("ab cdefghij", &["ab ", "cdefg", "hij"]),
+        // The blanks that a line starts with are no place to break it.
+        ("   abcdef", &["   ab", "cdef"]),
+        ("abcde fgh", &["abcde", " fgh"]),
+        ("ab  WW", &["ab  ", "W", "W"]),
+        ("a\tbc", &["a\t", "bc"]),
+        // The number of a mark is never broken, and has a row of its own if it is too wide.
+        ("ab\u{202e}cd", &["ab", "\u{202e}", "cd"]),
+    ];
+    for (text, rows) in cases {
+        assert_eq!(wrapped(text, 5.0), rows, "{text:?}");
+    }
+}
+
+#[test]
+fn a_number_is_as_wide_as_the_letters_it_is_written_with() {
+    for c in ['中', '\u{10ffff}', '\r'] {
+        let width = marks::number(c).len() as f32;
+        let text = format!("{c}b");
+        assert_eq!(wrapped(&text, width + 1.0), [&*text], "{c:?}");
+        assert_eq!(wrapped(&text, width + 0.9).len(), 2, "{c:?}");
+    }
+    assert_eq!(wrapped("\tb", 5.0), ["\tb"]);
+    assert_eq!(wrapped("\tb", 4.9), ["\t", "b"]);
+}
+
+#[test]
+fn the_files_come_in_order_with_their_paths_runs_and_ends() {
+    let diff = diff(vec![
+        file("one.rs", &[&[" a", "-b", "+c$"], &["+d"]]),
+        FileDiff {
+            lines: FileLines::NoHunks(NoHunks::Binary),
+            ..file("two.png", &[])
+        },
+        FileDiff {
+            lines: FileLines::TooMuch,
+            ..file("three.rs", &[])
+        },
+        // Every change of it is hidden.
+        file("four.rs", &[]),
+    ]);
+    let missing = "Lines are missing here: +12 −3. This step has more than can be shown at once.";
+    let expected = [
+        "one.rs",
+        "a",
+        "b",
+        "c",
+        "No newline at the end of the file",
+        "(gap)",
+        "d",
+        "(space)",
+        "two.png",
+        "(space)",
+        "three.rs",
+        missing,
+        "(space)",
+        "four.rs",
+    ];
+    assert_eq!(told(&diff, &rows_of(&diff, 100.0, LETTERS)), expected);
+}
+
+#[test]
+fn the_first_file_that_does_not_fit_and_those_after_it_are_without_lines() {
+    let two = |second: &str| {
+        diff(vec![
+            file("one", &[&["+abcd"]]),
+            file("two", &[&[&format!("+{second}")]]),
+            file("three", &[&["+a"]]),
+        ])
+    };
+    let has_lines = |diff: &StepDiff, letters| {
+        let rows = rows_of(diff, 100.0, letters);
+        let is_missing = |file| {
+            rows.items
+                .iter()
+                .any(|(_, item)| *item == Item::Missing(file))
+        };
+        let missing = [is_missing(0), is_missing(1), is_missing(2)];
+        missing.map(|is_missing| !is_missing)
+    };
+    // A line counts 16 letters more than it has.
+    let all = 20 + 26 + 17;
+    let diff = two("abcdefghij");
+    assert_eq!(has_lines(&diff, all), [true, true, true]);
+    assert_eq!(has_lines(&diff, all - 1), [true, true, false]);
+    // The third would fit, but one can't tell then why the second is left out.
+    assert_eq!(has_lines(&diff, 45), [true, false, false]);
+    assert_eq!(has_lines(&diff, 19), [false, false, false]);
+}
+
+#[test]
+fn carriage_returns_are_left_out_only_if_every_line_that_ends_has_one() {
+    let shown = |lines: &[&str]| {
+        let diff = diff(vec![file("a", &[lines]), file("b", &[&["+x\r", " y"]])]);
+        let mut shown = told(&diff, &rows_of(&diff, 100.0, LETTERS));
+        assert_eq!(shown.split_off(shown.len() - 2), ["x\r", "y"]);
+        shown.retain(|row| row != words::NO_NEWLINE);
+        shown[1..=lines.len()].to_vec()
+    };
+    assert_eq!(shown(&["-a\r", "+b\r\r"]), ["a", "b\r"]);
+    assert_eq!(shown(&["-a\r", "+b"]), ["a\r", "b"]);
+    assert_eq!(shown(&["-a", "+b\r"]), ["a", "b\r"]);
+    assert_eq!(shown(&["-a\r", "+b$"]), ["a", "b"]);
+}
+
+#[test]
+fn a_line_has_its_number_in_the_head_or_in_the_base_if_it_is_removed() {
+    let at = |number| LineNumber::new(number).unwrap();
+    let change = Arc::new(BlockId::file(&RepoPath::new("a").unwrap()));
+    let marks = [
+        (
+            LineMark::Context {
+                old: Some(at(9)),
+                new: at(10),
+            },
+            10,
+        ),
+        (
+            LineMark::Removed {
+                old: at(99),
+                change: Arc::clone(&change),
+            },
+            99,
+        ),
+        (
+            LineMark::Added {
+                new: at(100),
+                change,
+            },
+            100,
+        ),
+    ];
+    let mut its = file("a", &[&[" a"]]);
+    for (i, (mark, expected)) in marks.into_iter().enumerate() {
+        let line = DiffLine {
+            mark,
+            text: String::new(),
+            has_newline: true,
+        };
+        assert_eq!(number(&line), Some(expected));
+        its.lines = FileLines::Runs(vec![LineRun { lines: vec![line] }]);
+        assert_eq!(digits(&diff(vec![its.clone()])), [2, 2, 3][i]);
+    }
+    assert_eq!(digits(&diff(vec![])), 1);
+}
+
+/// Text with what is hard about it: blanks, wide letters, letters of another font beside each
+/// other, marks that vanish, and letters that no font has.
+fn text() -> impl Strategy<Value = String> {
+    let piece = prop_oneof![
+        "[a-zA-Z0-9!=<>.-]{1,30}",
+        "[ \t]{1,5}",
+        "ḯ{1,60}",
+        "[ἲȉΩжﬁ]{1,20}",
+        "[a-z][\u{301}\u{e31}\u{20dd}\u{336}]{1,3}",
+        "[中国😀\u{202e}\u{a0}\u{3000}\r]{1,6}",
+        any::<char>().prop_map(String::from),
+    ];
+    let pieces = proptest::collection::vec(piece, 0..12);
+    pieces.prop_map(|pieces| pieces.concat().replace(['\n', '$'], ""))
+}
+
+proptest! {
+    #[test]
+    fn the_rows_of_a_line_put_together_are_the_line(text in text(), width in 0.0..40.0_f32) {
+        let rows = wrapped(&text, width);
+        prop_assert_eq!(rows.concat(), text.clone());
+        prop_assert!(rows.iter().all(|row| !row.is_empty()) || text.is_empty());
+    }
+
+    #[test]
+    fn the_rows_in_view_are_those_that_all_rows_have_there(
+        texts in proptest::collection::vec(text(), 1..8),
+        width in 1.0..40.0_f32,
+        from in 0..40_usize,
+        count in 0..40_usize,
+    ) {
+        let lines: Vec<_> = texts.iter().map(|text| format!("+{text}")).collect();
+        let lines: Vec<_> = lines.iter().map(String::as_str).collect();
+        let diff = diff(vec![file("a", &[&lines]), file("b", &[&lines, &lines])]);
+        let rows = rows_of(&diff, width, LETTERS);
+        let all: Vec<_> = rows.get(&diff, 0..rows.len()).collect();
+        prop_assert!(all.iter().map(|row| row.number).eq(0..rows.len()));
+        let expected: Vec<_> = all.into_iter().skip(from).take(count).collect();
+        let in_view: Vec<_> = rows.get(&diff, from..from + count).collect();
+        prop_assert_eq!(in_view, expected);
+    }
+}
+
+/// As egui lays them out, with the fonts of the app. In one window, because each takes long to
+/// make.
+#[test]
+fn no_row_is_drawn_wider_than_the_pane_but_for_one_letter_that_is() {
+    in_a_window(|ui| {
+        let letters = RefCell::new(Letters::new(look::code(11.5)));
+        let mut runner = TestRunner::default();
+        let ran = runner.run(&(text(), 5.0..400.0_f32), |(text, width)| {
+            let mut letters = letters.borrow_mut();
+            let diff = diff(vec![file("a", &[&[&format!("+{text}")]])]);
+            let widths = Widths {
+                line: width,
+                other: 1_000.0,
+            };
+            let rows = Rows::new(&diff, widths, LETTERS, &mut |c| letters.width(ui, c));
+            for row in rows.get(&diff, 1..rows.len()) {
+                let text = rows.text(&diff, row.item)[row.bytes].to_owned();
+                let pieces = letters.row(ui, &text, look::TEXT);
+                // Where each piece has to end, so that it isn't drawn over the next.
+                let starts = pieces.iter().skip(1).map(|(x, _)| *x);
+                let ends: Vec<_> = starts.chain([width]).collect();
+                for ((x, piece), end) in pieces.into_iter().zip(ends) {
+                    let drawn = x + ui.fonts_mut(|fonts| fonts.layout_job(piece)).size().x;
+                    let is_one = text.chars().count() == 1;
+                    prop_assert!(is_one || drawn <= end + 1.0, "{text}: {drawn} in {end}");
+                }
+            }
+            Ok(())
+        });
+        ran.unwrap();
+    });
+}
+
+/// Letters that are taken for ones of the code font, by their width, stay in one piece.
+#[test]
+fn letters_as_wide_as_those_of_the_code_font_are_as_wide_beside_each_other() {
+    in_a_window(|ui| {
+        let font = look::code(11.5);
+        let mut letters = Letters::new(font.clone());
+        let cell = letters.width(ui, '0').unwrap();
+        let has = ui.fonts_mut(|fonts| fonts.characters(&font.family).clone());
+        let of_one_width = has
+            .into_keys()
+            .filter(|c| letters.width(ui, *c) == Some(cell));
+        for c in of_one_width.collect::<Vec<_>>() {
+            let text = c.to_string().repeat(10);
+            let pieces = letters.row(ui, &text, look::TEXT);
+            assert_eq!(pieces.len(), 1);
+            let job = pieces.into_iter().next().unwrap().1;
+            let drawn = ui.fonts_mut(|fonts| fonts.layout_job(job)).size().x;
+            assert!((drawn - 10.0 * cell).abs() < 1.0, "{c}: {drawn}");
+        }
+    });
+}
