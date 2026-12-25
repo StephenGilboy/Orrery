@@ -2,7 +2,7 @@
 
 In this file “you” is Stephen, the owner. The text is taken from his brief and his two follow-ups, and changes only with his OK.
 
-**What it is.** Orrery is a way to see a codebase the way you used to hold one in your head: a 3D map of systems and functions, with the flow of data visible, so you can tell where things meet, where concerns separate and where the bottlenecks are. An agent walks you along one path at a time. You can stop anywhere and ask why.
+**What it is.** Orrery is a way to see a codebase the way you used to hold one in your head: one 3D map you zoom through without a break, from the whole system to an application, an entry point, a function and a type, with the flow of data visible, so you can tell where things meet, where concerns separate and where the bottlenecks are. An agent walks you along one path at a time. You can stop anywhere and ask why.
 
 **Why.** Agents now write most of the code. Diffs and text editors were built for writing and line-by-line change. The human job has become understanding, and nothing you use is built for that.
 
@@ -18,12 +18,14 @@ In this file “you” is Stephen, the owner. The text is taken from his brief a
 
 ## Milestones and their gates
 
-Five milestones, in this order. Each ends at a gate you can check yourself, and the next one is planned and challenged only after that gate passes. There are no dates. The chunks each one is cut into are in `development/plan.md` and in the epic files.
+Seven milestones, in this order. Each ends at a gate you can check yourself, and the next one is planned and challenged only after that gate passes. There are no dates. The chunks each one is cut into are in the epic files, `development/backlog/epics/`.
 
 | Milestone | Outcome | Gate |
 | --- | --- | --- |
-| 1a. Show the change | Open a pull request, see it on Strata and walk it Step by Step with Narration. | You walk pull request #565 in the app and say whether it helped you understand it (HUMAN-04). |
-| 1b. Show what it reaches | A change shows the code that depends on it, across languages and Workers. D-12 already says a resolving Indexer is added beside the tree-sitter one. | For #565, every caller the map shows for `claims_for_routed` is real, checked by hand against the code, and none is missing. |
+| 1a. Show the change | Open a pull request, see it on Strata and walk it Step by Step with Narration. | You walk pull request #565 in the app, close it, and say from memory what changed and what it touches, which is the code that depends on it (HUMAN-04). It helped if you can still picture what changed. What it touches is told and not drawn in 1a, so that half is judged at the gate of 1b. |
+| Zoom 1. Into a function | One zoom from the System to an Application, a Function and the steps inside it, before and after a change (D-80). | On #565 you go from Polyphony into `claims_for_routed` and back without losing your place, and see that a filter was replaced by one Scope. Every step drawn is in the code and none is missing, checked by hand. |
+| 1b. Show what it reaches | A change shows the code that depends on it, across languages and Workers. D-12 already says a resolving Indexer is added beside the tree-sitter one. | For #565, every caller the map shows for `claims_for_routed` is real, checked by hand against the code, and none is missing. Then you walk #565 again, close the app, and can still picture what it touches. |
+| Zoom 2. All five levels | Entry points, links between Applications, and types that open into their fields (D-80). | You go from Polyphony to `ScopeClaims` through Cadence and back. Every link leads to the right Function, checked by hand. |
 | 2. Score strip on a real path | One request is drawn as a strip under the map, from a path file checked against the index (D-04). | The 14-Stop path of `tools/call tonic.projects` plays on the strip and on the map. |
 | 3. Before and after | One pure Function is run at both Commits and the values are compared. This is the first milestone that runs code from a Repository, and nothing built before it may. | `claims_for_routed` runs at both Commits of #565, and the app shows that the Scopes in the claims differ. The expected difference is known from reading the code and has not been run: before #565 the claims carried every Scope the token holds of the Motif, and after it only the Scope the Tool requires. |
-| 4. Request walkthrough, and Town | Walk one request across Systems, then decide whether the walkable Town is worth building. | You walk one request Stop by Stop with Narration, and then make the Town decision with Strata and Score working in front of you. |
+| 4. Request walkthrough | Walk one request across Applications. | You walk one request Stop by Stop with Narration. |

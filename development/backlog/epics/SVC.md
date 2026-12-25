@@ -18,6 +18,12 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Open questions are in `requirements/open-questions.md`.
 
+### Zoom 1: into a function
+
+| Chunk | Epic | Outcome | Known | Decide first |
+| --- | --- | --- | --- | --- |
+| The inside of a Function in the Snapshot | SVC | The Snapshot carries the steps inside a Function, and a query opens one level | SVC-0002 and SVC-0005 are the pattern | Nothing |
+
 ### Milestone 1b: show what it reaches
 
 | Chunk | Epic | Outcome | Known | Decide first |
@@ -39,7 +45,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | Stand-ins for impure Functions | CORE, then SVC | A Function that reads a store or calls a binding runs against a stand-in | D-06 puts these after the pure ones | Open question 16 |
 | Timing | SVC | A duration per Stop from local replay | D-05. Polyphony’s logs give one duration per request, not per Function | Nothing |
 
-### Milestone 4: request walkthrough, and Town
+### Milestone 4: request walkthrough
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
