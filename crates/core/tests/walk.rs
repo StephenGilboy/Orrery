@@ -593,7 +593,7 @@ mod any_list {
             at: EventTime::from_millis(at),
             kind,
         });
-        prop::collection::vec(event, 0..14)
+        prop::collection::vec(event, 0..20)
     }
 
     fn steps_in(event: &Event) -> Option<&[OpenedStep]> {
