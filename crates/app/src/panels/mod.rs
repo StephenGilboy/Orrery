@@ -73,7 +73,7 @@ struct StepsPane {
 #[derive(Default)]
 struct DiffPane {
     scroll: Scroll,
-    /// The Step whose diff was asked for last. It is the current one whenever it is drawn.
+    /// The Step whose diff was asked for last. It is the current one whenever the pane is drawn.
     asked: Option<StepNumber>,
     diff: Option<StepDiff>,
     rows: Option<diff::Fitted>,
@@ -116,15 +116,15 @@ impl Panes {
         }
     }
 
-    /// Takes the diff of a Step. One of another Pull request or of another Step than the current
-    /// one is dropped, and so is why it can't be read.
+    /// Takes the diff of a Step. One of another Pull request or of another Step than was asked for
+    /// last is dropped, and so is why it can't be read.
     pub fn read(
         &mut self,
         of: &PullRequestId,
         step: StepNumber,
         answer: Result<StepDiff, ReadError>,
     ) {
-        if of == self.state.id() && step == self.state.walkthrough.marker() {
+        if of == self.state.id() && Some(step) == self.diff.asked {
             self.diff.diff = answer.ok();
             self.diff.rows = None;
         }
@@ -153,7 +153,8 @@ impl Panes {
             ask.diff(self.state.id(), marker, &BTreeSet::new(), Extent::Context);
         }
         for key in keys(ui, &self.diff.stops) {
-            if !self.walks(key, ask) {
+            // Before the diff is there, a key would scroll it when it comes.
+            if !self.walks(key, ask) && self.diff.rows.is_some() {
                 self.diff.scroll.press(key);
             }
         }

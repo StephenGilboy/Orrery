@@ -202,14 +202,14 @@ fn the_first_file_that_does_not_fit_and_those_after_it_are_without_lines() {
         let missing = [is_missing(0), is_missing(1), is_missing(2)];
         missing.map(|is_missing| !is_missing)
     };
-    // A line counts 16 letters more than it has.
-    let all = 20 + 26 + 17;
+    // A line counts 16 letters more than it has, and a path as many as it has.
+    let all = (3 + 20) + (3 + 26) + (5 + 17);
     let diff = two("abcdefghij");
     assert_eq!(has_lines(&diff, all), [true, true, true]);
     assert_eq!(has_lines(&diff, all - 1), [true, true, false]);
     // The third would fit, but one can't tell then why the second is left out.
-    assert_eq!(has_lines(&diff, 45), [true, false, false]);
-    assert_eq!(has_lines(&diff, 19), [false, false, false]);
+    assert_eq!(has_lines(&diff, 23 + 28), [true, false, false]);
+    assert_eq!(has_lines(&diff, 22), [false, false, false]);
 }
 
 #[test]
@@ -225,6 +225,9 @@ fn carriage_returns_are_left_out_only_if_every_line_that_ends_has_one() {
     assert_eq!(shown(&["-a\r", "+b"]), ["a\r", "b"]);
     assert_eq!(shown(&["-a", "+b\r"]), ["a", "b\r"]);
     assert_eq!(shown(&["-a\r", "+b$"]), ["a", "b"]);
+    // Without a newline it is no end of a line, and may be all that changed.
+    assert_eq!(shown(&["-a$", "+a\r$"]), ["a", "a\r"]);
+    assert_eq!(shown(&["-a\r", "-b$", "+b\r$"]), ["a", "b", "b\r"]);
 }
 
 #[test]

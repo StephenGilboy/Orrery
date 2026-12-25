@@ -1155,6 +1155,7 @@ mod the_diff_pane {
             "+more",
         ];
         assert_eq!(window.diff(), expected);
+        window.place_of("    newer");
         // The numbers of the head, and of the base for what is gone.
         let drawn = in_pane(&window);
         let is_number = |text: &&String| text.chars().all(|c| c.is_ascii_digit());
@@ -1185,6 +1186,18 @@ mod the_diff_pane {
             assert_eq!(pair.1.min.y - row.1.min.y, 18.0);
             assert!(row.1.max.x <= WINDOW[0], "{row:?}");
         }
+    }
+
+    #[test]
+    fn the_window_shows_10_000_000_letters_of_a_step_and_not_one_more() {
+        // The line before it counts 20, the path 10, and each line 16 more than it has.
+        let line = "x".repeat(10_000_000 - 20 - 10 - 16);
+        let missing =
+            "Lines are missing here: +1 −0. This step has more than can be shown at once.";
+        let fits = window_with(&adding(&[&line])).diff();
+        assert_eq!(fits.len(), 3, "the path and two lines");
+        let more = window_with(&adding(&[&format!("{line}x")])).diff();
+        assert_eq!(more, ["src/lib.rs", missing]);
     }
 
     #[test]
@@ -1298,6 +1311,53 @@ mod the_diff_pane {
         assert_eq!(window.focused().as_deref(), Some("Diff of Step 2 of 3"));
         assert_eq!(first_row(&window), top);
         assert_eq!(window.diff()[0], making.diff(2).files[0].path.as_str());
+    }
+
+    #[test]
+    fn keys_from_before_the_diff_is_there_do_not_scroll_it() {
+        let making = pull_request_565();
+        let mut window = window_with(&making);
+        window.focus_diff();
+        window.press(Key::ArrowRight);
+        window.serve();
+        window.press(Key::PageDown);
+        window.press(Key::ArrowDown);
+        window.read(making.diff(2));
+        assert_eq!(window.diff()[0], making.diff(2).files[0].path.as_str());
+    }
+
+    #[test]
+    fn an_answer_counts_if_you_are_back_at_its_step_before_the_next_frame() {
+        let making = pull_request_565();
+        let mut window = window(making.state());
+        let shown = window.harness.state_mut();
+        let id = shown.state.id().clone();
+        shown.panes.update(after(&shown.state, move_to(2)));
+        shown.panes.read(&id, step(1), Ok(making.diff(1)));
+        shown.panes.update(shown.state.clone());
+        window.harness.run();
+        assert_eq!(window.asked_for(), [1]);
+        assert!(!window.diff().is_empty());
+    }
+
+    #[test]
+    fn a_second_answer_for_a_step_takes_the_place_of_the_first() {
+        let making = adding(&["one", "two"]);
+        let mut window = window_with(&making);
+        let mut less = making.diff(1);
+        less.files.clear();
+        window.read(less);
+        assert_eq!(window.diff(), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn the_pane_is_white_where_there_is_no_line() {
+        let mut window = window(adding(&["x"]).state());
+        for _ in 0..2 {
+            let picture = window.picture();
+            assert_eq!(picture.get_pixel(1_300, 800).0, look::PANE.to_array());
+            window.read(adding(&["x"]).diff(1));
+        }
     }
 
     #[test]

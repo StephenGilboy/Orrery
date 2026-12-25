@@ -66,7 +66,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 ## The diff pane
 
 - For each File its path on the tile's background, then its lines, with a free row before the next File and a thin line between two runs. Every row is 18 high.
-- A line has its number, 10 high, its sign and its text. The number is that in the head, or in the base for a removed line. With numbers of three digits 58 letters fit. A longer line goes on below, after a blank if the row has one that follows a word, with no number and no sign.
+- A line has its number, 10 high, its sign and its text. The number is that in the head, or in the base for a removed line. With numbers of three digits 58 letters fit. A longer line goes on below, after a blank if the row has one that follows a word, with no number and no sign. A blank at the end of a line can't be seen.
 - `No newline at the end of the file` stands under a last line that doesn't end. In place of lines that there is no room for: `Lines are missing here: +12 −3. This step has more than can be shown at once.`
 - The keys (D-95): with the focus on it, Up and Down go by three rows, Page Up and Page Down by its height less two rows, and Left and Right to the Step before and after. It is one stop for Tab, after the buttons, and a click gives it the focus.
 - In the accessibility tree it is a group, `Diff of Step 1 of 3`, with the paths and lines in view, such as `+    let x = 1;`.

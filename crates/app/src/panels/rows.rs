@@ -11,8 +11,8 @@ use service::api::{DiffLine, LineCount};
 
 use super::words;
 
-/// How many letters of a Step are shown at most (D-95).
-pub(super) const LETTERS: usize = 20_000_000;
+/// How many letters of a Step are shown at most, each beyond ASCII counted by its bytes (D-95).
+pub(super) const LETTERS: usize = 10_000_000;
 /// As how many letters a line counts beyond those that it has.
 const LINE: usize = 16;
 /// What a tab is drawn as.
@@ -90,6 +90,8 @@ impl Rows {
                 rows.push(diff, Item::Space, widths, &mut sizes);
             }
             rows.push(diff, Item::Path(file), widths, &mut sizes);
+            let path = its.path.as_str().len();
+            left = left.map(|left| left.saturating_sub(path));
             match &its.lines {
                 FileLines::NoHunks(_) => {}
                 FileLines::TooMuch => rows.push(diff, Item::Missing(file), widths, &mut sizes),
@@ -181,12 +183,13 @@ impl Rows {
                 words::missing(added, removed).into()
             }
             Item::Line { file, .. } => {
-                let text = line(diff, item).map_or("", |line| line.text.as_str());
-                let is_windows = self.is_windows.get(file) == Some(&true);
-                match text.strip_suffix('\r') {
-                    Some(shown) if is_windows => shown.into(),
-                    _ => text.into(),
-                }
+                let Some(line) = line(diff, item) else {
+                    return "".into();
+                };
+                // Without a newline after it, it isn't the end of a line.
+                let is_end = line.has_newline && self.is_windows.get(file) == Some(&true);
+                let shown = line.text.strip_suffix('\r').filter(|_| is_end);
+                shown.unwrap_or(&line.text).into()
             }
         }
     }
