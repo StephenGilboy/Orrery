@@ -90,12 +90,13 @@ impl Above {
         }
         self.end_doc(row);
         let start = self.statement.unwrap_or(row);
+        let last = last_brace(function).unwrap_or(function);
         Rows {
             doc: self.doc,
             first: self.first_decorator.unwrap_or(start),
             start,
             brace,
-            end: function.end_position().row,
+            end: last.end_position().row,
         }
     }
 
@@ -106,6 +107,15 @@ impl Above {
         }
         self.doc_is_last = false;
     }
+}
+
+/// The brace that ends a Function with a body of its own. A comment behind it can be in the same
+/// node.
+fn last_brace(function: Node) -> Option<Node> {
+    let body = function.child_by_field_name("body")?;
+    let mut cursor = body.walk();
+    let mut parts = body.children(&mut cursor);
+    parts.find(|part| part.kind() == "}")
 }
 
 /// `/** */`, but not `/**/`.

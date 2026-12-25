@@ -7,15 +7,22 @@ use tree_sitter::Node;
 
 use super::names::short_enough;
 
+/// How long all names of a File may be together, in bytes. A short name for a long scope with many
+/// Functions in it would otherwise make names of hundreds of megabytes. The most seen in a
+/// published File is 185,496 (D-83).
+const ROOM_FOR_NAMES: usize = 10_000_000;
+
 /// What a File holds.
 #[derive(Default)]
 pub(super) struct Found {
     /// In the order of the source, refused ones included.
     pub(super) functions: Vec<Result<ParsedFunction, ModelError>>,
-    /// Places that could not be parsed, and Functions whose name is too long.
+    /// Places that could not be parsed, and Functions left out for the length of their names.
     pub(super) errors: u32,
     /// How many Functions have each name.
     names: HashMap<String, u32>,
+    /// How many bytes these names have.
+    length: usize,
 }
 
 /// Where a Function stands. Rows count from 0, and the last one is included.
@@ -40,7 +47,7 @@ impl Found {
         }
     }
 
-    /// Adds a Function under its name, or one more error if that is too long.
+    /// Adds a Function under its name, or one more error if there is no room for that.
     pub(super) fn add(&mut self, name: Option<&str>, rows: &Rows, is_test: bool) {
         match name.and_then(|name| self.numbered(name)) {
             Some(name) => self.functions.push(function(&name, rows, is_test)),
@@ -50,8 +57,12 @@ impl Found {
 
     /// The name as it is for the first Function that has it, `name#2` for the second. A number
     /// that makes a name which is there already is passed over. None if the number makes it too
-    /// long.
+    /// long, or if the names have no room left.
     fn numbered(&mut self, name: &str) -> Option<String> {
+        self.length += name.len();
+        if self.length > ROOM_FOR_NAMES {
+            return None;
+        }
         loop {
             let nth = self.names.entry(name.to_owned()).or_default();
             *nth += 1;

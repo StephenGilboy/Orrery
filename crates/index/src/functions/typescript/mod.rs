@@ -4,10 +4,15 @@ mod above;
 mod names;
 mod walk;
 
-use core_rules::model::{Content, Indexer, IndexerTag, ParsedFile, RepoPath};
+use core_rules::model::{Indexer, IndexerTag, ParsedFile, RepoPath};
 use tree_sitter_typescript::{LANGUAGE_TSX, LANGUAGE_TYPESCRIPT};
 
 use super::syntax::read;
+
+/// What the errors of a File may cost. It is twice as much as for Rust, because the grammar knows
+/// less of its language: a published File that is sound costs 78.6 million. The most memory
+/// seen for a text is 2,308 MB, and the limit has no part in that one (D-83).
+const HIGHEST_COST: usize = 100_000_000;
 
 /// Finds the Functions of a TypeScript File with tree-sitter (D-12, D-83).
 #[derive(Debug, Clone, Copy, Default)]
@@ -46,9 +51,6 @@ impl Indexer for TypeScriptIndexer {
             Some(Dialect::Tsx) => LANGUAGE_TSX,
             None => return ParsedFile::plain(bytes),
         };
-        if Content::of(bytes) != Content::Text {
-            return ParsedFile::plain(bytes);
-        }
-        read(bytes, &language.into(), walk::functions)
+        read(bytes, &language.into(), HIGHEST_COST, walk::functions)
     }
 }

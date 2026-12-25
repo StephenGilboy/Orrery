@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use core_rules::model::{ErrorCount, ParsedFile};
+use core_rules::model::{Content, ErrorCount, ParsedFile};
 use tree_sitter::{Language, LogType, ParseOptions, ParseState, Parser, Tree};
 
 use super::found::Found;
@@ -18,18 +18,22 @@ use super::found::Found;
 const STACK: usize = 1 << 20;
 const STACK_PER_BYTE: usize = 256;
 
-/// A File whose errors cost more is given up. Some broken texts would take all the memory there
-/// is, and those that stay below this take about 1 GB at most.
-const HIGHEST_COST: usize = 50_000_000;
-
-/// Parses a File that is text and hands its tree to the walk.
+/// Parses a File and hands its tree to the walk, unless it isn't text: the Core drops what is found
+/// there, and a large one would only take time.
+///
+/// A File whose errors cost more than the limit is given up. Some broken texts would take all the
+/// memory there is.
 pub(super) fn read(
     bytes: &[u8],
     language: &Language,
+    highest_cost: usize,
     walk: impl FnOnce(&Tree, &[u8]) -> Found + Send,
 ) -> ParsedFile {
+    if Content::of(bytes) != Content::Text {
+        return ParsedFile::plain(bytes);
+    }
     let found = on_a_deep_stack(bytes.len(), || {
-        let tree = parse(bytes, language)?;
+        let tree = parse(bytes, language, highest_cost)?;
         Some(walk(&tree, bytes))
     });
     match found.flatten() {
@@ -50,13 +54,13 @@ fn on_a_deep_stack<T: Send>(bytes: usize, work: impl FnOnce() -> T + Send) -> Op
 
 /// None if the File was given up. One in which the parser finds no error never is: at 2 MB, the
 /// most that is parsed, it costs 4 million at most. But no grammar knows all of its language.
-fn parse(bytes: &[u8], language: &Language) -> Option<Tree> {
+fn parse(bytes: &[u8], language: &Language, highest_cost: usize) -> Option<Tree> {
     let cost = Arc::new(AtomicUsize::new(0));
     let mut parser = Parser::new();
     parser.set_language(language).ok()?;
     parser.set_logger(Some(Box::new(add_up(Arc::clone(&cost)))));
     let mut watch = |_: &ParseState| {
-        if cost.load(Ordering::Relaxed) > HIGHEST_COST {
+        if cost.load(Ordering::Relaxed) > highest_cost {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())
