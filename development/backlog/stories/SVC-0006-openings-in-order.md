@@ -9,10 +9,9 @@ branch: story/SVC-0006-openings-in-order
 model_tier: mid
 paths:
   - "crates/service/src/api/commands/**"
-  - crates/service/src/api/mod.rs
   - crates/service/tests/commands.rs
 depends_on: [SVC-0004]
-decisions: [D-53, D-92, D-97, D-101]
+decisions: [D-53, D-92, D-97, D-101, D-104]
 blocked_by_oq: []
 acceptance:
   - "Starting an open of a Repository or a Pull request returns before any of its work; what it gives can be run on another thread, and running it gives what the open in one call gives today, a typed error too"
@@ -22,7 +21,7 @@ acceptance:
   - "A Pull request that is started with no Repository open is refused at the start with NoRepository; it drops nothing, writes one refused line as today and doesn't tell the listener"
   - "A call off drops an open that has started and isn't run yet, and none that starts after it"
   - "An open that is started and never run shows and stores nothing, writes no line to the log and doesn't tell the listener; a Pull request still drops what started before it, and the next open works"
-  - "Each open that is run writes one line to the log and tells the listener once if it was accepted; the two opens in one call are still there, and their tests pass as they are"
+  - "Each open that is run writes one line to the log, with the time since it was started, and tells the listener once if it was accepted; the two opens in one call are still there, and their tests pass as they are"
 tasks:
   - "Start and run, for a Repository"
   - "The same for a Pull request"
@@ -32,7 +31,16 @@ tasks:
 What you asked for last is what the service has open in the end, however the threads that do the work are scheduled. So the window and the service never disagree about what is open.
 
 ## Interface
-Each of the two opens comes in two halves: one that starts it, takes its number and gives back a value, and one that uses that value up and does the work. `open_repository` and `open_pull_request` do both in one call, as today. The rules on which open drops which are those of D-92, and a number counts from the start. How the halves are named is for the plan.
+Each of the two opens comes in two halves: one that starts it, takes its number and gives back a value, and one that uses that value up and does the work. `open_repository` and `open_pull_request` do both in one call, as today. The rules on which open drops which are those of D-92, and a number counts from the start.
+
+```rust
+impl Service {
+    pub fn start_repository(&self, checkout: &Path) -> StartedRepository;
+    pub fn start_pull_request(&self, head: &CommitId) -> Result<StartedPullRequest, OpenPullRequestError>;
+}
+impl StartedRepository  { pub fn run(self) -> Result<(), OpenRepositoryError>; }
+impl StartedPullRequest { pub fn run(self) -> Result<PullRequestState, OpenPullRequestError>; }
+```
 
 ## Notes
 - It picks up FU-0068. Two threads can begin in either order, so an open that takes its number on its own thread can get it in the wrong order.
