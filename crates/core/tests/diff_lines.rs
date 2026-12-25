@@ -11,7 +11,9 @@
 use std::collections::BTreeSet;
 
 use core_rules::change::kinds::KindRules;
-use core_rules::change::lines::{CONTEXT_LINES, DiffLine, Extent, LineMark, LineRun, LinesError};
+use core_rules::change::lines::{
+    CONTEXT_LINES, DiffLine, Extent, LineMark, LineRun, LinesError, NoHunks, why_no_hunks,
+};
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Hunk, LineCount,
     LineNumber, LineRange, Packages, PullRequestId, RepoPath, Snapshot,
@@ -272,6 +274,43 @@ mod whole_files {
             assert_eq!(diff_lines(&change, b"a\n", b"a\n"), Ok(vec![]));
             assert_eq!(diff_lines(&change, b"a\0\n", b"b\nc"), Ok(vec![]));
         }
+    }
+}
+
+mod no_hunks {
+    use super::*;
+
+    #[test]
+    fn a_file_with_no_hunks_has_a_reason_that_its_content_and_then_its_status_give() {
+        let from = path("b.rs");
+        let statuses = [
+            FileStatus::Added,
+            FileStatus::Deleted,
+            FileStatus::Modified,
+            FileStatus::Renamed { from },
+        ];
+        let reasons = |content| {
+            statuses.clone().map(|status| {
+                let change = FileChange::new(path("a.rs"), status, content, vec![]);
+                why_no_hunks(&change.unwrap()).unwrap()
+            })
+        };
+        assert_eq!(reasons(Content::Binary), [NoHunks::Binary; 4]);
+        assert_eq!(reasons(Content::TooLarge), [NoHunks::TooLarge; 4]);
+        assert_eq!(reasons(Content::Link), [NoHunks::Link; 4]);
+        assert_eq!(reasons(Content::Submodule), [NoHunks::Submodule; 4]);
+        let of_text = [
+            NoHunks::Empty,
+            NoHunks::Empty,
+            NoHunks::Mode,
+            NoHunks::Renamed,
+        ];
+        assert_eq!(reasons(Content::Text), of_text);
+    }
+
+    #[test]
+    fn a_file_with_a_hunk_has_no_reason() {
+        assert_eq!(why_no_hunks(&file(&["= a", "+ b"]).change), None);
     }
 }
 
