@@ -1348,6 +1348,8 @@ mod the_diff_pane {
         less.files.clear();
         window.read(less);
         assert_eq!(window.diff(), [] as [&str; 0]);
+        window.read(making.diff(1));
+        assert_eq!(window.diff().len(), 4);
     }
 
     #[test]
