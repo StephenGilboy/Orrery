@@ -69,6 +69,55 @@ fn a_name_is_a_json_string_wherever_it_stands() {
 }
 
 #[test]
+fn a_file_without_lines_says_why_and_every_name_of_a_step_is_a_json_string() {
+    let id = json!({"base": "1".repeat(40), "head": "2".repeat(40)});
+    let file =
+        |path: &str, lines| json!({"path": path, "status": "Added", "changes": [], "lines": lines});
+    let none = [
+        "binary",
+        "too_large",
+        "link",
+        "submodule",
+        "renamed",
+        "mode",
+        "empty",
+    ];
+    let mut files: Vec<_> = none.map(|why| file(why, json!({"no_hunks": why}))).into();
+    files.push(file("too much", json!("too_much")));
+    files.push(
+        json!({"path": "p\"\n", "status": {"Renamed": {"from": "o\"\n"}}, "lines": {"runs": []},
+        "changes": [{"function": {"id": {"path": "o\"\n", "name": "f\"\n"},
+            "edit": "Removed", "is_test": true, "added": 0, "removed": 2}}]}),
+    );
+    let package = json!({"root": "r\"\n", "name": "n\"\n", "kind": "Npm"});
+    let answer = json!({"pull_request": id, "files": files, "step": {"number": 1, "title": "t",
+        "marker": false, "understood": false, "narration": null, "package": package}});
+    let content = Content::of_step(&serde_json::from_value(answer).unwrap());
+    let lines = [
+        r#"Package "n\"\n": npm package in "r\"\n""#,
+        r#"File "binary": added"#,
+        "It has no lines: it is a binary file.",
+        r#"File "too_large": added"#,
+        "Its lines are not here: it is over 2 MB.",
+        r#"File "link": added"#,
+        "It has no lines: it is a symbolic link.",
+        r#"File "submodule": added"#,
+        "It has no lines: it is a commit of another repository.",
+        r#"File "renamed": added"#,
+        "It has no changed lines: it was moved, and its text is the same.",
+        r#"File "mode": added"#,
+        "It has no changed lines: only its mode changed.",
+        r#"File "empty": added"#,
+        "It has no lines: it is empty.",
+        r#"File "too much": added"#,
+        "Its lines are not here: with them the step would be more than Orrery gives in one answer.",
+        r#"File "p\"\n": renamed from "o\"\n""#,
+        r#"Change 0: test function "f\"\n", removed, +0 -2, at "o\"\n""#,
+    ];
+    assert_eq!(content.text(), lines.join("\n") + "\n");
+}
+
+#[test]
 fn an_empty_text_is_one_part_and_there_is_none_before_or_after() {
     let empty = Part {
         text: "",

@@ -151,9 +151,19 @@ fn given_arguments_that_do_not_fit_then_nothing_is_asked_and_they_are_not_repeat
                 ("part", json!(1.5)),
                 ("part", json!(ORDER)),
                 ("part", json!(null)),
+                ("step", json!(0)),
+                ("step", json!(-1)),
+                ("step", json!(4_294_967_296_u64)),
+                ("step", json!("1")),
+                ("step", json!(null)),
             ] {
                 let mut arguments = arguments.clone();
                 arguments[field] = value;
+                wrong.push(arguments);
+            }
+            for field in arguments.as_object().unwrap().keys() {
+                let mut arguments = arguments.clone();
+                arguments.as_object_mut().unwrap().remove(field);
                 wrong.push(arguments);
             }
             for arguments in wrong {
@@ -202,6 +212,11 @@ fn given_something_else_at_the_socket_then_the_call_ends_in_time_and_the_server_
             for _ in 0..2 {
                 let start = Instant::now();
                 for (tool, arguments) in calls() {
+                    if tool == "steps" && answer == steps {
+                        // The one that asked for it.
+                        claude.ask(tool, &arguments).await;
+                        continue;
+                    }
                     let told = claude.told(tool, &arguments).await;
                     let answer = String::from_utf8_lossy(&answer[..answer.len().min(40)]);
                     assert_eq!(told, NO_ANSWER, "{answer} {closes}");

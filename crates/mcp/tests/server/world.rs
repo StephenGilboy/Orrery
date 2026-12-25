@@ -16,7 +16,7 @@ use rmcp::model::{
 use rmcp::service::{RunningService, ServiceError};
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
-use service::api::{PullRequestId, Service};
+use service::api::{Command, PullRequestId, Service, StepNumber};
 use service::fixtures::PullRequestFixture;
 use service::folder::DataFolder;
 use service::socket::{Serving, Socket, path_in};
@@ -117,6 +117,11 @@ impl World {
         self
     }
 
+    /// Does what you or another Narrator could do meanwhile.
+    pub fn walk(&self, command: Command) {
+        self.service.walk(&self.id, command).unwrap();
+    }
+
     /// Starts to listen, as the app does when it starts.
     pub fn start(&mut self) {
         let data = DataFolder::at(&self.folder.0).unwrap();
@@ -127,6 +132,10 @@ impl World {
     pub async fn claude(&self) -> Claude {
         Claude::of(App::at(&self.folder.0, PATIENCE), CLAUDE).await
     }
+}
+
+pub fn step(number: u32) -> StepNumber {
+    StepNumber::new(number).unwrap()
 }
 
 /// The id as a tool gives it and takes it.
@@ -173,6 +182,19 @@ impl Claude {
         let (text, failed) = self.text(tool, arguments).await;
         assert!(!failed, "{text}");
         serde_json::from_str(&text).unwrap()
+    }
+
+    /// All parts of what a tool gives, and their contents put together.
+    pub async fn whole(&self, tool: &str, arguments: &Value) -> (Vec<Value>, String) {
+        let mut parts = vec![self.ask(tool, arguments).await];
+        while parts.last().unwrap().get("next").is_some() {
+            let mut arguments = arguments.clone();
+            arguments["part"] = json!(parts.len() + 1);
+            parts.push(self.ask(tool, &arguments).await);
+        }
+        let contents = parts.iter().map(|part| part["repository_content"].as_str());
+        let whole = contents.map(Option::unwrap).collect();
+        (parts, whole)
     }
 
     /// What it says if it doesn't.
