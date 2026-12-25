@@ -827,9 +827,9 @@ mod indexers {
             known.then(|| IndexerTag::new("toy", 3).unwrap())
         }
 
-        fn parse(&self, path: &RepoPath, bytes: &[u8]) -> ParsedFile {
+        fn parse(&self, path: &RepoPath, bytes: &[u8]) -> Option<ParsedFile> {
             if self.tag(path).is_none() {
-                return ParsedFile::plain(bytes);
+                return Some(ParsedFile::plain(bytes));
             }
             let text = String::from_utf8_lossy(bytes);
             let functions = (1..).zip(text.lines()).filter_map(|(line, text)| {
@@ -837,7 +837,7 @@ mod indexers {
                 let body = sides(Some((line, line)));
                 Some(ParsedFunction::new(name, None, None, body, false))
             });
-            ParsedFile::read(bytes, functions, ErrorCount::new(0))
+            Some(ParsedFile::read(bytes, functions, ErrorCount::new(0)))
         }
     }
 
@@ -848,16 +848,16 @@ mod indexers {
         assert_eq!((tag.name(), tag.version()), ("toy", 3));
         assert_eq!(indexer.tag(&path("src/a.rs")), None);
 
-        let file = indexer.parse(&path("a.toy"), b"fn f\nfn\n\nfn g");
+        let file = indexer.parse(&path("a.toy"), b"fn f\nfn\n\nfn g").unwrap();
         let found: Vec<_> = file.functions().iter().map(|f| f.name.as_str()).collect();
         assert_eq!(found, ["f", "g"]);
         assert_eq!(file.lines(), LineCount::new(4));
         assert_eq!(file.parse_errors(), ErrorCount::new(1));
 
-        let binary = indexer.parse(&path("a.toy"), b"fn f\n\0");
+        let binary = indexer.parse(&path("a.toy"), b"fn f\n\0").unwrap();
         assert_eq!(binary, ParsedFile::plain(b"\0"));
         assert_eq!(binary.content(), Content::Binary);
-        let unknown = indexer.parse(&path("a.rs"), b"fn f\n");
+        let unknown = indexer.parse(&path("a.rs"), b"fn f\n").unwrap();
         assert_eq!(unknown, ParsedFile::plain(b"fn f\n"));
     }
 

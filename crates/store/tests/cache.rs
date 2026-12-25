@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Barrier, Mutex, Once};
 use std::thread;
+use std::time::Duration;
 
 use core_rules::model::{
     BlobId, Content, ErrorCount, IndexerTag, LineRange, ModelError, ParsedFile, ParsedFunction,
@@ -862,5 +863,113 @@ mod moved_aside {
         fs::write(folder.at(JOURNAL), &journal).unwrap();
         assert_eq!(get_one(&folder.open(), &key), None);
         assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
+    }
+
+    type Call = fn(&mut Cache) -> Result<(), CacheError>;
+
+    const CALLS: [(&str, Call); 2] = [
+        ("get", |cache| cache.get([&key(1, "rust", 1)]).map(drop)),
+        ("put", |cache| {
+            cache.put([(&key(2, "rust", 1), &with_function("more"))])
+        }),
+    ];
+
+    /// SQLite looks for a journal by its name, and that is now the new file's.
+    #[test]
+    fn given_a_cut_off_write_in_the_new_file_then_one_that_has_the_old_file_open_touches_neither() {
+        let (folder, key) = with_one_entry();
+        let mut old = folder.open();
+        folder
+            .sqlite()
+            .execute_batch("CREATE TABLE more (x)")
+            .unwrap();
+        let before = fs::read(folder.at(FILE)).unwrap();
+        starts_again(&folder.0, "OtherSchema");
+
+        let (torn, journal) = torn();
+        fs::write(folder.at(FILE), &torn).unwrap();
+        fs::write(folder.at(JOURNAL), &journal).unwrap();
+        for (name, call) in CALLS {
+            assert_eq!(unavailable(call(&mut old)), folder.0, "{name}");
+            assert!(fs::read(folder.at(OLD)).unwrap() == before, "{name}");
+            assert!(fs::read(folder.at(FILE)).unwrap() == torn, "{name}");
+            assert!(fs::read(folder.at(JOURNAL)).unwrap() == journal, "{name}");
+        }
+        assert_eq!(get_one(&folder.open(), &key), Some(with_function("old")));
+    }
+
+    /// A cache with one entry and its journal, copied in the middle of a big write.
+    fn torn() -> (Vec<u8>, Vec<u8>) {
+        let (folder, _) = with_one_entry();
+        let sqlite = folder.sqlite();
+        sqlite
+            .execute_batch(
+                "PRAGMA cache_size = 1; BEGIN; DELETE FROM entries;
+                 INSERT INTO entries VALUES ('z', 'rust', 1, hex(zeroblob(20000)));
+                 UPDATE entries SET version = 2",
+            )
+            .unwrap();
+        let read = |name| fs::read(folder.at(name)).unwrap();
+        (read(FILE), read(JOURNAL))
+    }
+
+    #[test]
+    fn given_a_cache_deleted_while_it_is_open_then_a_call_is_unavailable_and_makes_nothing() {
+        for (name, call) in CALLS {
+            let (folder, _) = with_one_entry();
+            let mut cache = folder.open();
+            fs::remove_file(folder.at(FILE)).unwrap();
+            assert_eq!(unavailable(call(&mut cache)), folder.0, "{name}");
+            assert_eq!(folder.files(), [], "{name}");
+        }
+    }
+
+    #[test]
+    fn given_another_that_moves_the_file_aside_then_a_call_waits_and_finds_it_gone() {
+        for (name, call) in CALLS {
+            let (folder, _) = with_one_entry();
+            let mut cache = folder.open();
+            let other = fs::File::open(&folder.0).unwrap();
+            other.lock().unwrap();
+            thread::scope(|scope| {
+                let call = scope.spawn(move || call(&mut cache));
+                thread::sleep(Duration::from_millis(100));
+                assert!(!call.is_finished(), "{name}");
+                fs::rename(folder.at(FILE), folder.at(OLD)).unwrap();
+                drop(other);
+                assert_eq!(unavailable(call.join().unwrap()), folder.0, "{name}");
+            });
+        }
+    }
+
+    #[test]
+    fn given_a_call_that_waits_for_the_file_then_nobody_can_move_it_aside_until_it_is_done() {
+        for (name, call) in CALLS {
+            let (folder, _) = with_one_entry();
+            let mut cache = folder.open();
+            let sqlite = folder.sqlite();
+            sqlite.execute_batch("BEGIN EXCLUSIVE").unwrap();
+            let other = fs::File::open(&folder.0).unwrap();
+            thread::scope(|scope| {
+                let call = scope.spawn(move || call(&mut cache));
+                thread::sleep(Duration::from_millis(100));
+                assert!(other.try_lock().is_err(), "{name}");
+                sqlite.execute_batch("COMMIT").unwrap();
+                assert_eq!(call.join().unwrap(), Ok(()), "{name}");
+            });
+            other.try_lock().unwrap();
+        }
+    }
+
+    #[test]
+    fn given_keys_and_entries_that_open_the_same_folder_then_nobody_waits_for_itself() {
+        let folder = Folder::new();
+        let mut cache = folder.open();
+        let stored = BTreeMap::from([(key(1, "rust", 1), with_function("f"))]);
+        cache
+            .put(stored.iter().inspect(|_| drop(folder.open())))
+            .unwrap();
+        let keys = stored.keys().inspect(|_| drop(folder.open()));
+        assert_eq!(cache.get(keys).unwrap(), stored);
     }
 }

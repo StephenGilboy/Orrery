@@ -15,7 +15,9 @@ fn path(text: &str) -> RepoPath {
 }
 
 fn parse(source: impl AsRef<[u8]>) -> ParsedFile {
-    RustIndexer.parse(&path("src/lib.rs"), source.as_ref())
+    RustIndexer
+        .parse(&path("src/lib.rs"), source.as_ref())
+        .unwrap()
 }
 
 /// The Functions of a File, which has no error in it.
@@ -911,7 +913,7 @@ mod tags {
     #[test]
     fn a_file_without_a_tag_has_its_lines_and_no_functions() {
         let source = b"fn f() {\n}\n";
-        let file = RustIndexer.parse(&path("a.txt"), source);
+        let file = RustIndexer.parse(&path("a.txt"), source).unwrap();
         assert_eq!(file, ParsedFile::plain(source));
         assert_eq!(file.lines().get(), 2);
     }
