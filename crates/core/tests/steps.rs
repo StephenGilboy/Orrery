@@ -722,7 +722,7 @@ mod any_pull_request {
         } else {
             Content::Text
         };
-        let some: &[(Ends, Ends)] = [&[], &[TOP], &[MIDDLE], ALL][hunks];
+        let some: &[(Ends, Ends)] = [&[][..], &[TOP], &[MIDDLE], ALL][hunks];
         let (status, hunks) = match what {
             0 => (FileStatus::Added, &[(None, Some((1, 4)))][..]),
             1 => (FileStatus::Deleted, &[(Some((1, 4)), None)][..]),
