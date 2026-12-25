@@ -5,13 +5,13 @@ use egui::{
     Id, Margin, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
     pos2, vec2,
 };
-use service::api::{Command, LineCount, WalkStep};
+use service::api::{Command, LineCount, Narration, NarratorName, WalkStep};
 use service::open::Totals;
 use service::steps::StepNumber;
 
 use super::draw::{self, Look, ROUND, fit, plain, write};
-use super::letters::told;
-use super::{Fonts, Panes, words};
+use super::letters::{told, told_lines};
+use super::{Fonts, Panes, is_focus_lost, words};
 use crate::look;
 
 /// What stays free at the sides of the pane.
@@ -24,6 +24,8 @@ const ROW: f32 = 48.0;
 const ROWS: f32 = 5.0;
 /// Where the title in a row of the list starts.
 const TITLE: f32 = 40.0;
+/// What stays free inside the frame of a Narration.
+const FRAME: f32 = 12.0;
 
 /// Draws the pane and gives what was asked for with the pointer or a button.
 pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
@@ -39,6 +41,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
     let is_moved = panes.steps.drawn.replace(marker) != Some(marker);
     if is_moved {
         panes.steps.scroll.back_to_top();
+        panes.steps.is_copied = false;
     }
     let mut stops = Vec::new();
     let mut commands = Vec::new();
@@ -53,6 +56,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
             write_progress(panes, ui);
             let list = list(panes, ui, is_moved, &mut commands);
             stops.push(list.id);
+            explanation(panes, ui, &mut stops);
             list
         });
     panes.steps.scroll.drawn(&output);
@@ -63,7 +67,8 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
     write_refusal(panes, &mut place);
     buttons(panes, &mut place, &mut stops, &mut commands);
 
-    if is_first || pane.clicked() {
+    let is_lost = is_focus_lost(&ui, &panes.steps.stops, &stops);
+    if is_first || pane.clicked() || is_lost {
         list.request_focus();
     }
     panes.steps.stops = stops;
@@ -306,6 +311,82 @@ impl Row<'_> {
             });
         }
     }
+}
+
+/// The Narration of the current Step, or how to get one.
+fn explanation(panes: &mut Panes, ui: &mut Ui, stops: &mut Vec<Id>) {
+    let Panes {
+        state,
+        fonts,
+        steps,
+        ..
+    } = panes;
+    let walk = &state.walkthrough;
+    let narration = walk.step(walk.marker()).and_then(WalkStep::narration);
+    if let Some(narration) = narration {
+        write_narration(narration, fonts, ui);
+        return;
+    }
+    let width = ui.available_width();
+    let words = |text, size, color| fit(plain(text, look::text(size), color), width, usize::MAX);
+    let none = words(words::NO_EXPLANATION, 14.0, look::TEXT);
+    write(ui, none, words::NO_EXPLANATION);
+    let message = words(words::MESSAGE, 13.0, look::SECONDARY_TEXT);
+    write(ui, message, words::MESSAGE);
+    ui.horizontal(|ui| {
+        let name = "Copy the message";
+        let button = draw::button(ui, name, name, Look::Other);
+        stops.push(button.id);
+        if button.gained_focus() {
+            button.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+        }
+        if button.clicked() {
+            ui.ctx().copy_text(words::MESSAGE.to_owned());
+            steps.is_copied = true;
+        }
+        if steps.is_copied {
+            let copied = "Copied";
+            let line = write(
+                ui,
+                plain(copied, look::text(13.0), look::SECONDARY_TEXT),
+                copied,
+            );
+            ui.ctx().accesskit_node_builder(line.id, |node| {
+                node.set_live(Live::Polite);
+            });
+        }
+    });
+}
+
+/// Generated text in a frame of its own, so that none of it can be taken for what stands around
+/// it. It is no more than text: nothing in it can be clicked or get the focus.
+fn write_narration(narration: &Narration, fonts: &mut Fonts, ui: &mut Ui) {
+    let by = words::generated(narration.by().map(NarratorName::as_str));
+    let width = ui.available_width();
+    let inside = width - 2.0 * FRAME;
+    let above = fonts.small.drawn(ui, &by, look::SECONDARY_TEXT);
+    let above = ui.painter().layout_job(fit(above, inside, 1));
+    let text = fonts.text.text(ui, narration.text(), look::TEXT);
+    let text = ui.painter().layout_job(fit(text, inside, usize::MAX));
+
+    let gap = 6.0;
+    let height = above.size().y + gap + text.size().y + 2.0 * FRAME;
+    let (room, frame) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let line = Stroke::new(1.0, look::SECONDARY_TEXT);
+    ui.painter()
+        .rect(room, ROUND, look::TILE, line, StrokeKind::Inside);
+    let at = room.min + vec2(FRAME, FRAME);
+    let text_at = at + vec2(0.0, above.size().y + gap);
+    let place = Rect::from_min_size(text_at, text.size());
+    ui.painter().galley(at, above, look::SECONDARY_TEXT);
+    ui.painter().galley(text_at, text, look::TEXT);
+
+    frame.widget_info(|| WidgetInfo::labeled(Role::Group, true, told(&by)));
+    let of_frame = UiBuilder::new().accessibility_parent(frame.id);
+    let inner = ui.new_child(of_frame);
+    let label = inner.interact(place, frame.id.with("text"), Sense::hover());
+    let told = told_lines(narration.text());
+    label.widget_info(|| WidgetInfo::labeled(Role::Label, true, &told));
 }
 
 /// Why the last command was refused, on one line.

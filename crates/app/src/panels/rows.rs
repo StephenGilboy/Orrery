@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use service::api::queries::{FileDiff, FileLines, StepDiff};
-use service::api::{DiffLine, LineCount};
+use service::api::{DiffLine, LineCount, NoHunks};
 
 use super::words;
 
@@ -25,6 +25,9 @@ pub(super) enum Item {
     Space,
     /// The path of a File.
     Path(usize),
+    /// Says what happened to the File as a whole. It isn't in the row of the path, where a path
+    /// could say it too.
+    Happened(usize),
     /// A line of a File, in one of its runs.
     Line {
         file: usize,
@@ -37,6 +40,8 @@ pub(super) enum Item {
     Gap,
     /// Says that the lines of a File are missing.
     Missing(usize),
+    /// Says why a File has no lines.
+    NoLines(usize, NoHunks),
 }
 
 /// One row, and what it has of its item.
@@ -90,10 +95,17 @@ impl Rows {
                 rows.push(diff, Item::Space, widths, &mut sizes);
             }
             rows.push(diff, Item::Path(file), widths, &mut sizes);
-            let path = its.path.as_str().len();
-            left = left.map(|left| left.saturating_sub(path));
+            let happened = words::happened(&its.status);
+            let paths = its.path.as_str().len() + happened.as_ref().map_or(0, String::len);
+            left = left.map(|left| left.saturating_sub(paths));
+            if happened.is_some() {
+                rows.push(diff, Item::Happened(file), widths, &mut sizes);
+            }
             match &its.lines {
-                FileLines::NoHunks(_) => {}
+                FileLines::NoHunks(reason) => {
+                    let item = Item::NoLines(file, *reason);
+                    rows.push(diff, item, widths, &mut sizes);
+                }
                 FileLines::TooMuch => rows.push(diff, Item::Missing(file), widths, &mut sizes),
                 FileLines::Runs(runs) => {
                     let lines = runs.iter().flat_map(|run| &run.lines);
@@ -176,6 +188,12 @@ impl Rows {
                 let file = diff.files.get(file);
                 file.map_or("", |file| file.path.as_str()).into()
             }
+            Item::Happened(file) => {
+                let file = diff.files.get(file);
+                let happened = file.and_then(|file| words::happened(&file.status));
+                happened.unwrap_or_default().into()
+            }
+            Item::NoLines(_, reason) => words::no_lines(reason).into(),
             Item::Missing(file) => {
                 let changes = diff.files.get(file).map_or(&[][..], |file| &file.changes);
                 let added: LineCount = changes.iter().map(|change| change.added()).sum();
