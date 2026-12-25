@@ -325,6 +325,19 @@ mod events {
         assert_eq!(state.events(&id).unwrap(), before);
     }
 
+    #[test]
+    fn the_file_itself_refuses_a_second_event_with_one_subject() {
+        let folder = Folder::new();
+        let id = pull_request('a', 'b');
+        folder.open().add(&id, &one_of_each()).unwrap();
+        let again = "INSERT INTO events (base, head, subject, event)
+            SELECT base, head, subject, event FROM events WHERE subject";
+        for (which, stored) in [("IS NULL", true), ("= 'marker'", false)] {
+            let given = folder.sqlite().execute(&format!("{again} {which}"), []);
+            assert_eq!(given.is_ok(), stored, "{which}");
+        }
+    }
+
     fn any_events() -> impl Strategy<Value = Vec<Event>> {
         let step = || prop::sample::select(KEYS.to_vec());
         let kind = prop_oneof![
