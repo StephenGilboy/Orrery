@@ -68,7 +68,7 @@ impl Service {
         self.diff_within(step, hidden, extent, StepDiff::USUAL)
     }
 
-    /// The same with another limit than the usual one, for tests.
+    /// The same with another limit than the usual one, as the Narrator has it (D-96).
     pub fn diff_within(
         &self,
         step: StepNumber,
