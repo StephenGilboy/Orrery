@@ -285,6 +285,28 @@ fn another_width_or_height_keeps_the_line_at_the_top() {
 }
 
 #[test]
+fn what_has_nothing_after_it_stays_at_the_end_of_the_diff() {
+    let making = Making::of(vec![file(&[('+', 60)], &[])]);
+    let mut window = window(making.state());
+    let mut diff = making.diff(1);
+    let FileLines::Runs(runs) = &mut diff.files[0].lines else {
+        panic!("no lines");
+    };
+    let last = runs.last_mut().and_then(|run| run.lines.last_mut());
+    last.unwrap().has_newline = false;
+    window.read(diff);
+    let words = "No newline at the end of the file";
+    // So low that only the last row fits.
+    let low = window.below_the_bar() - 12.0 + ROW;
+    window.resize(low, DIFF);
+    window.focus_diff();
+    window.press_at_once(Key::PageDown, 100);
+    assert!(window.diff().iter().any(|line| line == words));
+    window.resize(low - 2.0, DIFF);
+    assert!(window.diff().iter().any(|line| line == words));
+}
+
+#[test]
 fn a_line_of_several_rows_keeps_the_row_or_has_its_last_one_there() {
     let long = "word ".repeat(100);
     let texts: Vec<_> = (0..50).map(|_| format!("+{long}")).collect();

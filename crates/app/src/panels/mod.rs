@@ -136,9 +136,8 @@ impl DiffPane {
         let (Read::Done(diff, _), Some(fitted)) = (&self.diff, &self.rows) else {
             return;
         };
-        let offset = self.scroll.at();
-        if self.kept.is_none_or(|kept| kept.offset != offset) {
-            self.kept = Kept::at(&fitted.rows, diff, offset);
+        if self.kept.is_none() {
+            self.kept = Kept::at(&fitted.rows, diff, self.scroll.at());
         }
     }
 }
