@@ -4,12 +4,15 @@ mod error;
 mod file;
 
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use core_rules::model::{BlobId, IndexerTag, ParsedFile};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 
 pub use error::CacheError;
+
+use crate::file::InUse;
 
 /// What an entry is found by: the bytes, and the Indexer that read them (D-45).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -24,21 +27,24 @@ pub struct CacheKey {
 #[derive(Debug)]
 pub struct Cache {
     folder: PathBuf,
-    connection: Connection,
+    file: InUse,
 }
 
 impl Cache {
     /// Opens the cache in this folder, and makes it if there is none. The folder has to be there.
     pub fn open(folder: &Path) -> Result<Self, CacheError> {
-        let connection = file::open(folder).map_err(|error| unavailable(folder, error))?;
+        let file = file::open(folder).map_err(|error| unavailable(folder, error))?;
         Ok(Self {
             folder: folder.to_owned(),
-            connection,
+            file,
         })
     }
 
     /// The entries that are there. A key that is not in the answer is a miss, and so is an entry
     /// that can no longer be read: parse the File and store it again.
+    ///
+    /// A cache that another Orrery moved aside can't be used any more, here and in
+    /// [`Cache::put`].
     pub fn get<'a>(
         &self,
         keys: impl IntoIterator<Item = &'a CacheKey>,
@@ -60,9 +66,12 @@ impl Cache {
     fn read<'a>(
         &self,
         keys: impl IntoIterator<Item = &'a CacheKey>,
-    ) -> rusqlite::Result<BTreeMap<CacheKey, ParsedFile>> {
+    ) -> Result<BTreeMap<CacheKey, ParsedFile>, Box<dyn Error>> {
+        // The caller's own code runs before the lock is taken, so that it can't wait for itself.
+        let keys: Vec<_> = keys.into_iter().collect();
+        let _locked = self.file.hold()?;
         // One transaction for all of them, which saves a lock for each.
-        let transaction = self.connection.unchecked_transaction()?;
+        let transaction = self.file.connection.unchecked_transaction()?;
         let mut select = transaction.prepare(
             "SELECT parsed FROM entries WHERE blob = ?1 AND indexer = ?2 AND version = ?3",
         )?;
@@ -83,14 +92,19 @@ impl Cache {
     fn write<'a>(
         &mut self,
         entries: impl IntoIterator<Item = (&'a CacheKey, &'a ParsedFile)>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let transaction = self.connection.transaction()?;
+    ) -> Result<(), Box<dyn Error>> {
+        // As above.
+        let mut rows = Vec::new();
+        for (key, parsed) in entries {
+            rows.push((key, serde_json::to_string(parsed)?));
+        }
+        let _locked = self.file.hold()?;
+        let transaction = self.file.connection.transaction()?;
         let mut insert = transaction.prepare(
             "INSERT OR REPLACE INTO entries (blob, indexer, version, parsed)
              VALUES (?1, ?2, ?3, ?4)",
         )?;
-        for (key, parsed) in entries {
-            let parsed = serde_json::to_string(parsed)?;
+        for (key, parsed) in rows {
             insert.execute(params![
                 key.blob.as_str(),
                 key.tag.name(),

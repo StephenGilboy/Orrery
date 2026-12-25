@@ -22,23 +22,36 @@ const STACK_PER_BYTE: usize = 256;
 ///
 /// A File whose errors cost more than the limit is given up. The limit doesn't see every costly
 /// text: some still take gigabytes, and a short File made for it can end the app (D-83).
+///
+/// None if there is no thread to parse on, which says nothing about the File (D-88).
 pub(super) fn read(
     bytes: &[u8],
     language: &Language,
     highest_cost: usize,
     walk: impl FnOnce(&Tree, &[u8]) -> Found + Send,
-) -> ParsedFile {
+) -> Option<ParsedFile> {
+    read_on(stack_for(bytes.len()), bytes, language, highest_cost, walk)
+}
+
+/// The same on a stack of so many bytes.
+fn read_on(
+    stack: usize,
+    bytes: &[u8],
+    language: &Language,
+    highest_cost: usize,
+    walk: impl FnOnce(&Tree, &[u8]) -> Found + Send,
+) -> Option<ParsedFile> {
     if Content::of(bytes) != Content::Text {
-        return ParsedFile::plain(bytes);
+        return Some(ParsedFile::plain(bytes));
     }
-    let found = on_a_stack_of(stack_for(bytes.len()), || {
+    let found = on_a_stack_of(stack, || {
         let tree = parse(bytes, language, highest_cost)?;
         Some(walk(&tree, bytes))
-    });
-    match found.flatten() {
+    })?;
+    Some(match found {
         Some(found) => ParsedFile::read(bytes, found.functions, ErrorCount::new(found.errors)),
         None => ParsedFile::read(bytes, [], ErrorCount::new(1)),
-    }
+    })
 }
 
 /// The stack for a File of so many bytes.
@@ -85,7 +98,9 @@ fn add_up(cost: Arc<AtomicUsize>) -> impl FnMut(LogType, &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, read, stack_for};
+    use core_rules::model::{ErrorCount, ParsedFile};
+
+    use super::{Found, read, read_on, stack_for};
 
     #[test]
     fn the_stack_grows_with_the_file() {
@@ -112,6 +127,34 @@ mod tests {
             assert_eq!(deep(25_000), 800_000);
             Found::default()
         });
-        assert_eq!(file.parse_errors().get(), 0);
+        assert_eq!(file.unwrap().parse_errors().get(), 0);
+    }
+
+    /// More than a program can have, so the system has no thread with it.
+    const NO_STACK: usize = 1 << 47;
+
+    fn on(stack: usize, bytes: &[u8]) -> Option<ParsedFile> {
+        let rust = tree_sitter_rust::LANGUAGE.into();
+        read_on(stack, bytes, &rust, 1_000, |_, _| Found::default())
+    }
+
+    #[test]
+    fn given_no_thread_to_parse_on_then_there_is_no_answer() {
+        let source = b"fn f() {}\n";
+        assert_eq!(on(1 << 20, source), Some(ParsedFile::plain(source)));
+        assert_eq!(on(NO_STACK, source), None);
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_needs_no_thread() {
+        assert_eq!(on(NO_STACK, b"\0"), Some(ParsedFile::plain(b"\0")));
+    }
+
+    /// It would be given up the next time too, so that is an answer (D-77).
+    #[test]
+    fn a_file_that_is_given_up_has_its_lines_and_one_error() {
+        let costly = b";-\n".repeat(1_000);
+        let given_up = ParsedFile::read(&costly, [], ErrorCount::new(1));
+        assert_eq!(on(1 << 22, &costly), Some(given_up));
     }
 }

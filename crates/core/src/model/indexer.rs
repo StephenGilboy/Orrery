@@ -61,10 +61,13 @@ pub trait Indexer {
     /// path alone decides.
     fn tag(&self, path: &RepoPath) -> Option<IndexerTag>;
 
-    /// Makes the cache entry for a File. It can't fail: a File with broken text gives what could
-    /// be parsed and an error count.
+    /// Makes the cache entry for a File. A File with broken text gives what could be parsed and an
+    /// error count.
+    ///
+    /// None if there is no answer this time, such as when the system has no thread to parse on.
+    /// That says nothing about the File, so it is not to be stored (D-88).
     ///
     /// Build the result with [`ParsedFile::read`], which also deals with a File that is not
     /// text. For a path without a tag, give [`ParsedFile::plain`].
-    fn parse(&self, path: &RepoPath, bytes: &[u8]) -> ParsedFile;
+    fn parse(&self, path: &RepoPath, bytes: &[u8]) -> Option<ParsedFile>;
 }
