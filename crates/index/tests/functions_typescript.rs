@@ -7,6 +7,8 @@
 
 use core_rules::model::{Content, Indexer, LineRange, ParsedFile, ParsedFunction, RepoPath};
 use index::functions::typescript::TypeScriptIndexer;
+use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
 
 fn path(text: &str) -> RepoPath {
     RepoPath::new(text).unwrap()
@@ -587,6 +589,17 @@ interface I {
     }
 
     #[test]
+    fn a_comment_behind_the_last_brace_is_not_in_the_function() {
+        check_one(&[
+            ("function f() { a(); } /* b\n c */", "f body 1-1"),
+            ("function f() {\n} /* b\n c */", "f sig 1-1 body 2-2"),
+            ("class A { m() { a(); } /* b\n c */ }", "A.m body 1-1"),
+            ("run(function f() { a(); } /* b\n c */);", "f body 1-1"),
+            ("const f = () => { a(); } /* b\n c */;", "f body 1-1"),
+        ]);
+    }
+
+    #[test]
     fn each_of_several_consts_in_one_statement_has_its_own_lines() {
         let source = "\
 /** One. */
@@ -773,6 +786,305 @@ mod duplicates {
                 "o.f o.f#2 o.f#2#2",
             ),
         ]);
+    }
+}
+
+mod broken {
+    use super::*;
+
+    /// The Functions of a File, and how many errors it has.
+    fn both(source: impl AsRef<[u8]>) -> (Vec<String>, u32) {
+        let file = parse_at("a.ts", source);
+        let functions = file.functions().iter().map(written).collect();
+        (functions, file.parse_errors().get())
+    }
+
+    #[test]
+    fn the_functions_around_an_error_are_found_and_the_error_is_counted() {
+        let source = "\
+/** One. */
+function one() {
+}
+) ) garbage )
+/** Two. */
+export const two = () => {
+    a();
+};
+function three() {
+    let a = 1 2;
+}
+";
+        let (functions, errors) = both(source);
+        let expected = [
+            "one doc 1-1 sig 2-2 body 3-3",
+            "two doc 5-5 sig 6-6 body 7-8",
+            "three sig 9-9 body 10-11",
+        ];
+        assert_eq!(functions, expected);
+        assert!(errors >= 2, "{errors}");
+    }
+
+    #[test]
+    fn an_error_that_is_only_something_missing_is_counted() {
+        let (functions, errors) = both("function f() {\n    a(b;\n}\n");
+        assert_eq!((functions, errors), (vec!["f sig 1-1 body 2-3".into()], 1));
+    }
+
+    #[test]
+    fn a_file_that_is_no_typescript_at_all_has_errors_and_no_functions() {
+        let (functions, errors) = both("Once upon a time, there was a File.\n");
+        assert!(functions.is_empty());
+        assert!(errors > 0);
+    }
+
+    #[test]
+    fn syntax_that_the_grammar_does_not_know_leaves_the_functions_beside_it() {
+        for unknown in [
+            "export interface A<out B> { a: B }",
+            "declare const a: import('b').C<D>;",
+            "a<typeof import('b')>();",
+            "export type * from 'b';",
+        ] {
+            let source = format!("function f() {{\n}}\n{unknown}\nfunction g() {{\n}}");
+            let (functions, errors) = both(&source);
+            let expected = ["f sig 1-1 body 2-2", "g sig 4-4 body 5-5"];
+            assert_eq!(functions, expected, "{unknown}");
+            assert!(errors > 0, "{unknown}");
+        }
+    }
+
+    #[test]
+    fn a_byte_that_is_no_text_becomes_a_replacement_character_in_a_name() {
+        let (functions, _) = both(b"const o = { '\xff'() {} };");
+        assert_eq!(functions, ["o.\u{fffd} body 1-1"]);
+    }
+}
+
+mod security {
+    use super::*;
+
+    /// Pieces of TypeScript, sound and not.
+    const PIECES: [&str; 48] = [
+        "function f() {",
+        "function g();",
+        "const a = ",
+        "() => ",
+        "async ",
+        "}",
+        "{",
+        "(",
+        ")",
+        "[",
+        "]",
+        "<",
+        ">",
+        "<A>",
+        "</A>",
+        "/>",
+        "class A {",
+        "interface I {",
+        "namespace N {",
+        "m() {}",
+        "m(): void;",
+        "static p = ",
+        "b: ",
+        "'c': ",
+        "[d]() {",
+        "get x() {",
+        "export ",
+        "default ",
+        "export default ",
+        "declare ",
+        "@a ",
+        "/** doc */\n",
+        "// c\n",
+        "/*",
+        "*/",
+        "\n",
+        "\r\n",
+        "\"",
+        "'",
+        "`",
+        "${",
+        "/",
+        "=",
+        ";",
+        ",",
+        " as B",
+        "é",
+        "\0",
+    ];
+
+    fn for_any(bytes: impl Strategy<Value = Vec<u8>>) {
+        let config = ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::with_cases(10_000)
+        };
+        let check = |(bytes, is_tsx): (Vec<u8>, bool)| {
+            let file = parse_at(if is_tsx { "a.tsx" } else { "a.ts" }, &bytes);
+            let mut names = std::collections::BTreeSet::new();
+            for function in file.functions() {
+                prop_assert!(u64::from(function.lines.last().get()) <= file.lines().get());
+                prop_assert!(names.insert(function.name.clone()));
+            }
+            Ok(())
+        };
+        TestRunner::new(config)
+            .run(&(bytes, any::<bool>()), check)
+            .unwrap();
+    }
+
+    #[test]
+    fn given_a_file_of_any_bytes_when_it_is_parsed_then_nothing_panics() {
+        for_any(prop::collection::vec(any::<u8>(), 0..100));
+    }
+
+    #[test]
+    fn given_pieces_of_typescript_in_any_order_when_they_are_parsed_then_nothing_panics() {
+        let pieces = prop::collection::vec(prop::sample::select(PIECES.as_slice()), 0..40);
+        for_any(pieces.prop_map(|pieces| pieces.concat().into_bytes()));
+    }
+
+    #[test]
+    fn given_a_file_that_nests_without_end_when_it_is_parsed_then_the_process_lives() {
+        for (at, piece) in [
+            ("a.ts", "{[<"),
+            ("a.ts", "(("),
+            ("a.ts", "function f(){"),
+            ("a.ts", "class A{m(){"),
+            ("a.ts", "x={a:"),
+            ("a.ts", "`${"),
+            ("a.ts", "namespace N{"),
+            ("a.tsx", "<a>"),
+            ("a.tsx", "<a>{"),
+        ] {
+            let file = parse_at(at, piece.repeat(100_000 / piece.len()));
+            assert!(file.parse_errors().get() > 0, "{piece}");
+        }
+    }
+
+    #[test]
+    fn given_computed_names_in_computed_names_when_they_are_parsed_then_it_ends_soon() {
+        // Each name holds all that is in it. If it were read to its end, this would take minutes.
+        let depth = 20_000;
+        let source = format!("a = {}1{}", "{[".repeat(depth), "]: 1}".repeat(depth));
+        assert_eq!(parse_at("a.ts", source).parse_errors().get(), 0);
+    }
+
+    #[test]
+    fn given_names_nested_deep_when_they_are_parsed_then_no_name_is_over_1000_bytes() {
+        let depth = 5_000;
+        let source = format!(
+            "{}{}",
+            "namespace abc { function f() {} ".repeat(depth),
+            "}".repeat(depth)
+        );
+        let file = parse_at("a.ts", source);
+        // Each namespace adds four bytes, and the name of the Function one.
+        let kept = file.functions();
+        assert_eq!(kept.len(), 249);
+        assert!(kept.iter().all(|kept| kept.name.as_str().len() <= 1_000));
+        assert_eq!(file.parse_errors().get() as usize, depth - kept.len());
+    }
+
+    #[test]
+    fn given_many_functions_in_a_long_name_when_they_are_parsed_then_all_names_have_a_limit() {
+        // 990 bytes for the interface, one for the dot and two for the name, 20,000 times.
+        let methods = "ab();\n".repeat(20_000);
+        let source = format!("interface {} {{\n{methods}}}", "a".repeat(990));
+        let file = parse_at("a.ts", source);
+        let kept = file.functions().len();
+        assert_eq!((kept, file.parse_errors().get()), (10_070, 9_930));
+    }
+
+    #[test]
+    fn given_a_file_too_large_or_binary_when_it_is_parsed_then_it_has_no_functions_or_errors() {
+        let function = "function f() {}\n";
+        let fill = |size: usize| format!("{function}//{}", " ".repeat(size - function.len() - 2));
+        for (source, content, functions) in [
+            (fill(2_000_000), Content::Text, 1),
+            (fill(2_000_001), Content::TooLarge, 0),
+            (format!("{function}\0("), Content::Binary, 0),
+        ] {
+            let file = parse_at("a.ts", source);
+            assert_eq!(
+                (file.content(), file.functions().len()),
+                (content, functions)
+            );
+            assert_eq!(file.parse_errors().get(), 0);
+        }
+    }
+
+    #[test]
+    fn given_text_that_would_take_gigabytes_when_it_is_parsed_then_it_is_given_up() {
+        // Without the limit the sound Function is found, and each takes a gigabyte or more.
+        let costly = ";-".repeat(10_000);
+        for text in [
+            costly.clone(),
+            ";-                    ".repeat(10_000),
+            ";-/*x x x x x x x x x*/".repeat(10_000),
+            ";-//x x x x x x x x x x\n".repeat(10_000),
+            format!("/*{}*/{costly}", "x ".repeat(100_000)),
+            format!("{}{costly}", "function g() { a(1, 2); }\n".repeat(10_000)),
+            "@a <".repeat(10_000),
+        ] {
+            let start: String = text.chars().take(30).collect();
+            for at in ["a.ts", "a.tsx"] {
+                let file = parse_at(at, format!("function f() {{}}\n{text}"));
+                assert_eq!(file.functions(), [], "{at} {start}");
+                assert_eq!(file.parse_errors().get(), 1, "{at} {start}");
+            }
+        }
+    }
+
+    #[test]
+    fn given_much_syntax_that_the_grammar_does_not_know_then_the_file_is_kept_to_a_known_length() {
+        // 100 KB of this are kept. At the limit for Rust, 75 KB would be given up.
+        let left = |lines| {
+            let unknown = "export interface Cell<out A> { a: A }\n".repeat(lines);
+            let file = parse_at("a.ts", format!("function f() {{}}\n{unknown}"));
+            file.functions().len()
+        };
+        assert_eq!((left(2_750), left(3_100)), (1, 0));
+    }
+
+    #[test]
+    fn given_a_long_sound_file_when_it_is_parsed_then_it_is_not_given_up() {
+        for (start, line, end) in [
+            (
+                "const a = [",
+                "{ a: 1, 'b': [-2.5, null], c: `d${e}` },\n",
+                "];",
+            ),
+            (
+                "",
+                "it('a', async () => { expect(await b<C>(d)).toBe(1); });\n",
+                "",
+            ),
+            (
+                "",
+                "export type A<B> = B extends (infer C)[] ? C | 'd' : never;\n",
+                "",
+            ),
+        ] {
+            let lines = line.repeat(500_000 / line.len());
+            let source = format!("{start}{lines}{end}\nfunction last() {{}}");
+            assert_eq!(names(&source).last().unwrap(), "last", "{line}");
+        }
+    }
+
+    #[test]
+    fn given_code_that_names_programs_when_it_is_parsed_then_only_functions_come_back() {
+        let source = "
+            import '/bin/false';
+            import a = require('/bin/false');
+            /// <reference path='/bin/false' />
+            @run('/bin/false') class A {}
+            require('child_process').execSync('/bin/false');
+            await import('/bin/false');
+            function f() {}
+        ";
+        assert_eq!(names(source), ["f"]);
     }
 }
 
