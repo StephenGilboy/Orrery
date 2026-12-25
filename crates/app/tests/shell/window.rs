@@ -11,12 +11,16 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use egui_kittest::{Harness, Node};
 use image::RgbaImage;
-use service::api::commands::OpenRepositoryError;
+use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::CommitsError;
-use service::api::{HistoryEntry, Message};
+use service::api::{HistoryEntry, Message, PullRequestState};
 
 /// The window of the design page.
 pub const WINDOW: [f32; 2] = [1440.0, 900.0];
+
+/// What stands above the field.
+pub const FIELD: &str =
+    "Type a commit's id, or # and a pull request's number, or pick one of the newest";
 
 /// What the window asked for, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +28,9 @@ pub enum Ask {
     Folder,
     Repository(Asked, PathBuf),
     History(Asked),
+    Find(Asked, String),
+    PullRequest(Asked, CommitId),
+    CallOff,
 }
 
 /// Writes down what is asked for.
@@ -41,6 +48,18 @@ impl AskShell for Notes {
 
     fn history(&mut self, asked: Asked) {
         self.0.push(Ask::History(asked));
+    }
+
+    fn find(&mut self, asked: Asked, text: &str) {
+        self.0.push(Ask::Find(asked, text.to_owned()));
+    }
+
+    fn open_pull_request(&mut self, asked: Asked, head: &CommitId) {
+        self.0.push(Ask::PullRequest(asked, head.clone()));
+    }
+
+    fn call_off(&mut self) {
+        self.0.push(Ask::CallOff);
     }
 }
 
@@ -140,6 +159,26 @@ impl Window {
         asked
     }
 
+    /// The same on a screen from which it leads to the list, which is read again.
+    pub fn choose_while_there(&mut self, folder: &str) -> Asked {
+        self.answer(|shell, ask| shell.chosen(Ok(Some(folder.into())), ask));
+        match self.asked().pop() {
+            Some(Ask::Repository(asked, _)) => asked,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Presses Tab until this has the focus.
+    pub fn tab_to(&mut self, name: &str) {
+        for _ in 0..8 {
+            if self.focused().as_deref() == Some(name) {
+                return;
+            }
+            self.press(Key::Tab);
+        }
+        panic!("{name} never has the focus");
+    }
+
     /// It has opened, or not.
     pub fn repository(&mut self, asked: Asked, folder: &str, how: Result<(), OpenRepositoryError>) {
         self.answer(|shell, ask| shell.repository_opened(asked, Path::new(folder), how, ask));
@@ -155,6 +194,62 @@ impl Window {
 
     pub fn list(&mut self, asked: Asked, commits: Result<Vec<HistoryEntry>, CommitsError>) {
         self.answer(|shell, _| shell.listed(asked, commits));
+    }
+
+    /// Opens the selected Commit, which is then being opened.
+    pub fn open_row(&mut self, name: &str) -> Asked {
+        self.click_row(name);
+        self.is_opening()
+    }
+
+    /// The number of the Pull request that was asked for last.
+    pub fn is_opening(&mut self) -> Asked {
+        match self.asked().pop() {
+            Some(Ask::PullRequest(asked, _)) => asked,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The Pull request has opened, or not.
+    pub fn pull_request(
+        &mut self,
+        asked: Asked,
+        how: Result<PullRequestState, OpenPullRequestError>,
+    ) {
+        self.answer(|shell, ask| shell.pull_request_opened(asked, how, ask));
+    }
+
+    /// Types this in the field, in place of what is there, and presses Return.
+    pub fn find(&mut self, text: &str) -> Asked {
+        self.type_in(text);
+        self.press(Key::Enter);
+        match self.asked().pop() {
+            Some(Ask::Find(asked, _)) => asked,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub fn type_in(&mut self, text: &str) {
+        self.field().focus();
+        self.harness.run();
+        self.press_with(Modifiers::COMMAND, Key::A);
+        self.press(Key::Backspace);
+        self.field().type_text(text);
+        self.harness.run();
+    }
+
+    pub fn field(&self) -> Node<'_> {
+        self.harness.get_by_role(Role::TextInput)
+    }
+
+    /// What is in the field.
+    pub fn typed(&self) -> String {
+        self.field().value().unwrap()
+    }
+
+    /// The Commit was found, or not.
+    pub fn found(&mut self, asked: Asked, how: Result<CommitId, CommitsError>) {
+        self.answer(|shell, ask| shell.found(asked, how, ask));
     }
 
     /// A window with this list of `/code/polyphony`.
@@ -173,6 +268,19 @@ impl Window {
 
     pub fn press(&mut self, key: Key) {
         self.harness.key_press(key);
+        self.harness.run();
+    }
+
+    /// Presses these in one frame, as in a window that is slow.
+    pub fn press_at_once(&mut self, keys: &[Key]) {
+        let events = keys.iter().map(|key| egui::Event::Key {
+            key: *key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        self.harness.input_mut().events.extend(events);
         self.harness.run();
     }
 
@@ -276,6 +384,22 @@ impl Window {
         colors.next().unwrap()
     }
 
+    /// Turns the wheel over the rows, so that they go up by this.
+    pub fn scroll_rows(&mut self, by: f32) {
+        let at = self.harness.get_by_role(Role::ListBox).rect().center();
+        self.harness.hover_at(at);
+        self.harness.run();
+        self.harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -by),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        });
+        // egui spreads the wheel over some frames.
+        self.harness.run_steps(30);
+    }
+
     /// Makes the window this large.
     pub fn resize(&mut self, size: [f32; 2]) {
         self.harness.set_size(size.into());
@@ -291,6 +415,9 @@ impl Window {
             let mut around = std::iter::successors(focused.parent(), NodeT::parent);
             let list = around.find(|node| node.accesskit_node().role() == Role::ListBox);
             return list?.accesskit_node().label();
+        }
+        if focused.accesskit_node().role() == Role::TextInput {
+            return Some(FIELD.to_owned());
         }
         focused.accesskit_node().label()
     }

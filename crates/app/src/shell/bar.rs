@@ -1,6 +1,6 @@
 //! The bar at the top of the window.
 
-use egui::{Rect, Response, Stroke, Ui, UiBuilder, vec2};
+use egui::{Id, Rect, Response, Stroke, Ui, UiBuilder, vec2};
 
 use super::Fonts;
 use crate::look;
@@ -50,5 +50,13 @@ pub(super) fn show<const N: usize>(
             .layout(egui::Layout::left_to_right(egui::Align::Min)),
     );
     place.spacing_mut().item_spacing.x = GAP;
-    buttons.map(|button| draw::button(&mut place, button, button, Look::Other))
+    // Each keeps its id by its place from the right, and so the focus, when another one comes in
+    // at the left or its name changes.
+    let mut from_right = N;
+    buttons.map(|button| {
+        from_right -= 1;
+        let its = UiBuilder::new().scope_id(Id::unique(("bar", from_right)));
+        let its = place.scope_builder(its, |ui| draw::button(ui, button, button, Look::Other));
+        its.inner
+    })
 }

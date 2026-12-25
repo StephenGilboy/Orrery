@@ -2,9 +2,10 @@
 
 use std::path::Path;
 
-use service::api::commands::OpenRepositoryError;
+use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::CommitsError;
-use service::api::{CommitError, CommitId, RepoError};
+use service::api::{CommitError, CommitId, Problem, PullRequestNumber, RepoError};
+use service::open::OpenError;
 
 /// How many letters of a path are shown. A longer one loses its start.
 const PATH: usize = 200;
@@ -12,6 +13,10 @@ const PATH: usize = 200;
 /// On the first screen.
 pub(super) const WHAT_IT_DOES: &str =
     "Orrery reads a git checkout on this Mac. It never changes it.";
+
+/// Above the field.
+pub(super) const WHAT_TO_TYPE: &str =
+    "Type a commit's id, or # and a pull request's number, or pick one of the newest";
 
 /// Until the Commits are there.
 pub(super) const READING: &str = "Reading the commits";
@@ -22,6 +27,16 @@ pub(super) const NO_COMMIT: &str = "This repository has no commit yet.";
 /// While this is opening.
 pub(super) fn opening(what: &str) -> String {
     format!("Opening {what}")
+}
+
+/// While a Commit is looked for.
+pub(super) fn looking_for(text: &str) -> String {
+    format!("Looking for {text}")
+}
+
+/// What a Pull request is called: its number, or the start of its id if it has none.
+pub(super) fn name_of_pull_request(number: Option<PullRequestNumber>, head: &CommitId) -> String {
+    number.map_or_else(|| short(head), |number| format!("#{number}"))
 }
 
 /// A path, or the end of it with `…` in place of what is missing.
@@ -66,6 +81,82 @@ pub(super) fn not_listed(error: &CommitsError) -> String {
         other => other.to_string(),
     };
     format!("The commits can't be listed: {reason}. You can still open one by its id.")
+}
+
+/// Why what you typed names no Commit.
+pub(super) fn not_found(text: &str, error: &CommitsError) -> String {
+    let CommitsError::Commit(error) = error else {
+        return match error {
+            CommitsError::NotANumber(_) => {
+                format!("{text} is not # and a number, such as #565.")
+            }
+            other => format!("{text} can't be opened: {other}."),
+        };
+    };
+    match error {
+        CommitError::Repo(RepoError::UnknownCommit(_)) => {
+            let hint = hint_at_number(text);
+            format!("No commit here has an id that starts with {text}.{hint}")
+        }
+        CommitError::Repo(RepoError::TooShort(_)) => {
+            let hint = hint_at_number(text);
+            format!("An id needs at least four characters.{hint}")
+        }
+        CommitError::Repo(RepoError::AmbiguousId { candidates, .. }) => {
+            let count = candidates.len();
+            format!("{count} commits have an id that starts with {text}. Type more of it.")
+        }
+        CommitError::UnknownPullRequest(number) => {
+            format!("No commit in the history that is here has the number #{number}.")
+        }
+        CommitError::TooManyBytes => format!(
+            "{text} isn't among the newest commits. If it is an older one, you can open it by its id."
+        ),
+        other => format!("{text} can't be opened: {other}."),
+    }
+}
+
+/// How to ask for a pull request, if this looks like its number.
+fn hint_at_number(text: &str) -> String {
+    let is_number = text.starts_with(|first| matches!(first, '1'..='9'))
+        && text.chars().all(|digit| digit.is_ascii_digit());
+    if is_number {
+        format!(" For a pull request's number, write #{text}.")
+    } else {
+        String::new()
+    }
+}
+
+/// Why a Pull request wasn't opened.
+pub(super) fn pull_request_not_opened(name: &str, error: &OpenPullRequestError) -> String {
+    let reason = match error {
+        OpenPullRequestError::CalledOff => "something else was opened instead".to_owned(),
+        OpenPullRequestError::Open(OpenError::NoParent(_)) => {
+            "there is no commit before it to compare it with".to_owned()
+        }
+        OpenPullRequestError::Open(OpenError::EmptyChange { problems }) => {
+            let left_out = left_out(problems);
+            return format!(
+                "{name} can't be opened: it changes nothing that can be shown.{left_out}"
+            );
+        }
+        OpenPullRequestError::Open(OpenError::Commit(CommitError::TooManyBytes)) => {
+            "the commit itself is over 2 MB".to_owned()
+        }
+        other => other.to_string(),
+    };
+    format!("{name} can't be opened: {reason}.")
+}
+
+/// How much was left out, and the first of it.
+fn left_out(problems: &[Problem]) -> String {
+    let Some(Problem { what, place, .. }) = problems.first() else {
+        return String::new();
+    };
+    match problems.len() {
+        1 => format!(" 1 thing was left out, in {place}: {what}."),
+        count => format!(" {count} things were left out, the first in {place}: {what}."),
+    }
 }
 
 /// The first seven letters of an id.

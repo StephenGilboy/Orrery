@@ -1,21 +1,18 @@
 //! What the service would answer, made here from Files written down line by line. The Core makes
 //! the Steps from them, so the answers can't drift from what it does.
 
-use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
 use core_rules::change::kinds::KindRules;
-use core_rules::change::lines::{Extent, changes_in, diff_lines, why_no_hunks};
 use core_rules::map::Scene;
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Hunk, Kind, LineCount,
     LineRange, Package, PackageKind, Packages, Problem, PullRequestId, RepoPath, Snapshot,
 };
-use core_rules::steps::{StepNumber, steps_of};
-use core_rules::walk::{Command, EventTime, OpenedSteps, Walkthrough};
-use service::api::queries::{FileDiff, FileLines, StepDiff};
+use core_rules::steps::steps_of;
+use core_rules::walk::{EventTime, OpenedSteps, Walkthrough};
 use service::api::{Message, PullRequestState};
 use service::open::{CoreRun, GitRun, IndexRun, OpenRun, OpenedPullRequest, Summary, Totals};
 use service::snapshot::{FileCount, SnapshotRun};
@@ -23,7 +20,7 @@ use service::snapshot::{FileCount, SnapshotRun};
 /// A File of the Diff.
 #[derive(Clone)]
 pub struct Made {
-    path: String,
+    pub path: String,
     status: FileStatus,
     content: Content,
     /// Its lines in the base and in the head together: each starts with a space, `-` or `+`.
@@ -65,7 +62,8 @@ impl Made {
         Self::new(path, removed + 20, &[(11, &rows)])
     }
 
-    fn side(&self, without: char) -> Vec<&str> {
+    /// Its lines in the base with `+`, or in the head with `-`.
+    pub fn side(&self, without: char) -> Vec<&str> {
         let rows = self.rows.iter().filter(|row| !row.starts_with(without));
         rows.map(|row| &row[1..]).collect()
     }
@@ -210,48 +208,6 @@ impl Making {
     }
 }
 
-impl Making {
-    /// What the service reads for a Step of this, with nothing hidden and three lines around
-    /// each change.
-    pub fn diff(&self, step: u32) -> StepDiff {
-        let state = self.state();
-        let steps = state.opened.steps.as_slice();
-        let step = &steps[step as usize - 1];
-        let files = step.files().iter().map(|file| {
-            let change = file.change();
-            let made = self
-                .files
-                .iter()
-                .find(|made| path(&made.path) == *change.path());
-            let lines = match why_no_hunks(change) {
-                Some(reason) => FileLines::NoHunks(reason),
-                None => {
-                    let text = |without| {
-                        let lines = made.unwrap().side(without).into_iter();
-                        lines.map(|line| format!("{line}\n")).collect::<String>()
-                    };
-                    let (base, head) = (text('+'), text('-'));
-                    let hidden = BTreeSet::new();
-                    let (base, head) = (base.as_bytes(), head.as_bytes());
-                    let runs = diff_lines(file, base, head, &hidden, Extent::Context);
-                    FileLines::Runs(runs.unwrap())
-                }
-            };
-            FileDiff {
-                path: change.path().clone(),
-                status: change.status().clone(),
-                changes: changes_in(file),
-                lines,
-            }
-        });
-        StepDiff {
-            pull_request: state.id().clone(),
-            step: step.number(),
-            files: files.collect(),
-        }
-    }
-}
-
 fn no_run() -> OpenRun {
     let duration = Duration::ZERO;
     OpenRun {
@@ -272,20 +228,6 @@ fn no_run() -> OpenRun {
             blocks: 0,
         },
     }
-}
-
-/// The state after this command.
-pub fn after(state: &PullRequestState, command: Command) -> PullRequestState {
-    let walk = &state.walkthrough;
-    let event = walk.command(command, EventTime::from_millis(0)).unwrap();
-    PullRequestState {
-        opened: Arc::clone(&state.opened),
-        walkthrough: walk.with(&event),
-    }
-}
-
-pub fn step(number: u32) -> StepNumber {
-    StepNumber::new(number).unwrap()
 }
 
 pub const CALLS: &str = "crates/counterpoint/src/calls.rs";
