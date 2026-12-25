@@ -1,0 +1,275 @@
+//! What Claude reads of a Function, and what it can change.
+
+use git::fixtures::FixtureFile;
+use mcp::app::App;
+use serde_json::{Value, json};
+use service::api::PullRequestState;
+
+use super::world::{Claude, LOANS, PATIENCE, World, id, run, step};
+use super::{UNKNOWN_FUNCTION, calls};
+
+fn fee(side: &str) -> Value {
+    json!({"side": side, "path": LOANS, "name": "fee"})
+}
+
+/// What a message could change.
+fn state(world: &World) -> PullRequestState {
+    world.service.pull_request().unwrap()
+}
+
+#[test]
+fn function_source_gives_the_text_as_it_is_from_the_side_that_was_asked_for() {
+    run(async {
+        let world = World::new();
+        let claude = world.claude().await;
+        let text = "/// What a book costs that comes back late, in cents.\n\
+            pub fn fee(days_late: u32) -> u32 {\n    days_late.div_ceil(7) * 50\n}\n";
+        let expected = json!({"pull_request": id(&world.id), "side": "head", "is_test": false,
+            "first_line": 22, "last_line": 25, "signature_starts": 23, "body_starts": 24,
+            "part": 1, "parts": 1, "repository_content": text});
+        assert_eq!(claude.ask("function_source", &fee("head")).await, expected);
+        let base = claude.ask("function_source", &fee("base")).await;
+        assert_eq!(base["side"], "base");
+        let text = base["repository_content"].as_str().unwrap();
+        assert!(text.contains("days_late / 7"), "{text}");
+        // One that no Step has, and a test.
+        let count = json!({"side": "base", "path": "crates/catalog/src/lib.rs", "name": "count"});
+        let count = claude.ask("function_source", &count).await;
+        assert_eq!(count["is_test"], false);
+        let test = json!({"side": "head", "path": "crates/lending-wasm/tests/entry_points.rs",
+            "name": "the_page_gets_the_fee_in_cents"});
+        assert_eq!(claude.ask("function_source", &test).await["is_test"], true);
+    });
+}
+
+#[test]
+fn a_long_function_comes_in_parts_and_one_line_has_no_signature_of_its_own() {
+    run(async {
+        let line = "    say(\"something\");\n".repeat(4_000);
+        let text = format!("fn long() {{\n{line}}}\nfn short() {{}}\n");
+        let world = World::change("T", &[], &[FixtureFile::file("a.rs", text)]);
+        let claude = world.claude().await;
+        let long = json!({"side": "head", "path": "a.rs", "name": "long"});
+        let (parts, whole) = claude.whole("function_source", &long).await;
+        assert!(whole == format!("fn long() {{\n{line}}}\n"));
+        assert_eq!(parts.len(), 3);
+        for part in parts {
+            assert_eq!(part["pull_request"], id(&world.id));
+            assert_eq!(
+                (&part["first_line"], &part["last_line"]),
+                (&json!(1), &json!(4_002))
+            );
+        }
+        let short = json!({"side": "head", "path": "a.rs", "name": "short"});
+        let short = claude.ask("function_source", &short).await;
+        assert_eq!(short["signature_starts"], Value::Null);
+        assert_eq!(short["body_starts"], 4_003);
+    });
+}
+
+#[test]
+fn set_narration_shows_the_text_with_its_flag_and_the_name_of_who_wrote_it() {
+    run(async {
+        let world = World::new();
+        for (name, by) in [
+            (
+                "local-agent-mode-orrery",
+                json!("Claude (local-agent-mode-orrery)"),
+            ),
+            ("claude-ai", json!("Claude (claude-ai)")),
+            ("claude-ai-2", json!("claude-ai-2")),
+            ("Local-agent-mode-orrery", json!("Local-agent-mode-orrery")),
+            ("another program", json!("another program")),
+            ("", Value::Null),
+        ] {
+            let claude = Claude::of(App::at(&world.folder.0, PATIENCE), name).await;
+            let text = format!("Weeks count from their start, says \"{name}\".\nAll of them.");
+            let arguments = json!({"pull_request": id(&world.id), "step": 1, "text": text});
+            let narration = json!({"text": text, "by": by, "generated": true});
+            let answer = claude.ask("set_narration", &arguments).await;
+            let expected = json!({"pull_request": id(&world.id),
+                "step": {"number": 1, "title": "What changed", "marker": true,
+                    "understood": false, "narration": narration},
+                "repository_content": "Package \"lending\": crate in \"crates/lending\"\n"});
+            assert_eq!(answer, expected);
+            // What the window reads.
+            let state = state(&world);
+            let shown = state.walkthrough.step(step(1)).unwrap();
+            assert_eq!(json!(shown.narration()), narration);
+            assert!(!shown.understood());
+            assert_eq!(state.walkthrough.step(step(2)).unwrap().narration(), None);
+        }
+    });
+}
+
+#[test]
+fn the_longest_narration_is_taken_however_it_is_escaped() {
+    run(async {
+        let world = World::new();
+        let claude = world.claude().await;
+        let text = format!("x{}", "\u{1}".repeat(3_999));
+        let arguments = json!({"pull_request": id(&world.id), "step": 3, "text": text});
+        let answer = claude.ask("set_narration", &arguments).await;
+        assert_eq!(answer["step"]["narration"]["text"], text);
+        assert_eq!(answer["repository_content"], "");
+        for (text, words) in [
+            (
+                "x".repeat(4_001),
+                "The narration has more than 4,000 characters, and nothing changed. Shorten it.",
+            ),
+            (
+                "x".repeat(70_000),
+                "This is more than Orrery takes in one message. Nothing changed.",
+            ),
+            (
+                " \n".to_owned(),
+                "The narration is empty, and nothing changed.",
+            ),
+        ] {
+            let before = state(&world);
+            let arguments = json!({"pull_request": id(&world.id), "step": 3, "text": text});
+            assert_eq!(claude.told("set_narration", &arguments).await, words);
+            assert!(state(&world) == before);
+        }
+    });
+}
+
+#[test]
+fn move_marker_puts_it_on_the_step() {
+    run(async {
+        let world = World::new();
+        let claude = world.claude().await;
+        let arguments = json!({"pull_request": id(&world.id), "step": 2});
+        // Twice is the same as once.
+        for _ in 0..2 {
+            let answer = claude.ask("move_marker", &arguments).await;
+            let expected = json!({"pull_request": id(&world.id),
+                "step": {"number": 2, "title": "The proof", "marker": true, "understood": false,
+                    "narration": null},
+                "repository_content": ""});
+            assert_eq!(answer, expected);
+            assert_eq!(state(&world).walkthrough.marker(), step(2));
+        }
+    });
+}
+
+mod security {
+    use super::*;
+
+    #[test]
+    fn given_what_is_no_function_of_the_two_commits_then_it_is_refused_in_one_text() {
+        run(async {
+            let old = "fn moved() {\n    let a = 1;\n    let b = 2;\n    let c = 3;\n}\n";
+            let gone = format!("{old}fn gone() {{}}\n");
+            let world = World::change(
+                "T",
+                &[
+                    FixtureFile::file("old.rs", gone),
+                    FixtureFile::file("a.txt", "text\n"),
+                ],
+                &[
+                    FixtureFile::file("new.rs", old),
+                    FixtureFile::file("a.txt", "text\n"),
+                ],
+            );
+            let claude = world.claude().await;
+            let checkout = world.repository.folder().join("old.rs");
+            for (side, path, name) in [
+                ("head", "old.rs", "moved"),
+                ("base", "new.rs", "moved"),
+                ("head", "new.rs", "gone"),
+                ("head", "new.rs", ""),
+                ("head", "new.rs", "moved\n"),
+                ("head", "a.txt", "text"),
+                ("head", "", "moved"),
+                ("head", "../new.rs", "moved"),
+                ("head", "./new.rs", "moved"),
+                ("head", "x/../new.rs", "moved"),
+                ("head", "/etc/passwd", "root"),
+                ("base", checkout.to_str().unwrap(), "moved"),
+                ("head", ".git/config", "core"),
+            ] {
+                let arguments = json!({"side": side, "path": path, "name": name});
+                let told = claude.told("function_source", &arguments).await;
+                assert_eq!(told, UNKNOWN_FUNCTION, "{arguments}");
+            }
+            for (side, path, name) in [("base", "old.rs", "gone"), ("head", "new.rs", "moved")] {
+                let arguments = json!({"side": side, "path": path, "name": name});
+                claude.ask("function_source", &arguments).await;
+            }
+        });
+    }
+
+    #[test]
+    fn given_the_id_of_another_pull_request_half_of_one_or_none_then_nothing_changes() {
+        run(async {
+            let world = World::new();
+            let claude = world.claude().await;
+            let (base, head) = (world.id.base.as_str(), world.id.head.as_str());
+            let other = "a".repeat(40);
+            let before = state(&world);
+            let refused = "Another pull request is open now, and nothing changed. Start again \
+                           with pull_request.";
+            for (tool, arguments) in calls_that_write(&world) {
+                for id in [
+                    json!({"base": base, "head": other}),
+                    json!({"base": other, "head": head}),
+                    json!({"base": head, "head": base}),
+                ] {
+                    let mut arguments = arguments.clone();
+                    arguments["pull_request"] = id;
+                    assert_eq!(claude.told(tool, &arguments).await, refused, "{arguments}");
+                }
+                for id in [
+                    json!({"base": base}),
+                    json!({"head": head}),
+                    json!({"base": base, "head": head, "understood": true}),
+                    json!({"base": base, "head": &head[..39]}),
+                    json!({"base": base, "head": head.to_uppercase()}),
+                    json!({"base": base, "head": "HEAD"}),
+                    json!({}),
+                    json!(head),
+                    json!(null),
+                ] {
+                    let mut arguments = arguments.clone();
+                    arguments["pull_request"] = id;
+                    let words = format!(
+                        "The arguments do not fit the input schema of {tool}. Nothing was asked."
+                    );
+                    assert_eq!(claude.told(tool, &arguments).await, words, "{arguments}");
+                }
+                let mut unknown = arguments.clone();
+                unknown["step"] = json!(4);
+                let words = "The open pull request has no step with this number. Call steps for \
+                             those it has.";
+                assert_eq!(claude.told(tool, &unknown).await, words);
+            }
+            assert!(state(&world) == before);
+        });
+    }
+
+    fn calls_that_write(world: &World) -> [(&'static str, Value); 2] {
+        let id = id(&world.id);
+        [
+            (
+                "set_narration",
+                json!({"pull_request": id, "step": 2, "text": "x"}),
+            ),
+            ("move_marker", json!({"pull_request": id, "step": 2})),
+        ]
+    }
+
+    #[test]
+    fn given_all_six_tools_then_none_marks_a_step_as_understood() {
+        run(async {
+            let world = World::new();
+            let claude = world.claude().await;
+            for (tool, arguments) in calls(&world.id) {
+                claude.ask(tool, &arguments).await;
+            }
+            let state = state(&world);
+            let mut steps = (1..=3).map(|number| state.walkthrough.step(step(number)).unwrap());
+            assert!(steps.all(|step| !step.understood()));
+        });
+    }
+}

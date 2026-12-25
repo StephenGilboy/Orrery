@@ -31,6 +31,9 @@ pub const PATIENCE: Limits = Limits {
     answer: 256_000_000,
 };
 
+/// The File of code that the fixture changes.
+pub const LOANS: &str = "crates/lending/src/loans.rs";
+
 /// How the copy of the Claude app that calls names itself.
 pub const CLAUDE: &str = "local-agent-mode-orrery";
 

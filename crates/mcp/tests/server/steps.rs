@@ -223,7 +223,7 @@ mod security {
                 by: "Another program".to_owned(),
             });
             let claude = world.claude().await;
-            for (tool, arguments) in super::super::calls() {
+            for (tool, arguments) in super::super::calls(&world.id) {
                 let mut answer = claude.ask(tool, &arguments).await;
                 if tool == "step" {
                     let narration = answer["step"]["narration"].take();
