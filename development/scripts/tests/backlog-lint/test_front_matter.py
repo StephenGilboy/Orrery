@@ -51,6 +51,14 @@ class Refuses(unittest.TestCase):
             with self.subTest(line):
                 self.assert_refused(f"---\nkey:\n  - a\n{line}\n---\n".encode(), f"line 4: {FORM}")
 
+    def test_given_an_item_below_a_key_that_has_its_value_then_its_line_is_told(self):
+        for value in ("[]", "text"):
+            with self.subTest(value):
+                self.assert_refused(f"---\na:\n  - x\nkey: {value}\n  - y\n---\n".encode(), f"line 5: {FORM}")
+
+    def test_given_an_item_that_starts_like_a_list_then_quotes_are_asked_for(self):
+        self.assert_refused(b"---\nkey:\n  - a\n  - [b]\n---\n", "line 4: put this text in double quotes")
+
     def test_given_a_value_that_yaml_reads_otherwise_then_quotes_are_asked_for(self):
         for value in ("a: b", "a #b", "a:", *(f"{sign}a" for sign in "-?:,]{}#&*!|>'%@`")):
             for lines in (f"key: {value}", f"key:\n  - {value}"):
@@ -71,9 +79,9 @@ class Refuses(unittest.TestCase):
                 self.assert_refused(f"---\nkey: {value}\n---\n".encode(), words)
 
     def test_given_a_key_without_a_value_then_its_line_is_told(self):
-        for lines in ("key:\nb: 1", "key:"):
+        for lines in ("a: 1\nkey:\nb: 1", "a: 1\nkey:"):
             with self.subTest(lines):
-                self.assert_refused(f"---\n{lines}\n---\n".encode(), "line 2: key has no value; an empty list is []")
+                self.assert_refused(f"---\n{lines}\n---\n".encode(), "line 3: key has no value; an empty list is []")
 
     def test_given_a_key_twice_then_the_second_is_told(self):
         self.assert_refused(b"---\nkey: 1\nb: 2\nkey: 1\n---\n", "line 4: key is there twice")

@@ -178,6 +178,11 @@ class References(BacklogCase):
         self.story(WINDOW, depends_on="[CORE-0001, APP-0001]")
         self.assert_found(f"{WINDOW}: a loop, each depends on the next: APP-0001, APP-0001")
 
+    def test_given_a_loop_that_is_entered_from_outside_then_it_is_named_from_its_smallest_id(self):
+        self.story(MODEL, depends_on="[CORE-0002]")
+        self.story(WINDOW, depends_on="[CORE-0002]")
+        self.assert_found(f"{MODEL}: a loop, each depends on the next: CORE-0001, CORE-0002, CORE-0001")
+
     def test_given_two_loops_apart_then_both_are_named(self):
         self.story(MODEL, depends_on="[CORE-0002]")
         self.story(WINDOW, depends_on="[APP-0001]")
@@ -215,6 +220,16 @@ class Unreadable(BacklogCase):
             f"{MODEL}: line 5: not UTF-8",
             f"{LAYOUT}: line 7: expected key: value, or key: with lines of the form '  - item' below",
         )
+
+    def test_given_a_story_that_also_has_a_wrong_name_then_the_ones_that_need_it_are_not_at_fault(self):
+        path = f"{STORIES}/CORE-0001-The-Model.md"
+        (self.root / MODEL).rename(self.root / path)
+        self.assert_found(
+            f"{path}: branch is story/CORE-0001-The-Model, as the file is named",
+            f"{path}: the file of CORE-0001 is named CORE-0001-<slug>.md",
+        )
+        self.write(path, "no front matter")
+        self.assert_found(f"{path}: line 1: front matter stands between a first line --- and another line ---")
 
     def test_given_a_decision_that_is_not_utf8_then_it_is_named_and_still_counts_as_there(self):
         path = f"{OURS}/D-0010-one-crate.md"

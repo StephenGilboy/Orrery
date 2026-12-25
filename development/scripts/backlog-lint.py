@@ -35,7 +35,9 @@ TIERS = ("mid", "top")
 
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 STORY_ID = re.compile(r"[A-Z]+-[0-9]{4}")
-STORY_NAME = re.compile(rf"({STORY_ID.pattern})-{SLUG}\.md")
+STORY_NAME = re.compile(rf"{STORY_ID.pattern}-{SLUG}\.md")
+# The id is taken from a wrong name too, so that the stories that need this one are not at fault.
+STORY_FILE = re.compile(rf"({STORY_ID.pattern})\b.*")
 DECISION_ID = re.compile(r"D-[0-9]+")
 DECISION_NAME = re.compile(rf"D-([0-9]{{4}})-{SLUG}\.md")
 HEADING = re.compile(r"^### D-([0-9]+)", re.M)
@@ -177,7 +179,7 @@ def check(root, write):
     if not files:
         found.append((STORIES, "no story here"))
     # A story goes by the id in its name, so that one that can't be read is still there for the others.
-    ids = named(files, STORY_NAME)
+    ids = named(files, STORY_FILE)
     numbers = {path: int(number) for path, number in named(texts, DECISION_NAME).items()}
     stories = {path: file[0] for path, file in files.items() if file}
     for path, file in files.items():
