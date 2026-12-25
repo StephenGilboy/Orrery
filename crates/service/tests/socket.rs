@@ -2,10 +2,13 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
 
-use std::fs;
-use std::path::PathBuf;
+use std::fs::{self, Permissions};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Barrier, Mutex, Once};
 use std::thread::{self, ThreadId};
 
 use core_rules::walk::Event;
@@ -17,8 +20,8 @@ use service::api::{
     StepNumber,
 };
 use service::fixtures::PullRequestFixture;
-use service::folder::DataFolder;
-use service::socket::{Message, Reason, Refusal, Reply, reply_to};
+use service::folder::{DataFolder, FolderError};
+use service::socket::{Message, Reason, Refusal, Reply, Socket, SocketError, path_in, reply_to};
 use store::state::State;
 
 /// A folder of the test's own, removed with it. Its path has no link in it.
@@ -1007,4 +1010,261 @@ fn lines() -> Vec<String> {
     let (all, own) = (LINES.0.lock().unwrap(), thread::current().id());
     let own = all.iter().filter(|(thread, _)| *thread == own);
     own.map(|(_, line)| line.clone()).collect()
+}
+
+/// Where the socket is, and who may have it.
+mod place {
+    use super::*;
+
+    const SOCKET: &str = "narrator.sock";
+    const LOCK: &str = "narrator.lock";
+
+    /// What stands at a path: its inode, its mode with its type, and its size.
+    fn stands(path: &Path) -> (u64, u32, u64) {
+        let found = path.symlink_metadata().unwrap();
+        (found.ino(), found.mode(), found.size())
+    }
+
+    fn mode(path: &Path) -> u32 {
+        path.symlink_metadata().unwrap().mode() & 0o7777
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let entries = fs::read_dir(folder).unwrap();
+        let mut names: Vec<_> = entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// What isn't Orrery's and can stand at a path.
+    const KINDS: [&str; 5] = [
+        "file",
+        "folder",
+        "dangling link",
+        "link",
+        "link to a socket",
+    ];
+
+    /// Puts one there. A link leads to `behind`.
+    fn plant(kind: &str, at: &Path, behind: &Path) {
+        match kind {
+            "file" => fs::write(at, "mine").unwrap(),
+            "folder" => fs::create_dir(at).unwrap(),
+            "link" => fs::write(behind, "mine").unwrap(),
+            "link to a socket" => drop(UnixListener::bind(behind).unwrap()),
+            _ => {}
+        }
+        if kind.contains("link") {
+            symlink(behind, at).unwrap();
+        }
+    }
+
+    #[test]
+    fn it_is_in_the_data_folder_and_its_owner_only_can_use_it() {
+        let folder = Folder::new();
+        let data = DataFolder::at(&folder.0).unwrap();
+        assert_eq!(path_in(&data), folder.0.join(SOCKET));
+        assert_eq!(names(&folder.0), [""; 0]);
+        let socket = Socket::bind(&data).unwrap();
+        assert_eq!(names(&folder.0), [LOCK, SOCKET]);
+        assert_eq!(mode(&folder.0.join(SOCKET)), 0o600);
+        assert_eq!(mode(&folder.0.join(LOCK)), 0o600);
+        UnixStream::connect(path_in(&data)).unwrap();
+        drop(socket);
+        // The lock's file stays, or two could each hold one of that name.
+        assert_eq!(names(&folder.0), [LOCK]);
+        Socket::bind(&data).unwrap();
+    }
+
+    #[test]
+    fn a_path_of_103_bytes_is_taken_and_one_more_is_refused_with_the_path_and_the_limit() {
+        let folder = Folder::new();
+        let room = 103 - folder.0.as_os_str().len() - "//narrator.sock".len();
+        let fits = DataFolder::at(&folder.0.join("d".repeat(room))).unwrap();
+        assert_eq!(path_in(&fits).as_os_str().as_bytes().len(), 103);
+        let socket = Socket::bind(&fits).unwrap();
+        UnixStream::connect(path_in(&fits)).unwrap();
+        drop(socket);
+
+        // Bytes count, and not letters.
+        let longer = format!("{}\u{e9}", "d".repeat(room - 1));
+        let longer = DataFolder::at(&folder.0.join(longer)).unwrap();
+        let (path, bytes) = (path_in(&longer), 104);
+        let error = Socket::bind(&longer).unwrap_err();
+        let words = format!(
+            "the socket's path {} has 104 bytes, and 103 is the most",
+            path.display()
+        );
+        assert_eq!(error.to_string(), words);
+        assert_eq!(error, SocketError::PathTooLong { path, bytes });
+        assert_eq!(names(longer.path()), [""; 0]);
+        // The path can't be helped by closing the folder, so it comes first.
+        fs::set_permissions(longer.path(), Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(Socket::bind(&longer).unwrap_err(), error);
+    }
+
+    #[test]
+    fn a_socket_that_a_crash_left_is_replaced() {
+        let folder = Folder::new();
+        let data = DataFolder::at(&folder.0).unwrap();
+        // Its listener is gone and its file isn't, as after a crash. The lock ended with it.
+        drop(UnixListener::bind(path_in(&data)).unwrap());
+        fs::write(folder.0.join(LOCK), "").unwrap();
+        UnixStream::connect(path_in(&data)).unwrap_err();
+        let _socket = Socket::bind(&data).unwrap();
+        UnixStream::connect(path_in(&data)).unwrap();
+    }
+
+    #[test]
+    fn of_two_started_together_exactly_one_listens() {
+        let folder = Folder::new();
+        let data = DataFolder::at(&folder.0).unwrap();
+        for _ in 0..50 {
+            let together = Barrier::new(2);
+            let start = || {
+                together.wait();
+                Socket::bind(&data)
+            };
+            let both = thread::scope(|scope| {
+                let (one, other) = (scope.spawn(start), scope.spawn(start));
+                [one.join().unwrap(), other.join().unwrap()]
+            });
+            let refused: Vec<_> = both.iter().filter_map(|one| one.as_ref().err()).collect();
+            assert_eq!(refused, [&SocketError::AlreadyListening]);
+            UnixStream::connect(path_in(&data)).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_one_that_is_too_late_says_why_and_leaves_the_first_undisturbed() {
+        let folder = Folder::new();
+        let data = DataFolder::at(&folder.0).unwrap();
+        let first = Socket::bind(&data).unwrap();
+        let before = stands(&path_in(&data));
+        let error = Socket::bind(&data).unwrap_err();
+        assert_eq!(error, SocketError::AlreadyListening);
+        let words = "another Orrery is running, and Claude can only talk to that one";
+        assert_eq!(error.to_string(), words);
+        assert_eq!(stands(&path_in(&data)), before);
+        UnixStream::connect(path_in(&data)).unwrap();
+        // Whatever has taken the socket's place, it is the first one's to deal with.
+        fs::remove_file(path_in(&data)).unwrap();
+        fs::write(path_in(&data), "mine").unwrap();
+        assert_eq!(Socket::bind(&data).unwrap_err(), error);
+        fs::remove_file(path_in(&data)).unwrap();
+        // Only until the first ends.
+        drop(first);
+        Socket::bind(&data).unwrap();
+    }
+
+    #[test]
+    fn what_has_taken_its_place_is_left_alone_at_the_end() {
+        for kind in KINDS.into_iter().chain(["socket"]) {
+            let folder = Folder::new();
+            let data = DataFolder::at(&folder.0).unwrap();
+            let socket = Socket::bind(&data).unwrap();
+            let path = path_in(&data);
+            fs::remove_file(&path).unwrap();
+            if kind == "socket" {
+                drop(UnixListener::bind(&path).unwrap());
+            } else {
+                plant(kind, &path, &folder.0.join("behind"));
+            }
+            let before = stands(&path);
+            drop(socket);
+            assert_eq!(stands(&path), before, "{kind}");
+        }
+        // A link to the very socket that it made is not that socket.
+        let folder = Folder::new();
+        let data = DataFolder::at(&folder.0).unwrap();
+        let socket = Socket::bind(&data).unwrap();
+        fs::rename(path_in(&data), folder.0.join("moved")).unwrap();
+        symlink(folder.0.join("moved"), path_in(&data)).unwrap();
+        drop(socket);
+        assert_eq!(names(&folder.0), ["moved", LOCK, SOCKET]);
+
+        // Nor does it matter if nothing is there any more.
+        let folder = Folder::new();
+        let data = DataFolder::at(&folder.0).unwrap();
+        let socket = Socket::bind(&data).unwrap();
+        fs::remove_file(path_in(&data)).unwrap();
+        drop(socket);
+        assert_eq!(names(&folder.0), [LOCK]);
+    }
+
+    mod security {
+        use super::*;
+
+        #[test]
+        fn given_something_else_at_the_path_of_the_socket_or_its_lock_then_it_is_left_as_it_was() {
+            for (name, kind) in [SOCKET, LOCK]
+                .iter()
+                .flat_map(|name| KINDS.map(|k| (name, k)))
+            {
+                // A file is what a lock is.
+                if (*name, kind) == (LOCK, "file") {
+                    continue;
+                }
+                let folder = Folder::new();
+                let data = DataFolder::at(&folder.0).unwrap();
+                let (path, behind) = (folder.0.join(name), folder.0.join("behind"));
+                plant(kind, &path, &behind);
+                let look = || (stands(&path), behind.exists().then(|| stands(&behind)));
+                let before = look();
+                let error = Socket::bind(&data).unwrap_err();
+                assert_eq!(error, SocketError::InTheWay(path.clone()), "{kind}");
+                let words = format!(
+                    "something else is at {}, and was left as it is",
+                    path.display()
+                );
+                assert_eq!(error.to_string(), words);
+                assert_eq!(look(), before, "{name}: {kind}");
+                assert_eq!(
+                    folder.0.join(SOCKET).exists(),
+                    path.exists() && *name == SOCKET
+                );
+                // Once it is gone, nothing holds the next one up.
+                match path.symlink_metadata().unwrap().is_dir() {
+                    true => fs::remove_dir(&path).unwrap(),
+                    false => fs::remove_file(&path).unwrap(),
+                }
+                Socket::bind(&data).unwrap();
+            }
+        }
+
+        #[test]
+        fn given_a_socket_at_the_path_of_the_lock_then_it_is_not_opened() {
+            let folder = Folder::new();
+            let data = DataFolder::at(&folder.0).unwrap();
+            let path = folder.0.join(LOCK);
+            let _other = UnixListener::bind(&path).unwrap();
+            let error = Socket::bind(&data).unwrap_err();
+            assert_eq!(error, SocketError::InTheWay(path));
+        }
+
+        #[test]
+        fn given_what_a_lock_file_holds_then_it_is_kept() {
+            let folder = Folder::new();
+            let data = DataFolder::at(&folder.0).unwrap();
+            fs::write(folder.0.join(LOCK), "mine").unwrap();
+            Socket::bind(&data).unwrap();
+            assert_eq!(fs::read(folder.0.join(LOCK)).unwrap(), b"mine");
+        }
+
+        /// Whoever can enter the folder could connect, on some systems whatever the socket's own mode.
+        #[test]
+        fn given_a_folder_that_was_opened_up_since_then_nothing_is_made_in_it() {
+            let folder = Folder::new();
+            let data = DataFolder::at(&folder.0).unwrap();
+            fs::set_permissions(&folder.0, Permissions::from_mode(0o755)).unwrap();
+            let error = Socket::bind(&data).unwrap_err();
+            let open = FolderError::OpenToOthers(folder.0.clone());
+            assert_eq!(error.to_string(), open.to_string());
+            assert_eq!(error, SocketError::Folder(open));
+            assert_eq!(names(&folder.0), [""; 0]);
+            assert_eq!(mode(&folder.0), 0o755);
+        }
+    }
 }
