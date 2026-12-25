@@ -1,0 +1,164 @@
+//! What an answer leads to, which can come after you asked for something else (D-97).
+
+use std::path::{Path, PathBuf};
+
+use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
+use service::api::queries::CommitsError;
+use service::api::{CommitId, HistoryEntry, PullRequestState};
+
+use super::{
+    AskShell, Asked, Focus, List, NoChooser, OpenPullRequest, OpenRepository, Place, Shell, Wanted,
+    words,
+};
+
+impl Shell {
+    /// Takes the folder that you chose, or none if you closed the chooser.
+    pub fn chosen(&mut self, folder: Result<Option<PathBuf>, NoChooser>, ask: &mut dyn AskShell) {
+        self.is_choosing = false;
+        match folder {
+            Ok(None) => {}
+            Ok(Some(folder)) => {
+                // Only the list has a place that says what is opening.
+                let is_elsewhere = self.is_opening() || !self.is_on_list;
+                if is_elsewhere && self.repository.is_some() {
+                    self.to_list(Focus::Main, ask);
+                }
+                let asked = self.wait(Wanted::Repository(words::path(&folder)));
+                ask.open_repository(asked, &folder);
+            }
+            Err(error) => self.refusal = Some(error.to_string()),
+        }
+    }
+
+    /// Takes the answer to [`AskShell::open_repository`]. One that opened is what the service has
+    /// open now, so it is shown unless a newer one opened, whatever is waited for.
+    pub fn repository_opened(
+        &mut self,
+        asked: Asked,
+        checkout: &Path,
+        answer: Result<(), OpenRepositoryError>,
+        ask: &mut dyn AskShell,
+    ) {
+        if let Err(error) = answer {
+            if self.take_wanted(asked).is_some() {
+                self.refusal = Some(words::repository_not_opened(checkout, &error));
+            }
+            return;
+        }
+        let before = self.repository.as_ref().map(|open| open.asked);
+        if before.is_some_and(|before| before > asked) {
+            return;
+        }
+        self.take_wanted(asked);
+        if self.is_finding() {
+            self.waiting = None;
+        }
+        self.refusal = None;
+        // One that was asked for later is in this Repository, or it would have been dropped.
+        self.pull_request.take_if(|open| open.asked < asked);
+        let list_asked = self.next();
+        self.repository = Some(OpenRepository {
+            asked,
+            name: words::name_of(checkout),
+            list_asked,
+            list: List::Reading,
+        });
+        if self.pull_request.is_none() {
+            self.is_on_list = true;
+            self.focus_due = Some(Focus::Main);
+        }
+        ask.history(list_asked);
+    }
+
+    /// Takes the answer to [`AskShell::history`]. Only the list that was asked for last counts.
+    /// The selection stays on the same Commit.
+    pub fn listed(&mut self, asked: Asked, answer: Result<Vec<HistoryEntry>, CommitsError>) {
+        let Some(open) = self.repository.as_mut() else {
+            return;
+        };
+        if open.list_asked != asked {
+            return;
+        }
+        let commits = match answer {
+            Ok(commits) => commits,
+            Err(error) => {
+                open.list = List::Failed(words::not_listed(&error));
+                return;
+            }
+        };
+        let selected = match &open.list {
+            List::Read { commits, place } => commits.get(place.selected).map(|it| &it.id),
+            _ => None,
+        };
+        let selected = commits
+            .iter()
+            .position(|commit| Some(&commit.id) == selected);
+        let place = Place {
+            selected: selected.unwrap_or(0),
+            height: 0.0,
+            is_in_view: true,
+        };
+        open.list = List::Read { commits, place };
+    }
+
+    /// Takes the answer to [`AskShell::find`]. It counts if it is still waited for, and what was
+    /// found is opened.
+    pub fn found(
+        &mut self,
+        asked: Asked,
+        answer: Result<CommitId, CommitsError>,
+        ask: &mut dyn AskShell,
+    ) {
+        let Some(Wanted::Commit(text)) = self.take_wanted(asked) else {
+            return;
+        };
+        match answer {
+            Ok(head) => self.open(self.picked(head, &text), ask),
+            Err(error) => self.refusal = Some(words::not_found(&text, &error)),
+        }
+    }
+
+    /// Takes the answer to [`AskShell::open_pull_request`]. One that opened is what the service
+    /// has open now, unless anything newer opened. It is shown if it is waited for, or if you are
+    /// on the one that it takes the place of.
+    pub fn pull_request_opened(
+        &mut self,
+        asked: Asked,
+        answer: Result<PullRequestState, OpenPullRequestError>,
+        ask: &mut dyn AskShell,
+    ) {
+        let state = match answer {
+            Ok(state) => state,
+            Err(error) => {
+                if let Some(Wanted::PullRequest(picked)) = self.take_wanted(asked) {
+                    self.refusal = Some(words::pull_request_not_opened(&picked.name, &error));
+                    self.to_list(picked.from, ask);
+                }
+                return;
+            }
+        };
+        let repository = self.repository.as_ref().map(|open| open.asked);
+        let before = self.pull_request.as_ref().map(|open| open.asked);
+        if repository.max(before) > Some(asked) {
+            return;
+        }
+        let summary = &state.opened.summary;
+        let name = words::name_of_pull_request(summary.message.number, &summary.id.head);
+        self.pull_request = Some(OpenPullRequest { asked, name });
+        if self.take_wanted(asked).is_some() {
+            self.typed.clear();
+            self.to_pull_request();
+        }
+    }
+
+    /// What was asked for with this number, which is waited for no more. None if it wasn't.
+    fn take_wanted(&mut self, asked: Asked) -> Option<Wanted> {
+        let waiting = self.waiting.take_if(|waiting| waiting.asked == asked)?;
+        Some(waiting.wanted)
+    }
+
+    fn is_finding(&self) -> bool {
+        let wanted = self.waiting.as_ref().map(|waiting| &waiting.wanted);
+        matches!(wanted, Some(Wanted::Commit(_)))
+    }
+}

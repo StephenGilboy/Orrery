@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 pub struct Problem {
     /// What happened, in words.
     pub what: String,
-    /// Where: a path, with odd bytes escaped, or a folder outside the Repository. It is text
-    /// because a path that was refused is no `RepoPath`.
+    /// Where: a path as it is, or a folder outside the Repository. It is text because a path that
+    /// was refused is no `RepoPath`. It can hold a character that can't be seen or that turns text
+    /// around, so whoever shows it writes that as its number (D-95).
     pub place: String,
     /// How many times it happened there.
     pub count: NonZeroU32,
