@@ -48,8 +48,10 @@ fn listing_the_tools_gives_each_with_an_input_schema() {
             assert_eq!((&part["minimum"], &part["default"]), (&json!(1), &json!(1)));
             if tool.name == "step" {
                 assert_eq!(schema["required"], json!(["step"]));
-                assert_eq!(schema["properties"]["step"]["type"], "integer");
-                assert_eq!(schema["properties"]["step"]["minimum"], 1);
+                let step = &schema["properties"]["step"];
+                assert_eq!(step["type"], "integer");
+                let ends = (&step["minimum"], &step["maximum"]);
+                assert_eq!(ends, (&json!(1), &json!(u32::MAX)));
             } else {
                 assert_eq!(schema.get("required"), None);
             }

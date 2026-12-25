@@ -89,6 +89,15 @@ fn a_file_without_lines_says_why_and_every_name_of_a_step_is_a_json_string() {
         "changes": [{"function": {"id": {"path": "o\"\n", "name": "f\"\n"},
             "edit": "Removed", "is_test": true, "added": 0, "removed": 2}}]}),
     );
+    let change = |name, edit, added, removed| {
+        json!({"function": {"id": {"path": "a.rs", "name": name}, "edit": edit,
+            "is_test": false, "added": added, "removed": removed}})
+    };
+    let changes = [change("a", "Added", 1, 0), change("b", "Signature", 2, 1)];
+    files.push(
+        json!({"path": "a.rs", "status": "Deleted", "lines": {"runs": []},
+        "changes": changes}),
+    );
     let package = json!({"root": "r\"\n", "name": "n\"\n", "kind": "Npm"});
     let answer = json!({"pull_request": id, "files": files, "step": {"number": 1, "title": "t",
         "marker": false, "understood": false, "narration": null, "package": package}});
@@ -113,6 +122,9 @@ fn a_file_without_lines_says_why_and_every_name_of_a_step_is_a_json_string() {
         "Its lines are not here: with them the step would be more than Orrery gives in one answer.",
         r#"File "p\"\n": renamed from "o\"\n""#,
         r#"Change 0: test function "f\"\n", removed, +0 -2, at "o\"\n""#,
+        r#"File "a.rs": deleted"#,
+        r#"Change 0: function "a", added, +1 -0"#,
+        r#"Change 1: function "b", signature changed, +2 -1"#,
     ];
     assert_eq!(content.text(), lines.join("\n") + "\n");
 }
