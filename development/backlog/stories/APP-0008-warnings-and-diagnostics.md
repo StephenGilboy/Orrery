@@ -14,6 +14,7 @@ paths:
   - crates/app/tests/shell.rs
   - "crates/app/tests/shell/**"
   - crates/app/tests/panels.rs
+  - crates/app/tests/panels/explanation.rs
   - "crates/app/tests/snapshots/shell/**"
   - development/design/pull-request-view.md
 depends_on: [APP-0004, APP-0006]
@@ -27,12 +28,14 @@ acceptance:
   - "Marks, Narration and Marker moves that can't be read are told with their number; if an Opened is among what can't be read, so is that a mark may be shown that you set before its Step changed, or be missing"
   - "The button that dismisses a sentence says for how long: until the next start; one that is dismissed hides no other, whether it is of another file, another Repository or another Pull request"
   - "A mark or a Narration that can't be kept says so in the steps pane, and that opening the Pull request again can help"
+  - "A File without lines says which side, before or after the change, is binary, over 2 MB, a symbolic link or a commit of another repository, or if that isn't known, that one of the two is; never only that the File is it, so that code on the other side doesn't go unseen (FU-0071)"
 security:
   - "Given a problem or a path with a character that can't be seen or that turns text around, when it is shown, then its number stands in its place"
   - "Given 100,000 problems, when the panel shows them, then only the rows in view are laid out"
 tasks:
   - "The warnings, one at a time"
   - "Words for what can't be kept"
+  - "Words for a File without lines"
   - "Diagnostics"
 ---
 
