@@ -9,7 +9,12 @@ publish.workspace = true
 core-rules.workspace = true
 git.workspace = true
 index.workspace = true
+log.workspace = true
 store.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+git = { workspace = true, features = ["fixtures"] }
 
 [lints]
 workspace = true
