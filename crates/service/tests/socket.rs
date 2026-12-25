@@ -1169,6 +1169,15 @@ mod place {
             drop(socket);
             assert_eq!(stands(&path), before, "{kind}");
         }
+        // A link to the very socket that it made is not that socket.
+        let folder = Folder::new();
+        let data = DataFolder::at(&folder.0).unwrap();
+        let socket = Socket::bind(&data).unwrap();
+        fs::rename(path_in(&data), folder.0.join("moved")).unwrap();
+        symlink(folder.0.join("moved"), path_in(&data)).unwrap();
+        drop(socket);
+        assert_eq!(names(&folder.0), ["moved", LOCK, SOCKET]);
+
         // Nor does it matter if nothing is there any more.
         let folder = Folder::new();
         let data = DataFolder::at(&folder.0).unwrap();
