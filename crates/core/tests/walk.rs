@@ -1,4 +1,4 @@
-//! Where you are in a Pull request and what you have marked, as events and what they add up to.
+//! Where you are in a Pull request, what you have marked and what was explained, as events and what they add up to.
 #![cfg(test)]
 
 use core_rules::change::kinds::KindRules;
@@ -9,7 +9,8 @@ use core_rules::model::{
 use core_rules::steps::{StepNumber, steps_of};
 use core_rules::walk::Command::{ClearUnderstood, MoveMarker, SetUnderstood};
 use core_rules::walk::{
-    Command, Event, EventKind, EventTime, OpenedStep, OpenedSteps, Progress, WalkError, Walkthrough,
+    Command, Event, EventKind, EventTime, Narration, NarratorName, OpenedStep, OpenedSteps,
+    Progress, WalkError, Walkthrough,
 };
 use proptest::prelude::*;
 
@@ -68,7 +69,7 @@ fn number(number: u32) -> StepNumber {
 const THREE: [&str; 3] = ["code:a=x", "tests=y", "paper-trail=z"];
 
 /// What the window would show: a row for each Step with its number, key and File, `>` at the
-/// Marker, `*` if it is Understood. Then the progress.
+/// Marker, `*` if it is Understood, and its Narration with who wrote it. Then the progress.
 fn told(walk: &Walkthrough) -> Vec<String> {
     let rows = walk.steps().iter().map(|step| {
         let marker = if step.number() == walk.marker() {
@@ -78,10 +79,35 @@ fn told(walk: &Walkthrough) -> Vec<String> {
         };
         let mark = if step.understood() { "*" } else { " " };
         let file = step.contents().files()[0].path();
-        format!("{marker}{mark}{} {}={file}", step.number(), step.key())
+        let narration = step.narration().map(|narration| {
+            let by = narration.by().map_or("no name", NarratorName::as_str);
+            format!(" \"{}\" by {by}", narration.text())
+        });
+        let narration = narration.unwrap_or_default();
+        format!(
+            "{marker}{mark}{} {}={file}{narration}",
+            step.number(),
+            step.key()
+        )
     });
     let Progress { understood, steps } = walk.progress();
     rows.chain([format!("{understood} of {steps}")]).collect()
+}
+
+fn narrated(at: &str, text: &str) -> EventKind {
+    EventKind::NarrationSet {
+        key: key(at),
+        narration: Narration::new(text.to_owned(), "n").unwrap(),
+    }
+}
+
+/// The command that explains a Step.
+fn narrate(step: u32, text: &str, by: &str) -> Command {
+    Command::SetNarration {
+        step: number(step),
+        text: text.to_owned(),
+        by: by.to_owned(),
+    }
 }
 
 /// A Walkthrough of these Steps, after the commands.
@@ -189,7 +215,10 @@ mod opening {
     #[test]
     fn a_step_with_the_same_files_and_another_hunk_in_any_of_them_is_not_the_same() {
         let one = ["tests=x@3", "tests=x@3+y@5"];
-        let other = [["tests=x@4", "tests=x"], ["tests=x@3+y@6", "tests=x@3"]];
+        let other = [
+            ["tests=x@4", "tests=x", "tests=x@3+y"],
+            ["tests=x@3+y@6", "tests=x@3", "tests=x@4+y@5"],
+        ];
         for (before, others) in one.iter().zip(other) {
             let walk = after(&[before], &[SetUnderstood(number(1))]);
             for now in others {
@@ -293,7 +322,14 @@ mod commands {
         let walk = after(&THREE, &[MoveMarker(number(2)), SetUnderstood(number(3))]);
         let before = walk.clone();
         for past in [4, u32::MAX].map(number) {
-            for command in [MoveMarker(past), SetUnderstood(past), ClearUnderstood(past)] {
+            for command in [
+                MoveMarker(past),
+                SetUnderstood(past),
+                ClearUnderstood(past),
+                narrate(past.get(), "text", "n"),
+                // The Step is looked for before the text is.
+                narrate(past.get(), "", "n"),
+            ] {
                 assert_eq!(
                     walk.command(command, NOW),
                     Err(WalkError::UnknownStep(past))
@@ -325,15 +361,168 @@ mod commands {
     }
 }
 
+mod narration {
+    use super::*;
+
+    fn refusal(text: &str) -> WalkError {
+        let walk = after(&THREE, &[narrate(1, "before", "n")]);
+        walk.command(narrate(1, text, "n"), NOW).unwrap_err()
+    }
+
+    fn by(name: &str) -> Option<String> {
+        let walk = after(&THREE, &[narrate(1, "text", name)]);
+        let by = walk.steps()[0].narration().unwrap().by();
+        by.map(|by| by.as_str().to_owned())
+    }
+
+    #[test]
+    fn it_stands_on_its_step_with_who_wrote_it_and_leaves_the_marker_and_the_marks() {
+        let before = [
+            MoveMarker(number(3)),
+            SetUnderstood(number(1)),
+            SetUnderstood(number(2)),
+        ];
+        let walk = after(&THREE, &before);
+        let set = walk.command(narrate(2, "Why.", "client"), NOW).unwrap();
+        let narration = Narration::new("Why.".to_owned(), "client").unwrap();
+        assert!(narration.is_generated());
+        assert_eq!(
+            set.kind,
+            EventKind::NarrationSet {
+                key: key("tests"),
+                narration
+            }
+        );
+        assert_eq!(
+            told(&walk.with(&set)),
+            [
+                " *1 code:a=x",
+                " *2 tests=y \"Why.\" by client",
+                "> 3 paper-trail=z",
+                "2 of 3"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_second_one_takes_the_place_of_the_first_on_its_step_alone() {
+        let both = [narrate(1, "one", "n"), narrate(2, "two", "n")];
+        let walk = after(&THREE, &both);
+        let set = walk.command(narrate(1, "new", "other"), NOW).unwrap();
+        let once = walk.with(&set);
+        assert_eq!(
+            told(&once),
+            [
+                "> 1 code:a=x \"new\" by other",
+                "  2 tests=y \"two\" by n",
+                "  3 paper-trail=z",
+                "0 of 3"
+            ]
+        );
+        assert_eq!(once.with(&set), once);
+    }
+
+    #[test]
+    fn marks_and_the_marker_leave_it_as_it_was() {
+        let walk = after(
+            &THREE,
+            &[
+                narrate(1, "one", "n"),
+                SetUnderstood(number(1)),
+                ClearUnderstood(number(1)),
+                MoveMarker(number(2)),
+            ],
+        );
+        assert_eq!(told(&walk)[0], "  1 code:a=x \"one\" by n");
+    }
+
+    #[test]
+    fn it_moves_with_its_step_and_is_gone_for_good_once_the_step_holds_something_else() {
+        let walk = after(&THREE, &[narrate(2, "why", "n")]);
+        let moved = walk.with(&opened(&["code:a=x", "code:b=w", "tests=y"]));
+        assert_eq!(told(&moved)[2], "  3 tests=y \"why\" by n");
+        for other in [&["code:a=x", "tests=y@3"][..], &["code:a=x"]] {
+            let changed = walk.with(&opened(other));
+            assert!(
+                changed
+                    .steps()
+                    .iter()
+                    .all(|step| step.narration().is_none())
+            );
+            assert_eq!(changed.with(&opened(&THREE)), after(&THREE, &[]));
+        }
+    }
+
+    #[test]
+    fn up_to_4000_characters_are_kept_as_they_were_given_and_one_more_is_refused() {
+        // One letter of one byte and one of four.
+        for letter in ["a", "𝄞"] {
+            let most = letter.repeat(4000);
+            let walk = after(&THREE, &[narrate(1, &most, "n")]);
+            assert_eq!(walk.steps()[0].narration().unwrap().text(), most);
+            let over = refusal(&letter.repeat(4001));
+            assert_eq!(over, WalkError::NarrationTooLong { characters: 4001 });
+            assert!(!over.to_string().contains(letter.repeat(2).as_str()));
+        }
+        let text = " 'q\"; drop\n<b>[x](y)</b>\u{0}\u{202e} ";
+        let walk = after(&THREE, &[narrate(1, text, "n")]);
+        assert_eq!(walk.steps()[0].narration().unwrap().text(), text);
+    }
+
+    #[test]
+    fn empty_or_only_blanks_is_refused_however_long() {
+        let long = " ".repeat(4001);
+        for blank in ["", " ", "\n\t\u{a0}\u{2028}", "\u{0}\u{7f}", &long] {
+            assert_eq!(refusal(blank), WalkError::EmptyNarration, "{blank:?}");
+        }
+        assert_eq!(after(&THREE, &[narrate(1, " .", "n")]).progress().steps, 3);
+    }
+
+    #[test]
+    fn the_name_of_the_writer_is_cut_to_100_characters() {
+        assert_eq!(by(" local agent "), Some(" local agent ".to_owned()));
+        let long = format!("{}bc", "é".repeat(99));
+        assert_eq!(by(&long), Some(format!("{}b", "é".repeat(99))));
+    }
+
+    #[test]
+    fn control_characters_are_left_out_of_the_name_before_it_is_cut() {
+        let bidi = "\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\
+                    \u{2066}\u{2067}\u{2068}\u{2069}";
+        let controls = format!("\0\n\r\t\u{1b}\u{7f}\u{85}\u{9f}\u{2028}\u{2029}{bidi}");
+        for control in controls.chars() {
+            assert_eq!(
+                by(&format!("a{control}b")),
+                Some("ab".to_owned()),
+                "{control:?}"
+            );
+        }
+        let first = format!("{}name", "\n".repeat(100));
+        assert_eq!(by(&first), Some("name".to_owned()));
+        // Neighbours of the ranges, which show or join letters.
+        let near = "a\u{200d}\u{202f}\u{2065}\u{206a}\u{61b}";
+        assert_eq!(by(near), Some(near.to_owned()));
+    }
+
+    #[test]
+    fn a_name_of_which_nothing_can_be_seen_is_no_name() {
+        let late = format!("{}name", " ".repeat(100));
+        for name in ["", "  ", "\n\u{202e}", &late] {
+            assert_eq!(by(name), None, "{name:?}");
+        }
+    }
+}
+
 mod events_that_do_not_fit {
     use super::*;
 
     /// Events that name a Step by its key, whether it is there or not.
-    fn naming(at: &str) -> [Event; 3] {
+    fn naming(at: &str) -> [Event; 4] {
         [
             EventKind::MarkerMoved(key(at)),
             EventKind::UnderstoodSet(key(at)),
             EventKind::UnderstoodCleared(key(at)),
+            narrated(at, "text"),
         ]
         .map(now)
     }
@@ -350,15 +539,17 @@ mod events_that_do_not_fit {
     #[test]
     fn an_event_for_a_step_that_is_not_there_gives_no_mark_and_sends_the_marker_to_step_1() {
         let walk = after(&THREE, &[MoveMarker(number(2)), SetUnderstood(number(2))]);
-        let [moved, set, cleared] = naming("code:gone");
+        let [moved, set, cleared, narrated] = naming("code:gone");
         assert_eq!(walk.with(&set), walk);
         assert_eq!(walk.with(&cleared), walk);
+        assert_eq!(walk.with(&narrated), walk);
         assert_eq!(
             told(&walk.with(&moved)),
             ["> 1 code:a=x", " *2 tests=y", "  3 paper-trail=z", "1 of 3"]
         );
         let back = opened(&["code:a=x", "tests=y", "paper-trail=z", "code:gone=g"]);
-        let back = walk.with(&set).with(&back);
+        let back = walk.with(&set).with(&narrated).with(&back);
+        assert_eq!(back.steps()[3].narration(), None);
         assert_eq!(
             back.progress(),
             Progress {
@@ -393,12 +584,16 @@ mod any_list {
             2 => at().prop_map(EventKind::MarkerMoved),
             4 => at().prop_map(EventKind::UnderstoodSet),
             1 => at().prop_map(EventKind::UnderstoodCleared),
+            3 => (at(), "[abc]").prop_map(|(key, text)| {
+                let narration = Narration::new(text, "n").unwrap();
+                EventKind::NarrationSet { key, narration }
+            }),
         ];
         let event = (any::<i64>(), kind).prop_map(|(at, kind)| Event {
             at: EventTime::from_millis(at),
             kind,
         });
-        prop::collection::vec(event, 0..14)
+        prop::collection::vec(event, 0..20)
     }
 
     fn steps_in(event: &Event) -> Option<&[OpenedStep]> {
@@ -430,22 +625,43 @@ mod any_list {
             .collect()
     }
 
-    /// The same state, told by reading the list back from its end: a mark counts if the last word
-    /// on it set it and its Step was there with the same contents ever since.
-    fn read_back(events: &[Event]) -> Option<(Vec<bool>, usize)> {
+    /// What a test compares of a state: each Step's mark and Narration, and the Marker.
+    type Seen = (Vec<(bool, Option<Narration>)>, usize);
+
+    /// The last event that says something of this kind about a Step, if it counts: the Step was
+    /// there when it came, with the same contents ever since.
+    fn last_word<'a>(
+        events: &'a [Event],
+        at: &StepKey,
+        about: impl Fn(&EventKind) -> Option<&StepKey>,
+    ) -> Option<&'a EventKind> {
+        let last = events
+            .iter()
+            .rposition(|event| about(&event.kind) == Some(at))?;
+        let holds = holds_since(events, last, at);
+        let counts = holds[0].is_some() && holds.iter().all(|one| *one == holds[0]);
+        counts.then_some(&events[last].kind)
+    }
+
+    /// The same state, told by reading the list back from its end.
+    fn read_back(events: &[Event]) -> Option<Seen> {
         let steps = events.iter().rev().find_map(steps_in)?;
-        let marks = steps.iter().map(|OpenedStep { key: at, .. }| {
-            let last = events.iter().rposition(|event| {
-                matches!(&event.kind, EventKind::UnderstoodSet(one) | EventKind::UnderstoodCleared(one) if one == at)
+        let said = steps.iter().map(|OpenedStep { key: at, .. }| {
+            let mark = last_word(events, at, |kind| match kind {
+                EventKind::UnderstoodSet(key) | EventKind::UnderstoodCleared(key) => Some(key),
+                _ => None,
             });
-            last.is_some_and(|last| {
-                let holds = holds_since(events, last, at);
-                matches!(&events[last].kind, EventKind::UnderstoodSet(_))
-                    && holds[0].is_some()
-                    && holds.iter().all(|one| *one == holds[0])
-            })
+            let narration = last_word(events, at, |kind| match kind {
+                EventKind::NarrationSet { key, .. } => Some(key),
+                _ => None,
+            });
+            let narration = narration.and_then(|kind| match kind {
+                EventKind::NarrationSet { narration, .. } => Some(narration.clone()),
+                _ => None,
+            });
+            (matches!(mark, Some(EventKind::UnderstoodSet(_))), narration)
         });
-        let marks = marks.collect();
+        let said = said.collect();
         // The Marker starts on a Step and is sent to the first one whenever its Step isn't there.
         let mut at: Option<&StepKey> = None;
         let mut open: &[OpenedStep] = &[];
@@ -460,12 +676,13 @@ mod any_list {
             }
         }
         let marker = steps.iter().position(|step| Some(&step.key) == at)?;
-        Some((marks, marker + 1))
+        Some((said, marker + 1))
     }
 
-    fn state(walk: &Walkthrough) -> (Vec<bool>, usize) {
-        let marks = walk.steps().iter().map(|step| step.understood()).collect();
-        (marks, walk.marker().get() as usize)
+    fn state(walk: &Walkthrough) -> Seen {
+        let said = walk.steps().iter();
+        let said = said.map(|step| (step.understood(), step.narration().cloned()));
+        (said.collect(), walk.marker().get() as usize)
     }
 
     proptest! {
@@ -497,11 +714,18 @@ mod any_list {
     }
 
     #[test]
-    fn the_generated_lists_hold_marks_kept_and_lost_and_a_marker_that_moved() {
+    fn the_generated_lists_hold_marks_and_narration_kept_and_lost_and_a_marker_that_moved() {
         use proptest::strategy::ValueTree;
         use proptest::test_runner::TestRunner;
         let mut runner = TestRunner::deterministic();
         let (mut kept, mut lost, mut moved) = (0, 0, 0);
+        let (mut told, mut untold) = (0, 0);
+        let narrations = |walk: &Walkthrough| {
+            walk.steps()
+                .iter()
+                .filter(|step| step.narration().is_some())
+                .count()
+        };
         for _ in 0..1000 {
             let events = any_events().new_tree(&mut runner).unwrap().current();
             let mut walk: Option<Walkthrough> = None;
@@ -511,6 +735,9 @@ mod any_list {
                     let (had, has) = (old.progress().understood, next.progress().understood);
                     kept += usize::from(had > 0 && has == had);
                     lost += usize::from(has < had);
+                    let (had, has) = (narrations(old), narrations(next));
+                    told += usize::from(had > 0 && has == had);
+                    untold += usize::from(has < had);
                     moved += usize::from(old.marker() != next.marker());
                 }
                 walk = next;
@@ -520,5 +747,6 @@ mod any_list {
             kept > 50 && lost > 50 && moved > 50,
             "{kept} {lost} {moved}"
         );
+        assert!(told > 50 && untold > 50, "{told} {untold}");
     }
 }
