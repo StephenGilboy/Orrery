@@ -18,7 +18,10 @@ use crate::look;
 
 /// The sizes a label can have. They are few, since egui draws each letter once for every size
 /// and keeps it (D-71).
-const SIZES: [f32; 4] = [11.0, 10.0, 9.0, 8.0];
+const SIZES: [f32; 7] = [22.0, 18.0, 14.0, 11.0, 10.0, 9.0, 8.0];
+/// The largest that a label has while all of the map is in the pane. Zoomed in, it grows with the
+/// map.
+const LARGEST: f32 = 11.0;
 /// How high a line of a label is, in sizes of its letters.
 const LINE: f32 = 1.1;
 
@@ -67,8 +70,19 @@ fn is_on_a_higher_one(front: &Front<'_>, plate: &Plate, place: Rect) -> bool {
 
 /// The label of each Block in the middle of its top, along its row, as large as it fits there. One
 /// that doesn't fit at the smallest size, or has something in front of it, is left out.
-pub(super) fn of_blocks(painter: &Painter, scene: &Scene, camera: &Camera, front: &Front<'_>) {
+pub(super) fn of_blocks(
+    painter: &Painter,
+    scene: &Scene,
+    camera: &Camera,
+    front: &Front<'_>,
+    zoom: f32,
+) {
+    let sizes = SIZES.into_iter().filter(|size| *size <= LARGEST * zoom);
     for block in &scene.blocks {
+        let [top, ..] = camera.faces(scene, block);
+        if !painter.clip_rect().intersects(Rect::from_points(&top)) {
+            continue;
+        }
         let look = Look::of(block.state);
         let removed = (look == Look::Removed).then(|| "removed".to_owned());
         let lines = removed
@@ -76,7 +90,6 @@ pub(super) fn of_blocks(painter: &Painter, scene: &Scene, camera: &Camera, front
             .chain(block.label.lines().map(marks::as_signs));
         let text = lines.collect::<Vec<_>>().join("\n");
         let border = look.outline().width;
-        let [top, ..] = camera.faces(scene, block);
         let [far, right, near, left] =
             [0, 1, 2, 3].map(|i| top[i] + (top[(i + 1) % 4] - top[i]) / 2.0);
         let middle = camera.middle_of(scene, block);
@@ -117,7 +130,7 @@ pub(super) fn of_blocks(painter: &Painter, scene: &Scene, camera: &Camera, front
             let mut seen = corners.map(|corner| nearby.block_at(corner));
             seen.all(|seen| seen.is_some_and(|seen| seen.id == block.id))
         };
-        let mut sizes = SIZES.into_iter().map(laid_out);
+        let mut sizes = sizes.clone().map(laid_out);
         if let Some(label) = sizes.find(|label| fits(label.size()) && is_seen(label.size())) {
             let start = middle - along * vec2(0.0, label.size().y / 2.0);
             painter.add(TextShape::new(start, label, look.text()).with_angle(along.angle()));
@@ -154,8 +167,8 @@ pub(super) fn of_the_selected(
 }
 
 /// The number of the current Step on the corner of each of its Files Blocks, as the list of the
-/// Steps has it. On a File that a higher Plate covers it is left out, unless that is the selected
-/// one.
+/// Steps has it. It is left out where it would stand on a higher Plate, unless the File is the
+/// selected one.
 pub(super) fn of_the_step(
     painter: &Painter,
     scene: &Scene,

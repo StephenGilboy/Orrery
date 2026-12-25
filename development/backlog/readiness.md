@@ -38,7 +38,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 4 | APP-0002 The Strata view | APP-0001 and CORE-0008 merged | yes |
 | 4 | PLAT-0004 The merge script | PLAT-0006 and PLAT-0007 merged | no |
 | 4 | SVC-0001 Open a Pull request | GIT-0001, GIT-0002, SVC-0002, CORE-0003, CORE-0005 and STO-0002 merged | yes |
-| 5 | APP-0007 Turn and zoom the map | APP-0002 merged | no |
+| 5 | APP-0007 Turn and zoom the map | APP-0002 merged | yes |
 | 5 | PLAT-0003 The real check on Polyphony | SVC-0001 merged | yes |
 | 5 | SVC-0003 Commands and the Walkthrough | SVC-0001 and CORE-0004 merged | no |
 | 6 | SVC-0005 Queries | SVC-0003 and CORE-0009 merged | no |

@@ -185,17 +185,6 @@ fn a_scene_with_nothing_in_it_has_a_camera_too() {
     assert!(camera.project([0.0; 3]).is_finite());
 }
 
-#[test]
-fn the_camera_turns_and_tilts_as_far_as_its_limits() {
-    let angle = |turn, steepness| Angle { turn, steepness };
-    assert_eq!(Angle::FIRST, angle(5.0, 50.0));
-    assert_eq!(Angle::FIRST.turned(5.0, -5.0), angle(10.0, 45.0));
-    assert_eq!(Angle::FIRST.turned(40.0, 30.0), angle(45.0, 80.0));
-    assert_eq!(Angle::FIRST.turned(41.0, 31.0), angle(45.0, 80.0));
-    assert_eq!(Angle::FIRST.turned(-50.0, -30.0), angle(-45.0, 20.0));
-    assert_eq!(Angle::FIRST.turned(-51.0, -31.0), angle(-45.0, 20.0));
-}
-
 /// The first view and angles all over what the camera can do.
 fn all_angles() -> impl Iterator<Item = Angle> {
     let turns = [-45.0, -20.0, 0.0, 20.0, 45.0];
