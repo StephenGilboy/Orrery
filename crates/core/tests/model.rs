@@ -928,6 +928,13 @@ mod packages {
         let all = Packages::new(vec![crate_at("a", "one")]).unwrap();
         let again = Packages::new(all.iter().cloned().collect());
         assert_eq!(again, Err(ModelError::NotOneRoot));
+        // Nor behind another, and a folder's Package may be called what the root is.
+        let mut turned: Vec<_> = all.iter().cloned().collect();
+        turned.reverse();
+        let turned = Packages::new(turned);
+        assert_eq!(turned, Err(ModelError::NotOneRoot));
+        let namesake = Packages::new(vec![crate_at("a", "(root)")]).unwrap();
+        assert_eq!(namesake.of(&path("a/x.rs")).kind(), PackageKind::Crate);
     }
 
     #[test]
