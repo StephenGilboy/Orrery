@@ -13,7 +13,7 @@ Started on 2026-12-23 from the security lines of GIT-0001, IDX-0002, SVC-0004 an
 | Source text of a Repository | It may be private, even though Polyphony is not |
 | Your Understood marks | They are worth something only if nobody else can set them |
 | The order and completeness of the Steps | You rely on every Hunk being shown |
-| The state file (Walkthrough events, slots, settings) | It is never rebuilt, so damage loses what you did (D-32) |
+| The state file (Walkthrough events, slots, settings) | It is never rebuilt, so damage loses what you did (D-32). Only its owner can read it, one row is kept for each subject, and it is opened only if it is sound (D-84): STO-0002 |
 | This repository and its CI | Whoever controls them controls the app you run |
 
 ## Actors

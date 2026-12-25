@@ -1,7 +1,7 @@
 ---
 id: FU-0034
 picked_up_by: "STO-0002"
-status: "open"
+status: "done"
 ---
 
 The state file needs most of what STO-0001 found out for the cache. It is in `crates/store/src/cache/file.rs`, D-79 and the plan of STO-0001:
