@@ -1,6 +1,7 @@
 //! What the state file keeps: the events of each Walkthrough. It can't be made again.
 #![cfg(test)]
 
+use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
@@ -300,15 +301,9 @@ mod events {
         }
         let left = state.events(&id).unwrap();
         assert_eq!(left[..2], first);
-        assert_eq!(
-            left[2..],
-            flood[flood.len() - 6..]
-                .iter()
-                .enumerate()
-                .filter(|(place, _)| place % 2 == 0 || *place == 5)
-                .map(|(_, event)| event.clone())
-                .collect::<Vec<_>>()
-        );
+        // The last turn of each Step, and the very last Marker move.
+        let last = &flood[flood.len() - 6..];
+        assert_eq!(left[2..], [0, 2, 4, 5].map(|place| last[place].clone()));
         assert!(fs::metadata(folder.at(FILE)).unwrap().len() < 1_000_000);
     }
 
@@ -343,27 +338,24 @@ mod events {
         prop::collection::vec(event, 0..16)
     }
 
-    #[test]
-    fn any_events_that_are_stored_add_up_to_the_same_walkthrough() {
-        let folder = Folder::new();
-        let mut state = folder.open();
-        let mut next = 0_u32;
-        proptest!(|(events in any_events(), cut in 0..16_usize)| {
-            next += 1;
-            let mut id = pull_request('a', 'b');
-            id.head = CommitId::new(&format!("{next:040x}")).unwrap();
+    proptest! {
+        #[test]
+        fn any_events_that_are_stored_add_up_to_the_same_walkthrough(
+            events in any_events(),
+            cut in 0..16_usize,
+        ) {
+            let folder = Folder::new();
+            let mut state = folder.open();
+            let id = pull_request('a', 'b');
             let (one, two) = events.split_at(cut.min(events.len()));
             state.add(&id, one).unwrap();
             state.add(&id, two).unwrap();
             let left = state.events(&id).unwrap();
             prop_assert_eq!(Walkthrough::fold(&left), Walkthrough::fold(&events));
-            let subjects = left.iter().filter_map(Event::subject);
-            let mut subjects: Vec<_> = subjects.collect();
-            let all = subjects.len();
-            subjects.sort();
-            subjects.dedup();
-            prop_assert_eq!(subjects.len(), all);
-        });
+            let subjects: Vec<_> = left.iter().filter_map(Event::subject).collect();
+            let different: BTreeSet<_> = subjects.iter().collect();
+            prop_assert_eq!(subjects.len(), different.len());
+        }
     }
 }
 
@@ -382,7 +374,7 @@ mod file {
             fs::set_permissions(folder.at(FILE), Permissions::from_mode(other)).unwrap();
             let state = folder.open();
             assert_eq!(folder.files(), only, "{other:o}");
-            assert_eq!(state.events(&id).unwrap(), [event.clone()]);
+            assert_eq!(state.events(&id).unwrap(), std::slice::from_ref(&event));
         }
     }
 
