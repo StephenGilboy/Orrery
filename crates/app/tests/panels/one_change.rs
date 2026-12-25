@@ -492,9 +492,14 @@ mod choosing {
         let first = window.place_of("11");
         assert!((first.min.y - window.top()).abs() < 5.0, "{first}");
 
-        // What is there of the seventh fits in the pane.
+        // What is there of the seventh fits in the pane, in the first frame already.
         window.click("Previous change");
-        window.serve_diff(&making);
+        let shown = window.harness.state_mut();
+        let wanted = shown.asked.last.clone().unwrap();
+        shown.panes.read(&wanted, Ok(making.answer(&wanted)));
+        window.harness.step();
+        assert_eq!(window.diff()[1], "src/a.rs");
+        window.harness.run();
         assert_eq!(window.diff()[1], "src/a.rs");
         // Where you scroll to then is yours.
         window.click("Next change");
