@@ -66,7 +66,7 @@ mod tests {
     use std::fs;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use core_rules::map::BlockId;
+    use core_rules::map::{BlockId, Plate, PlateName, Sheet};
 
     use super::*;
 
@@ -128,17 +128,31 @@ mod tests {
     /// Lays out a Scene of the Package `own`, after something else has happened. Gives the
     /// warnings and each table that it was laid out with.
     fn run(folder: &Folder, meanwhile: impl Fn(usize)) -> (Vec<OpenWarning>, Vec<Vec<String>>) {
+        let sheet = Sheet {
+            x: 0.0,
+            y: 0.0,
+            width: 0.0,
+            depth: 0.0,
+            elevation: 0.0,
+        };
+        let plate = Plate {
+            name: PlateName::Packages,
+            sheet,
+        };
         let tables = RefCell::new(Vec::new());
         let given = with_slots(&folder.0, Path::new("the checkout"), |slots| {
             tables.borrow_mut().push(names(slots));
             meanwhile(tables.borrow().len());
             let scene = Scene {
-                plates: vec![],
+                plates: vec![plate.clone(); tables.borrow().len()],
                 blocks: vec![],
             };
             Ok((scene, slots.with(None, [package("own")])))
         });
-        (given.unwrap().1, tables.into_inner())
+        let ((scene, warnings), tables) = (given.unwrap(), tables.into_inner());
+        // The Scene that comes back is the last one, which has a Plate for each time.
+        assert_eq!(scene.plates.len(), tables.len());
+        (warnings, tables)
     }
 
     #[test]

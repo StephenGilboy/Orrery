@@ -558,17 +558,33 @@ mod errors {
         let repository = &mut fixture.repository;
         let first = repository.commit(&[], "no parent", &with("a")).unwrap();
         let empty = repository.commit(&[&first], "empty", &with("a")).unwrap();
-        let lacks = repository.commit(&[&first], "lacks", &with("b")).unwrap();
-        let catalog = "[package]\nname = \"catalog\"\n";
-        let blob = repository.object(ObjectKind::Blob, catalog.as_bytes());
-        repository.remove(&blob.unwrap()).unwrap();
+        let only_here = FixtureFile::file("crates/b/only-here.txt", "only here\n");
+        let with_one_more = [with("b"), vec![only_here]].concat();
+        let lacks = repository
+            .commit(&[&first], "lacks", &with_one_more)
+            .unwrap();
+        let blob = repository.object(ObjectKind::Blob, b"only here\n").unwrap();
+        repository.remove(&blob).unwrap();
         let unknown = CommitId::new(&"1".repeat(40)).unwrap();
-        for head in [&first, &empty, &lacks, &unknown] {
-            open_pull_request(&checkout, head, &folder.0).unwrap_err();
+        let gives = |checkout: &Path, head: &CommitId, expected: OpenError| {
+            let error = open_pull_request(checkout, head, &folder.0).unwrap_err();
+            assert_eq!(error, expected);
             assert_eq!(slots(&folder), before);
-        }
-        open_pull_request(&folder.0, &fixture.head, &folder.0).unwrap_err();
-        assert_eq!(slots(&folder), before);
+        };
+        gives(&checkout, &first, OpenError::NoParent(first.clone()));
+        let problems = vec![];
+        gives(&checkout, &empty, OpenError::EmptyChange { problems });
+        let missing = RepoError::MissingObject(blob.to_string());
+        gives(&checkout, &lacks, OpenError::Repo(missing));
+        let not_known = RepoError::UnknownCommit(unknown.to_string());
+        gives(&checkout, &unknown, OpenError::Repo(not_known));
+        let no_checkout = RepoError::NotARepository(folder.0.clone());
+        gives(&folder.0, &empty, OpenError::Repo(no_checkout));
+        // The Commits do have a Package to give a slot to.
+        let later = [with("a"), vec![FixtureFile::file("new.md", "new\n")]].concat();
+        let later = fixture.repository.commit(&[&empty], "later", &later);
+        open_pull_request(&checkout, &later.unwrap(), &folder.0).unwrap();
+        assert_eq!(slots(&folder).len(), 6);
     }
 }
 
@@ -688,8 +704,36 @@ mod map {
         }
         assert_eq!(fs::read(&aside).unwrap(), b"no database");
         assert_eq!(slots(&folder).len(), 5);
+
+        fs::write(folder.0.join("state.sqlite"), "nor this").unwrap();
+        let second = aside.with_file_name("state.damaged-2.sqlite");
+        let both = [aside.clone(), second.clone()].map(OpenWarning::StateSetAside);
+        assert_eq!(open().warnings, both);
         fs::remove_file(&aside).unwrap();
+        fs::remove_file(&second).unwrap();
         assert_eq!(open().warnings, []);
+    }
+
+    #[test]
+    fn given_a_state_file_of_a_newer_orrery_then_the_answer_is_complete_and_the_file_as_it_was() {
+        let (fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
+        let open =
+            || open_pull_request(fixture.repository.folder(), &fixture.head, &folder.0).unwrap();
+        let usual = open();
+        let file = folder.0.canonicalize().unwrap().join("state.sqlite");
+        let mut bytes = fs::read(&file).unwrap();
+        // Where SQLite keeps the version that its user gives.
+        bytes[60..64].copy_from_slice(&99_u32.to_be_bytes());
+        fs::write(&file, &bytes).unwrap();
+        let given = open();
+        let newer = StateError::NewerSchema {
+            file: file.clone(),
+            version: 99,
+        };
+        assert_eq!(given.warnings, [OpenWarning::StateUnusable(newer)]);
+        assert_eq!(given.scene, usual.scene);
+        assert_eq!(given.steps, usual.steps);
+        assert!(fs::read(&file).unwrap() == bytes);
     }
 
     #[test]
@@ -758,6 +802,21 @@ mod missing_functions {
         assert_eq!(numbers(opened.summary.code), [2, 2, 2]);
         let functions = functions(&opened.steps.as_slice()[0]);
         assert_eq!(opened.run.core.functions, functions.len());
+        // Both Snapshots have just the Functions that could be compared.
+        let compared: Vec<_> = functions
+            .iter()
+            .filter_map(|f| f.split(' ').next())
+            .collect();
+        let snapshots = [&opened.base, &opened.head];
+        for snapshot in snapshots {
+            let names = snapshot.functions().iter().map(|f| f.id.name.as_str());
+            assert_eq!(names.collect::<Vec<_>>(), compared);
+        }
+        // Their problems stay with them.
+        let told = snapshots
+            .into_iter()
+            .flat_map(|snapshot| snapshot.problems());
+        assert!(told.eq(&opened.summary.problems));
         (functions, problems(&opened.summary.problems))
     }
 
