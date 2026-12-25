@@ -3,6 +3,7 @@ id: PLAT-0003
 context: Platform
 epic: PLAT
 title: The real check on Polyphony
+status: done
 type: platform
 wave: 5
 branch: story/PLAT-0003-real-check
