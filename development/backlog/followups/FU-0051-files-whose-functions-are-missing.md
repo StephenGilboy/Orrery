@@ -1,7 +1,7 @@
 ---
 id: FU-0051
 picked_up_by: "SVC-0001"
-status: "open"
+status: "done: SVC-0001, D-89"
 ---
 
 A Snapshot can lack the Functions of a File that has some: its Indexer had no answer, or the Functions of all Files were too many (D-88). `function_changes` takes a File without Functions for one that has none. If only one of the two Snapshots lacks them, every Function of the other side comes out as added or removed, which is wrong.

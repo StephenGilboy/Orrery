@@ -4,18 +4,28 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, Once};
 
-use core_rules::model::{CommitId, Hunk, LineRange};
+use core_rules::map::{BlockState, PackageState, PlateName, Scene};
+use core_rules::model::{
+    CommitId, FunctionEdit, Hunk, Indexer, IndexerTag, Kind, LineRange, ParsedFile, RepoPath,
+};
 use core_rules::steps::Step;
 use git::commits::{CommitError, Heading};
 use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
-use git::repo::RepoError;
+use git::repo::{ByteCount, RepoError};
+use index::functions::rust::RustIndexer;
 use service::fixtures::{PullRequestFixture, files_of_base, files_of_head};
-use service::open::{OpenError, OpenedPullRequest, Summary, Totals, open_pull_request};
+use service::open::{
+    OpenError, OpenWarning, OpenedPullRequest, Summary, Totals, open_pull_request,
+    open_pull_request_with,
+};
+use service::snapshot::Limits;
+use store::state::{State, StateError};
 
 /// A folder of the test's own for the files of the store, removed with it.
 struct Folder(PathBuf);
@@ -59,6 +69,18 @@ fn two(base: &[FixtureFile], head: &[FixtureFile]) -> (Fixture, CommitId) {
     let base = repository.commit(&[], "base", base).unwrap();
     let head = repository.commit(&[&base], "head", head).unwrap();
     (repository, head)
+}
+
+/// The slots that are stored, by the id of the Package.
+fn slots(folder: &Folder) -> Vec<(String, u32)> {
+    let state = State::open(&folder.0, Path::new("the checkout"))
+        .unwrap()
+        .state;
+    let slots = state.slots().unwrap();
+    slots
+        .entries()
+        .map(|entry| (entry.child.to_string(), entry.slot.get()))
+        .collect()
 }
 
 /// Files, lines added, lines removed.
@@ -209,6 +231,16 @@ mod answer {
         );
     }
 
+    /// From code to tests. Its texts are alike enough to be one File.
+    #[test]
+    fn a_renamed_file_counts_once_and_under_the_kind_of_its_new_path() {
+        let text = |last: &str| format!("{}{last}\n", "the same line\n".repeat(9));
+        let base = [FixtureFile::file("src/a.rs", text("one"))];
+        let head = [FixtureFile::file("tests/a.rs", text("two\nthree"))];
+        let summary = open_two(&base, &head).summary;
+        assert_eq!(all_numbers(&summary), [[0, 0, 0], [1, 2, 1], [0, 0, 0]]);
+    }
+
     #[test]
     fn three_steps_come_back_and_step_1_has_exactly_the_hunks_of_the_code_file() {
         let fixture = PullRequestFixture::new().unwrap();
@@ -331,6 +363,26 @@ mod run {
         assert_eq!(second.steps, first.steps);
         assert_eq!(second.base, first.base);
         assert_eq!(second.head, first.head);
+        assert_eq!(second.scene, first.scene);
+    }
+
+    /// Of the base 20 contents come from the cache, and of the head 21.
+    #[test]
+    fn the_line_of_a_second_opening_counts_what_came_from_the_cache_for_both_commits() {
+        listen();
+        let (mut fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
+        let head = fixture
+            .repository
+            .commit(&[&fixture.base], "twice", &files_of_head());
+        let head = head.unwrap();
+        for _ in 0..2 {
+            open_pull_request(fixture.repository.folder(), &head, &folder.0).unwrap();
+        }
+        let line = &lines_about(&head)[4];
+        assert!(
+            line.contains(" stage=index ") && line.ends_with(" parsed=0 cached=41"),
+            "{line}"
+        );
     }
 
     #[test]
@@ -358,7 +410,7 @@ mod run {
             [
                 line("git", ms[0], "files=10 hunks=13"),
                 line("index", ms[1], "parsed=16 cached=11"),
-                line("core", ms[2], "steps=3 functions=8"),
+                line("core", ms[2], "steps=3 functions=8 blocks=23"),
             ]
         );
     }
@@ -389,6 +441,11 @@ mod errors {
     fn the_first_commit_has_no_parent() {
         let fixture = PullRequestFixture::new().unwrap();
         let error = open(&fixture.repository, &fixture.base).unwrap_err();
+        let words = format!(
+            "the Commit {} has no parent to compare it with",
+            fixture.base
+        );
+        assert_eq!(error.to_string(), words);
         assert_eq!(error, OpenError::NoParent(fixture.base));
     }
 
@@ -443,17 +500,17 @@ mod errors {
         }
     }
 
-    /// Both Commits have an entry that is refused. It could be what changed.
+    /// The base alone has an entry that is refused. That it went away could be what changed.
     #[test]
-    fn a_commit_that_changes_nothing_is_an_empty_change_with_the_problems() {
+    fn a_commit_that_changes_nothing_is_an_empty_change_with_the_problems_of_both() {
         listen();
         let mut repository = Fixture::new().unwrap();
         let blob = repository.object(ObjectKind::Blob, b"fn f() {}\n)\n");
         let blob = blob.unwrap();
-        let tree = repository
-            .tree(&[("100644", b"..", &blob), ("100644", b"a.rs", &blob)])
-            .unwrap();
-        let base = repository.commit_of(&tree, &[], "base").unwrap();
+        let file = ("100644", &b"a.rs"[..], &blob);
+        let odd = repository.tree(&[("100644", b"..", &blob), file]);
+        let base = repository.commit_of(&odd.unwrap(), &[], "base").unwrap();
+        let tree = repository.tree(&[file]).unwrap();
         let head = repository.commit_of(&tree, &[&base], "head").unwrap();
         let error = open(&repository, &head).unwrap_err();
         let OpenError::EmptyChange { problems: given } = error else {
@@ -468,8 +525,329 @@ mod errors {
         );
         let lines = lines_about(&head);
         assert_eq!(lines.len(), 3);
-        assert!(lines[2].contains(" stage=core "), "{}", lines[2]);
         assert!(lines[2].starts_with("WARN "));
+        assert!(lines[2].contains(" stage=core "), "{}", lines[2]);
+        let reason = " reason=\"nothing changed that can be shown\"";
+        assert!(lines[2].ends_with(reason), "{}", lines[2]);
+    }
+
+    #[test]
+    fn a_commit_that_changes_nothing_and_has_no_problem_is_an_empty_change() {
+        let (repository, head) = two(&files_of_base(), &files_of_base());
+        let problems = vec![];
+        let error = open(&repository, &head).unwrap_err();
+        assert_eq!(error, OpenError::EmptyChange { problems });
+    }
+
+    #[test]
+    fn after_each_error_the_slots_are_as_they_were() {
+        let (mut fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
+        let checkout = fixture.repository.folder().to_owned();
+        open_pull_request(&checkout, &fixture.head, &folder.0).unwrap();
+        let before = slots(&folder);
+        assert_eq!(before.len(), 5);
+
+        // Each of these has a Package that no slot is for.
+        let package = |name: &str| {
+            FixtureFile::file(
+                &format!("crates/{name}/Cargo.toml"),
+                "[package]\nname = \"x\"\n",
+            )
+        };
+        let with = |name: &str| [files_of_head(), vec![package(name)]].concat();
+        let repository = &mut fixture.repository;
+        let first = repository.commit(&[], "no parent", &with("a")).unwrap();
+        let empty = repository.commit(&[&first], "empty", &with("a")).unwrap();
+        let only_here = FixtureFile::file("crates/b/only-here.txt", "only here\n");
+        let with_one_more = [with("b"), vec![only_here]].concat();
+        let lacks = repository
+            .commit(&[&first], "lacks", &with_one_more)
+            .unwrap();
+        let blob = repository.object(ObjectKind::Blob, b"only here\n").unwrap();
+        repository.remove(&blob).unwrap();
+        let unknown = CommitId::new(&"1".repeat(40)).unwrap();
+        let gives = |checkout: &Path, head: &CommitId, expected: OpenError| {
+            let error = open_pull_request(checkout, head, &folder.0).unwrap_err();
+            assert_eq!(error, expected);
+            assert_eq!(slots(&folder), before);
+        };
+        gives(&checkout, &first, OpenError::NoParent(first.clone()));
+        let problems = vec![];
+        gives(&checkout, &empty, OpenError::EmptyChange { problems });
+        let missing = RepoError::MissingObject(blob.to_string());
+        gives(&checkout, &lacks, OpenError::Repo(missing));
+        let not_known = RepoError::UnknownCommit(unknown.to_string());
+        gives(&checkout, &unknown, OpenError::Repo(not_known));
+        let no_checkout = RepoError::NotARepository(folder.0.clone());
+        gives(&folder.0, &empty, OpenError::Repo(no_checkout));
+        // The Commits do have a Package to give a slot to.
+        let later = [with("a"), vec![FixtureFile::file("new.md", "new\n")]].concat();
+        let later = fixture.repository.commit(&[&empty], "later", &later);
+        open_pull_request(&checkout, &later.unwrap(), &folder.0).unwrap();
+        assert_eq!(slots(&folder).len(), 6);
+    }
+}
+
+mod map {
+    use super::*;
+
+    /// The Blocks of a Plate, by id, with what a function says of each.
+    fn blocks(scene: &Scene, plate: PlateName) -> Vec<(String, BlockState)> {
+        let blocks = scene.blocks.iter().filter(|block| block.plate == plate);
+        blocks.map(|b| (b.id.to_string(), b.state)).collect()
+    }
+
+    /// Where each Package stands.
+    fn places(scene: &Scene) -> BTreeMap<String, (f64, f64)> {
+        let blocks = scene.blocks.iter();
+        let packages = blocks.filter(|block| block.plate == PlateName::Packages);
+        packages.map(|b| (b.id.to_string(), (b.x, b.y))).collect()
+    }
+
+    #[test]
+    fn the_scene_has_eight_functions_ten_files_and_four_of_five_packages_changed() {
+        let fixture = PullRequestFixture::new().unwrap();
+        let opened = open(&fixture.repository, &fixture.head).unwrap();
+        let scene = &opened.scene;
+        let edits = blocks(scene, PlateName::Functions).into_iter();
+        let edits: Vec<_> = edits
+            .map(|(id, state)| match state {
+                BlockState::Function { edit, is_test } => (id, edit, is_test),
+                other => unreachable!("{other:?}"),
+            })
+            .collect();
+        let count = |wanted| edits.iter().filter(|(_, edit, _)| *edit == wanted).count();
+        assert_eq!(edits.len(), 8);
+        assert_eq!(count(FunctionEdit::Body), 2);
+        assert_eq!(count(FunctionEdit::DocOnly), 1);
+        assert_eq!(count(FunctionEdit::Added), 3);
+        assert_eq!(count(FunctionEdit::Removed), 2);
+        assert_eq!(edits.iter().filter(|(.., is_test)| *is_test).count(), 6);
+        assert_eq!(
+            edits[0],
+            (
+                "function:crates/lending/src/loans.rs//Loans::may_borrow".to_owned(),
+                FunctionEdit::DocOnly,
+                false
+            )
+        );
+        assert_eq!(blocks(scene, PlateName::Files).len(), 10);
+        let packages = blocks(scene, PlateName::Packages).into_iter();
+        let packages: Vec<_> = packages
+            .map(|(id, state)| match state {
+                BlockState::Package(PackageState::Changed(kinds)) => (id, Some(kinds.first())),
+                BlockState::Package(PackageState::Untouched) => (id, None),
+                other => unreachable!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            packages,
+            [
+                ("package:".to_owned(), Some(Kind::PaperTrail)),
+                ("package:crates/catalog".to_owned(), None),
+                ("package:crates/lending".to_owned(), Some(Kind::Code)),
+                ("package:crates/lending-wasm".to_owned(), Some(Kind::Tests)),
+                ("package:web/packages/lending".to_owned(), Some(Kind::Tests)),
+            ]
+        );
+        assert_eq!(opened.run.core.blocks, 23);
+        assert_eq!(opened.warnings, []);
+    }
+
+    /// By id it would stand right after the root.
+    #[test]
+    fn a_package_first_seen_later_takes_a_free_slot_and_the_others_stay() {
+        let (mut fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
+        let archive = "[package]\nname = \"archive\"\n";
+        let archive = FixtureFile::file("crates/archive/Cargo.toml", archive);
+        let files = [files_of_head(), vec![archive]].concat();
+        let later = fixture.repository.commit(&[&fixture.head], "later", &files);
+        let later = later.unwrap();
+        let open = |head| open_pull_request(fixture.repository.folder(), head, &folder.0).unwrap();
+
+        let first = places(&open(&fixture.head).scene);
+        assert_eq!(slots(&folder).len(), 5);
+        let mut second = places(&open(&later).scene);
+        assert!(second.remove("package:crates/archive").is_some());
+        assert_eq!(second, first);
+        let stored = slots(&folder);
+        assert_eq!(stored.len(), 6);
+        assert!(stored.contains(&("package:crates/archive".to_owned(), 5)));
+
+        // Without the stored slots they would have moved.
+        let anew = open_pull_request(fixture.repository.folder(), &later, &Folder::new().0);
+        assert_ne!(
+            places(&anew.unwrap().scene)["package:crates/catalog"],
+            first["package:crates/catalog"]
+        );
+    }
+
+    #[test]
+    fn given_a_damaged_state_file_then_each_opening_warns_of_it_until_it_is_moved_away() {
+        let (fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
+        let usual = open(&fixture.repository, &fixture.head).unwrap();
+        fs::write(folder.0.join("state.sqlite"), "no database").unwrap();
+        let open =
+            || open_pull_request(fixture.repository.folder(), &fixture.head, &folder.0).unwrap();
+        // The store gives its real path. On macOS a temporary folder is behind a link.
+        let aside = folder
+            .0
+            .canonicalize()
+            .unwrap()
+            .join("state.damaged-1.sqlite");
+        for _ in 0..2 {
+            let given = open();
+            assert_eq!(given.warnings, [OpenWarning::StateSetAside(aside.clone())]);
+            assert_eq!(given.summary, usual.summary);
+            assert_eq!(given.steps, usual.steps);
+            assert_eq!(given.scene, usual.scene);
+        }
+        assert_eq!(fs::read(&aside).unwrap(), b"no database");
+        assert_eq!(slots(&folder).len(), 5);
+
+        fs::write(folder.0.join("state.sqlite"), "nor this").unwrap();
+        let second = aside.with_file_name("state.damaged-2.sqlite");
+        let both = [aside.clone(), second.clone()].map(OpenWarning::StateSetAside);
+        assert_eq!(open().warnings, both);
+        fs::remove_file(&aside).unwrap();
+        fs::remove_file(&second).unwrap();
+        assert_eq!(open().warnings, []);
+    }
+
+    #[test]
+    fn given_a_state_file_of_a_newer_orrery_then_the_answer_is_complete_and_the_file_as_it_was() {
+        let (fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
+        let open =
+            || open_pull_request(fixture.repository.folder(), &fixture.head, &folder.0).unwrap();
+        let usual = open();
+        let file = folder.0.canonicalize().unwrap().join("state.sqlite");
+        let mut bytes = fs::read(&file).unwrap();
+        // Where SQLite keeps the version that its user gives.
+        bytes[60..64].copy_from_slice(&99_u32.to_be_bytes());
+        fs::write(&file, &bytes).unwrap();
+        let given = open();
+        let newer = StateError::NewerSchema {
+            file: file.clone(),
+            version: 99,
+        };
+        assert_eq!(given.warnings, [OpenWarning::StateUnusable(newer)]);
+        assert_eq!(given.scene, usual.scene);
+        assert_eq!(given.steps, usual.steps);
+        assert!(fs::read(&file).unwrap() == bytes);
+    }
+
+    #[test]
+    fn given_no_state_file_that_can_be_used_then_the_answer_is_complete_and_one_line_says_why() {
+        listen();
+        let mut fixture = PullRequestFixture::new().unwrap();
+        let head = fixture
+            .repository
+            .commit(&[&fixture.base], "no state", &files_of_head());
+        let head = head.unwrap();
+        let usual = open(&fixture.repository, &head).unwrap();
+        assert_eq!(lines_about(&head).len(), 3);
+        let folder = Folder::new();
+        let nowhere = folder.0.join("nowhere");
+        let given = open_pull_request(fixture.repository.folder(), &head, &nowhere).unwrap();
+        assert_eq!(given.scene, usual.scene);
+        assert_eq!(given.steps, usual.steps);
+        let [OpenWarning::StateUnusable(error)] = given.warnings.as_slice() else {
+            unreachable!("{:?}", given.warnings);
+        };
+        assert!(matches!(error, StateError::Unavailable { folder, .. } if *folder == nowhere));
+        let lines = lines_about(&head);
+        assert_eq!(lines.len(), 7);
+        let reason = format!("{:?}", error.to_string());
+        let line =
+            format!("WARN the slots of the Packages can't be kept commit={head} reason={reason}");
+        assert_eq!(lines[6], line);
+    }
+}
+
+/// Files whose Functions one of the two Snapshots lacks though there are some.
+mod missing_functions {
+    use super::*;
+
+    /// The Rust Indexer, but it has no answer for a text that holds this word.
+    struct NoAnswerFor(&'static str);
+
+    impl Indexer for NoAnswerFor {
+        fn tag(&self, path: &RepoPath) -> Option<IndexerTag> {
+            RustIndexer.tag(path)
+        }
+
+        fn parse(&self, path: &RepoPath, bytes: &[u8]) -> Option<ParsedFile> {
+            let has_word = String::from_utf8_lossy(bytes).contains(self.0);
+            (!has_word).then(|| RustIndexer.parse(path, bytes))?
+        }
+    }
+
+    fn text(word: &str) -> String {
+        let same = "// The same in both, so that a renamed File is seen as one.\n".repeat(9);
+        format!("fn f() {{\n    {word}();\n}}\n{same}")
+    }
+
+    /// The Function changes and the problems, for a File `f.rs` beside one that is always read.
+    fn given(new_path: &str, unread: &'static str, limits: Limits) -> (Vec<String>, Vec<String>) {
+        let other =
+            |word: &str| FixtureFile::file("other.rs", format!("fn g() {{\n    {word}();\n}}\n"));
+        let base = [FixtureFile::file("f.rs", text("old")), other("one")];
+        let head = [FixtureFile::file(new_path, text("new")), other("two")];
+        let (repository, head) = two(&base, &head);
+        let data = Folder::new();
+        let indexer = NoAnswerFor(unread);
+        let opened =
+            open_pull_request_with(repository.folder(), &head, &data.0, &[&indexer], limits);
+        let opened = opened.unwrap();
+        assert_eq!(numbers(opened.summary.code), [2, 2, 2]);
+        let functions = functions(&opened.steps.as_slice()[0]);
+        assert_eq!(opened.run.core.functions, functions.len());
+        // Both Snapshots have just the Functions that could be compared.
+        let compared: Vec<_> = functions
+            .iter()
+            .filter_map(|f| f.split(' ').next())
+            .collect();
+        let snapshots = [&opened.base, &opened.head];
+        for snapshot in snapshots {
+            let names = snapshot.functions().iter().map(|f| f.id.name.as_str());
+            assert_eq!(names.collect::<Vec<_>>(), compared);
+        }
+        // Their problems stay with them.
+        let told = snapshots
+            .into_iter()
+            .flat_map(|snapshot| snapshot.problems());
+        assert!(told.eq(&opened.summary.problems));
+        (functions, problems(&opened.summary.problems))
+    }
+
+    #[test]
+    fn given_no_answer_for_one_side_then_the_file_has_no_function_changes_and_a_problem_says_why() {
+        let both = ["f Body +1 -1", "g Body +1 -1"];
+        for new_path in ["f.rs", "moved.rs"] {
+            let (functions, told) = given(new_path, "nothing", Limits::default());
+            assert_eq!(functions, both);
+            assert_eq!(told, [""; 0]);
+            for (unread, path) in [("old", "f.rs"), ("new", new_path)] {
+                let (functions, told) = given(new_path, unread, Limits::default());
+                assert_eq!(functions, ["g Body +1 -1"], "{new_path} {unread}");
+                let why = "its Functions are missing: there was no thread to parse it on";
+                assert_eq!(told, [format!("{path}: {why} (1)")]);
+            }
+        }
+    }
+
+    /// The base takes 214 bytes. In the head the File's long path alone takes it past 250.
+    #[test]
+    fn given_no_room_for_the_functions_of_one_side_then_it_is_the_same() {
+        let long = format!("{}.rs", "m".repeat(150));
+        let limits = Limits {
+            functions: ByteCount::new(250),
+            ..Limits::default()
+        };
+        let (functions, told) = given(&long, "nothing", limits);
+        assert_eq!(functions, ["g Body +1 -1"]);
+        let why = "Files are without their Functions: those of all Files take too much memory";
+        assert_eq!(told, [format!(".: {why} (1)")]);
     }
 }
 
