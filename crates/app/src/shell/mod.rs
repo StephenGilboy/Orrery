@@ -93,6 +93,8 @@ enum List {
         commits: Vec<HistoryEntry>,
         /// Which of them is selected. There is none without a Commit.
         selected: usize,
+        /// How high the rows' place was when the selected one was last brought into view.
+        in_view_at: f32,
     },
     /// Why they can't be listed.
     Failed(String),
@@ -184,6 +186,7 @@ impl Shell {
                 Ok(commits) => List::Read {
                     commits,
                     selected: 0,
+                    in_view_at: 0.0,
                 },
                 Err(error) => List::Failed(words::not_listed(&error)),
             };

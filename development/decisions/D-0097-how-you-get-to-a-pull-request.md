@@ -16,7 +16,7 @@ What the window does before and around the three panes, where D-54, D-92, D-95 a
 A failure or a found Commit that isn't waited for any more changes nothing.
 
 **What opened all the same.** An opening can be done just before it is given up. The service has it open then, so the window goes by it:
-- A Repository counts unless a newer one has opened. It ends a search, and it closes a Pull request, open or opening, that was asked for before it. One asked for after it is in it already, because its start would have dropped a Repository that wasn't open yet.
+- A Repository counts unless a newer one has opened. The reason why something else failed goes. It ends a search, and it closes a Pull request, open or opening, that was asked for before it. One asked for after it is in it already, because its start would have dropped a Repository that wasn't open yet.
 - A Pull request counts unless anything newer has opened. If it isn't waited for and you are on the list or the opening screen, you stay there, and the list has a button to it. If you are on the Pull request that it takes the place of, it is shown at once, because the service refuses every command on the one before.
 
 **The focus** is on the button of the first screen and of the opening screen, on the field of the list, and on the steps of the Pull request. After a failure it is where you chose. Escape on the opening screen goes back to the list. The list of Commits is one Tab stop, where the arrows and page keys select and Return opens; a click opens at once.

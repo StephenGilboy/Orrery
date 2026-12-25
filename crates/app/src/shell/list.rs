@@ -49,9 +49,11 @@ pub(super) fn show(shell: &mut Shell, ui: &mut Ui, room: Rect) -> bool {
     let list = shell.repository.as_mut().map(|open| &mut open.list);
     let letters = &mut fonts.text;
     let main = match list {
-        Some(List::Read { commits, selected }) if !commits.is_empty() => {
-            Some(rows(&mut ui, fonts, commits, selected))
-        }
+        Some(List::Read {
+            commits,
+            selected,
+            in_view_at,
+        }) if !commits.is_empty() => Some(rows(&mut ui, fonts, commits, selected, in_view_at)),
         Some(List::Read { .. }) => {
             write_aloud(&mut ui, letters, words::NO_COMMIT, look::TEXT);
             Some(another.clone())
@@ -77,13 +79,16 @@ fn rows(
     fonts: &mut Fonts,
     commits: &[HistoryEntry],
     selected: &mut usize,
+    in_view_at: &mut f32,
 ) -> Response {
     let sense = Sense::focusable_noninteractive();
     let (room, list) = ui.allocate_exact_size(ui.available_size(), sense);
     list.widget_info(|| WidgetInfo::labeled(Role::ListBox, true, "Commits"));
     let page = ((room.height() / ROW) as usize).saturating_sub(1).max(1);
     let last = commits.len() - 1;
-    let mut is_moved = false;
+    // A new list, or room of another height, can leave the selected row out of view.
+    let mut is_to_be_seen = *in_view_at != room.height();
+    *in_view_at = room.height();
     for key in keys(ui, &[list.id]) {
         let to = match key {
             Key::ArrowUp => selected.saturating_sub(1),
@@ -93,7 +98,7 @@ fn rows(
             _ => continue,
         };
         *selected = to.min(last);
-        is_moved = true;
+        is_to_be_seen = true;
     }
 
     let inside = UiBuilder::new().max_rect(room);
@@ -110,7 +115,7 @@ fn rows(
                 list.request_focus();
             }
             let is_selected = i == *selected;
-            if is_selected && is_moved {
+            if is_selected && is_to_be_seen {
                 ui.scroll_to_rect_animation(room, None, ScrollAnimation::none());
             }
             draw_row(ui, fonts, room, commit, is_selected);

@@ -5,6 +5,7 @@
 #[path = "shell/window.rs"]
 mod window;
 
+use app::look;
 use app::shell::{NoChooser, choose_folder};
 use core_rules::model::CommitId;
 use egui::{Key, Modifiers};
@@ -69,12 +70,15 @@ mod the_first_screen {
     fn a_folder_that_is_no_checkout_is_told_in_one_sentence_and_the_screen_stays() {
         let mut window = window();
         let asked = window.choose("/code/notes");
-        assert!(window.tells("Opening /code/notes"));
+        let opening = "Opening /code/notes";
+        assert!(window.tells(opening));
+        assert_eq!(window.color_of(opening), look::SECONDARY_TEXT);
         assert_eq!(window.buttons(), [OPEN]);
         window.repository(asked, "/code/notes", Err(not_a_repository("/code/notes")));
         let reason = "/code/notes is not a git checkout.";
         assert_eq!(window.told(), ["Orrery", WHAT_IT_DOES, reason]);
         assert!(window.is_said_aloud(reason));
+        assert_eq!(window.color_of(reason), look::REMOVED_TEXT);
         assert_eq!(window.focused().as_deref(), Some(OPEN));
         assert_eq!(window.asked(), []);
 
@@ -192,6 +196,7 @@ mod the_list {
                 format!("The commits can't be listed: {reason}. You can still open one by its id.");
             assert_eq!(window.told().last(), Some(&told));
             assert!(window.is_said_aloud(&told));
+            assert_eq!(window.color_of(&told), look::REMOVED_TEXT);
             assert_eq!(window.focused().as_deref(), Some(ANOTHER));
         }
     }
@@ -223,6 +228,31 @@ mod the_list {
         assert_eq!(window.selected(), row(129));
         assert_eq!(window.focused().as_deref(), Some("Commits"));
         assert!(window.has_a_ring());
+    }
+
+    #[test]
+    fn the_list_of_another_repository_starts_at_its_first_row() {
+        let mut window = Window::with(commits(30));
+        window.press(Key::PageDown);
+        window.press(Key::PageDown);
+        window.open_with(commits(30));
+        assert_eq!(
+            window.selected(),
+            ("#129, Change 129, 0000129".to_owned(), true)
+        );
+    }
+
+    #[test]
+    fn in_a_window_made_lower_the_selected_row_stays_in_view() {
+        let mut window = Window::with(commits(30));
+        for _ in 0..15 {
+            window.press(Key::ArrowDown);
+        }
+        window.resize([1440.0, 500.0]);
+        assert_eq!(
+            window.selected(),
+            ("#114, Change 114, 0000114".to_owned(), true)
+        );
     }
 
     #[test]
@@ -372,6 +402,14 @@ mod security {
     }
 
     #[test]
+    fn a_long_number_is_cut_before_the_title() {
+        let window = Window::with(vec![commit(1, "A title (#123456789012345)")]);
+        let number = window.place_of("#123456789012345");
+        assert!(number.max.x <= window.place_of("A title").min.x);
+        assert_eq!(window.rows(), ["#123456789012345, A title, 0000001"]);
+    }
+
+    #[test]
     fn a_path_of_4000_letters_shows_its_end_and_covers_no_button() {
         let folder = format!("/start{}/end", "/folder".repeat(570));
         for is_first in [true, false] {
@@ -380,6 +418,10 @@ mod security {
                 window.open_with(commits(30));
             }
             let asked = window.choose(&folder);
+            let opening = window.told().pop().unwrap();
+            let path = opening.strip_prefix("Opening ").unwrap();
+            assert!(path.starts_with("…") && path.ends_with("/folder/end"));
+            assert_eq!(path.chars().count(), 200);
             window.repository(asked, &folder, Err(not_a_repository(&folder)));
             let told = window.told().pop().unwrap();
             assert!(told.starts_with("…") && !told.contains("/start"));
@@ -403,7 +445,9 @@ mod security {
         window.repository(asked, "/code/one", Err(error.into()));
         let told = window.told().pop().unwrap();
         assert!(told.contains(&data) && told.ends_with("is not a folder."));
-        assert!(window.place_of(&told).height() < 5.0 * 18.0);
+        let all = window.place_of(&told);
+        let row = window.place_of(WHAT_IT_DOES).height();
+        assert!((all.height() - 4.0 * row).abs() < 1.0, "{}", all.height());
     }
 
     #[test]

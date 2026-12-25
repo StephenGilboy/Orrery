@@ -6,7 +6,7 @@ use app::look;
 use app::shell::{AskShell, Asked, Shell};
 use core_rules::model::CommitId;
 use egui::accesskit::Role;
-use egui::{Key, Modifiers, Rect, Stroke};
+use egui::{Color32, Key, Modifiers, Rect, Stroke};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use egui_kittest::{Harness, Node};
@@ -262,6 +262,24 @@ impl Window {
         found
             .unwrap_or_else(|| panic!("{text} is not in {drawn:?}"))
             .1
+    }
+
+    /// The colour it is drawn in.
+    pub fn color_of(&self, text: &str) -> Color32 {
+        let shapes = self.harness.output().shapes.iter();
+        let mut colors = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(drawn) if drawn.galley.text() == text => {
+                Some(drawn.galley.job.sections[0].format.color)
+            }
+            _ => None,
+        });
+        colors.next().unwrap()
+    }
+
+    /// Makes the window this large.
+    pub fn resize(&mut self, size: [f32; 2]) {
+        self.harness.set_size(size.into());
+        self.harness.run();
     }
 
     /// The name of what has the focus.
