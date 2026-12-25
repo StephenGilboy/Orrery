@@ -8,13 +8,15 @@
 
 **A damaged file is set aside**, as `state.damaged-1.sqlite` or the next number that neither a file nor a journal has. An empty file counts as damaged: a crash can leave one, and it must not pass in silence. A journal that is still there goes along. The new names are hard links, which replace nothing, the journal's first; the folder is synced; then the file's old name goes, and after another sync the journal's. So the pair is whole under one name wherever it stops, and one file may end up with two. Every opening names all files that are set aside. A disk without hard links leaves the file where it is, and it can't be used.
 
+**An Orrery that still has the old file open** can't use it any more. SQLite looks for a journal by its name, so it would play the new file's journal into the old one and delete it. Every call therefore takes the lock on the folder, as opening does, and compares the file at the name with the one that was opened before SQLite reads anything. The lock isn't shared between calls: an opening would then wait for as long as others keep calling.
+
 **A row that can't be read** is passed over and counted, an Opened apart from the rest. A row whose event has another subject than the row is one. An index that disagrees with its table makes the whole file a damaged one, since nothing says which of the two is right, and so does a slot that can't be read, because its place would be given away.
 
 **Slots** are only ever added. A table that disagrees with what is stored is refused as a whole.
 
 **On macOS** every write is flushed through the disk's own cache (`fullfsync`). `recent.json` is written beside itself and renamed.
 
-**What is not covered.** A wrong bit in a journal's header can make SQLite throw it away, and take the half-written file for a sound one. A wrong bit in the version can make a sound file look newer; it is then refused and not lost.
+**What is not covered.** Another tool can switch the file to a write-ahead log. Orrery never does, and doesn't set such a log aside with a damaged file. A wrong bit in a journal's header can make SQLite throw it away, and take the half-written file for a sound one. A wrong bit in the version can make a sound file look newer; it is then refused and not lost.
 
 Adds to D-32, D-50, D-52, D-79 and D-82.
 

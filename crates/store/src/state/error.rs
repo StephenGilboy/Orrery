@@ -14,6 +14,14 @@ pub enum StateError {
         /// what is stored, because it is logged.
         reason: String,
     },
+    /// A newer Orrery made the file, and it stays where it is.
+    #[error("{} is from a newer Orrery (version {version})", .file.display())]
+    NewerSchema {
+        /// The file.
+        file: PathBuf,
+        /// Of its schema.
+        version: i64,
+    },
     /// Another Orrery gave a slot since the table was read. Nothing is stored: read it and lay
     /// out again.
     #[error("another Orrery gave a slot in the meantime")]

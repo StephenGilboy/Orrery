@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 use crate::file::{self, Locked, Schema};
 
@@ -45,7 +45,9 @@ pub(super) fn open(folder: &Path) -> Result<Connection, Box<dyn Error>> {
         );
     }
     file::create(&file)?;
-    let connection = file::connect(&file)?;
-    file::lay_out(&connection, &SCHEMA)?;
+    let mut connection = file::connect(&file)?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    file::lay_out(&transaction, &SCHEMA)?;
+    transaction.commit()?;
     Ok(connection)
 }

@@ -8,10 +8,11 @@ use std::fs::{self, Permissions};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
-use std::path::PathBuf;
-use std::sync::Barrier;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Barrier, Mutex, Once};
 use std::thread;
+use std::time::Duration;
 
 use core_rules::map::{BlockId, Slot, SlotEntry, SlotTable};
 use core_rules::model::{
@@ -24,7 +25,7 @@ use core_rules::walk::{
 use proptest::prelude::*;
 use rusqlite::Connection;
 use store::cache::{Cache, CacheKey};
-use store::state::{Recent, State, StateError};
+use store::state::{Opened, Recent, State, StateError, StoredEvents};
 
 const FILE: &str = "state.sqlite";
 const JOURNAL: &str = "state.sqlite-journal";
@@ -54,8 +55,11 @@ impl Folder {
         self.0.join(name)
     }
 
+    /// Nothing may be set aside in it.
     fn open(&self) -> State {
-        State::open(&self.0).unwrap()
+        let opened = open(&self.0).unwrap();
+        assert_eq!(opened.set_aside, [""; 0].map(PathBuf::from));
+        opened.state
     }
 
     fn sqlite(&self) -> Connection {
@@ -80,6 +84,17 @@ impl Drop for Folder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+fn open(folder: &Path) -> Result<Opened, StateError> {
+    State::open(folder, Path::new("/repo"))
+}
+
+/// All of them have to be readable.
+fn events_of(state: &State, id: &PullRequestId) -> Vec<Event> {
+    let stored = state.events(id).unwrap();
+    assert_eq!((stored.unreadable_opened, stored.unreadable_others), (0, 0));
+    stored.events
 }
 
 fn pull_request(base: char, head: char) -> PullRequestId {
@@ -166,7 +181,7 @@ mod security {
         let stored = table(&[entry(None, &odd, 1), entry(Some(&odd), &package("b"), 0)]);
         state.keep_slots(&stored).unwrap();
         assert_eq!(state.slots().unwrap(), stored);
-        assert_eq!(state.events(&pull_request('a', 'b')).unwrap(), []);
+        assert_eq!(events_of(&state, &pull_request('a', 'b')), []);
     }
 
     #[test]
@@ -214,8 +229,8 @@ mod security {
             ),
         ];
         state.add(&one, &odd).unwrap();
-        assert_eq!(state.events(&one).unwrap(), odd);
-        assert_eq!(state.events(&two).unwrap(), [other]);
+        assert_eq!(events_of(&state, &one), odd);
+        assert_eq!(events_of(&state, &two), [other]);
     }
 
     #[test]
@@ -228,7 +243,7 @@ mod security {
             at(3, narrated("paper-trail", "\u{1b}[31m\\u0000\u{feff}", "")),
         ];
         state.add(&pull_request('a', 'b'), &odd).unwrap();
-        assert_eq!(state.events(&pull_request('a', 'b')).unwrap(), odd);
+        assert_eq!(events_of(&state, &pull_request('a', 'b')), odd);
     }
 
     #[test]
@@ -240,7 +255,7 @@ mod security {
             fs::set_permissions(&target, Permissions::from_mode(0o644)).unwrap();
             let before = fs::read(&target).unwrap();
             symlink(&target, folder.at(name)).unwrap();
-            assert_eq!(unavailable(State::open(&folder.0)), folder.0);
+            assert_eq!(unavailable(open(&folder.0)), folder.0);
             assert_eq!(fs::read(&target).unwrap(), before);
             assert_eq!(elsewhere.files(), [(FILE.to_owned(), 0o644)]);
         }
@@ -251,18 +266,18 @@ mod security {
         for name in [FILE, JOURNAL] {
             let folder = Folder::new();
             symlink(folder.at("nothing"), folder.at(name)).unwrap();
-            assert_eq!(unavailable(State::open(&folder.0)), folder.0);
+            assert_eq!(unavailable(open(&folder.0)), folder.0);
             assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
 
             let folder = Folder::new();
             fs::create_dir(folder.at(name)).unwrap();
-            assert_eq!(unavailable(State::open(&folder.0)), folder.0);
+            assert_eq!(unavailable(open(&folder.0)), folder.0);
             assert_eq!(folder.files().len(), 1);
 
             let folder = Folder::new();
             let _socket = UnixListener::bind(folder.at(name)).unwrap();
             let before = folder.files();
-            assert_eq!(unavailable(State::open(&folder.0)), folder.0);
+            assert_eq!(unavailable(open(&folder.0)), folder.0);
             assert_eq!(folder.files(), before);
         }
     }
@@ -285,8 +300,9 @@ mod events {
 
     #[test]
     fn a_new_file_has_no_events() {
-        let state = Folder::new().open();
-        assert_eq!(state.events(&pull_request('a', 'b')).unwrap(), []);
+        let folder = Folder::new();
+        let state = folder.open();
+        assert_eq!(events_of(&state, &pull_request('a', 'b')), []);
     }
 
     #[test]
@@ -305,12 +321,12 @@ mod events {
         }
         drop(state);
         let state = folder.open();
-        assert_eq!(state.events(&pull_request('a', 'b')).unwrap(), events);
+        assert_eq!(events_of(&state, &pull_request('a', 'b')), events);
         for (millis, (base, head)) in (1..).zip(others) {
-            let given = state.events(&pull_request(base, head)).unwrap();
+            let given = events_of(&state, &pull_request(base, head));
             assert_eq!(given, [at(millis, EventKind::MarkerMoved(key("tests")))]);
         }
-        assert_eq!(state.events(&pull_request('c', 'a')).unwrap(), []);
+        assert_eq!(events_of(&state, &pull_request('c', 'a')), []);
     }
 
     #[test]
@@ -330,13 +346,13 @@ mod events {
             state.add(&id, [&new]).unwrap();
             assert_eq!(events.remove(old).subject(), new.subject());
             events.push(new);
-            assert_eq!(state.events(&id).unwrap(), events);
+            assert_eq!(events_of(&state, &id), events);
         }
         // The same Opened once more is one more event.
         let again = events[0].clone();
         state.add(&id, [&again]).unwrap();
         events.push(again);
-        assert_eq!(state.events(&id).unwrap(), events);
+        assert_eq!(events_of(&state, &id), events);
     }
 
     #[test]
@@ -346,7 +362,7 @@ mod events {
         let id = pull_request('a', 'b');
         let events = ["code:a", "code:A"].map(|of| at(0, EventKind::UnderstoodSet(key(of))));
         state.add(&id, &events).unwrap();
-        assert_eq!(state.events(&id).unwrap(), events);
+        assert_eq!(events_of(&state, &id), events);
     }
 
     #[test]
@@ -372,7 +388,7 @@ mod events {
         for _ in 0..33 {
             state.add(&id, &flood).unwrap();
         }
-        let left = state.events(&id).unwrap();
+        let left = events_of(&state, &id);
         assert_eq!(left[..2], first);
         // The last turn of each Step, and the very last Marker move.
         let last = &flood[flood.len() - 6..];
@@ -395,7 +411,7 @@ mod events {
             at(2, EventKind::MarkerMoved(key("tests"))),
         ];
         assert_eq!(unavailable(state.add(&id, &two)), folder.0);
-        assert_eq!(state.events(&id).unwrap(), before);
+        assert_eq!(events_of(&state, &id), before);
     }
 
     #[test]
@@ -436,7 +452,7 @@ mod events {
             let (one, two) = events.split_at(cut.min(events.len()));
             state.add(&id, one).unwrap();
             state.add(&id, two).unwrap();
-            let left = state.events(&id).unwrap();
+            let left = events_of(&state, &id);
             prop_assert_eq!(Walkthrough::fold(&left), Walkthrough::fold(&events));
             let subjects: Vec<_> = left.iter().filter_map(Event::subject).collect();
             let different: BTreeSet<_> = subjects.iter().collect();
@@ -704,7 +720,7 @@ mod file {
             fs::set_permissions(folder.at(FILE), Permissions::from_mode(other)).unwrap();
             let state = folder.open();
             assert_eq!(folder.files(), only, "{other:o}");
-            assert_eq!(state.events(&id).unwrap(), std::slice::from_ref(&event));
+            assert_eq!(events_of(&state, &id), std::slice::from_ref(&event));
         }
     }
 
@@ -713,7 +729,7 @@ mod file {
         let (folder, elsewhere) = (Folder::new(), Folder::new());
         let link = elsewhere.at("link");
         symlink(&folder.0, &link).unwrap();
-        drop(State::open(&link).unwrap());
+        drop(open(&link).unwrap());
         assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
     }
 
@@ -721,7 +737,7 @@ mod file {
     fn given_no_folder_when_opened_then_the_error_names_it_and_none_is_made() {
         let folder = Folder::new();
         let missing = folder.at("missing");
-        let given = State::open(&missing).err().unwrap();
+        let given = open(&missing).err().unwrap();
         let text = given.to_string();
         assert!(text.contains(missing.to_str().unwrap()), "{text}");
         assert!(text.contains("No such file"), "{text}");
@@ -748,7 +764,7 @@ mod file {
             fs::remove_file(folder.at("cache.sqlite")).unwrap();
         }
         assert_eq!(fs::read(folder.at(FILE)).unwrap(), before);
-        assert_eq!(folder.open().events(&id).unwrap(), [event]);
+        assert_eq!(events_of(&folder.open(), &id), [event]);
     }
 
     #[test]
@@ -767,7 +783,9 @@ mod file {
             fs::copy(folder.at(name), copy.at(name)).unwrap();
         }
         assert!(fs::read(copy.at(FILE)).unwrap() != before);
-        assert_eq!(copy.open().events(&id).unwrap(), events);
+        // SQLite can't roll it back before the owner may write.
+        fs::set_permissions(copy.at(FILE), Permissions::from_mode(0o400)).unwrap();
+        assert_eq!(events_of(&copy.open(), &id), events);
         assert_eq!(copy.files(), [(FILE.to_owned(), 0o600)]);
     }
 
@@ -790,53 +808,771 @@ mod file {
         });
         let state = folder.open();
         for head in ['b', 'c', 'd', 'e'] {
-            assert_eq!(state.events(&pull_request('a', head)).unwrap().len(), 20);
+            assert_eq!(events_of(&state, &pull_request('a', head)).len(), 20);
         }
     }
+}
 
-    /// Until a file that isn't sound is set aside, it stays as it is and can't be used.
-    #[test]
-    fn given_a_file_that_isnt_sound_when_opened_then_it_is_refused_and_unchanged() {
-        let folder = Folder::new();
-        let id = pull_request('a', 'b');
-        folder
-            .open()
-            .add(&id, [&at(1, opened(&KEYS, "x"))])
-            .unwrap();
-        let sound = fs::read(folder.at(FILE)).unwrap();
-        let mut newer = sound.clone();
-        newer[63] += 1;
-        let cases = [
-            &[][..],
-            b"no database",
-            &sound[..50],
-            &sound[..sound.len() - 1],
-            &newer,
+/// What the stored file of version 1 holds, written by the code that had that version.
+mod version_1 {
+    use super::*;
+
+    pub(super) fn events() -> [(PullRequestId, Vec<Event>); 2] {
+        let first = [
+            opened(&KEYS, "x"),
+            EventKind::UnderstoodSet(key("code:a")),
+            EventKind::UnderstoodSet(key("tests")),
+            EventKind::UnderstoodCleared(key("tests")),
+            narrated("code:a", "It's \"new\";\n𝄞", "Claude"),
+            opened(&["code:a", "tests"], "y"),
+            EventKind::MarkerMoved(key("tests")),
         ];
-        for bytes in cases {
-            fs::write(folder.at(FILE), bytes).unwrap();
-            assert_eq!(unavailable(State::open(&folder.0)), folder.0);
-            assert_eq!(fs::read(folder.at(FILE)).unwrap(), bytes);
+        let first = (-3..).zip(first).map(|(n, kind)| at(n, kind));
+        // The third is replaced by the fourth.
+        let first = first.enumerate().filter(|(n, _)| *n != 2);
+        [
+            (
+                pull_request('a', 'b'),
+                first.map(|(_, event)| event).collect(),
+            ),
+            (pull_request('a', 'c'), vec![at(9, opened(&["tests"], "x"))]),
+        ]
+    }
+
+    pub(super) fn slots() -> SlotTable {
+        let (root, a) = (package(""), package("crates/a"));
+        table(&[
+            entry(None, &root, 1),
+            entry(None, &a, 0),
+            entry(Some(&root), &a, 4),
+        ])
+    }
+}
+
+/// Keeps every log line of this run, written on one line as a logger would.
+struct Lines(Mutex<Vec<String>>);
+
+static LINES: Lines = Lines(Mutex::new(Vec::new()));
+
+impl log::Log for Lines {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record) {
+        struct Fields(String);
+        impl<'a> log::kv::VisitSource<'a> for Fields {
+            fn visit_pair(
+                &mut self,
+                key: log::kv::Key<'a>,
+                value: log::kv::Value<'a>,
+            ) -> Result<(), log::kv::Error> {
+                self.0 += &format!(" {key}={value}");
+                Ok(())
+            }
         }
-        for change in ["DROP INDEX events_by_subject", "CREATE TABLE more (x)"] {
-            fs::write(folder.at(FILE), &sound).unwrap();
-            folder.sqlite().execute_batch(change).unwrap();
-            assert_eq!(unavailable(State::open(&folder.0)), folder.0, "{change}");
+        let mut line = Fields(format!("{} {}", record.level(), record.args()));
+        record.key_values().visit(&mut line).unwrap();
+        self.0.lock().unwrap().push(line.0);
+    }
+
+    fn flush(&self) {}
+}
+
+/// Has to be called before the state file is opened.
+fn listen() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        log::set_logger(&LINES).unwrap();
+        log::set_max_level(log::LevelFilter::Trace);
+    });
+}
+
+/// The lines about this folder. Each has it in quotes, so one name can't be the start of another.
+fn lines_about(folder: &Path) -> Vec<String> {
+    let named = format!("folder={folder:?}");
+    let lines = LINES.0.lock().unwrap();
+    let about = lines.iter().filter(|line| line.contains(&named));
+    about.cloned().collect()
+}
+
+const ASIDE: &str = "state.damaged-1.sqlite";
+const ASIDE_JOURNAL: &str = "state.damaged-1.sqlite-journal";
+
+/// What the filled folders hold.
+fn marked() -> (PullRequestId, Vec<Event>) {
+    let marked = EventKind::UnderstoodSet(key("tests"));
+    let events = vec![at(1, opened(&KEYS, "x")), at(2, marked)];
+    (pull_request('a', 'b'), events)
+}
+
+fn filled() -> Folder {
+    let folder = Folder::new();
+    let mut state = folder.open();
+    let (id, events) = marked();
+    state.add(&id, &events).unwrap();
+    let slots = [entry(None, &package("a"), 0), entry(None, &package("b"), 1)];
+    state.keep_slots(&table(&slots)).unwrap();
+    folder
+}
+
+/// The filled file and its journal, copied in the middle of a big write.
+fn torn() -> [Vec<u8>; 2] {
+    let folder = filled();
+    let mut sqlite = folder.sqlite();
+    let more = "INSERT INTO events (base, head, event) VALUES (hex(randomblob(20)), 'x', 'y')";
+    // With room for one page, SQLite writes into the file long before the end.
+    sqlite.execute_batch("PRAGMA cache_size = 1").unwrap();
+    let cut_off = sqlite.transaction().unwrap();
+    cut_off
+        .execute("UPDATE events SET event = 'cut off'", [])
+        .unwrap();
+    cut_off.execute("DELETE FROM slots", []).unwrap();
+    for _ in 0..200 {
+        cut_off.execute(more, []).unwrap();
+    }
+    [FILE, JOURNAL].map(|name| fs::read(folder.at(name)).unwrap())
+}
+
+mod damaged {
+    use super::*;
+
+    /// Opens the folder, where a new file takes the place of a damaged one. These are then the
+    /// ones that are set aside.
+    fn starts_again(folder: &Folder, set_aside: &[&str]) -> State {
+        let opened = open(&folder.0).unwrap();
+        let expected: Vec<_> = set_aside.iter().map(|name| folder.at(name)).collect();
+        assert_eq!(opened.set_aside, expected);
+        assert_eq!(events_of(&opened.state, &marked().0), []);
+        assert_eq!(opened.state.slots().unwrap(), SlotTable::default());
+        opened.state
+    }
+
+    /// The file is set aside, named by every later `open`, and the new one can be used.
+    fn is_set_aside_unchanged(folder: &Folder, case: &str) {
+        let before = fs::read(folder.at(FILE)).unwrap();
+        let (id, events) = marked();
+        starts_again(folder, &[ASIDE]).add(&id, &events).unwrap();
+        assert!(fs::read(folder.at(ASIDE)).unwrap() == before, "{case}");
+        let again = open(&folder.0).unwrap();
+        assert_eq!(again.set_aside, [folder.at(ASIDE)], "{case}");
+        assert_eq!(events_of(&again.state, &id), events, "{case}");
+        let names: Vec<_> = folder.files().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, [ASIDE, FILE], "{case}");
+    }
+
+    #[test]
+    fn given_a_file_that_is_cut_or_no_state_file_when_opened_then_it_is_set_aside_unchanged() {
+        let sound = fs::read(filled().at(FILE)).unwrap();
+        let mut unversioned = sound.clone();
+        unversioned[63] = 0;
+        let mut negative = sound.clone();
+        negative[60..64].fill(0xff);
+        let elsewhere = Folder::new();
+        elsewhere
+            .sqlite()
+            .execute_batch("CREATE TABLE x (y)")
+            .unwrap();
+        let other = fs::read(elsewhere.at(FILE)).unwrap();
+        let cases = [
+            ("empty", &[][..]),
+            ("text", b"no database"),
+            ("in the header", &sound[..50]),
+            ("in the first page", &sound[..1000]),
+            ("one page", &sound[..4096]),
+            ("a byte less", &sound[..sound.len() - 1]),
+            ("version 0", &unversioned),
+            ("version -1", &negative),
+            ("another program's", &other),
+        ];
+        for (case, bytes) in cases {
+            let folder = Folder::new();
+            fs::write(folder.at(FILE), bytes).unwrap();
+            is_set_aside_unchanged(&folder, case);
         }
     }
 
     #[test]
-    fn given_an_event_that_cant_be_read_then_the_error_holds_none_of_it() {
+    fn given_a_table_an_index_or_a_slot_that_isnt_right_when_opened_then_the_file_is_set_aside() {
+        for change in [
+            "DROP INDEX events_by_subject",
+            "CREATE TABLE more (x)",
+            "INSERT INTO slots VALUES ('', 'no id', 7)",
+            "UPDATE slots SET slot = slot - 1",
+        ] {
+            let folder = filled();
+            folder.sqlite().execute_batch(change).unwrap();
+            is_set_aside_unchanged(&folder, change);
+        }
+    }
+
+    /// Without this, the events of that Pull request would be gone and nobody told.
+    #[test]
+    fn given_a_letter_of_a_commit_that_changed_in_a_table_or_an_index_then_the_file_is_set_aside() {
+        let folder = filled();
+        let sound = fs::read(folder.at(FILE)).unwrap();
+        let ids = format!("{}{}", "a".repeat(40), "b".repeat(40)).into_bytes();
+        let found: Vec<_> = (0..sound.len())
+            .filter(|&n| sound[n..].starts_with(&ids))
+            .collect();
+        // Two events, each in the table and one index; one has a subject and is in the other too.
+        assert_eq!(found.len(), 5);
+        for letter in found.into_iter().flat_map(|start| [start, start + 79]) {
+            let folder = Folder::new();
+            let mut bytes = sound.clone();
+            bytes[letter] = b'0';
+            fs::write(folder.at(FILE), bytes).unwrap();
+            is_set_aside_unchanged(&folder, &letter.to_string());
+        }
+    }
+
+    #[test]
+    fn given_any_flipped_bit_in_the_header_when_opened_then_nothing_is_lost() {
+        let sound = fs::read(filled().at(FILE)).unwrap();
+        let (id, events) = marked();
+        let mut seen = [0; 3];
+        for bit in 0..800 {
+            let folder = Folder::new();
+            let mut bytes = sound.clone();
+            bytes[bit / 8] ^= 1 << (bit % 8);
+            fs::write(folder.at(FILE), &bytes).unwrap();
+            let end = match open(&folder.0) {
+                Ok(opened) if opened.set_aside.is_empty() => {
+                    assert_eq!(events_of(&opened.state, &id), events, "bit {bit}");
+                    0
+                }
+                Ok(opened) => {
+                    assert_eq!(opened.set_aside, [folder.at(ASIDE)], "bit {bit}");
+                    assert!(fs::read(folder.at(ASIDE)).unwrap() == bytes, "bit {bit}");
+                    1
+                }
+                Err(StateError::NewerSchema { file, .. }) => {
+                    assert_eq!(file, folder.at(FILE), "bit {bit}");
+                    assert!(fs::read(file).unwrap() == bytes, "bit {bit}");
+                    2
+                }
+                Err(error) => panic!("bit {bit}: {error}"),
+            };
+            seen[end] += 1;
+        }
+        assert!(seen.iter().all(|&count| count > 0), "{seen:?}");
+    }
+
+    #[test]
+    fn any_bytes_in_place_of_the_file_are_set_aside() {
+        let bytes = prop::collection::vec(any::<u8>(), 0..2000);
+        proptest!(ProptestConfig::with_cases(64), |(bytes in bytes, header in any::<bool>())| {
+            let start = if header { &b"SQLite format 3\0"[..] } else { b"" };
+            let folder = Folder::new();
+            fs::write(folder.at(FILE), [start, &bytes].concat()).unwrap();
+            starts_again(&folder, &[ASIDE]);
+            prop_assert!(fs::read(folder.at(ASIDE)).unwrap() == [start, &bytes].concat());
+        });
+    }
+
+    #[test]
+    fn given_an_empty_file_beside_a_journal_when_opened_then_both_are_set_aside_unchanged() {
+        let folder = Folder::new();
+        let [_, journal] = torn();
+        fs::write(folder.at(FILE), "").unwrap();
+        fs::write(folder.at(JOURNAL), &journal).unwrap();
+        starts_again(&folder, &[ASIDE]);
+        assert_eq!(fs::read(folder.at(ASIDE)).unwrap(), b"");
+        assert!(fs::read(folder.at(ASIDE_JOURNAL)).unwrap() == journal);
+        assert!(!folder.at(JOURNAL).exists());
+    }
+
+    #[test]
+    fn given_names_that_are_taken_when_set_aside_then_none_is_replaced_and_all_are_named() {
+        let folder = Folder::new();
+        fs::write(folder.at(ASIDE), "first").unwrap();
+        fs::write(folder.at("state.damaged-2.sqlite-journal"), "alone").unwrap();
+        symlink("nowhere", folder.at("state.damaged-3.sqlite")).unwrap();
+        fs::write(folder.at("state.damaged-10.sqlite"), "tenth").unwrap();
+        for other in ["state.damaged-07.sqlite", "state.damaged-x.sqlite", "x"] {
+            fs::write(folder.at(other), "").unwrap();
+        }
+        fs::write(folder.at(FILE), "no database").unwrap();
+        let (fourth, tenth) = ("state.damaged-4.sqlite", "state.damaged-10.sqlite");
+        starts_again(&folder, &[ASIDE, fourth, tenth]);
+        fs::write(folder.at(FILE), "again").unwrap();
+        starts_again(&folder, &[ASIDE, fourth, "state.damaged-5.sqlite", tenth]);
+        for (name, text) in [
+            (ASIDE, "first"),
+            ("state.damaged-2.sqlite-journal", "alone"),
+            (fourth, "no database"),
+            ("state.damaged-5.sqlite", "again"),
+            (tenth, "tenth"),
+        ] {
+            assert_eq!(fs::read_to_string(folder.at(name)).unwrap(), text);
+        }
+    }
+
+    /// The folder as each step leaves it, if the app stops there.
+    #[test]
+    fn given_a_stop_at_any_step_of_setting_aside_when_opened_again_then_the_pair_is_whole() {
+        let [torn, journal] = torn();
+        let links = [(ASIDE_JOURNAL, &journal), (ASIDE, &vec![])];
+        for step in 1..=3 {
+            let folder = Folder::new();
+            for (name, bytes) in &links[..step.min(2)] {
+                fs::write(folder.at(name), bytes).unwrap();
+            }
+            fs::write(folder.at(JOURNAL), &journal).unwrap();
+            if step < 3 {
+                fs::write(folder.at(FILE), "").unwrap();
+            }
+            let second = "state.damaged-2.sqlite";
+            let after: [&[&str]; 3] = [&[second], &[ASIDE, second], &[ASIDE]];
+            let expected = after[step - 1];
+            starts_again(&folder, expected);
+            let whole = folder.at(&format!("{}-journal", expected[expected.len() - 1]));
+            assert!(fs::read(whole).unwrap() == journal, "step {step}");
+            assert!(!folder.at(JOURNAL).exists());
+        }
+        // The last step again, with half a write in the file. The journal that is left over
+        // isn't played into the new file, and the pair still holds what was there before.
+        let folder = Folder::new();
+        for (name, bytes) in [
+            (ASIDE, &torn),
+            (ASIDE_JOURNAL, &journal),
+            (JOURNAL, &journal),
+        ] {
+            fs::write(folder.at(name), bytes).unwrap();
+        }
+        starts_again(&folder, &[ASIDE]);
+        let copy = Folder::new();
+        fs::rename(folder.at(ASIDE), copy.at(FILE)).unwrap();
+        fs::rename(folder.at(ASIDE_JOURNAL), copy.at(JOURNAL)).unwrap();
+        let (id, events) = marked();
+        assert_eq!(events_of(&copy.open(), &id), events);
+    }
+
+    #[test]
+    fn given_another_that_still_has_it_open_when_set_aside_then_that_one_changes_nothing_more() {
+        let folder = filled();
+        let mut old = folder.open();
+        folder
+            .sqlite()
+            .execute_batch("CREATE TABLE more (x)")
+            .unwrap();
+        let before = fs::read(folder.at(FILE)).unwrap();
+        let new = starts_again(&folder, &[ASIDE]);
+        let (id, events) = marked();
+        assert_eq!(unavailable(old.add(&id, &events)), folder.0);
+        assert!(fs::read(folder.at(ASIDE)).unwrap() == before);
+        assert_eq!(events_of(&new, &id), []);
+    }
+
+    type Call = fn(&mut State) -> Result<(), StateError>;
+
+    const CALLS: [(&str, Call); 4] = [
+        ("events", |state| state.events(&marked().0).map(drop)),
+        ("slots", |state| state.slots().map(drop)),
+        ("add", |state| state.add(&marked().0, &marked().1)),
+        ("keep_slots", |state| {
+            state.keep_slots(&SlotTable::default())
+        }),
+    ];
+
+    /// SQLite looks for a journal by its name, and that is now the new file's.
+    #[test]
+    fn given_a_cut_off_write_in_the_new_file_then_one_that_has_the_old_file_open_touches_neither() {
+        let folder = filled();
+        let mut old = folder.open();
+        folder
+            .sqlite()
+            .execute_batch("CREATE TABLE more (x)")
+            .unwrap();
+        let before = fs::read(folder.at(FILE)).unwrap();
+        drop(starts_again(&folder, &[ASIDE]));
+        let [torn, journal] = torn();
+        fs::write(folder.at(FILE), &torn).unwrap();
+        fs::write(folder.at(JOURNAL), &journal).unwrap();
+
+        for (name, call) in CALLS {
+            assert_eq!(unavailable(call(&mut old)), folder.0, "{name}");
+            assert!(fs::read(folder.at(ASIDE)).unwrap() == before, "{name}");
+            assert!(fs::read(folder.at(FILE)).unwrap() == torn, "{name}");
+            assert!(fs::read(folder.at(JOURNAL)).unwrap() == journal, "{name}");
+        }
+        let new = open(&folder.0).unwrap();
+        let (id, events) = marked();
+        assert_eq!(events_of(&new.state, &id), events);
+    }
+
+    #[test]
+    fn given_another_that_sets_the_file_aside_then_a_call_waits_and_finds_it_gone() {
+        for (name, call) in CALLS {
+            let folder = filled();
+            let mut state = folder.open();
+            let other = fs::File::open(&folder.0).unwrap();
+            other.lock().unwrap();
+            thread::scope(|scope| {
+                let call = scope.spawn(move || call(&mut state));
+                thread::sleep(Duration::from_millis(100));
+                assert!(!call.is_finished(), "{name}");
+                fs::rename(folder.at(FILE), folder.at(ASIDE)).unwrap();
+                drop(other);
+                assert_eq!(unavailable(call.join().unwrap()), folder.0, "{name}");
+            });
+        }
+    }
+
+    #[test]
+    fn given_a_call_that_waits_for_the_file_then_nobody_can_set_it_aside_until_it_is_done() {
+        for (name, call) in CALLS {
+            let folder = filled();
+            let mut state = folder.open();
+            let sqlite = folder.sqlite();
+            sqlite.execute_batch("BEGIN EXCLUSIVE").unwrap();
+            let other = fs::File::open(&folder.0).unwrap();
+            thread::scope(|scope| {
+                let call = scope.spawn(move || call(&mut state));
+                thread::sleep(Duration::from_millis(100));
+                assert!(other.try_lock().is_err(), "{name}");
+                sqlite.execute_batch("COMMIT").unwrap();
+                assert_eq!(call.join().unwrap(), Ok(()), "{name}");
+            });
+            other.try_lock().unwrap();
+        }
+    }
+
+    #[test]
+    fn given_events_that_open_the_same_folder_when_they_are_added_then_nobody_waits_for_itself() {
+        let folder = Folder::new();
+        let (id, events) = marked();
+        let opens = events.iter().inspect(|_| drop(folder.open()));
+        folder.open().add(&id, opens).unwrap();
+        assert_eq!(events_of(&folder.open(), &id), events);
+    }
+
+    #[test]
+    fn given_many_that_open_a_damaged_file_at_once_then_it_is_set_aside_once_and_all_can_add() {
+        let folder = Folder::new();
+        fs::write(folder.at(FILE), "no database").unwrap();
+        let start = Barrier::new(4);
+        thread::scope(|scope| {
+            for head in ['b', 'c', 'd', 'e'] {
+                let (folder, start) = (&folder, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    let mut given = open(&folder.0).unwrap();
+                    assert_eq!(given.set_aside, [folder.at(ASIDE)]);
+                    let event = at(1, opened(&KEYS, "x"));
+                    given.state.add(&pull_request('a', head), [&event]).unwrap();
+                });
+            }
+        });
+        let opened = open(&folder.0).unwrap();
+        assert_eq!(opened.set_aside, [folder.at(ASIDE)]);
+        for head in ['b', 'c', 'd', 'e'] {
+            assert_eq!(events_of(&opened.state, &pull_request('a', head)).len(), 1);
+        }
+    }
+
+    #[test]
+    fn given_a_file_that_is_in_use_when_opened_then_it_stays_and_can_be_used_later() {
+        let folder = filled();
+        let sqlite = folder.sqlite();
+        sqlite.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert_eq!(unavailable(open(&folder.0)), folder.0);
+        drop(sqlite);
+        let (id, events) = marked();
+        assert_eq!(events_of(&folder.open(), &id), events);
+    }
+
+    #[test]
+    fn given_a_file_that_is_set_aside_then_one_line_is_logged_with_nothing_of_what_was_in_it() {
+        listen();
+        let folder = Folder::new();
+        fs::write(folder.at(FILE), "secret").unwrap();
+        for _ in 0..2 {
+            drop(open(&folder.0).unwrap());
+        }
+        let lines = lines_about(&folder.0);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].starts_with("WARN the state file is damaged"),
+            "{lines:?}"
+        );
+        assert!(lines[0].contains(ASIDE), "{lines:?}");
+        assert!(!lines[0].contains("secret"), "{lines:?}");
+    }
+}
+
+mod another_version {
+    use super::*;
+
+    fn is_newer(folder: &Folder, version: i64) {
+        let file = folder.at(FILE);
+        let given = open(&folder.0).err().unwrap();
+        let text = given.to_string();
+        assert!(text.contains(file.to_str().unwrap()), "{text}");
+        assert!(text.contains(&version.to_string()), "{text}");
+        assert_eq!(given, StateError::NewerSchema { file, version });
+    }
+
+    #[test]
+    fn given_a_newer_file_when_opened_then_it_is_refused_and_unchanged() {
+        let folder = filled();
+        // Another program's file is one too, and so is one that only a later SQLite can write.
+        let changes = "CREATE TABLE more (x); PRAGMA user_version = 3";
+        folder.sqlite().execute_batch(changes).unwrap();
+        let mut unwritable = fs::read(folder.at(FILE)).unwrap();
+        unwritable[18] = 3;
+        for bytes in [fs::read(folder.at(FILE)).unwrap(), unwritable] {
+            fs::write(folder.at(FILE), &bytes).unwrap();
+            fs::set_permissions(folder.at(FILE), Permissions::from_mode(0o644)).unwrap();
+            is_newer(&folder, 3);
+            assert!(fs::read(folder.at(FILE)).unwrap() == bytes);
+            assert_eq!(folder.files(), [(FILE.to_owned(), 0o644)]);
+        }
+    }
+
+    #[test]
+    fn given_a_newer_file_with_a_write_that_was_cut_off_then_it_stays_with_what_was_there() {
+        let folder = Folder::new();
+        let newer = filled();
+        newer
+            .sqlite()
+            .execute_batch("PRAGMA user_version = 9")
+            .unwrap();
+        let before = fs::read(newer.at(FILE)).unwrap();
+        let sqlite = newer.sqlite();
+        let cut_off = "PRAGMA cache_size = 1; BEGIN; DELETE FROM slots;
+            UPDATE events SET event = hex(zeroblob(9000))";
+        sqlite.execute_batch(cut_off).unwrap();
+        for name in [FILE, JOURNAL] {
+            fs::copy(newer.at(name), folder.at(name)).unwrap();
+        }
+        assert!(fs::read(folder.at(FILE)).unwrap() != before);
+        fs::set_permissions(folder.at(FILE), Permissions::from_mode(0o400)).unwrap();
+        is_newer(&folder, 9);
+        assert!(fs::read(folder.at(FILE)).unwrap() == before);
+    }
+
+    #[test]
+    fn given_a_newer_file_that_is_cut_short_when_opened_then_it_is_set_aside() {
+        let folder = filled();
+        folder
+            .sqlite()
+            .execute_batch("PRAGMA user_version = 9")
+            .unwrap();
+        let bytes = &fs::read(folder.at(FILE)).unwrap()[..5000];
+        fs::write(folder.at(FILE), bytes).unwrap();
+        assert_eq!(open(&folder.0).unwrap().set_aside, [folder.at(ASIDE)]);
+        assert_eq!(fs::read(folder.at(ASIDE)).unwrap(), bytes);
+    }
+
+    /// The folder holds the file that version 1 wrote.
+    fn with_version_1() -> Folder {
+        let folder = Folder::new();
+        fs::write(folder.at(FILE), include_bytes!("data/state-1.sqlite")).unwrap();
+        folder
+    }
+
+    fn holds_all_of_version_1(state: &State) {
+        for (id, events) in version_1::events() {
+            assert_eq!(events_of(state, &id), events);
+        }
+        assert_eq!(state.slots().unwrap(), version_1::slots());
+    }
+
+    fn version_and_paths(folder: &Folder) -> (u32, Vec<String>) {
+        let sqlite = folder.sqlite();
+        let version = sqlite.query_row("PRAGMA user_version", [], |row| row.get(0));
+        let mut select = sqlite.prepare("SELECT path FROM repository").unwrap();
+        let paths = select.query_map([], |row| row.get(0)).unwrap();
+        (version.unwrap(), paths.map(Result::unwrap).collect())
+    }
+
+    #[test]
+    fn a_file_of_version_1_is_migrated_and_keeps_every_event_and_slot() {
+        let folder = with_version_1();
+        // The second time it is there already.
+        for _ in 0..2 {
+            holds_all_of_version_1(&folder.open());
+            assert_eq!(version_and_paths(&folder), (2, vec!["/repo".to_owned()]));
+            assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
+        }
+        let (id, events) = marked();
+        let mut state = folder.open();
+        state.add(&id, &events[1..]).unwrap();
+        assert_eq!(events_of(&folder.open(), &id).last(), events.last());
+    }
+
+    #[test]
+    fn given_a_migration_that_was_cut_off_when_opened_then_it_is_done_again_and_nothing_is_lost() {
+        let (folder, copy) = (with_version_1(), Folder::new());
+        let sqlite = folder.sqlite();
+        let migrate = "PRAGMA cache_size = 1; BEGIN; CREATE TABLE repository (path TEXT);
+            PRAGMA user_version = 2; UPDATE events SET event = hex(zeroblob(9000))";
+        sqlite.execute_batch(migrate).unwrap();
+        for name in [FILE, JOURNAL] {
+            fs::copy(folder.at(name), copy.at(name)).unwrap();
+        }
+        assert!(fs::read(copy.at(FILE)).unwrap() != include_bytes!("data/state-1.sqlite"));
+        holds_all_of_version_1(&copy.open());
+        assert_eq!(version_and_paths(&copy).0, 2);
+    }
+
+    #[test]
+    fn given_a_damaged_file_of_version_1_when_opened_then_it_is_set_aside_as_it_was() {
+        for change in [
+            "CREATE TABLE more (x)",
+            "INSERT INTO slots VALUES ('', 'no id', 7)",
+            // What version 2 has, under the older number.
+            "CREATE TABLE repository (path TEXT NOT NULL) STRICT",
+        ] {
+            let folder = with_version_1();
+            folder.sqlite().execute_batch(change).unwrap();
+            let before = fs::read(folder.at(FILE)).unwrap();
+            assert_eq!(open(&folder.0).unwrap().set_aside, [folder.at(ASIDE)]);
+            assert!(fs::read(folder.at(ASIDE)).unwrap() == before, "{change}");
+        }
+    }
+
+    #[test]
+    fn the_file_names_the_repository_it_was_last_opened_for() {
+        let folder = filled();
+        assert_eq!(version_and_paths(&folder), (2, vec!["/repo".to_owned()]));
+        let before = fs::read(folder.at(FILE)).unwrap();
+        drop(folder.open());
+        assert!(fs::read(folder.at(FILE)).unwrap() == before);
+        let odd = Path::new(OsStr::from_bytes(b"/a'\xff"));
+        drop(State::open(&folder.0, odd).unwrap());
+        assert_eq!(
+            version_and_paths(&folder),
+            (2, vec!["/a'\u{fffd}".to_owned()])
+        );
+    }
+}
+
+mod unreadable_events {
+    use super::*;
+
+    /// What is left after this change to the file.
+    fn after(change: &str) -> StoredEvents {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let id = marked().0;
+        state.add(&id, &all()).unwrap();
+        assert_eq!(folder.sqlite().execute(change, []).unwrap(), 1, "{change}");
+        // It is there after a restart too, and in no other Pull request.
+        let stored = folder.open().events(&id).unwrap();
+        assert_eq!(state.events(&id).unwrap(), stored);
+        assert_eq!(events_of(&state, &pull_request('a', 'c')), []);
+        stored
+    }
+
+    fn all() -> Vec<Event> {
+        vec![
+            at(1, opened(&KEYS, "x")),
+            at(2, EventKind::UnderstoodSet(key("tests"))),
+            at(3, EventKind::MarkerMoved(key("tests"))),
+            at(4, opened(&KEYS, "y")),
+        ]
+    }
+
+    #[test]
+    fn given_an_event_that_cant_be_read_then_it_is_counted_and_the_others_come_back() {
+        let spoil = "UPDATE events SET event = 'x' WHERE id =";
+        let cases = [
+            (format!("{spoil} 1"), 0, (1, 0)),
+            (format!("{spoil} 2"), 1, (0, 1)),
+            (format!("{spoil} 3"), 2, (0, 1)),
+            (format!("{spoil} 4"), 3, (1, 0)),
+            // No text at all, which SQLite doesn't look at.
+            (
+                "UPDATE events SET event = CAST(x'ff' AS TEXT) WHERE id = 2".to_owned(),
+                1,
+                (0, 1),
+            ),
+            // The row and its event disagree on the subject.
+            (
+                "UPDATE events SET subject = 'understood:code:a' WHERE id = 2".to_owned(),
+                1,
+                (0, 1),
+            ),
+            (
+                "UPDATE events SET subject = CAST(x'ff' AS TEXT) WHERE id = 2".to_owned(),
+                1,
+                (0, 1),
+            ),
+            (
+                "UPDATE events SET subject = NULL WHERE id = 2".to_owned(),
+                1,
+                (1, 0),
+            ),
+            (
+                "UPDATE events SET subject = 'understood:code:a' WHERE id = 1".to_owned(),
+                0,
+                (0, 1),
+            ),
+        ];
+        for (change, missing, counts) in cases {
+            let stored = after(&change);
+            let mut events = all();
+            events.remove(missing);
+            assert_eq!(stored.events, events, "{change}");
+            let given = (stored.unreadable_opened, stored.unreadable_others);
+            assert_eq!(given, counts, "{change}");
+        }
+    }
+
+    #[test]
+    fn given_no_event_that_can_be_read_then_each_is_counted() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let id = marked().0;
+        state.add(&id, &all()).unwrap();
+        folder
+            .sqlite()
+            .execute("UPDATE events SET event = 'x'", [])
+            .unwrap();
+        let expected = StoredEvents {
+            events: vec![],
+            unreadable_opened: 2,
+            unreadable_others: 2,
+        };
+        assert_eq!(state.events(&id), Ok(expected));
+    }
+
+    #[test]
+    fn given_a_mark_that_cant_be_read_when_it_is_made_again_then_all_can_be_read() {
+        let folder = filled();
+        let mut state = folder.open();
+        let (id, events) = marked();
+        let spoil = "UPDATE events SET event = 'x' WHERE id = 2";
+        folder.sqlite().execute(spoil, []).unwrap();
+        assert_eq!(state.events(&id).unwrap().unreadable_others, 1);
+        state.add(&id, &events[1..]).unwrap();
+        assert_eq!(events_of(&state, &id), events);
+    }
+
+    #[test]
+    fn given_narration_that_cant_be_read_then_no_log_line_holds_a_word_of_it() {
+        listen();
         let folder = Folder::new();
         let mut state = folder.open();
         let id = pull_request('a', 'b');
-        state
-            .add(&id, [&at(1, narrated("tests", "secret", "n"))])
-            .unwrap();
-        let spoil = "UPDATE events SET event = replace(event, '{\"key\"', '\"secret\", {\"key\"')";
+        let events = [
+            at(1, narrated("tests", "secret", "n")),
+            at(2, opened(&KEYS, "x")),
+        ];
+        state.add(&id, &events).unwrap();
+        assert_eq!(events_of(&state, &id), events);
+        let spoil = "UPDATE events SET event = replace(event, '{\"key\"', '\"secret\", {\"key\"')
+            WHERE id = 1";
         assert_eq!(folder.sqlite().execute(spoil, []).unwrap(), 1);
-        let error = state.events(&id).unwrap_err();
-        assert!(!format!("{error} {error:?}").contains("secret"));
-        assert_eq!(unavailable::<()>(Err(error)), folder.0);
+        let stored = state.events(&id).unwrap();
+        assert_eq!((stored.unreadable_opened, stored.unreadable_others), (0, 1));
+        assert_eq!(stored.events, events[1..]);
+        let line = format!(
+            "WARN events can't be read folder={:?} opened=0 others=1",
+            folder.0
+        );
+        assert_eq!(lines_about(&folder.0), [line]);
     }
 }
