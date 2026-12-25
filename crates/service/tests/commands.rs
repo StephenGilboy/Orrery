@@ -1034,6 +1034,27 @@ mod starting {
         only_repository(&world.service, other.folder(), &other_head);
     }
 
+    /// As one does that is dropped in the middle. The folder for its files is there after it.
+    #[test]
+    fn what_was_dropped_before_its_run_does_its_work_all_the_same() {
+        let (world, held) = World::holding(&["held"]);
+        let world = world.ready();
+        let (head, hold) = &held[0];
+        let pull_request = world.service.start_pull_request(head).unwrap();
+        world.service.call_off();
+        hold.let_go();
+        assert_eq!(pull_request.run(), Err(CALLED_OFF));
+        assert!(hold.now.lock().unwrap().0);
+        let all = world.files().parent().unwrap().to_owned();
+        let folders = || fs::read_dir(&all).unwrap().count();
+        let (other, before) = (another().0, folders());
+        let repository = world.service.start_repository(other.folder());
+        world.service.call_off();
+        assert_eq!(folders(), before);
+        assert_eq!(repository.run(), Err(OpenRepositoryError::CalledOff));
+        assert_eq!(folders(), before + 1);
+    }
+
     #[test]
     fn what_is_never_run_leaves_no_trace_and_the_next_open_works() {
         listen();
@@ -1043,7 +1064,7 @@ mod starting {
         world.open();
         let (other, other_head) = another();
         let everything = || {
-            let mut files: Vec<_> = fs::read_dir(&world.folder.0)
+            let mut files: Vec<_> = fs::read_dir(world.files().parent().unwrap())
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name())
                 .collect();
