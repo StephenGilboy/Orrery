@@ -60,7 +60,6 @@ impl Strata {
             let camera = Camera::whole(&self.scene, Angle::FIRST, self.distance, inside);
             let pixels_per_point = ui.pixels_per_point();
             painter.add(picture::of(&self.scene, &camera, pane, pixels_per_point));
-            let painter = painter.with_clip_rect(pane);
             labels::of_plates(&painter, &self.scene, &camera);
             labels::of_blocks(&painter, &self.scene, &camera);
         }

@@ -232,24 +232,18 @@ fn is_a_block_covered(scene: &Scene, camera: &Camera) -> bool {
     })
 }
 
-/// Whether two outlines without a dent overlap: no side of either has all of the one on one hand
-/// and all of the other on the other.
+/// Whether two outlines without a dent overlap, which they do unless all of one is outside a
+/// side of the other.
+/// Both go round from the far left corner by the far right one.
 fn overlap(one: &[Pos2; 4], other: &[Pos2; 4]) -> bool {
-    let is_parted_by_a_side = |of: &[Pos2; 4], from: &[Pos2; 4]| {
+    let is_outside_a_side = |of: &[Pos2; 4], outline: &[Pos2; 4]| {
         (0..4).any(|i| {
-            let across = (of[(i + 1) % 4] - of[i]).rot90();
-            let reach = |outline: &[Pos2; 4]| {
-                let ways = outline.map(|corner| across.dot(corner - of[i]));
-                ways.into_iter()
-                    .fold((f32::INFINITY, f32::NEG_INFINITY), |(least, most), way| {
-                        (least.min(way), most.max(way))
-                    })
-            };
-            let (own, others) = (reach(of), reach(from));
-            own.1 <= others.0 || others.1 <= own.0
+            let outward = (of[(i + 1) % 4] - of[i]).rot90();
+            let is_outside = |corner: &Pos2| outward.dot(*corner - of[i]) >= 0.0;
+            outline.iter().all(is_outside)
         })
     };
-    !is_parted_by_a_side(one, other) && !is_parted_by_a_side(other, one)
+    !is_outside_a_side(one, other) && !is_outside_a_side(other, one)
 }
 
 #[cfg(test)]

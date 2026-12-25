@@ -1,10 +1,10 @@
 //! The camera, worked out without drawing.
 
-use egui::{Rect, pos2, vec2};
+use egui::{Pos2, Rect, pos2, vec2};
 use service::map::{BlockState, PackageState, Scene};
 
 use super::super::scenes;
-use super::{Angle, Camera, Point, block_corners, corners_of, elevation};
+use super::{Angle, Camera, Point, block_corners, corners_of, elevation, overlap};
 
 fn lowered(mut scene: Scene) -> Scene {
     for block in &mut scene.blocks {
@@ -112,6 +112,33 @@ fn the_camera_goes_back_only_when_a_sheet_would_cover_a_block() {
     let near = scenes::pull_request_565();
     // Six widths of the map, which is 800 wide.
     assert!((Camera::distance(&near) - 6.0 * 790.0).abs() < 0.1);
+}
+
+#[test]
+fn no_sheet_covers_a_high_block_however_many_rows_there_are() {
+    for rows in 1..=24 {
+        let mut scene = scenes::crowd(5 * rows, 3 * rows, 3 * rows);
+        for block in &mut scene.blocks {
+            // As high as the Core makes one (D-70).
+            block.height = 30.0;
+        }
+        let distance = Camera::distance(&scene);
+        assert!(!is_a_sheet_in_the_way(&scene, distance), "{rows}");
+    }
+}
+
+#[test]
+fn two_outlines_overlap_unless_a_side_of_one_of_them_parts_them() {
+    let square = [[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]].map(Pos2::from);
+    let on_its_tip = |x: f32, y: f32| {
+        [[0.0, -5.0], [5.0, 0.0], [0.0, 5.0], [-5.0, 0.0]].map(|[a, b]| pos2(x + a, y + b))
+    };
+    // Off each corner of the square, where only a side of the other one can part them.
+    for (x, y) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+        let [apart, over] = [8.0, 7.0].map(|away| on_its_tip(away * x, away * y));
+        assert!(!overlap(&square, &apart) && !overlap(&apart, &square));
+        assert!(overlap(&square, &over) && overlap(&over, &square));
+    }
 }
 
 #[test]
