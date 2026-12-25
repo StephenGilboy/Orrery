@@ -493,8 +493,6 @@ mod dropping {
         assert_eq!(world.service.pull_request(), Some(before));
         assert_eq!(world.events(&held[0].0), []);
         assert_eq!(world.told(), 3);
-        // A call off is only for what has started.
-        world.service.call_off();
         world.service.open_pull_request(&held[0].0).unwrap();
     }
 

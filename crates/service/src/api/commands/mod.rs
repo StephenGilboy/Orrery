@@ -6,6 +6,7 @@ mod resume;
 
 use std::convert::Infallible;
 use std::fmt::Display;
+use std::mem;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -48,10 +49,12 @@ impl Service {
             if last.is_none_or(|last| last.repository != opened.checkout) {
                 self.remember(&opened, None);
             }
-            *self.shown() = Shown {
+            let next = Shown {
                 repository: Some(opened),
                 pull_request: None,
             };
+            // What was open can be large. It is let go after the lock, which readers wait for.
+            let _before = mem::replace(&mut *self.shown(), next);
             Ok(())
         })
     }
@@ -94,7 +97,8 @@ impl Service {
                 opened: Arc::new(opened),
                 walkthrough,
             };
-            self.shown().pull_request = Some(state.clone());
+            // Let go after the lock too.
+            let _before = self.shown().pull_request.replace(state.clone());
             Ok(state)
         })
     }
@@ -109,7 +113,7 @@ impl Service {
     }
 
     /// What was open when Orrery last ran. None if nothing was, or if the checkout can't be
-    /// opened any more.
+    /// opened any more. Like opening it, this can block for good on a pipe in its `.git`.
     pub fn last_opened(&self) -> Option<Recent> {
         let last = Recent::read(self.0.data.path())?;
         Repository::open(&last.repository).ok()?;
@@ -182,8 +186,9 @@ fn now() -> EventTime {
 mod tests {
     use std::fs;
     use std::path::PathBuf;
-    use std::sync::Barrier;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::mpsc::{Receiver, Sender, channel};
     use std::thread;
     use std::time::Duration;
 
@@ -191,6 +196,27 @@ mod tests {
     use crate::fixtures::PullRequestFixture;
     use crate::folder::DataFolder;
     use crate::open::open_pull_request;
+
+    /// One thread waits here for another. A test that would wait for good fails instead.
+    struct Signal(Mutex<Sender<()>>, Mutex<Receiver<()>>);
+
+    impl Signal {
+        fn new() -> Self {
+            let (sender, receiver) = channel();
+            Self(Mutex::new(sender), Mutex::new(receiver))
+        }
+
+        fn give(&self) {
+            self.0.lock().unwrap().send(()).unwrap();
+        }
+
+        fn wait(&self) {
+            let receiver = self.1.lock().unwrap();
+            receiver.recv_timeout(LIMIT).unwrap();
+        }
+    }
+
+    const LIMIT: Duration = Duration::from_secs(20);
 
     /// Two Repositories, and a service with a data folder of its own.
     struct World {
@@ -271,7 +297,7 @@ mod tests {
     #[test]
     fn one_that_is_done_before_a_later_one_is_opened_and_so_is_the_later_one() {
         let world = World::new();
-        let (reached, done) = (&Barrier::new(2), &Barrier::new(2));
+        let (reached, done) = (&Signal::new(), &Signal::new());
         // A fixture isn't for two threads, so the second has what it needs of its own.
         let (service, one) = (world.service.clone(), both(&world.one));
         let later = world.other.repository.folder().to_owned();
@@ -279,7 +305,7 @@ mod tests {
             let given = world.open_one(|| {
                 scope.spawn(move || {
                     let given = service.open_repository_with(&later, || {
-                        reached.wait();
+                        reached.give();
                         done.wait();
                         assert_eq!(open(&service), one);
                     });
@@ -288,7 +314,7 @@ mod tests {
                 reached.wait();
             });
             assert_eq!(given, Ok(()));
-            done.wait();
+            done.give();
         });
         assert_eq!(open(&world.service), both(&world.other));
     }
@@ -303,6 +329,11 @@ mod tests {
         });
         assert_eq!(given, Err(OpenRepositoryError::CalledOff));
         let given = world.open_one(|| world.service.call_off());
+        assert_eq!(given, Err(OpenRepositoryError::CalledOff));
+        // It says so too if it couldn't have been opened.
+        let nowhere = world.data.join("nowhere");
+        let called_off = || world.service.call_off();
+        let given = world.service.open_repository_with(&nowhere, called_off);
         assert_eq!(given, Err(OpenRepositoryError::CalledOff));
         assert_eq!(open(&world.service), both(&world.other));
         assert!(world.service.pull_request().is_some());
@@ -320,17 +351,25 @@ mod tests {
         assert_eq!(given, Ok(()));
         assert_eq!(open(&world.service), both(&world.one));
     }
+    #[test]
+    fn a_call_off_drops_nothing_that_starts_after_it() {
+        let world = World::new();
+        world.service.call_off();
+        world.open_other();
+        assert_eq!(open(&world.service), both(&world.other));
+    }
+
     /// The folder's lock stands for a disk that is slow.
     #[test]
     fn while_an_open_is_stored_what_is_open_can_be_read_and_a_call_off_waits_for_the_end_of_it() {
         let world = World::new();
-        let opened = Arc::new(Barrier::new(2));
+        let (opened, go_on) = (Arc::new(Signal::new()), Arc::new(Signal::new()));
         let service = Service::with_opening(DataFolder::at(&world.data).unwrap(), || (), {
-            let opened = opened.clone();
+            let (opened, go_on) = (opened.clone(), go_on.clone());
             move |checkout, head, data| {
                 let given = open_pull_request(checkout, head, data);
-                opened.wait();
-                opened.wait();
+                opened.give();
+                go_on.wait();
                 given
             }
         });
@@ -340,11 +379,15 @@ mod tests {
         let folder = fs::File::open(files.unwrap()).unwrap();
         let (service, head) = (&service, &world.one.head.clone());
         thread::scope(|scope| {
+            // Its lock goes if this fails, so that the other threads can end.
+            let folder = folder;
             let running = scope.spawn(move || service.open_pull_request(head));
             opened.wait();
             folder.lock().unwrap();
-            opened.wait();
+            go_on.give();
+            let start = Instant::now();
             while service.0.turn.try_lock().is_ok() {
+                assert!(start.elapsed() < LIMIT);
                 thread::yield_now();
             }
             assert_eq!(service.pull_request(), None);
