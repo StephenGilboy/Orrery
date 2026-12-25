@@ -3,6 +3,7 @@ id: CORE-0003
 context: core
 epic: CORE
 title: Steps in Reading order
+status: done
 type: domain
 wave: 3
 branch: story/CORE-0003-steps
