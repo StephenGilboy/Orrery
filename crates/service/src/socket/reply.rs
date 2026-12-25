@@ -189,7 +189,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::fixtures::{PullRequestFixture, files_of_base};
+    use crate::fixtures::{PullRequestFixture, files_of_base, files_of_head};
     use crate::folder::DataFolder;
 
     #[test]
@@ -198,6 +198,12 @@ mod tests {
         let before = [&fixture.head];
         let later = fixture.repository.commit(&before, "back", &files_of_base());
         let later = later.unwrap();
+        // Of the same base as the first.
+        let beside = [&fixture.base];
+        let beside = fixture
+            .repository
+            .commit(&beside, "beside", &files_of_head());
+        let beside = beside.unwrap();
         let folder = fixture.repository.folder().join("data");
         let service = Service::new(DataFolder::at(Path::new(&folder)).unwrap(), || ());
         let checkout = fixture.repository.folder();
@@ -207,10 +213,12 @@ mod tests {
         assert_eq!(read(&|| ()).unwrap().pull_request, *first.id());
 
         let open_later = || drop(service.open_pull_request(&later).unwrap());
-        let refusal = read(&open_later).unwrap_err();
-        assert_eq!(refusal.reason, Reason::OpenedMeanwhile);
-        let words = "another Pull request was opened while the Step was read";
-        assert_eq!(refusal.words, words);
+        for other in [&beside, &later] {
+            let refusal = read(&|| drop(service.open_pull_request(other).unwrap())).unwrap_err();
+            assert_eq!(refusal.reason, Reason::OpenedMeanwhile);
+            let words = "another Pull request was opened while the Step was read";
+            assert_eq!(refusal.words, words);
+        }
 
         // Asking again helps, and the same one opened again is no other.
         let second = read(&open_later).unwrap().pull_request;

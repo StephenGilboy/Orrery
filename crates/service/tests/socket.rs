@@ -297,6 +297,15 @@ mod security {
         }
         let odd = [marker.as_bytes(), b"\xff"].concat();
         assert_eq!(world.refused(&odd).reason, Reason::NotAMessage);
+        // Bytes that are no UTF-8 inside a text, where a careless reader would replace them.
+        for (at, text) in [(3, "fee"), (4, "Weeks"), (4, "Claude")] {
+            let line = world.six()[at].to_string();
+            let (before, after) = line.split_once(text).unwrap();
+            for odd in [&b"\xff"[..], b"\xed\xa0\x80", b"\xc0\x80"] {
+                let line = [before.as_bytes(), odd, after.as_bytes()].concat();
+                assert_eq!(world.refused(&line).reason, Reason::NotAMessage);
+            }
+        }
         let words = world.refused(b"{\"message\":\"").words;
         assert_eq!(words, "EOF while parsing a string at line 1 column 12");
     }
@@ -543,6 +552,36 @@ mod messages {
         assert_eq!(changed["narration"]["text"], "The tests.");
         let state = world.service.pull_request().unwrap();
         assert_eq!(state.walkthrough.marker(), step(1));
+        // Nor does a read take the one for the other.
+        let given = world.ask(&json!({"message": "step", "step": 2}));
+        assert_eq!(&given["answer"]["step"]["step"], changed);
+        assert_eq!(
+            given["answer"]["step"]["files"].as_array().unwrap().len(),
+            5
+        );
+    }
+
+    #[test]
+    fn narration_is_kept_and_given_as_it_was_sent_and_a_later_one_takes_its_place() {
+        let world = World::new();
+        let understood = Command::SetUnderstood(step(1));
+        world.service.walk(&world.id, understood).unwrap();
+        for text in [
+            "First.",
+            " \t<b>\"Weeks\"</b>\n\n\u{202e}count \u{1b}[31m\u{e9}\u{1f4da} \n",
+        ] {
+            let by = " Claude \"3\" ";
+            let message = with(&with(&world.six()[4], "text", json!(text)), "by", json!(by));
+            let changed = world.ask(&message)["answer"]["changed"]["step"].clone();
+            let mut expected = untouched(1, "What changed", &lending(), true);
+            expected["understood"] = json!(true);
+            expected["narration"] = json!({"text": text, "by": by, "generated": true});
+            assert_eq!(changed, expected);
+            let steps = world.ask(&json!({"message": "steps"}));
+            assert_eq!(steps["answer"]["steps"]["steps"][0]["step"], expected);
+            let one = world.ask(&json!({"message": "step", "step": 1}));
+            assert_eq!(one["answer"]["step"]["step"], expected);
+        }
     }
 }
 
@@ -750,6 +789,32 @@ mod answers {
             (json!("// two"), json!(1), json!(false)),
         ];
         assert_eq!(ends, expected.each_ref().map(|(a, b, c)| (a, b, c)));
+    }
+
+    #[test]
+    fn each_line_of_three_changes_names_its_own_and_blanks_and_odd_names_stay_as_they_are() {
+        let path = "odd \"\u{202e}\tname\".rs";
+        let text = |body: &str| {
+            let one = |name| format!("fn {name}() {{\n{body}}}\n");
+            ["a", "b", "c"].map(one).concat()
+        };
+        let head = text("\tlet a = 1; \t\r\n");
+        let world = World::change(
+            &[FixtureFile::file(path, text(""))],
+            &[FixtureFile::file(path, head)],
+        );
+        let given = &world.ask(&json!({"message": "step", "step": 1}))["answer"]["step"];
+        let file = &given["files"][0];
+        assert_eq!(file["path"], path);
+        let names = [0, 1, 2].map(|at| &file["changes"][at]["function"]["id"]["name"]);
+        assert_eq!(names, ["a", "b", "c"]);
+        let lines = file["lines"]["runs"][0].as_array().unwrap().iter();
+        let added: Vec<_> = lines
+            .filter(|line| line["mark"] == "added")
+            .map(|line| (line["change"].clone(), line["text"].clone()))
+            .collect();
+        let text = json!("\tlet a = 1; \t\r");
+        assert_eq!(added, [0, 1, 2].map(|at| (json!(at), text.clone())));
     }
 
     #[test]
