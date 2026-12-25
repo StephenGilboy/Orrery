@@ -16,6 +16,7 @@ paths:
   - crates/service/tests/folder.rs
   - crates/service/tests/commands.rs
   - crates/core/src/walk/event.rs
+  - crates/core/src/walk/state.rs
   - crates/core/tests/walk.rs
 depends_on: [SVC-0001, CORE-0004]
 decisions: [D-10, D-20, D-49, D-50, D-52, D-53, D-65, D-82, D-84, D-89, D-91, D-92]
