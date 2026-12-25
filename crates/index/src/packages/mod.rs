@@ -202,9 +202,8 @@ fn split(path: &RepoPath) -> (PackageRoot, &str) {
     (folder, name)
 }
 
-/// A manifest's text, without the byte order mark that some editors put in front.
+/// A manifest's text.
 fn text_of(bytes: Option<&[u8]>) -> Result<&str, Reason> {
     let bytes = bytes.ok_or(Reason::NotRead)?;
-    let text = str::from_utf8(bytes).map_err(|_| Reason::NotParsed)?;
-    Ok(text.strip_prefix('\u{feff}').unwrap_or(text))
+    str::from_utf8(bytes).map_err(|_| Reason::NotParsed)
 }

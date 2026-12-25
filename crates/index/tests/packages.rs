@@ -219,6 +219,7 @@ mod cargo {
             "crates/?",
             "crates/[ab]",
             "crates/]",
+            "crates/[",
             "crates/{a",
             "crates/b}",
             "crates/(a",
@@ -404,11 +405,16 @@ mod cargo {
         let files = [
             ("a/Cargo.toml", cargo_workspace(r#""gone""#)),
             ("b/Cargo.toml", "[".to_owned()),
+            // Its words come after those of the others.
+            ("0/Cargo.toml", "[".to_owned()),
             ("Cargo.toml", cargo_workspace(r#""gone""#)),
         ];
         let found = find(&commit(&files));
         let places: Vec<_> = found.problems.iter().map(|p| p.place.as_str()).collect();
-        assert_eq!(places, ["Cargo.toml", "a/Cargo.toml", "b/Cargo.toml"]);
+        assert_eq!(
+            places,
+            ["0/Cargo.toml", "Cargo.toml", "a/Cargo.toml", "b/Cargo.toml"]
+        );
     }
 
     #[test]
@@ -556,6 +562,12 @@ mod security {
         let hundred = "ä".repeat(100);
         assert_eq!(what(100), format!("{start}\"{hundred}\""));
         assert_eq!(what(101), format!("{start}\"{hundred}…\""));
+        // A cut one is escaped too.
+        let turned = cargo_workspace(&format!("\"\u{202e}{hundred}\""));
+        let found = find(&commit(&[("Cargo.toml", turned)]));
+        let cut = "ä".repeat(99);
+        let problem = format!("{start}\"\\u{{202e}}{cut}…\"");
+        assert_eq!(problems(&found), [problem]);
     }
 
     #[test]
