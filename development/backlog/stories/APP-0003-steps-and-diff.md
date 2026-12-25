@@ -3,6 +3,7 @@ id: APP-0003
 context: app
 epic: APP
 title: Step list, Narration and diff
+status: done
 type: shell
 wave: 7
 branch: story/APP-0003-steps-and-diff

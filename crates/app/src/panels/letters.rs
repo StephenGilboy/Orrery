@@ -61,6 +61,25 @@ impl Letters {
 }
 
 impl Letters {
+    /// A text of several lines, whose breaks stay. A tab is four spaces.
+    pub(super) fn text(&mut self, ui: &Ui, text: &str, color: Color32) -> LayoutJob {
+        let mut job = LayoutJob::default();
+        for (i, line) in text.split('\n').enumerate() {
+            let line = whole_line(line);
+            let line = self.drawn(ui, &line, color);
+            if i > 0 {
+                let plain = TextFormat::simple(self.font.clone(), color);
+                job.append("\n", 0.0, plain);
+            }
+            for part in &line.sections {
+                let bytes = part.byte_range.start.0..part.byte_range.end.0;
+                let text = line.text.get(bytes).unwrap_or_default();
+                job.append(text, part.leading_space, part.format.clone());
+            }
+        }
+        job
+    }
+
     /// The pieces of a row of a diff, each with its place from the start of the row. A letter
     /// that the font of the code lacks comes from another one, where two beside each other can be
     /// wider than each alone. So each is a piece by itself.
@@ -135,6 +154,21 @@ fn tried(ui: &Ui, font: &FontId, c: char) -> Option<f32> {
         .all(Option::is_some)
         .then_some(width)
         .flatten()
+}
+
+/// A line of a text without the carriage return at its end, which belongs to the line break of
+/// Windows, and with spaces for its tabs.
+fn whole_line(line: &str) -> String {
+    line.strip_suffix('\r').unwrap_or(line).replace('\t', TAB)
+}
+
+/// The same for a text of several lines, whose breaks stay.
+pub(super) fn told_lines(text: &str) -> String {
+    let lines: Vec<_> = text
+        .split('\n')
+        .map(|line| told(&whole_line(line)))
+        .collect();
+    lines.join("\n")
 }
 
 /// The text for the accessibility tree: with the number of each mark and of each blank that isn't

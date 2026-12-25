@@ -1,15 +1,15 @@
 //! The diff pane: the changed lines of the current Step, File by File.
 
-use egui::accesskit::Role;
+use egui::accesskit::{Live, Role};
 use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::LineMark;
 use service::api::queries::StepDiff;
 
-use super::draw::focus_ring_at;
+use super::draw::{Look, fit, focus_ring_at, write};
 use super::letters::{Letters, told};
 use super::rows::{self, Item, LETTERS, Row, Rows, TAB, Widths};
 use super::scroll::ROW;
-use super::{DiffPane, Panes, draw};
+use super::{DiffPane, Panes, Read, draw, is_focus_lost, words};
 use crate::look;
 
 /// How high the letters of the diff are.
@@ -56,8 +56,8 @@ impl Columns {
     }
 }
 
-/// Draws the pane.
-pub(super) fn show(panes: &mut Panes, ui: &mut Ui) {
+/// Draws the pane. Gives whether to try again to read the diff.
+pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> bool {
     let Panes {
         state, fonts, diff, ..
     } = panes;
@@ -68,20 +68,48 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) {
     if pane.clicked() {
         pane.request_focus();
     }
-    diff.stops = vec![pane.id];
+    let mut stops = vec![pane.id];
 
     let inside = UiBuilder::new().max_rect(room);
     let mut ui = ui.new_child(inside.accessibility_parent(pane.id));
     ui.shrink_clip_rect(room);
     draw::set_up(&mut ui);
     ui.painter().rect_filled(room, 0, look::PANE);
-    lines(diff, &mut fonts.code, &mut ui, room);
+    let mut is_again = false;
+    if let Read::Done(_) = diff.diff {
+        lines(diff, &mut fonts.code, &mut ui, room);
+    } else {
+        let inside = UiBuilder::new().max_rect(room.shrink(20.0));
+        let mut place = ui.new_child(inside);
+        place.spacing_mut().item_spacing.y = 12.0;
+        let text = match &diff.diff {
+            Read::Failed(reason) => words::unreadable(reason),
+            _ => words::READING.to_owned(),
+        };
+        let job = fonts.text.drawn(&place, &text, look::TEXT);
+        let width = place.available_width();
+        let line = write(&mut place, fit(job, width, usize::MAX), &told(&text));
+        place.ctx().accesskit_node_builder(line.id, |node| {
+            node.set_live(Live::Polite);
+        });
+        if let Read::Failed(_) = diff.diff {
+            let name = "Try again";
+            let button = draw::button(&mut place, name, name, Look::Other);
+            stops.push(button.id);
+            is_again = button.clicked();
+        }
+    }
+    if is_focus_lost(&ui, &diff.stops, &stops) {
+        pane.request_focus();
+    }
+    diff.stops = stops;
     focus_ring_at(&ui, &pane, room.shrink(2.0));
+    is_again
 }
 
 /// Lays out what is in view, and nothing else.
 fn lines(pane: &mut DiffPane, letters: &mut Letters, ui: &mut Ui, room: Rect) {
-    let Some(diff) = &pane.diff else {
+    let Read::Done(diff) = &pane.diff else {
         return;
     };
     let pixels_per_point = ui.pixels_per_point();
@@ -146,6 +174,7 @@ impl Shown<'_> {
             (_, Some(LineMark::Added { .. })) => (look::ADDED, look::ADDED_TEXT),
             (_, Some(LineMark::Removed { .. })) => (look::REMOVED, look::REMOVED_TEXT),
             (Item::Path(_), _) => (look::TILE, look::TEXT),
+            (Item::Happened(_), _) => (look::TILE, look::SECONDARY_TEXT),
             (Item::Line { .. }, _) => (look::PANE, look::TEXT),
             _ => (look::PANE, look::SECONDARY_TEXT),
         };
