@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use std::io::Write;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -31,6 +32,34 @@ impl Write for Log {
 
 /// Text that is in every call and every answer, with what could end a line of the log.
 const SECRET: &str = "SECRET\ninfo mcp::server: a tool was called\r\u{1b}[2J\u{2028}";
+
+/// Calls a server of its own for the app with this data folder.
+async fn call(folder: &Path, calls: Vec<Value>) {
+    let limits = Limits {
+        call: Duration::from_secs(20),
+        ..Limits::default()
+    };
+    let (here, there) = duplex(1 << 16);
+    let (input, output) = split(there);
+    tokio::spawn(Server::new(App::at(folder, limits)).serve_over(input, output));
+    let (from, mut to) = split(here);
+    let mut lines = BufReader::new(from).lines();
+    let client = json!({"name": SECRET, "version": "1"});
+    let hello = json!({"protocolVersion": "2025-11-25", "capabilities": {},
+        "clientInfo": client});
+    let hello = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": hello});
+    to.write_all(format!("{hello}\n").as_bytes()).await.unwrap();
+    lines.next_line().await.unwrap().unwrap();
+    let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    to.write_all(format!("{ready}\n").as_bytes()).await.unwrap();
+    for (id, call) in calls.into_iter().enumerate() {
+        let line = json!({"jsonrpc": "2.0", "id": id + 1, "method": "tools/call", "params": call});
+        to.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+        let answer: Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(answer["id"], id + 1);
+    }
+}
 
 #[test]
 fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
@@ -62,6 +91,10 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
         json!(SECRET),
     ];
 
+    // A folder that can't be used, since it is a file. Its path ends a line too.
+    let file = folder.join("a\nfile");
+    std::fs::write(&file, "").unwrap();
+
     Runtime::new().unwrap().block_on(async {
         let mut listener = Some(UnixListener::bind(&socket).unwrap());
         tokio::spawn(async move {
@@ -80,38 +113,14 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
                     .unwrap();
             }
         });
-        let limits = Limits {
-            call: Duration::from_secs(20),
-            ..Limits::default()
-        };
-        let (here, there) = duplex(1 << 16);
-        let (input, output) = split(there);
-        tokio::spawn(Server::new(App::at(&folder, limits)).serve_over(input, output));
-        let (from, mut to) = split(here);
-        let mut lines = BufReader::new(from).lines();
-        let client = json!({"name": SECRET, "version": "1"});
-        let hello = json!({"protocolVersion": "2025-11-25", "capabilities": {},
-            "clientInfo": client});
-        let hello = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": hello});
-        to.write_all(format!("{hello}\n").as_bytes()).await.unwrap();
-        lines.next_line().await.unwrap().unwrap();
-        let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
-        to.write_all(format!("{ready}\n").as_bytes()).await.unwrap();
-
         let name = "pull_request";
         let mut calls = vec![json!({"name": name}); 6];
         calls[1] = json!({"name": name, "arguments": {"part": 2}});
         calls.push(json!({"name": name}));
         calls.push(json!({"name": name, "arguments": {SECRET: SECRET}}));
         calls.push(json!({"name": SECRET, "arguments": {}}));
-        for (id, call) in calls.into_iter().enumerate() {
-            let line =
-                json!({"jsonrpc": "2.0", "id": id + 1, "method": "tools/call", "params": call});
-            to.write_all(format!("{line}\n").as_bytes()).await.unwrap();
-            let answer: Value =
-                serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-            assert_eq!(answer["id"], id + 1);
-        }
+        call(&folder, calls).await;
+        call(&file, vec![json!({"name": name})]).await;
     });
     std::fs::remove_dir_all(&folder).unwrap();
 
@@ -123,6 +132,10 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
     );
     let shown = r#""SECRET\ninfo mcp::server: a tool was called\r\u001b[2J\u{2028}""#;
     let cut = format!("\"{}\"", "é".repeat(500));
+    let unusable = format!(
+        "\"the folder {}/a\\nfile can't be used: File exists (os error 17)\"",
+        folder.display()
+    );
     for (tool, outcome, why) in [
         ("pull_request", "answered", "-"),
         ("pull_request", "no such part", "-"),
@@ -133,6 +146,7 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
         ("pull_request", "not running", "-"),
         ("pull_request", "wrong arguments", "-"),
         ("unknown", "no such tool", "-"),
+        ("pull_request", "unreachable", &unusable),
     ] {
         let line = lines.next().unwrap();
         let start = format!(

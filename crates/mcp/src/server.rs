@@ -50,7 +50,9 @@ impl Server {
         input: impl AsyncRead + Send + Unpin + 'static,
         output: impl AsyncWrite + Send + Unpin + 'static,
     ) -> Result<(), Error> {
-        let serving = self.serve((input, output)).await.map_err(Error::other)?;
+        // The error itself can hold the whole of what the client sent.
+        let serving = self.serve((input, output)).await;
+        let serving = serving.map_err(|_| Error::other("the client did not start as MCP does"))?;
         serving.waiting().await.map_err(Error::other)?;
         Ok(())
     }

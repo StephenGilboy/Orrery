@@ -21,7 +21,8 @@ pub struct App {
 /// What a call may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// How long, all in all. The Claude app was seen to wait for 90 seconds.
+    /// How long the app may take, all in all. The Claude app was seen to wait for 90 seconds. The
+    /// folder is looked for before that, and nothing works if its drive hangs.
     pub call: Duration,
     /// For how long an app that is busy is asked again.
     pub busy: Duration,
@@ -125,10 +126,13 @@ fn unreachable(error: impl ToString) -> AskError {
 }
 
 async fn once(socket: &Path, line: &[u8], limit: u64) -> Result<Reply, AskError> {
-    let mut stream = match UnixStream::connect(socket).await {
-        Ok(stream) => stream,
-        Err(error) => return refused_by_the_system(&error),
-    };
+    match UnixStream::connect(socket).await {
+        Ok(stream) => over(stream, line, limit).await,
+        Err(error) => refused_by_the_system(&error),
+    }
+}
+
+async fn over(mut stream: UnixStream, line: &[u8], limit: u64) -> Result<Reply, AskError> {
     // A busy app closes without reading. What it says is there to be read all the same.
     let _ = stream.write_all(line).await;
     let mut reply = Vec::new();
@@ -179,6 +183,21 @@ mod tests {
     #[test]
     fn a_socket_with_too_many_waiting_is_a_busy_app() {
         let reply = refused_by_the_system(&ErrorKind::WouldBlock.into()).unwrap();
+        assert!(matches!(reply, Reply::Refused(no) if no.reason == Reason::Busy));
+    }
+
+    /// Over a socket it is a matter of time whether writing fails.
+    #[test]
+    fn the_answer_is_read_even_if_the_message_can_not_be_written() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let reply = runtime.block_on(async {
+            let (mut here, mut there) = UnixStream::pair().unwrap();
+            let busy = br#"{"refused":{"reason":"busy","words":""}}"#;
+            there.write_all(&[&busy[..], b"\n"].concat()).await.unwrap();
+            drop(there);
+            assert!(here.write_all(b"x").await.is_err());
+            over(here, b"x", 1_000).await.unwrap()
+        });
         assert!(matches!(reply, Reply::Refused(no) if no.reason == Reason::Busy));
     }
 }

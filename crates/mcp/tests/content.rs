@@ -1,8 +1,9 @@
 //! How a long text is cut into parts.
 #![cfg(test)]
 
-use mcp::content::{Part, cut};
+use mcp::content::{Content, Part, cut};
 use proptest::prelude::*;
+use serde_json::json;
 
 /// All the parts, asked for one at a time as Claude does.
 fn parts(text: &str, limit: usize) -> Vec<Part<'_>> {
@@ -44,6 +45,27 @@ fn a_character_is_never_cut_and_counts_as_json_writes_it() {
     assert_eq!(texts("\u{1}\u{1}", 12), ["\u{1}\u{1}"]);
     // Those that JSON has a short form for.
     assert_eq!(texts("\\\r\t\u{8}\u{c}", 10), ["\\\r\t\u{8}\u{c}"]);
+}
+
+#[test]
+fn a_name_is_a_json_string_wherever_it_stands() {
+    let id = json!({"base": "1".repeat(40), "head": "2".repeat(40)});
+    let totals = json!({"files": 1, "added": 1, "removed": 1});
+    let answer = json!({"pull_request": id, "number": null,
+        "title": "t\"\\\n\r\t\u{1b}\u{85}",
+        "sections": [{"heading": "h\"\n", "text": "x\n\ny\n\n"}],
+        "code": totals, "tests": totals, "paper_trail": totals,
+        "problems": [{"what": "w\"\n", "place": "p\"\n", "count": 2}]});
+    let content = Content::of_pull_request(&serde_json::from_value(answer).unwrap());
+    let lines = [
+        r#"Title: "t\"\\\n\r\t\u001b\u0085""#,
+        r#"Section "h\"\n":"#,
+        "| x",
+        "| ",
+        "| y",
+        r#"Problem: "w\"\n" at "p\"\n", 2 times"#,
+    ];
+    assert_eq!(content.text(), lines.join("\n") + "\n");
 }
 
 #[test]
