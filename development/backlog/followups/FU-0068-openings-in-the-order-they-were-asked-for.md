@@ -1,6 +1,6 @@
 ---
 id: FU-0068
-picked_up_by: "APP-0005"
+picked_up_by: "SVC-0006"
 status: "open"
 ---
 
@@ -8,4 +8,6 @@ The window's shell (APP-0004) numbers its asks and goes by these numbers when an
 
 Each opening needs a thread of its own, because one can block for good. Two threads can start in either order. What would settle it: one thread takes the asks in turn, and the service gives out the number of an opening apart from doing it, so that this thread takes the number and another one opens. `open_pull_request` copies the open Repository under the same lock as it takes the number, and the two have to stay together. That is a change in `crates/service/src/api/commands`. It can wait for the disk for up to five seconds, so the window's own thread can't do it.
 
-Two more things that APP-0005 wants need `crates/app/src/shell`: reopening the last Pull request without the list in between, and Return on a Files Block, which `Strata::show` gives back and the shell passes over. Both paths are in the story now.
+What the thread does that takes the asks is in the notes of APP-0005 (D-101), and one of its acceptance lines holds the order. This follow-up is done only when both stories are.
+
+Two more things that APP-0005 wants need `crates/app/src/shell`: reopening the last Pull request without the list in between, and Return on a Files Block, which `Strata::show` gives back and the shell passes over. That path is in APP-0005.
