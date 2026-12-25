@@ -1,4 +1,126 @@
 //! What the window and the Narrator may ask.
+//!
+//! Both hold one [`Service`], and change things only through its commands (D-92). `app` and `mcp`
+//! know no other crate than this one, so every type that a call names is passed on here.
 
 pub mod commands;
 pub mod queries;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::folder::DataFolder;
+use crate::open::{OpenError, OpenedPullRequest, open_pull_request};
+
+pub use core_rules::model::{CommitId, PullRequestId};
+pub use core_rules::steps::StepNumber;
+pub use core_rules::walk::{
+    Command, Narration, NarratorName, Progress, WalkError, WalkStep, Walkthrough,
+};
+pub use git::repo::RepoError;
+pub use store::state::{Recent, StateError};
+
+/// The one handle on what is open. A copy of it is the same handle, for another thread.
+#[derive(Clone)]
+pub struct Service(Arc<Shared>);
+
+struct Shared {
+    data: DataFolder,
+    listener: Box<dyn Fn() + Send + Sync>,
+    opening: Box<Opening>,
+    /// Taken before `shown`, by whoever changes something.
+    turn: Mutex<Turn>,
+    /// Only written by who has `turn`, and only held to copy or swap.
+    shown: Mutex<Shown>,
+}
+
+/// Opens a Pull request, from the checkout, the head and the Repository's folder.
+type Opening =
+    dyn Fn(&Path, &CommitId, &Path) -> Result<OpenedPullRequest, OpenError> + Send + Sync;
+
+struct Turn {
+    /// The number of the open that started last.
+    last: u64,
+    /// The result of every open up to this number is dropped.
+    dropped: u64,
+}
+
+#[derive(Default)]
+struct Shown {
+    repository: Option<OpenRepository>,
+    pull_request: Option<PullRequestState>,
+}
+
+#[derive(Clone)]
+struct OpenRepository {
+    /// Its real path, with no link in it.
+    checkout: PathBuf,
+    /// The folder for the files that are kept of it.
+    data: PathBuf,
+}
+
+/// The Pull request that is open, and where you are in it. A copy is cheap, and doesn't change.
+///
+/// Its id is in the summary (D-53).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PullRequestState {
+    /// All that is shown of it.
+    pub opened: Arc<OpenedPullRequest>,
+    /// Its Marker, its marks and its Narration.
+    pub walkthrough: Walkthrough,
+}
+
+impl PullRequestState {
+    /// The two Commits that tell it apart.
+    pub fn id(&self) -> &PullRequestId {
+        &self.opened.summary.id
+    }
+}
+
+impl Service {
+    /// Keeps everything in this folder. The listener is called once after each command that was
+    /// accepted, whoever sent it, on the thread that sent it. It may ask the service.
+    pub fn new(data: DataFolder, listener: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_opening(data, listener, open_pull_request)
+    }
+
+    /// The same with something around the opening of a Pull request, so that a test can hold it
+    /// back.
+    pub fn with_opening(
+        data: DataFolder,
+        listener: impl Fn() + Send + Sync + 'static,
+        opening: impl Fn(&Path, &CommitId, &Path) -> Result<OpenedPullRequest, OpenError>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        Self(Arc::new(Shared {
+            data,
+            listener: Box::new(listener),
+            opening: Box::new(opening),
+            turn: Mutex::new(Turn {
+                last: 0,
+                dropped: 0,
+            }),
+            shown: Mutex::default(),
+        }))
+    }
+
+    /// The Pull request that is open. It never waits for one that is being opened, nor for a disk.
+    pub fn pull_request(&self) -> Option<PullRequestState> {
+        self.shown().pull_request.clone()
+    }
+
+    fn turn(&self) -> MutexGuard<'_, Turn> {
+        lock(&self.0.turn)
+    }
+
+    fn shown(&self) -> MutexGuard<'_, Shown> {
+        lock(&self.0.shown)
+    }
+}
+
+/// What a thread that panicked leaves behind is whole, because it is only ever swapped as a whole.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
