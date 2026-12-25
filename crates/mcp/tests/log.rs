@@ -119,6 +119,13 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
         calls.push(json!({"name": name}));
         calls.push(json!({"name": name, "arguments": {SECRET: SECRET}}));
         calls.push(json!({"name": SECRET, "arguments": {}}));
+        let id = json!({"base": "1".repeat(40), "head": "2".repeat(40)});
+        let told = json!({"pull_request": id, "step": 1, "text": SECRET});
+        calls.push(json!({"name": "set_narration", "arguments": told}));
+        let path = json!({"side": "head", "path": SECRET, "name": SECRET});
+        calls.push(json!({"name": "function_source", "arguments": path}));
+        let path = json!({"side": "head", "path": format!("../{SECRET}"), "name": "a"});
+        calls.push(json!({"name": "function_source", "arguments": path}));
         call(&folder, calls).await;
         call(&file, vec![json!({"name": name})]).await;
     });
@@ -146,6 +153,9 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
         ("pull_request", "not running", "-"),
         ("pull_request", "wrong arguments", "-"),
         ("unknown", "no such tool", "-"),
+        ("set_narration", "not running", "-"),
+        ("function_source", "not running", "-"),
+        ("function_source", "no such function", "-"),
         ("pull_request", "unreachable", &unusable),
     ] {
         let line = lines.next().unwrap();

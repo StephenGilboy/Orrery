@@ -31,6 +31,9 @@ pub const PATIENCE: Limits = Limits {
     answer: 256_000_000,
 };
 
+/// The File of code that the fixture changes.
+pub const LOANS: &str = "crates/lending/src/loans.rs";
+
 /// How the copy of the Claude app that calls names itself.
 pub const CLAUDE: &str = "local-agent-mode-orrery";
 
@@ -188,6 +191,7 @@ impl Claude {
     pub async fn whole(&self, tool: &str, arguments: &Value) -> (Vec<Value>, String) {
         let mut parts = vec![self.ask(tool, arguments).await];
         while parts.last().unwrap().get("next").is_some() {
+            assert!(parts.len() < 100, "{tool} has no end");
             let mut arguments = arguments.clone();
             arguments["part"] = json!(parts.len() + 1);
             parts.push(self.ask(tool, &arguments).await);
