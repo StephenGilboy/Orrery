@@ -137,6 +137,32 @@ mod security {
     }
 
     #[test]
+    fn given_a_data_folder_that_was_opened_up_since_when_a_repository_is_opened_then_it_is_closed()
+    {
+        for found in [0o777, 0o755, 0o701] {
+            let folder = Folder::new();
+            let data = DataFolder::at(&folder.0).unwrap();
+            fs::set_permissions(&folder.0, Permissions::from_mode(found)).unwrap();
+            data.of_repository(Path::new("/")).unwrap();
+            assert_eq!(mode(&folder.0), 0o700);
+        }
+    }
+
+    #[test]
+    fn given_a_link_in_place_of_the_data_folder_since_then_nothing_is_made_behind_it() {
+        let folder = Folder::new();
+        let path = folder.with("data", 0o700);
+        let data = DataFolder::at(&path).unwrap();
+        fs::remove_dir(&path).unwrap();
+        let behind = folder.with("behind", 0o755);
+        symlink(&behind, &path).unwrap();
+        let error = data.of_repository(Path::new("/")).unwrap_err();
+        assert_eq!(error, FolderError::NotAFolder(path));
+        assert_eq!(mode(&behind), 0o755);
+        assert_eq!(fs::read_dir(&behind).unwrap().count(), 0);
+    }
+
+    #[test]
     fn given_something_else_in_place_of_the_data_folder_since_then_a_look_refuses_it() {
         let folder = Folder::new();
         let path = folder.with("data", 0o700);

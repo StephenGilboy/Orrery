@@ -87,6 +87,8 @@ impl DataFolder {
     pub fn of_repository(&self, checkout: &Path) -> Result<PathBuf, FolderError> {
         let real = checkout.canonicalize();
         let real = real.map_err(|error| unavailable(checkout, &error))?;
+        // Somebody may have opened it up since, or put another in its place.
+        close_to_others(&self.path, self.user)?;
         let all = self.folder_in(&self.path, REPOSITORIES)?;
         self.folder_in(&all, &key(&real))
     }
@@ -151,13 +153,24 @@ fn unavailable(folder: &Path, error: &std::io::Error) -> FolderError {
 mod tests {
     use super::*;
 
+    /// A new one. An earlier run may have left others.
+    fn data_folder() -> DataFolder {
+        let names = (0..).map(|at| env::temp_dir().join(format!("orrery-u{at}")));
+        let mut new = names.filter(|path| fs::create_dir(path).is_ok());
+        DataFolder::at(&new.next().unwrap()).unwrap()
+    }
+
     #[test]
     fn a_folder_with_the_right_mode_is_refused_to_anybody_but_its_owner() {
-        let path = env::temp_dir().join("orrery-u0");
-        let _ = fs::remove_dir_all(&path);
-        let owner = DataFolder::at(&path).unwrap();
+        let owner = data_folder();
+        for user in [owner.user.wrapping_add(1), owner.user.wrapping_sub(1)] {
+            refused_to(user, &owner);
+        }
+        fs::remove_dir_all(&owner.path).unwrap();
+    }
+
+    fn refused_to(user: u32, owner: &DataFolder) {
         let path = owner.path.clone();
-        let user = owner.user + 1;
         let other = DataFolder {
             user,
             ..owner.clone()
@@ -165,14 +178,17 @@ mod tests {
         let refused = |folder: &Path| FolderError::NotYours(folder.to_owned());
         assert_eq!(other.refuse_unless_closed(), Err(refused(&path)));
         assert_eq!(close_to_others(&path, user), Err(refused(&path)));
-
         let checkout = Path::new("/");
         let all = path.join(REPOSITORIES);
-        // The one that it finds there, and then the one inside it.
+        assert_eq!(other.of_repository(checkout), Err(refused(&path)));
+        assert!(!all.exists());
+
+        // Those inside, as if the data folder itself were theirs.
         let own = owner.of_repository(checkout).unwrap();
-        assert_eq!(other.of_repository(checkout), Err(refused(&all)));
-        let name = key(checkout);
-        assert_eq!(other.folder_in(&all, &name), Err(refused(&own)));
+        let error = other.folder_in(&path, REPOSITORIES).unwrap_err();
+        assert_eq!(error, refused(&all));
+        let error = other.folder_in(&all, &key(checkout)).unwrap_err();
+        assert_eq!(error, refused(&own));
 
         // With another mode it is refused as well, and not closed.
         for folder in [&own, &all, &path] {
@@ -182,7 +198,7 @@ mod tests {
             assert_eq!(mode, 0o755);
         }
         assert_eq!(owner.of_repository(checkout), Ok(own));
-        fs::remove_dir_all(&path).unwrap();
+        fs::remove_dir_all(&all).unwrap();
     }
 
     /// Some folder of the system has an owner and a group with two numbers.

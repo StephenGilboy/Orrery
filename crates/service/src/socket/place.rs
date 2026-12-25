@@ -38,7 +38,7 @@ impl Socket {
     /// replaced, and anything else that stands in its place is left as it is.
     ///
     /// The folder is looked at first, and never changed: from the moment that the socket is there
-    /// everybody who can enter the folder can connect.
+    /// everybody who can enter the folder can connect, on some systems whatever its own mode.
     pub fn bind(data: &DataFolder) -> Result<Self, SocketError> {
         let path = path_in(data);
         let bytes = path.as_os_str().as_bytes().len();

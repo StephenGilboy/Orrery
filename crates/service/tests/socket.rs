@@ -1253,7 +1253,7 @@ mod place {
             assert_eq!(fs::read(folder.0.join(LOCK)).unwrap(), b"mine");
         }
 
-        /// Whoever can enter the folder could connect, whatever the socket's own mode.
+        /// Whoever can enter the folder could connect, on some systems whatever the socket's own mode.
         #[test]
         fn given_a_folder_that_was_opened_up_since_then_nothing_is_made_in_it() {
             let folder = Folder::new();
