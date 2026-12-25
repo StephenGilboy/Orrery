@@ -2,6 +2,10 @@
 //! written in the test. The first real call is APP-0005.
 #![cfg(test)]
 
+#[path = "panels/answers.rs"]
+mod answers;
+#[path = "shell/opening.rs"]
+mod opening;
 #[path = "shell/window.rs"]
 mod window;
 
@@ -14,7 +18,7 @@ use service::api::queries::CommitsError;
 use service::api::{CommitError, RepoError};
 use service::folder::FolderError;
 
-use window::{Ask, Window, commit, commits, window, window_of};
+use window::{Ask, FIELD, Window, commit, commits, window, window_of};
 
 const OPEN: &str = "Open a repository";
 const ANOTHER: &str = "Open another repository";
@@ -140,9 +144,12 @@ mod the_list {
         let mut window = window();
         let asked = window.choose("/code/polyphony");
         window.repository(asked, "/code/polyphony", Ok(()));
-        assert_eq!(window.buttons(), [ANOTHER]);
+        assert_eq!(window.buttons(), [ANOTHER, "Open"]);
         let reading = "Reading the commits";
-        assert_eq!(window.told(), ["polyphony", "Pick a pull request", reading]);
+        assert_eq!(
+            window.told(),
+            ["polyphony", "Pick a pull request", FIELD, reading]
+        );
         assert!(window.is_said_aloud(reading));
 
         let asked = window.list_asked();
@@ -154,20 +161,23 @@ mod the_list {
         assert_eq!(rows[0], "#129, Change 129, 0000129");
         assert_eq!(rows[1], "Written on main, 0000007");
         assert_eq!(rows[29], "#100, Change 100, 0000100");
-        assert_eq!(window.told(), ["polyphony", "Pick a pull request"]);
-        assert_eq!(window.focused().as_deref(), Some("Commits"));
+        assert_eq!(window.told(), ["polyphony", "Pick a pull request", FIELD]);
+        assert_eq!(window.focused().as_deref(), Some(FIELD));
         let drawn = ["#129", "Change 129", "0000129"].map(|text| window.place_of(text));
         assert!(drawn[0].max.x < drawn[1].min.x && drawn[1].max.x < drawn[2].min.x);
         assert_eq!(window.asked(), []);
     }
 
     #[test]
-    fn a_repository_with_no_commit_says_so_and_the_focus_is_on_the_one_button() {
+    fn a_repository_with_no_commit_says_so_and_the_focus_is_on_the_field() {
         let mut window = Window::with(vec![]);
         let none = "This repository has no commit yet.";
-        assert_eq!(window.told(), ["polyphony", "Pick a pull request", none]);
+        assert_eq!(
+            window.told(),
+            ["polyphony", "Pick a pull request", FIELD, none]
+        );
         assert!(window.is_said_aloud(none));
-        assert_eq!(window.focused().as_deref(), Some(ANOTHER));
+        assert_eq!(window.focused().as_deref(), Some(FIELD));
         window.press(Key::ArrowDown);
         assert_eq!(window.rows(), [""; 0]);
     }
@@ -197,25 +207,26 @@ mod the_list {
             assert_eq!(window.told().last(), Some(&told));
             assert!(window.is_said_aloud(&told));
             assert_eq!(window.color_of(&told), look::REMOVED_TEXT);
-            assert_eq!(window.focused().as_deref(), Some(ANOTHER));
+            assert_eq!(window.focused().as_deref(), Some(FIELD));
         }
     }
 
     #[test]
     fn the_arrows_and_page_keys_move_the_selection_and_keep_it_in_view() {
         let mut window = Window::with(commits(30));
+        window.tab_to("Commits");
         let row = |number: u32| (format!("#{number}, Change {number}, 0000{number}"), true);
         assert_eq!(window.selected(), row(129));
-        // 746 points have 18 rows, and a page is one less.
+        // 692 points have 17 rows, and a page is one less.
         let moves = [
             (Key::ArrowUp, 129),
             (Key::ArrowDown, 128),
             (Key::ArrowDown, 127),
             (Key::ArrowUp, 128),
-            (Key::PageDown, 111),
+            (Key::PageDown, 112),
             (Key::PageDown, 100),
             (Key::ArrowDown, 100),
-            (Key::PageUp, 117),
+            (Key::PageUp, 116),
             (Key::PageUp, 129),
         ];
         for (key, number) in moves {
@@ -233,6 +244,7 @@ mod the_list {
     #[test]
     fn the_list_of_another_repository_starts_at_its_first_row() {
         let mut window = Window::with(commits(30));
+        window.tab_to("Commits");
         window.press(Key::PageDown);
         window.press(Key::PageDown);
         window.open_with(commits(30));
@@ -245,6 +257,7 @@ mod the_list {
     #[test]
     fn in_a_window_made_lower_the_selected_row_stays_in_view() {
         let mut window = Window::with(commits(30));
+        window.tab_to("Commits");
         for _ in 0..15 {
             window.press(Key::ArrowDown);
         }
@@ -256,24 +269,19 @@ mod the_list {
     }
 
     #[test]
-    fn a_click_selects_a_row_and_gives_the_list_the_focus() {
+    fn rows_that_were_scrolled_by_the_wheel_stay_when_a_line_comes_in_above_them() {
         let mut window = Window::with(commits(30));
-        window.button(ANOTHER).focus();
+        window.scroll_rows(300.0);
+        let (selected, is_in_view) = window.selected();
+        assert!(selected.starts_with("#129") && !is_in_view);
+        window.choose("/code/notes");
+        assert!(!window.selected().1);
+        window.tab_to("Commits");
         window.press(Key::ArrowDown);
-        assert_eq!(window.focused().as_deref(), Some(ANOTHER));
-        window.click_row("#127, Change 127, 0000127");
-        assert_eq!(window.selected().0, "#127, Change 127, 0000127");
-        assert_eq!(window.focused().as_deref(), Some("Commits"));
-    }
-
-    #[test]
-    fn tab_goes_from_the_list_to_the_button_and_back_with_a_line_around_each() {
-        let mut window = Window::with(commits(3));
-        for name in ["Commits", ANOTHER, "Commits"] {
-            assert_eq!(window.focused().as_deref(), Some(name));
-            assert!(window.has_a_ring(), "{name}");
-            window.press(Key::Tab);
-        }
+        assert_eq!(
+            window.selected(),
+            ("#128, Change 128, 0000128".to_owned(), true)
+        );
     }
 
     #[test]
@@ -286,7 +294,10 @@ mod the_list {
         assert_eq!(window.rows().len(), 30);
         window.repository(asked, "/code/notes", Err(not_a_repository("/code/notes")));
         let reason = "/code/notes is not a git checkout.";
-        assert_eq!(window.told(), ["polyphony", "Pick a pull request", reason]);
+        assert_eq!(
+            window.told(),
+            ["polyphony", "Pick a pull request", FIELD, reason]
+        );
         assert_eq!(window.rows().len(), 30);
         assert_eq!(window.asked(), []);
         window.assert_matches_stored("list");
@@ -340,7 +351,10 @@ mod late_answers {
         window.repository(other, "/code/other", Err(not_a_repository("/code/other")));
         window.repository(one, "/code/one", Ok(()));
         let told = window.told();
-        assert_eq!(told, ["one", "Pick a pull request", "Reading the commits"]);
+        assert_eq!(
+            told,
+            ["one", "Pick a pull request", FIELD, "Reading the commits"]
+        );
     }
 
     #[test]
@@ -484,9 +498,10 @@ fn a_window_of_any_size_draws_every_screen() {
 
 #[test]
 fn in_a_small_window_the_keys_still_reach_every_commit_and_the_button_starts_in_view() {
-    let mut window = window_of([150.0, 200.0]);
+    let mut window = window_of([150.0, 330.0]);
     window.open_with(commits(3));
     assert_eq!(window.button(ANOTHER).rect().min.x, 20.0);
+    window.tab_to("Commits");
     for number in [101, 100] {
         window.press(Key::PageDown);
         let (selected, is_in_view) = window.selected();
