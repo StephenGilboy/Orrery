@@ -25,7 +25,7 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 2 | PLAT-0002 Backlog lint and the readiness table | PLAT-0009 merged | no |
 | 2 | PLAT-0005 The worktree script | PLAT-0009 merged | no |
 | 2 | STO-0001 The cache keyed by blob | CORE-0001 merged | yes |
-| 3 | CORE-0003 Steps in Reading order | CORE-0002 and CORE-0006 merged | no |
+| 3 | CORE-0003 Steps in Reading order | CORE-0002 and CORE-0006 merged | yes |
 | 3 | CORE-0008 The wider grid | CORE-0005 merged | yes |
 | 3 | CORE-0009 The lines of a diff with some changes hidden | CORE-0005, CORE-0006 and CORE-0007 merged | no |
 | 3 | GIT-0001 The Diff between two Commits | GIT-0003 merged | yes |

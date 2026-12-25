@@ -1,10 +1,22 @@
 use thiserror::Error;
 
-use crate::model::{Hunk, RepoPath};
+use crate::change::functions::FunctionsError;
+use crate::model::{Hunk, ModelError, RepoPath};
 
 /// Why there are no Steps, or why a list of them is not the whole Diff.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum StepsError {
+    /// The Diff has no File, so there is no Step. It can still have problems, which say what was
+    /// left out of it.
+    #[error("the Diff has no File to show")]
+    EmptyChange,
+    /// The Function changes can't be told, because a Snapshot is not the right one.
+    #[error(transparent)]
+    Functions(#[from] FunctionsError),
+    /// The model refused a value that was worked out here, which would be a mistake in this
+    /// module.
+    #[error(transparent)]
+    Refused(#[from] ModelError),
     /// A Hunk of the Diff is left out.
     #[error("a Hunk of {path} is in no Step")]
     HunkNotCovered {
