@@ -194,12 +194,20 @@ fn place(line: Option<LineNumber>) -> String {
     line.map_or(".".to_owned(), |line| line.get().to_string())
 }
 
+/// Of the first four it is known only that one side is so. The other can be text that nobody is
+/// shown, and Claude has to know that.
 const fn no_lines(why: NoHunks) -> &'static str {
     match why {
-        NoHunks::Binary => "It has no lines: it is a binary file.",
-        NoHunks::TooLarge => "Its lines are not here: it is over 2 MB.",
-        NoHunks::Link => "It has no lines: it is a symbolic link.",
-        NoHunks::Submodule => "It has no lines: it is a commit of another repository.",
+        NoHunks::Binary => {
+            "Its lines are not here: before or after the change it is a binary file."
+        }
+        NoHunks::TooLarge => "Its lines are not here: before or after the change it is over 2 MB.",
+        NoHunks::Link => {
+            "Its lines are not here: before or after the change it is a symbolic link."
+        }
+        NoHunks::Submodule => {
+            "Its lines are not here: before or after the change it is a commit of another repository."
+        }
         NoHunks::Renamed => "It has no changed lines: it was moved, and its text is the same.",
         NoHunks::Mode => "It has no changed lines: only its mode changed.",
         NoHunks::Empty => "It has no lines: it is empty.",
