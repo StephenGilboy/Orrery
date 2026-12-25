@@ -2,7 +2,7 @@
 
 use tree_sitter::Node;
 
-use super::names::{is_comment, text};
+use crate::functions::names::{is_comment, text};
 
 /// `#[test]`, or one whose path ends in `::test`, such as `#[tokio::test]`.
 pub(super) fn is_test(item: Node, bytes: &[u8]) -> bool {

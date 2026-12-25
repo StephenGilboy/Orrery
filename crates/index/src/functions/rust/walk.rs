@@ -1,13 +1,13 @@
 //! The walk through the syntax tree. It never calls itself, however deep the tree is.
 
-use std::collections::HashMap;
 use std::mem::take;
 
-use core_rules::model::{LineRange, ModelError, ParsedFunction};
 use tree_sitter::{Node, Tree};
 
 use super::attributes::{is_cfg_test, is_test};
-use super::names::{inside, of_impl, short_enough, text};
+use super::names::of_impl;
+use crate::functions::found::{Found, Rows};
+use crate::functions::names::{inside, text};
 
 /// The attributes and the doc comment seen so far above the next item. Rows count from 0.
 #[derive(Default)]
@@ -19,17 +19,6 @@ struct Above {
     doc_is_last: bool,
     is_test: bool,
     is_cfg_test: bool,
-}
-
-/// What a File holds.
-#[derive(Default)]
-pub(super) struct Found {
-    /// In the order of the source, refused ones included.
-    pub(super) functions: Vec<Result<ParsedFunction, ModelError>>,
-    /// Places that could not be parsed, and Functions whose name is too long.
-    pub(super) errors: u32,
-    /// How many Functions have each name.
-    names: HashMap<String, u32>,
 }
 
 /// A module, trait, `impl` block or Function that we are in, or the File.
@@ -63,9 +52,7 @@ pub(super) fn functions(tree: &Tree, bytes: &[u8]) -> Found {
     let mut cursor = tree.walk();
     loop {
         let node = cursor.node();
-        if node.is_error() || node.is_missing() {
-            found.errors = found.errors.saturating_add(1);
-        }
+        found.look_for_an_error(node);
         let mut opened = None;
         let mut is_module = false;
         if let (Some(scope), Some(level)) = (scopes.last_mut(), levels.last_mut()) {
@@ -116,16 +103,13 @@ fn open(
         }
         _ => return None,
     };
-    let path = scope.path.as_ref().and_then(|path| inside(path, &name));
+    let path = scope
+        .path
+        .as_ref()
+        .and_then(|path| inside(path, "::", &name));
     if matches!(node.kind(), "function_item" | "function_signature_item") {
-        match path.as_ref().and_then(|path| found.numbered(path)) {
-            Some(name) => {
-                let is_test = above.is_test || scope.in_tests;
-                let function = function(node, &name, above, is_test);
-                found.functions.push(function);
-            }
-            None => found.errors = found.errors.saturating_add(1),
-        }
+        let is_test = above.is_test || scope.in_tests;
+        found.add(path.as_deref(), &rows(node, above), is_test);
     }
     Some(Scope {
         path,
@@ -133,43 +117,16 @@ fn open(
     })
 }
 
-impl Found {
-    /// The name as it is for the first Function that has it, `name#2` for the second. None if
-    /// the number makes it too long.
-    fn numbered(&mut self, name: &str) -> Option<String> {
-        let nth = self.names.entry(name.to_owned()).or_default();
-        *nth += 1;
-        short_enough(match *nth {
-            1 => name.to_owned(),
-            nth => format!("{name}#{nth}"),
-        })
+fn rows(function: Node, above: &Above) -> Rows {
+    let start = function.start_position().row;
+    let body = function.child_by_field_name("body");
+    Rows {
+        doc: above.doc,
+        first: above.first_attribute.unwrap_or(start),
+        start,
+        brace: body.map(|body| body.start_position().row),
+        end: function.end_position().row,
     }
-}
-
-/// The signature runs from the first attribute or the item to the line with the opening brace,
-/// and the body is the rest. One that is written on one line with its body is all body (D-47).
-fn function(
-    node: Node,
-    name: &str,
-    above: &Above,
-    is_test: bool,
-) -> Result<ParsedFunction, ModelError> {
-    let (start, end) = (node.start_position().row, node.end_position().row);
-    let first = above.first_attribute.unwrap_or(start);
-    let doc = above.doc.map(|(first, last)| lines(first, last));
-    let body = node.child_by_field_name("body");
-    let (signature, body) = match body.map(|body| body.start_position().row) {
-        Some(_) if start == end => (None, Some(lines(first, end)?)),
-        Some(brace) if brace < end => (Some(lines(first, brace)?), Some(lines(brace + 1, end)?)),
-        _ => (Some(lines(first, end)?), None),
-    };
-    ParsedFunction::new(name, doc.transpose()?, signature, body, is_test)
-}
-
-/// The lines from one row to another.
-fn lines(first: usize, last: usize) -> Result<LineRange, ModelError> {
-    let line = |row: usize| u32::try_from(row + 1).unwrap_or(u32::MAX);
-    LineRange::new(line(first), line(last))
 }
 
 impl Above {
