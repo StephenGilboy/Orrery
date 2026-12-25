@@ -138,7 +138,8 @@ impl Service {
     }
 }
 
-/// What a thread that panicked leaves behind is whole, because it is only ever swapped as a whole.
+/// What a thread that panicked leaves behind is whole, because nothing that sets it can panic
+/// halfway.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
