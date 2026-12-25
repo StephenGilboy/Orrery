@@ -1,4 +1,7 @@
+use core_rules::change::lines::LinesError;
+use core_rules::map::BlockId;
 use core_rules::model::FunctionId;
+use core_rules::steps::StepNumber;
 use git::commits::CommitError;
 use git::repo::RepoError;
 use thiserror::Error;
@@ -25,6 +28,12 @@ pub enum ReadError {
     /// No Pull request is open.
     #[error("no Pull request is open")]
     NotOpen,
+    /// The Pull request has no Step with this number.
+    #[error("there is no Step {0}")]
+    UnknownStep(StepNumber),
+    /// The Step has no change that was to be hidden.
+    #[error("{0} is no change of the Step")]
+    UnknownChange(BlockId),
     /// This Commit has no such Function, or its Functions weren't read.
     #[error("the {side} has no Function {:?} in {:?}", function.name.as_str(), function.path.as_str())]
     UnknownFunction {
@@ -36,4 +45,7 @@ pub enum ReadError {
     /// The Repository can't be read any more, or something in it is gone.
     #[error(transparent)]
     Repo(#[from] RepoError),
+    /// The Core refuses the texts of a File. No Repository is known that brings it.
+    #[error(transparent)]
+    Lines(#[from] LinesError),
 }

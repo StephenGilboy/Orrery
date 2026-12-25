@@ -3,6 +3,7 @@ id: SVC-0005
 context: service
 epic: SVC
 title: Queries
+status: done
 type: shell
 wave: 6
 branch: story/SVC-0005-queries

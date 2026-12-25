@@ -2,7 +2,7 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
@@ -13,13 +13,15 @@ use std::thread::{self, ThreadId};
 use std::time::Duration;
 
 use core_rules::map::{BlockId, PlateName};
-use git::fixtures::{Fixture, FixtureFile, ObjectKind};
+use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
 use service::api::commands::OpenPullRequestError;
-use service::api::queries::{CommitsError, LastRun, ReadError, Side};
+use service::api::queries::{
+    CommitsError, FileDiff, FileLines, LastRun, ReadError, Side, StepDiff,
+};
 use service::api::{
-    Command, CommitError, CommitId, FunctionId, Heading, Message, Narration, Progress,
-    PullRequestId, PullRequestNumber, PullRequestState, QualifiedName, RepoError, RepoPath,
-    Service, StepNumber,
+    ByteCount, Command, CommitError, CommitId, DiffLine, Extent, FileStatus, FunctionId, Heading,
+    LineMark, LineNumber, Message, Narration, NoHunks, Progress, PullRequestId, PullRequestNumber,
+    PullRequestState, QualifiedName, RepoError, RepoPath, Service, StepNumber,
 };
 use service::fixtures::{PullRequestFixture, files_of_base};
 use service::folder::DataFolder;
@@ -83,6 +85,30 @@ impl World {
         world
     }
 
+    /// The diff of a Step, with these changes hidden.
+    fn diff(&self, number: u32, hidden: &[&str], extent: Extent) -> Result<StepDiff, ReadError> {
+        self.service.diff(step(number), &ids(hidden), extent)
+    }
+
+    /// The Files of a Step with nothing hidden, three lines of context and this limit.
+    fn within(&self, number: u32, limit: u64, hidden: &[&str]) -> Vec<FileLines> {
+        let (hidden, limit) = (ids(hidden), ByteCount::new(limit));
+        let service = &self.service;
+        let diff = service.diff_within(step(number), &hidden, Extent::Context, limit);
+        diff.unwrap()
+            .files
+            .into_iter()
+            .map(|file| file.lines)
+            .collect()
+    }
+
+    /// The id of a File of the head.
+    fn blob(&self, path: &str) -> ObjectId {
+        let state = self.service.pull_request().unwrap();
+        let file = state.opened.head.file(&RepoPath::new(path).unwrap());
+        ObjectId::new(file.unwrap().blob().as_str())
+    }
+
     /// The text of a Function.
     fn text(&self, side: Side, path: &str, name: &str) -> Result<String, ReadError> {
         let source = self.service.function_source(side, &function(path, name));
@@ -117,6 +143,52 @@ fn function(path: &str, name: &str) -> FunctionId {
         path: RepoPath::new(path).unwrap(),
         name: QualifiedName::new(name).unwrap(),
     }
+}
+
+/// Ids of Blocks, from their text.
+fn ids(texts: &[&str]) -> BTreeSet<BlockId> {
+    let ids = texts.iter().map(|text| BlockId::parse(text).unwrap());
+    ids.collect()
+}
+
+/// The path of each File, and its lines as `tell` has them.
+fn told(diff: &StepDiff) -> Vec<(&str, Vec<String>)> {
+    let files = diff.files.iter();
+    files
+        .map(|file| (file.path.as_str(), tell(&file.lines)))
+        .collect()
+}
+
+/// One line a row: the number in the base, the number in the head, a dot where there is none,
+/// then the sign and the text. `~` stands between two runs. A reason stands alone.
+fn tell(lines: &FileLines) -> Vec<String> {
+    match lines {
+        FileLines::Runs(runs) => {
+            let runs = runs
+                .iter()
+                .map(|run| run.lines.iter().map(tell_line).collect());
+            runs.collect::<Vec<Vec<_>>>().join(&"~".to_owned())
+        }
+        other => vec![format!("{other:?}")],
+    }
+}
+
+fn tell_line(line: &DiffLine) -> String {
+    let number = |n: Option<LineNumber>| n.map_or(".".to_owned(), |n| n.get().to_string());
+    let sign = match line.mark {
+        LineMark::Added { .. } => '+',
+        LineMark::Removed { .. } => '-',
+        LineMark::Context { .. } => ' ',
+    };
+    let (old, new) = (number(line.mark.old_line()), number(line.mark.new_line()));
+    format!("{old} {new} {sign}{}", line.text)
+}
+
+/// The id of each change of a File, with its lines.
+fn changes(file: &FileDiff) -> Vec<(String, u64, u64)> {
+    let changes = file.changes.iter();
+    let changes = changes.map(|c| (c.id.to_string(), c.added().get(), c.removed().get()));
+    changes.collect()
 }
 
 fn unknown(side: Side, path: &str, name: &str) -> ReadError {
@@ -213,6 +285,9 @@ mod security {
         world.service.last_run().unwrap();
         world.text(Side::Head, LOANS, "fee").unwrap();
         world.text(Side::Head, LOANS, "tax").unwrap_err();
+        world.diff(1, &[], Extent::Context).unwrap();
+        world.diff(2, &[], Extent::WholeFile).unwrap();
+        world.diff(1, &["file:a"], Extent::Context).unwrap_err();
         assert!(repository.contents().unwrap() == before);
     }
 
@@ -261,6 +336,11 @@ mod security {
         world.service.last_run().unwrap();
         assert_eq!(world.text(Side::Head, "one.rs", "one").unwrap(), text);
         world.text(Side::Base, "one.rs", "one").unwrap_err();
+        let diff = world.diff(1, &[], Extent::Context).unwrap();
+        assert_eq!(diff.files[0].changes.len(), 1);
+        world
+            .diff(1, &["file:secret"], Extent::Context)
+            .unwrap_err();
         assert_eq!(lines()[before..], [] as [String; 0]);
     }
 }
@@ -792,6 +872,8 @@ mod at_the_same_time {
             assert_eq!(&service.last_run().unwrap().pull_request.head, open);
             let fee = service.function_source(Side::Head, &function(LOANS, "fee"));
             assert_eq!(&fee.unwrap().pull_request.head, open);
+            let diff = service.diff(step(1), &BTreeSet::new(), Extent::Context);
+            assert_eq!(&diff.unwrap().pull_request.head, open);
         });
         assert_eq!(ended.unwrap().id().head, held);
     }
@@ -809,6 +891,362 @@ mod at_the_same_time {
         assert_eq!(ended, Err(OpenPullRequestError::CalledOff));
         assert_eq!(before.as_ref().unwrap().pull_request.head, fixture.head);
         assert_eq!(world.service.last_run(), before);
+    }
+}
+
+mod diff {
+    use super::*;
+
+    const MAY_BORROW: &str = "function:crates/lending/src/loans.rs//Loans::may_borrow";
+    const FEE: &str = "function:crates/lending/src/loans.rs//fee";
+    const DOC: [&str; 9] = [
+        "12 12      }",
+        "13 13  ",
+        "14 14      /// Whether the reader may take one more book.",
+        "15 . -    /// Nobody may have more than a few.",
+        ". 15 +    /// Nobody may have more than five,",
+        ". 16 +    /// whatever their age.",
+        "16 17      pub fn may_borrow(&self) -> bool {",
+        "17 18          self.books.len() < 5",
+        "18 19      }",
+    ];
+    const BODY: [&str; 10] = [
+        "20 21  ",
+        "21 22  /// What a book costs that comes back late, in cents.",
+        "22 23  pub fn fee(days_late: u32) -> u32 {",
+        "23 . -    if days_late < 7 {",
+        "24 . -        return 0;",
+        "25 . -    }",
+        "26 . -    let weeks = days_late / 7;",
+        "27 . -    weeks * 50",
+        ". 24 +    days_late.div_ceil(7) * 50",
+        "28 25  }",
+    ];
+
+    fn fixture() -> (PullRequestFixture, World) {
+        let fixture = PullRequestFixture::new().unwrap();
+        let world = World::at(&fixture.repository, &fixture.head);
+        (fixture, world)
+    }
+
+    #[test]
+    fn a_step_gives_the_changes_and_the_lines_of_each_of_its_files() {
+        let (fixture, world) = fixture();
+        let diff = world.diff(1, &[], Extent::Context).unwrap();
+        assert_eq!(diff.pull_request.base, fixture.base);
+        assert_eq!(diff.pull_request.head, fixture.head);
+        assert_eq!(diff.step, step(1));
+        let all = [&DOC[..], &["~"], &BODY[..]].concat();
+        assert_eq!(
+            told(&diff),
+            [(LOANS, all.iter().map(|&l| l.to_owned()).collect())]
+        );
+        let file = &diff.files[0];
+        assert_eq!(file.status, FileStatus::Modified);
+        let expected = [(MAY_BORROW.to_owned(), 2, 1), (FEE.to_owned(), 1, 5)];
+        assert_eq!(changes(file), expected);
+
+        // The Step has them by Package and then by path.
+        let paths = |number| {
+            let diff = world.diff(number, &[], Extent::Context).unwrap();
+            assert_eq!(diff.step, step(number));
+            let paths = diff.files.iter().map(|file| file.path.as_str().to_owned());
+            paths.collect::<Vec<_>>()
+        };
+        let expected = [
+            "GLOSSARY.md",
+            "docs/follow-ups/late-fee.md",
+            "docs/notes/started-weeks.md",
+            "docs/risks.md",
+        ];
+        assert_eq!(paths(3), expected);
+        assert_eq!(paths(2).len(), 5);
+    }
+
+    #[test]
+    fn a_hidden_change_has_no_lines_and_is_still_among_the_changes() {
+        let (_fixture, world) = fixture();
+        for (hidden, lines) in [
+            (&[MAY_BORROW][..], &BODY[..]),
+            (&[FEE], &DOC),
+            (&[MAY_BORROW, FEE], &[]),
+        ] {
+            let diff = world.diff(1, hidden, Extent::Context).unwrap();
+            assert_eq!(tell(&diff.files[0].lines), lines);
+            assert_eq!(diff.files[0].changes.len(), 2);
+        }
+        // Nothing of it is kept.
+        let diff = world.diff(1, &[], Extent::Context).unwrap();
+        assert_eq!(tell(&diff.files[0].lines).len(), 20);
+    }
+
+    #[test]
+    fn the_whole_file_is_every_line_of_the_head_and_the_removed_ones() {
+        let (_fixture, world) = fixture();
+        let lines = |hidden: &[&str]| {
+            let diff = world.diff(1, hidden, Extent::WholeFile).unwrap();
+            tell(&diff.files[0].lines)
+        };
+        let all = lines(&[]);
+        assert_eq!(all.len(), 25 + 6);
+        assert_eq!(all[0], "1 1  //! Who may borrow what.");
+        assert_eq!(all[30], "28 25  }");
+        assert_eq!(lines(&[FEE]).len(), 25 + 1);
+        assert_eq!(lines(&[FEE, MAY_BORROW]), [""; 0]);
+    }
+
+    /// FU-0045. Each side can be told from the other, also where they are equally long.
+    #[test]
+    fn each_side_gives_its_own_lines() {
+        let moved = |last: &str| format!("one\ntwo\nthree\nfour\nfive\n{last}\n");
+        let base = [
+            FixtureFile::file("a.md", "same\nof the base\n"),
+            FixtureFile::file("b.md", "only in the base\n"),
+            FixtureFile::file("old.md", moved("old")),
+        ];
+        let head = [
+            FixtureFile::file("a.md", "same\nof the head\n"),
+            FixtureFile::file("c.md", "only in the head"),
+            FixtureFile::file("new.md", moved("new")),
+        ];
+        let (fixture, ends) = change(&base, &head);
+        // The checkout has other texts by now.
+        for path in ["a.md", "b.md", "c.md", "old.md", "new.md"] {
+            fs::write(fixture.folder().join(path), "edited\n").unwrap();
+        }
+        let world = World::at(&fixture, &ends.head);
+        let diff = world.diff(1, &[], Extent::Context).unwrap();
+        let lines = |lines: &[&str]| lines.iter().map(|&line| line.to_owned()).collect();
+        let expected = [
+            (
+                "a.md",
+                lines(&["1 1  same", "2 . -of the base", ". 2 +of the head"]),
+            ),
+            ("b.md", lines(&["1 . -only in the base"])),
+            ("c.md", lines(&[". 1 +only in the head"])),
+            (
+                "new.md",
+                lines(&[
+                    "3 3  three",
+                    "4 4  four",
+                    "5 5  five",
+                    "6 . -old",
+                    ". 6 +new",
+                ]),
+            ),
+        ];
+        assert_eq!(told(&diff), expected);
+        let from = RepoPath::new("old.md").unwrap();
+        let expected = [
+            FileStatus::Modified,
+            FileStatus::Deleted,
+            FileStatus::Added,
+            FileStatus::Renamed { from },
+        ];
+        let statuses: Vec<_> = diff.files.into_iter().map(|file| file.status).collect();
+        assert_eq!(statuses, expected);
+    }
+
+    #[test]
+    fn a_change_that_the_step_doesnt_have_is_refused_before_a_text_is_read() {
+        let (fixture, world) = fixture();
+        let blob = world.blob(LOANS);
+        fixture.repository.remove(&blob).unwrap();
+        let unread = world.diff(1, &[], Extent::Context);
+        assert!(matches!(unread, Err(ReadError::Repo(_))), "{unread:?}");
+        let glossary = "file:GLOSSARY.md";
+        for unknown in [
+            glossary,
+            "file:crates/lending/src/loans.rs",
+            "package:web",
+            "function:crates/lending/src/loans.rs//fe",
+            "function:crates/lending/src/loans.rs//fees",
+        ] {
+            let refused = world.diff(1, &[FEE, unknown], Extent::Context);
+            let id = BlockId::parse(unknown).unwrap();
+            assert_eq!(refused, Err(ReadError::UnknownChange(id)));
+        }
+        let id = BlockId::parse(glossary).unwrap();
+        let told = ReadError::UnknownChange(id).to_string();
+        assert_eq!(told, "file:GLOSSARY.md is no change of the Step");
+    }
+
+    /// Two Files of one Step, with a change hidden in each.
+    #[test]
+    fn each_file_loses_its_own_hidden_changes_only() {
+        let (_fixture, world) = fixture();
+        let hidden = ["file:GLOSSARY.md", "file:docs/risks.md"];
+        let diff = world.diff(3, &hidden, Extent::Context).unwrap();
+        let empty: Vec<_> = told(&diff)
+            .iter()
+            .map(|(_, lines)| lines.is_empty())
+            .collect();
+        assert_eq!(empty, [true, false, false, true]);
+    }
+
+    #[test]
+    fn a_step_that_isnt_there_and_a_pull_request_that_isnt_open_are_refused() {
+        let (fixture, world) = fixture();
+        let unknown = ReadError::UnknownStep(step(4));
+        assert_eq!(unknown.to_string(), "there is no Step 4");
+        assert_eq!(world.diff(4, &[], Extent::Context), Err(unknown.clone()));
+        assert_eq!(world.diff(4, &[FEE], Extent::Context), Err(unknown));
+        let checkout = fixture.repository.folder();
+        world.service.open_repository(checkout).unwrap();
+        for number in [1, 4] {
+            let refused = world.diff(number, &[], Extent::Context);
+            assert_eq!(refused, Err(ReadError::NotOpen));
+        }
+    }
+
+    #[test]
+    fn a_file_with_no_hunks_has_its_reason_and_the_others_have_their_lines() {
+        let big = |byte: u8| vec![byte; 2_000_001];
+        let commit = |digit: &str| CommitId::new(&digit.repeat(40)).unwrap();
+        let base = [
+            FixtureFile::file("binary.md", b"a\0"),
+            FixtureFile::file("large.md", big(b'a')),
+            FixtureFile::link("link.md", "one"),
+            FixtureFile::file("mode.md", "mode\n"),
+            FixtureFile::file("moved.md", "moved\n"),
+            FixtureFile::submodule("sub.md", &commit("1")),
+            FixtureFile::file("text.md", "one\n"),
+        ];
+        let head = [
+            FixtureFile::file("binary.md", b"b\0"),
+            FixtureFile::file("empty.md", ""),
+            FixtureFile::file("large.md", big(b'b')),
+            FixtureFile::link("link.md", "two"),
+            FixtureFile::executable("mode.md", "mode\n"),
+            FixtureFile::file("moved-on.md", "moved\n"),
+            FixtureFile::submodule("sub.md", &commit("2")),
+            FixtureFile::file("text.md", "two\n"),
+        ];
+        let (fixture, ends) = change(&base, &head);
+        let world = World::at(&fixture, &ends.head);
+        let expected = |last: FileLines| {
+            [
+                FileLines::NoHunks(NoHunks::Binary),
+                FileLines::NoHunks(NoHunks::Empty),
+                FileLines::NoHunks(NoHunks::TooLarge),
+                FileLines::NoHunks(NoHunks::Link),
+                FileLines::NoHunks(NoHunks::Mode),
+                FileLines::NoHunks(NoHunks::Renamed),
+                FileLines::NoHunks(NoHunks::Submodule),
+                last,
+            ]
+        };
+        let diff = world.diff(1, &[], Extent::Context).unwrap();
+        let files: Vec<_> = diff.files.iter().map(|file| file.lines.clone()).collect();
+        assert_eq!(files[..7], expected(FileLines::TooMuch)[..7]);
+        assert_eq!(tell(&files[7]), ["1 . -one", ". 1 +two"]);
+        assert!(diff.files[..7].iter().all(|file| file.changes.is_empty()));
+        // The limit takes no reason away.
+        assert_eq!(world.within(1, 0, &[]), expected(FileLines::TooMuch));
+    }
+
+    #[test]
+    fn an_object_that_has_gone_since_is_the_error_of_git() {
+        let one = FixtureFile::file("a.md", "one\n");
+        let two = FixtureFile::file("a.md", "two\n");
+        for (text, both) in [("one\n", true), ("two\n", true), ("two\n", false)] {
+            let base = if both { &[one.clone()][..] } else { &[] };
+            let (fixture, ends) = change(base, std::slice::from_ref(&two));
+            let world = World::at(&fixture, &ends.head);
+            let blob = fixture.object(ObjectKind::Blob, text.as_bytes()).unwrap();
+            fixture.remove(&blob).unwrap();
+            let missing = RepoError::MissingObject(blob.as_str().to_owned());
+            let refused = world.diff(1, &[], Extent::Context);
+            assert_eq!(refused, Err(ReadError::Repo(missing)));
+        }
+    }
+}
+
+mod limit {
+    use super::*;
+
+    /// Five Files of one Step. Each has one line of three letters, but for the second.
+    fn five() -> (Fixture, World) {
+        let texts = [
+            ("a", "one"),
+            ("b", "ten letter"),
+            ("c", "two"),
+            ("d", ""),
+            ("e", "six"),
+        ];
+        let files = texts.map(|(name, text)| FixtureFile::file(&format!("{name}.md"), text));
+        let (fixture, ends) = change(&[], &files);
+        let world = World::at(&fixture, &ends.head);
+        (fixture, world)
+    }
+
+    /// The first letter of the reason, or of the lines.
+    fn short(files: &[FileLines]) -> String {
+        let letters = files.iter().map(|file| match file {
+            FileLines::Runs(runs) if runs.is_empty() => '0',
+            FileLines::Runs(_) => 'L',
+            FileLines::NoHunks(_) => 'N',
+            FileLines::TooMuch => 'T',
+        });
+        letters.collect()
+    }
+
+    #[test]
+    fn the_first_file_that_doesnt_fit_and_those_after_it_have_no_lines() {
+        let (_fixture, world) = five();
+        let line = size_of::<DiffLine>() as u64;
+        for (limit, expected) in [
+            (0, "TTTNT"),
+            (line + 2, "TTTNT"),
+            (line + 3, "LTTNT"),
+            (2 * line + 12, "LTTNT"),
+            (2 * line + 13, "LLTNT"),
+            (4 * line + 18, "LLLNT"),
+            (4 * line + 19, "LLLNL"),
+        ] {
+            assert_eq!(short(&world.within(1, limit, &[])), expected, "{limit}");
+        }
+    }
+
+    #[test]
+    fn every_line_counts_also_those_that_didnt_change() {
+        let fixture = PullRequestFixture::new().unwrap();
+        let world = World::at(&fixture.repository, &fixture.head);
+        // Two runs, of 9 and 10 lines, with 439 bytes of text.
+        let size = 19 * size_of::<DiffLine>() as u64 + 439;
+        assert_eq!(short(&world.within(1, size, &[])), "L");
+        assert_eq!(short(&world.within(1, size - 1, &[])), "T");
+    }
+
+    #[test]
+    fn the_usual_limit_is_that_of_d_94() {
+        assert_eq!(StepDiff::USUAL, ByteCount::new(500_000_000));
+    }
+
+    #[test]
+    fn hiding_makes_room_and_a_file_with_all_hidden_is_never_too_much() {
+        let (_fixture, world) = five();
+        let limit = size_of::<DiffLine>() as u64 + 10;
+        for (hidden, expected) in [
+            (&["file:a.md"][..], "0LTNT"),
+            (&["file:c.md"], "LT0NT"),
+            (&["file:a.md", "file:b.md"], "00LNT"),
+            (&["file:e.md"], "LTTN0"),
+        ] {
+            assert_eq!(short(&world.within(1, limit, hidden)), expected);
+        }
+    }
+
+    #[test]
+    fn a_file_without_lines_still_has_its_path_and_its_changes() {
+        let (_fixture, world) = five();
+        let (none, zero) = (BTreeSet::new(), ByteCount::new(0));
+        let diff = world
+            .service
+            .diff_within(step(1), &none, Extent::Context, zero);
+        let diff = diff.unwrap();
+        assert_eq!(diff.files[1].path.as_str(), "b.md");
+        assert_eq!(changes(&diff.files[1]), [("file:b.md".to_owned(), 1, 0)]);
     }
 }
 

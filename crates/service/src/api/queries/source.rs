@@ -73,7 +73,7 @@ impl Service {
 }
 
 /// The bytes of the File at this path. None at all if the Snapshot doesn't have it.
-fn bytes_of(
+pub(super) fn bytes_of(
     repository: &Repository,
     snapshot: &Snapshot,
     path: &RepoPath,

@@ -15,9 +15,12 @@ use crate::folder::DataFolder;
 use crate::open::{OpenError, OpenedPullRequest, open_pull_request};
 use queries::LastRun;
 
+pub use core_rules::change::lines::{
+    ChangeInFile, ChangedPart, DiffLine, Extent, LineMark, LineRun, LinesError, NoHunks,
+};
 pub use core_rules::model::{
-    CommitId, Function, FunctionId, FunctionLines, LineNumber, LineRange, ModelError, Problem,
-    PullRequestId, QualifiedName, RepoPath,
+    CommitId, FileStatus, Function, FunctionChange, FunctionId, FunctionLines, LineCount,
+    LineNumber, LineRange, ModelError, Problem, PullRequestId, QualifiedName, RepoPath,
 };
 pub use core_rules::steps::StepNumber;
 pub use core_rules::walk::{
@@ -26,7 +29,7 @@ pub use core_rules::walk::{
 pub use git::commits::{
     CommitError, Heading, HistoryEntry, Message, PullRequestNumber, Section, Title,
 };
-pub use git::repo::RepoError;
+pub use git::repo::{ByteCount, RepoError};
 pub use store::state::{Recent, StateError};
 
 /// The one handle on what is open. A copy of it is the same handle, for another thread.
