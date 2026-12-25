@@ -62,8 +62,8 @@ impl Walkthrough {
     /// What the events add up to, in the order they were added. None if the Pull request was
     /// never opened; what comes before its first Opened counts for nothing.
     ///
-    /// Any list has an answer. An event for a Step that isn't there gives no mark and no Narration, and a Marker
-    /// moved to one is on Step 1 (D-82).
+    /// Any list has an answer. An event for a Step that isn't there gives no mark and no
+    /// Narration, and a Marker moved to one is on Step 1 (D-82).
     pub fn fold<'a>(events: impl IntoIterator<Item = &'a Event>) -> Option<Self> {
         events.into_iter().fold(None, |walk: Option<Self>, event| {
             match (walk, &event.kind) {

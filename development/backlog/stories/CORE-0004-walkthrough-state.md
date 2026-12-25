@@ -3,6 +3,7 @@ id: CORE-0004
 context: core
 epic: CORE
 title: Walkthrough state
+status: done
 type: domain
 wave: 2
 branch: story/CORE-0004-walkthrough-state

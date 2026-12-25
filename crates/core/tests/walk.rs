@@ -464,7 +464,13 @@ mod narration {
             assert_eq!(over, WalkError::NarrationTooLong { characters: 4001 });
             assert!(!over.to_string().contains(letter.repeat(2).as_str()));
         }
-        let text = " 'q\"; drop\n<b>[x](y)</b>\u{0}\u{202e} ";
+        // Blanks at its end count too.
+        let trailing = format!("a{}", " ".repeat(4000));
+        assert_eq!(
+            refusal(&trailing),
+            WalkError::NarrationTooLong { characters: 4001 }
+        );
+        let text = " 'q\"; drop\r\n<b>[x](y)</b>\u{0}\u{202e} ";
         let walk = after(&THREE, &[narrate(1, text, "n")]);
         assert_eq!(walk.steps()[0].narration().unwrap().text(), text);
     }
@@ -472,10 +478,20 @@ mod narration {
     #[test]
     fn empty_or_only_blanks_is_refused_however_long() {
         let long = " ".repeat(4001);
-        for blank in ["", " ", "\n\t\u{a0}\u{2028}", "\u{0}\u{7f}", &long] {
+        for blank in [
+            "",
+            " ",
+            "\n\t\u{a0}\u{2028}",
+            "\u{0}\u{7f}",
+            "\u{9f}",
+            &long,
+        ] {
             assert_eq!(refusal(blank), WalkError::EmptyNarration, "{blank:?}");
         }
-        assert_eq!(after(&THREE, &[narrate(1, " .", "n")]).progress().steps, 3);
+        for seen in [" .", "\u{202e}"] {
+            let walk = after(&THREE, &[narrate(1, seen, "n")]);
+            assert_eq!(walk.steps()[0].narration().unwrap().text(), seen);
+        }
     }
 
     #[test]
@@ -500,7 +516,7 @@ mod narration {
         let first = format!("{}name", "\n".repeat(100));
         assert_eq!(by(&first), Some("name".to_owned()));
         // Neighbours of the ranges, which show or join letters.
-        let near = "a\u{200d}\u{202f}\u{2065}\u{206a}\u{61b}";
+        let near = "a\u{200b}\u{2010}\u{2027}\u{61d}\u{200d}\u{202f}\u{2065}\u{206a}\u{61b}";
         assert_eq!(by(near), Some(near.to_owned()));
     }
 
@@ -715,8 +731,8 @@ mod any_list {
             2 => at().prop_map(EventKind::MarkerMoved),
             4 => at().prop_map(EventKind::UnderstoodSet),
             1 => at().prop_map(EventKind::UnderstoodCleared),
-            3 => (at(), "[abc]").prop_map(|(key, text)| {
-                let narration = Narration::new(text, "n").unwrap();
+            3 => (at(), "[ab]", "[mn]").prop_map(|(key, text, by)| {
+                let narration = Narration::new(text, &by).unwrap();
                 EventKind::NarrationSet { key, narration }
             }),
         ];
