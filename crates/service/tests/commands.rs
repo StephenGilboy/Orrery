@@ -340,12 +340,15 @@ mod security {
         walk(narrate(4, "secretwhy")).unwrap_err();
         walk(narrate(1, &"secretwhy ".repeat(401))).unwrap_err();
         world.walk(narrate(1, "secretwhy")).unwrap_err();
+        fs::remove_file(world.files().join("state.sqlite")).unwrap();
+        let error = walk(narrate(1, "secretwhy")).unwrap_err();
+        assert!(matches!(error, CommandError::NotKept(_)), "{error}");
         let lines = lines();
         let own: Vec<_> = lines
             .iter()
             .filter(|l| l.contains("=set_narration "))
             .collect();
-        assert_eq!((own.len(), commands().len()), (4, start + 4));
+        assert_eq!((own.len(), commands().len()), (5, start + 5));
         for line in &lines {
             assert!(!line.contains("secret") && !line.contains('\n'), "{line}");
         }
@@ -646,6 +649,36 @@ mod walking {
     }
 
     /// Each Pull request has marks of its own.
+    /// The window and the Narrator, both at once. Each thread has a Step of its own, so whatever
+    /// the order is, what each of them did last has to be there.
+    #[test]
+    fn commands_from_several_threads_dont_undo_each_other() {
+        for _ in 0..5 {
+            let world = World::new().ready();
+            world.open();
+            let (service, id) = (&world.service, &world.id(&world.fixture.head));
+            thread::scope(|scope| {
+                for step in 1..=3 {
+                    scope.spawn(move || {
+                        for n in 1..=15 {
+                            let state = service.walk(id, narrate(step, &format!("why {n}")));
+                            let mark = Command::SetUnderstood(number(step));
+                            let marked = service.walk(id, mark).unwrap();
+                            for walk in [state.unwrap(), marked].map(|state| state.walkthrough) {
+                                let own = &walk.steps()[step as usize - 1];
+                                let text = own.narration().map(Narration::text);
+                                assert_eq!(text, Some(format!("why {n}").as_str()));
+                            }
+                        }
+                    });
+                }
+            });
+            let shown = world.service.pull_request().unwrap().walkthrough;
+            assert_eq!(told(&shown), (1, vec![(true, Some("why 15")); 3]));
+            assert_eq!(world.after_restart().walkthrough, shown);
+        }
+    }
+
     #[test]
     fn marks_stay_with_their_pull_request_when_another_is_opened() {
         let mut fixture = PullRequestFixture::new().unwrap();
@@ -945,6 +978,23 @@ mod state_file {
         let state = world.open();
         assert_eq!(told(&state.walkthrough), (1, vec![(false, None); 3]));
         let state = world.walk(Command::SetUnderstood(number(1))).unwrap();
+        assert_eq!(world.after_restart().walkthrough, state.walkthrough);
+    }
+
+    /// Somebody else reads for more than five seconds, which is as long as a write waits.
+    #[test]
+    fn if_one_write_fails_for_a_while_then_the_next_mark_is_kept_again() {
+        let world = World::new().ready();
+        let before = world.open();
+        let reader = Connection::open(world.files().join("state.sqlite")).unwrap();
+        reader.execute_batch("BEGIN; SELECT * FROM events").unwrap();
+        let mark = || world.walk(Command::SetUnderstood(number(1)));
+        let error = mark().unwrap_err();
+        assert!(matches!(error, CommandError::NotKept(_)), "{error}");
+        assert_eq!(world.service.pull_request(), Some(before));
+        drop(reader);
+        let state = mark().unwrap();
+        assert_eq!(state.walkthrough.progress().understood, 1);
         assert_eq!(world.after_restart().walkthrough, state.walkthrough);
     }
 

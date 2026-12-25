@@ -77,6 +77,7 @@ fn new(opened: &OpenedPullRequest, at: EventTime) -> Walkthrough {
 mod tests {
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     use core_rules::steps::StepNumber;
     use core_rules::walk::{Event, EventKind};
@@ -84,21 +85,32 @@ mod tests {
     use rusqlite::Connection;
 
     use super::*;
-    use crate::fixtures::{PullRequestFixture, files_of_base};
+    use crate::fixtures::{PullRequestFixture, files_of_head};
     use crate::open::open_pull_request;
 
     const AT: EventTime = EventTime::from_millis(1);
 
     struct World {
+        /// Of the test's own, and removed with it.
         data: PathBuf,
         opened: OpenedPullRequest,
     }
 
     impl World {
-        fn new(name: &str) -> Self {
-            let data = std::env::temp_dir().join(format!("orrery-resume-{name}"));
-            let _ = fs::remove_dir_all(&data);
-            fs::create_dir(&data).unwrap();
+        fn new() -> Self {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let data = loop {
+                let name = format!("orrery-resume{}", NEXT.fetch_add(1, Ordering::Relaxed));
+                let path = std::env::temp_dir().join(name);
+                match fs::create_dir(&path) {
+                    // An earlier run that was stopped, or another one now, may have this one.
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    made => {
+                        made.unwrap();
+                        break path;
+                    }
+                }
+            };
             let fixture = PullRequestFixture::new().unwrap();
             let checkout = fixture.repository.folder();
             let opened = open_pull_request(checkout, &fixture.head, &data).unwrap();
@@ -129,7 +141,7 @@ mod tests {
     /// writes would work, but marks without this event would be gone after a restart.
     #[test]
     fn given_an_opened_event_that_cant_be_stored_then_the_marks_are_there_and_the_file_isnt_used() {
-        let mut world = World::new("reader");
+        let mut world = World::new();
         let mut other = world.opened.clone();
         let (state, id) = (world.open(), world.opened.summary.id.clone());
         let (_, state) = read(state, &mut other, AT);
@@ -139,10 +151,10 @@ mod tests {
             kind: EventKind::UnderstoodSet(key),
         };
         state.unwrap().add(&id, [&mark]).unwrap();
-        // This one has a note alone, so its Steps are not those that are stored.
+        // This one has a note too, so its last Step isn't the one that is stored.
         let mut fixture = PullRequestFixture::new().unwrap();
         let note = FixtureFile::file("note.md", "one\n");
-        let files = [files_of_base(), vec![note]].concat();
+        let files = [files_of_head(), vec![note]].concat();
         let base = [&fixture.base];
         let head = fixture.repository.commit(&base, "a note", &files).unwrap();
         let checkout = fixture.repository.folder();
@@ -154,7 +166,9 @@ mod tests {
         let reader = Connection::open(world.file()).unwrap();
         reader.execute_batch("BEGIN; SELECT * FROM events").unwrap();
         let (walkthrough, state) = read(state, &mut world.opened, AT);
-        assert_eq!(walkthrough.steps().len(), 1);
+        assert_eq!(walkthrough.steps().len(), 3);
+        assert!(walkthrough.steps()[0].understood());
+        assert_eq!(walkthrough.progress().understood, 1);
         assert!(matches!(state, Err(StateError::Unavailable { .. })));
         drop(reader);
         assert_eq!(world.stored(), before);
@@ -162,7 +176,7 @@ mod tests {
 
     #[test]
     fn given_a_file_that_is_gone_before_it_is_read_then_it_is_a_new_walkthrough_with_the_error() {
-        let mut world = World::new("gone");
+        let mut world = World::new();
         let state = world.open();
         fs::remove_file(world.file()).unwrap();
         let (walkthrough, state) = read(state, &mut world.opened, AT);
