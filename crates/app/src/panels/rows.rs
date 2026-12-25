@@ -1,0 +1,304 @@
+//! How the diff of a Step falls into rows of one height. It is worked out for the whole Step at
+//! once, so that every place in it is known and only what is in view has to be laid out.
+//!
+//! Nothing here draws. How wide a letter is comes from whoever does.
+
+use std::borrow::Cow;
+use std::ops::Range;
+
+use service::api::queries::{FileDiff, FileLines, StepDiff};
+use service::api::{DiffLine, LineCount};
+
+use super::words;
+
+/// How many letters of a Step are shown at most (D-95).
+pub(super) const LETTERS: usize = 20_000_000;
+/// As how many letters a line counts beyond those that it has.
+const LINE: usize = 16;
+/// What a tab is drawn as.
+pub(super) const TAB: &str = "    ";
+
+/// Whatever takes rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Item {
+    /// Before a File that isn't the first.
+    Space,
+    /// The path of a File.
+    Path(usize),
+    /// A line of a File, in one of its runs.
+    Line {
+        file: usize,
+        run: usize,
+        line: usize,
+    },
+    /// Says that the line above has no newline at its end.
+    NoNewline,
+    /// Between two runs, where lines are left out.
+    Gap,
+    /// Says that the lines of a File are missing.
+    Missing(usize),
+}
+
+/// One row, and what it has of its item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Row {
+    pub item: Item,
+    /// Counted from the top of the Step, as the first row of the item is too.
+    pub number: usize,
+    pub first: usize,
+    /// Which bytes of the item's text it has.
+    pub bytes: Range<usize>,
+}
+
+/// How wide the texts may be.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Widths {
+    /// That of a line, beside its number and its sign.
+    pub line: f32,
+    /// That of all else.
+    pub other: f32,
+}
+
+/// All rows of a Step.
+pub(super) struct Rows {
+    /// Each item with its first row.
+    items: Vec<(usize, Item)>,
+    /// At which byte of its item's text each row starts.
+    starts: Vec<usize>,
+    /// For each File whether the carriage returns at the ends of its lines are left out.
+    is_windows: Vec<bool>,
+}
+
+impl Rows {
+    /// Takes how wide each character is by itself, and None for one that stands as its number.
+    /// The Files beyond so many letters are without their lines.
+    pub(super) fn new(
+        diff: &StepDiff,
+        widths: Widths,
+        letters: usize,
+        measure: &mut dyn FnMut(char) -> Option<f32>,
+    ) -> Self {
+        let mut rows = Self {
+            items: Vec::new(),
+            starts: Vec::new(),
+            is_windows: diff.files.iter().map(is_windows).collect(),
+        };
+        let mut sizes = Sizes::new(measure);
+        let mut left = Some(letters);
+        for (file, its) in diff.files.iter().enumerate() {
+            if file > 0 {
+                rows.push(diff, Item::Space, widths, &mut sizes);
+            }
+            rows.push(diff, Item::Path(file), widths, &mut sizes);
+            match &its.lines {
+                FileLines::NoHunks(_) => {}
+                FileLines::TooMuch => rows.push(diff, Item::Missing(file), widths, &mut sizes),
+                FileLines::Runs(runs) => {
+                    let lines = runs.iter().flat_map(|run| &run.lines);
+                    let cost = lines.map(|line| line.text.len().saturating_add(LINE)).sum();
+                    left = left.and_then(|left| left.checked_sub(cost));
+                    if left.is_none() {
+                        rows.push(diff, Item::Missing(file), widths, &mut sizes);
+                        continue;
+                    }
+                    for (run, lines) in runs.iter().enumerate() {
+                        if run > 0 {
+                            rows.push(diff, Item::Gap, widths, &mut sizes);
+                        }
+                        for (line, its) in lines.lines.iter().enumerate() {
+                            let item = Item::Line { file, run, line };
+                            rows.push(diff, item, widths, &mut sizes);
+                            if !its.has_newline {
+                                rows.push(diff, Item::NoNewline, widths, &mut sizes);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rows
+    }
+
+    fn push(&mut self, diff: &StepDiff, item: Item, widths: Widths, sizes: &mut Sizes<'_>) {
+        self.items.push((self.starts.len(), item));
+        let width = if matches!(item, Item::Line { .. }) {
+            widths.line
+        } else {
+            widths.other
+        };
+        let text = self.text(diff, item);
+        sizes.wrap(&text, width, &mut self.starts);
+    }
+
+    /// How many there are.
+    pub(super) fn len(&self) -> usize {
+        self.starts.len()
+    }
+
+    /// Those with these numbers, as far as there are any.
+    pub(super) fn get<'a>(
+        &'a self,
+        diff: &'a StepDiff,
+        numbers: Range<usize>,
+    ) -> impl Iterator<Item = Row> + 'a {
+        let at = self
+            .items
+            .partition_point(|(first, _)| *first <= numbers.start);
+        let items = self.items.iter().enumerate().skip(at.saturating_sub(1));
+        let items = items.take_while(move |(_, (first, _))| *first < numbers.end);
+        items.flat_map(move |(i, (first, item))| {
+            let after = self
+                .items
+                .get(i + 1)
+                .map_or(self.len(), |(first, _)| *first);
+            let whole = self.text(diff, *item).len();
+            let its = numbers.start.max(*first)..numbers.end.min(after);
+            its.filter_map(move |number| {
+                let end = self.starts.get(number + 1).filter(|_| number + 1 < after);
+                Some(Row {
+                    item: *item,
+                    number,
+                    first: *first,
+                    bytes: *self.starts.get(number)?..end.copied().unwrap_or(whole),
+                })
+            })
+        })
+    }
+
+    /// What an item says, before any character of it is replaced.
+    pub(super) fn text<'a>(&self, diff: &'a StepDiff, item: Item) -> Cow<'a, str> {
+        match item {
+            Item::Space | Item::Gap => "".into(),
+            Item::NoNewline => words::NO_NEWLINE.into(),
+            Item::Path(file) => {
+                let file = diff.files.get(file);
+                file.map_or("", |file| file.path.as_str()).into()
+            }
+            Item::Missing(file) => {
+                let changes = diff.files.get(file).map_or(&[][..], |file| &file.changes);
+                let added: LineCount = changes.iter().map(|change| change.added()).sum();
+                let removed: LineCount = changes.iter().map(|change| change.removed()).sum();
+                words::missing(added, removed).into()
+            }
+            Item::Line { file, .. } => {
+                let text = line(diff, item).map_or("", |line| line.text.as_str());
+                let is_windows = self.is_windows.get(file) == Some(&true);
+                match text.strip_suffix('\r') {
+                    Some(shown) if is_windows => shown.into(),
+                    _ => text.into(),
+                }
+            }
+        }
+    }
+}
+
+/// The line that this item is, if it is one.
+pub(super) fn line(diff: &StepDiff, item: Item) -> Option<&DiffLine> {
+    let Item::Line { file, run, line } = item else {
+        return None;
+    };
+    let FileLines::Runs(runs) = &diff.files.get(file)?.lines else {
+        return None;
+    };
+    runs.get(run)?.lines.get(line)
+}
+
+/// The number that stands beside a line: that in the head, or in the base if it was removed.
+pub(super) fn number(line: &DiffLine) -> Option<u32> {
+    let number = line.mark.new_line().or(line.mark.old_line());
+    number.map(|number| number.get())
+}
+
+/// How many digits the largest number of a line has.
+pub(super) fn digits(diff: &StepDiff) -> usize {
+    let runs = diff.files.iter().filter_map(|file| match &file.lines {
+        FileLines::Runs(runs) => Some(runs),
+        _ => None,
+    });
+    let lines = runs.flatten().flat_map(|run| &run.lines);
+    let largest = lines.filter_map(number).max();
+    largest.map_or(1, |number| number.to_string().len())
+}
+
+/// Whether every line that is shown of a File, and that ends, ends with a carriage return too.
+fn is_windows(file: &FileDiff) -> bool {
+    let FileLines::Runs(runs) = &file.lines else {
+        return false;
+    };
+    let lines = runs.iter().flat_map(|run| &run.lines);
+    let mut ends = lines.filter(|line| line.has_newline);
+    ends.all(|line| line.text.ends_with('\r'))
+}
+
+/// How wide each character is as it is drawn.
+struct Sizes<'a> {
+    /// Asking for each letter again would take most of the time.
+    ascii: [f32; 128],
+    /// The width of each letter of a number.
+    cell: f32,
+    measure: &'a mut dyn FnMut(char) -> Option<f32>,
+}
+
+impl<'a> Sizes<'a> {
+    fn new(measure: &'a mut dyn FnMut(char) -> Option<f32>) -> Self {
+        let cell = measure('0').unwrap_or_default();
+        let mut sizes = Self {
+            ascii: [0.0; 128],
+            cell,
+            measure,
+        };
+        sizes.ascii = std::array::from_fn(|i| {
+            let c = char::from_u32(i as u32).unwrap_or_default();
+            sizes.ask(c)
+        });
+        sizes
+    }
+
+    fn ask(&mut self, c: char) -> f32 {
+        if c == '\t' {
+            return TAB.len() as f32 * self.cell;
+        }
+        // `[U+` and `]`, and four digits at least.
+        let digits = (u32::from(c).checked_ilog(16).unwrap_or(0) + 1).max(4);
+        (self.measure)(c).unwrap_or((4 + digits) as f32 * self.cell)
+    }
+
+    fn of(&mut self, c: char) -> f32 {
+        match self.ascii.get(c as usize) {
+            Some(width) => *width,
+            None => self.ask(c),
+        }
+    }
+
+    /// Adds the byte at which each row of the text starts. A row ends after a blank that follows
+    /// a word, or anywhere if it has none. One letter that is wider than a row has its own.
+    fn wrap(&mut self, text: &str, width: f32, starts: &mut Vec<usize>) {
+        starts.push(0);
+        let mut start = 0;
+        let mut used = 0.0;
+        // After the last blank, and how wide the row is up to there.
+        let mut blank: Option<(usize, f32)> = None;
+        let mut has_word = false;
+        for (at, c) in text.char_indices() {
+            let its = self.of(c);
+            let is_blank = c == ' ' || c == '\t';
+            while used + its > width && at > start {
+                let whole = (at, used);
+                let (end, before) = blank.take().filter(|_| !is_blank).unwrap_or(whole);
+                starts.push(end);
+                start = end;
+                used -= before;
+                has_word = end < at;
+            }
+            used += its;
+            if !is_blank {
+                has_word = true;
+            } else if has_word {
+                blank = Some((at + c.len_utf8(), used));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

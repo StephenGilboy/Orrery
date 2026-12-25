@@ -43,9 +43,13 @@ pub(super) fn write(ui: &mut Ui, job: LayoutJob, told: &str) -> Response {
 
 /// Around whatever has the focus.
 pub(super) fn focus_ring(ui: &Ui, response: &Response) {
+    focus_ring_at(ui, response, response.rect.expand(1.0));
+}
+
+/// The same with another place for the line, whose inner side this is.
+pub(super) fn focus_ring_at(ui: &Ui, response: &Response, around: Rect) {
     if response.has_focus() {
         let line = Stroke::new(2.0, look::TEXT);
-        let around = response.rect.expand(1.0);
         ui.painter()
             .rect_stroke(around, ROUND, line, StrokeKind::Outside);
     }

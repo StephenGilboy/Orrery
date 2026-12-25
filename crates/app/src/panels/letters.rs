@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, Stroke, Ui, Vec2};
 
+use super::rows::TAB;
 use crate::look;
 use crate::strata::marks;
 
@@ -59,6 +60,51 @@ impl Letters {
     }
 }
 
+impl Letters {
+    /// The pieces of a row of a diff, each with its place from the start of the row. A letter
+    /// that the font of the code lacks comes from another one, where two beside each other can be
+    /// wider than each alone. So each is a piece by itself.
+    pub(super) fn row(&mut self, ui: &Ui, text: &str, color: Color32) -> Vec<(f32, LayoutJob)> {
+        let plain = TextFormat::simple(self.font.clone(), color);
+        let cell = self.width(ui, '0').unwrap_or_default();
+        let mut pieces = Vec::new();
+        let (mut at, mut letters) = (0.0, String::new());
+        let mut end = 0.0;
+        for c in text.chars() {
+            let width = self.width(ui, c);
+            if c == '\t' {
+                letters.push_str(TAB);
+                end += TAB.len() as f32 * cell;
+                continue;
+            }
+            if width == Some(cell) {
+                letters.push(c);
+                end += cell;
+                continue;
+            }
+            let (text, format) = match width {
+                Some(_) => (c.to_string(), plain.clone()),
+                None => (marks::number(c), number(self.font.clone())),
+            };
+            let before = std::mem::take(&mut letters);
+            pieces.push((at, one_piece(before, plain.clone())));
+            at = end;
+            end += width.unwrap_or(text.len() as f32 * cell);
+            pieces.push((at, one_piece(text, format)));
+            at = end;
+        }
+        pieces.push((at, one_piece(letters, plain)));
+        pieces.retain(|(_, piece)| !piece.is_empty());
+        pieces
+    }
+}
+
+fn one_piece(text: String, format: TextFormat) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    job.append(&text, 0.0, format);
+    job
+}
+
 /// How the number of a character looks, so that it isn't taken for the same letters in the text.
 fn number(font: FontId) -> TextFormat {
     TextFormat {
@@ -105,4 +151,4 @@ pub(super) fn told(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::panels) mod tests;
