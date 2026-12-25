@@ -16,10 +16,10 @@ use core_rules::model::PullRequestId;
 use core_rules::walk::Event;
 use rusqlite::{Connection, Row, TransactionBehavior, params};
 
-use file::InUse;
-
 pub use error::StateError;
 pub use recent::Recent;
+
+use crate::file::InUse;
 
 /// What is remembered of one Repository, in a file that is never made again (D-32, D-84).
 #[derive(Debug)]

@@ -45,11 +45,11 @@ impl Indexer for TypeScriptIndexer {
         IndexerTag::new(name, 1).ok()
     }
 
-    fn parse(&self, path: &RepoPath, bytes: &[u8]) -> ParsedFile {
+    fn parse(&self, path: &RepoPath, bytes: &[u8]) -> Option<ParsedFile> {
         let language = match Dialect::of(path) {
             Some(Dialect::TypeScript) => LANGUAGE_TYPESCRIPT,
             Some(Dialect::Tsx) => LANGUAGE_TSX,
-            None => return ParsedFile::plain(bytes),
+            None => return Some(ParsedFile::plain(bytes)),
         };
         read(bytes, &language.into(), HIGHEST_COST, walk::functions)
     }

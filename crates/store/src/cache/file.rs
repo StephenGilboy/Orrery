@@ -2,9 +2,9 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::TransactionBehavior;
 
-use crate::file::{self, Locked, Schema};
+use crate::file::{self, InUse, Locked, Schema};
 
 const FILE: &str = "cache.sqlite";
 /// Where SQLite puts it.
@@ -27,7 +27,7 @@ const SCHEMA: Schema = Schema {
 
 /// Opens the cache's file in this folder, and makes it if there is none. One that can't be used
 /// is moved aside first, because all of it can be made again.
-pub(super) fn open(folder: &Path) -> Result<Connection, Box<dyn Error>> {
+pub(super) fn open(folder: &Path) -> Result<InUse, Box<dyn Error>> {
     let locked = Locked::enter(folder)?;
     let file = locked.at(FILE);
     file::is_there(&locked.at(JOURNAL))?;
@@ -35,7 +35,7 @@ pub(super) fn open(folder: &Path) -> Result<Connection, Box<dyn Error>> {
         file::close_to_others(&file)?;
         let mut connection = file::connect(&file)?;
         let Some(fault) = file::fault(&mut connection, &file, &SCHEMA)? else {
-            return Ok(connection);
+            return InUse::new(&locked, FILE, connection);
         };
         drop(connection);
         fs::rename(&file, locked.at(OLD))?;
@@ -49,5 +49,5 @@ pub(super) fn open(folder: &Path) -> Result<Connection, Box<dyn Error>> {
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     file::lay_out(&transaction, &SCHEMA)?;
     transaction.commit()?;
-    Ok(connection)
+    InUse::new(&locked, FILE, connection)
 }

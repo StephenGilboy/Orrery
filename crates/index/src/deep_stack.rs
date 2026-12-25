@@ -4,7 +4,7 @@ use std::panic::resume_unwind;
 use std::thread;
 
 /// Does the work on a thread of its own with a stack of so many bytes, and panics if it does.
-/// None if no thread was to be had (FU-0030). What is not used of the stack takes no memory.
+/// None if no thread was to be had (D-88). What is not used of the stack takes no memory.
 pub(crate) fn on_a_stack_of<T: Send>(bytes: usize, work: impl FnOnce() -> T + Send) -> Option<T> {
     thread::scope(|scope| {
         let deep = thread::Builder::new().stack_size(bytes);

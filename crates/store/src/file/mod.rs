@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::ErrorKind;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, ffi};
@@ -37,6 +37,50 @@ impl Locked {
     pub(crate) fn sync(&self) -> std::io::Result<()> {
         self.lock.sync_all()
     }
+}
+
+/// One of the files as this app opened it.
+#[derive(Debug)]
+pub(crate) struct InUse {
+    folder: PathBuf,
+    name: &'static str,
+    /// Its device and its number there. No other file has them while this one is open.
+    id: (u64, u64),
+    pub(crate) connection: Connection,
+}
+
+impl InUse {
+    /// The file that stands at this name now, and the connection to it.
+    pub(crate) fn new(
+        locked: &Locked,
+        name: &'static str,
+        connection: Connection,
+    ) -> Result<Self, Box<dyn Error>> {
+        Ok(Self {
+            folder: locked.at(""),
+            name,
+            id: id_of(&locked.at(name))?,
+            connection,
+        })
+    }
+
+    /// Fails if the file was moved aside in the meantime, and keeps that from happening for as
+    /// long as the lock is there.
+    ///
+    /// SQLite must not even read a file that lost its name. It would take the journal of the new
+    /// one for its own, play it into the old one and delete it.
+    pub(crate) fn hold(&self) -> Result<Locked, Box<dyn Error>> {
+        let locked = Locked::enter(&self.folder)?;
+        if id_of(&locked.at(self.name))? != self.id {
+            return Err("another Orrery set the file aside".into());
+        }
+        Ok(locked)
+    }
+}
+
+fn id_of(file: &Path) -> std::io::Result<(u64, u64)> {
+    let file = fs::symlink_metadata(file)?;
+    Ok((file.dev(), file.ino()))
 }
 
 /// The tables and indexes of one version of a file.

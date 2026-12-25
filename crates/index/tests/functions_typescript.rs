@@ -15,7 +15,7 @@ fn path(text: &str) -> RepoPath {
 }
 
 fn parse_at(at: &str, source: impl AsRef<[u8]>) -> ParsedFile {
-    TypeScriptIndexer.parse(&path(at), source.as_ref())
+    TypeScriptIndexer.parse(&path(at), source.as_ref()).unwrap()
 }
 
 /// The names of the Functions of a File, which has no error in it. None is a test.
