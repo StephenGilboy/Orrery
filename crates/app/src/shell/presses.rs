@@ -23,11 +23,11 @@ impl Shell {
             }
             Press::ToList => {
                 self.give_up(ask);
-                self.to_list(Focus::Main, ask);
+                self.go_to_list(Focus::Main, ask);
             }
             Press::ToPullRequest => {
                 self.give_up(ask);
-                self.to_pull_request();
+                self.go_to_pull_request();
             }
         }
     }
@@ -57,7 +57,7 @@ impl Shell {
     }
 
     /// Goes to the list, and reads the Commits again.
-    pub(super) fn to_list(&mut self, focus: Focus, ask: &mut dyn AskShell) {
+    pub(super) fn go_to_list(&mut self, focus: Focus, ask: &mut dyn AskShell) {
         self.is_on_list = true;
         self.focus_due = Some(focus);
         let asked = self.next();
@@ -68,7 +68,7 @@ impl Shell {
     }
 
     /// Goes to the Pull request that is open.
-    pub(super) fn to_pull_request(&mut self) {
+    pub(super) fn go_to_pull_request(&mut self) {
         self.is_on_list = false;
         self.focus_due = Some(Focus::Main);
     }

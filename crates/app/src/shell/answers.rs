@@ -21,7 +21,7 @@ impl Shell {
                 // Only the list has a place that says what is opening.
                 let is_elsewhere = self.is_opening() || !self.is_on_list;
                 if is_elsewhere && self.repository.is_some() {
-                    self.to_list(Focus::Main, ask);
+                    self.go_to_list(Focus::Main, ask);
                 }
                 let asked = self.wait(Wanted::Repository(words::path(&folder)));
                 ask.open_repository(asked, &folder);
@@ -132,7 +132,7 @@ impl Shell {
             Err(error) => {
                 if let Some(Wanted::PullRequest(picked)) = self.take_wanted(asked) {
                     self.refusal = Some(words::pull_request_not_opened(&picked.name, &error));
-                    self.to_list(picked.from, ask);
+                    self.go_to_list(picked.from, ask);
                 }
                 return;
             }
@@ -147,7 +147,7 @@ impl Shell {
         self.pull_request = Some(OpenPullRequest { asked, name });
         if self.take_wanted(asked).is_some() {
             self.typed.clear();
-            self.to_pull_request();
+            self.go_to_pull_request();
         }
     }
 
