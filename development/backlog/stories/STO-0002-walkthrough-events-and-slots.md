@@ -3,6 +3,7 @@ id: STO-0002
 context: store
 epic: STO
 title: Walkthrough events and the slot table
+status: done
 type: shell
 wave: 3
 branch: story/STO-0002-walkthrough-events-and-slots

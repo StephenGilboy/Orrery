@@ -33,7 +33,7 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 3 | PLAT-0006 The scope check | PLAT-0002 merged | no |
 | 3 | PLAT-0007 Review verdicts and the squash message | PLAT-0002 merged | no |
 | 3 | PLAT-0008 The macOS build in CI | APP-0001 merged | no |
-| 3 | STO-0002 Walkthrough events and the slot table | CORE-0004 and CORE-0005 merged | no |
+| 3 | STO-0002 Walkthrough events and the slot table | CORE-0004 and CORE-0005 merged | yes |
 | 3 | SVC-0002 The Snapshot of a Commit | GIT-0003, IDX-0001, IDX-0002, IDX-0003 and STO-0001 merged | no |
 | 4 | APP-0002 The Strata view | APP-0001 and CORE-0008 merged | no |
 | 4 | PLAT-0004 The merge script | PLAT-0006 and PLAT-0007 merged | no |
