@@ -411,6 +411,11 @@ mod without_lines {
             let color = window.color_of(words.split('[').next().unwrap());
             assert_eq!(color, look::SECONDARY_TEXT);
             assert_eq!(window.color_of(CALLS), look::TEXT);
+            // It is on the colour of the path, and the words for the lines aren't.
+            let picture = window.picture();
+            let behind = |row: u32| picture.get_pixel(1_430, BAR as u32 + 18 * row + 9).0;
+            let expected = [look::TILE, look::TILE, look::PANE].map(|color| color.to_array());
+            assert_eq!([behind(0), behind(1), behind(2)], expected);
         }
     }
 }

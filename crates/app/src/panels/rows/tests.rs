@@ -174,6 +174,7 @@ fn the_files_come_in_order_with_their_paths_runs_and_ends() {
         "d",
         "(space)",
         "two.png",
+        "A binary file, so there are no lines to show.",
         "(space)",
         "three.rs",
         missing,
