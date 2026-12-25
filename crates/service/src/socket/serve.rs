@@ -225,9 +225,13 @@ mod tests {
     /// Handles as many connections as there are kinds, each failing with its own, and gives the
     /// time between them.
     fn times(kinds: &[ErrorKind]) -> Vec<Duration> {
-        let path = std::env::temp_dir().join(format!("orrery-a{}.sock", kinds.len()));
-        let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path).unwrap();
+        // An earlier run may have left others.
+        let names = (0..).map(|at| std::env::temp_dir().join(format!("orrery-a{at}.sock")));
+        let mut bound = names.filter_map(|path| match UnixListener::bind(&path) {
+            Err(error) if error.kind() == ErrorKind::AddrInUse => None,
+            bound => Some((bound.unwrap(), path)),
+        });
+        let (listener, path) = bound.next().unwrap();
         let address = SocketAddr::from_pathname(&path).unwrap();
         let connect = || UnixStream::connect_addr(&address).unwrap();
         let _clients: Vec<_> = kinds.iter().map(|_| connect()).collect();

@@ -3,6 +3,7 @@ id: SVC-0004
 context: service
 epic: SVC
 title: The socket for the Narrator
+status: done
 type: security
 wave: 7
 branch: story/SVC-0004-narrator-socket
