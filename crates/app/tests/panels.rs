@@ -347,6 +347,9 @@ mod the_steps_pane {
         window
             .harness
             .hover_at(list.right_center() - egui::vec2(3.0, 0.0));
+        let is_bar = |(rect, _): &(Rect, egui::Color32)| {
+            rect.max.x > list.max.x - 12.0 && rect.width() < 12.0 && rect.min.y >= list.min.y - 1.0
+        };
         let [light, dark] = [Theme::Light, Theme::Dark].map(|theme| {
             window.harness.ctx.set_theme(theme);
             window.harness.run();
@@ -355,13 +358,10 @@ mod the_steps_pane {
                 egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
                 _ => None,
             });
-            filled.collect::<Vec<_>>()
+            filled.filter(is_bar).collect::<Vec<_>>()
         });
+        assert_eq!(light.len(), 2, "the bar and what is behind it: {light:?}");
         assert_eq!(light, dark);
-        let is_bar = |(rect, _): &&(Rect, egui::Color32)| {
-            rect.max.x > list.max.x - 12.0 && rect.width() < 12.0 && rect.min.y >= list.min.y - 1.0
-        };
-        assert!(light.iter().any(|shape| is_bar(&shape)), "{light:?}");
     }
 
     #[test]
