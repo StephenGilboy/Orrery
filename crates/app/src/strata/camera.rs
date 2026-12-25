@@ -176,9 +176,18 @@ impl Camera {
             let mut faces = self.faces(scene, block).into_iter();
             faces.any(|face| contains(&face, at))
         };
-        // The one nearer to the eye stands in front: a row nearer, since no sheet covers a Block.
-        let there = scene.blocks.iter().filter(is_there);
-        there.max_by(|a, b| a.y.total_cmp(&b.y))
+        // Of one Plate, the one nearer to the eye stands in front: by its row, then in its row.
+        let away = |block: &Block| {
+            let [eye_x, eye_y] = self.eye();
+            let rows = (block.y + block.depth / 2.0 - eye_y).abs();
+            (rows, (block.x + block.width / 2.0 - eye_x).abs())
+        };
+        let nearer = |a: &&Block, b: &&Block| {
+            let ((row, place), (other_row, other_place)) = (away(a), away(b));
+            row.total_cmp(&other_row)
+                .then(place.total_cmp(&other_place))
+        };
+        scene.blocks.iter().filter(is_there).min_by(nearer)
     }
 
     /// The same view for the shader, as the columns of a matrix, one after another. Depth runs

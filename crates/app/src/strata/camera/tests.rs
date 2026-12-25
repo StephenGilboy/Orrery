@@ -1,7 +1,7 @@
 //! The camera, worked out without drawing.
 
 use egui::{Pos2, Rect, pos2, vec2};
-use service::map::{Block, BlockState, PackageState, Scene};
+use service::map::{Block, BlockState, PackageState, PlateName, Scene};
 
 use super::super::scenes;
 use super::{Angle, Camera, Point, block_corners, corners_of, elevation, overlap};
@@ -211,45 +211,65 @@ fn is_met_after(scene: &Scene, block: &Block, eye: Point, through: Point) -> Opt
     (enters < leaves).then_some(enters)
 }
 
-/// Points all over the tops, fronts and both sides of the Blocks, against the Block that a line
-/// from the eye through the point meets first.
-#[test]
-fn the_block_at_a_point_is_the_first_one_that_the_eye_meets_there() {
+fn meets_the_same(name: &str, scene: &Scene, angle: Angle) {
     let pane = Rect::from_min_size(pos2(12.0, 44.0), vec2(556.0, 716.0));
     let parts = [0.02, 0.35, 0.65, 0.98];
+    let camera = Camera::whole(scene, angle, Camera::distance(scene), pane);
+    let eye = eye(&camera);
+    let step = scene.blocks.len() / 20 + 1;
+    for block in scene.blocks.iter().step_by(step) {
+        let base = elevation(scene, block);
+        let points = parts.iter().flat_map(|one| {
+            parts.iter().flat_map(move |other| {
+                [
+                    [*one, *other, 1.0],
+                    [*one, 0.0, *other],
+                    [*one, 1.0, *other],
+                    [0.0, *one, *other],
+                    [1.0, *one, *other],
+                ]
+            })
+        });
+        for [x, y, z] in points {
+            let point = [
+                block.x + x * block.width,
+                block.y + y * block.depth,
+                base + z * block.height,
+            ];
+            let met = scene
+                .blocks
+                .iter()
+                .filter_map(|other| Some((is_met_after(scene, other, eye, point)?, &other.id)));
+            let first = met.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id);
+            let found = camera.block_at(scene, camera.project(point));
+            assert_eq!(
+                found.map(|block| &block.id),
+                first,
+                "{name} {angle:?}: {point:?}"
+            );
+        }
+    }
+}
+
+/// Points all over the tops, fronts and both sides of the Blocks, against the Block that a line
+/// from the eye through the point meets first. In the first view no sheet and no other Plate's
+/// Block is in front of a Block. In the others that is so for the Blocks of one Plate alone.
+#[test]
+fn the_block_at_a_point_is_the_first_one_that_the_eye_meets_there() {
     let mut last_first = scenes::pull_request_565();
     last_first.blocks.reverse();
     let mut scenes = all_sizes();
     scenes.push(("#565, the last Block first", last_first));
-    for (name, scene) in scenes {
-        let camera = Camera::whole(&scene, Angle::FIRST, Camera::distance(&scene), pane);
-        let eye = eye(&camera);
-        let step = scene.blocks.len() / 20 + 1;
-        for block in scene.blocks.iter().step_by(step) {
-            let base = elevation(&scene, block);
-            let points = parts.iter().flat_map(|one| {
-                parts.iter().flat_map(move |other| {
-                    [
-                        [*one, *other, 1.0],
-                        [*one, 1.0, *other],
-                        [0.0, *one, *other],
-                        [1.0, *one, *other],
-                    ]
-                })
-            });
-            for [x, y, z] in points {
-                let point = [
-                    block.x + x * block.width,
-                    block.y + y * block.depth,
-                    base + z * block.height,
-                ];
-                let met = scene.blocks.iter().filter_map(|other| {
-                    Some((is_met_after(&scene, other, eye, point)?, &other.id))
-                });
-                let first = met.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id);
-                let found = camera.block_at(&scene, camera.project(point));
-                assert_eq!(found.map(|block| &block.id), first, "{name}: {point:?}");
-            }
+    for (name, scene) in &scenes {
+        meets_the_same(name, scene, Angle::FIRST);
+    }
+    for (name, scene) in &mut scenes {
+        scene
+            .blocks
+            .retain(|block| block.plate == PlateName::Packages);
+        for (turn, steepness) in [(-45.0, 20.0), (-20.0, 50.0), (45.0, 20.0)] {
+            let angle = Angle { turn, steepness };
+            meets_the_same(name, scene, angle);
         }
     }
 }

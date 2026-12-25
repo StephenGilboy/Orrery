@@ -32,7 +32,7 @@ A Block's two visible sides are its top colour darkened, to about 74% and 58%. A
 
 The legend above the map says, from left to right, code changed, tests changed, paper trail, removed and untouched, each beside a small Block of that look. A Plate with no Block has `NONE` after its name, as in `FUNCTIONS: NONE`. A name that doesn't fit its Block at 8 points is left out. A mark that can't be seen or that turns text around is `�` in a name on a Block (D-85).
 
-The map turns, by at most 45 degrees to either side and from 20 to 80 degrees up (D-86). Names run along the row of their Block then, and stay level up to 5 degrees to a side. The last line below the map has the keys: `Arrows move    Page Up, Page Down plate    Shift+arrows turn    0 first view`.
+The map turns, by at most 45 degrees to either side and from 20 to 80 degrees up (D-86). Names run along the row of their Block then, and stay level up to 5 degrees to a side. The name of a Plate is under the lower end of its sheet, so it moves to the right end when the map is turned more than 5 degrees to the right. The last line below the map has the keys: `Arrows move    Page Up, Page Down plate    Shift+arrows turn    0 first view`.
 
 ## Words for the states
 

@@ -1357,6 +1357,23 @@ mod turning {
     }
 
     #[test]
+    fn a_click_selects_the_block_that_is_there_on_the_turned_map() {
+        for sideways in [Key::ArrowLeft, Key::ArrowRight] {
+            let mut window = turned(&[(sideways, 8)]);
+            for words in [
+                "claims_for_call, doc comment changed",
+                "@polyphony/tonic, untouched",
+            ] {
+                let at = window.place_of(words);
+                window.click(at, 1);
+                assert_eq!(window.selected(), words, "{sideways:?}");
+                // Long enough for the next not to be a double click.
+                window.harness.run_steps(40);
+            }
+        }
+    }
+
+    #[test]
     fn given_pull_request_565_turned_and_from_steeper_then_it_matches_the_stored_image() {
         let mut window = turned(&[(Key::ArrowLeft, 8), (Key::ArrowDown, 3)]);
         let picture = picture(&mut window);
