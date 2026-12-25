@@ -126,6 +126,29 @@ mod what_a_clone_lacks {
             assert_eq!(lines, [format!("{expected:?}")]);
         }
     }
+
+    /// Each has only some of what a bare clone has, or what a checkout has beside it.
+    #[test]
+    fn given_a_folder_that_only_resembles_a_bare_clone_then_it_is_not_called_one() {
+        for (head, objects, git) in [
+            (true, false, false),
+            (false, true, false),
+            (true, true, true),
+        ] {
+            let folder = Folder::new();
+            if head {
+                fs::write(folder.0.join("HEAD"), "").unwrap();
+            }
+            for (name, is_there) in [("objects", objects), (".git", git)] {
+                if is_there {
+                    fs::create_dir(folder.0.join(name)).unwrap();
+                }
+            }
+            let expected = format!("{} is not a git checkout", folder.0.display());
+            let lines = missing(&folder.0, &[(1, unknown())]);
+            assert_eq!(lines, [format!("{expected:?}")], "{head} {objects} {git}");
+        }
+    }
 }
 
 mod what_is_not_as_written {
@@ -221,6 +244,25 @@ mod what_is_not_as_written {
         assert_eq!(
             differences(&[(Name::Steps, &["3", "3"])], &opened()),
             ["Steps: \"3\" is written, and was not found"]
+        );
+    }
+
+    #[test]
+    fn given_a_block_twice_and_written_once_then_one_is_too_many() {
+        let mut opened = opened();
+        let all = functions(&opened);
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        let is_fee = |line: &str| line.ends_with("//fee");
+        let mut blocks = opened.scene.blocks.iter();
+        let fee = blocks.find(|block| is_fee(&block.id.to_string()));
+        let fee = fee.unwrap().clone();
+        opened.scene.blocks.push(fee);
+        assert_eq!(
+            differences(&[(Name::FunctionBlocks, &all)], &opened),
+            [format!(
+                "Function Blocks: {:?} was found, and is not written",
+                FUNCTIONS[1]
+            )]
         );
     }
 
