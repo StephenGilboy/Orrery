@@ -88,6 +88,17 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 - The keys (D-95): with the focus on it, Up and Down go by three rows, Page Up and Page Down by its height less two rows, and Left and Right to the Step before and after. It is one stop for Tab, after the buttons, and a click gives it the focus.
 - In the accessibility tree it is a group, `Diff of Step 1 of 3`, with the paths and lines in view, such as `+    let x = 1;`.
 
+## The first screen and the list
+
+The board has neither. D-97 has the words and why each is as it is.
+
+- **The first screen** has, in a column of 560 whose top is a third of the way down, the title `Orrery`, the line `Orrery reads a git checkout on this Mac. It never changes it.` and the main button `Open a repository`, which has the focus. Under the button stands what is opening, or why a folder can't be opened. The button works while one opens.
+- **The list** has the bar of the layout above it, with the Repository's name, 17 high, and the button `Open another repository`. A name that is too long is cut with `…`, and the button stays whole. Below, in a column of 880, stand the title `Pick a pull request`, what goes on or went wrong, and a row for each Commit, 40 high: `#565`, the title and the first seven letters of the id. A Commit without a number has none. A title that is too long is cut before the id. The selected row has the current Step's tint.
+- What goes on, such as `Opening /path`, has the colour of secondary text, and what went wrong that of a removed line's text. It takes four rows at most, and the accessibility tree has all of it. A screen reader says it when it appears. Of a path with more than 200 letters the last 199 are shown, after `…`.
+- The rows are one stop for Tab, and the button the other. Up and Down go by one row, Page Up and Page Down by those in view less one. The selected row stays in view. A click selects a row.
+- In the accessibility tree the rows are a list, `Commits`, with one such as `#565, A title, bafd109`.
+- Titles, names, paths and reasons are written as in the panes: a character that can't be seen or that turns text around stands as its number (D-95).
+
 ## Type
 
 The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for code, paths and counts. All three are under the SIL Open Font License. Text is 13 to 14.5, titles 23, diff lines 11.5 on an 18 line, labels on the map 11.
