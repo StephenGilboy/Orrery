@@ -1,0 +1,228 @@
+use std::collections::BTreeSet;
+
+use core_rules::change::lines::Extent;
+use core_rules::model::{FunctionId, PullRequestId};
+use core_rules::steps::StepNumber;
+use core_rules::walk::{Command, WalkError};
+use git::repo::ByteCount;
+use serde::{Deserialize, Serialize};
+
+use super::Message;
+use super::answer::{Answer, ChangedAnswer, PullRequestAnswer, StepAnswer, StepState, StepsAnswer};
+use crate::api::commands::CommandError;
+use crate::api::queries::ReadError;
+use crate::api::{PullRequestState, Service};
+
+/// What the lines of one answer may take, counted as for [`Service::diff`]. It is less than for the
+/// window, because four connections can each ask for one at once (D-96).
+pub const LINES_LIMIT: ByteCount = ByteCount::new(20_000_000);
+
+/// What comes back for a line, whatever stood on it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reply {
+    /// It was one of the six, and this is what it asked for.
+    Answer(Answer),
+    /// It was refused, and nothing changed.
+    Refused(Refusal),
+}
+
+/// Why a message is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    /// For a program.
+    pub reason: Reason,
+    /// For a reader. It can hold what the sender itself wrote, ids, and paths: of the checkout, of
+    /// the data folder and of a File. It holds no other text from the Repository.
+    pub words: String,
+}
+
+/// The kinds of refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// The line is none of the six messages, or something in it is missing or unknown.
+    NotAMessage,
+    /// No Pull request is open.
+    NothingOpen,
+    /// Another Pull request is open than the one it names.
+    NotTheOpenOne,
+    /// Another Pull request was opened while the Step was read. Asking again helps.
+    OpenedMeanwhile,
+    /// The Pull request has no Step with this number.
+    UnknownStep,
+    /// The Commit has no such Function.
+    UnknownFunction,
+    /// The Narration has nothing that can be seen.
+    NarrationEmpty,
+    /// The Narration has too many characters.
+    NarrationTooLong,
+    /// It can't be stored, so it would be gone after a restart.
+    NotKept,
+    /// Something that is needed for it can't be read.
+    Failed,
+}
+
+/// Does what a message asks for, without its newline. Only the six in [`Message`] do anything.
+///
+/// What it reads and changes, and what it refuses, is up to the [`Service`].
+pub fn reply_to(service: &Service, line: &[u8]) -> Reply {
+    let message = serde_json::from_slice(line);
+    let message = message.map_err(|error| Refusal {
+        reason: Reason::NotAMessage,
+        words: error.to_string(),
+    });
+    match message.and_then(|message| answer(service, message)) {
+        Ok(answer) => Reply::Answer(answer),
+        Err(refusal) => Reply::Refused(refusal),
+    }
+}
+
+fn answer(service: &Service, message: Message) -> Result<Answer, Refusal> {
+    Ok(match message {
+        Message::PullRequest {} => Answer::PullRequest(PullRequestAnswer::of(&open_in(service)?)),
+        Message::Steps {} => Answer::Steps(StepsAnswer::of(&open_in(service)?)),
+        Message::Step { step } => Answer::Step(read_step(service, step, || ())?),
+        Message::FunctionSource { side, path, name } => {
+            let source = service.function_source(side, &FunctionId { path, name })?;
+            Answer::FunctionSource(source.into())
+        }
+        Message::SetNarration {
+            pull_request,
+            step,
+            text,
+            by,
+        } => {
+            let command = Command::SetNarration { step, text, by };
+            Answer::Changed(walk(service, &pull_request, step, command)?)
+        }
+        Message::MoveMarker { pull_request, step } => {
+            let command = Command::MoveMarker(step);
+            Answer::Changed(walk(service, &pull_request, step, command)?)
+        }
+    })
+}
+
+fn open_in(service: &Service) -> Result<PullRequestState, Refusal> {
+    service
+        .pull_request()
+        .ok_or_else(|| ReadError::NotOpen.into())
+}
+
+/// The diff and the state are read one after the other, so they can be of two Pull requests. Calls
+/// `meanwhile` between the two, for a test.
+fn read_step(
+    service: &Service,
+    number: StepNumber,
+    meanwhile: impl FnOnce(),
+) -> Result<StepAnswer, Refusal> {
+    let nothing = BTreeSet::new();
+    let diff = service.diff_within(number, &nothing, Extent::Context, LINES_LIMIT)?;
+    meanwhile();
+    let state = open_in(service)?;
+    if diff.pull_request != *state.id() {
+        return Err(Refusal {
+            reason: Reason::OpenedMeanwhile,
+            words: "another Pull request was opened while the Step was read".to_owned(),
+        });
+    }
+    Ok(StepAnswer::of(step_in(&state, diff.step)?, diff))
+}
+
+fn walk(
+    service: &Service,
+    of: &PullRequestId,
+    step: StepNumber,
+    command: Command,
+) -> Result<ChangedAnswer, Refusal> {
+    let state = service.walk(of, command).map_err(|error| match error {
+        // It says the same if none is open.
+        CommandError::NotOpen if service.pull_request().is_none() => ReadError::NotOpen.into(),
+        other => Refusal::from(other),
+    })?;
+    Ok(ChangedAnswer {
+        pull_request: state.id().clone(),
+        step: step_in(&state, step)?,
+    })
+}
+
+fn step_in(state: &PullRequestState, number: StepNumber) -> Result<StepState, Refusal> {
+    let step = StepState::of(state, number);
+    step.ok_or_else(|| ReadError::UnknownStep(number).into())
+}
+
+impl From<ReadError> for Refusal {
+    fn from(error: ReadError) -> Self {
+        let reason = match &error {
+            ReadError::NotOpen => Reason::NothingOpen,
+            ReadError::UnknownStep(_) => Reason::UnknownStep,
+            ReadError::UnknownFunction { .. } => Reason::UnknownFunction,
+            ReadError::UnknownChange(_) | ReadError::Repo(_) | ReadError::Lines(_) => {
+                Reason::Failed
+            }
+        };
+        let words = error.to_string();
+        Self { reason, words }
+    }
+}
+
+impl From<CommandError> for Refusal {
+    fn from(error: CommandError) -> Self {
+        let reason = match &error {
+            CommandError::NotOpen => Reason::NotTheOpenOne,
+            CommandError::NotKept(_) => Reason::NotKept,
+            CommandError::Refused(WalkError::UnknownStep(_)) => Reason::UnknownStep,
+            CommandError::Refused(WalkError::EmptyNarration) => Reason::NarrationEmpty,
+            CommandError::Refused(WalkError::NarrationTooLong { .. }) => Reason::NarrationTooLong,
+            // The others are about stored events.
+            CommandError::Refused(_) => Reason::Failed,
+        };
+        let words = error.to_string();
+        Self { reason, words }
+    }
+}
+
+/// No test from outside can open another Pull request between the two reads.
+#[cfg(test)]
+#[cfg(feature = "fixtures")]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::fixtures::{PullRequestFixture, files_of_base, files_of_head};
+    use crate::folder::DataFolder;
+
+    #[test]
+    fn a_step_of_a_pull_request_that_was_replaced_while_it_was_read_is_refused() {
+        let mut fixture = PullRequestFixture::new().unwrap();
+        let before = [&fixture.head];
+        let later = fixture.repository.commit(&before, "back", &files_of_base());
+        let later = later.unwrap();
+        // Of the same base as the first.
+        let beside = [&fixture.base];
+        let beside = fixture
+            .repository
+            .commit(&beside, "beside", &files_of_head());
+        let beside = beside.unwrap();
+        let folder = fixture.repository.folder().join("data");
+        let service = Service::new(DataFolder::at(Path::new(&folder)).unwrap(), || ());
+        let checkout = fixture.repository.folder();
+        service.open_repository(checkout).unwrap();
+        let first = service.open_pull_request(&fixture.head).unwrap();
+        let read = |meanwhile: &dyn Fn()| read_step(&service, StepNumber::FIRST, meanwhile);
+        assert_eq!(read(&|| ()).unwrap().pull_request, *first.id());
+
+        let open_later = || drop(service.open_pull_request(&later).unwrap());
+        for other in [&beside, &later] {
+            let refusal = read(&|| drop(service.open_pull_request(other).unwrap())).unwrap_err();
+            assert_eq!(refusal.reason, Reason::OpenedMeanwhile);
+            let words = "another Pull request was opened while the Step was read";
+            assert_eq!(refusal.words, words);
+        }
+
+        // Asking again helps, and the same one opened again is no other.
+        let second = read(&open_later).unwrap().pull_request;
+        assert_ne!(second, *first.id());
+        assert_eq!(second.head, later);
+    }
+}

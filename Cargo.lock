@@ -3031,6 +3031,8 @@ dependencies = [
  "log",
  "proptest",
  "rusqlite",
+ "serde",
+ "serde_json",
  "sha2",
  "store",
  "thiserror 2.0.24",
