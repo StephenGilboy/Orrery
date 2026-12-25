@@ -44,7 +44,7 @@ impl Repository {
                 base: raw::commit_id(base)?,
                 head: head.clone(),
             },
-            message: Message::read(&commit.message),
+            message: Message::read(commit.message()),
         })
     }
 }
