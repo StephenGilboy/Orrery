@@ -68,7 +68,7 @@ enum Place {
     /// It has, without Orrery.
     AmongServers { more_follows: bool },
     /// The entry that is there is wrong.
-    InPlace,
+    OfTheOld,
 }
 
 /// Compares these settings with what starts this program, given by its full path.
@@ -130,7 +130,7 @@ impl Report {
             ([_], [servers], []) => Some(Place::AmongServers {
                 more_follows: !servers.is_empty(),
             }),
-            ([_], [_], [_]) => Some(Place::InPlace),
+            ([_], [_], [_]) => Some(Place::OfTheOld),
             _ => None,
         };
     }
@@ -422,7 +422,7 @@ impl Place {
             Self::AmongServers { .. } => {
                 "Paste this right after the { that follows the outermost \"mcpServers\":, as it is:"
             }
-            Self::InPlace => {
+            Self::OfTheOld => {
                 "Put this in place of the whole entry for Orrery, and leave the comma after it if \
                  there is one:"
             }
@@ -438,7 +438,7 @@ impl Place {
             Self::WholeFile => format!("{{\n{servers}\n}}"),
             Self::TopLevel { more_follows } => servers + comma(more_follows),
             Self::AmongServers { more_follows } => entry + comma(more_follows),
-            Self::InPlace => entry,
+            Self::OfTheOld => entry,
         }
     }
 }
