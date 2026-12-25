@@ -12,6 +12,8 @@ paths:
   - crates/app/src/main.rs
   - "crates/app/src/wire/**"
   - "crates/app/src/shell/**"
+  - crates/app/src/panels/steps.rs
+  - crates/app/tests/panels.rs
   - crates/app/tests/walkthrough.rs
   - run.sh
 depends_on: [APP-0006, APP-0008, SVC-0004, SVC-0006]
@@ -26,6 +28,7 @@ acceptance:
   - "A test with no display opens the fixture Repository through the real service, walks its three Steps and marks each Understood"
   - "In the same test, a change hidden on the map is gone from the diff, and Show all brings it back"
   - "The service's work is off the window's thread: with an open held back in the test, the window still draws and answers; and what the window asks for, openings and call offs, starts in the service in that order"
+  - "Understood marks, or clears, the Step that was on screen when you pressed: if the Marker moves between the last drawing and the click, by mouse or by key, no Step is marked or cleared (FU-0074)"
 tasks:
   - "Wire the service"
   - "The socket and the listener"

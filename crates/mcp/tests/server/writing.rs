@@ -83,7 +83,8 @@ fn set_narration_shows_the_text_with_its_flag_and_the_name_of_who_wrote_it() {
             ("", Value::Null),
         ] {
             let claude = Claude::of(App::at(&world.folder.0, PATIENCE), name).await;
-            let text = format!("Weeks count from their start, says \"{name}\".\nAll of them.");
+            // The blanks at its ends stay too.
+            let text = format!("\n Weeks count from their start, says \"{name}\".\nAll. \n");
             let arguments = json!({"pull_request": id(&world.id), "step": 1, "text": text});
             let narration = json!({"text": text, "by": by, "generated": true});
             let answer = claude.ask("set_narration", &arguments).await;

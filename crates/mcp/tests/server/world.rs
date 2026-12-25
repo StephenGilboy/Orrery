@@ -191,6 +191,7 @@ impl Claude {
     pub async fn whole(&self, tool: &str, arguments: &Value) -> (Vec<Value>, String) {
         let mut parts = vec![self.ask(tool, arguments).await];
         while parts.last().unwrap().get("next").is_some() {
+            assert!(parts.len() < 100, "{tool} has no end");
             let mut arguments = arguments.clone();
             arguments["part"] = json!(parts.len() + 1);
             parts.push(self.ask(tool, &arguments).await);

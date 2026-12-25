@@ -38,6 +38,7 @@ Stephen adds Orrery to the Claude app in about five minutes, and nothing that wa
 - `check` changes nothing, so it can be run at any time.
 - The copy holds the same keys as the file. The steps say to delete it once the app shows six tools.
 - FU-0022 has what the spike found. The app starts its servers when it is opened, so it has to be quit first and not only closed.
+- `main` returns its error, so the app's log gets it in Rust's debug form: `Error: Custom { kind: Other, error: "the client did not start as MCP does" }`. This story changes `main.rs` anyway, so it says it in plain words.
 - One review round, by a top reviewer, which looks at security too.
 
 ## Out of scope

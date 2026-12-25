@@ -18,8 +18,9 @@ pub const PART_LIMIT: usize = 40_000;
 
 /// Text from the Repository, with one record a line.
 ///
-/// A record, in all but the text of a Function, starts with words or numbers of ours. No text from the Repository can start one: it
-/// stands in a JSON string, or after a bar, and only a newline ends a record.
+/// A record starts with words or numbers of ours. No text from the Repository can start one: it
+/// stands in a JSON string, or after a bar, and only a newline ends a record. The text of a
+/// Function is given as it is and has no records.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Content(String);
 
