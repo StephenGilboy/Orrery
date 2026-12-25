@@ -16,7 +16,12 @@ use super::opening::{PICK, ROW_128, ROW_129, pull_request, with_one_open};
 use super::scenes;
 use super::window::{PaneAsk, Window, commits, window_of};
 
-const CALLS_ON_MAP: &str = "crates/counterpoint/src/calls.rs, changed: code, in this step";
+/// What the map tells when the File of Step 1 is selected on it.
+fn calls_on_map() -> Option<String> {
+    let id = scenes::file_id(CALLS).to_string();
+    let path = id.strip_prefix("file:")?;
+    Some(format!("{path}, changed: code, in this step"))
+}
 
 /// #565 with its map.
 fn state_565() -> PullRequestState {
@@ -69,7 +74,7 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
     let diff = pull_request_565().diff(1);
     window.answer(|shell, _| shell.read(&id, step(1), Ok(diff)));
     window.place_of("crates/counterpoint/src/calls.rs");
-    assert_eq!(window.on_map().as_deref(), Some(CALLS_ON_MAP));
+    assert_eq!(window.on_map(), calls_on_map());
 
     let text = "The claims carry the one scope that the called tool requires.";
     window.answer(|shell, _| shell.update(narrated(&state, text)));
@@ -129,20 +134,67 @@ fn a_commit_without_a_number_has_no_tag() {
     assert_eq!(window.place_of("aaaaaaa → bbbbbbb").min.x, name + 14.0);
 }
 
-#[test]
-fn a_repository_with_a_long_name_leaves_room_for_the_pull_request() {
+/// The window with #565 open in a Repository with a name of 1,200 letters, and that name.
+fn with_a_long_name() -> (Window, String) {
     let mut window = Window::with(commits(30));
-    let folder = format!("/{}", "wide".repeat(300));
+    let name = "wide".repeat(300);
+    let folder = format!("/{name}");
     let asked = window.choose(&folder);
     window.repository(asked, &folder, Ok(()));
     let asked = window.list_asked();
     window.list(asked, Ok(commits(30)));
     let asked = window.open_row(ROW_129);
     window.pull_request(asked, Ok(state_565()));
-    let name = window.place_of(&folder[1..]).max.x;
+    (window, name)
+}
+
+#[test]
+fn a_repository_with_a_long_name_leaves_room_for_the_pull_request() {
+    let (window, name) = with_a_long_name();
+    let name = window.place_of(&name).max.x;
     let [tag, ids] = ["PR #565", "aaaaaaa → bbbbbbb"].map(|text| window.place_of(text));
     assert!(name < tag.min.x && tag.max.x < ids.min.x);
     assert!(ids.max.x < window.button(PICK).rect().min.x);
+}
+
+/// The ids and then the tag go in the first window in which the name would have less than 120.
+#[test]
+fn a_long_name_keeps_120_and_the_ids_and_the_tag_make_way() {
+    let (mut window, _) = with_a_long_name();
+    let all = ["PR #565", "aaaaaaa → bbbbbbb"];
+    // The tag has 8 free at each side of its letters, and 14 is between any two things.
+    let [tag, ids] = all.map(|text| window.place_of(text).width());
+    for (last, others) in [
+        (all[1], 16.0 + tag + 14.0 + ids + 14.0),
+        (all[0], 16.0 + tag + 14.0),
+    ] {
+        let (mut without, mut whole) = (300, 1440);
+        while whole - without > 1 {
+            let width = (without + whole) / 2;
+            window.resize([width as f32, 700.0]);
+            if window.tells(last) {
+                whole = width;
+            } else {
+                without = width;
+            }
+        }
+        window.resize([whole as f32, 700.0]);
+        let for_the_name = window.button(PICK).rect().min.x - 14.0 - others - 20.0;
+        assert!((120.0..121.0).contains(&for_the_name), "{for_the_name}");
+    }
+}
+
+#[test]
+fn what_has_the_focus_keeps_it_when_the_bar_tells_less() {
+    let mut window = with(&state_565());
+    for name in ["Understood", "Map", "Diff of Step 1 of 3", PICK] {
+        window.tab_to(name);
+        for (width, ids) in [(420.0, false), (1440.0, true)] {
+            window.resize([width, 700.0]);
+            assert_eq!(window.tells("aaaaaaa → bbbbbbb"), ids);
+            assert_eq!(window.focused().as_deref(), Some(name));
+        }
+    }
 }
 
 mod walking {
@@ -161,7 +213,7 @@ mod walking {
             [PaneAsk::Walk(id.clone(), command.clone())]
         );
         // Nothing moves before the answer.
-        assert_eq!(window.on_map().as_deref(), Some(CALLS_ON_MAP));
+        assert_eq!(window.on_map(), calls_on_map());
         let second = after(&state, command);
         window.answer(|shell, _| {
             shell.update(second.clone());
@@ -175,8 +227,18 @@ mod walking {
         window.click(PICK);
         window.answer(|shell, _| shell.update(after(&second, Command::MoveMarker(step(1)))));
         window.click("Back to #565");
-        assert_eq!(window.on_map().as_deref(), Some(CALLS_ON_MAP));
+        assert_eq!(window.on_map(), calls_on_map());
         assert_eq!(window.panes_asked(), [PaneAsk::Diff(id, 1)]);
+    }
+
+    #[test]
+    fn one_that_opens_on_another_step_has_the_map_there_too() {
+        let second = after(&state_565(), Command::MoveMarker(step(2)));
+        let mut window = with(&second);
+        let on_map = window.on_map().unwrap();
+        assert!(on_map.ends_with("changed: tests, in this step"), "{on_map}");
+        window.answer(|shell, _| shell.update(after(&second, Command::MoveMarker(step(1)))));
+        assert_eq!(window.on_map(), calls_on_map());
     }
 
     #[test]
@@ -186,7 +248,7 @@ mod walking {
         window.tab_to("Map");
         window.press(Key::PageUp);
         let selected = window.on_map();
-        assert_ne!(selected.as_deref(), Some(CALLS_ON_MAP));
+        assert_ne!(selected, calls_on_map());
         window.answer(|shell, _| shell.update(narrated(&state, "Here it is.")));
         assert!(window.tells("Here it is."));
         assert_eq!(window.on_map(), selected);
@@ -319,11 +381,15 @@ fn a_window_of_any_size_draws_whatever_the_map_holds() {
         let mut window = window_of([1440.0, 900.0]);
         window.open_with(commits(30));
         let asked = window.open_row(ROW_128);
-        window.pull_request(asked, Ok(state));
+        window.pull_request(asked, Ok(state.clone()));
+        let diff = pull_request_565().diff(1);
+        window.answer(|shell, _| {
+            shell.update(narrated(&state, "Here it is."));
+            shell.read(state.id(), step(1), Ok(diff));
+        });
         for size in [[1.0, 1.0], [40.0, 300.0], [300.0, 40.0], [500.0, 400.0]] {
             window.resize(size);
             window.press(Key::Tab);
         }
     }
-    assert_eq!(scenes::file_id(CALLS).to_string(), format!("file:{CALLS}"));
 }

@@ -1,6 +1,6 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
-use egui::{Rect, Ui, UiBuilder};
+use egui::{Id, Rect, Ui, UiBuilder};
 use service::api::{PullRequestId, PullRequestState};
 use service::map::BlockId;
 use service::steps::StepNumber;
@@ -43,8 +43,8 @@ impl Window {
         }
     }
 
-    /// Shows the state as it is now, if it is of this Pull request. The map goes along only when the Marker is on another Step,
-    /// so that what you selected on it stays when a Narration comes.
+    /// Shows the state as it is now, if it is of this Pull request. The map goes along only when
+    /// the Marker is on another Step, so that what you selected on it stays when a Narration comes.
     pub(super) fn update(&mut self, state: PullRequestState) {
         if state.id() != &self.id {
             return;
@@ -85,7 +85,7 @@ pub(super) fn show(
 
     let [steps, map, diff] = places(room.with_min_y(top.max.y.min(room.max.y)));
     window.panes.show_steps(&mut pane(ui, steps, "steps"), ask);
-    // What Return on a Block does is for APP-0005 (FU-0068).
+    // What Return on a Block does is for APP-0005.
     let _ = window.map.show(&mut pane(ui, map, "map"));
     window.panes.show_diff(&mut pane(ui, diff, "diff"), ask);
     another.clicked().then_some(Press::ToList)
@@ -103,7 +103,12 @@ fn places(room: Rect) -> [Rect; 3] {
     ]
 }
 
-/// A part of the window. What is drawn in it keeps to it by itself.
+/// A part of the window. What is drawn in it keeps to it by itself. Its id is its own, so that it
+/// keeps the focus when the bar tells more or less.
 fn pane(ui: &mut Ui, room: Rect, name: &str) -> Ui {
-    ui.new_child(UiBuilder::new().id_salt(name).max_rect(room))
+    ui.new_child(
+        UiBuilder::new()
+            .scope_id(Id::unique(("pane", name)))
+            .max_rect(room),
+    )
 }
