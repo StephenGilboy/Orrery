@@ -44,7 +44,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 6 | SVC-0005 Queries | SVC-0003 and CORE-0009 merged | yes |
 | 7 | APP-0003 Step list, Narration and diff | APP-0002 and SVC-0005 merged | yes |
 | 7 | SVC-0004 The socket for the Narrator | SVC-0005 and MCP-0002 merged | yes |
-| 8 | APP-0004 Opening, empty and error states | APP-0002 and APP-0003 merged | no |
+| 8 | APP-0004 Opening, empty and error states | APP-0002 and APP-0003 merged | yes |
 | 8 | MCP-0001 The local server for the Claude app | SVC-0004 and MCP-0002 merged | no |
 | 9 | APP-0006 Read one change at a time | APP-0004 and APP-0007 merged | no |
 | 10 | APP-0008 Warnings and diagnostics | APP-0004 and APP-0006 merged | no |
