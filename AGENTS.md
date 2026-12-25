@@ -2,7 +2,7 @@
 
 Orrery is built by coding agents, the way Polyphony is built (D-30). Stephen is the human in the loop: he performs the gates and decides anything in `requirements/`, money, credentials and accounts, the licence, taste in what he will look at, repository settings and anything that cannot be undone. `development/plan.md` is the approved plan, and `development/orchestrator.md` says where things stand now.
 
-`check.sh` and everything under `development/scripts/` are named here before they exist. They arrive with PLAT-0001, PLAT-0009, PLAT-0002 and the Platform stories after it, except `scoreboard.py`, which is there already. Until then, follow "Before the merge script exists" in `development/orchestrator.md`.
+`check.sh`, `scoreboard.py` and `backlog-lint.py` exist. The other scripts under `development/scripts/` are named here before they do, and arrive with the Platform stories. Until the merge script exists (PLAT-0004), follow "Before the merge script exists" in `development/orchestrator.md`.
 
 ## How a story gets built
 
