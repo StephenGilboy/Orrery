@@ -13,13 +13,19 @@ use store::state::State;
 
 use crate::folder::DataFolder;
 use crate::open::{OpenError, OpenedPullRequest, open_pull_request};
+use queries::LastRun;
 
-pub use core_rules::model::{CommitId, PullRequestId};
+pub use core_rules::model::{
+    CommitId, Function, FunctionId, FunctionLines, LineNumber, LineRange, ModelError, Problem,
+    PullRequestId, QualifiedName, RepoPath,
+};
 pub use core_rules::steps::StepNumber;
 pub use core_rules::walk::{
     Command, Narration, NarratorName, Progress, WalkError, WalkStep, Walkthrough,
 };
-pub use git::commits::{CommitError, HistoryEntry, PullRequestNumber, Title};
+pub use git::commits::{
+    CommitError, Heading, HistoryEntry, Message, PullRequestNumber, Section, Title,
+};
 pub use git::repo::RepoError;
 pub use store::state::{Recent, StateError};
 
@@ -55,6 +61,8 @@ struct Turn {
 struct Shown {
     repository: Option<OpenRepository>,
     pull_request: Option<PullRequestState>,
+    /// It stays when another Repository opens (D-94).
+    last_run: Option<Arc<LastRun>>,
 }
 
 #[derive(Clone)]

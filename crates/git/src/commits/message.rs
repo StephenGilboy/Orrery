@@ -122,8 +122,9 @@ pub struct Message {
 }
 
 impl Message {
-    /// Bytes that are not UTF-8 become replacement characters.
-    pub(super) fn read(bytes: &[u8]) -> Self {
+    /// What a message says, from its bytes. Those that are not UTF-8 become replacement
+    /// characters.
+    pub fn read(bytes: &[u8]) -> Self {
         let text = String::from_utf8_lossy(bytes);
         let (subject, rest) = split(&text);
         let (title, number) = numbered(&subject);
