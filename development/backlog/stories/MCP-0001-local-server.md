@@ -3,6 +3,7 @@ id: MCP-0001
 context: mcp
 epic: MCP
 title: The local server for the Claude app
+status: done
 type: security
 wave: 8
 branch: story/MCP-0001-local-server
