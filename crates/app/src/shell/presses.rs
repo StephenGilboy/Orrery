@@ -70,7 +70,9 @@ impl Shell {
     /// Goes to the Pull request that is open.
     pub(super) fn go_to_pull_request(&mut self) {
         self.is_on_list = false;
-        self.focus_due = Some(Focus::Main);
+        if let Some(open) = &mut self.pull_request {
+            open.window.panes.take_the_focus();
+        }
     }
 
     /// The Pull request of this Commit, with what the list knows of it. This is what you typed.
