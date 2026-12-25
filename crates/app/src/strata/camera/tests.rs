@@ -153,6 +153,32 @@ fn at_any_angle_every_corner_is_well_in_front_of_the_eye() {
     }
 }
 
+/// In the numbers of 32 bits that the GPU works with.
+#[test]
+fn a_low_block_is_many_steps_of_depth_nearer_than_its_sheet() {
+    for rows in [60, 200] {
+        let scene = lowered(scenes::crowd(5 * rows, 3 * rows, 3 * rows));
+        let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(580.0, 708.0));
+        let camera = Camera::whole(&scene, Angle::FIRST, Camera::distance(&scene), pane);
+        let matrix = camera.matrix(&scene, pane);
+        let depth = |point: Point| {
+            let [x, y, z] = point.map(|part| part as f32);
+            let row = |i: usize| {
+                let [a, b, c, d] = matrix.map(|column| column[i]);
+                a * x + b * y + c * z + d
+            };
+            row(2) / row(3)
+        };
+        for block in &scene.blocks {
+            let z = elevation(&scene, block);
+            let [sheet, top] = [z, z + block.height].map(|z| depth([block.x, block.y, z]));
+            assert!((0.0..=1.0).contains(&top) && sheet <= 1.0);
+            let steps = sheet.to_bits().abs_diff(top.to_bits());
+            assert!(top < sheet && steps > 100, "{rows} rows: {steps} steps");
+        }
+    }
+}
+
 #[test]
 fn a_scene_with_nothing_in_it_has_a_camera_too() {
     let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 100.0));
