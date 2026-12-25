@@ -2,6 +2,7 @@
 //! D-94).
 
 mod commits;
+mod diff;
 mod error;
 mod last_run;
 mod scene;
@@ -11,6 +12,7 @@ use std::path::PathBuf;
 
 use super::{PullRequestState, Service};
 
+pub use diff::{FileDiff, FileLines, StepDiff};
 pub use error::{CommitsError, ReadError};
 pub use last_run::LastRun;
 pub use scene::SceneAnswer;
@@ -30,6 +32,7 @@ impl Service {
 #[cfg(test)]
 #[cfg(feature = "fixtures")]
 mod tests {
+    use std::collections::BTreeSet;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -38,7 +41,9 @@ mod tests {
     use std::time::Duration;
 
     use super::Side;
-    use crate::api::{FunctionId, PullRequestId, QualifiedName, RepoPath, Service};
+    use crate::api::{
+        Extent, FunctionId, PullRequestId, QualifiedName, RepoPath, Service, StepNumber,
+    };
     use crate::fixtures::PullRequestFixture;
     use crate::folder::DataFolder;
 
@@ -93,6 +98,9 @@ mod tests {
                 other.scene().map(|scene| scene.pull_request),
                 other.last_run().map(|run| run.pull_request),
                 other
+                    .diff(StepNumber::FIRST, &BTreeSet::new(), Extent::Context)
+                    .map(|diff| diff.pull_request),
+                other
                     .function_source(Side::Head, &fee)
                     .map(|source| source.pull_request),
             );
@@ -110,6 +118,7 @@ mod tests {
             some.clone(),
             some.clone(),
             some,
+            Ok(id.clone()),
             Ok(id),
         );
         assert_eq!(answer, expected);
