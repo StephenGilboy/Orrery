@@ -55,6 +55,7 @@ pub struct Panes {
 /// What each font can draw.
 struct Fonts {
     small: Letters,
+    text: Letters,
     title: Letters,
     code: Letters,
 }
@@ -65,6 +66,8 @@ struct StepsPane {
     scroll: Scroll,
     /// The Step that was the current one when it was last drawn.
     drawn: Option<StepNumber>,
+    /// Whether the message for Claude was copied while on this Step.
+    is_copied: bool,
     /// All of it that can have the focus.
     stops: Vec<Id>,
 }
@@ -75,9 +78,19 @@ struct DiffPane {
     scroll: Scroll,
     /// The Step whose diff was asked for last. It is the current one whenever the pane is drawn.
     asked: Option<StepNumber>,
-    diff: Option<StepDiff>,
+    diff: Read,
     rows: Option<diff::Fitted>,
     stops: Vec<Id>,
+}
+
+/// The diff of the current Step, as far as it is there.
+#[derive(Default)]
+enum Read {
+    #[default]
+    Waiting,
+    Done(StepDiff),
+    /// Why it can't be read.
+    Failed(String),
 }
 
 impl Panes {
@@ -92,6 +105,7 @@ impl Panes {
             refusal: None,
             fonts: Fonts {
                 small: Letters::new(look::text(12.0)),
+                text: Letters::new(look::text(14.0)),
                 title: Letters::new(look::title(23.0)),
                 code: Letters::new(look::code(diff::SIZE)),
             },
@@ -125,7 +139,10 @@ impl Panes {
         answer: Result<StepDiff, ReadError>,
     ) {
         if of == self.state.id() && Some(step) == self.diff.asked {
-            self.diff.diff = answer.ok();
+            self.diff.diff = match answer {
+                Ok(diff) => Read::Done(diff),
+                Err(error) => Read::Failed(error.to_string()),
+            };
             self.diff.rows = None;
         }
     }
@@ -147,10 +164,8 @@ impl Panes {
     pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) {
         let marker = self.state.walkthrough.marker();
         if self.diff.asked.replace(marker) != Some(marker) {
-            self.diff.diff = None;
-            self.diff.rows = None;
             self.diff.scroll.back_to_top();
-            ask.diff(self.state.id(), marker, &BTreeSet::new(), Extent::Context);
+            self.ask_for_the_diff(ask);
         }
         for key in keys(ui, &self.diff.stops) {
             // Before the diff is there, a key would scroll it when it comes.
@@ -158,7 +173,16 @@ impl Panes {
                 self.diff.scroll.press(key);
             }
         }
-        diff::show(self, ui);
+        if diff::show(self, ui) {
+            self.ask_for_the_diff(ask);
+        }
+    }
+
+    fn ask_for_the_diff(&mut self, ask: &mut dyn Ask) {
+        self.diff.diff = Read::Waiting;
+        self.diff.rows = None;
+        let marker = self.state.walkthrough.marker();
+        ask.diff(self.state.id(), marker, &BTreeSet::new(), Extent::Context);
     }
 
     /// Goes to another Step if it is a key for that.
@@ -196,6 +220,12 @@ impl Panes {
         self.state.walkthrough.step(number)?;
         Some(Command::MoveMarker(number))
     }
+}
+
+/// Whether the focus is on a stop that isn't there any more, so that it has to go elsewhere.
+fn is_focus_lost(ui: &Ui, before: &[Id], now: &[Id]) -> bool {
+    let focused = ui.memory(|memory| memory.focused());
+    focused.is_some_and(|id| before.contains(&id) && !now.contains(&id))
 }
 
 /// The keys that were pressed while one of these has the focus, which then doesn't move with the

@@ -1,7 +1,7 @@
 ---
 id: FU-0063
 picked_up_by: "APP-0003"
-status: "open"
+status: "done"
 ---
 
 The diff query gives a File without lines for one of eight reasons, and each needs words (SVC-0005). Seven are `NoHunks`, from the Core: `Binary`, `TooLarge`, `Link`, `Submodule`, `Renamed` (moved with the same text; its mode may have changed), `Mode` (only its mode changed) and `Empty` (added or deleted with nothing in it).

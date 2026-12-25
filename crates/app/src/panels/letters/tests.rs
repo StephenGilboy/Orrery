@@ -166,6 +166,28 @@ fn a_number_has_a_look_of_its_own_and_the_letters_around_it_do_not() {
 }
 
 #[test]
+fn in_a_text_of_several_lines_only_the_numbers_look_different() {
+    in_a_window(|ui| {
+        let mut letters = Letters::new(look::text(14.0));
+        let job = letters.text(ui, "One \u{202e} [U+202E]\r\n\tTwo", look::TEXT);
+        assert_eq!(job.text, "One [U+202E] [U+202E]\n    Two");
+        let others = |part: &&egui::text::LayoutSection| {
+            part.format != TextFormat::simple(look::text(14.0), look::TEXT)
+        };
+        let [number] = &job.sections.iter().filter(others).collect::<Vec<_>>()[..] else {
+            panic!("{:?}", job.sections);
+        };
+        assert_eq!(
+            (number.byte_range.start.0, number.byte_range.end.0),
+            (4, 12)
+        );
+        let format = &number.format;
+        assert_eq!(format.color, look::MAIN_BUTTON);
+        assert_eq!(format.underline.color, look::MAIN_BUTTON);
+    });
+}
+
+#[test]
 fn in_a_row_of_the_diff_a_number_looks_different_and_a_tab_is_four_spaces() {
     in_a_window(|ui| {
         let mut letters = Letters::new(look::code(11.5));
