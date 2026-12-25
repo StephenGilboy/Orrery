@@ -444,7 +444,7 @@ mod security {
     #[test]
     fn given_a_crate_whose_build_script_writes_a_file_when_packages_are_found_then_it_does_not_run()
     {
-        let folder = std::env::temp_dir().join(format!("orrery-packages-{}", std::process::id()));
+        let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("a-build-script");
         let marker = folder.join("marker");
         std::fs::create_dir_all(folder.join("a/src")).unwrap();
         let script = format!("fn main() {{ std::fs::write({marker:?}, \"\").unwrap(); }}");
@@ -566,8 +566,8 @@ mod security {
         assert_eq!(
             problems(&found),
             [
-                "Cargo.toml 80000x a listed member is not a text",
                 "Cargo.toml 1x a listed member has no manifest, the first: \"gone\"",
+                "Cargo.toml 80000x a listed member is not a text",
                 "Cargo.toml 80000x a member pattern climbs out with .., the first: \"..\"",
                 "Cargo.toml 80000x a member pattern is absolute, the first: \"/a\"",
                 "Cargo.toml 80000x a member pattern is neither a path nor dir/*, the first: \"?\"",
