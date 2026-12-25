@@ -217,6 +217,8 @@ fn lines(
                 shown.tell(ui, place);
             }
         }
+        // The File of the last checkbox, and its path for the tree.
+        let mut path = (None, String::new());
         for (i, (item, its)) in rows.changes().enumerate() {
             let Some(choice) = choice else {
                 break;
@@ -224,6 +226,7 @@ fn lines(
             let Item::Change { file, change } = item else {
                 continue;
             };
+            let at = Some(file);
             let Some(file) = diff.files.get(file) else {
                 continue;
             };
@@ -240,7 +243,10 @@ fn lines(
             });
             // Two Files can have changes of the same name.
             ui.ctx().accesskit_node_builder(checkbox.id, |node| {
-                node.set_description(told(file.path.as_str()));
+                if path.0 != at {
+                    path = (at, told_start(file.path.as_str()));
+                }
+                node.set_description(path.1.as_str());
             });
             stops.push(checkbox.id);
             if checkbox.clicked() {

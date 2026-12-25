@@ -86,7 +86,16 @@ pub(super) fn show(
     let [steps, map, diff] = places(room.with_min_y(top.max.y.min(room.max.y)));
     window.panes.show_steps(&mut pane(ui, steps, "steps"), ask);
     // What Return on a Block does is for APP-0005.
-    let _ = window.map.show(&mut pane(ui, map, "map"));
+    let pressed = window
+        .map
+        .show(&mut pane(ui, map, "map"), window.panes.hidden());
+    if !pressed.switched.is_empty() {
+        for change in &pressed.switched {
+            window.panes.switch(change);
+        }
+        // The map is drawn already.
+        ui.ctx().request_repaint();
+    }
     window.panes.show_diff(&mut pane(ui, diff, "diff"), ask);
     another.clicked().then_some(Press::ToList)
 }

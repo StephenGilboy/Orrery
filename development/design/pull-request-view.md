@@ -28,25 +28,26 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 | Added line: background; text | `#DDF0E4`; `#0C5A2A` |
 | Removed line: background; text | `#FBE3DF`; `#8A1C0E` |
 
-A Block's two visible sides are its top colour darkened, to about 74% and 58%. A Paper trail Block has the untouched colours and a dotted outline. A Removed Block has no fill, and its label starts with “removed”. A hidden Block (D-73) is darker than an untouched one, with a dim dotted outline and the word “hidden” on a line of its own; a Removed one that is hidden has no fill, that outline and the words “removed, hidden”. None of these is on the board: they are my choice.
+A Block's two visible sides are its top colour darkened, to about 74% and 58%. A Paper trail Block has the untouched colours and a dotted outline. A Removed Block has no fill, and its label starts with “removed”. A hidden Block (D-73) is darker than an untouched one, with a dim dotted outline and the word “hidden” on a line of its own; a Removed one that is hidden has no fill, that outline and the words “removed, hidden”. That is so for a Function; a File is never drawn as hidden, though the lines outside its Functions can be. None of these is on the board: they are my choice.
 
 The legend above the map says, from left to right, code changed, tests changed, paper trail, removed and untouched, each beside a small Block of that look. A Plate with no Block has `NONE` after its name, as in `FUNCTIONS: NONE`. A name that doesn't fit its Block at 8 points is left out. A mark that can't be seen or that turns text around is `�` in a name on a Block (D-85).
 
 The map turns, by at most 45 degrees to either side and from 20 to 80 degrees up (D-86). Names run along the row of their Block then, and stay level up to 5 degrees to a side. The name of a Plate is under the lower end of its sheet, so it moves to the right end when the map is turned more than 5 degrees to the right. Where a sheet or a Block covers something, a click selects what is seen, and a name, the name of a Plate and the number of the Step are left out where they would stand on what is in front. The selected Block keeps its number and has its white line drawn over whatever covers it.
 
-It zooms, from the whole map to where the largest Block takes up half the pane's width or height. `+` and `−` go by a quarter around the selected Block, and the wheel, two fingers or a pinch go around the pointer. The selected Block stays in the pane whatever moves. Zoomed in, names have 14, 18 or 22 points, but no more than fits their Block. `0` brings the first view back. The last line below the map has the keys: `Arrows move   Page Up, Page Down plate   Shift+arrows turn   + − zoom   0 first view`.
+It zooms, from the whole map to where the largest Block takes up half the pane's width or height. `+` and `−` go by a quarter around the selected Block, and the wheel, two fingers or a pinch go around the pointer. The selected Block stays in the pane whatever moves. Zoomed in, names have 14, 18 or 22 points, but no more than fits their Block. `0` brings the first view back. The last line below the map has the keys: `Arrows move   Page Up, Page Down plate   Shift+arrows turn   + − zoom   Space hide   0 first view`. Space hides the change of the selected Function if it is of the current Step, and shows it again; on anything else it does nothing.
 
 ## Words for the states
 
-Below the map and in the accessibility tree a Block is its full name and its state, with a comma between, such as `counterpoint, changed: code`. A mark that can't be seen or that turns text around is its number there, such as `[U+202E]`.
+Below the map and in the accessibility tree a Block is its full name and its state, with a comma between, such as `counterpoint, changed: code`. Below the map the name of its Plate comes first, as in `Functions: claims_for_call, doc comment changed, hidden`. A mark that can't be seen or that turns text around is its number there, such as `[U+202E]`.
 
-Below the map the letters are 12 points, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses its start, with `…` in its place, so the end of the name is there in any pane, and the state is whole in one at least 120 points wide. The accessibility tree has all of it.
+Below the map the letters are 12 points, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so the Plate and the end of the name are there in any pane, and the state is whole in one at least 120 points wide. The accessibility tree has all of it.
 
 | Block | Its state in words |
 | --- | --- |
 | Package | `untouched`; `changed: code, tests, paper trail`, with those of the three that changed, so `changed: code` if it is code alone; `removed: tests` and so on |
 | File | `changed: code`, `changed: tests` or `changed: paper trail`; `removed: code`, `removed: tests` or `removed: paper trail` |
 | Function | `added`, `removed`, `signature changed`, `body changed` or `doc comment changed`; with `, test` after it for a test, so `removed, test` and `body changed, test` |
+| Function whose change is hidden | `, hidden` after all of that |
 | File of the current Step | `, in this step` after all of that |
 
 The selected Block has a white line around its outline, and a Files Block of the current Step the Step's number on its corner. While the map has the focus, a thin white line runs around it.

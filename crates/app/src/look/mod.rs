@@ -31,7 +31,13 @@ pub const CHANGED: Color32 = Color32::from_rgb(0xFF, 0xB9, 0x8A);
 pub const CHANGED_EDGE: Color32 = Color32::from_rgb(0xFF, 0x8A, 0x3D);
 /// The top of any other Block.
 pub const UNTOUCHED: Color32 = Color32::from_rgb(0x4C, 0x62, 0x7F);
-/// Text on the map, but for a Block whose code changed.
+/// The top of a Block whose change is hidden.
+pub const HIDDEN: Color32 = Color32::from_rgb(0x33, 0x44, 0x5C);
+/// The dotted outline of one.
+pub const HIDDEN_EDGE: Color32 = Color32::from_rgb(0x7F, 0x91, 0xA8);
+/// Its text.
+pub const HIDDEN_TEXT: Color32 = Color32::from_rgb(0xC6, 0xD0, 0xDC);
+/// Text on the map, but for a Block whose code changed or whose change is hidden.
 pub const ON_MAP: Color32 = Color32::from_rgb(0xE8, 0xEE, 0xF6);
 /// The line around the selected Block.
 pub const SELECTED: Color32 = Color32::WHITE;

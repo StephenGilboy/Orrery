@@ -3,6 +3,7 @@
 
 mod scenes;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use app::look;
@@ -22,10 +23,12 @@ const CALLS: &str = "crates/counterpoint/src/calls.rs";
 /// The map pane of the design page, which is 580 of a window of 1440 by 900.
 const PANE: [f32; 2] = [580.0, 840.0];
 
-/// What the window holds: the map, and what it said was activated.
+/// What the window holds: the map, which changes are hidden, and what it said was pressed.
 struct Shown {
     strata: Strata,
+    hidden: BTreeSet<BlockId>,
     activated: Vec<BlockId>,
+    switched: Vec<BlockId>,
 }
 
 /// The map of this Scene in a window of its own.
@@ -67,7 +70,9 @@ fn window_at(scene: Scene, step: CurrentStep, size: [f32; 2], pixels_per_point: 
             in_all_of_the_window,
             Shown {
                 strata: Strata::new(scene, step),
+                hidden: BTreeSet::new(),
                 activated: vec![],
+                switched: vec![],
             },
         );
     Window {
@@ -81,7 +86,9 @@ fn in_all_of_the_window(ui: &mut egui::Ui, shown: &mut Shown) {
     let all = ui.ctx().content_rect();
     ui.scope_builder(egui::UiBuilder::new().max_rect(all), |ui| {
         ui.set_clip_rect(all);
-        shown.activated.extend(shown.strata.show(ui));
+        let pressed = shown.strata.show(ui, &shown.hidden);
+        shown.activated.extend(pressed.activated);
+        shown.switched.extend(pressed.switched);
     });
 }
 
@@ -351,7 +358,9 @@ mod other_panes {
             .build_ui_state(
                 |ui, strata: &mut Strata| {
                     ui.set_clip_rect(place);
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| strata.show(ui));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                        strata.show(ui, &BTreeSet::new());
+                    });
                 },
                 Strata::new(scenes::pull_request_565(), step(1, &[])),
             );
@@ -593,6 +602,29 @@ mod names {
     }
 
     #[test]
+    fn a_hidden_function_has_the_word_on_one_line_above_its_name() {
+        for (edit, word) in [
+            (FunctionEdit::Body, "hidden"),
+            (FunctionEdit::Removed, "removed, hidden"),
+        ] {
+            let state = BlockState::Function {
+                edit,
+                is_test: false,
+            };
+            let mut window = named_on(Functions, state, "bach", [400.0, 70.0]);
+            window.hide(&[scenes::file_id("a.rs")]);
+            let mut shapes = window.harness.output().shapes.iter();
+            let color = shapes.find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == format!("{word}\nbach") => {
+                    Some(text.galley.job.sections[0].format.color)
+                }
+                _ => None,
+            });
+            assert_eq!(color, Some(Color32::from_rgb(0xC6, 0xD0, 0xDC)), "{word}");
+        }
+    }
+
+    #[test]
     fn the_legend_has_every_look_in_words() {
         let words = [
             "code changed",
@@ -695,8 +727,9 @@ mod security {
                 scene.blocks[0].label = Label::new(plate, &name, &name);
                 let window = window_at(scene, step(1, &["a.rs"]), PANE, 1.0);
                 let words = format!("ab{number}cd, untouched, in this step");
-                assert_eq!(window.items(), [(words.clone(), true)]);
-                assert!(texts(&window).iter().any(|(text, _)| *text == words));
+                let below = format!("{plate}: {words}");
+                assert_eq!(window.items(), [(words, true)]);
+                assert!(texts(&window).iter().any(|(text, _)| *text == below));
             }
         }
     }
@@ -732,8 +765,18 @@ mod the_look_of_a_block {
     };
     const UNTOUCHED: BlockState = BlockState::Package(PackageState::Untouched);
 
+    /// How a Function that changed or was removed is drawn while its change is hidden.
+    const HIDDEN: [FunctionEdit; 2] = [FunctionEdit::Body, FunctionEdit::Removed];
+
     fn picture(state: BlockState) -> RgbaImage {
         map(scenes::one_block(state), PANE)
+    }
+
+    /// The same while the change with its id is hidden.
+    fn hidden(state: BlockState) -> RgbaImage {
+        let mut window = window(scenes::one_block(state), PANE, 1.0);
+        window.hide(&["a.rs"].map(scenes::file_id));
+        without_the_texts_around(&window.harness.render().unwrap(), 1)
     }
 
     fn function(edit: FunctionEdit, is_test: bool) -> BlockState {
@@ -752,6 +795,16 @@ mod the_look_of_a_block {
             assert!(areas(&picture(state), top, 500) >= 1, "{state:?}");
         }
         assert_eq!(areas(&picture(REMOVED), look::UNTOUCHED, 1), 0);
+        let [changed, removed] = HIDDEN.map(|edit| hidden(function(edit, false)));
+        let top = Color32::from_rgb(0x33, 0x44, 0x5C);
+        assert!(areas(&changed, top, 500) >= 1);
+        assert_eq!(areas(&removed, top, 1), 0);
+        // Both have the dotted outline.
+        let edge = Color32::from_rgb(0x7F, 0x91, 0xA8);
+        for picture in [changed, removed] {
+            assert!(areas(&picture, edge, 1) > 20);
+            assert_eq!(areas(&picture, look::BROKEN_EDGE, 1), 0);
+        }
     }
 
     #[test]
@@ -769,9 +822,13 @@ mod the_look_of_a_block {
     }
 
     #[test]
-    fn the_five_looks_differ_in_grey_too() {
-        let looks = [CODE, TESTS, PAPER_TRAIL, REMOVED, UNTOUCHED];
-        let grey = looks.map(|state| image::imageops::grayscale(&picture(state)));
+    fn the_seven_looks_differ_in_grey_too() {
+        let looks = [CODE, TESTS, PAPER_TRAIL, REMOVED, UNTOUCHED].map(picture);
+        let hidden = HIDDEN.map(|edit| hidden(function(edit, false)));
+        let looks = looks.into_iter().chain(hidden);
+        let grey: Vec<_> = looks
+            .map(|look| image::imageops::grayscale(&look))
+            .collect();
         for (i, one) in grey.iter().enumerate() {
             for (j, other) in grey.iter().enumerate().skip(i + 1) {
                 let pairs = one.pixels().zip(other.pixels());
@@ -783,24 +840,36 @@ mod the_look_of_a_block {
     }
 
     #[test]
-    fn the_five_looks_side_by_side_in_grey_match_the_stored_image() {
-        let mut scene = scenes::empty_sheets(&[PlateName::Files]);
-        let looks = [CODE, TESTS, PAPER_TRAIL, REMOVED, UNTOUCHED];
-        for (state, place) in looks.into_iter().zip(0..) {
-            let mut block = scenes::one_block(state).blocks.remove(0);
-            block.plate = PlateName::Files;
-            block.x = 5.0 + 158.0 * f64::from(place);
-            block.width = 145.0;
-            scene.blocks.push(block);
+    fn the_seven_looks_side_by_side_in_grey_match_the_stored_image() {
+        // The last two of the lower sheet are hidden.
+        let mut scene = scenes::empty_sheets(&[PlateName::Files, PlateName::Functions]);
+        let [body, removed] = HIDDEN.map(|edit| function(edit, false));
+        let rows = [
+            (
+                PlateName::Files,
+                vec![CODE, TESTS, PAPER_TRAIL, REMOVED, UNTOUCHED],
+            ),
+            (PlateName::Functions, vec![body, removed, body, removed]),
+        ];
+        for (plate, looks) in rows {
+            for (state, place) in looks.into_iter().zip(0..) {
+                let mut block = scenes::one_block(state).blocks.remove(0);
+                block.id = scenes::file_id(&format!("{plate} {place}"));
+                block.plate = plate;
+                block.x = 5.0 + 158.0 * f64::from(place);
+                block.width = 145.0;
+                scene.blocks.push(block);
+            }
         }
         let mut window = window(scene, PANE, 1.0);
+        window.hide(&["Functions 2", "Functions 3"].map(scenes::file_id));
         let picture = window.harness.render().unwrap();
         let grey = image::DynamicImage::from(image::imageops::grayscale(&picture)).to_rgba8();
         assert_matches_stored(&grey, window.is_the_gates_driver, "looks-in-grey");
     }
 
     #[test]
-    fn every_state_is_drawn_as_one_of_the_five_looks() {
+    fn every_state_is_drawn_as_one_of_the_seven_looks() {
         let package = |kinds| BlockState::Package(PackageState::Changed(kinds));
         let [code, tests, paper] = [Kind::Code, Kind::Tests, Kind::PaperTrail].map(Kinds::of);
         let removed_file = |kind| BlockState::File {
@@ -854,7 +923,28 @@ mod the_look_of_a_block {
                 assert!(block(*state) == like, "{state:?}");
             }
         }
+        let cut =
+            |picture: RgbaImage| image::imageops::crop_imm(&picture, 200, 296, 180, 100).to_image();
+        let hidden = |edit, is_test| cut(hidden(function(edit, is_test)));
+        let [changed, removed] = HIDDEN.map(|edit| hidden(edit, false));
+        for edit in [
+            FunctionEdit::Added,
+            FunctionEdit::Signature,
+            FunctionEdit::DocOnly,
+        ] {
+            assert!(hidden(edit, false) == changed, "{edit:?}");
+            assert!(hidden(edit, true) == changed, "{edit:?}, a test");
+        }
+        assert!(hidden(FunctionEdit::Removed, true) == removed);
+        // The id of a File is that of its lines outside every Function too.
+        for state in [CODE, REMOVED, UNTOUCHED] {
+            assert!(
+                cut(super::the_look_of_a_block::hidden(state)) == block(state),
+                "{state:?}"
+            );
+        }
         let looks = [CODE, TESTS, PAPER_TRAIL, REMOVED, UNTOUCHED].map(block);
+        let looks: Vec<_> = looks.into_iter().chain([changed, removed]).collect();
         for (i, one) in looks.iter().enumerate() {
             assert!(looks[i + 1..].iter().all(|other| other != one), "{i}");
         }
@@ -929,6 +1019,12 @@ impl Window {
 
     fn press(&mut self, key: Key) {
         self.harness.key_press(key);
+        self.harness.run();
+    }
+
+    /// The changes with these ids are hidden now, and no other.
+    fn hide(&mut self, ids: &[BlockId]) {
+        self.harness.state_mut().hidden = ids.iter().cloned().collect();
         self.harness.run();
     }
 
@@ -1075,7 +1171,7 @@ mod the_selection {
                     let at = |x| left + egui::vec2(x, 0.0);
                     let map = egui::Rect::from_min_size(at(60.0), egui::vec2(440.0, 700.0));
                     ui.scope_builder(egui::UiBuilder::new().max_rect(map), |ui| {
-                        strata.show(ui);
+                        strata.show(ui, &BTreeSet::new());
                         assert!(
                             ui.cursor().min.y >= map.max.y,
                             "the next thing is below the map"
@@ -1165,11 +1261,99 @@ mod the_selection {
     }
 
     #[test]
-    fn space_does_nothing() {
+    fn space_on_a_file_or_a_package_does_nothing() {
         let mut window = at_calls();
-        window.press(Key::Space);
-        assert!(window.selected().contains("calls.rs"));
+        for words in ["calls.rs", "(root)"] {
+            window.press(Key::Space);
+            assert!(window.selected().contains(words));
+            window.press(Key::PageUp);
+        }
         assert_eq!(window.harness.state().activated, []);
+        assert_eq!(window.harness.state().switched, []);
+    }
+
+    #[test]
+    fn space_gives_the_function_once_a_press_in_the_order_of_the_keys() {
+        let mut window = at_calls();
+        window.press(Key::PageDown);
+        let id = |window: &Window| window.harness.state().strata.selected().cloned().unwrap();
+        let call = id(&window);
+        assert!(window.selected().starts_with("claims_for_call, "));
+        let key = |pressed, repeat| egui::Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed,
+            repeat,
+            modifiers: Modifiers::NONE,
+        };
+        for event in [
+            key(true, false),
+            key(true, true),
+            key(true, true),
+            key(false, false),
+        ] {
+            window.harness.event(event);
+            window.harness.run();
+        }
+        assert_eq!(window.harness.state().switched, std::slice::from_ref(&call));
+        // In one slow frame: it, the one beside it, and that one again.
+        let keys = [Key::Space, Key::ArrowRight, Key::Space, Key::Space];
+        let up = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let events = keys.map(|key| [super::key(key, Modifiers::NONE), up(key)]);
+        let events = events.into_iter().flatten();
+        window.harness.input_mut().events.extend(events);
+        window.harness.run();
+        let routed = id(&window);
+        assert!(window.selected().starts_with("claims_for_routed, "));
+        let expected = [call.clone(), call, routed.clone(), routed];
+        assert_eq!(window.harness.state().switched, expected);
+        for with in [Modifiers::SHIFT, Modifiers::ALT, Modifiers::CTRL] {
+            window.harness.key_press_modifiers(with, Key::Space);
+            window.harness.run();
+        }
+        assert_eq!(window.harness.state().switched, expected);
+        assert_eq!(window.harness.state().activated, []);
+    }
+
+    /// Nothing else on the map moves or changes when a change is hidden.
+    #[test]
+    fn a_hidden_function_keeps_its_place_and_says_so_everywhere() {
+        let mut window = at_calls();
+        window.press(Key::PageDown);
+        let places = |window: &Window| -> Vec<_> {
+            let nodes = window.harness.root().children_recursive();
+            let items = nodes.filter(|node| node.accesskit_node().role() == Role::ListBoxOption);
+            items.map(|item| item.rect()).collect()
+        };
+        let before = (places(&window), window.items());
+        let call = window.harness.state().strata.selected().cloned().unwrap();
+        // The lines outside every Function have the id of the File.
+        window.hide(&[call, file_id(CALLS)]);
+        assert_eq!(places(&window), before.0);
+        let words = "claims_for_call, doc comment changed, hidden";
+        assert_eq!(window.selected(), words);
+        let texts: Vec<_> = texts(&window).into_iter().map(|(text, _)| text).collect();
+        assert!(texts.contains(&format!("Functions: {words}")), "{texts:?}");
+        assert!(
+            texts.contains(&"hidden\nclaims_for_call".to_owned()),
+            "{texts:?}"
+        );
+        assert!(texts.contains(&"calls.rs".to_owned()), "{texts:?}");
+        let changed: Vec<_> = window
+            .items()
+            .into_iter()
+            .zip(before.1)
+            .filter(|(now, before)| now != before)
+            .collect();
+        assert_eq!(changed.len(), 1, "{changed:?}");
+        window.hide(&[]);
+        assert_eq!(window.selected(), "claims_for_call, doc comment changed");
     }
 
     #[test]
@@ -1419,13 +1603,14 @@ mod the_selection {
     #[test]
     fn its_full_name_and_state_stand_below_the_map() {
         for (letters, width, size) in [
-            (122, 580.0, 12.0),
-            (180, 580.0, 12.0),
-            (300, 580.0, 10.0),
-            (500, 580.0, 8.0),
-            (200, 300.0, 8.0),
+            (115, 580.0, 12.0),
+            (127, 580.0, 12.0),
+            (128, 580.0, 10.0),
+            (200, 580.0, 10.0),
+            (400, 580.0, 8.0),
+            (150, 300.0, 8.0),
         ] {
-            let whole = format!("{}, untouched, in this step", "x".repeat(letters));
+            let whole = format!("Files: {}, untouched, in this step", "x".repeat(letters));
             assert_eq!(below(letters, width), (whole, size));
         }
     }
@@ -1433,14 +1618,15 @@ mod the_selection {
     #[test]
     fn of_a_name_too_long_for_the_smallest_letters_the_end_and_the_state_stand_there() {
         for (letters, width, least) in [
-            (700, 580.0, 480),
-            (4000, 580.0, 480),
-            (4000, 300.0, 200),
+            (700, 580.0, 400),
+            (4000, 580.0, 400),
+            (4000, 300.0, 150),
             (4000, 120.0, 20),
         ] {
             let (words, size) = below(letters, width);
             assert_eq!(size, 8.0);
-            let end = words.strip_prefix('…').unwrap();
+            // The Plate stays when the name loses its start.
+            let end = words.strip_prefix("Files: …").unwrap();
             let left = end.strip_suffix(", untouched, in this step").unwrap();
             assert!(
                 left.len() >= least && left.len() < letters,

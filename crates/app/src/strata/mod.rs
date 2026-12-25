@@ -14,6 +14,7 @@ mod selection;
 mod view;
 pub(crate) mod words;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use egui::text::LayoutJob;
@@ -21,12 +22,13 @@ use egui::{
     Event, EventFilter, Galley, Key, Label, MouseWheelUnit, PointerButton, Rect, Response, Sense,
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, vec2,
 };
-use service::map::{Block, BlockId, Scene};
+use service::map::{Block, BlockId, BlockState, Scene};
 use service::steps::StepNumber;
 
 use crate::look;
 use camera::Camera;
 use front::Front;
+use looks::is_hidden;
 use selection::{Selection, Way};
 use view::{Map, View};
 
@@ -49,8 +51,8 @@ const NAME: f32 = 10.0;
 const SIZES: [f32; 3] = [12.0, 10.0, 8.0];
 
 /// What the keys do, below the map.
-const KEYS: &str =
-    "Arrows move   Page Up, Page Down plate   Shift+arrows turn   + − zoom   0 first view";
+const KEYS: &str = "Arrows move   Page Up, Page Down plate   Shift+arrows turn   + − zoom   Space hide   \
+    0 first view";
 
 /// The Step that the Marker is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +61,15 @@ pub struct CurrentStep {
     pub number: StepNumber,
     /// The Files Blocks it holds.
     pub files: Vec<BlockId>,
+}
+
+/// What was pressed on the map.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Pressed {
+    /// The Block that Return or a double click was on, if there was one.
+    pub activated: Option<BlockId>,
+    /// The Functions Blocks that Space was on, one for each press.
+    pub switched: Vec<BlockId>,
 }
 
 /// The map of one Pull request, and which Block of it is selected.
@@ -104,14 +115,16 @@ impl Strata {
         self.selection.id()
     }
 
-    /// Draws the map in all the room there is and takes its keys and clicks. Gives the Block that
-    /// was activated, if one was. [`set_up`] has to be called before.
-    pub fn show(&mut self, ui: &mut Ui) -> Option<BlockId> {
+    /// Draws the map in all the room there is and takes its keys and clicks. The Blocks of
+    /// these changes are drawn as hidden. [`set_up`] has to be called before.
+    pub fn show(&mut self, ui: &mut Ui, hidden: &BTreeSet<BlockId>) -> Pressed {
         let (all, map) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let pane = Rect::from_min_max(all.min + vec2(0.0, ABOVE), all.max - vec2(0.0, BELOW));
         let mut inside = pane.shrink2(AROUND);
         inside.max.y -= NAME;
-        let is_activated = self.take_clicks(ui, &map, pane) | self.take_keys(ui, &map, inside);
+        let mut switched = Vec::new();
+        let is_activated =
+            self.take_clicks(ui, &map, pane) | self.take_keys(ui, &map, inside, &mut switched);
         self.take_drag(&map, inside);
         self.take_wheel(ui, &map, pane, inside);
         self.camera = self.change(inside, |view, map, selected| view.settle(map, selected));
@@ -123,11 +136,18 @@ impl Strata {
         if let Some(camera) = &camera {
             let (scene, selected) = (&self.scene, self.selection.id());
             let pixels_per_point = ui.pixels_per_point();
-            painter.add(picture::of(scene, selected, camera, pane, pixels_per_point));
+            painter.add(picture::of(
+                scene,
+                selected,
+                hidden,
+                camera,
+                pane,
+                pixels_per_point,
+            ));
             let front = Front::new(scene, camera);
             let painter = painter.with_clip_rect(pane);
             labels::of_plates(&painter, scene, camera, &front);
-            labels::of_blocks(&painter, scene, camera, &front, self.view.zoom());
+            labels::of_blocks(&painter, scene, camera, &front, hidden, self.view.zoom());
             if let Some(block) = scene
                 .blocks
                 .iter()
@@ -142,11 +162,22 @@ impl Strata {
             painter.rect_stroke(all, 0, line, StrokeKind::Inside);
         }
         let (scene, selected) = (&self.scene, self.selection.id());
-        reader::tell(ui, &map, scene, camera.as_ref(), &self.step, selected);
-        self.write_below(ui, all.with_min_y(pane.max.y));
+        reader::tell(
+            ui,
+            &map,
+            scene,
+            camera.as_ref(),
+            &self.step,
+            selected,
+            hidden,
+        );
+        self.write_below(ui, all.with_min_y(pane.max.y), hidden);
 
         let activated = self.selection.id().filter(|_| is_activated);
-        activated.cloned()
+        Pressed {
+            activated: activated.cloned(),
+            switched,
+        }
     }
 
     /// Changes the view of the map in this part of the window. A window can be made too small for
@@ -168,8 +199,15 @@ impl Strata {
         has_room.then(|| change(&mut self.view, map, selected))
     }
 
-    /// Whether Return was pressed.
-    fn take_keys(&mut self, ui: &Ui, map: &Response, inside: Rect) -> bool {
+    /// Whether Return was pressed. Adds the Functions Block that is selected for each press of
+    /// Space.
+    fn take_keys(
+        &mut self,
+        ui: &Ui,
+        map: &Response,
+        inside: Rect,
+        switched: &mut Vec<BlockId>,
+    ) -> bool {
         if !map.has_focus() {
             return false;
         }
@@ -210,11 +248,19 @@ impl Strata {
                 (Key::Plus | Key::Equals, _) => self.zoom(inside, view::ZOOM),
                 (Key::Minus, _) => self.zoom(inside, 1.0 / view::ZOOM),
                 (Key::Num0, _) => self.view = View::FIRST,
+                (Key::Space, false) if !repeat => switched.extend(self.selected_function()),
                 (Key::Enter, false) => is_return_pressed |= !repeat,
                 _ => {}
             }
         }
         is_return_pressed
+    }
+
+    /// The selected Block, if it is a Function.
+    fn selected_function(&self) -> Option<BlockId> {
+        let mut blocks = self.scene.blocks.iter();
+        let block = blocks.find(|block| Some(&block.id) == self.selection.id())?;
+        matches!(block.state, BlockState::Function { .. }).then(|| block.id.clone())
     }
 
     /// Turns the map with the pointer.
@@ -309,12 +355,14 @@ impl Strata {
         self.is_block_clicked && map.double_clicked()
     }
 
-    /// The full name and state of the selected Block, and the keys.
-    fn write_below(&self, ui: &mut Ui, room: Rect) {
+    /// The Plate, the full name and the state of the selected Block, and the keys.
+    fn write_below(&self, ui: &mut Ui, room: Rect, hidden: &BTreeSet<BlockId>) {
         let mut blocks = self.scene.blocks.iter();
         let block = blocks.find(|block| Some(&block.id) == self.selection.id());
-        let words = block.map_or(words::NOTHING.to_owned(), |block| {
-            words::name_and_state(block, self.step.files.contains(&block.id))
+        let [plate, words] = block.map_or([String::new(), words::NOTHING.to_owned()], |block| {
+            let is_of_the_step = self.step.files.contains(&block.id);
+            let words = words::name_and_state(block, is_of_the_step, is_hidden(block, hidden));
+            [format!("{}: ", block.plate), words]
         });
         let room = room.shrink2(vec2(16.0, 6.0));
         let keys = room.with_min_y(room.max.y - 16.0);
@@ -326,7 +374,7 @@ impl Strata {
             room.width(),
         );
         text.wrap.max_rows = 1;
-        let words = fitting(ui, &words, above.size());
+        let words = fitting(ui, &plate, &words, above.size());
         for (text, room) in [(words, above), (ui.painter().layout_job(text), keys)] {
             if room.is_positive() {
                 // In a ui of its own, so that what the caller draws next is below all of the map.
@@ -338,8 +386,9 @@ impl Strata {
 }
 
 /// The words in the largest letters that fit this room. What fits in none loses its start, since
-/// the state of a Block and what tells two paths apart stand at the end.
-fn fitting(ui: &Ui, words: &str, room: Vec2) -> Arc<Galley> {
+/// the state of a Block and what tells two paths apart stand at the end. The Plate stays, because
+/// nothing else says it on a map that is turned or seen from near.
+fn fitting(ui: &Ui, plate: &str, words: &str, room: Vec2) -> Arc<Galley> {
     let lay_out = |words: String, size| {
         let font = look::code(size);
         let row = ui.fonts_mut(|fonts| fonts.row_height(&font));
@@ -348,14 +397,14 @@ fn fitting(ui: &Ui, words: &str, room: Vec2) -> Arc<Galley> {
         ui.painter().layout_job(job)
     };
     let mut whole = SIZES
-        .map(|size| lay_out(words.to_owned(), size))
+        .map(|size| lay_out(format!("{plate}{words}"), size))
         .into_iter();
     if let Some(whole) = whole.find(|galley| !galley.elided) {
         return whole;
     }
     let cut = |start: usize| {
         let end = words.chars().skip(start);
-        lay_out(std::iter::once('…').chain(end).collect(), SIZES[2])
+        lay_out(format!("{plate}…{}", end.collect::<String>()), SIZES[2])
     };
     let starts: Vec<_> = (0..words.chars().count()).collect();
     cut(starts.partition_point(|start| cut(*start).elided))
