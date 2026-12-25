@@ -341,6 +341,30 @@ mod the_steps_pane {
     }
 
     #[test]
+    fn the_scroll_bar_is_for_a_light_pane_whatever_theme_the_window_has() {
+        let mut window = window(with_packages(20).state());
+        let list = window.harness.get_by_role(Role::ListBox).rect();
+        window
+            .harness
+            .hover_at(list.right_center() - egui::vec2(3.0, 0.0));
+        let [light, dark] = [Theme::Light, Theme::Dark].map(|theme| {
+            window.harness.ctx.set_theme(theme);
+            window.harness.run();
+            let shapes = window.harness.output().shapes.iter();
+            let filled = shapes.filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
+                _ => None,
+            });
+            filled.collect::<Vec<_>>()
+        });
+        assert_eq!(light, dark);
+        let is_bar = |(rect, _): &&(Rect, egui::Color32)| {
+            rect.max.x > list.max.x - 12.0 && rect.width() < 12.0 && rect.min.y >= list.min.y - 1.0
+        };
+        assert!(light.iter().any(|shape| is_bar(&shape)), "{light:?}");
+    }
+
+    #[test]
     fn it_draws_nothing_outside_of_what_the_window_lets_it() {
         let mut window = window(pull_request_565().state());
         window.harness.state_mut().covered = 100.0;

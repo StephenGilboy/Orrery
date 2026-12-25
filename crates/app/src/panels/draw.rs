@@ -12,8 +12,8 @@ use crate::look;
 /// How round the corners of buttons and tiles are.
 pub(super) const ROUND: u8 = 4;
 
-/// The pane looks the same whatever theme the system has, and nothing shades what goes on below
-/// its edge.
+/// The scroll bars are those for a light pane whatever theme the window has, and nothing shades
+/// what goes on below an edge.
 pub(super) fn set_up(ui: &mut Ui) {
     *ui.visuals_mut() = Visuals::light();
     ui.spacing_mut().scroll.fade.strength = 0.0;
