@@ -338,6 +338,16 @@ mod events {
     }
 
     #[test]
+    fn steps_whose_keys_differ_only_in_case_are_two() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let id = pull_request('a', 'b');
+        let events = ["code:a", "code:A"].map(|of| at(0, EventKind::UnderstoodSet(key(of))));
+        state.add(&id, &events).unwrap();
+        assert_eq!(state.events(&id).unwrap(), events);
+    }
+
+    #[test]
     fn a_flood_leaves_one_narration_a_step_one_marker_move_and_every_opened() {
         let folder = Folder::new();
         let mut state = folder.open();

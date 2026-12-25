@@ -40,10 +40,13 @@ pub(super) fn open(folder: &Path) -> Result<Connection, Box<dyn Error>> {
     let file = locked.at(FILE);
     file::is_there(&locked.at(JOURNAL))?;
     if !file::is_there(&file)? {
-        return flush_fully(file::make(&file, &SCHEMA)?);
+        file::create(&file)?;
+        let connection = connect(&file)?;
+        file::lay_out(&connection, &SCHEMA)?;
+        return Ok(connection);
     }
     file::close_to_others(&file)?;
-    let mut connection = flush_fully(file::connect(&file)?)?;
+    let mut connection = connect(&file)?;
     match file::fault(&mut connection, &file, &SCHEMA)? {
         None => Ok(connection),
         Some(fault) => Err(format!("it isn't sound: {fault:?}").into()),
@@ -52,7 +55,8 @@ pub(super) fn open(folder: &Path) -> Result<Connection, Box<dyn Error>> {
 
 /// On macOS a plain sync leaves what was written in the disk's own cache, where a power cut
 /// would tear it. Elsewhere this changes nothing.
-fn flush_fully(connection: Connection) -> Result<Connection, Box<dyn Error>> {
+fn connect(file: &Path) -> rusqlite::Result<Connection> {
+    let connection = file::connect(file)?;
     connection.pragma_update(None, "fullfsync", true)?;
     Ok(connection)
 }
@@ -64,9 +68,11 @@ mod tests {
     /// Nothing outside shows it.
     #[test]
     fn every_write_goes_through_the_disks_own_cache() {
-        let folder = std::env::temp_dir().join("orrery-fullfsync");
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir(&folder).unwrap();
+        // The first name that no other run has taken.
+        let folder = (0..)
+            .map(|n| std::env::temp_dir().join(format!("orrery-fullfsync-{n}")))
+            .find(|folder| std::fs::create_dir(folder).is_ok())
+            .unwrap();
         // The first makes the file, and the second finds it.
         for _ in 0..2 {
             let connection = open(&folder).unwrap();
