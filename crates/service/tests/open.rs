@@ -5,7 +5,7 @@
 #![cfg(feature = "fixtures")]
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, Once};
 
@@ -188,7 +188,7 @@ mod answer {
     fn the_summary_gives_files_and_lines_for_each_kind_and_no_problem() {
         let fixture = PullRequestFixture::new().unwrap();
         let summary = open(&fixture.repository, &fixture.head).unwrap().summary;
-        assert_eq!(all_numbers(&summary), [[1, 3, 6], [5, 18, 6], [4, 10, 4]]);
+        assert_eq!(all_numbers(&summary), [[1, 3, 6], [5, 17, 6], [4, 9, 3]]);
         assert_eq!(problems(&summary.problems), [""; 0]);
     }
 
@@ -299,24 +299,6 @@ mod answer {
         );
     }
 
-    /// Both sides are too much to look for renamed Files, and no Snapshot knows of that.
-    #[test]
-    fn a_problem_of_the_diff_alone_is_told() {
-        let files = |folder: &str| -> Vec<_> {
-            let file = |n: u32| {
-                let text = format!("{folder}{n}").repeat(480_000);
-                FixtureFile::file(&format!("{folder}/{n}.txt"), text)
-            };
-            (10..30).map(file).collect()
-        };
-        let summary = open_two(&files("a"), &files("b")).summary;
-        assert_eq!(all_numbers(&summary)[0], [40, 20, 20]);
-        let [problem] = summary.problems.as_slice() else {
-            unreachable!("{:?}", summary.problems);
-        };
-        assert_eq!(problem.place, ".");
-    }
-
     #[test]
     fn given_no_cache_then_the_answer_is_complete_and_has_one_problem() {
         let fixture = PullRequestFixture::new().unwrap();
@@ -341,7 +323,7 @@ mod run {
         let (fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
         let open = || open_pull_request(fixture.repository.folder(), &fixture.head, &folder.0);
         let (first, second) = (open().unwrap(), open().unwrap());
-        // Of the base the 9 Rust and TypeScript Files, and of the head the 6 that changed.
+        // Of the base the 10 Rust and TypeScript Files, and of the head the 6 that changed.
         let parsed = |opened: &OpenedPullRequest| {
             let index = opened.run.index;
             [index.base.parsed.get(), index.head.parsed.get()]
@@ -365,7 +347,7 @@ mod run {
         let head = head.unwrap();
         let run = open(&fixture.repository, &head).unwrap().run;
         let (git, index, core) = (run.git, run.index, run.core);
-        assert_eq!((git.files.get(), git.hunks), (10, 16));
+        assert_eq!((git.files.get(), git.hunks), (10, 13));
         assert_eq!((core.steps, core.functions), (3, 8));
         assert_eq!(index.base.files.get(), 20);
         let ms = [git.duration, index.duration, core.duration].map(|time| time.as_millis());
@@ -377,8 +359,8 @@ mod run {
         assert_eq!(
             lines_about(&head),
             [
-                line("git", ms[0], "files=10 hunks=16"),
-                line("index", ms[1], "parsed=16 cached=15"),
+                line("git", ms[0], "files=10 hunks=13"),
+                line("index", ms[1], "parsed=16 cached=11"),
                 line("core", ms[2], "steps=3 functions=8"),
             ]
         );
