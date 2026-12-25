@@ -274,4 +274,62 @@ mod tests {
         let times = times(&gone);
         assert!(times.iter().sum::<Duration>() < Duration::from_secs(1));
     }
+
+    /// What it does with twenty messages that each move the Marker, from a client that stays to
+    /// read or doesn't: how often something changed, and what came back.
+    #[cfg(feature = "fixtures")]
+    fn after_twenty(places: &Places, stays: bool) -> (usize, String) {
+        use std::io::Read;
+        use std::sync::atomic::AtomicUsize;
+
+        use crate::fixtures::PullRequestFixture;
+        use crate::folder::DataFolder;
+
+        let fixture = PullRequestFixture::new().unwrap();
+        let checkout = fixture.repository.folder();
+        let data = DataFolder::at(&checkout.join("data")).unwrap();
+        let told = Arc::<AtomicUsize>::default();
+        let count = told.clone();
+        let service = Service::new(data, move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        });
+        service.open_repository(checkout).unwrap();
+        service.open_pull_request(&fixture.head).unwrap();
+        let before = told.load(Ordering::SeqCst);
+
+        let (base, head) = (fixture.base.as_str(), fixture.head.as_str());
+        let id = format!(r#"{{"base":"{base}","head":"{head}"}}"#);
+        let line = format!(r#"{{"message":"move_marker","pull_request":{id},"step":2}}"#);
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        client
+            .write_all(format!("{line}\n").repeat(20).as_bytes())
+            .unwrap();
+        client.shutdown(Shutdown::Write).unwrap();
+        let mut client = stays.then_some(client);
+        let _ = answer(&service, &stream, &places.closed);
+        drop(stream);
+        let mut back = String::new();
+        if let Some(client) = &mut client {
+            // What wasn't read is told as an error on Linux.
+            let _ = client.read_to_string(&mut back);
+        }
+        (told.load(Ordering::SeqCst) - before, back)
+    }
+
+    #[test]
+    #[cfg(feature = "fixtures")]
+    fn no_message_is_carried_out_once_it_is_closed() {
+        let places = Places::default();
+        let (changed, back) = after_twenty(&places, true);
+        assert_eq!((changed, back.lines().count()), (20, 20));
+        places.close();
+        assert_eq!(after_twenty(&places, true), (0, String::new()));
+    }
+
+    /// Whoever can't be told what came of a message sends no more of them.
+    #[test]
+    #[cfg(feature = "fixtures")]
+    fn it_ends_at_the_first_answer_that_cannot_be_written() {
+        assert_eq!(after_twenty(&Places::default(), false).0, 1);
+    }
 }
