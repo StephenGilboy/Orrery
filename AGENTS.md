@@ -109,6 +109,7 @@ A story's `model_tier` is its builder's.
 | Story | Implementer | Reviewers | Code review |
 | --- | --- | --- | --- |
 | SVC-0004, MCP-0001, and anything later that runs code from a Repository | top | top | Two rounds, security-minded, with mutations |
+| MCP-0004 | mid | top | One round, security-minded |
 | CORE stories | mid | top | One round, with mutations |
 | Every PLAT story but PLAT-0003, and every other GIT, IDX, STO, SVC and APP story | mid | mid | One round, with mutations |
 | APP-0001, MCP-0002, MCP-0003, PLAT-0003 and documents | mid, or cheaper for documents | cheaper | One lighter round |

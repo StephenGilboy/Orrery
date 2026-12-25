@@ -10,6 +10,7 @@ model_tier: top
 paths:
   - "crates/mcp/**"
   - crates/service/src/api/mod.rs
+  - AGENTS.md
 depends_on: [SVC-0004, MCP-0002]
 decisions: [D-07, D-20, D-43, D-52, D-53, D-72, D-96, D-99, D-100]
 blocked_by_oq: []
