@@ -3,6 +3,7 @@ id: APP-0004
 context: app
 epic: APP
 title: Opening, empty and error states
+status: done
 type: shell
 wave: 8
 branch: story/APP-0004-opening-and-errors
@@ -14,6 +15,7 @@ paths:
   - crates/app/src/panels/draw.rs
   - crates/app/src/panels/letters.rs
   - crates/app/src/panels/scroll.rs
+  - crates/app/src/panels/steps.rs
   - crates/app/src/panels/words.rs
   - crates/app/tests/shell.rs
   - "crates/app/tests/shell/**"

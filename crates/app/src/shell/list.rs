@@ -37,11 +37,12 @@ pub(super) fn show(shell: &mut Shell, ui: &mut Ui, room: Rect) -> Option<Press> 
     let (back, another) = match &shell.pull_request {
         Some(open) => {
             let back = format!("Back to {}", open.name);
-            let [back, another] = bar::show(ui, top, &mut shell.fonts, name, [&back, another]);
+            let [back, another] =
+                bar::show(ui, top, &mut shell.fonts, name, None, [&back, another]);
             (Some(back), another)
         }
         None => {
-            let [another] = bar::show(ui, top, &mut shell.fonts, name, [another]);
+            let [another] = bar::show(ui, top, &mut shell.fonts, name, None, [another]);
             (None, another)
         }
     };
