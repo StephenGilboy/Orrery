@@ -72,9 +72,5 @@ fn room_on(block: &Block, scene: &Scene, camera: &Camera) -> Rect {
     let middle = camera.project([x, y, z]);
     let [left, right] = [block.x, block.x + block.width].map(|x| camera.project([x, y, z]).x);
     let [back, front] = [block.y, block.y + block.depth].map(|y| camera.project([x, y, z]).y);
-    let half = vec2(
-        (middle.x - left).min(right - middle.x),
-        (middle.y - back).min(front - middle.y),
-    );
-    Rect::from_center_size(middle, 2.0 * half)
+    Rect::from_center_size(middle, vec2(right - left, front - back))
 }

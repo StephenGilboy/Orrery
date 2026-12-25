@@ -485,6 +485,48 @@ mod names {
     }
 
     #[test]
+    fn a_name_is_only_as_large_as_the_room_that_is_drawn() {
+        // The smallest Block on which it is 11 high, once in width and once in depth.
+        let smallest = |room: fn(f64) -> [f64; 2]| {
+            let rooms = (0..180).map(|i| room(100.0 - 0.5 * f64::from(i)));
+            let windows = rooms.map(|room| named(PACKAGE, "polyphony", room));
+            let large = windows.take_while(|window| size_of(window, "polyphony") == Some(11.0));
+            let mut window = large.last().unwrap();
+            let (_, label) = texts(&window)
+                .into_iter()
+                .find(|(text, _)| text == "polyphony")
+                .unwrap();
+            (window.harness.render().unwrap(), label)
+        };
+        let is_top = |picture: &RgbaImage, x: f32, y: f32| {
+            colour(picture, x as u32, y as u32) == look::UNTOUCHED
+        };
+        let (picture, label) = smallest(|width| [width, 60.0]);
+        let above = label.top() - 4.0;
+        let wide = (0..580).filter(|x| is_top(&picture, *x as f32, above));
+        let to_spare = wide.count() as f32 - label.width();
+        assert!((-1.0..3.0).contains(&to_spare), "{to_spare} in width");
+
+        let (picture, label) = smallest(|size| [200.0, 0.3 * size]);
+        let beside = label.left() - 8.0;
+        let deep = (44..750).filter(|y| is_top(&picture, beside, *y as f32));
+        let to_spare = deep.count() as f32 - label.height();
+        assert!((-1.0..3.0).contains(&to_spare), "{to_spare} in depth");
+    }
+
+    #[test]
+    fn a_name_keeps_clear_of_the_line_around_its_block() {
+        let size_on = |state, depth| size_of(&named(state, "bach", [200.0, depth]), "bach");
+        let depths = (0..60).map(|i| 30.0 - 0.5 * f64::from(i));
+        let large = depths.take_while(|depth| size_on(PACKAGE, *depth) == Some(11.0));
+        let just_enough = large.last().unwrap();
+        // The line around code that changed is wider.
+        let code = BlockState::Package(PackageState::Changed(Kinds::of(Kind::Code)));
+        assert!(size_on(code, just_enough) < Some(11.0));
+        assert_eq!(size_on(code, just_enough + 9.0), Some(11.0));
+    }
+
+    #[test]
     fn a_removed_block_says_so_on_a_line_above_its_name() {
         for state in removed() {
             for name in ["bach", "server/scope_claims_of_a_routed_call.rs"] {
