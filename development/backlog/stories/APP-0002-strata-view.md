@@ -3,6 +3,7 @@ id: APP-0002
 context: app
 epic: APP
 title: The Strata view
+status: done
 type: shell
 wave: 4
 branch: story/APP-0002-strata-view

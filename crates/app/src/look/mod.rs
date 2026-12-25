@@ -33,6 +33,8 @@ pub const CHANGED_EDGE: Color32 = Color32::from_rgb(0xFF, 0x8A, 0x3D);
 pub const UNTOUCHED: Color32 = Color32::from_rgb(0x4C, 0x62, 0x7F);
 /// Text on the map, but for a Block whose code changed.
 pub const ON_MAP: Color32 = Color32::from_rgb(0xE8, 0xEE, 0xF6);
+/// The line around the selected Block.
+pub const SELECTED: Color32 = Color32::WHITE;
 /// The broken outline of tests, of paper trail and of what was removed.
 pub const BROKEN_EDGE: Color32 = Color32::from_rgb(0xDC, 0xE5, 0xF0);
 

@@ -32,6 +32,21 @@ A Block's two visible sides are its top colour darkened, to about 74% and 58%. A
 
 The legend above the map says, from left to right, code changed, tests changed, paper trail, removed and untouched, each beside a small Block of that look. A Plate with no Block has `NONE` after its name, as in `FUNCTIONS: NONE`. A name that doesn't fit its Block at 8 points is left out. A mark that can't be seen or that turns text around is `�` in a name on a Block (D-85).
 
+## Words for the states
+
+Below the map and in the accessibility tree a Block is its full name and its state, with a comma between, such as `counterpoint, changed: code`. A mark that can't be seen or that turns text around is its number there, such as `[U+202E]`.
+
+| Block | Its state in words |
+| --- | --- |
+| Package | `untouched`; `changed: code, tests, paper trail`, with those of the three that changed, so `changed: code` if it is code alone; `removed: tests` and so on |
+| File | `changed: code`, `changed: tests` or `changed: paper trail`; `removed: code`, `removed: tests` or `removed: paper trail` |
+| Function | `added`, `removed`, `signature changed`, `body changed` or `doc comment changed`; with `, test` after it for a test, so `removed, test` and `body changed, test` |
+| File of the current Step | `, in this step` after all of that |
+
+The selected Block has a white line around its outline, and a Files Block of the current Step the Step's number on its corner. While the map has the focus, a thin white line runs around it.
+
+The accessibility tree has one list, `Map`, with a group for each Plate, called `Packages`, `Files` and `Functions`, or `Functions: none` when there is no Block in it. With no Block selected the text is `Nothing is selected`.
+
 ## Type
 
 The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for code, paths and counts. All three are under the SIL Open Font License. Text is 13 to 14.5, titles 23, diff lines 11.5 on an 18 line, labels on the map 11.

@@ -10,8 +10,8 @@ struct Box {
     @location(1) size: vec3<f32>,
     @location(2) fill: vec4<f32>,
     @location(3) line: vec4<f32>,
-    // How wide the line is, its dash and its gap, in pixels.
-    @location(4) style: vec3<f32>,
+    // How wide the line is, its dash and its gap, and how wide the ring around it, in pixels.
+    @location(4) style: vec4<f32>,
 }
 
 struct Seen {
@@ -20,7 +20,7 @@ struct Seen {
     @location(1) @interpolate(flat) face_size: vec2<f32>,
     @location(2) @interpolate(flat) fill: vec4<f32>,
     @location(3) @interpolate(flat) line: vec4<f32>,
-    @location(4) @interpolate(flat) style: vec3<f32>,
+    @location(4) @interpolate(flat) style: vec4<f32>,
 }
 
 // The three faces that can be seen: the top, the front, and the side towards the eye.
@@ -49,6 +49,8 @@ fn box_corner(@builtin(vertex_index) index: u32, box: Box) -> Seen {
     seen.fill = vec4(box.fill.rgb * shade, box.fill.a);
     seen.line = box.line;
     seen.style = box.style;
+    // Only the top has the ring that says it is selected.
+    if face > 0u { seen.style.w = 0.0; }
     // A Block with a fill has its outline on the top only.
     if face > 0u && box.fill.a > 0.0 { seen.style.x = 0.0; }
     return seen;
@@ -63,10 +65,11 @@ fn box_colour(seen: Seen) -> @location(0) vec4<f32> {
     let along = select(seen.on_face.x / pixel.x, seen.on_face.y / pixel.y, to_edge.x < to_edge.y);
     let period = seen.style.y + seen.style.z;
     let in_dash = period == 0.0 || along % period < seen.style.y;
+    if seen.style.w > 0.0 && nearest < seen.style.w { return vec4(1.0); }
     // On a top only a few pixels deep the line would leave nothing of the fill.
     let size = seen.face_size / pixel;
     let room = select(1e6, 0.25 * min(size.x, size.y), seen.fill.a > 0.0);
-    if nearest < min(seen.style.x, room) && in_dash { return seen.line; }
+    if nearest < seen.style.w + min(seen.style.x, room) && in_dash { return seen.line; }
     if seen.fill.a == 0.0 { discard; }
     return seen.fill;
 }
