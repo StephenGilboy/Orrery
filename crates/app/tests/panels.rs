@@ -4,6 +4,8 @@
 
 #[path = "panels/answers.rs"]
 mod answers;
+#[path = "panels/explanation.rs"]
+mod explanation;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -200,15 +202,21 @@ impl Window {
         self.harness.run();
     }
 
+    fn diff_pane(&self) -> Node<'_> {
+        let mut groups = self.harness.get_all_by_role(Role::Group);
+        let is_it = |node: &Node<'_>| node.accesskit_node().label().unwrap().starts_with("Diff");
+        groups.find(is_it).unwrap()
+    }
+
     /// Every label in the diff pane.
     fn diff(&self) -> Vec<String> {
-        let group = self.harness.get_by_role(Role::Group);
+        let group = self.diff_pane();
         let nodes = group.children_recursive().filter_map(|node| node.value());
         nodes.collect()
     }
 
     fn focus_diff(&mut self) {
-        self.harness.get_by_role(Role::Group).focus();
+        self.diff_pane().focus();
         self.harness.run();
     }
 
@@ -260,6 +268,18 @@ impl Window {
             _ => None,
         });
         text.collect()
+    }
+
+    /// The colour of the first letter of this text.
+    fn color_of(&self, text: &str) -> egui::Color32 {
+        let shapes = self.harness.output().shapes.iter();
+        let mut color = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                Some(shape.galley.job.sections[0].format.color)
+            }
+            _ => None,
+        });
+        color.next().unwrap()
     }
 
     fn place_of(&self, text: &str) -> Rect {
@@ -347,20 +367,32 @@ fn with_packages(count: usize) -> Making {
     }
 }
 
+/// With the map's place left dark.
+#[test]
+fn given_pull_request_565_with_a_narration_when_drawn_then_both_panes_match_the_stored_image() {
+    let making = Making {
+        problems: 2,
+        ..pull_request_565()
+    };
+    let state = after(&making.state(), Command::SetUnderstood(step(1)));
+    let narration = Command::SetNarration {
+        step: step(1),
+        text: "The claims for a call used to carry every scope of the token that belongs to the \
+            motif. Now they carry only the scope that the called tool requires.\n\nSo claims \
+            taken from a read can't be used for a write.\n\nCheck that no caller still counts \
+            on the other scopes. I guess that none does, since the check before it asks for the \
+            required one alone."
+            .to_owned(),
+        by: "Claude".to_owned(),
+    };
+    let mut window = window(after(&state, narration));
+    window.read(making.diff(1));
+    let picture = window.picture();
+    assert_matches_stored(&picture, window.is_the_gates_driver, "panes");
+}
+
 mod the_steps_pane {
     use super::*;
-
-    #[test]
-    fn given_pull_request_565_when_drawn_then_the_steps_pane_matches_the_stored_image() {
-        let making = Making {
-            problems: 2,
-            ..pull_request_565()
-        };
-        let state = after(&making.state(), Command::SetUnderstood(StepNumber::FIRST));
-        let mut window = window(after(&state, move_to(2)));
-        let picture = window.steps_pane();
-        assert_matches_stored(&picture, window.is_the_gates_driver, "steps");
-    }
 
     /// The last Step of eight, so the list is scrolled to its end, after a command was refused.
     #[test]
@@ -530,7 +562,9 @@ mod the_steps_pane {
             assert_eq!(window.asked(), [move_to(2)], "{size:?}");
             for clipped in &window.harness.output().shapes {
                 let is_text = matches!(clipped.shape, egui::Shape::Text(_));
-                assert!(!is_text || clipped.clip_rect.max.x <= STEPS, "{size:?}");
+                let clip = clipped.clip_rect.x_range();
+                let is_in_one = clip.max <= STEPS || clip.min >= size[0] - DIFF;
+                assert!(!is_text || is_in_one, "{size:?}");
             }
         }
     }
@@ -848,7 +882,8 @@ mod keys_and_focus {
     fn the_list_has_the_focus_at_first_and_tab_goes_through_every_control() {
         let mut window = window(pull_request_565().state());
         let diff = "Diff of Step 1 of 3";
-        let names = ["Steps", "Back", "Next step", "Understood", diff];
+        let copy = "Copy the message";
+        let names = ["Steps", copy, "Back", "Next step", "Understood", diff];
         for name in names {
             assert_eq!(window.focused().as_deref(), Some(name));
             let ring = window.ring().unwrap();
@@ -933,8 +968,9 @@ mod keys_and_focus {
     #[test]
     fn space_and_return_press_the_button_that_has_the_focus() {
         let mut window = window(pull_request_565().state());
-        window.press(Key::Tab);
-        window.press(Key::Tab);
+        for _ in ["Copy the message", "Back", "Next step"] {
+            window.press(Key::Tab);
+        }
         window.press(Key::Space);
         assert_eq!(window.asked(), [move_to(2)]);
         window.someone_else_does(move_to(2));
@@ -1113,15 +1149,6 @@ mod the_diff_pane {
     }
 
     #[test]
-    fn given_pull_request_565_when_drawn_then_the_diff_pane_matches_the_stored_image() {
-        let mut window = window_with(&pull_request_565());
-        let picture = window.picture();
-        let left = (WINDOW[0] - DIFF) as u32;
-        let pane = image::imageops::crop_imm(&picture, left, BAR as u32, DIFF as u32, 840);
-        assert_matches_stored(&pane.to_image(), window.is_the_gates_driver, "diff");
-    }
-
-    #[test]
     fn it_has_the_path_and_each_line_with_its_sign() {
         let making = Making::of(vec![
             Made::new(
@@ -1198,6 +1225,9 @@ mod the_diff_pane {
         assert_eq!(fits.len(), 3, "the path and two lines");
         let more = window_with(&adding(&[&format!("{line}x")])).diff();
         assert_eq!(more, ["src/lib.rs", missing]);
+        // As many letters, but one of them has two bytes.
+        let more = window_with(&adding(&[&format!("{}é", &line[1..])])).diff();
+        assert_eq!(more, ["src/lib.rs", missing]);
     }
 
     #[test]
@@ -1226,7 +1256,7 @@ mod the_diff_pane {
 
         window.someone_else_does(move_to(2));
         assert_eq!(window.asked_for(), [2]);
-        assert_eq!(window.diff(), [] as [&str; 0], "the diff of Step 1 is gone");
+        assert_eq!(window.diff(), ["Reading the diff"]);
         window.read(pull_request_565().diff(2));
         assert!(window.diff()[0].ends_with(".rs") && window.diff() != first);
         window.someone_else_does(move_to(1));
@@ -1365,7 +1395,7 @@ mod the_diff_pane {
     #[test]
     fn a_click_gives_it_the_focus() {
         let mut window = window_with(&pull_request_565());
-        window.harness.get_by_role(Role::Group).click();
+        window.diff_pane().click();
         window.harness.run();
         assert_eq!(window.focused().as_deref(), Some("Diff of Step 1 of 3"));
         assert_eq!(window.asked(), []);
