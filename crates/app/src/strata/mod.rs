@@ -11,22 +11,24 @@ mod marks;
 mod picture;
 mod reader;
 mod selection;
+mod view;
 mod words;
 
 use std::sync::Arc;
 
 use egui::text::LayoutJob;
 use egui::{
-    Event, EventFilter, Galley, Key, Label, PointerButton, Rect, Response, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2, vec2,
+    Event, EventFilter, Galley, Key, Label, MouseWheelUnit, PointerButton, Rect, Response, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, vec2,
 };
-use service::map::{BlockId, Scene};
+use service::map::{Block, BlockId, Scene};
 use service::steps::StepNumber;
 
 use crate::look;
-use camera::{Angle, Camera};
+use camera::Camera;
 use front::Front;
 use selection::{Selection, Way};
+use view::{Map, View};
 
 pub use picture::set_up;
 
@@ -47,12 +49,8 @@ const NAME: f32 = 10.0;
 const SIZES: [f32; 3] = [12.0, 10.0, 8.0];
 
 /// What the keys do, below the map.
-const KEYS: &str = "Arrows move    Page Up, Page Down plate    Shift+arrows turn    0 first view";
-
-/// How many degrees Shift and an arrow turn the map.
-const TURN: f64 = 5.0;
-/// And a drag, for each point.
-const DRAG: f64 = 0.25;
+const KEYS: &str =
+    "Arrows move   Page Up, Page Down plate   Shift+arrows turn   + − zoom   0 first view";
 
 /// The Step that the Marker is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,8 +68,10 @@ pub struct Strata {
     selection: Selection,
     /// How far away the camera stands.
     distance: f64,
-    /// From where it looks.
-    angle: Angle,
+    /// From where it is seen.
+    view: View,
+    /// The camera of what is on screen.
+    camera: Option<Camera>,
     /// Whether the last click was on a Block, not counting those that quickly followed another.
     is_block_clicked: bool,
 }
@@ -86,7 +86,8 @@ impl Strata {
             scene,
             step,
             selection,
-            angle: Angle::FIRST,
+            view: View::FIRST,
+            camera: None,
             is_block_clicked: false,
         }
     }
@@ -110,11 +111,11 @@ impl Strata {
         let pane = Rect::from_min_max(all.min + vec2(0.0, ABOVE), all.max - vec2(0.0, BELOW));
         let mut inside = pane.shrink2(AROUND);
         inside.max.y -= NAME;
-        // A click means what was there when it came.
-        let before = self.camera(inside);
-        let is_activated = self.take_clicks(ui, &map, before.as_ref()) | self.take_keys(ui, &map);
-        self.take_drag(&map);
-        let camera = self.camera(inside);
+        let is_activated = self.take_clicks(ui, &map, pane) | self.take_keys(ui, &map, inside);
+        self.take_drag(&map, inside);
+        self.take_wheel(ui, &map, pane, inside);
+        self.camera = self.change(inside, |view, map, selected| view.settle(map, selected));
+        let camera = self.camera;
 
         let painter = ui.painter_at(all);
         painter.rect_filled(all, 0, look::MAP);
@@ -124,8 +125,9 @@ impl Strata {
             let pixels_per_point = ui.pixels_per_point();
             painter.add(picture::of(scene, selected, camera, pane, pixels_per_point));
             let front = Front::new(scene, camera);
+            let painter = painter.with_clip_rect(pane);
             labels::of_plates(&painter, scene, camera, &front);
-            labels::of_blocks(&painter, scene, camera, &front);
+            labels::of_blocks(&painter, scene, camera, &front, self.view.zoom());
             if let Some(block) = scene
                 .blocks
                 .iter()
@@ -147,15 +149,27 @@ impl Strata {
         activated.cloned()
     }
 
-    /// The camera that has the whole map in this part of the window. A window can be made too small
-    /// for any of it.
-    fn camera(&self, inside: Rect) -> Option<Camera> {
+    /// Changes the view of the map in this part of the window. A window can be made too small for
+    /// any of it.
+    fn change<T>(
+        &mut self,
+        inside: Rect,
+        change: impl FnOnce(&mut View, Map<'_>, Option<&Block>) -> T,
+    ) -> Option<T> {
+        let scene = &self.scene;
+        let map = Map {
+            scene,
+            distance: self.distance,
+            pane: inside,
+        };
+        let mut blocks = scene.blocks.iter();
+        let selected = blocks.find(|block| Some(&block.id) == self.selection.id());
         let has_room = inside.is_positive();
-        has_room.then(|| Camera::whole(&self.scene, self.angle, self.distance, inside))
+        has_room.then(|| change(&mut self.view, map, selected))
     }
 
     /// Whether Return was pressed.
-    fn take_keys(&mut self, ui: &Ui, map: &Response) -> bool {
+    fn take_keys(&mut self, ui: &Ui, map: &Response, inside: Rect) -> bool {
         if !map.has_focus() {
             return false;
         }
@@ -188,12 +202,14 @@ impl Strata {
                 (Key::ArrowDown, false) => self.selection.go(&self.scene, Way::Down),
                 (Key::PageUp, false) => self.selection.go(&self.scene, Way::PlateAbove),
                 (Key::PageDown, false) => self.selection.go(&self.scene, Way::PlateBelow),
-                (Key::ArrowLeft, true) => self.turn(-TURN, 0.0),
-                (Key::ArrowRight, true) => self.turn(TURN, 0.0),
-                (Key::ArrowUp, true) => self.turn(0.0, -TURN),
-                (Key::ArrowDown, true) => self.turn(0.0, TURN),
-                // Some keyboards have it above Shift.
-                (Key::Num0, _) => self.angle = Angle::FIRST,
+                (Key::ArrowLeft, true) => self.turn(inside, -view::TURN, 0.0),
+                (Key::ArrowRight, true) => self.turn(inside, view::TURN, 0.0),
+                (Key::ArrowUp, true) => self.turn(inside, 0.0, -view::TURN),
+                (Key::ArrowDown, true) => self.turn(inside, 0.0, view::TURN),
+                // Some keyboards need Shift for these.
+                (Key::Plus | Key::Equals, _) => self.zoom(inside, view::ZOOM),
+                (Key::Minus, _) => self.zoom(inside, 1.0 / view::ZOOM),
+                (Key::Num0, _) => self.view = View::FIRST,
                 (Key::Enter, false) => is_return_pressed |= !repeat,
                 _ => {}
             }
@@ -202,7 +218,7 @@ impl Strata {
     }
 
     /// Turns the map with the pointer.
-    fn take_drag(&mut self, map: &Response) {
+    fn take_drag(&mut self, map: &Response, inside: Rect) {
         if !map.dragged_by(PointerButton::Primary) {
             return;
         }
@@ -214,18 +230,51 @@ impl Strata {
             None
         };
         let way = way.unwrap_or(map.drag_delta());
-        self.turn(DRAG * f64::from(way.x), DRAG * f64::from(way.y));
+        let [right, down] = [way.x, way.y].map(|way| view::DRAG * f64::from(way));
+        self.turn(inside, right, down);
     }
 
-    /// Turns the map as if its near side was moved so many degrees to the right and down.
-    fn turn(&mut self, right: f64, down: f64) {
-        self.angle = self.angle.turned(-right, down);
+    /// Zooms with the wheel, two fingers or a pinch around the pointer.
+    ///
+    /// It reads what came and not what egui makes of it, which spreads the wheel over some frames.
+    fn take_wheel(&mut self, ui: &Ui, map: &Response, pane: Rect, inside: Rect) {
+        let Some(at) = map.hover_pos().filter(|at| pane.contains(*at)) else {
+            return;
+        };
+        for event in ui.input(|input| input.events.clone()) {
+            let times = match event {
+                Event::MouseWheel { unit, delta, .. } => {
+                    let points = match unit {
+                        MouseWheelUnit::Point => 1.0,
+                        MouseWheelUnit::Line => view::LINE,
+                        MouseWheelUnit::Page => pane.height(),
+                    };
+                    (delta.y * points / view::WHEEL).exp()
+                }
+                Event::Zoom(times) => times,
+                _ => continue,
+            };
+            self.change(inside, |view, map, _| view.zoom_by(map, times, at));
+        }
+    }
+
+    fn turn(&mut self, inside: Rect, right: f64, down: f64) {
+        self.change(inside, |view, map, selected| {
+            view.turn(map, right, down, selected)
+        });
+    }
+
+    /// Zooms around the selected Block.
+    fn zoom(&mut self, inside: Rect, times: f32) {
+        self.change(inside, |view, map, selected| {
+            view.zoom_around(map, times, selected)
+        });
     }
 
     /// Selects the Block that was clicked. Whether it was a double click on one.
     ///
     /// The first click of two can move the map, so the ones after it select nothing.
-    fn take_clicks(&mut self, ui: &Ui, map: &Response, camera: Option<&Camera>) -> bool {
+    fn take_clicks(&mut self, ui: &Ui, map: &Response, pane: Rect) -> bool {
         // egui calls Return and Space on what has the focus a click too, but not this.
         if !map.clicked_by(PointerButton::Primary) {
             return false;
@@ -248,8 +297,10 @@ impl Strata {
             events.filter(is_it).count()
         });
         if is_first || (map.double_clicked() && releases > 1) {
-            let at = map.interact_pointer_pos().zip(camera);
-            let block = at.and_then(|(at, camera)| Front::new(&self.scene, camera).block_at(at));
+            // A click means what was there when it came.
+            let at = map.interact_pointer_pos().filter(|at| pane.contains(*at));
+            let seen = at.zip(self.camera.as_ref());
+            let block = seen.and_then(|(at, camera)| Front::new(&self.scene, camera).block_at(at));
             self.is_block_clicked = block.is_some();
             if let Some(block) = block {
                 self.selection.select(block);
