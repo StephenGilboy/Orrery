@@ -53,6 +53,16 @@ The selected Block has a white line around its outline, and a Files Block of the
 
 The accessibility tree has one list, `Map`, with a group for each Plate, called `Packages`, `Files` and `Functions`, or `Functions: none` when there is no Block in it. With no Block selected the text is `Nothing is selected`.
 
+## The steps pane
+
+- The title has three rows at most, with `…` at the end if it needs more. A tile says `1 file` or `4 files` under its name. The totals are such as `10 files, +184 −35, 2 problems`.
+- The bar's segments are filled for the Steps that are Understood; the others are outlined. The list shows five Steps at most, scrolls to the current one, and has `✓ understood` at the right end of a Step's row. The second line of a row is such as `counterpoint: 1 file, +10 −14`. If it doesn't fit, the name is cut and the counts stay.
+- `Back` at the first Step and `Next step` at the last are dim. `Understood` is `✓ Understood` when it is on.
+- Why a command was refused stands in one red line above the buttons.
+- The keys (D-95): with the focus anywhere in the pane, Left and Right go to the Step before and after, and Up, Down, Page Up and Page Down scroll what is above the buttons. Tab goes to the list, then to each button. What has the focus has a dark line around it, 2 wide.
+- In the accessibility tree the list is `Steps`, with a row such as `1, What changed, counterpoint: 1 file, +10 −14, understood`. The tiles are `Code: 1 file, +10 −14` and so on.
+- A character that the fonts can't draw by itself, that can't be seen or that turns text around stands as its number, such as `[U+202E]`, underlined and in the colour of the main button (D-95).
+
 ## Type
 
 The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for code, paths and counts. All three are under the SIL Open Font License. Text is 13 to 14.5, titles 23, diff lines 11.5 on an 18 line, labels on the map 11.
