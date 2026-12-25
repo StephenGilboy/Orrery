@@ -2990,7 +2990,9 @@ dependencies = [
  "core-rules",
  "git",
  "index",
+ "log",
  "store",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
