@@ -1,7 +1,7 @@
 ---
 id: FU-0067
 picked_up_by: "MCP-0001"
-status: "open"
+status: "done: MCP-0001, D-99"
 ---
 
 What the client of the socket has to know (SVC-0004, D-96).
