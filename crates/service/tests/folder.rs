@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, Permissions};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -67,11 +67,95 @@ fn mode(path: &Path) -> u32 {
     path.symlink_metadata().unwrap().permissions().mode() & 0o7777
 }
 
+/// Another user than the one this runs as.
+const SOMEBODY: u32 = 4321;
+
+/// Gives a folder to somebody else. Only the superuser can, as which the gate runs. To anybody
+/// else the system's own folders are somebody else's.
+fn given_away(folder: &Path) -> bool {
+    chown(folder, Some(SOMEBODY), None).is_ok()
+}
+
 /// The first 32 digits of the SHA-256 of `/`, worked out with another program.
 const KEY_OF_ROOT: &str = "8a5edab282632443219e051e4ade2d1d";
 
 mod security {
     use super::*;
+
+    /// With the right mode it would pass, and with another one it would be changed.
+    #[test]
+    fn given_a_data_folder_of_somebody_else_then_it_is_refused_and_not_changed() {
+        for found in [0o700, 0o755] {
+            let folder = Folder::new();
+            let mut data = folder.with("data", found);
+            if !given_away(&data) {
+                data = PathBuf::from("/usr");
+            }
+            let before = data.metadata().unwrap();
+            let error = DataFolder::at(&data).unwrap_err();
+            assert_eq!(error, FolderError::NotYours(data.clone()));
+            let words = format!("the folder {} belongs to somebody else", data.display());
+            assert_eq!(error.to_string(), words);
+            let after = data.metadata().unwrap();
+            assert_eq!(after.mode(), before.mode());
+            assert_eq!(after.uid(), before.uid());
+        }
+    }
+
+    #[test]
+    fn given_a_folder_of_somebody_else_in_the_data_folder_then_it_is_refused_and_not_changed() {
+        for theirs in ["repositories", &format!("repositories/{KEY_OF_ROOT}")] {
+            for found in [0o700, 0o755] {
+                let folder = Folder::new();
+                let data = DataFolder::at(&folder.0).unwrap();
+                let theirs = folder.with(theirs, found);
+                if !given_away(&theirs) {
+                    // An ordinary user can't bring it about.
+                    return;
+                }
+                let error = data.of_repository(Path::new("/")).unwrap_err();
+                assert_eq!(error, FolderError::NotYours(theirs.clone()));
+                assert_eq!(mode(&theirs), found);
+                assert_eq!(fs::read_dir(&theirs).unwrap().count(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn given_a_data_folder_that_was_opened_up_since_then_a_look_refuses_it_and_changes_nothing() {
+        for found in [0o755, 0o710, 0o701, 0o1700] {
+            let folder = Folder::new();
+            let data = DataFolder::at(&folder.0).unwrap();
+            assert_eq!(data.refuse_unless_closed(), Ok(()));
+            fs::set_permissions(&folder.0, Permissions::from_mode(found)).unwrap();
+            let error = data.refuse_unless_closed().unwrap_err();
+            assert_eq!(error, FolderError::OpenToOthers(folder.0.clone()));
+            let words = format!("the folder {} is open to others", folder.0.display());
+            assert_eq!(error.to_string(), words);
+            assert_eq!(mode(&folder.0), found);
+        }
+    }
+
+    #[test]
+    fn given_something_else_in_place_of_the_data_folder_since_then_a_look_refuses_it() {
+        let folder = Folder::new();
+        let path = folder.with("data", 0o700);
+        let data = DataFolder::at(&path).unwrap();
+        let moved = folder.0.join("moved");
+        fs::rename(&path, &moved).unwrap();
+        let error = data.refuse_unless_closed().unwrap_err();
+        assert!(matches!(&error, FolderError::Unavailable { folder, .. } if *folder == path));
+        symlink(&moved, &path).unwrap();
+        let refused = Err(FolderError::NotAFolder(path.clone()));
+        assert_eq!(data.refuse_unless_closed(), refused);
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o700)).unwrap();
+        if given_away(&path) {
+            let refused = Err(FolderError::NotYours(path.clone()));
+            assert_eq!(data.refuse_unless_closed(), refused);
+        }
+    }
 
     #[test]
     fn given_a_link_in_place_of_a_folder_of_ours_then_it_is_refused_and_nothing_is_behind_it() {
