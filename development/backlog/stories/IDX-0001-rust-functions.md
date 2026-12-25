@@ -26,10 +26,10 @@ acceptance:
   - "The tag is given for .rs paths and for no other"
 security:
   - "Given a File of any bytes, when it is parsed, then nothing panics and every Function lies inside it"
-  - "Given a File that nests without end in brackets, Functions or modules, when it is parsed on a usual thread, then a result comes back and the process lives"
+  - "Given 100 KB of brackets, Functions, modules, impls or comments that open and never close, as in the tests, when it is parsed on a usual thread, then a result comes back; other deep texts are not covered"
   - "Given scopes nested so deep that the names would outgrow the File, when it is parsed, then no name is over 1,000 bytes, and what is left out counts as an error"
   - "Given a File over 2 MB or with a zero byte in its first 8,000 bytes, when it is parsed, then it has no Functions and no errors"
-  - "Given broken text under a sound Function that would take gigabytes to parse, when it is parsed, then it is given up early, with no Functions and one error, and a File that the parser reads without an error never is; a File made to get round this is a known gap"
+  - "Given the costly broken texts in the tests, such as `;-` over and over, under a sound Function, when they are parsed, then they are given up early, with no Functions and one error, and the long sound Files in the tests are not; other texts, known ones among them, still take gigabytes, and a short File made for it can end the app (D-83)"
   - "Given a File whose macros and attributes name programs, when it is parsed, then only Functions come back and nothing is run"
 tasks:
   - "Names"
