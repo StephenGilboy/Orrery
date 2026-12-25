@@ -25,7 +25,7 @@ acceptance:
   - "The last Repository and Pull request reopen on the next launch"
   - "A test with no display opens the fixture Repository through the real service, walks its three Steps and marks each Understood"
   - "In the same test, a change hidden on the map is gone from the diff, and Show all brings it back"
-  - "The service's work is off the window's thread: with an open held back in the test, the window still draws and answers"
+  - "The service's work is off the window's thread: with an open held back in the test, the window still draws and answers; and what the window asks for, openings and call offs, starts in the service in that order"
 tasks:
   - "Wire the service"
   - "The socket and the listener"
@@ -42,7 +42,7 @@ The window meets the real service, and one command starts it on Stephen's Mac. A
 ## Notes
 - Until here the window was tested against written answers. This story is the first real call for APP-0002, APP-0003, APP-0004, APP-0006 and APP-0008.
 - The builder runs it on the Mac mini from the pushed branch, opens Polyphony at #565 and puts a screenshot and the times in the notes, before HUMAN-03 (D-43). Which checkout of Polyphony to use there is asked first if there is none.
-- One thread takes the window's asks in turn and starts each opening (SVC-0006), and another one runs it, because an opening can block for good. The start can wait for the disk for up to five seconds, so the window's own thread can't do it.
+- One thread takes the window's asks in turn, calls off and starts each opening (SVC-0006, FU-0068), and another one runs it, because an opening can block for good. The start can wait for the disk for up to five seconds, so the window's own thread can't do it.
 - Reopening the last Pull request without the list in between, and Return on a Files Block, which `Strata::show` gives back and the shell passes over, both need `crates/app/src/shell`.
 - `run.sh` is a script beside the workspace, so the process ban does not cover it.
 
