@@ -73,7 +73,7 @@ fn a_name_on_a_turned_map_runs_along_its_row_and_is_inside_the_top_of_its_block(
         let angle = at(turn, steepness);
         let camera = Camera::whole(&scene, angle, Camera::distance(&scene), PANE);
         let names = drawn(&scene, angle, |painter, camera, front| {
-            of_blocks(painter, &scene, camera, front)
+            of_blocks(painter, &scene, camera, front, 1.0)
         });
         for (name, corners) in &names {
             let middle = corners[0] + (corners[2] - corners[0]) / 2.0;
@@ -100,7 +100,7 @@ fn a_name_on_a_turned_map_runs_along_its_row_and_is_inside_the_top_of_its_block(
 fn up_to_five_degrees_to_a_side_every_name_is_level() {
     let scene = scenes::pull_request_565();
     let of_blocks = |painter: &Painter, camera: &Camera, front: &Front<'_>| {
-        of_blocks(painter, &scene, camera, front)
+        of_blocks(painter, &scene, camera, front, 1.0)
     };
     for angle in [at(5.0, 50.0), at(-5.0, 80.0), at(5.0, 80.0), at(0.0, 20.0)] {
         for (name, corners) in drawn(&scene, angle, of_blocks) {
@@ -252,4 +252,7 @@ fn a_white_line_is_drawn_too_where_only_a_sheet_or_the_middle_of_an_edge_is_in_f
     for turn in [-20.0, 20.0] {
         assert!(is_lined(&scene, at(turn, 35.0), "FU-0878"));
     }
+    // Only the right near corner, and only the left one.
+    assert!(is_lined(&scene, at(30.0, 40.0), "mail-capture"));
+    assert!(is_lined(&scene, at(-30.0, 40.0), "motif-echo"));
 }
