@@ -10,7 +10,7 @@ model_tier: mid
 paths:
   - "development/rehearsal/**"
   - development/connect-claude.md
-depends_on: [MCP-0001, APP-0005]
+depends_on: [MCP-0004, APP-0005]
 decisions: [D-07, D-20, D-43, D-52, D-53, D-56]
 blocked_by_oq: []
 acceptance:

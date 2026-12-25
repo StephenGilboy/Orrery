@@ -30,6 +30,9 @@ log = { version = "=0.4.35", features = ["kv"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 # The system's folder chooser, for macOS only: on Linux it would start a program (D-97).
 rfd = { version = "=0.18.0", default-features = false }
+# The SDK for the Claude app's protocol, over stdio only. Its default features bring chrono, and
+# none of its features for HTTP is wanted (D-99).
+rmcp = { version = "=3.17.0", default-features = false, features = ["server", "transport-io"] }
 # With its own SQLite, so that the version tested is the one that runs (D-79).
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
 # Says as which user we run, and waits for one of two sockets, which std doesn't (D-96).
@@ -45,6 +48,8 @@ store = { path = "crates/store" }
 thiserror = "=2.0.24"
 # Its own table only, which needs no serde. Never with `unbounded`, which lifts its limits (D-87).
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "std"] }
+# For rmcp, and for the time limit of a call (D-99).
+tokio = { version = "=1.55.0", default-features = false, features = ["io-util", "net", "rt-multi-thread", "time"] }
 # Without its default features, which only make regular expressions faster. None is used.
 tree-sitter = { version = "=0.27.3", default-features = false }
 tree-sitter-rust = "=0.24.2"
