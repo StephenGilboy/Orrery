@@ -90,7 +90,7 @@ fn is_changed(block: &Block) -> bool {
 
 /// The next Block of its row, or the nearest one of the nearest row that has any.
 fn beside<'a>(scene: &'a Scene, from: &Block, way: Way) -> Option<&'a Block> {
-    let along = |block: &Block| block.x + block.width / 2.0 - from.x - from.width / 2.0;
+    let along = |block: &Block| block.x - from.x;
     let across = |block: &Block| block.y - from.y;
     let blocks = scene
         .blocks

@@ -1194,6 +1194,14 @@ mod the_selection {
             };
             assert!(chips.iter().any(|(_, chip)| is_beside(*chip)), "{name}");
         }
+        let shapes = window.harness.output().shapes.iter();
+        let grounds = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == look::MAIN_BUTTON => Some(rect.rect),
+            _ => None,
+        });
+        for (ground, (_, number)) in grounds.zip(chips) {
+            assert!(ground.shrink2(egui::vec2(3.0, 0.0)).contains_rect(*number));
+        }
     }
 
     #[test]

@@ -217,7 +217,11 @@ fn is_met_after(scene: &Scene, block: &Block, eye: Point, through: Point) -> Opt
 fn the_block_at_a_point_is_the_first_one_that_the_eye_meets_there() {
     let pane = Rect::from_min_size(pos2(12.0, 44.0), vec2(556.0, 716.0));
     let parts = [0.02, 0.35, 0.65, 0.98];
-    for (name, scene) in all_sizes() {
+    let mut last_first = scenes::pull_request_565();
+    last_first.blocks.reverse();
+    let mut scenes = all_sizes();
+    scenes.push(("#565, the last Block first", last_first));
+    for (name, scene) in scenes {
         let camera = Camera::whole(&scene, Angle::FIRST, Camera::distance(&scene), pane);
         let eye = eye(&camera);
         let step = scene.blocks.len() / 20 + 1;
