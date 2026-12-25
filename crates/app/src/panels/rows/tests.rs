@@ -101,7 +101,7 @@ fn wrapped(text: &str, width: f32) -> Vec<String> {
 
 #[test]
 fn a_line_is_broken_after_a_blank_or_anywhere_if_a_row_has_none() {
-    let cases: [(&str, &[&str]); 11] = [
+    let cases: [(&str, &[&str]); 13] = [
         ("", &[""]),
         ("abcde", &["abcde"]),
         ("ab cdef", &["ab ", "cdef"]),
@@ -112,6 +112,9 @@ fn a_line_is_broken_after_a_blank_or_anywhere_if_a_row_has_none() {
         ("   abcdef", &["   ab", "cdef"]),
         ("abcde fgh", &["abcde", " fgh"]),
         ("ab  WW", &["ab  ", "W", "W"]),
+        ("abcde   fgh", &["abcde", "   fg", "h"]),
+        // What was after the blank can still be too wide with the next letter.
+        ("a bcdW", &["a ", "bcd", "W"]),
         ("a\tbc", &["a\t", "bc"]),
         // The number of a mark is never broken, and has a row of its own if it is too wide.
         ("ab\u{202e}cd", &["ab", "\u{202e}", "cd"]),
@@ -119,6 +122,18 @@ fn a_line_is_broken_after_a_blank_or_anywhere_if_a_row_has_none() {
     for (text, rows) in cases {
         assert_eq!(wrapped(text, 5.0), rows, "{text:?}");
     }
+    assert_eq!(wrapped("ab\tcdef", 7.0), ["ab\t", "cdef"]);
+}
+
+#[test]
+fn a_path_has_more_room_than_a_line() {
+    let diff = diff(vec![file("abcdefgh", &[&["+abcdefgh"]])]);
+    let widths = Widths {
+        line: 4.0,
+        other: 8.0,
+    };
+    let rows = Rows::new(&diff, widths, LETTERS, &mut width_of);
+    assert_eq!(told(&diff, &rows), ["abcdefgh", "abcd", "efgh"]);
 }
 
 #[test]

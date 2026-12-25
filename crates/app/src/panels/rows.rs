@@ -288,7 +288,7 @@ impl<'a> Sizes<'a> {
                 starts.push(end);
                 start = end;
                 used -= before;
-                has_word = end < at;
+                has_word = false;
             }
             used += its;
             if !is_blank {

@@ -119,7 +119,7 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         pos2(STEPS, all.max.y),
     );
     ui.scope_builder(UiBuilder::new().max_rect(steps), |ui| {
-        ui.set_clip_rect(steps.with_min_x(shown.covered));
+        ui.set_clip_rect(all.with_min_x(shown.covered));
         shown.panes.show_steps(ui, &mut shown.asked);
     });
     let diff = steps
@@ -127,7 +127,6 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         .with_max_x(all.max.x);
     if all.width() > STEPS {
         ui.scope_builder(UiBuilder::new().max_rect(diff), |ui| {
-            ui.set_clip_rect(diff);
             shown.panes.show_diff(ui, &mut shown.asked);
         });
     }
@@ -436,6 +435,9 @@ mod the_steps_pane {
         for clipped in &window.harness.output().shapes {
             let is_text = matches!(clipped.shape, egui::Shape::Text(_));
             assert!(!is_text || clipped.clip_rect.min.x >= 100.0);
+            // Nor outside of its own room.
+            let clip = clipped.clip_rect.x_range();
+            assert!(!is_text || clip.max <= STEPS || clip.min >= WINDOW[0] - DIFF);
         }
     }
 
@@ -1359,6 +1361,23 @@ mod the_diff_pane {
         window.harness.set_size(WINDOW.into());
         window.harness.run();
         assert_eq!(rows(&window), before);
+    }
+
+    #[test]
+    fn with_more_pixels_to_a_point_the_rows_are_worked_out_again() {
+        let making = adding(&[&"ḯ".repeat(400)]);
+        let rows = |window: &Window| -> Vec<_> {
+            let drawn = in_pane(window).into_iter();
+            drawn.map(|(_, place)| (place.min.y, place.min.x)).collect()
+        };
+        let mut window = window_with(&making);
+        let before = rows(&window);
+        window.harness.set_pixels_per_point(1.7);
+        window.harness.run();
+        let after = rows(&window);
+        assert!(before != after);
+        window.read(making.diff(1));
+        assert_eq!(rows(&window), after);
     }
 
     #[test]
