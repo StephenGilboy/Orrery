@@ -530,6 +530,20 @@ mod messages {
         assert_eq!(world.told.load(Ordering::SeqCst), before.2 + 2);
         assert_eq!(world.all().1.len(), before.1.len() + 2);
     }
+
+    #[test]
+    fn a_write_answers_with_the_step_it_names_and_not_with_the_one_that_has_the_marker() {
+        let world = World::new();
+        let message = json!({"message": "set_narration", "pull_request": world.id(), "step": 2,
+            "text": "The tests.", "by": "Claude"});
+        let answer = world.ask(&message);
+        let changed = &answer["answer"]["changed"]["step"];
+        assert_eq!(changed["number"], 2, "{answer}");
+        assert_eq!(changed["marker"], false);
+        assert_eq!(changed["narration"]["text"], "The tests.");
+        let state = world.service.pull_request().unwrap();
+        assert_eq!(state.walkthrough.marker(), step(1));
+    }
 }
 
 mod answers {
@@ -866,7 +880,7 @@ mod failing {
         let data = DataFolder::at(&world.folder.0).unwrap();
         let checkout = world.repository.folder();
         let files = data.of_repository(checkout).unwrap();
-        // A folder in its place can't be opened as a state file, nor set aside.
+        // One that a newer Orrery wrote is neither used nor set aside.
         let state = files.join("state.sqlite");
         drop(State::open(&files, checkout).unwrap());
         let sqlite = rusqlite::Connection::open(&state).unwrap();

@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 use super::Message;
 use super::answer::{Answer, ChangedAnswer, PullRequestAnswer, StepAnswer, StepState, StepsAnswer};
 use crate::api::commands::CommandError;
-use crate::api::queries::{ReadError, StepDiff};
+use crate::api::queries::ReadError;
 use crate::api::{PullRequestState, Service};
 
-/// What the lines of one answer may take, counted as in [`StepDiff::USUAL`]. It is less than for
-/// the window, because four connections can each ask for one at once (D-96).
+/// What the lines of one answer may take, counted as for [`Service::diff`]. It is less than for the
+/// window, because four connections can each ask for one at once (D-96).
 pub const LINES_LIMIT: ByteCount = ByteCount::new(20_000_000);
 
 /// What comes back for a line, whatever stood on it.
@@ -32,8 +32,8 @@ pub enum Reply {
 pub struct Refusal {
     /// For a program.
     pub reason: Reason,
-    /// For a reader. It can hold what the sender itself wrote, and the path of the checkout, but
-    /// no other text from the Repository.
+    /// For a reader. It can hold what the sender itself wrote, ids, and paths: of the checkout, of
+    /// the data folder and of a File. It holds no other text from the Repository.
     pub words: String,
 }
 
@@ -82,11 +82,7 @@ fn answer(service: &Service, message: Message) -> Result<Answer, Refusal> {
     Ok(match message {
         Message::PullRequest {} => Answer::PullRequest(PullRequestAnswer::of(&open_in(service)?)),
         Message::Steps {} => Answer::Steps(StepsAnswer::of(&open_in(service)?)),
-        Message::Step { step } => {
-            let nothing = BTreeSet::new();
-            let diff = service.diff_within(step, &nothing, Extent::Context, LINES_LIMIT)?;
-            Answer::Step(together(diff, &open_in(service)?)?)
-        }
+        Message::Step { step } => Answer::Step(read_step(service, step, || ())?),
         Message::FunctionSource { side, path, name } => {
             let source = service.function_source(side, &FunctionId { path, name })?;
             Answer::FunctionSource(source.into())
@@ -113,15 +109,24 @@ fn open_in(service: &Service) -> Result<PullRequestState, Refusal> {
         .ok_or_else(|| ReadError::NotOpen.into())
 }
 
-/// The diff and the state were read one after the other, so they can be of two Pull requests.
-fn together(diff: StepDiff, state: &PullRequestState) -> Result<StepAnswer, Refusal> {
+/// The diff and the state are read one after the other, so they can be of two Pull requests. Calls
+/// `meanwhile` between the two, for a test.
+fn read_step(
+    service: &Service,
+    number: StepNumber,
+    meanwhile: impl FnOnce(),
+) -> Result<StepAnswer, Refusal> {
+    let nothing = BTreeSet::new();
+    let diff = service.diff_within(number, &nothing, Extent::Context, LINES_LIMIT)?;
+    meanwhile();
+    let state = open_in(service)?;
     if diff.pull_request != *state.id() {
         return Err(Refusal {
             reason: Reason::OpenedMeanwhile,
             words: "another Pull request was opened while the Step was read".to_owned(),
         });
     }
-    Ok(StepAnswer::of(step_in(state, diff.step)?, diff))
+    Ok(StepAnswer::of(step_in(&state, diff.step)?, diff))
 }
 
 fn walk(
@@ -198,25 +203,18 @@ mod tests {
         let checkout = fixture.repository.folder();
         service.open_repository(checkout).unwrap();
         let first = service.open_pull_request(&fixture.head).unwrap();
-        let diff = || {
-            service.diff_within(
-                StepNumber::FIRST,
-                &BTreeSet::new(),
-                Extent::Context,
-                LINES_LIMIT,
-            )
-        };
-        let read = diff().unwrap();
-        assert_eq!(
-            together(read.clone(), &first).unwrap().pull_request,
-            *first.id()
-        );
-        let second = service.open_pull_request(&later).unwrap();
-        assert_ne!(first.id(), second.id());
-        let refusal = together(read, &second).unwrap_err();
+        let read = |meanwhile: &dyn Fn()| read_step(&service, StepNumber::FIRST, meanwhile);
+        assert_eq!(read(&|| ()).unwrap().pull_request, *first.id());
+
+        let open_later = || drop(service.open_pull_request(&later).unwrap());
+        let refusal = read(&open_later).unwrap_err();
         assert_eq!(refusal.reason, Reason::OpenedMeanwhile);
         let words = "another Pull request was opened while the Step was read";
         assert_eq!(refusal.words, words);
-        assert!(together(diff().unwrap(), &second).is_ok());
+
+        // Asking again helps, and the same one opened again is no other.
+        let second = read(&open_later).unwrap().pull_request;
+        assert_ne!(second, *first.id());
+        assert_eq!(second.head, later);
     }
 }
