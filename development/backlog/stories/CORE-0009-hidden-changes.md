@@ -3,6 +3,7 @@ id: CORE-0009
 context: core
 epic: CORE
 title: The lines of a diff with some changes hidden
+status: done
 type: domain
 wave: 3
 branch: story/CORE-0009-hidden-changes
