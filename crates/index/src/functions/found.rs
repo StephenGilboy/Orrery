@@ -21,7 +21,7 @@ pub(super) struct Found {
     pub(super) errors: u32,
     /// How many Functions have each name.
     names: HashMap<String, u32>,
-    /// How many bytes these names have.
+    /// How many bytes these names have, without their numbers.
     length: usize,
 }
 

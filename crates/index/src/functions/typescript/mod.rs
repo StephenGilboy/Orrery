@@ -11,7 +11,7 @@ use super::syntax::read;
 
 /// What the errors of a File may cost. It is twice as much as for Rust, because the grammar knows
 /// less of its language: a published File that is sound costs 78.6 million. The most memory
-/// seen for a text is about 2,310 MB, and the limit has no part in that one (D-83).
+/// seen for a text that stays below this is 1,543 MB (D-83).
 const HIGHEST_COST: usize = 100_000_000;
 
 /// Finds the Functions of a TypeScript File with tree-sitter (D-12, D-83).
