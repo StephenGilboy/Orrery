@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use core_rules::map::{BlockId, Slot, SlotEntry, SlotTable};
 use core_rules::model::PullRequestId;
 use core_rules::walk::Event;
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, Row, TransactionBehavior, params};
 
 pub use error::StateError;
 pub use recent::Recent;
@@ -145,15 +145,22 @@ fn read_slots(connection: &Connection) -> Result<SlotTable, Box<dyn Error>> {
     let mut rows = select.query([])?;
     let mut entries = Vec::new();
     while let Some(row) = rows.next()? {
-        let parent: String = row.get(0)?;
-        let parent = (parent != NO_PARENT).then(|| BlockId::parse(&parent));
-        entries.push(SlotEntry {
-            parent: parent.transpose()?,
-            child: BlockId::parse(&row.get::<_, String>(1)?)?,
-            slot: Slot::new(row.get(2)?),
-        });
+        entries.push(entry_of(row).ok_or(UNREADABLE_SLOT)?);
     }
-    Ok(SlotTable::new(entries)?)
+    Ok(SlotTable::new(entries).map_err(|_| UNREADABLE_SLOT)?)
+}
+
+/// The Core's own errors quote the id, and a reason holds nothing of what is stored.
+const UNREADABLE_SLOT: &str = "a slot can't be read";
+
+fn entry_of(row: &Row) -> Option<SlotEntry> {
+    let id = |column| BlockId::parse(row.get_ref(column).ok()?.as_str().ok()?).ok();
+    let has_parent = row.get_ref(0).ok()?.as_str() != Ok(NO_PARENT);
+    Some(SlotEntry {
+        parent: if has_parent { Some(id(0)?) } else { None },
+        child: id(1)?,
+        slot: Slot::new(row.get(2).ok()?),
+    })
 }
 
 fn unavailable(folder: &Path, reason: impl ToString) -> StateError {

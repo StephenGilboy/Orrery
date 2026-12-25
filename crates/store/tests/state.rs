@@ -527,6 +527,47 @@ mod slots {
     }
 
     #[test]
+    fn given_four_that_give_slots_at_once_then_each_has_to_read_again_at_most_and_none_is_lost() {
+        let folder = Folder::new();
+        let start = Barrier::new(4);
+        thread::scope(|scope| {
+            for writer in ["a", "b", "c", "d"] {
+                let (folder, start) = (&folder, &start);
+                scope.spawn(move || {
+                    let mut state = folder.open();
+                    start.wait();
+                    for n in 0..15 {
+                        let child = package(&format!("{writer}/{n}"));
+                        loop {
+                            let table = state.slots().unwrap().with(None, [child.clone()]);
+                            match state.keep_slots(&table) {
+                                Err(StateError::SlotsChanged) => {}
+                                kept => break kept.unwrap(),
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        let slots: Vec<_> = folder.open().slots().unwrap().entries().collect();
+        assert_eq!(slots.len(), 60);
+        assert!(slots.iter().all(|one| one.slot.get() < 60));
+    }
+
+    #[test]
+    fn the_file_itself_refuses_a_second_slot_for_a_child_and_a_second_child_for_a_slot() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        state
+            .keep_slots(&table(&[entry(None, &package("a"), 0)]))
+            .unwrap();
+        for row in ["'', 'package:a', 1", "'', 'package:b', 0"] {
+            let insert = format!("INSERT INTO slots VALUES ({row})");
+            assert!(folder.sqlite().execute(&insert, []).is_err(), "{row}");
+        }
+    }
+
+    #[test]
     fn given_a_slot_that_cant_be_stored_or_read_then_the_state_file_is_unavailable() {
         let folder = Folder::new();
         let mut state = folder.open();
@@ -542,11 +583,17 @@ mod slots {
             "'x', 'package:a', 0",
             "'', 'package:a', -1",
             "'', 'package:a', 4294967296",
+            "'', 'secret', 4242424242424",
+            "'secret', 'package:a', 0",
+            "'', CAST(x'ff' AS TEXT), 0",
         ] {
             let sqlite = folder.sqlite();
             let insert = format!("DELETE FROM slots; INSERT INTO slots VALUES ({row})");
             sqlite.execute_batch(&insert).unwrap();
-            assert_eq!(unavailable(state.slots()), folder.0, "{row}");
+            let error = state.slots().unwrap_err();
+            let text = format!("{error} {error:?}");
+            assert!(!text.contains("secret") && !text.contains("4242"), "{text}");
+            assert_eq!(unavailable::<()>(Err(error)), folder.0, "{row}");
             assert_eq!(unavailable(state.keep_slots(&two)), folder.0, "{row}");
         }
     }

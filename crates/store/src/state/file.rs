@@ -71,7 +71,10 @@ mod tests {
         // The first name that no other run has taken.
         let folder = (0..)
             .map(|n| std::env::temp_dir().join(format!("orrery-fullfsync-{n}")))
-            .find(|folder| std::fs::create_dir(folder).is_ok())
+            .find(|folder| match std::fs::create_dir(folder) {
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => false,
+                made => made.map(|()| true).unwrap(),
+            })
             .unwrap();
         // The first makes the file, and the second finds it.
         for _ in 0..2 {
