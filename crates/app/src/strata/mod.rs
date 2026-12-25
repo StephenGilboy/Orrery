@@ -198,7 +198,6 @@ impl Strata {
         let keys = room.with_min_y(room.max.y - 16.0);
         let mut words = LayoutJob::simple(words, look::code(12.0), look::ON_MAP, room.width());
         words.wrap.max_rows = 3;
-        words.wrap.break_anywhere = true;
         write(words, room.with_max_y(keys.min.y));
         let mut text = LayoutJob::simple(
             KEYS.to_owned(),

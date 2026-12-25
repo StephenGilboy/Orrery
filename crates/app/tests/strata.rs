@@ -181,13 +181,15 @@ fn plate_of(state: BlockState) -> PlateName {
     }
 }
 
-/// Every text in the window with its place, in the order they are drawn.
+/// Every text in the window with its place, in the order they are drawn. One that is cut off has
+/// a sign after it.
 fn texts(window: &Window) -> Vec<(String, egui::Rect)> {
     let shapes = window.harness.output().shapes.iter();
     let text = shapes.filter_map(|clipped| match &clipped.shape {
         egui::Shape::Text(text) => {
             let place = text.galley.rect.translate(text.pos.to_vec2());
-            Some((text.galley.text().to_owned(), place))
+            let cut = if text.galley.elided { "…" } else { "" };
+            Some((format!("{}{cut}", text.galley.text()), place))
         }
         _ => None,
     });
@@ -1210,7 +1212,7 @@ mod the_selection {
 
     #[test]
     fn its_full_name_and_state_stand_below_the_map() {
-        let name = "x".repeat(122);
+        let name = "x".repeat(180);
         let mut scene = scenes::one_block(BlockState::Package(PackageState::Untouched));
         scene.blocks[0].label = Label::new(PlateName::Files, "x", &name);
         let window = window_at(scene, step(1, &["a.rs"]), PANE, 1.0);
