@@ -948,6 +948,19 @@ mod security_limits {
     }
 
     #[test]
+    fn given_a_manifest_that_is_too_large_then_it_counts_without_its_bytes() {
+        let mut fixture = Fixture::new().unwrap();
+        let large = [FixtureFile::file("Cargo.toml", "\n".repeat(2_000_001))];
+        let commit = fixture.commit(&[], "large", &large).unwrap();
+        let cost = 1_000 + 10 * "Cargo.toml".len();
+        let unread = "Cargo.toml: it was not read (1)".to_owned();
+        for (limit, expected) in [(cost, unread), (cost - 1, format!("{UNREAD} (1)"))] {
+            let given = read_within(&fixture, &commit, manifests_within(limit));
+            assert_eq!(problems(&given.snapshot), [expected]);
+        }
+    }
+
+    #[test]
     fn the_usual_limits_are_those_of_the_decision() {
         let expected = Limits {
             functions: ByteCount::new(128_000_000),

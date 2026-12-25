@@ -17,7 +17,7 @@
 
 **Threads.** A batch is parsed on as many threads as there are cores, 8 at most. The calling thread is one of them, and does it alone if there are no others to be had. The answer doesn't depend on which was first.
 
-**What is not covered.** A short File made for it can take gigabytes in the parser (D-83, FU-0029), and threads multiply that: 15 KB of Rust took 745 MB alone, and four such Files at once 3 GB. 32 MB of manifests took about 0.5 GB for a moment. Time has no limit of its own.
+**What is not covered.** A short File made for it can take gigabytes in the parser (D-83, FU-0029), and threads multiply that: 15 KB of Rust took 745 MB alone, and four such Files at once 3 GB. 32 MB of manifests took about 0.5 GB for a moment, and 1.2 GB with one among them that is dear to read, because that comes on top of what the others hold. Time has no limit of its own.
 
 **How much memory it takes.** The most a whole process held, in a release build on four cores:
 - Polyphony: 60 to 66 MB the first time, 44 MB on one thread, and 24 MB the second time.
