@@ -231,6 +231,56 @@ fn the_whole_file_off_and_on_again_leads_back_from_the_last_page_and_from_a_shor
     }
 }
 
+/// A window with the whole File, some pages down.
+fn far_down() -> (Window, Making) {
+    let long = [(' ', 200), ('+', 1), (' ', 200), ('+', 1), (' ', 60)];
+    let making = Making::of(vec![file(&long, &[0..2, 2..4])]);
+    let mut window = at(&making, 0);
+    window.whole(&making);
+    window.press_at_once(Key::PageDown, 4);
+    (window, making)
+}
+
+#[test]
+fn a_failure_in_between_keeps_the_place() {
+    let (mut window, making) = far_down();
+    let before = window.lines();
+    window.checkbox(WHOLE).click_accesskit();
+    window.harness.run();
+    let wanted = window.harness.state().asked.last.clone().unwrap();
+    window.fail(&wanted);
+    window.click("Try again");
+    window.serve_diff(&making);
+    window.whole(&making);
+    assert_eq!(window.lines(), before);
+}
+
+#[test]
+fn a_key_in_the_frame_of_the_new_lines_scrolls_on_from_the_place() {
+    let (mut window, making) = far_down();
+    let (line, y) = window.first();
+    window.whole(&making);
+    window.checkbox(WHOLE).click_accesskit();
+    window.harness.run();
+    window.focus_diff();
+    let wanted = window.harness.state().asked.last.clone().unwrap();
+    let answer = making.answer(&wanted);
+    let panes = &mut window.harness.state_mut().panes;
+    panes.read(&wanted, Ok(answer));
+    window.press_at_once(Key::ArrowDown, 1);
+    assert_eq!(window.first(), (line + 3, y));
+}
+
+#[test]
+fn a_click_on_whole_file_gives_it_the_focus() {
+    let making = Making::of(vec![file(&[(' ', 20), ('+', 1), (' ', 20)], &[])]);
+    let mut window = window_with(&making);
+    window.focus_diff();
+    window.checkbox(WHOLE).click();
+    window.harness.run();
+    assert_eq!(window.focused().as_deref(), Some(WHOLE));
+}
+
 #[test]
 fn after_next_change_the_whole_file_shows_its_first_line_with_the_file_around() {
     let long = [(' ', 200), ('+', 1), (' ', 200), ('-', 1), (' ', 200)];
@@ -349,14 +399,23 @@ fn a_gap_goes_by_the_line_after_it_and_the_rows_of_a_change_by_themselves() {
 
 #[test]
 fn a_whole_file_of_20_000_lines_lays_out_those_in_view() {
-    let making = Making::of(vec![file(&[(' ', 10_000), ('+', 1), (' ', 10_000)], &[])]);
+    let parts = [
+        (' ', 5_000),
+        ('+', 1),
+        (' ', 10_000),
+        ('+', 1),
+        (' ', 5_000),
+    ];
+    let making = Making::of(vec![file(&parts, &[0..2, 2..4])]);
     let mut window = window_with(&making);
     window.whole(&making);
-    // The path and what happened to the File are above.
-    assert_eq!(window.first(), (1, 2.0 * ROW));
+    // The path and the two changes are above.
+    assert_eq!(window.first(), (1, 3.0 * ROW));
     window.focus_diff();
     window.press_at_once(Key::PageDown, 500);
-    assert_eq!(window.lines().last().map(|(line, _)| *line), Some(20_001));
+    assert_eq!(window.lines().last().map(|(line, _)| *line), Some(20_002));
+    // Both checkboxes are far out of view, and there for a screen reader.
+    assert_eq!(window.ticks(), [true, true]);
     window.press_at_once(Key::PageUp, 250);
     assert!(window.lines().len() <= 45);
     assert!(window.diff().len() <= 46, "{}", window.diff().len());

@@ -31,9 +31,9 @@ use changes::{after, step, wanted};
 
 /// The window of the design page.
 const WINDOW: [f32; 2] = [1440.0, 900.0];
-/// The height of the bar above the panes, and how wide the two are.
 /// The checkbox of the bar above the diff.
 const WHOLE: &str = "Whole file";
+/// The height of the bar above the panes, and how wide the two are.
 const BAR: f32 = 60.0;
 const STEPS: f32 = 420.0;
 const DIFF: f32 = 440.0;
