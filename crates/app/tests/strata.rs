@@ -585,7 +585,11 @@ mod security {
                 '\u{0}',
                 '\u{85}',
                 '\u{AD}',
+                '\u{34F}',
                 '\u{61C}',
+                '\u{115F}',
+                '\u{17B4}',
+                '\u{180E}',
                 '\u{200B}',
                 '\u{200F}',
                 '\u{2028}',
@@ -596,6 +600,10 @@ mod security {
                 '\u{3164}',
                 '\u{FE0F}',
                 '\u{FEFF}',
+                '\u{FFA0}',
+                '\u{FFF0}',
+                '\u{1BCA0}',
+                '\u{1D173}',
                 '\u{E0041}',
             ] {
                 let mut scene = scenes::one_block(state);
@@ -686,7 +694,6 @@ mod the_look_of_a_block {
                 let pairs = one.pixels().zip(other.pixels());
                 let clear = pairs.filter(|(a, b)| a.0[0].abs_diff(b.0[0]) > 60);
                 let clear = clear.count();
-                println!("GREY {i} {j} {clear}");
                 assert!(clear > 100, "{i} and {j} differ in {clear} pixels");
             }
         }

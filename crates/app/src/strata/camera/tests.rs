@@ -108,6 +108,10 @@ fn the_camera_goes_back_only_when_a_sheet_would_cover_a_block() {
     assert!(is_a_sheet_in_the_way(&far, least));
     assert!(Camera::distance(&far) >= 2.0 * least);
     assert!(is_a_sheet_in_the_way(&far, Camera::distance(&far) / 2.0));
+    for (name, scene) in all_sizes() {
+        let doublings = (Camera::distance(&scene) / Camera::least_distance(&scene)).log2();
+        assert_eq!(doublings, doublings.round(), "{name}");
+    }
 
     let near = scenes::pull_request_565();
     // Six widths of the map, which is 800 wide.
