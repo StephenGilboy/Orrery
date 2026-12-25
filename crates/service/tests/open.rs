@@ -195,14 +195,14 @@ mod answer {
     /// The Kinds with no File are there too, and a File with no lines counts.
     #[test]
     fn a_kind_without_files_has_zeros_and_a_binary_file_has_no_lines() {
-        let note = FixtureFile::file("note.md", "one\ntwo\n");
-        let opened = open_two(&[], &[note.clone()]);
+        let note = [FixtureFile::file("note.md", "one\ntwo\n")];
+        let opened = open_two(&[], &note);
         assert_eq!(
             all_numbers(&opened.summary),
             [[0, 0, 0], [0, 0, 0], [1, 2, 0]]
         );
         let image = FixtureFile::file("a.png", b"\x89PNG\n\0\n");
-        let opened = open_two(&[note], &[image]);
+        let opened = open_two(&note, &[image]);
         assert_eq!(
             all_numbers(&opened.summary),
             [[1, 0, 0], [0, 0, 0], [1, 0, 2]]
@@ -217,10 +217,7 @@ mod answer {
             unreachable!("{:?}", opened.steps);
         };
         assert_eq!(files(code), ["crates/lending/src/loans.rs"]);
-        let lines = |first: u32, last: u32| {
-            let line = |line: u32| line.try_into().unwrap();
-            Some(LineRange::new(line(first), line(last)).unwrap())
-        };
+        let lines = |first: u32, last: u32| Some(LineRange::new(first, last).unwrap());
         let hunks = [
             Hunk::new(lines(15, 15), lines(15, 16)).unwrap(),
             Hunk::new(lines(23, 27), lines(24, 24)).unwrap(),
@@ -440,6 +437,8 @@ mod errors {
                 fixture.head
             );
             assert!(last[0].starts_with(&start), "{}", last[0]);
+            // The index stage has made the cache's file by then, which takes its time.
+            assert!(stage != "index" || !last[0].contains(" ms=0 "));
             assert!(last[0].ends_with(&format!(" reason={:?}", expected.to_string())));
         }
     }
