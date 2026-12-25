@@ -3,8 +3,29 @@
 
 mod commits;
 mod error;
+mod last_run;
+mod scene;
+mod source;
 
-pub use error::CommitsError;
+use std::path::PathBuf;
+
+use super::{PullRequestState, Service};
+
+pub use error::{CommitsError, ReadError};
+pub use last_run::LastRun;
+pub use scene::SceneAnswer;
+pub use source::{FunctionSource, Side};
+
+impl Service {
+    /// The Pull request that is open now, and the checkout it is read from. Both are copied at
+    /// once, so they belong together.
+    fn open_now(&self) -> Result<(PathBuf, PullRequestState), ReadError> {
+        let shown = self.shown();
+        let checkout = shown.repository.as_ref().map(|r| r.checkout.clone());
+        let state = shown.pull_request.clone();
+        checkout.zip(state).ok_or(ReadError::NotOpen)
+    }
+}
 
 #[cfg(test)]
 #[cfg(feature = "fixtures")]
@@ -16,7 +37,8 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
-    use crate::api::Service;
+    use super::Side;
+    use crate::api::{FunctionId, PullRequestId, QualifiedName, RepoPath, Service};
     use crate::fixtures::PullRequestFixture;
     use crate::folder::DataFolder;
 
@@ -56,6 +78,10 @@ mod tests {
         service.open_repository(checkout).unwrap();
         service.open_pull_request(&fixture.head).unwrap();
 
+        let fee = FunctionId {
+            path: RepoPath::new("crates/lending/src/loans.rs").unwrap(),
+            name: QualifiedName::new("fee").unwrap(),
+        };
         let turn = service.turn();
         let (answered, answers) = channel();
         let other = service.clone();
@@ -63,11 +89,30 @@ mod tests {
             let answer = (
                 other.history(None).map(|page| page.len()),
                 other.find_commit("#12"),
+                other.pull_request().map(|state| state.id().clone()),
+                other.scene().map(|scene| scene.pull_request),
+                other.last_run().map(|run| run.pull_request),
+                other
+                    .function_source(Side::Head, &fee)
+                    .map(|source| source.pull_request),
             );
             answered.send(answer).unwrap();
         });
         let answer = answers.recv_timeout(Duration::from_secs(20)).unwrap();
-        assert_eq!(answer, (Ok(2), Ok(fixture.head.clone())));
+        let id = PullRequestId {
+            base: fixture.base.clone(),
+            head: fixture.head.clone(),
+        };
+        let some = Some(id.clone());
+        let expected = (
+            Ok(2),
+            Ok(id.head.clone()),
+            some.clone(),
+            some.clone(),
+            some,
+            Ok(id),
+        );
+        assert_eq!(answer, expected);
         drop(turn);
         asking.join().unwrap();
     }

@@ -6,7 +6,6 @@ mod resume;
 
 use std::convert::Infallible;
 use std::fmt::Display;
-use std::mem;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -16,8 +15,9 @@ use git::repo::Repository;
 
 use super::{
     Command, CommitId, OpenRepository, PullRequestId, PullRequestState, Recent, RepoError, Service,
-    Shown, Turn,
+    Turn,
 };
+use crate::api::queries::LastRun;
 use crate::open::ms;
 
 pub use error::{CommandError, OpenPullRequestError, OpenRepositoryError};
@@ -53,12 +53,12 @@ impl Service {
                 self.remember(&opened, None);
             }
             turn.kept = None;
-            let next = Shown {
-                repository: Some(opened),
-                pull_request: None,
-            };
             // What was open can be large. It is let go after the lock, which readers wait for.
-            let _before = mem::replace(&mut *self.shown(), next);
+            let _before = {
+                let mut shown = self.shown();
+                shown.repository = Some(opened);
+                shown.pull_request.take()
+            };
             Ok(())
         })
     }
@@ -103,7 +103,12 @@ impl Service {
             };
             turn.kept = Some(kept);
             // Let go after the lock too.
-            let _before = self.shown().pull_request.replace(state.clone());
+            let last_run = Arc::new(LastRun::of(&state.opened));
+            let _before = {
+                let mut shown = self.shown();
+                let run = shown.last_run.replace(last_run);
+                (shown.pull_request.replace(state.clone()), run)
+            };
             Ok(state)
         })
     }

@@ -1,5 +1,9 @@
+use core_rules::model::FunctionId;
 use git::commits::CommitError;
+use git::repo::RepoError;
 use thiserror::Error;
+
+use super::Side;
 
 /// Why Commits can't be listed, or none is found.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -13,4 +17,23 @@ pub enum CommitsError {
     /// What git says.
     #[error(transparent)]
     Commit(#[from] CommitError),
+}
+
+/// Why something of the open Pull request can't be read.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ReadError {
+    /// No Pull request is open.
+    #[error("no Pull request is open")]
+    NotOpen,
+    /// This Commit has no such Function, or its Functions weren't read.
+    #[error("the {side} has no Function {:?} in {:?}", function.name.as_str(), function.path.as_str())]
+    UnknownFunction {
+        /// Where it was looked for.
+        side: Side,
+        /// What was asked for.
+        function: FunctionId,
+    },
+    /// The Repository can't be read any more, or something in it is gone.
+    #[error(transparent)]
+    Repo(#[from] RepoError),
 }
