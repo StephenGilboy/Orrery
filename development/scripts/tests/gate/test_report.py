@@ -3,7 +3,7 @@ import unittest
 
 from support import FAILING, LOCK, NOTHING, SPIKE, WorkspaceCase
 
-STEPS = ["settings", "format", "lint", "lint-escapes", "process-ban", "dependencies", "secrets", "tests", "scripts", "suite:gate"]
+STEPS = ["settings", "backlog", "format", "lint", "lint-escapes", "process-ban", "dependencies", "secrets", "tests", "scripts", "suite:gate"]
 
 
 def report(out):
@@ -30,7 +30,7 @@ class Report(WorkspaceCase):
         self.assertEqual(list(found), STEPS)
         self.assertRegex(found["settings"], "^passed in")
         self.assertRegex(found["lint"], r"^FAILED in \d+ s$")
-        self.assertEqual({found[name] for name in STEPS[3:]}, {"not checked"})
+        self.assertEqual({found[name] for name in STEPS[4:]}, {"not checked"})
 
     def test_given_one_step_when_checked_then_only_it_is_called_ok(self):
         code, out = self.check("format")
@@ -39,6 +39,10 @@ class Report(WorkspaceCase):
 
 
 class Runner(WorkspaceCase):
+    def test_given_a_fault_in_the_backlog_when_checked_then_backlog_fails(self):
+        self.write("development/scripts/backlog-lint.py", "import sys\n\nprint('planted')\nsys.exit(1)\n")
+        self.assert_refused("backlog", "planted")
+
     def test_given_a_failing_script_test_when_checked_then_scripts_fails(self):
         self.write("development/scripts/test_scoreboard.py", FAILING)
         self.assert_refused("scripts", "planted")
