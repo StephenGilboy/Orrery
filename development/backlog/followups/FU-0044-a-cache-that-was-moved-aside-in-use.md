@@ -1,7 +1,7 @@
 ---
 id: FU-0044
 picked_up_by: "SVC-0002"
-status: "open"
+status: "done: SVC-0002, D-88"
 ---
 
 An Orrery that still has a cache open which another one moved aside can spoil the new cache. The review of STO-0002 found this for the state file (D-84), and the cache is opened by the same code.

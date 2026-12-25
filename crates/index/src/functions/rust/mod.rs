@@ -24,9 +24,9 @@ impl Indexer for RustIndexer {
         IndexerTag::new("rust", 1).ok()
     }
 
-    fn parse(&self, path: &RepoPath, bytes: &[u8]) -> ParsedFile {
+    fn parse(&self, path: &RepoPath, bytes: &[u8]) -> Option<ParsedFile> {
         if self.tag(path).is_none() {
-            return ParsedFile::plain(bytes);
+            return Some(ParsedFile::plain(bytes));
         }
         read(
             bytes,
