@@ -36,7 +36,6 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
     draw::set_up(&mut ui);
     ui.spacing_mut().item_spacing = vec2(8.0, 12.0);
 
-    let is_first = panes.steps.drawn.is_none();
     let marker = panes.state.walkthrough.marker();
     let is_moved = panes.steps.drawn.replace(marker) != Some(marker);
     if is_moved {
@@ -68,8 +67,11 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
     buttons(panes, &mut place, &mut stops, &mut commands);
 
     let is_lost = is_focus_lost(&ui, &panes.steps.stops, &stops);
-    if is_first || pane.clicked() || is_lost {
+    let is_focus_due = std::mem::take(&mut panes.steps.is_focus_due);
+    if is_focus_due || pane.clicked() || is_lost {
         list.request_focus();
+        // The line around it is drawn in the next frame, which nothing else may ask for.
+        ui.ctx().request_repaint();
     }
     panes.steps.stops = stops;
     commands
@@ -91,7 +93,7 @@ fn write_summary(panes: &mut Panes, ui: &mut Ui) {
         ("Paper trail", summary.paper_trail),
     ];
     let gap = 8.0;
-    let size = vec2((width - 2.0 * gap) / 3.0, 76.0);
+    let size = vec2(((width - 2.0 * gap) / 3.0).max(0.0), 76.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
         for (name, totals) in kinds {

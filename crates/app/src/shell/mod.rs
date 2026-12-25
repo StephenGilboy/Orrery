@@ -9,6 +9,7 @@ mod first;
 mod list;
 mod opening;
 mod presses;
+mod window;
 mod words;
 
 use std::path::Path;
@@ -19,6 +20,7 @@ use egui::{Rect, Response, Sense, Ui, UiBuilder};
 use service::api::{CommitId, HistoryEntry};
 
 use crate::look;
+use crate::panels::Ask;
 use crate::panels::draw::{self, fit, write};
 use crate::panels::letters::{Letters, told};
 
@@ -29,12 +31,12 @@ const SIDE: f32 = 24.0;
 /// How many rows what goes on or went wrong takes at the most. The accessibility tree has all.
 const STATUS_ROWS: usize = 4;
 
-/// What the window asks for. It returns at once: every answer comes later, by a call on the
+/// What the window asks for, beside what its panes do. It returns at once: every answer comes later, by a call on the
 /// [`Shell`].
 ///
 /// The openings and what calls them off have to start in the service in the order they are asked
 /// for here, because the Shell goes by that order when an answer comes late.
-pub trait AskShell {
+pub trait AskShell: Ask {
     /// Lets you choose a folder. [`Shell::chosen`] has to be called once for it.
     fn choose_folder(&mut self);
 
@@ -134,6 +136,7 @@ struct OpenRepository {
 struct OpenPullRequest {
     asked: Asked,
     name: String,
+    window: window::Window,
 }
 
 /// The newest Commits, as far as they are there.
@@ -204,7 +207,7 @@ impl Shell {
         } else if self.is_opening() {
             opening::show(self, &mut ui, room)
         } else if self.pull_request.is_some() && !self.is_on_list {
-            self.show_pull_request(&mut ui, room)
+            window::show(self, &mut ui, room, ask)
         } else {
             list::show(self, &mut ui, room)
         };
@@ -217,15 +220,6 @@ impl Shell {
     fn is_opening(&self) -> bool {
         let wanted = self.waiting.as_ref().map(|waiting| &waiting.wanted);
         matches!(wanted, Some(Wanted::PullRequest(_)))
-    }
-
-    fn show_pull_request(&mut self, ui: &mut Ui, room: Rect) -> Option<Press> {
-        let open = self.repository.as_ref()?;
-        let top = room.with_max_y(room.min.y + bar::HEIGHT);
-        let buttons = ["Pick another pull request"];
-        let [another] = bar::show(ui, top, &mut self.fonts, &open.name, buttons);
-        self.focus(&another, None);
-        another.clicked().then_some(Press::ToList)
     }
 
     /// Writes what goes on, or else what went wrong, if anything does or did.

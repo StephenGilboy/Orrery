@@ -5,7 +5,7 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 ## Layout, at 1440 by 900
 
 - A top bar, 60 high: the Repository's name, a tag with the number (`PR #565`), the base and head as short ids (`ca7b004 → bafd109`), and at the right the button “Pick another pull request”.
-- Under it three panes: steps 420 wide on the left, the map 580 in the middle, the diff 440 on the right. A wider window gives its extra width to the map and the diff.
+- Under it three panes: steps 420 wide on the left, the map 580 in the middle, the diff 440 on the right. A wider window gives its extra width to the map and the diff, as 580 to 440. A narrower one takes it from them the same way, and the steps never have more than 40% of it (D-97).
 
 **Steps pane**, top to bottom: the title. Three tiles, Code, Tests and Paper trail, each with its number of Files and lines, `+10 −14`. One line of totals, with the number of problems if there are any. “Step 1 of 3” and “Understood 0 of 3” over a bar with one segment per Step. The step list, each row with its number, its title and what it holds, the current one tinted. The Narration, under a “generated” label, or the message of D-56 with a button that copies it. At the bottom the buttons “Back”, “Next step” (the main one) and “Understood”.
 
@@ -87,6 +87,12 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 - Until the diff is there: `Reading the diff`. If it can't be read: `The diff can't be read: `, the reason, and the button `Try again`, which Tab reaches after the pane.
 - The keys (D-95): with the focus on it, Up and Down go by three rows, Page Up and Page Down by its height less two rows, and Left and Right to the Step before and after. It is one stop for Tab, after the buttons, and a click gives it the focus.
 - In the accessibility tree it is a group, `Diff of Step 1 of 3`, with the paths and lines in view, such as `+    let x = 1;`.
+
+## The bar
+
+- The name is 17 high. After it come the number on the tile's background, 24 high, and the two short ids, both 12 high in the colour of secondary text. A Pull request without a number has no tag. A name that is too long is cut with `…`, but keeps 120: where that doesn't fit, the ids go first and then the tag. The button is always whole.
+- Tab goes from the steps to the map, the diff and then the button. The steps have the focus when a Pull request opens and when you come back to it from the list. The rest is as you left it.
+- The map goes to the Marker's Step whoever moved it. What you selected on it stays when anything else changes, such as a new Narration.
 
 ## The first screen, the list and the opening screen
 

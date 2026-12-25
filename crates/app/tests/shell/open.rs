@@ -1,0 +1,395 @@
+//! The window with a Pull request open: its bar and its three panes together.
+
+use std::sync::Arc;
+
+use core_rules::map::{BlockState, PackageState, PlateName, Scene};
+use egui::Key;
+use egui::accesskit::Role;
+use service::api::commands::CommandError;
+use service::api::queries::ReadError;
+use service::api::{Command, PullRequestState};
+use service::open::OpenedPullRequest;
+
+use super::answers::{CALLS, Made, Making, pull_request_565};
+use super::changes::{after, step};
+use super::opening::{PICK, ROW_128, ROW_129, pull_request, with_one_open};
+use super::scenes;
+use super::window::{PaneAsk, Window, commits, window_of};
+
+/// What the map tells when the File of Step 1 is selected on it.
+fn calls_on_map() -> Option<String> {
+    let id = scenes::file_id(CALLS).to_string();
+    let path = id.strip_prefix("file:")?;
+    Some(format!("{path}, changed: code, in this step"))
+}
+
+/// #565 with its map.
+fn state_565() -> PullRequestState {
+    with_map(pull_request_565().state(), scenes::pull_request_565())
+}
+
+fn with_map(state: PullRequestState, scene: Scene) -> PullRequestState {
+    let opened = OpenedPullRequest {
+        scene,
+        ..OpenedPullRequest::clone(&state.opened)
+    };
+    PullRequestState {
+        opened: Arc::new(opened),
+        ..state
+    }
+}
+
+/// The window with this open.
+fn with(state: &PullRequestState) -> Window {
+    let mut window = Window::with(commits(30));
+    let asked = window.open_row(ROW_128);
+    window.pull_request(asked, Ok(state.clone()));
+    window
+}
+
+fn narrated(state: &PullRequestState, text: &str) -> PullRequestState {
+    let narration = Command::SetNarration {
+        step: state.walkthrough.marker(),
+        text: text.to_owned(),
+        by: "Claude".to_owned(),
+    };
+    after(state, narration)
+}
+
+#[test]
+fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
+    let state = state_565();
+    let mut window = with(&state);
+    for told in [
+        "polyphony",
+        "PR #565",
+        "aaaaaaa → bbbbbbb",
+        "Signed claims are for one call",
+    ] {
+        assert!(window.tells(told), "{told}");
+    }
+    assert_eq!(window.buttons()[0], PICK);
+    let id = state.id().clone();
+    assert_eq!(window.panes_asked(), [PaneAsk::Diff(id.clone(), 1)]);
+    let diff = pull_request_565().diff(1);
+    window.answer(|shell, _| shell.read(&id, step(1), Ok(diff)));
+    window.place_of("crates/counterpoint/src/calls.rs");
+    assert_eq!(window.on_map(), calls_on_map());
+
+    let text = "The claims carry the one scope that the called tool requires.";
+    window.answer(|shell, _| shell.update(narrated(&state, text)));
+    window.assert_matches_stored("window");
+}
+
+/// The widths of D-97.
+#[test]
+fn the_panes_share_a_window_of_any_width_and_all_its_height_below_the_bar() {
+    for (width, steps, map) in [
+        (1440.0, 420.0, 580.0),
+        (2040.0, 420.0, 921.0),
+        (1050.0, 420.0, 358.0),
+        (1000.0, 400.0, 341.0),
+        (1001.0, 400.0, 342.0),
+        (500.0, 200.0, 171.0),
+    ] {
+        let mut window = with(&state_565());
+        window.resize([width, 700.0]);
+        let place = window.part(Role::ListBox, "Map");
+        assert_eq!(place.x_range(), egui::Rangef::new(steps, steps + map));
+        assert_eq!(place.y_range(), egui::Rangef::new(60.0, 700.0));
+        let place = window.part(Role::Group, "Diff of Step 1 of 3");
+        assert_eq!(place.x_range(), egui::Rangef::new(steps + map, width));
+        assert_eq!(place.y_range(), egui::Rangef::new(60.0, 700.0));
+        assert!(window.part(Role::ListBox, "Steps").max.x <= steps);
+    }
+}
+
+#[test]
+fn the_bar_tells_what_there_is_room_for_and_the_button_stays_whole() {
+    let mut window = with(&state_565());
+    let mut told = Vec::new();
+    for width in [1440.0, 500.0, 420.0, 250.0] {
+        window.resize([width, 700.0]);
+        let button = window.button(PICK).rect();
+        assert!(button.min.x >= 20.0 && (button.max.x <= width - 20.0 || width < 300.0));
+        let mut end = 0.0;
+        let all = ["polyphony", "PR #565", "aaaaaaa → bbbbbbb"];
+        let shown = all.into_iter().filter(|text| window.tells(text));
+        let shown: Vec<_> = shown.collect();
+        for text in &shown {
+            let place = window.place_of(text);
+            assert!(place.min.x >= end && (place.max.x < button.min.x || width < 300.0));
+            end = place.max.x;
+        }
+        told.push(shown.len());
+    }
+    assert_eq!(told, [3, 2, 1, 1]);
+}
+
+#[test]
+fn a_commit_without_a_number_has_no_tag() {
+    let window = with(&pull_request("Written on main", 'b'));
+    assert!(!window.told().iter().any(|told| told.starts_with("PR ")));
+    let name = window.place_of("polyphony").max.x;
+    assert_eq!(window.place_of("aaaaaaa → bbbbbbb").min.x, name + 14.0);
+}
+
+/// The window with #565 open in a Repository with a name of 1,200 letters, and that name.
+fn with_a_long_name() -> (Window, String) {
+    let mut window = Window::with(commits(30));
+    let name = "wide".repeat(300);
+    let folder = format!("/{name}");
+    let asked = window.choose(&folder);
+    window.repository(asked, &folder, Ok(()));
+    let asked = window.list_asked();
+    window.list(asked, Ok(commits(30)));
+    let asked = window.open_row(ROW_129);
+    window.pull_request(asked, Ok(state_565()));
+    (window, name)
+}
+
+#[test]
+fn a_repository_with_a_long_name_leaves_room_for_the_pull_request() {
+    let (window, name) = with_a_long_name();
+    let name = window.place_of(&name).max.x;
+    let [tag, ids] = ["PR #565", "aaaaaaa → bbbbbbb"].map(|text| window.place_of(text));
+    assert!(name < tag.min.x && tag.max.x < ids.min.x);
+    assert!(ids.max.x < window.button(PICK).rect().min.x);
+}
+
+/// The ids and then the tag go in the first window in which the name would have less than 120.
+#[test]
+fn a_long_name_keeps_120_and_the_ids_and_the_tag_make_way() {
+    let (mut window, _) = with_a_long_name();
+    let all = ["PR #565", "aaaaaaa → bbbbbbb"];
+    // The tag has 8 free at each side of its letters, and 14 is between any two things.
+    let [tag, ids] = all.map(|text| window.place_of(text).width());
+    for (last, others) in [
+        (all[1], 16.0 + tag + 14.0 + ids + 14.0),
+        (all[0], 16.0 + tag + 14.0),
+    ] {
+        let (mut without, mut whole) = (300, 1440);
+        while whole - without > 1 {
+            let width = (without + whole) / 2;
+            window.resize([width as f32, 700.0]);
+            if window.tells(last) {
+                whole = width;
+            } else {
+                without = width;
+            }
+        }
+        window.resize([whole as f32, 700.0]);
+        let for_the_name = window.button(PICK).rect().min.x - 14.0 - others - 20.0;
+        assert!((120.0..121.0).contains(&for_the_name), "{for_the_name}");
+    }
+}
+
+#[test]
+fn what_has_the_focus_keeps_it_when_the_bar_tells_less() {
+    let mut window = with(&state_565());
+    for name in ["Understood", "Map", "Diff of Step 1 of 3", PICK] {
+        window.tab_to(name);
+        for (width, ids) in [(420.0, false), (1440.0, true)] {
+            window.resize([width, 700.0]);
+            assert_eq!(window.tells("aaaaaaa → bbbbbbb"), ids);
+            assert_eq!(window.focused().as_deref(), Some(name));
+        }
+    }
+}
+
+mod walking {
+    use super::*;
+
+    #[test]
+    fn the_map_follows_the_marker_whoever_moved_it() {
+        let state = state_565();
+        let mut window = with(&state);
+        window.panes_asked();
+        window.press(Key::ArrowRight);
+        let id = state.id().clone();
+        let command = Command::MoveMarker(step(2));
+        assert_eq!(
+            window.panes_asked(),
+            [PaneAsk::Walk(id.clone(), command.clone())]
+        );
+        // Nothing moves before the answer.
+        assert_eq!(window.on_map(), calls_on_map());
+        let second = after(&state, command);
+        window.answer(|shell, _| {
+            shell.update(second.clone());
+            shell.answered(&id, Ok(()));
+        });
+        let on_map = window.on_map().unwrap();
+        assert!(on_map.ends_with("changed: tests, in this step"), "{on_map}");
+        assert_eq!(window.panes_asked(), [PaneAsk::Diff(id.clone(), 2)]);
+
+        // On the list too, so that you come back to where Claude went.
+        window.click(PICK);
+        window.answer(|shell, _| shell.update(after(&second, Command::MoveMarker(step(1)))));
+        window.click("Back to #565");
+        assert_eq!(window.on_map(), calls_on_map());
+        assert_eq!(window.panes_asked(), [PaneAsk::Diff(id, 1)]);
+    }
+
+    #[test]
+    fn one_that_opens_on_another_step_has_the_map_there_too() {
+        let second = after(&state_565(), Command::MoveMarker(step(2)));
+        let mut window = with(&second);
+        let on_map = window.on_map().unwrap();
+        assert!(on_map.ends_with("changed: tests, in this step"), "{on_map}");
+        window.answer(|shell, _| shell.update(after(&second, Command::MoveMarker(step(1)))));
+        assert_eq!(window.on_map(), calls_on_map());
+    }
+
+    #[test]
+    fn a_narration_leaves_what_you_selected_on_the_map() {
+        let state = state_565();
+        let mut window = with(&state);
+        window.tab_to("Map");
+        window.press(Key::PageUp);
+        let selected = window.on_map();
+        assert_ne!(selected, calls_on_map());
+        window.answer(|shell, _| shell.update(narrated(&state, "Here it is.")));
+        assert!(window.tells("Here it is."));
+        assert_eq!(window.on_map(), selected);
+        assert_eq!(window.focused().as_deref(), Some("Map"));
+    }
+
+    #[test]
+    fn a_refused_command_says_why_and_the_next_one_is_sent() {
+        let state = state_565();
+        let mut window = with(&state);
+        window.panes_asked();
+        window.press(Key::ArrowRight);
+        window.press(Key::ArrowRight);
+        assert_eq!(window.panes_asked().len(), 1);
+        window.answer(|shell, _| shell.answered(state.id(), Err(CommandError::NotOpen)));
+        assert!(window.tells(&CommandError::NotOpen.to_string()));
+        window.press(Key::ArrowRight);
+        assert_eq!(window.panes_asked().len(), 1);
+    }
+
+    #[test]
+    fn a_state_of_another_pull_request_changes_nothing() {
+        let state = state_565();
+        let mut window = with(&state);
+        let mut other = pull_request_565();
+        other.head = 'c';
+        other.title = "Another (#566)".to_owned();
+        let other = with_map(other.state(), scenes::pull_request_565());
+        let before = (window.told(), window.on_map());
+        window.answer(|shell, _| {
+            shell.update(after(&other, Command::MoveMarker(step(2))));
+            shell.read(other.id(), step(1), Err(ReadError::NotOpen));
+            shell.answered(other.id(), Err(CommandError::NotOpen));
+        });
+        assert_eq!((window.told(), window.on_map()), before);
+    }
+
+    /// What Return on a Block does is for APP-0005.
+    #[test]
+    fn return_on_a_block_asks_for_nothing_yet() {
+        let mut window = with(&state_565());
+        window.panes_asked();
+        window.tab_to("Map");
+        window.press(Key::Enter);
+        assert_eq!((window.asked(), window.panes_asked()), (vec![], vec![]));
+    }
+
+    #[test]
+    fn answers_before_any_pull_request_is_open_are_dropped() {
+        let mut window = Window::with(commits(3));
+        let state = state_565();
+        window.answer(|shell, _| {
+            shell.update(state.clone());
+            shell.answered(state.id(), Ok(()));
+            shell.read(state.id(), step(1), Err(ReadError::NotOpen));
+        });
+        assert_eq!(window.rows().len(), 3);
+    }
+}
+
+#[test]
+fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
+    let mut window = with(&state_565());
+    let mut stops = Vec::new();
+    for _ in 0..9 {
+        stops.push(window.focused().unwrap());
+        window.press(Key::Tab);
+    }
+    let expected = [
+        "Steps",
+        "Copy the message",
+        "Back",
+        "Next step",
+        "Understood",
+        "Map",
+        "Diff of Step 1 of 3",
+        PICK,
+        "Steps",
+    ];
+    assert_eq!(stops, expected);
+}
+
+#[test]
+fn you_come_back_to_the_panes_as_you_left_them_with_the_focus_on_the_steps() {
+    let mut window = with(&state_565());
+    window.panes_asked();
+    window.tab_to("Map");
+    window.press(Key::PageUp);
+    let selected = window.on_map();
+    window.click(PICK);
+    window.click("Back to #565");
+    assert!(window.is_on("#565"));
+    assert_eq!(window.on_map(), selected);
+    // The diff is still there.
+    assert_eq!(window.panes_asked(), []);
+}
+
+#[test]
+fn one_that_took_the_place_of_another_has_its_own_panes() {
+    let mut window = with_one_open();
+    window.panes_asked();
+    let asked = window.open_row(ROW_129);
+    window.press(Key::Escape);
+    window.click("Back to #128");
+    window.tab_to("Map");
+    let mut making = Making::of(vec![Made::counted("src/other.rs", 1, 2)]);
+    making.title = "Other (#129)".to_owned();
+    making.head = 'c';
+    let state = making.state();
+    window.pull_request(asked, Ok(state.clone()));
+    assert!(window.is_on("#129") && window.tells("Other"));
+    assert!(window.tells("aaaaaaa → ccccccc"));
+    assert_eq!(
+        window.panes_asked().last(),
+        Some(&PaneAsk::Diff(state.id().clone(), 1))
+    );
+}
+
+#[test]
+fn a_window_of_any_size_draws_whatever_the_map_holds() {
+    let untouched = BlockState::Package(PackageState::Untouched);
+    let maps = [
+        scenes::pull_request_565(),
+        scenes::crowd(40, 60, 90),
+        scenes::one_block(untouched),
+        scenes::empty_sheets(&[PlateName::Files]),
+    ];
+    for map in maps {
+        let state = with_map(pull_request_565().state(), map);
+        let mut window = window_of([1440.0, 900.0]);
+        window.open_with(commits(30));
+        let asked = window.open_row(ROW_128);
+        window.pull_request(asked, Ok(state.clone()));
+        let diff = pull_request_565().diff(1);
+        window.answer(|shell, _| {
+            shell.update(narrated(&state, "Here it is."));
+            shell.read(state.id(), step(1), Ok(diff));
+        });
+        for size in [[1.0, 1.0], [40.0, 300.0], [300.0, 40.0], [500.0, 400.0]] {
+            window.resize(size);
+            window.press(Key::Tab);
+        }
+    }
+}

@@ -14,12 +14,12 @@ use super::{ANOTHER, not_a_repository};
 use app::look;
 
 const BACK: &str = "Back to the list";
-const PICK: &str = "Pick another pull request";
-const ROW_129: &str = "#129, Change 129, 0000129";
-const ROW_128: &str = "#128, Change 128, 0000128";
+pub const PICK: &str = "Pick another pull request";
+pub const ROW_129: &str = "#129, Change 129, 0000129";
+pub const ROW_128: &str = "#128, Change 128, 0000128";
 
 /// One with this title, and a head made of this digit.
-fn pull_request(title: &str, head: char) -> PullRequestState {
+pub fn pull_request(title: &str, head: char) -> PullRequestState {
     let mut making = Making::of(vec![Made::counted("src/lib.rs", 1, 2)]);
     making.title = title.to_owned();
     making.head = head;
@@ -35,7 +35,7 @@ fn repo(error: RepoError) -> CommitsError {
 }
 
 /// The list with #128 open, which you left for the list.
-fn with_one_open() -> Window {
+pub fn with_one_open() -> Window {
     let mut window = Window::with(commits(30));
     let asked = window.open_row(ROW_128);
     window.pull_request(asked, Ok(pull_request("One (#128)", 'b')));
@@ -71,9 +71,7 @@ mod choosing {
             assert_eq!(head, commits(30)[1].id);
             assert_eq!(window.told(), ["Opening #128", "Change 128"]);
             window.pull_request(asked, Ok(pull_request("Change 128 (#128)", 'b')));
-            assert_eq!(window.told(), ["polyphony"]);
-            assert_eq!(window.buttons(), [PICK]);
-            assert_eq!(window.focused().as_deref(), Some(PICK));
+            assert!(window.is_on("#128") && window.tells("polyphony"));
             assert!(window.has_a_ring());
             assert_eq!(window.asked(), []);
         }
@@ -450,8 +448,7 @@ mod waiting {
     fn back_to_the_open_one_asks_for_nothing() {
         let mut window = with_one_open();
         window.click("Back to #128");
-        assert_eq!(window.buttons(), [PICK]);
-        assert_eq!(window.focused().as_deref(), Some(PICK));
+        assert!(window.is_on("#128"));
         assert_eq!(window.asked(), []);
     }
 }
@@ -558,7 +555,7 @@ mod late_answers {
         window.repository(repository, "/code/other", Err(error));
         assert_eq!(window.told(), ["Opening #128", "Change 128"]);
         window.pull_request(asked, Ok(pull_request("Change 128 (#128)", 'b')));
-        assert_eq!(window.buttons(), [PICK]);
+        assert!(window.is_on("#128"));
     }
 
     /// The Pull request is in this Repository, since its start would have dropped it otherwise.
@@ -578,8 +575,7 @@ mod late_answers {
                 window.pull_request(asked, Ok(state));
                 window.repository(repository, "/code/other", Ok(()));
             }
-            assert_eq!(window.told(), ["other"]);
-            assert_eq!(window.focused().as_deref(), Some(PICK));
+            assert!(window.is_on("#128") && window.tells("other"));
             window.list_asked();
             window.click(PICK);
             assert!(window.buttons().contains(&"Back to #128".to_owned()));
@@ -648,7 +644,7 @@ mod late_answers {
                 window.pull_request(other, Ok(of_other));
                 window.pull_request(one, Ok(of_one));
             }
-            assert_eq!(window.buttons(), [PICK]);
+            assert!(window.is_on("#129"));
             window.click(PICK);
             assert!(window.buttons().contains(&"Back to #129".to_owned()));
         }
@@ -675,7 +671,7 @@ mod late_answers {
         window.press(Key::Escape);
         window.click("Back to #128");
         window.pull_request(asked, Ok(pull_request("Change 129 (#129)", 'c')));
-        assert_eq!(window.buttons(), [PICK]);
+        assert!(window.is_on("#129"));
         window.click(PICK);
         assert!(window.buttons().contains(&"Back to #129".to_owned()));
     }
@@ -706,7 +702,7 @@ mod late_answers {
             } else {
                 let error = service::api::commands::OpenRepositoryError::CalledOff;
                 window.repository(asked, "/code/other", Err(error));
-                assert_eq!(window.told(), ["polyphony"]);
+                assert!(window.is_on("#128") && window.tells("polyphony"));
                 window.click(PICK);
                 assert_eq!(window.told(), ["polyphony", "Pick a pull request", FIELD]);
             }
