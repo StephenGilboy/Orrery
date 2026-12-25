@@ -34,7 +34,7 @@ pub struct Opened {
     /// The one to use.
     pub state: State,
     /// Every damaged one that is in the folder, whenever it was set aside. The last is the
-    /// newest.
+    /// newest. The paths are the real ones, which can differ from the folder that was given.
     pub set_aside: Vec<PathBuf>,
 }
 
