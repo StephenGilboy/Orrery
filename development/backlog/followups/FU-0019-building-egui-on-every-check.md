@@ -20,10 +20,10 @@ CI keeps nothing between runs, so every check builds each dependency again, and 
 - Compiling the tests from nothing took 147 s instead of 50 s, so without the cache this loses time, and so does the first check after a dependency changes.
 - Not measured: the other tests with it, and clippy.
 
-Together the check on `main` would take about 3.5 minutes instead of 4 min 46 s. That is an estimate.
+Together the check on `main` would take a little under 4 minutes instead of 4 min 46 s: 45 s less from change 1, and 11 to 16 s less for the map's tests from change 2. That is an estimate.
 
 **What didn't help:** leaving out the debug information of the dependencies. Compiling took 82 s that way, and the folder was 3.5 GB instead of 5.1 GB.
 
-**What it touches:** `.github/workflows/check.yml`, and `development/scripts/tests/gate/workflow_rules.py` with its test, which allow no step but the checkout and `./check.sh`. Both are owner paths, so Stephen merges it.
+**What it touches:** `.github/workflows/check.yml`, and `development/scripts/tests/gate/workflow_rules.py` with its test, which allow no step but the checkout and `./check.sh`. These are owner paths, so Stephen merges it. Change 2 also touches the root `Cargo.toml`, but not its lint tables. PLAT-0008's `paths` name neither `check.yml` nor `Cargo.toml`, so its plan has to add both.
 
 **Way back:** delete the cache's steps and the profile's lines.
