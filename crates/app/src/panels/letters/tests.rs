@@ -2,7 +2,7 @@ use egui::{Context, RawInput};
 
 use super::*;
 
-/// Does this in a window with the app's fonts.
+/// Does this in a window with the app's fonts, where a point has one pixel.
 pub(in crate::panels) fn in_a_window(mut work: impl FnMut(&mut Ui)) {
     let ctx = Context::default();
     ctx.set_fonts(look::fonts());
@@ -27,6 +27,9 @@ fn pictures(ui: &Ui, font: &FontId, text: String) -> usize {
         .count()
 }
 
+/// Letters that a character can follow. The text font lacks the second and the code font the third.
+const FIRST: [char; 3] = ['a', 'ℂ', 'ḯ'];
+
 /// Every character that is drawn adds a picture between two letters.
 fn assert_each_is_seen(font: &FontId) {
     in_a_window(|ui| {
@@ -39,7 +42,7 @@ fn assert_each_is_seen(font: &FontId) {
                 continue;
             }
             drawn += 1;
-            for before in BEFORE {
+            for before in FIRST {
                 let seen = pictures(ui, font, format!("{before}{c}b"));
                 assert_eq!(seen, 3, "{before}{c}b");
             }
@@ -86,6 +89,38 @@ fn a_character_is_drawn_or_stands_as_its_number() {
         }
         assert_eq!(Letters::new(look::text(14.0)).width(ui, '\u{20dd}'), None);
     });
+}
+
+/// The marks of D-85, whatever the fonts have.
+#[test]
+fn no_mark_is_drawn() {
+    in_a_window(|ui| {
+        for font in fonts() {
+            let mut letters = Letters::new(font.clone());
+            for c in ('\0'..=char::MAX).filter(|c| marks::is_mark(*c)) {
+                assert_eq!(letters.width(ui, c), None, "{c:?} in {font:?}");
+            }
+        }
+    });
+}
+
+#[test]
+fn the_width_is_measured_again_when_a_point_gets_more_pixels() {
+    let mut letters = Letters::new(look::text(14.0));
+    let mut width = 0.0;
+    in_a_window(|ui| width = letters.width(ui, 'i').unwrap());
+    let ctx = Context::default();
+    ctx.set_fonts(look::fonts());
+    ctx.set_pixels_per_point(1.7);
+    ctx.run_ui(RawInput::default(), |_| {})
+        .textures_delta
+        .clear();
+    let mut output = ctx.run_ui(RawInput::default(), |ui| {
+        let fresh = Letters::new(look::text(14.0)).width(ui, 'i').unwrap();
+        assert!(fresh != width, "{width} in both");
+        assert_eq!(letters.width(ui, 'i'), Some(fresh));
+    });
+    output.textures_delta.clear();
 }
 
 #[test]

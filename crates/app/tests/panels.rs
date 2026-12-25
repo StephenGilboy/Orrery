@@ -11,8 +11,8 @@ use app::look;
 use app::panels::{Ask, Panes};
 use core_rules::steps::StepNumber;
 use core_rules::walk::{Command, WalkError};
-use egui::accesskit::{Role, Toggled};
-use egui::{Key, Modifiers, Rect, UiBuilder, pos2};
+use egui::accesskit::{Live, Role, Toggled};
+use egui::{Key, Modifiers, Rect, Stroke, UiBuilder, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use egui_kittest::{Harness, Node};
@@ -45,6 +45,8 @@ struct Shown {
     panes: Panes,
     asked: Asked,
     state: PullRequestState,
+    /// Whether there is a button beside the panes, as in the bar of the shell.
+    has_a_button_beside: bool,
 }
 
 struct Window {
@@ -74,6 +76,7 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 panes: Panes::new(state.clone()),
                 asked: Asked::default(),
                 state,
+                has_a_button_beside: false,
             },
         );
     let mut window = Window {
@@ -98,11 +101,28 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         ui.set_clip_rect(steps);
         shown.panes.show_steps(ui, &mut shown.asked);
     });
+    if shown.has_a_button_beside {
+        let at = Rect::from_min_max(pos2(600.0, 10.0), pos2(700.0, 40.0));
+        ui.place(at, egui::Button::new("Beside"));
+    }
 }
 
 impl Window {
     fn press(&mut self, key: Key) {
         self.harness.key_press(key);
+        self.harness.run();
+    }
+
+    fn press_twice_at_once(&mut self, key: Key) {
+        for pressed in [true, false, true, false] {
+            self.harness.input_mut().events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            });
+        }
         self.harness.run();
     }
 
@@ -209,6 +229,18 @@ impl Window {
         focused.accesskit_node().label()
     }
 
+    /// The line around what has the focus.
+    fn ring(&self) -> Option<Rect> {
+        let shapes = self.harness.output().shapes.iter();
+        let mut rings = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.stroke == Stroke::new(2.0, look::TEXT) => {
+                Some(rect.rect)
+            }
+            _ => None,
+        });
+        rings.next()
+    }
+
     fn picture(&mut self) -> RgbaImage {
         self.harness.render().unwrap()
     }
@@ -308,12 +340,26 @@ mod the_steps_pane {
     }
 
     #[test]
+    fn none_of_something_is_said_in_words_too() {
+        let window = window(with_packages(1).state());
+        assert!(window.tells("Tests: 0 files, +0 −0"));
+        assert!(window.tells("1 file, +2 −1"));
+    }
+
+    #[test]
     fn what_does_not_fit_in_a_row_is_cut_from_the_name_and_never_from_the_counts() {
         let mut making = with_packages(1);
-        making.packages[0].1 = "a-name-that-goes-on-".repeat(10);
+        making.packages[0].1 = format!("a {}", "x".repeat(200));
         let window = window(making.state());
-        let counts = window.place_of("1 file, +2 −1");
-        assert!(counts.max.x <= STEPS - 24.0, "{counts}");
+        let list = window.harness.get_by_role(Role::ListBox).rect();
+        let drawn = window.drawn();
+        let mut counts = drawn.iter().filter(|(text, _)| text == "1 file, +2 −1");
+        let (_, counts) = counts
+            .find(|(_, place)| list.contains_rect(*place))
+            .unwrap();
+        // The name takes all the room that the counts leave.
+        let free = list.max.x - counts.max.x;
+        assert!((9.0..20.0).contains(&free), "{free}");
         let (row, _) = &window.list()[0];
         assert!(row.contains(&making.packages[0].1), "{row}");
     }
@@ -330,9 +376,9 @@ mod the_steps_pane {
             tile.min.y - BAR
         };
         let one = height("One");
-        let three = height(&"many words ".repeat(12));
-        assert!(three > one + 40.0, "{one} and {three}");
-        assert_eq!(height(&"many words ".repeat(80)), three);
+        let two = height(&"many words ".repeat(4));
+        assert!(two > one + 20.0, "{one} and {two}");
+        assert_eq!(height(&"many words ".repeat(80)), two + (two - one));
     }
 
     /// egui draws nothing outside the room it has, so a pane without room draws nothing.
@@ -343,6 +389,10 @@ mod the_steps_pane {
             window.press(Key::PageDown);
             window.press(Key::ArrowRight);
             assert_eq!(window.asked(), [move_to(2)], "{size:?}");
+            for clipped in &window.harness.output().shapes {
+                let is_text = matches!(clipped.shape, egui::Shape::Text(_));
+                assert!(!is_text || clipped.clip_rect.max.x <= STEPS, "{size:?}");
+            }
         }
     }
 }
@@ -406,6 +456,7 @@ mod walking {
         assert!(window.tells("Understood 1 of 3"));
         assert_eq!(toggled(&window), Some(Toggled::True));
         assert!(window.list()[0].0.ends_with(", understood"));
+        window.place_of("✓ Understood");
         assert!(!window.list()[1].0.ends_with(", understood"));
 
         window.click("Understood");
@@ -426,6 +477,32 @@ mod walking {
             column.any(|pixel| pixel == look::DONE.to_array())
         });
         assert_eq!(is_filled, [false, true, false]);
+    }
+
+    #[test]
+    fn with_a_hundred_steps_the_segments_still_differ() {
+        let mut making = with_packages(100);
+        making.title = "Many".to_owned();
+        let mut state = making.state();
+        for number in 1..=50 {
+            state = after(&state, Command::SetUnderstood(step(number)));
+        }
+        let mut window = window(state);
+        let below = window.place_of("Step 1 of 100").max.y as u32;
+        let picture = window.picture();
+        // How many pixels of the bar have this colour, left and right of its middle.
+        let count = |color: egui::Color32| {
+            let half = |from: u32| {
+                let all = (from..from + 180).flat_map(|x| (below..below + 20).map(move |y| (x, y)));
+                all.filter(|(x, y)| picture.get_pixel(*x, *y).0 == color.to_array())
+                    .count()
+            };
+            [half(24), half(212)]
+        };
+        let [left, right] = count(look::DONE);
+        assert!(left > 100 && right == 0, "{left} and {right}");
+        let [left, right] = count(look::TILE);
+        assert!(left == 0 && right > 100, "{left} and {right}");
     }
 
     #[test]
@@ -489,16 +566,7 @@ mod waiting {
     #[test]
     fn two_presses_in_one_frame_send_one_command() {
         let mut window = window(pull_request_565().state());
-        for pressed in [true, false, true, false] {
-            window.harness.input_mut().events.push(egui::Event::Key {
-                key: Key::ArrowRight,
-                physical_key: None,
-                pressed,
-                repeat: false,
-                modifiers: Modifiers::NONE,
-            });
-        }
-        window.harness.run();
+        window.press_twice_at_once(Key::ArrowRight);
         assert_eq!(window.asked(), [move_to(2)]);
     }
 
@@ -543,6 +611,28 @@ mod waiting {
         assert!(window.tells(&reason));
         window.serve();
         assert!(!window.tells(&reason));
+    }
+
+    #[test]
+    fn a_reason_is_read_out_and_its_marks_stand_as_their_numbers() {
+        let mut window = window(pull_request_565().state());
+        window.refuse(CommandError::NotKept(
+            service::api::StateError::Unavailable {
+                folder: "/turn\u{202e}ed".into(),
+                reason: "full".to_owned(),
+            },
+        ));
+        let drawn = window.drawn();
+        let is_drawn = drawn
+            .iter()
+            .any(|(text, _)| text.contains("turn[U+202E]ed"));
+        assert!(is_drawn, "{drawn:?}");
+        let mut nodes = window.harness.root().children_recursive();
+        let node = nodes.find(|node| {
+            let told = node.value();
+            told.is_some_and(|told| told.contains("turn[U+202E]ed"))
+        });
+        assert_eq!(node.unwrap().accesskit_node().live(), Live::Polite);
     }
 
     #[test]
@@ -598,6 +688,23 @@ mod keys_and_focus {
         let names = ["Steps", "Back", "Next step", "Understood"];
         for name in names {
             assert_eq!(window.focused().as_deref(), Some(name));
+            let ring = window.ring().unwrap();
+            let around = if name == "Steps" {
+                window.harness.get_by_role(Role::ListBox).rect()
+            } else {
+                window.button(name).rect()
+            };
+            assert_eq!(ring, around.expand(1.0), "{name}");
+            // The arrows walk and scroll, and leave the focus where it is.
+            for key in [
+                Key::ArrowUp,
+                Key::ArrowDown,
+                Key::ArrowLeft,
+                Key::ArrowRight,
+            ] {
+                window.press(key);
+                assert_eq!(window.focused().as_deref(), Some(name), "{key:?}");
+            }
             window.press(Key::Tab);
         }
         assert_eq!(window.focused().as_deref(), Some("Steps"));
@@ -606,6 +713,48 @@ mod keys_and_focus {
             .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
         window.harness.run();
         assert_eq!(window.focused().as_deref(), Some("Understood"));
+    }
+
+    #[test]
+    fn in_the_list_a_screen_reader_is_on_the_current_step() {
+        let mut window = window(pull_request_565().state());
+        window.someone_else_does(move_to(2));
+        let mut nodes = window.harness.root().children_recursive();
+        let on = nodes.find(|node| node.is_focused()).unwrap();
+        let on = on.accesskit_node();
+        assert_eq!(on.role(), Role::ListBoxOption);
+        assert!(on.label().unwrap().starts_with("2, The proof"));
+    }
+
+    #[test]
+    fn the_keys_are_not_for_the_pane_while_something_else_has_the_focus() {
+        let mut window = window(pull_request_565().state());
+        window.harness.state_mut().has_a_button_beside = true;
+        window.harness.run();
+        window.button("Beside").focus();
+        window.harness.run();
+        assert_eq!(window.focused().as_deref(), Some("Beside"));
+        assert_eq!(window.ring(), None);
+        window.press(Key::ArrowRight);
+        assert_eq!(window.asked(), []);
+    }
+
+    #[test]
+    fn when_the_list_gets_the_focus_it_comes_into_view() {
+        let mut window = window_of(pull_request_565().state(), [1440.0, 420.0]);
+        let list = |window: &Window| window.harness.get_by_role(Role::ListBox).rect();
+        let first = list(&window);
+        window
+            .harness
+            .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+        window.harness.run();
+        window.press(Key::PageUp);
+        window.press(Key::PageUp);
+        let far = list(&window);
+        assert!(far.min.y >= first.min.y && far.max.y > 312.0, "{far}");
+        window.press(Key::Tab);
+        assert_eq!(window.focused().as_deref(), Some("Steps"));
+        assert!(list(&window).max.y <= 313.0, "{}", list(&window));
     }
 
     #[test]
@@ -669,44 +818,60 @@ mod keys_and_focus {
         }
     }
 
-    #[test]
-    fn up_down_and_the_page_keys_scroll_a_pane_that_is_too_low_and_another_step_starts_at_the_top()
-    {
-        let mut window = window_of(pull_request_565().state(), [1440.0, 420.0]);
-        let top = |window: &Window| {
-            let nodes = window.harness.root().children_recursive();
-            let mut labels = nodes.filter(|node| node.value().is_some());
-            let title = labels
-                .find(|node| node.value().as_deref() == Some("Signed claims are for one call"));
-            title.unwrap().rect().min.y
-        };
-        let first = top(&window);
-        window.press(Key::ArrowUp);
-        assert_eq!(top(&window), first);
-        window.press(Key::ArrowDown);
-        assert_eq!(top(&window), first - 54.0);
-        window.press(Key::ArrowUp);
-        assert_eq!(top(&window), first);
-        window.press(Key::PageDown);
-        let page = first - top(&window);
-        assert!(page > 60.0, "{page}");
-        window.press(Key::PageDown);
-        window.press(Key::PageDown);
-        window.press(Key::PageDown);
-        let end = top(&window);
-        window.press(Key::ArrowDown);
-        assert_eq!(top(&window), end);
-        window.press(Key::PageUp);
-        assert!(top(&window) > end);
+    /// Where the title is, which moves with what is scrolled.
+    fn top(window: &Window) -> f32 {
+        let nodes = window.harness.root().children_recursive();
+        let mut titles =
+            nodes.filter(|node| node.value().as_deref() == Some("Signed claims are for one call"));
+        titles.next().unwrap().rect().min.y
+    }
 
+    /// The part of the pane that scrolls ends 108 above the end of the window.
+    #[test]
+    fn up_and_down_scroll_three_rows_and_the_page_keys_a_page_without_two() {
+        for (height, page) in [(300.0, 96.0), (200.0, 18.0)] {
+            let mut window = window_of(pull_request_565().state(), [1440.0, height]);
+            let first = top(&window);
+            window.press(Key::ArrowUp);
+            assert_eq!(top(&window), first);
+            window.press(Key::ArrowDown);
+            assert_eq!(top(&window), first - 54.0);
+            window.press(Key::ArrowUp);
+            assert_eq!(top(&window), first);
+            window.press(Key::PageDown);
+            assert_eq!(top(&window), first - page);
+            window.press(Key::ArrowDown);
+            window.press(Key::PageUp);
+            assert_eq!(top(&window), first - 54.0);
+        }
+    }
+
+    #[test]
+    fn two_presses_in_one_frame_scroll_twice_and_never_past_the_end() {
+        let mut window = window_of(pull_request_565().state(), [1440.0, 300.0]);
+        let first = top(&window);
+        window.press_twice_at_once(Key::ArrowDown);
+        assert_eq!(top(&window), first - 108.0);
+        for _ in 0..10 {
+            window.press(Key::PageDown);
+        }
+        let end = top(&window);
+        window.press_twice_at_once(Key::PageDown);
+        assert_eq!(top(&window), end);
+        window.press(Key::ArrowUp);
+        assert_eq!(top(&window), end + 54.0);
+    }
+
+    #[test]
+    fn another_step_starts_at_the_top_and_a_mark_moves_nothing() {
+        let mut window = window_of(pull_request_565().state(), [1440.0, 300.0]);
+        let first = top(&window);
         window.press(Key::PageDown);
+        window.someone_else_does(Command::SetUnderstood(step(2)));
+        assert_eq!(top(&window), first - 96.0);
         window.press(Key::ArrowRight);
         window.serve();
         assert_eq!(top(&window), first);
-        // A mark is no reason to move.
-        window.press(Key::ArrowDown);
-        window.someone_else_does(Command::SetUnderstood(step(2)));
-        assert_eq!(top(&window), first - 54.0);
     }
 }
 

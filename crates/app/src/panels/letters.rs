@@ -73,7 +73,7 @@ fn tried(ui: &Ui, font: &FontId, c: char) -> Option<f32> {
     if c == ' ' {
         return Some(ui.fonts_mut(|fonts| fonts.glyph_width(font, c)));
     }
-    if marks::is_mark(c) || !ui.fonts_mut(|fonts| fonts.has_glyph(font, c)) {
+    if !ui.fonts_mut(|fonts| fonts.has_glyph(font, c)) {
         return None;
     }
     let widths = BEFORE.map(|before| {

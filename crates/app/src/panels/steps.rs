@@ -182,7 +182,7 @@ fn list(panes: &mut Panes, ui: &mut Ui, is_moved: bool, commands: &mut Vec<Comma
     let area = ScrollArea::vertical()
         .id_salt("steps")
         .auto_shrink(false)
-        .animated(false);
+        .min_scrolled_height(0.0);
     area.content_margin(0).show(&mut place, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (step, walk) in steps.iter().zip(state.walkthrough.steps()) {

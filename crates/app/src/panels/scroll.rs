@@ -44,7 +44,7 @@ impl Scroll {
         let area = ScrollArea::vertical()
             .id_salt(name)
             .auto_shrink(false)
-            .animated(false);
+            .min_scrolled_height(0.0);
         match self.next.take() {
             Some(offset) => area.vertical_scroll_offset(offset),
             None => area,
