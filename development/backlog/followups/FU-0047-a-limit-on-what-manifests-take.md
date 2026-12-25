@@ -1,7 +1,7 @@
 ---
 id: FU-0047
 picked_up_by: "SVC-0002"
-status: "open"
+status: "done: SVC-0002, D-88"
 ---
 
 `find_packages` is handed every manifest of a Commit at once, each up to 2 MB. A tree can name one blob at thousands of paths, so a small Repository can ask for far more memory than there is, or keep an open busy: a `Cargo.toml` of 2 MB made for it takes over a second and over 1.1 GB for a moment (D-87).

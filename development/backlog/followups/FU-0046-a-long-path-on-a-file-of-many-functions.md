@@ -1,7 +1,7 @@
 ---
 id: FU-0046
 picked_up_by: "SVC-0002"
-status: "open"
+status: "done: SVC-0002, D-88"
 ---
 
 Every `FunctionId` holds its own copy of its File's path, and a `RepoPath` has no limit. A File with very many Functions and a very long path therefore takes much memory.
