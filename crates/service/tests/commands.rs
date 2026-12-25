@@ -648,7 +648,6 @@ mod walking {
         assert_eq!(told(&world.open().walkthrough), last);
     }
 
-    /// Each Pull request has marks of its own.
     /// The window and the Narrator, both at once. Each thread has a Step of its own, so whatever
     /// the order is, what each of them did last has to be there.
     #[test]
@@ -679,6 +678,7 @@ mod walking {
         }
     }
 
+    /// Each Pull request has marks of its own.
     #[test]
     fn marks_stay_with_their_pull_request_when_another_is_opened() {
         let mut fixture = PullRequestFixture::new().unwrap();
@@ -824,6 +824,308 @@ mod dropping {
         });
         assert_eq!(error, OpenPullRequestError::CalledOff);
         assert_eq!(world.service.pull_request(), Some(before));
+    }
+}
+
+/// An open in two halves: its start, and its run later or on another thread.
+mod starting {
+    use super::*;
+
+    const CALLED_OFF: OpenPullRequestError = OpenPullRequestError::CalledOff;
+
+    /// A Repository whose one Pull request no other has.
+    fn another() -> (Fixture, CommitId) {
+        let mut other = Fixture::new().unwrap();
+        let file = |text: &str| [FixtureFile::file("a.md", text)];
+        let base = other.commit(&[], "base", &file("one\n")).unwrap();
+        let head = other.commit(&[&base], "head", &file("two\n")).unwrap();
+        (other, head)
+    }
+
+    /// This Repository is the open one with no Pull request, also for a restart, and this Pull
+    /// request can be opened in it.
+    fn only_repository(service: &Service, checkout: &Path, head: &CommitId) {
+        assert_eq!(service.pull_request(), None);
+        let repository = checkout.canonicalize().unwrap();
+        let expected = Recent {
+            repository,
+            pull_request: None,
+        };
+        assert_eq!(service.last_opened(), Some(expected));
+        let state = service.open_pull_request(head).unwrap();
+        assert_eq!(state.id().head, *head);
+    }
+
+    /// The Pull request of the fixture is open, also for a restart, and so is its Repository.
+    fn only_the_fixture(world: &World, state: &PullRequestState) {
+        let id = world.id(&world.fixture.head);
+        assert_eq!(state.id(), &id);
+        assert_eq!(world.service.pull_request().as_ref(), Some(state));
+        let expected = Recent {
+            repository: world.checkout().canonicalize().unwrap(),
+            pull_request: Some(id),
+        };
+        assert_eq!(world.recent(), Some(expected));
+        world.open();
+    }
+
+    /// It is a checkout only after the start.
+    #[test]
+    fn a_repository_isnt_looked_at_until_it_is_run_and_then_opens_on_another_thread() {
+        let world = World::new();
+        let (git, gone) = (world.checkout().join(".git"), world.folder.0.join("gone"));
+        fs::rename(&git, &gone).unwrap();
+        let started = world.service.start_repository(world.checkout());
+        fs::rename(&gone, &git).unwrap();
+        let given = thread::spawn(move || started.run()).join().unwrap();
+        assert_eq!(given, Ok(()));
+        only_repository(&world.service, world.checkout(), &world.fixture.head);
+    }
+
+    #[test]
+    fn a_pull_request_isnt_read_until_it_is_run_and_then_opens_on_another_thread() {
+        let (world, held) = World::holding(&["held"]);
+        let world = world.ready();
+        let (head, hold) = &held[0];
+        let started = world.service.start_pull_request(head).unwrap();
+        assert!(!hold.now.lock().unwrap().0);
+        assert_eq!(world.service.pull_request(), None);
+        let running = thread::spawn(move || started.run());
+        hold.wait_until(|now| now.0);
+        hold.let_go();
+        let state = running.join().unwrap().unwrap();
+        assert_eq!(state.id(), &world.id(head));
+        assert_eq!(state.walkthrough.progress().steps, 3);
+        assert_eq!(world.service.pull_request(), Some(state));
+        assert_eq!(world.events(head).len(), 1);
+    }
+
+    #[test]
+    fn what_cant_be_opened_says_so_when_it_is_run() {
+        let world = World::new().ready();
+        let before = world.open();
+        let nowhere = world.folder.0.join("nowhere");
+        let error = world.service.start_repository(&nowhere).run();
+        let expected = RepoError::NotARepository(nowhere);
+        assert_eq!(error, Err(OpenRepositoryError::Repo(expected)));
+        let base = &world.fixture.base;
+        let started = world.service.start_pull_request(base).unwrap();
+        let expected = OpenError::NoParent(base.clone());
+        assert_eq!(started.run(), Err(OpenPullRequestError::Open(expected)));
+        only_the_fixture(&world, &before);
+    }
+
+    #[test]
+    fn of_two_repositories_the_one_that_started_last_is_open_whichever_is_run_first() {
+        for in_order in [true, false] {
+            let (world, (other, head)) = (World::new(), another());
+            let first = world.service.start_repository(world.checkout());
+            let second = world.service.start_repository(other.folder());
+            if in_order {
+                assert_eq!((first.run(), second.run()), (Ok(()), Ok(())));
+            } else {
+                assert_eq!(second.run(), Ok(()));
+                assert_eq!(first.run(), Err(OpenRepositoryError::CalledOff));
+            }
+            only_repository(&world.service, other.folder(), &head);
+        }
+    }
+
+    #[test]
+    fn of_two_pull_requests_the_one_that_started_last_is_open_whichever_is_run_first() {
+        for in_order in [true, false] {
+            let mut fixture = PullRequestFixture::new().unwrap();
+            let one = one_more(&mut fixture, "one");
+            let world = World::of(fixture, vec![]).ready();
+            let first = world.service.start_pull_request(&one).unwrap();
+            let last = &world.fixture.head;
+            let second = world.service.start_pull_request(last).unwrap();
+            let (first, second) = if in_order {
+                (first.run(), second.run())
+            } else {
+                let second = second.run();
+                (first.run(), second)
+            };
+            assert_eq!(first, Err(CALLED_OFF));
+            assert_eq!(world.events(&one), []);
+            only_the_fixture(&world, &second.unwrap());
+        }
+    }
+
+    #[test]
+    fn a_pull_request_that_starts_after_a_repository_opens_in_the_one_that_was_open() {
+        for in_order in [true, false] {
+            let world = World::new().ready();
+            let (other, _) = another();
+            let repository = world.service.start_repository(other.folder());
+            let head = &world.fixture.head;
+            let pull_request = world.service.start_pull_request(head).unwrap();
+            let (repository, state) = if in_order {
+                (repository.run(), pull_request.run())
+            } else {
+                let state = pull_request.run();
+                (repository.run(), state)
+            };
+            assert_eq!(repository, Err(OpenRepositoryError::CalledOff));
+            only_the_fixture(&world, &state.unwrap());
+        }
+    }
+
+    #[test]
+    fn a_repository_that_starts_after_a_pull_request_is_open_in_the_end_either_way() {
+        for in_order in [true, false] {
+            let world = World::new().ready();
+            let (other, other_head) = another();
+            let head = &world.fixture.head;
+            let pull_request = world.service.start_pull_request(head).unwrap();
+            let repository = world.service.start_repository(other.folder());
+            if in_order {
+                only_the_fixture_was_opened(&world, &pull_request.run().unwrap());
+                assert_eq!(repository.run(), Ok(()));
+            } else {
+                assert_eq!(repository.run(), Ok(()));
+                assert_eq!(pull_request.run(), Err(CALLED_OFF));
+                assert_eq!(world.events(head), []);
+            }
+            only_repository(&world.service, other.folder(), &other_head);
+        }
+    }
+
+    /// Without opening it again, which would drop what has started.
+    fn only_the_fixture_was_opened(world: &World, state: &PullRequestState) {
+        assert_eq!(state.id(), &world.id(&world.fixture.head));
+        assert_eq!(world.service.pull_request().as_ref(), Some(state));
+    }
+
+    #[test]
+    fn without_a_repository_a_pull_request_is_refused_at_its_start_and_drops_nothing() {
+        listen();
+        let world = World::new();
+        let repository = world.service.start_repository(world.checkout());
+        let early = world.service.start_pull_request(&world.fixture.head);
+        assert_eq!(early.err(), Some(OpenPullRequestError::NoRepository));
+        let refused = "outcome=refused reason=\"no Repository is open\"";
+        let line = format!("INFO a command command=open_pull_request {refused}");
+        assert_eq!(commands(), [line]);
+        assert_eq!(world.told(), 0);
+        assert_eq!(repository.run(), Ok(()));
+        only_repository(&world.service, world.checkout(), &world.fixture.head);
+    }
+
+    #[test]
+    fn a_call_off_drops_what_has_started_and_isnt_run_yet_and_nothing_that_starts_later() {
+        let world = World::new().ready();
+        let before = world.open();
+        let (other, other_head) = another();
+        let repository = world.service.start_repository(other.folder());
+        world.service.call_off();
+        assert_eq!(repository.run(), Err(OpenRepositoryError::CalledOff));
+        let head = &world.fixture.head;
+        let pull_request = world.service.start_pull_request(head).unwrap();
+        world.service.call_off();
+        assert_eq!(pull_request.run(), Err(CALLED_OFF));
+        assert_eq!(world.service.pull_request(), Some(before));
+
+        let pull_request = world.service.start_pull_request(head).unwrap();
+        only_the_fixture(&world, &pull_request.run().unwrap());
+        world.service.call_off();
+        let repository = world.service.start_repository(other.folder());
+        assert_eq!(repository.run(), Ok(()));
+        only_repository(&world.service, other.folder(), &other_head);
+    }
+
+    #[test]
+    fn what_is_never_run_leaves_no_trace_and_the_next_open_works() {
+        listen();
+        let mut fixture = PullRequestFixture::new().unwrap();
+        let one = one_more(&mut fixture, "one");
+        let world = World::of(fixture, vec![]).ready();
+        world.open();
+        let (other, other_head) = another();
+        let everything = || {
+            let mut files: Vec<_> = fs::read_dir(&world.folder.0)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            files.sort();
+            let shown = (world.service.pull_request(), world.recent(), files);
+            (shown, world.events(&one), lines(), world.told())
+        };
+        let before = everything();
+        drop(world.service.start_repository(other.folder()));
+        drop(world.service.start_pull_request(&one).unwrap());
+        assert!(everything() == before);
+        assert_eq!(world.service.open_repository(other.folder()), Ok(()));
+        only_repository(&world.service, other.folder(), &other_head);
+    }
+
+    #[test]
+    fn a_pull_request_that_is_never_run_drops_what_started_before_it_and_a_repository_doesnt() {
+        let world = World::new().ready();
+        let head = &world.fixture.head;
+        let (other, _) = another();
+        let first = world.service.start_pull_request(head).unwrap();
+        drop(world.service.start_repository(other.folder()));
+        only_the_fixture_was_opened(&world, &first.run().unwrap());
+
+        let first = world.service.start_pull_request(head).unwrap();
+        let repository = world.service.start_repository(other.folder());
+        drop(world.service.start_pull_request(head).unwrap());
+        assert_eq!(first.run(), Err(CALLED_OFF));
+        assert_eq!(repository.run(), Err(OpenRepositoryError::CalledOff));
+        world.open();
+    }
+
+    #[test]
+    fn each_that_is_run_writes_one_line_and_tells_the_listener_once_if_it_was_accepted() {
+        listen();
+        let world = World::new();
+        let line = |command: &str, outcome: &str| {
+            format!("INFO a command command={command} outcome={outcome}")
+        };
+        let dropped = "refused reason=\"it was called off, or something else was opened since\"";
+        let first = world.service.start_repository(world.checkout());
+        let second = world.service.start_repository(world.checkout());
+        assert_eq!((commands(), world.told()), (vec![], 0));
+        second.run().unwrap();
+        assert_eq!(world.told(), 1);
+        first.run().unwrap_err();
+        assert_eq!(world.told(), 1);
+        let head = &world.fixture.head;
+        let first = world.service.start_pull_request(head).unwrap();
+        let second = world.service.start_pull_request(head).unwrap();
+        assert_eq!((commands().len(), world.told()), (2, 1));
+        second.run().unwrap();
+        assert_eq!(world.told(), 2);
+        first.run().unwrap_err();
+        assert_eq!(world.told(), 2);
+        let expected = [
+            line("open_repository", "done"),
+            line("open_repository", dropped),
+            line("open_pull_request", "done"),
+            line("open_pull_request", dropped),
+        ];
+        assert_eq!(commands(), expected);
+    }
+
+    /// The opening of the Pull request is refused at once, so what takes long is the wait.
+    #[test]
+    fn the_duration_counts_from_the_start() {
+        listen();
+        let folder = Folder::new();
+        let data = DataFolder::at(&folder.0).unwrap();
+        let refuse = |_: &Path, head: &CommitId, _: &Path| Err(OpenError::NoParent(head.clone()));
+        let service = Service::with_opening(data, || (), refuse);
+        let (other, head) = another();
+        let wait = Duration::from_millis(50);
+        let repository = service.start_repository(other.folder());
+        thread::sleep(wait);
+        repository.run().unwrap();
+        assert!(last_duration() >= wait);
+        let pull_request = service.start_pull_request(&head).unwrap();
+        thread::sleep(wait);
+        pull_request.run().unwrap_err();
+        assert!(last_duration() >= wait);
     }
 }
 
@@ -1275,6 +1577,13 @@ fn lines() -> Vec<String> {
     let (all, own) = (LINES.0.lock().unwrap(), thread::current().id());
     let own = all.iter().filter(|(thread, _)| *thread == own);
     own.map(|(_, line)| line.clone()).collect()
+}
+
+/// How long the last command took, as its line says.
+fn last_duration() -> Duration {
+    let line = lines().pop().unwrap();
+    let ms = line.split(" ms=").nth(1).unwrap().split(' ').next();
+    Duration::from_millis(ms.unwrap().parse().unwrap())
 }
 
 /// The lines of the commands themselves, without how long they took.
