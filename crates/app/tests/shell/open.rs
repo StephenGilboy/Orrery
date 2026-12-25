@@ -11,7 +11,7 @@ use service::api::{Command, PullRequestState};
 use service::open::OpenedPullRequest;
 
 use super::answers::{CALLS, Made, Making, pull_request_565};
-use super::changes::{after, step};
+use super::changes::{after, step, wanted};
 use super::opening::{PICK, ROW_128, ROW_129, pull_request, with_one_open};
 use super::scenes;
 use super::window::{PaneAsk, Window, commits, window_of};
@@ -72,7 +72,7 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
     let id = state.id().clone();
     assert_eq!(window.panes_asked(), [PaneAsk::Diff(id.clone(), 1)]);
     let diff = pull_request_565().diff(1);
-    window.answer(|shell, _| shell.read(&id, step(1), Ok(diff)));
+    window.answer(|shell, _| shell.read(&wanted(&id, 1), Ok(diff)));
     window.place_of("crates/counterpoint/src/calls.rs");
     assert_eq!(window.on_map(), calls_on_map());
 
@@ -280,7 +280,7 @@ mod walking {
         let before = (window.told(), window.on_map());
         window.answer(|shell, _| {
             shell.update(after(&other, Command::MoveMarker(step(2))));
-            shell.read(other.id(), step(1), Err(ReadError::NotOpen));
+            shell.read(&wanted(other.id(), 1), Err(ReadError::NotOpen));
             shell.answered(other.id(), Err(CommandError::NotOpen));
         });
         assert_eq!((window.told(), window.on_map()), before);
@@ -303,7 +303,7 @@ mod walking {
         window.answer(|shell, _| {
             shell.update(state.clone());
             shell.answered(state.id(), Ok(()));
-            shell.read(state.id(), step(1), Err(ReadError::NotOpen));
+            shell.read(&wanted(state.id(), 1), Err(ReadError::NotOpen));
         });
         assert_eq!(window.rows().len(), 3);
     }
@@ -313,7 +313,7 @@ mod walking {
 fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
     let mut window = with(&state_565());
     let mut stops = Vec::new();
-    for _ in 0..9 {
+    for _ in 0..12 {
         stops.push(window.focused().unwrap());
         window.press(Key::Tab);
     }
@@ -325,6 +325,9 @@ fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
         "Understood",
         "Map",
         "Diff of Step 1 of 3",
+        "Show all",
+        "Previous change",
+        "Next change",
         PICK,
         "Steps",
     ];
@@ -385,7 +388,7 @@ fn a_window_of_any_size_draws_whatever_the_map_holds() {
         let diff = pull_request_565().diff(1);
         window.answer(|shell, _| {
             shell.update(narrated(&state, "Here it is."));
-            shell.read(state.id(), step(1), Ok(diff));
+            shell.read(&wanted(state.id(), 1), Ok(diff));
         });
         for size in [[1.0, 1.0], [40.0, 300.0], [300.0, 40.0], [500.0, 400.0]] {
             window.resize(size);

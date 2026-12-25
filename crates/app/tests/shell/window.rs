@@ -1,9 +1,9 @@
 //! The window with no display, and what it asks for. The test answers when it wants.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use app::look;
+use app::panels::DiffAsk;
 use app::shell::{AskShell, Asked, Shell};
 use core_rules::model::CommitId;
 use egui::accesskit::Role;
@@ -14,9 +14,7 @@ use egui_kittest::{Harness, Node};
 use image::RgbaImage;
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::CommitsError;
-use service::api::{Command, Extent, HistoryEntry, Message, PullRequestId, PullRequestState};
-use service::map::BlockId;
-use service::steps::StepNumber;
+use service::api::{Command, HistoryEntry, Message, PullRequestId, PullRequestState};
 
 /// The window of the design page.
 pub const WINDOW: [f32; 2] = [1440.0, 900.0];
@@ -52,15 +50,13 @@ impl app::panels::Ask for Notes {
         self.1.push(PaneAsk::Walk(of.clone(), command));
     }
 
-    fn diff(
-        &mut self,
-        of: &PullRequestId,
-        step: StepNumber,
-        hidden: &BTreeSet<BlockId>,
-        extent: Extent,
-    ) {
-        assert_eq!((hidden.len(), extent), (0, Extent::Context));
-        self.1.push(PaneAsk::Diff(of.clone(), step.get()));
+    fn diff(&mut self, wanted: &DiffAsk) {
+        assert_eq!(
+            *wanted,
+            super::changes::wanted(&wanted.of, wanted.step.get())
+        );
+        self.1
+            .push(PaneAsk::Diff(wanted.of.clone(), wanted.step.get()));
     }
 }
 

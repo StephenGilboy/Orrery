@@ -35,6 +35,20 @@ impl Scroll {
         self.next = Some((from + by).clamp(0.0, self.end));
     }
 
+    /// Goes to where this is in view, from its top to its end, if it isn't.
+    pub(super) fn show(&mut self, top: f32, end: f32) {
+        if top < self.offset {
+            self.next = Some(top);
+        } else if end > self.offset + self.height {
+            self.next = Some((end - self.height).min(top));
+        }
+    }
+
+    /// Goes to where this is at the top of a pane so high, or as near to it as its end lets it.
+    pub(super) fn go_to(&mut self, top: f32, all: f32, height: f32) {
+        self.next = Some(top.min(all - height).max(0.0));
+    }
+
     pub(super) fn back_to_top(&mut self) {
         self.next = Some(0.0);
     }

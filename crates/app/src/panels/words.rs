@@ -1,7 +1,10 @@
 //! What the panes say in words. The design page, `development/design/pull-request-view.md`, has
 //! the list.
 
-use service::api::{FileStatus, LineCount, NoHunks};
+use service::api::queries::FileDiff;
+use service::api::{ChangedPart, FileStatus, LineCount, NoHunks};
+
+use crate::strata::words::edited;
 
 /// How many there are of something, such as `1 file` or `4 files`.
 pub(super) fn count(number: u64, of: &str) -> String {
@@ -21,6 +24,28 @@ pub(super) const NO_NEWLINE: &str = "No newline at the end of the file";
 pub(super) fn missing(added: LineCount, removed: LineCount) -> String {
     let lines = lines(added, removed);
     format!("Lines are missing here: {lines}. This step has more than can be shown at once.")
+}
+
+/// How many changes of a Step are shown.
+pub(super) fn showing(shown: usize, of: usize) -> String {
+    if shown == of {
+        format!("Showing all {of} changes")
+    } else {
+        format!("Showing {shown} of {of} changes")
+    }
+}
+
+/// The name of a change of a File, if it has one, and what is said of it. The lines outside every
+/// Function have no name.
+pub(super) fn change(file: &FileDiff, change: usize) -> (&str, &'static str) {
+    match file.changes.get(change).map(|change| &change.part) {
+        Some(ChangedPart::Function(function)) => {
+            (function.id().name.as_str(), edited(function.edit()))
+        }
+        Some(ChangedPart::Outside { .. }) if file.changes.len() == 1 => ("", "All of this file"),
+        Some(ChangedPart::Outside { .. }) => ("", "Outside any function"),
+        None => ("", ""),
+    }
 }
 
 /// Until the diff of a Step is there.

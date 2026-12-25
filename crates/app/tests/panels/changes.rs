@@ -3,21 +3,28 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use app::panels::DiffAsk;
 use core_rules::change::lines::{Extent, changes_in, diff_lines, why_no_hunks};
 use core_rules::steps::StepNumber;
 use core_rules::walk::{Command, EventTime};
-use service::api::PullRequestState;
 use service::api::queries::{FileDiff, FileLines, StepDiff};
+use service::api::{PullRequestId, PullRequestState};
 
 use super::answers::{Making, path};
 
 impl Making {
     /// What the service reads for a Step of this, with nothing hidden and three lines around
     /// each change.
-    pub fn diff(&self, step: u32) -> StepDiff {
+    pub fn diff(&self, number: u32) -> StepDiff {
+        self.answer(&wanted(self.state().id(), number))
+    }
+
+    /// What the service reads when this is asked for.
+    pub fn answer(&self, wanted: &DiffAsk) -> StepDiff {
         let state = self.state();
+        assert_eq!(state.id(), &wanted.of);
         let steps = state.opened.steps.as_slice();
-        let step = &steps[step as usize - 1];
+        let step = &steps[wanted.step.get() as usize - 1];
         let files = step.files().iter().map(|file| {
             let change = file.change();
             let made = self
@@ -32,9 +39,10 @@ impl Making {
                         lines.map(|line| format!("{line}\n")).collect::<String>()
                     };
                     let (base, head) = (text('+'), text('-'));
-                    let hidden = BTreeSet::new();
+                    let changes = changes_in(file).into_iter().map(|change| change.id);
+                    let hidden = changes.filter(|id| wanted.hidden.contains(id)).collect();
                     let (base, head) = (base.as_bytes(), head.as_bytes());
-                    let runs = diff_lines(file, base, head, &hidden, Extent::Context);
+                    let runs = diff_lines(file, base, head, &hidden, wanted.extent);
                     FileLines::Runs(runs.unwrap())
                 }
             };
@@ -50,6 +58,16 @@ impl Making {
             step: step.number(),
             files: files.collect(),
         }
+    }
+}
+
+/// What is asked for when a Step is shown first.
+pub fn wanted(of: &PullRequestId, number: u32) -> DiffAsk {
+    DiffAsk {
+        of: of.clone(),
+        step: step(number),
+        hidden: BTreeSet::new(),
+        extent: Extent::Context,
     }
 }
 

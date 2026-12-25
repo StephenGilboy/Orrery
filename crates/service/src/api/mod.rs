@@ -16,7 +16,7 @@ use crate::open::{OpenError, OpenedPullRequest, open_pull_request};
 use queries::LastRun;
 
 pub use core_rules::change::lines::{
-    ChangeInFile, ChangedPart, DiffLine, Extent, LineMark, LineRun, LinesError, NoHunks,
+    ChangeInFile, ChangedPart, DiffLine, Extent, LineMark, LineRun, LinesError, NoHunks, changes_in,
 };
 pub use core_rules::model::{
     CommitId, FileStatus, Function, FunctionChange, FunctionId, FunctionLines, LineCount,
