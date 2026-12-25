@@ -8,7 +8,8 @@ use service::api::{
 };
 use service::map::FunctionEdit;
 use service::socket::{
-    Change, FileLines, FileOfStep, Line, Mark, PullRequestAnswer, StepAnswer, StepsAnswer,
+    Change, ChangedAnswer, FileLines, FileOfStep, FunctionSourceAnswer, Line, Mark,
+    PullRequestAnswer, StepAnswer, StepsAnswer,
 };
 
 /// The most bytes of content in one part, counted as JSON writes them. Claude Code was seen to put
@@ -17,7 +18,7 @@ pub const PART_LIMIT: usize = 40_000;
 
 /// Text from the Repository, with one record a line.
 ///
-/// A record starts with words or numbers of ours. No text from the Repository can start one: it
+/// A record, in all but the text of a Function, starts with words or numbers of ours. No text from the Repository can start one: it
 /// stands in a JSON string, or after a bar, and only a newline ends a record.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Content(String);
@@ -75,6 +76,18 @@ impl Content {
         for file in &answer.files {
             content.file(file);
         }
+        content
+    }
+
+    /// The text of the Function as it is. It is the one content without records.
+    pub fn of_function(answer: FunctionSourceAnswer) -> Self {
+        Self(answer.text)
+    }
+
+    /// The Package of the Step that a command was about.
+    pub fn of_changed(answer: &ChangedAnswer) -> Self {
+        let mut content = Self::default();
+        content.package(answer.step.package.as_ref());
         content
     }
 
