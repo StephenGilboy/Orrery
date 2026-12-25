@@ -994,37 +994,69 @@ mod the_selection {
         assert_eq!(window.harness.state().activated, []);
     }
 
-    #[test]
-    fn tab_takes_the_focus_to_the_map_as_a_whole_and_away_from_it() {
+    /// The map with a button above, below, left and right of it.
+    fn among_buttons() -> Harness<'static, Strata> {
         let state = create_render_state(
             default_wgpu_setup(),
             egui_wgpu::RendererOptions::PREDICTABLE,
         );
         strata::set_up(&state);
-        let mut harness = Harness::builder()
+        Harness::builder()
             .with_size([580.0, 900.0])
             .renderer(WgpuTestRenderer::from_render_state(state))
             .with_context_setup(|ctx| ctx.set_fonts(look::fonts()))
             .build_ui_state(
                 |ui, strata: &mut Strata| {
                     _ = ui.button("before");
-                    let map = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(500.0, 700.0));
+                    let left = ui.cursor().min;
+                    let at = |x| left + egui::vec2(x, 0.0);
+                    let map = egui::Rect::from_min_size(at(60.0), egui::vec2(440.0, 700.0));
                     ui.scope_builder(egui::UiBuilder::new().max_rect(map), |ui| strata.show(ui));
                     _ = ui.button("after");
+                    for (x, name) in [(0.0, "left"), (510.0, "right")] {
+                        let place = egui::Rect::from_min_size(at(x), egui::vec2(50.0, 700.0));
+                        ui.put(place, egui::Button::new(name));
+                    }
                 },
                 Strata::new(scenes::pull_request_565(), step(1, &[CALLS])),
-            );
-        let mut walk = vec![];
-        for _ in 0..3 {
-            harness.key_press(Key::Tab);
-            harness.run();
-            let mut nodes = harness.root().children_recursive();
-            let focused = nodes.find(egui_kittest::Node::is_focused).unwrap();
-            walk.push(focused.accesskit_node().label().unwrap());
-        }
+            )
+    }
+
+    /// What has the focus after this key.
+    fn focus_after(harness: &mut Harness<'_, Strata>, key: Key) -> String {
+        harness.key_press(key);
+        harness.run();
+        let mut nodes = harness.root().children_recursive();
+        let focused = nodes.find(egui_kittest::Node::is_focused).unwrap();
+        focused.accesskit_node().label().unwrap()
+    }
+
+    #[test]
+    fn tab_takes_the_focus_to_the_map_as_a_whole_and_away_from_it() {
+        let mut harness = among_buttons();
+        let walk = [Key::Tab; 3].map(|key| focus_after(&mut harness, key));
         // The list has the focus, and says so of its selected item.
         let item = format!("{CALLS}, changed: code, in this step");
         assert_eq!(walk, ["before", &item, "after"]);
+    }
+
+    #[test]
+    fn no_arrow_takes_the_focus_away_from_the_map() {
+        for key in [
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::ArrowUp,
+            Key::ArrowDown,
+        ] {
+            let mut harness = among_buttons();
+            harness.run();
+            focus_after(&mut harness, Key::Tab);
+            focus_after(&mut harness, Key::Tab);
+            for _ in 0..8 {
+                let focused = focus_after(&mut harness, key);
+                assert!(focused.contains(", changed: "), "{key:?} went to {focused}");
+            }
+        }
     }
 
     #[test]
