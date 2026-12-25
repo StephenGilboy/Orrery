@@ -17,8 +17,8 @@ use sha2::{Digest, Sha256};
 
 pub use error::FolderError;
 
-/// Names another data folder, for a rehearsal.
-const VARIABLE: &str = "ORRERY_DATA_FOLDER";
+/// The variable that names another data folder, for a rehearsal.
+pub const VARIABLE: &str = "ORRERY_DATA_FOLDER";
 /// Below the home folder.
 const USUAL: &str = "Library/Application Support/Orrery";
 const REPOSITORIES: &str = "repositories";

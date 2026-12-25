@@ -7,7 +7,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use service::folder::{DataFolder, FolderError};
+use service::folder::{DataFolder, FolderError, VARIABLE};
 
 /// A folder of the test's own, removed with it. Its path has no link in it.
 struct Folder(PathBuf);
@@ -257,6 +257,12 @@ mod place {
             assert!(!Path::new("orrery-relative").exists());
         }
         assert_eq!(folder.listing(), []);
+    }
+
+    /// A test can't set it, so `find` itself is not tried.
+    #[test]
+    fn the_variable_has_the_name_that_a_rehearsal_sets() {
+        assert_eq!(VARIABLE, "ORRERY_DATA_FOLDER");
     }
 
     #[test]
