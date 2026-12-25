@@ -14,10 +14,11 @@ use core_rules::walk::{Event, EventKind, EventTime, OpenedStep, OpenedSteps};
 use git::fixtures::{Fixture, FixtureFile};
 use index::functions::rust::RustIndexer;
 use index::functions::typescript::TypeScriptIndexer;
-use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
+use rusqlite::Connection;
+use service::api::commands::{CommandError, OpenPullRequestError, OpenRepositoryError};
 use service::api::{
-    CommitId, Narration, Progress, PullRequestId, PullRequestState, Recent, RepoError, Service,
-    StepNumber, Walkthrough,
+    Command, CommitId, Narration, Progress, PullRequestId, PullRequestState, Recent, RepoError,
+    Service, StepNumber, WalkError, Walkthrough,
 };
 use service::fixtures::{PullRequestFixture, files_of_head};
 use service::folder::DataFolder;
@@ -142,6 +143,13 @@ impl World {
         }
     }
 
+    /// Those that the condition names can't be read any more.
+    fn break_events(&self, which: &str) {
+        let sqlite = Connection::open(self.files().join("state.sqlite")).unwrap();
+        let sql = format!("UPDATE events SET event = 'x' WHERE {which}");
+        sqlite.execute(&sql, []).unwrap();
+    }
+
     fn checkout(&self) -> &Path {
         self.fixture.repository.folder()
     }
@@ -155,6 +163,20 @@ impl World {
     /// The Pull request of the fixture, opened.
     fn open(&self) -> PullRequestState {
         self.service.open_pull_request(&self.fixture.head).unwrap()
+    }
+
+    /// A command on the Pull request of the fixture.
+    fn walk(&self, command: Command) -> Result<PullRequestState, CommandError> {
+        self.service.walk(&self.id(&self.fixture.head), command)
+    }
+
+    /// The Pull request of the fixture, as a restart gives it back.
+    fn after_restart(&self) -> PullRequestState {
+        let service = self.restarted();
+        let last = service.last_opened().unwrap();
+        service.open_repository(&last.repository).unwrap();
+        let head = last.pull_request.unwrap().head;
+        service.open_pull_request(&head).unwrap()
     }
 
     /// As after a restart.
@@ -214,6 +236,36 @@ fn event(kind: EventKind) -> Event {
     Event { at, kind }
 }
 
+fn narrate(step: u32, text: &str) -> Command {
+    Command::SetNarration {
+        step: number(step),
+        text: text.to_owned(),
+        by: "secretname".to_owned(),
+    }
+}
+
+/// One command of each sort that is accepted, and what `told` says after each.
+type Told = (u32, Vec<(bool, Option<&'static str>)>);
+
+fn accepted() -> Vec<(Command, Told)> {
+    let nothing = (false, None);
+    vec![
+        (Command::MoveMarker(number(2)), (2, vec![nothing; 3])),
+        (
+            Command::SetUnderstood(number(3)),
+            (2, vec![nothing, nothing, (true, None)]),
+        ),
+        (
+            narrate(1, "why"),
+            (2, vec![(false, Some("why")), nothing, (true, None)]),
+        ),
+        (
+            Command::ClearUnderstood(number(3)),
+            (2, vec![(false, Some("why")), nothing, nothing]),
+        ),
+    ]
+}
+
 /// The Marker, and then for each Step whether it is Understood and its Narration.
 fn told(walk: &Walkthrough) -> (u32, Vec<(bool, Option<&str>)>) {
     let steps = walk.steps().iter();
@@ -266,7 +318,53 @@ mod security {
         let base = &world.fixture.base;
         world.service.open_pull_request(base).unwrap_err();
         world.service.call_off();
+        for (command, _) in accepted() {
+            world.walk(command).unwrap();
+        }
+        world.walk(narrate(4, "why")).unwrap_err();
         assert!(world.fixture.repository.contents().unwrap() == before);
+    }
+
+    /// The words are in the title, a File, the Narration and the name of who wrote it.
+    #[test]
+    fn given_words_in_narration_and_source_then_no_line_of_a_command_holds_one_of_them() {
+        listen();
+        let mut fixture = PullRequestFixture::new().unwrap();
+        let head = one_more(&mut fixture, "secretsource");
+        let world = World::of(fixture, vec![]).ready();
+        world.service.open_pull_request(&head).unwrap();
+        let id = world.id(&head);
+        let start = commands().len();
+        let walk = |command| world.service.walk(&id, command);
+        walk(narrate(1, "secretwhy")).unwrap();
+        walk(narrate(4, "secretwhy")).unwrap_err();
+        walk(narrate(1, &"secretwhy ".repeat(401))).unwrap_err();
+        world.walk(narrate(1, "secretwhy")).unwrap_err();
+        let lines = lines();
+        let own: Vec<_> = lines
+            .iter()
+            .filter(|l| l.contains("=set_narration "))
+            .collect();
+        assert_eq!((own.len(), commands().len()), (4, start + 4));
+        for line in &lines {
+            assert!(!line.contains("secret") && !line.contains('\n'), "{line}");
+        }
+    }
+
+    #[test]
+    fn given_a_hundred_narrations_for_one_step_then_one_is_stored() {
+        let world = World::new().ready();
+        world.open();
+        for n in 0..100 {
+            world.walk(narrate(2, &format!("why {n}"))).unwrap();
+        }
+        assert_eq!(world.events(&world.fixture.head).len(), 2);
+        let last = world.after_restart().walkthrough;
+        let nothing = (false, None);
+        assert_eq!(
+            told(&last),
+            (1, vec![nothing, (false, Some("why 99")), nothing])
+        );
     }
 }
 
@@ -417,6 +515,150 @@ mod opening_again {
         assert_eq!(stored[planted.len()].kind, EventKind::Opened(now));
         world.open();
         assert_eq!(world.events(head), stored);
+    }
+}
+
+mod walking {
+    use super::*;
+
+    #[test]
+    fn each_command_gives_the_new_state_and_a_restart_gives_it_back() {
+        let world = World::new().ready();
+        let opened = world.open().opened;
+        for (command, expected) in accepted() {
+            let before = millis();
+            let state = world.walk(command).unwrap();
+            assert_eq!(told(&state.walkthrough), expected);
+            assert!(Arc::ptr_eq(&state.opened, &opened));
+            let last = world.events(&world.fixture.head).pop().unwrap();
+            assert!((before..=millis()).contains(&last.at.millis()));
+            let again = world.after_restart();
+            assert_eq!(again.walkthrough, state.walkthrough);
+            assert_eq!(world.service.pull_request(), Some(state));
+        }
+        let state = world.service.pull_request().unwrap();
+        let step = &state.walkthrough.steps()[0];
+        let by = step.narration().unwrap().by().unwrap();
+        assert_eq!(by.as_str(), "secretname");
+    }
+
+    fn millis() -> i64 {
+        let since = std::time::UNIX_EPOCH.elapsed().unwrap();
+        i64::try_from(since.as_millis()).unwrap()
+    }
+
+    /// Does this, which is refused with this error, and sees that nothing changed.
+    fn refused(world: &World, of: &PullRequestId, command: Command, expected: &CommandError) {
+        let everything = || {
+            let events = world.events(&world.fixture.head);
+            (world.service.pull_request(), events, world.told())
+        };
+        let before = everything();
+        let error = world.service.walk(of, command).unwrap_err();
+        assert_eq!(&error, expected);
+        assert_eq!(everything(), before);
+    }
+
+    #[test]
+    fn a_step_that_isnt_there_and_a_narration_of_the_wrong_length_are_refused_by_the_core() {
+        let world = World::new().ready();
+        world.open();
+        world.walk(Command::SetUnderstood(number(1))).unwrap();
+        let id = world.id(&world.fixture.head);
+        let four = number(4);
+        for command in [
+            Command::MoveMarker(four),
+            Command::SetUnderstood(four),
+            Command::ClearUnderstood(four),
+            narrate(4, "why"),
+        ] {
+            let expected = CommandError::Refused(WalkError::UnknownStep(four));
+            refused(&world, &id, command, &expected);
+        }
+        let characters = 4001;
+        for (text, expected) in [
+            ("x".repeat(4001), WalkError::NarrationTooLong { characters }),
+            (" ".to_owned(), WalkError::EmptyNarration),
+        ] {
+            refused(&world, &id, narrate(1, &text), &expected.into());
+        }
+        world.walk(narrate(1, &"x".repeat(4000))).unwrap();
+    }
+
+    #[test]
+    fn another_pull_request_than_the_open_one_and_any_when_none_is_open_are_not_open() {
+        let world = World::new();
+        let id = world.id(&world.fixture.head);
+        let all = || accepted().into_iter().map(|(command, _)| command);
+        let not_open = CommandError::NotOpen;
+        let words = "that Pull request is not the open one";
+        assert_eq!(not_open.to_string(), words);
+        for command in all() {
+            assert_eq!(world.service.walk(&id, command).unwrap_err(), not_open);
+        }
+        let world = world.ready();
+        for command in all() {
+            refused(&world, &id, command, &not_open);
+        }
+        world.open();
+        let other_base = PullRequestId {
+            base: id.head.clone(),
+            head: id.head.clone(),
+        };
+        for other in [world.id(&id.base), other_base] {
+            for command in all() {
+                refused(&world, &other, command, &not_open);
+            }
+        }
+        // It was open, and another Repository is now.
+        world.service.open_repository(world.checkout()).unwrap();
+        for command in all() {
+            refused(&world, &id, command, &not_open);
+        }
+    }
+
+    #[test]
+    fn while_an_open_is_held_back_every_command_on_the_open_one_answers() {
+        let (world, held) = World::holding(&["held"]);
+        let world = world.ready();
+        world.open();
+        let (head, hold) = &held[0];
+        thread::scope(|scope| {
+            let running = scope.spawn(|| world.service.open_pull_request(head));
+            hold.wait_until(|now| now.0);
+            let commands = accepted().into_iter().map(|(command, expected)| {
+                let state = world.walk(command);
+                (
+                    state.map(|state| told(&state.walkthrough) == expected),
+                    Ok(true),
+                )
+            });
+            let given: Vec<_> = commands.collect();
+            hold.let_go();
+            running.join().unwrap().unwrap();
+            for (given, expected) in given {
+                assert_eq!(given, expected);
+            }
+        });
+        assert_eq!(world.service.pull_request().unwrap().id().head, *head);
+        let last = accepted().pop().unwrap().1;
+        assert_eq!(told(&world.open().walkthrough), last);
+    }
+
+    /// Each Pull request has marks of its own.
+    #[test]
+    fn marks_stay_with_their_pull_request_when_another_is_opened() {
+        let mut fixture = PullRequestFixture::new().unwrap();
+        let other = one_more(&mut fixture, "other");
+        let world = World::of(fixture, vec![]).ready();
+        world.open();
+        let one = world.walk(Command::SetUnderstood(number(1))).unwrap();
+        let state = world.service.open_pull_request(&other).unwrap();
+        assert_eq!(told(&state.walkthrough), (1, vec![(false, None); 3]));
+        let on_other = world.id(&other);
+        let command = Command::MoveMarker(number(3));
+        world.service.walk(&on_other, command).unwrap();
+        assert_eq!(world.open().walkthrough, one.walkthrough);
     }
 }
 
@@ -639,6 +881,109 @@ mod state_file {
         assert_eq!(world.service.pull_request(), Some(state));
     }
 
+    /// The Marker moves, and the other three are refused and change nothing.
+    fn nothing_but_the_marker_is_accepted(world: &World) {
+        for command in [
+            Command::SetUnderstood(number(1)),
+            Command::ClearUnderstood(number(1)),
+            narrate(1, "why"),
+        ] {
+            let before = (world.service.pull_request(), world.told());
+            let error = world.walk(command).unwrap_err();
+            assert!(matches!(error, CommandError::NotKept(_)), "{error}");
+            assert!(
+                error.to_string().starts_with("it can't be kept: "),
+                "{error}"
+            );
+            assert_eq!((world.service.pull_request(), world.told()), before);
+        }
+        let told = world.told();
+        let state = world.walk(Command::MoveMarker(number(3))).unwrap();
+        assert_eq!(state.walkthrough.marker(), number(3));
+        assert_eq!(world.service.pull_request(), Some(state));
+        assert_eq!(world.told(), told + 1);
+        let line = commands().pop().unwrap();
+        assert_eq!(line, "INFO a command command=move_marker outcome=not kept");
+    }
+
+    #[test]
+    fn given_a_file_of_a_newer_orrery_then_only_the_marker_moves_and_the_file_stays_as_it_was() {
+        listen();
+        let world = World::new().ready();
+        world.open();
+        let file = world.files().join("state.sqlite");
+        let mut bytes = fs::read(&file).unwrap();
+        // Where SQLite keeps the version that its user gives.
+        bytes[60..64].copy_from_slice(&99_u32.to_be_bytes());
+        fs::write(&file, &bytes).unwrap();
+        let state = world.open();
+        let warnings = &state.opened.warnings;
+        let [OpenWarning::StateUnusable(StateError::NewerSchema { version: 99, .. })] =
+            warnings.as_slice()
+        else {
+            unreachable!("{warnings:?}");
+        };
+        nothing_but_the_marker_is_accepted(&world);
+        assert!(fs::read(&file).unwrap() == bytes);
+        assert_eq!(world.after_restart().walkthrough.marker(), number(1));
+    }
+
+    /// Another opening does that if the file is damaged, also one that is dropped then.
+    #[test]
+    fn given_a_file_that_is_set_aside_in_between_then_it_is_the_same_until_it_is_opened_again() {
+        listen();
+        let world = World::new().ready();
+        world.open();
+        world.walk(Command::SetUnderstood(number(2))).unwrap();
+        let file = world.files().join("state.sqlite");
+        fs::remove_file(&file).unwrap();
+        fs::write(&file, "no database").unwrap();
+        world.state();
+        nothing_but_the_marker_is_accepted(&world);
+        assert_eq!(world.events(&world.fixture.head), []);
+
+        let state = world.open();
+        assert_eq!(told(&state.walkthrough), (1, vec![(false, None); 3]));
+        let state = world.walk(Command::SetUnderstood(number(1))).unwrap();
+        assert_eq!(world.after_restart().walkthrough, state.walkthrough);
+    }
+
+    #[test]
+    fn events_that_cant_be_read_are_told_with_their_counts_at_each_opening() {
+        let world = World::new().ready();
+        world.open();
+        for (command, _) in accepted() {
+            world.walk(command).unwrap();
+        }
+        world.break_events("subject = 'marker' OR subject LIKE 'narration:%'");
+        let told_of = |opened, others| [OpenWarning::EventsUnreadable { opened, others }];
+        for _ in 0..2 {
+            let state = world.open();
+            assert_eq!(state.opened.warnings, told_of(0, 2));
+            assert_eq!(told(&state.walkthrough), (1, vec![(false, None); 3]));
+        }
+        // Without the Opened, what came before the new one counts for nothing.
+        world.break_events("subject IS NULL");
+        for _ in 0..2 {
+            assert_eq!(world.open().opened.warnings, told_of(1, 2));
+        }
+        world.walk(Command::SetUnderstood(number(1))).unwrap();
+        world.walk(Command::MoveMarker(number(2))).unwrap();
+        let state = world.after_restart();
+        assert_eq!(state.opened.warnings, told_of(1, 1));
+        assert_eq!(state.walkthrough.progress().understood, 1);
+    }
+
+    #[test]
+    fn an_opened_that_cant_be_read_is_told_also_when_all_else_can_be() {
+        let world = World::new().ready();
+        world.open();
+        world.break_events("subject IS NULL");
+        let (opened, others) = (1, 0);
+        let told = [OpenWarning::EventsUnreadable { opened, others }];
+        assert_eq!(world.open().opened.warnings, told);
+    }
+
     /// The opening could still use it, so it has no warning of its own.
     #[test]
     fn if_it_cant_be_used_any_more_right_after_the_opening_there_is_one_warning_too() {
@@ -715,13 +1060,19 @@ mod listener {
         assert_eq!(world.told(), 2);
         world.service.clone().call_off();
         assert_eq!(world.told(), 3);
+        for (command, _) in accepted() {
+            let before = world.told();
+            world.walk(command).unwrap();
+            assert_eq!(world.told(), before + 1);
+        }
+        world.walk(narrate(4, "why")).unwrap_err();
         world
             .service
             .open_pull_request(&world.fixture.base)
             .unwrap_err();
         world.service.pull_request();
         world.service.last_opened();
-        assert_eq!(world.told(), 3);
+        assert_eq!(world.told(), 7);
     }
 
     /// It asks from inside, which would never end if a lock was held.
@@ -766,19 +1117,6 @@ mod listener {
 mod log_lines {
     use super::*;
 
-    /// The lines of the commands themselves, without how long they took.
-    fn commands() -> Vec<String> {
-        let own = lines().into_iter();
-        let own = own.filter(|line| line.contains(" a command "));
-        let short = own.map(|line| {
-            let (start, rest) = line.split_once(" ms=").unwrap();
-            let (ms, rest) = rest.split_once(' ').unwrap();
-            ms.parse::<u64>().unwrap();
-            format!("{start} {rest}")
-        });
-        short.collect()
-    }
-
     #[test]
     fn each_command_writes_one_line_with_its_name_its_duration_and_its_outcome() {
         listen();
@@ -792,6 +1130,10 @@ mod log_lines {
             .open_pull_request(&world.fixture.base)
             .unwrap_err();
         world.service.call_off();
+        for (command, _) in accepted() {
+            world.walk(command).unwrap();
+        }
+        world.walk(Command::MoveMarker(number(4))).unwrap_err();
         let line = |command: &str, outcome: &str| {
             format!("INFO a command command={command} outcome={outcome}")
         };
@@ -809,6 +1151,11 @@ mod log_lines {
                 line("open_pull_request", "done"),
                 line("open_pull_request", &no_parent),
                 line("call_off", "done"),
+                line("move_marker", "done"),
+                line("set_understood", "done"),
+                line("set_narration", "done"),
+                line("clear_understood", "done"),
+                line("move_marker", &reason("there is no Step 4".to_owned())),
             ]
         );
     }
@@ -878,4 +1225,17 @@ fn lines() -> Vec<String> {
     let (all, own) = (LINES.0.lock().unwrap(), thread::current().id());
     let own = all.iter().filter(|(thread, _)| *thread == own);
     own.map(|(_, line)| line.clone()).collect()
+}
+
+/// The lines of the commands themselves, without how long they took.
+fn commands() -> Vec<String> {
+    let own = lines().into_iter();
+    let own = own.filter(|line| line.contains(" a command "));
+    let short = own.map(|line| {
+        let (start, rest) = line.split_once(" ms=").unwrap();
+        let (ms, rest) = rest.split_once(' ').unwrap();
+        ms.parse::<u64>().unwrap();
+        format!("{start} {rest}")
+    });
+    short.collect()
 }
