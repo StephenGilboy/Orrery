@@ -1,18 +1,22 @@
-//! Walkthrough events, and the slot each Package keeps. They are never rebuilt.
+//! Walkthrough events, the slot each Package keeps, and what was opened last. They are never
+//! rebuilt.
 //!
 //! What an event replaces and what a slot table may hold is the Core's to say (D-10, D-82).
 
 mod error;
 mod file;
+mod recent;
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
+use core_rules::map::{BlockId, Slot, SlotEntry, SlotTable};
 use core_rules::model::PullRequestId;
 use core_rules::walk::Event;
 use rusqlite::{Connection, TransactionBehavior, params};
 
 pub use error::StateError;
+pub use recent::Recent;
 
 /// What is remembered of one Repository, in a file that is never made again (D-32, D-84).
 #[derive(Debug)]
@@ -47,6 +51,23 @@ impl State {
     ) -> Result<(), StateError> {
         self.write(to, events)
             .map_err(|error| unavailable(&self.folder, error))
+    }
+
+    /// Every slot that was ever given.
+    pub fn slots(&self) -> Result<SlotTable, StateError> {
+        read_slots(&self.connection).map_err(|error| unavailable(&self.folder, error))
+    }
+
+    /// Adds the slots that are new in this table, all of them or none. One that is there is
+    /// never changed or taken away.
+    ///
+    /// A table that disagrees with what is there is [`StateError::SlotsChanged`].
+    pub fn keep_slots(&mut self, table: &SlotTable) -> Result<(), StateError> {
+        match self.write_slots(table) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(StateError::SlotsChanged),
+            Err(error) => Err(unavailable(&self.folder, error)),
+        }
     }
 
     fn read(&self, of: &PullRequestId) -> Result<Vec<Event>, Box<dyn Error>> {
@@ -87,6 +108,52 @@ impl State {
         drop((replace, insert));
         Ok(transaction.commit()?)
     }
+
+    /// Whether the table fits the stored one. If it doesn't, nothing is written.
+    fn write_slots(&mut self, table: &SlotTable) -> Result<bool, Box<dyn Error>> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stored = read_slots(&transaction)?;
+        let is_new =
+            |one: &SlotEntry| stored.slot(one.parent.as_ref(), &one.child) != Some(one.slot);
+        let new: Vec<_> = table.entries().filter(is_new).collect();
+        // The Core refuses a child or a slot that is then there twice.
+        if SlotTable::new(stored.entries().chain(new.iter().cloned()).collect()).is_err() {
+            return Ok(false);
+        }
+        let mut insert =
+            transaction.prepare("INSERT INTO slots (parent, child, slot) VALUES (?1, ?2, ?3)")?;
+        for one in new {
+            let parent = one
+                .parent
+                .map_or(NO_PARENT.to_owned(), |parent| parent.to_string());
+            insert.execute(params![parent, one.child.to_string(), one.slot.get()])?;
+        }
+        drop(insert);
+        transaction.commit()?;
+        Ok(true)
+    }
+}
+
+/// What stands in the file for no parent. SQLite takes no two NULLs for the same, so a child
+/// without a parent could have two slots. No Block has this id.
+const NO_PARENT: &str = "";
+
+fn read_slots(connection: &Connection) -> Result<SlotTable, Box<dyn Error>> {
+    let mut select = connection.prepare("SELECT parent, child, slot FROM slots")?;
+    let mut rows = select.query([])?;
+    let mut entries = Vec::new();
+    while let Some(row) = rows.next()? {
+        let parent: String = row.get(0)?;
+        let parent = (parent != NO_PARENT).then(|| BlockId::parse(&parent));
+        entries.push(SlotEntry {
+            parent: parent.transpose()?,
+            child: BlockId::parse(&row.get::<_, String>(1)?)?,
+            slot: Slot::new(row.get(2)?),
+        });
+    }
+    Ok(SlotTable::new(entries)?)
 }
 
 fn unavailable(folder: &Path, reason: impl ToString) -> StateError {
