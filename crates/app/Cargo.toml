@@ -10,7 +10,11 @@ bytemuck.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 service.workspace = true
+thiserror.workspace = true
 wgpu.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rfd.workspace = true
 
 [dev-dependencies]
 core-rules.workspace = true
