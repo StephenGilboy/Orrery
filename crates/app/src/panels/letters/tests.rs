@@ -166,6 +166,34 @@ fn a_number_has_a_look_of_its_own_and_the_letters_around_it_do_not() {
 }
 
 #[test]
+fn in_a_row_of_the_diff_a_number_looks_different_and_a_tab_is_four_spaces() {
+    in_a_window(|ui| {
+        let mut letters = Letters::new(look::code(11.5));
+        let cell = letters.width(ui, '0').unwrap();
+        let pieces = letters.row(ui, "\ta[U+202E]\u{202e}b", look::TEXT);
+        let pieces: Vec<_> = pieces
+            .iter()
+            .map(|(x, piece)| {
+                let [part] = &piece.sections[..] else {
+                    panic!("{piece:?}");
+                };
+                let number = (part.format.color, part.format.underline.color);
+                let is_number = number == (look::MAIN_BUTTON, look::MAIN_BUTTON);
+                let is_plain = part.format == TextFormat::simple(look::code(11.5), look::TEXT);
+                assert!(is_number != is_plain, "{part:?}");
+                ((x / cell).round() as usize, &*piece.text, is_number)
+            })
+            .collect();
+        let expected = [
+            (0, "    a[U+202E]", false),
+            (13, "[U+202E]", true),
+            (21, "b", false),
+        ];
+        assert_eq!(pieces, expected);
+    });
+}
+
+#[test]
 fn the_tree_has_the_letters_and_only_marks_and_odd_blanks_as_numbers() {
     let text = "中 😀 e\u{301} \u{202e}\u{a0}\t";
     assert_eq!(told(text), "中 😀 e\u{301} [U+202E][U+00A0][U+0009]");

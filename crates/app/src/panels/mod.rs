@@ -3,15 +3,21 @@
 //! They show what they are given and ask for what you want. Neither they nor the window wait for
 //! an answer (D-95).
 
+mod diff;
 mod draw;
 mod letters;
+mod rows;
 mod scroll;
 mod steps;
 mod words;
 
+use std::collections::BTreeSet;
+
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
-use service::api::{Command, PullRequestId, PullRequestState};
+use service::api::queries::{ReadError, StepDiff};
+use service::api::{Command, Extent, PullRequestId, PullRequestState};
+use service::map::BlockId;
 use service::steps::StepNumber;
 
 use crate::look;
@@ -23,6 +29,15 @@ pub trait Ask {
     /// Runs a command on the Pull request with this id. [`Panes::answered`] has to be called
     /// once for it.
     fn walk(&mut self, of: &PullRequestId, command: Command);
+
+    /// Reads the diff of a Step of it. [`Panes::read`] has to be called with it.
+    fn diff(
+        &mut self,
+        of: &PullRequestId,
+        step: StepNumber,
+        hidden: &BTreeSet<BlockId>,
+        extent: Extent,
+    );
 }
 
 /// The two panes of one Pull request.
@@ -34,12 +49,14 @@ pub struct Panes {
     refusal: Option<String>,
     fonts: Fonts,
     steps: StepsPane,
+    diff: DiffPane,
 }
 
 /// What each font can draw.
 struct Fonts {
     small: Letters,
     title: Letters,
+    code: Letters,
 }
 
 /// What the steps pane keeps from one frame to the next.
@@ -49,6 +66,17 @@ struct StepsPane {
     /// The Step that was the current one when it was last drawn.
     drawn: Option<StepNumber>,
     /// All of it that can have the focus.
+    stops: Vec<Id>,
+}
+
+/// What the diff pane keeps from one frame to the next.
+#[derive(Default)]
+struct DiffPane {
+    scroll: Scroll,
+    /// The Step whose diff was asked for last. It is the current one whenever the pane is drawn.
+    asked: Option<StepNumber>,
+    diff: Option<StepDiff>,
+    rows: Option<diff::Fitted>,
     stops: Vec<Id>,
 }
 
@@ -65,8 +93,10 @@ impl Panes {
             fonts: Fonts {
                 small: Letters::new(look::text(12.0)),
                 title: Letters::new(look::title(23.0)),
+                code: Letters::new(look::code(diff::SIZE)),
             },
             steps: StepsPane::default(),
+            diff: DiffPane::default(),
         }
     }
 
@@ -86,20 +116,62 @@ impl Panes {
         }
     }
 
+    /// Takes the diff of a Step. One of another Pull request or of another Step than was asked for
+    /// last is dropped, and so is why it can't be read.
+    pub fn read(
+        &mut self,
+        of: &PullRequestId,
+        step: StepNumber,
+        answer: Result<StepDiff, ReadError>,
+    ) {
+        if of == self.state.id() && Some(step) == self.diff.asked {
+            self.diff.diff = answer.ok();
+            self.diff.rows = None;
+        }
+    }
+
     /// Draws the steps pane in all the room there is, and takes its keys and clicks.
     pub fn show_steps(&mut self, ui: &mut Ui, ask: &mut dyn Ask) {
-        let mut commands = Vec::new();
         for key in keys(ui, &self.steps.stops) {
-            match key {
-                Key::ArrowLeft => commands.extend(self.back()),
-                Key::ArrowRight => commands.extend(self.next()),
-                _ => self.steps.scroll.press(key),
+            if !self.walks(key, ask) {
+                self.steps.scroll.press(key);
             }
         }
-        commands.extend(steps::show(self, ui));
-        for command in commands {
+        for command in steps::show(self, ui) {
             self.send(ask, command);
         }
+    }
+
+    /// Draws the diff of the current Step in all the room there is, and takes its keys. It asks
+    /// for the diff when the Step is another one.
+    pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) {
+        let marker = self.state.walkthrough.marker();
+        if self.diff.asked.replace(marker) != Some(marker) {
+            self.diff.diff = None;
+            self.diff.rows = None;
+            self.diff.scroll.back_to_top();
+            ask.diff(self.state.id(), marker, &BTreeSet::new(), Extent::Context);
+        }
+        for key in keys(ui, &self.diff.stops) {
+            // Before the diff is there, a key would scroll it when it comes.
+            if !self.walks(key, ask) && self.diff.rows.is_some() {
+                self.diff.scroll.press(key);
+            }
+        }
+        diff::show(self, ui);
+    }
+
+    /// Goes to another Step if it is a key for that.
+    fn walks(&mut self, key: Key, ask: &mut dyn Ask) -> bool {
+        let to = match key {
+            Key::ArrowLeft => self.back(),
+            Key::ArrowRight => self.next(),
+            _ => return false,
+        };
+        if let Some(command) = to {
+            self.send(ask, command);
+        }
+        true
     }
 
     fn send(&mut self, ask: &mut dyn Ask, command: Command) {

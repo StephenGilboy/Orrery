@@ -5,6 +5,7 @@
 #[path = "panels/answers.rs"]
 mod answers;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use app::look;
@@ -18,25 +19,42 @@ use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_set
 use egui_kittest::{Harness, Node};
 use image::RgbaImage;
 use service::api::commands::CommandError;
-use service::api::{PullRequestId, PullRequestState};
+use service::api::queries::{ReadError, StepDiff};
+use service::api::{Extent, PullRequestId, PullRequestState};
+use service::map::BlockId;
 
-use answers::{Made, Making, after, pull_request_565, step};
+use answers::{CALLS, Made, Making, after, pull_request_565, step};
 
 /// The window of the design page.
 const WINDOW: [f32; 2] = [1440.0, 900.0];
-/// The height of the bar above the panes, and how wide the steps pane and the map are.
+/// The height of the bar above the panes, and how wide the two are.
 const BAR: f32 = 60.0;
 const STEPS: f32 = 420.0;
+const DIFF: f32 = 440.0;
 
 /// Writes down what the panes ask for. The test answers when it wants.
 #[derive(Default)]
 struct Asked {
     commands: Vec<(PullRequestId, Command)>,
+    /// The Steps whose diff was asked for.
+    diffs: Vec<u32>,
 }
 
 impl Ask for Asked {
     fn walk(&mut self, of: &PullRequestId, command: Command) {
         self.commands.push((of.clone(), command));
+    }
+
+    fn diff(
+        &mut self,
+        of: &PullRequestId,
+        step: StepNumber,
+        hidden: &BTreeSet<BlockId>,
+        extent: Extent,
+    ) {
+        assert_eq!(of.base.to_string(), "a".repeat(40));
+        assert_eq!((hidden.len(), extent), (0, Extent::Context));
+        self.diffs.push(step.get());
     }
 }
 
@@ -90,7 +108,7 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
     window
 }
 
-/// The steps on the left, below the bar. What belongs to the shell or to the map stays dark.
+/// The steps on the left and the diff on the right, below the bar. What belongs to the shell or to the map stays dark.
 fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
     let all = ui.ctx().content_rect();
     ui.painter()
@@ -101,9 +119,17 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         pos2(STEPS, all.max.y),
     );
     ui.scope_builder(UiBuilder::new().max_rect(steps), |ui| {
-        ui.set_clip_rect(steps.with_min_x(shown.covered));
+        ui.set_clip_rect(all.with_min_x(shown.covered));
         shown.panes.show_steps(ui, &mut shown.asked);
     });
+    let diff = steps
+        .with_min_x((all.max.x - DIFF).max(0.0))
+        .with_max_x(all.max.x);
+    if all.width() > STEPS {
+        ui.scope_builder(UiBuilder::new().max_rect(diff), |ui| {
+            shown.panes.show_diff(ui, &mut shown.asked);
+        });
+    }
     if shown.has_a_button_beside {
         let at = Rect::from_min_max(pos2(600.0, 10.0), pos2(700.0, 40.0));
         ui.place(at, egui::Button::new("Beside"));
@@ -116,8 +142,8 @@ impl Window {
         self.harness.run();
     }
 
-    fn press_twice_at_once(&mut self, key: Key) {
-        for pressed in [true, false, true, false] {
+    fn press_at_once(&mut self, key: Key, times: usize) {
+        for pressed in [true, false].repeat(times) {
             self.harness.input_mut().events.push(egui::Event::Key {
                 key,
                 physical_key: None,
@@ -158,6 +184,31 @@ impl Window {
             let id = shown.state.id().clone();
             shown.panes.answered(&id, Ok(()));
         }
+        self.harness.run();
+    }
+
+    /// Which diffs were asked for since the last time.
+    fn asked_for(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.harness.state_mut().asked.diffs)
+    }
+
+    /// The diff of the current Step arrives.
+    fn read(&mut self, diff: StepDiff) {
+        let shown = self.harness.state_mut();
+        let id = shown.state.id().clone();
+        shown.panes.read(&id, diff.step, Ok(diff));
+        self.harness.run();
+    }
+
+    /// Every label in the diff pane.
+    fn diff(&self) -> Vec<String> {
+        let group = self.harness.get_by_role(Role::Group);
+        let nodes = group.children_recursive().filter_map(|node| node.value());
+        nodes.collect()
+    }
+
+    fn focus_diff(&mut self) {
+        self.harness.get_by_role(Role::Group).focus();
         self.harness.run();
     }
 
@@ -341,6 +392,18 @@ mod the_steps_pane {
     }
 
     #[test]
+    fn nothing_shades_the_edges_of_a_pane_that_is_too_low() {
+        let mut window = window_of(pull_request_565().state(), [1440.0, 420.0]);
+        window.harness.ctx.set_theme(Theme::Dark);
+        window.press(Key::ArrowDown);
+        let picture = window.picture();
+        // Left of everything in the pane, and above the buttons.
+        for y in BAR as u32..312 {
+            assert_eq!(picture.get_pixel(12, y).0, look::PANE.to_array(), "{y}");
+        }
+    }
+
+    #[test]
     fn the_scroll_bar_is_for_a_light_pane_whatever_theme_the_window_has() {
         let mut window = window(with_packages(20).state());
         let list = window.harness.get_by_role(Role::ListBox).rect();
@@ -367,11 +430,15 @@ mod the_steps_pane {
     #[test]
     fn it_draws_nothing_outside_of_what_the_window_lets_it() {
         let mut window = window(pull_request_565().state());
+        window.read(pull_request_565().diff(1));
         window.harness.state_mut().covered = 100.0;
         window.harness.run();
         for clipped in &window.harness.output().shapes {
             let is_text = matches!(clipped.shape, egui::Shape::Text(_));
             assert!(!is_text || clipped.clip_rect.min.x >= 100.0);
+            // Nor outside of its own room.
+            let clip = clipped.clip_rect.x_range();
+            assert!(!is_text || clip.max <= STEPS || clip.min >= WINDOW[0] - DIFF);
         }
     }
 
@@ -659,7 +726,7 @@ mod waiting {
     #[test]
     fn two_presses_in_one_frame_send_one_command() {
         let mut window = window(pull_request_565().state());
-        window.press_twice_at_once(Key::ArrowRight);
+        window.press_at_once(Key::ArrowRight, 2);
         assert_eq!(window.asked(), [move_to(2)]);
     }
 
@@ -780,12 +847,16 @@ mod keys_and_focus {
     #[test]
     fn the_list_has_the_focus_at_first_and_tab_goes_through_every_control() {
         let mut window = window(pull_request_565().state());
-        let names = ["Steps", "Back", "Next step", "Understood"];
+        let diff = "Diff of Step 1 of 3";
+        let names = ["Steps", "Back", "Next step", "Understood", diff];
         for name in names {
             assert_eq!(window.focused().as_deref(), Some(name));
             let ring = window.ring().unwrap();
             let around = if name == "Steps" {
                 window.harness.get_by_role(Role::ListBox).rect()
+            } else if name == diff {
+                // Around the pane, there is no room for it.
+                window.harness.get_by_label(diff).rect().shrink(3.0)
             } else {
                 window.button(name).rect()
             };
@@ -807,7 +878,7 @@ mod keys_and_focus {
             .harness
             .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
         window.harness.run();
-        assert_eq!(window.focused().as_deref(), Some("Understood"));
+        assert_eq!(window.focused().as_deref(), Some(diff));
     }
 
     #[test]
@@ -833,7 +904,10 @@ mod keys_and_focus {
         window.press(Key::ArrowRight);
         assert_eq!(window.asked(), []);
 
-        // Nor does the pane take it when someone else moves the Marker.
+        // egui itself goes to what is on the right of it.
+        window.button("Beside").focus();
+        window.harness.run();
+        // Nor does a pane take it when someone else moves the Marker.
         window.someone_else_does(move_to(2));
         assert_eq!(window.focused().as_deref(), Some("Beside"));
     }
@@ -949,13 +1023,13 @@ mod keys_and_focus {
     fn two_presses_in_one_frame_scroll_twice_and_never_past_the_end() {
         let mut window = window_of(pull_request_565().state(), [1440.0, 300.0]);
         let first = top(&window);
-        window.press_twice_at_once(Key::ArrowDown);
+        window.press_at_once(Key::ArrowDown, 2);
         assert_eq!(top(&window), first - 108.0);
         for _ in 0..10 {
             window.press(Key::PageDown);
         }
         let end = top(&window);
-        window.press_twice_at_once(Key::PageDown);
+        window.press_at_once(Key::PageDown, 2);
         assert_eq!(top(&window), end);
         window.press(Key::ArrowUp);
         assert_eq!(top(&window), end + 54.0);
@@ -1011,6 +1085,410 @@ mod security {
             };
             window(making.state()).picture()
         };
+        assert!(picture("a[U+202E]b") != picture("a\u{202e}b"));
+    }
+}
+
+mod the_diff_pane {
+    use super::*;
+
+    fn window_with(making: &Making) -> Window {
+        let mut window = window(making.state());
+        window.read(making.diff(1));
+        window
+    }
+
+    /// One File whose one change adds these lines.
+    fn adding(lines: &[&str]) -> Making {
+        let rows: Vec<_> = lines.iter().map(|line| format!("+{line}")).collect();
+        let rows: Vec<_> = rows.iter().map(String::as_str).collect();
+        Making::of(vec![Made::new("src/lib.rs", 1, &[(2, &rows)])])
+    }
+
+    /// What is drawn in the pane, with its places.
+    fn in_pane(window: &Window) -> Vec<(String, Rect)> {
+        let mut drawn = window.drawn();
+        drawn.retain(|(text, place)| place.min.x > WINDOW[0] - DIFF - 1.0 && !text.is_empty());
+        drawn
+    }
+
+    #[test]
+    fn given_pull_request_565_when_drawn_then_the_diff_pane_matches_the_stored_image() {
+        let mut window = window_with(&pull_request_565());
+        let picture = window.picture();
+        let left = (WINDOW[0] - DIFF) as u32;
+        let pane = image::imageops::crop_imm(&picture, left, BAR as u32, DIFF as u32, 840);
+        assert_matches_stored(&pane.to_image(), window.is_the_gates_driver, "diff");
+    }
+
+    #[test]
+    fn it_has_the_path_and_each_line_with_its_sign() {
+        let making = Making::of(vec![
+            Made::new(
+                "src/a.rs",
+                20,
+                &[(5, &["-old", "+new", "+\tnewer"]), (15, &["-gone"])],
+            ),
+            Made::new("src/b.rs", 1, &[(2, &["+more"])]),
+        ]);
+        let window = window_with(&making);
+        let expected = [
+            "src/a.rs",
+            " // 2",
+            " // 3",
+            " // 4",
+            "-old",
+            "+new",
+            "+    newer",
+            " // 5",
+            " // 6",
+            " // 7",
+            " // 11",
+            " // 12",
+            " // 13",
+            "-gone",
+            " // 14",
+            " // 15",
+            " // 16",
+            "src/b.rs",
+            " // 1",
+            "+more",
+        ];
+        assert_eq!(window.diff(), expected);
+        window.place_of("    newer");
+        // The numbers of the head, and of the base for what is gone.
+        let drawn = in_pane(&window);
+        let is_number = |text: &&String| text.chars().all(|c| c.is_ascii_digit());
+        let numbers = drawn.iter().map(|(text, _)| text).filter(is_number);
+        let expected = "2 3 4 5 5 6 7 8 9 13 14 15 15 16 17 18 1 2";
+        assert_eq!(
+            numbers.map(String::as_str).collect::<Vec<_>>().join(" "),
+            expected
+        );
+    }
+
+    #[test]
+    fn a_line_of_929_letters_is_whole_with_its_sign_and_number_on_the_first_row_only() {
+        let line = "let word = other(word); ".repeat(39)[..929].to_owned();
+        let window = window_with(&adding(&[&line]));
+        assert!(window.diff().contains(&format!("+{line}")));
+        let drawn = in_pane(&window);
+        let count = |text: &str| drawn.iter().filter(|(drawn, _)| drawn == text).count();
+        assert_eq!((count("+"), count("2")), (1, 1));
+        let rows = drawn
+            .iter()
+            .filter(|(text, _)| text.len() > 10 && text != "src/lib.rs");
+        let rows: Vec<_> = rows.collect();
+        assert!(rows.len() > 929 / 58, "{}", rows.len());
+        let text: String = rows.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(text, line);
+        for (row, pair) in rows.iter().zip(rows.iter().skip(1)) {
+            assert_eq!(pair.1.min.y - row.1.min.y, 18.0);
+            assert!(row.1.max.x <= WINDOW[0], "{row:?}");
+        }
+    }
+
+    #[test]
+    fn the_window_shows_10_000_000_letters_of_a_step_and_not_one_more() {
+        // The line before it counts 20, the path 10, and each line 16 more than it has.
+        let line = "x".repeat(10_000_000 - 20 - 10 - 16);
+        let missing =
+            "Lines are missing here: +1 −0. This step has more than can be shown at once.";
+        let fits = window_with(&adding(&[&line])).diff();
+        assert_eq!(fits.len(), 3, "the path and two lines");
+        let more = window_with(&adding(&[&format!("{line}x")])).diff();
+        assert_eq!(more, ["src/lib.rs", missing]);
+    }
+
+    #[test]
+    fn about_58_letters_fit_beside_a_number_of_three_digits() {
+        let making = Making::of(vec![Made::new("a", 500, &[(400, &[&"+x".repeat(100)])])]);
+        let window = window_with(&making);
+        let drawn = in_pane(&window);
+        let longest = drawn.iter().map(|(text, _)| text.chars().count()).max();
+        assert!((57..=60).contains(&longest.unwrap()), "{longest:?}");
+    }
+
+    #[test]
+    fn the_diff_is_asked_for_once_for_each_step_that_you_come_to() {
+        let mut window = window(pull_request_565().state());
+        assert_eq!(window.asked_for(), [1]);
+        window.read(pull_request_565().diff(1));
+        window.someone_else_does(Command::SetUnderstood(step(1)));
+        window.someone_else_does(Command::SetNarration {
+            step: step(1),
+            text: "It changes the claims.".to_owned(),
+            by: "Claude".to_owned(),
+        });
+        assert_eq!(window.asked_for(), [] as [u32; 0]);
+        let first = window.diff();
+        assert!(!first.is_empty());
+
+        window.someone_else_does(move_to(2));
+        assert_eq!(window.asked_for(), [2]);
+        assert_eq!(window.diff(), [] as [&str; 0], "the diff of Step 1 is gone");
+        window.read(pull_request_565().diff(2));
+        assert!(window.diff()[0].ends_with(".rs") && window.diff() != first);
+        window.someone_else_does(move_to(1));
+        assert_eq!(window.asked_for(), [1]);
+    }
+
+    #[test]
+    fn an_answer_of_another_pull_request_or_step_changes_nothing() {
+        let making = pull_request_565();
+        let other = Making {
+            head: 'd',
+            ..making.clone()
+        };
+        let other = other.state().id().clone();
+        let mut window = window_with(&making);
+        let first = window.diff();
+        let id = window.harness.state().state.id().clone();
+        let late = [
+            (&other, 1, Ok(making.diff(2))),
+            (&other, 1, Err(ReadError::NotOpen)),
+            (&id, 2, Ok(making.diff(2))),
+            (&id, 2, Err(ReadError::NotOpen)),
+        ];
+        for (of, number, answer) in late {
+            let panes = &mut window.harness.state_mut().panes;
+            panes.read(of, step(number), answer);
+            window.harness.run();
+            assert_eq!(window.diff(), first);
+        }
+        // One of the same Step isn't dropped.
+        let panes = &mut window.harness.state_mut().panes;
+        panes.read(&id, step(1), Err(ReadError::NotOpen));
+        window.harness.run();
+        assert!(window.diff() != first);
+    }
+
+    #[test]
+    fn with_the_focus_on_it_the_arrows_walk_and_scroll_and_another_step_starts_at_the_top() {
+        let making = pull_request_565();
+        let mut window = window_with(&making);
+        window.focus_diff();
+        // The place of the first line of the last run.
+        let first_row = |window: &Window| {
+            let drawn = in_pane(window);
+            drawn
+                .into_iter()
+                .map(|(_, place)| place.min.y)
+                .fold(f32::MAX, f32::min)
+        };
+        let top = first_row(&window);
+        let path = |window: &Window| window.diff().iter().any(|told| told == CALLS);
+        window.press(Key::ArrowUp);
+        assert_eq!(first_row(&window), top);
+        assert!(path(&window));
+        let fourth = in_pane(&window);
+        window.press(Key::ArrowDown);
+        assert!(!path(&window));
+        // What was at 60 is at the top now, less what is left of three rows.
+        let text = |drawn: &[(String, Rect)], y: f32| {
+            let mut at = drawn
+                .iter()
+                .filter(|(_, place)| (place.min.y - y).abs() < 3.0);
+            at.next_back().map(|(text, _)| text.clone())
+        };
+        assert_eq!(
+            text(&in_pane(&window), BAR + 18.0),
+            text(&fourth, BAR + 18.0 + 54.0)
+        );
+        window.press(Key::PageDown);
+        window.press(Key::PageUp);
+        window.press(Key::ArrowUp);
+        assert!(path(&window));
+
+        window.press(Key::PageDown);
+        window.press(Key::ArrowLeft);
+        assert_eq!(window.asked(), []);
+        window.press(Key::ArrowRight);
+        window.press(Key::ArrowRight);
+        assert_eq!(window.asked(), [move_to(2)]);
+        window.someone_else_does(move_to(2));
+        window.read(making.diff(2));
+        assert_eq!(window.focused().as_deref(), Some("Diff of Step 2 of 3"));
+        assert_eq!(first_row(&window), top);
+        assert_eq!(window.diff()[0], making.diff(2).files[0].path.as_str());
+    }
+
+    #[test]
+    fn keys_from_before_the_diff_is_there_do_not_scroll_it() {
+        let making = pull_request_565();
+        let mut window = window_with(&making);
+        window.focus_diff();
+        window.press(Key::ArrowRight);
+        window.serve();
+        window.press(Key::PageDown);
+        window.press(Key::ArrowDown);
+        window.read(making.diff(2));
+        assert_eq!(window.diff()[0], making.diff(2).files[0].path.as_str());
+    }
+
+    #[test]
+    fn an_answer_counts_if_you_are_back_at_its_step_before_the_next_frame() {
+        let making = pull_request_565();
+        let mut window = window(making.state());
+        let shown = window.harness.state_mut();
+        let id = shown.state.id().clone();
+        shown.panes.update(after(&shown.state, move_to(2)));
+        shown.panes.read(&id, step(1), Ok(making.diff(1)));
+        shown.panes.update(shown.state.clone());
+        window.harness.run();
+        assert_eq!(window.asked_for(), [1]);
+        assert!(!window.diff().is_empty());
+    }
+
+    #[test]
+    fn a_second_answer_for_a_step_takes_the_place_of_the_first() {
+        let making = adding(&["one", "two"]);
+        let mut window = window(making.state());
+        let mut less = making.diff(1);
+        less.files.clear();
+        window.read(less);
+        assert_eq!(window.diff(), [] as [&str; 0]);
+        window.read(making.diff(1));
+        assert_eq!(window.diff().len(), 4);
+    }
+
+    #[test]
+    fn the_pane_is_white_where_there_is_no_line() {
+        let mut window = window(adding(&["x"]).state());
+        for _ in 0..2 {
+            let picture = window.picture();
+            assert_eq!(picture.get_pixel(1_300, 800).0, look::PANE.to_array());
+            window.read(adding(&["x"]).diff(1));
+        }
+    }
+
+    #[test]
+    fn a_click_gives_it_the_focus() {
+        let mut window = window_with(&pull_request_565());
+        window.harness.get_by_role(Role::Group).click();
+        window.harness.run();
+        assert_eq!(window.focused().as_deref(), Some("Diff of Step 1 of 3"));
+        assert_eq!(window.asked(), []);
+    }
+
+    #[test]
+    fn in_a_step_of_20_000_lines_only_those_in_view_are_laid_out() {
+        let lines: Vec<_> = (1..=20_000).map(|i| format!("line {i}")).collect();
+        let lines: Vec<_> = lines.iter().map(String::as_str).collect();
+        let making = adding(&lines);
+        let mut window = window_with(&making);
+        // The pane has room for 46.7 rows, and each has a number, a sign and a text at most.
+        assert!(in_pane(&window).len() <= 3 * 48);
+        assert!(window.diff().len() <= 48);
+        window.focus_diff();
+        window.press(Key::PageDown);
+        // A page is 44.7 rows: the path, the line before and 42 lines are above.
+        let first = window.diff()[0].clone();
+        assert_eq!(first, "+line 43");
+        window.press_at_once(Key::PageDown, 460);
+        assert_eq!(window.diff().last().unwrap(), "+line 20000");
+        assert!(in_pane(&window).len() <= 3 * 48);
+        let last = window.place_of("line 20000");
+        assert!((WINDOW[1] - last.max.y).abs() < 4.0, "{last}");
+    }
+
+    #[test]
+    fn a_line_of_over_10_000_letters_is_cut_in_the_tree_and_whole_on_screen() {
+        let whole = "é".repeat(10_000);
+        let longer = format!("{whole}x");
+        let mut window = window_with(&adding(&[&whole, &longer, "end"]));
+        assert!(window.diff().contains(&format!("+{whole}")));
+        window.focus_diff();
+        window.press_at_once(Key::PageDown, 30);
+        let told = window.diff();
+        assert_eq!(*told.last().unwrap(), "+end");
+        assert_eq!(told[told.len() - 2], format!("+{whole}…"));
+        window.place_of("end");
+        assert!(in_pane(&window).iter().any(|(text, _)| text.ends_with('x')));
+    }
+
+    #[test]
+    fn a_wider_pane_has_longer_rows() {
+        let making = adding(&[&"word ".repeat(100)]);
+        let mut window = window_with(&making);
+        let rows = |window: &Window| in_pane(window).len();
+        let before = rows(&window);
+        window.harness.set_size(egui::vec2(430.0, 900.0));
+        window.harness.run();
+        let drawn = window.drawn();
+        let narrow = drawn
+            .iter()
+            .filter(|(text, _)| text.starts_with("word"))
+            .count();
+        assert!(narrow > 8, "{narrow}");
+        window.harness.set_size(WINDOW.into());
+        window.harness.run();
+        assert_eq!(rows(&window), before);
+    }
+
+    #[test]
+    fn with_more_pixels_to_a_point_the_rows_are_worked_out_again() {
+        let making = adding(&[&"ḯ".repeat(400)]);
+        let rows = |window: &Window| -> Vec<_> {
+            let drawn = in_pane(window).into_iter();
+            drawn.map(|(_, place)| (place.min.y, place.min.x)).collect()
+        };
+        let mut window = window_with(&making);
+        for pixels in [1.1, 1.25, 1.5, 1.7, 2.0, 3.0] {
+            window.harness.set_pixels_per_point(pixels);
+            window.harness.run();
+            let after = rows(&window);
+            window.read(making.diff(1));
+            assert_eq!(rows(&window), after, "{pixels}");
+        }
+    }
+
+    #[test]
+    fn it_can_be_drawn_in_a_window_of_any_size() {
+        for size in [[421.0, 1.0], [430.0, 40.0], [1440.0, 62.0], [1440.0, 200.0]] {
+            let making = pull_request_565();
+            let mut window = window_of(making.state(), size);
+            window.read(making.diff(1));
+            window.focus_diff();
+            window.press(Key::PageDown);
+            window.press(Key::ArrowRight);
+            assert_eq!(window.asked(), [move_to(2)], "{size:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_shades_its_edges() {
+        let mut window = window_with(&adding(&["x"; 200]));
+        window.focus_diff();
+        window.press(Key::ArrowDown);
+        for theme in [Theme::Light, Theme::Dark] {
+            window.harness.ctx.set_theme(theme);
+            window.harness.run();
+            let picture = window.picture();
+            for y in BAR as u32 + 5..WINDOW[1] as u32 - 5 {
+                let pixel = picture.get_pixel(1_400, y).0;
+                assert_eq!(pixel, look::ADDED.to_array(), "{theme:?} at {y}");
+            }
+        }
+    }
+
+    /// Hiding a character is a known way to deceive a reviewer.
+    #[test]
+    fn a_character_that_can_not_be_seen_stands_as_its_number() {
+        let making = adding(&["a\u{202e}b", "a\u{e31}b", "中", "国", "x\r"]);
+        let window = window_with(&making);
+        let told = window.diff();
+        for line in ["+a[U+202E]b", "+a\u{e31}b", "+中", "+国", "+x[U+000D]"] {
+            assert!(told.iter().any(|told| told == line), "{line}: {told:?}");
+        }
+        for number in ["[U+202E]", "[U+0E31]", "[U+4E2D]", "[U+56FD]", "[U+000D]"] {
+            window.place_of(number);
+        }
+    }
+
+    #[test]
+    fn a_number_does_not_look_like_the_same_letters_in_a_line() {
+        let picture = |line: &str| window_with(&adding(&[line])).picture();
         assert!(picture("a[U+202E]b") != picture("a\u{202e}b"));
     }
 }
