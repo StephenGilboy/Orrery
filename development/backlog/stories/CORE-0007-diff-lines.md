@@ -3,6 +3,7 @@ id: CORE-0007
 context: core
 epic: CORE
 title: The lines of a diff
+status: done
 type: domain
 wave: 2
 branch: story/CORE-0007-diff-lines
