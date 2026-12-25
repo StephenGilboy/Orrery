@@ -142,6 +142,12 @@ impl State {
         events: impl IntoIterator<Item = &'a Event>,
     ) -> Result<(), Box<dyn Error>> {
         let (base, head) = (to.base.as_str(), to.head.as_str());
+        // The caller's own code runs before the lock is taken, so that it can't wait for itself.
+        let mut rows = Vec::new();
+        for event in events {
+            let subject = event.subject().map(|subject| subject.to_string());
+            rows.push((subject, serde_json::to_string(event)?));
+        }
         let _locked = self.file.hold()?;
         let transaction = self
             .file
@@ -151,12 +157,10 @@ impl State {
             .prepare("DELETE FROM events WHERE base = ?1 AND head = ?2 AND subject = ?3")?;
         let mut insert = transaction
             .prepare("INSERT INTO events (base, head, subject, event) VALUES (?1, ?2, ?3, ?4)")?;
-        for event in events {
-            let subject = event.subject().map(|subject| subject.to_string());
+        for (subject, event) in rows {
             if let Some(subject) = &subject {
                 replace.execute(params![base, head, subject])?;
             }
-            let event = serde_json::to_string(event)?;
             insert.execute(params![base, head, subject, event])?;
         }
         drop((replace, insert));

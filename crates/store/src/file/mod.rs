@@ -21,19 +21,10 @@ pub(crate) struct Locked {
 impl Locked {
     /// Waits until nobody else has it. The folder has to be there.
     pub(crate) fn enter(folder: &Path) -> Result<Self, Box<dyn Error>> {
-        Self::lock(folder, File::lock)
-    }
-
-    /// Lets others in that share it too, and keeps out whoever would move or make a file.
-    pub(crate) fn share(folder: &Path) -> Result<Self, Box<dyn Error>> {
-        Self::lock(folder, File::lock_shared)
-    }
-
-    fn lock(folder: &Path, how: fn(&File) -> std::io::Result<()>) -> Result<Self, Box<dyn Error>> {
         // SQLite is told to follow no link, and on macOS a temporary folder is behind one.
         let real = fs::canonicalize(folder)?;
         let lock = File::open(&real)?;
-        how(&lock)?;
+        lock.lock()?;
         Ok(Self { real, lock })
     }
 

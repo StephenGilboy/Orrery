@@ -74,7 +74,7 @@ impl InUse {
     /// SQLite must not even read a file that lost its name. It would take the journal of the new
     /// one for its own, play it into the old one and delete it.
     pub(super) fn hold(&self) -> Result<Locked, Box<dyn Error>> {
-        let locked = Locked::share(&self.folder)?;
+        let locked = Locked::enter(&self.folder)?;
         if id_of(&locked)? != self.id {
             return Err("another Orrery set the file aside".into());
         }

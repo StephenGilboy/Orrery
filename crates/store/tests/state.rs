@@ -1164,6 +1164,17 @@ mod damaged {
         assert_eq!(events_of(&new, &id), []);
     }
 
+    type Call = fn(&mut State) -> Result<(), StateError>;
+
+    const CALLS: [(&str, Call); 4] = [
+        ("events", |state| state.events(&marked().0).map(drop)),
+        ("slots", |state| state.slots().map(drop)),
+        ("add", |state| state.add(&marked().0, &marked().1)),
+        ("keep_slots", |state| {
+            state.keep_slots(&SlotTable::default())
+        }),
+    ];
+
     /// SQLite looks for a journal by its name, and that is now the new file's.
     #[test]
     fn given_a_cut_off_write_in_the_new_file_then_one_that_has_the_old_file_open_touches_neither() {
@@ -1179,14 +1190,7 @@ mod damaged {
         fs::write(folder.at(FILE), &torn).unwrap();
         fs::write(folder.at(JOURNAL), &journal).unwrap();
 
-        type Call = fn(&mut State) -> Result<(), StateError>;
-        let calls: [(&str, Call); 4] = [
-            ("events", |old| old.events(&marked().0).map(drop)),
-            ("slots", |old| old.slots().map(drop)),
-            ("add", |old| old.add(&marked().0, &marked().1)),
-            ("keep_slots", |old| old.keep_slots(&SlotTable::default())),
-        ];
-        for (name, call) in calls {
+        for (name, call) in CALLS {
             assert_eq!(unavailable(call(&mut old)), folder.0, "{name}");
             assert!(fs::read(folder.at(ASIDE)).unwrap() == before, "{name}");
             assert!(fs::read(folder.at(FILE)).unwrap() == torn, "{name}");
@@ -1198,18 +1202,49 @@ mod damaged {
     }
 
     #[test]
-    fn given_another_that_may_be_setting_files_aside_then_a_call_waits_for_it() {
-        let folder = filled();
-        let other = fs::File::open(&folder.0).unwrap();
-        let state = folder.open();
-        other.lock().unwrap();
-        thread::scope(|scope| {
-            let call = scope.spawn(move || events_of(&state, &marked().0));
-            thread::sleep(Duration::from_millis(100));
-            assert!(!call.is_finished());
-            other.unlock().unwrap();
-            assert_eq!(call.join().unwrap(), marked().1);
-        });
+    fn given_another_that_sets_the_file_aside_then_a_call_waits_and_finds_it_gone() {
+        for (name, call) in CALLS {
+            let folder = filled();
+            let mut state = folder.open();
+            let other = fs::File::open(&folder.0).unwrap();
+            other.lock().unwrap();
+            thread::scope(|scope| {
+                let call = scope.spawn(move || call(&mut state));
+                thread::sleep(Duration::from_millis(100));
+                assert!(!call.is_finished(), "{name}");
+                fs::rename(folder.at(FILE), folder.at(ASIDE)).unwrap();
+                drop(other);
+                assert_eq!(unavailable(call.join().unwrap()), folder.0, "{name}");
+            });
+        }
+    }
+
+    #[test]
+    fn given_a_call_that_waits_for_the_file_then_nobody_can_set_it_aside_until_it_is_done() {
+        for (name, call) in CALLS {
+            let folder = filled();
+            let mut state = folder.open();
+            let sqlite = folder.sqlite();
+            sqlite.execute_batch("BEGIN EXCLUSIVE").unwrap();
+            let other = fs::File::open(&folder.0).unwrap();
+            thread::scope(|scope| {
+                let call = scope.spawn(move || call(&mut state));
+                thread::sleep(Duration::from_millis(100));
+                assert!(other.try_lock().is_err(), "{name}");
+                sqlite.execute_batch("COMMIT").unwrap();
+                assert_eq!(call.join().unwrap(), Ok(()), "{name}");
+            });
+            other.try_lock().unwrap();
+        }
+    }
+
+    #[test]
+    fn given_events_that_open_the_same_folder_when_they_are_added_then_nobody_waits_for_itself() {
+        let folder = Folder::new();
+        let (id, events) = marked();
+        let opens = events.iter().inspect(|_| drop(folder.open()));
+        folder.open().add(&id, opens).unwrap();
+        assert_eq!(events_of(&folder.open(), &id), events);
     }
 
     #[test]
