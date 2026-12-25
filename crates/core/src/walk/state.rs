@@ -1,4 +1,4 @@
-use super::{Event, EventKind, Narration, OpenedSteps};
+use super::{Event, EventKind, EventTime, Narration, OpenedSteps};
 use crate::model::{StepContents, StepKey};
 use crate::steps::StepNumber;
 
@@ -72,6 +72,22 @@ impl Walkthrough {
                 (None, _) => None,
             }
         })
+    }
+
+    /// The state once the Pull request is opened with these Steps, after these events. With it
+    /// comes the event to add, or none if these are the Steps it was open with.
+    pub fn open<'a>(
+        events: impl IntoIterator<Item = &'a Event>,
+        steps: &OpenedSteps,
+        at: EventTime,
+    ) -> (Self, Option<Event>) {
+        let before = Self::fold(events);
+        if let Some(walk) = before.as_ref().filter(|walk| walk.has_steps(steps)) {
+            return (walk.clone(), None);
+        }
+        let kind = EventKind::Opened(steps.clone());
+        let now = before.map_or_else(|| Self::opened(steps), |walk| walk.reopened(steps));
+        (now, Some(Event { at, kind }))
     }
 
     /// The state after one more event.
