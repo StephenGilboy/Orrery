@@ -10,12 +10,20 @@ publish = false
 
 # Every dependency stands here once, a third-party one at an exact version (D-21).
 [workspace.dependencies]
+# Turns the map's boxes into bytes for the GPU without unsafe code.
+bytemuck = { version = "=1.25.0", features = ["derive"] }
 core-rules = { path = "crates/core" }
+# The window, without its own fonts: look has the three that are used.
+egui = { version = "=0.38.1", default-features = false }
+egui-wgpu = { version = "=0.38.1", default-features = false }
+egui_kittest = { version = "=0.38.1", default-features = false, features = ["wgpu"] }
 git = { path = "crates/git" }
 # Without its default features, so that nothing in it runs a filter or a helper (D-67).
 gix = { version = "=0.91.0", default-features = false, features = ["parallel", "sha1"] }
 # The diff alone. gix's own feature for it brings filter code in (D-67).
 gix-imara-diff = { version = "=0.3.4", default-features = false }
+# Reads and writes the stored images of tests.
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
 index = { path = "crates/index" }
 # With its fields for the numbers and names of a line (D-79).
 log = { version = "=0.4.35", features = ["kv"] }
@@ -32,6 +40,8 @@ tree-sitter = { version = "=0.27.3", default-features = false }
 tree-sitter-rust = "=0.24.2"
 # TypeScript and TSX, two grammars (D-83).
 tree-sitter-typescript = "=0.23.2"
+# egui-wgpu names no graphics API by itself. Metal is for macOS, Vulkan for the gate.
+wgpu = { version = "=30.0.2", default-features = false, features = ["metal", "vulkan", "wgsl"] }
 
 [workspace.lints.rust]
 missing_docs = "deny"

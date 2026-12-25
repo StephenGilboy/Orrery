@@ -6,7 +6,16 @@ license-file.workspace = true
 publish.workspace = true
 
 [dependencies]
+bytemuck.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
 service.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+core-rules.workspace = true
+egui_kittest.workspace = true
+image.workspace = true
 
 [lints]
 workspace = true
