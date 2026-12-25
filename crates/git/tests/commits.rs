@@ -338,8 +338,11 @@ mod security {
         // The subject has ended if the blank line after it is there as a whole.
         assert_eq!(at_the_cut(10, "one (#12)\n\nx"), titled("one (#12)", None));
         assert_eq!(at_the_cut(11, "one (#12)\n\nx"), titled("one", 12));
-        assert_eq!(at_the_cut(12, "one (#12)\n x"), titled("one (#12)", None));
-        assert_eq!(at_the_cut(9, "one (#12) two (#3)"), titled("one (#12)", None));
+        assert_eq!(at_the_cut(11, "one (#12)\n  x"), titled("one (#12)", None));
+        assert_eq!(
+            at_the_cut(9, "one (#12) two (#3)"),
+            titled("one (#12)", None)
+        );
         assert_eq!(at_the_cut(0, "one (#12)\n\n"), titled("", None));
         // With nothing after what is looked at, the subject is at its end.
         assert_eq!(at_the_cut(9, "one (#12)"), titled("one", 12));
