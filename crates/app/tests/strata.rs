@@ -195,6 +195,72 @@ mod the_picture {
     }
 }
 
+mod other_panes {
+    use super::*;
+
+    #[test]
+    fn a_block_that_stands_above_its_sheet_is_in_the_pane_too() {
+        let mut scene = scenes::one_block(BlockState::Package(PackageState::Untouched));
+        scene.blocks[0].height = 300.0;
+        let [_, top, _, bottom] = reach(&drawn(scene, [1800.0, 500.0]), 44);
+        assert!(
+            top.abs_diff(52) <= 1 && bottom.abs_diff(407) <= 1,
+            "{top} to {bottom}"
+        );
+    }
+
+    #[test]
+    fn given_two_pixels_a_point_when_drawn_then_the_lines_are_twice_as_wide() {
+        let lines = |pixels_per_point| {
+            let mut window = window(scenes::pull_request_565(), PANE, pixels_per_point);
+            let picture = window.harness.render().unwrap();
+            [look::CHANGED_EDGE, look::SHEET_EDGE].map(|line| {
+                let is_it = |pixel: &&image::Rgba<u8>| pixel.0 == line.to_array();
+                picture.pixels().filter(is_it).count()
+            })
+        };
+        let [one, two] = [lines(1.0), lines(2.0)];
+        // Twice as wide and twice as long.
+        assert!(two[0] > 3 * one[0], "{} and {}", one[0], two[0]);
+        assert!(two[1] > 3 * one[1], "{} and {}", one[1], two[1]);
+    }
+
+    #[test]
+    fn given_a_map_beside_something_else_when_drawn_then_it_is_the_same_map_there() {
+        let state = create_render_state(
+            default_wgpu_setup(),
+            egui_wgpu::RendererOptions::PREDICTABLE,
+        );
+        strata::set_up(&state);
+        let place = egui::Rect::from_min_size(egui::pos2(300.0, 40.0), PANE.into());
+        let mut harness = Harness::builder()
+            .with_size([900.0, 900.0])
+            .renderer(WgpuTestRenderer::from_render_state(state))
+            .build_ui_state(
+                |ui, strata: &mut Strata| {
+                    ui.set_clip_rect(place);
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| strata.show(ui));
+                },
+                Strata::new(scenes::pull_request_565()),
+            );
+        let picture = harness.render().unwrap();
+        let there = image::imageops::crop_imm(&picture, 300, 40, 580, 840).to_image();
+        let alone = drawn(scenes::pull_request_565(), PANE);
+        // The numbers for another place round another way, which can turn a pixel on an edge.
+        let differ = there.pixels().zip(alone.pixels()).filter(|(a, b)| a != b);
+        assert!(differ.count() < 10);
+    }
+
+    #[test]
+    fn given_a_window_too_small_for_a_map_when_drawn_then_only_the_background_is() {
+        for size in [[580.0, 140.0], [20.0, 840.0], [10.0, 10.0]] {
+            let picture = drawn(scenes::pull_request_565(), size);
+            let is_background = |pixel: &image::Rgba<u8>| pixel.0 == look::MAP.to_array();
+            assert!(picture.pixels().all(is_background), "{size:?}");
+        }
+    }
+}
+
 mod the_sheets {
     use super::*;
     use PlateName::{Files, Functions, Packages};
@@ -337,6 +403,18 @@ mod the_look_of_a_block {
         for (i, one) in looks.iter().enumerate() {
             assert!(looks[i + 1..].iter().all(|other| other != one), "{i}");
         }
+    }
+}
+
+#[test]
+fn text_code_and_titles_are_each_in_the_font_of_the_design_page() {
+    let fonts = look::fonts();
+    for (font, name) in [
+        (look::text(13.0), "Inter"),
+        (look::code(13.0), "JetBrains Mono"),
+        (look::title(23.0), "Space Grotesk"),
+    ] {
+        assert_eq!(fonts.families[&font.family][0], name);
     }
 }
 

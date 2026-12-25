@@ -248,7 +248,7 @@ impl CallbackTrait for Picture {
         };
         let pixels = |points: f32| (points * screen.pixels_per_point).round();
         let size = [self.pane.width(), self.pane.height()];
-        let size = size.map(|points| (pixels(points) as u32).max(1));
+        let size = size.map(|points| pixels(points) as u32);
         let drawn = match kept.drawn.take() {
             Some(drawn) if drawn.size == size => drawn,
             _ => kept.textures(device, size),

@@ -56,7 +56,7 @@ fn box_corner(@builtin(vertex_index) index: u32, box: Box) -> Seen {
 
 @fragment
 fn box_colour(seen: Seen) -> @location(0) vec4<f32> {
-    let pixel = max(fwidth(seen.on_face), vec2(1e-6));
+    let pixel = fwidth(seen.on_face);
     let to_edge = min(seen.on_face, seen.face_size - seen.on_face) / pixel;
     let nearest = min(to_edge.x, to_edge.y);
     // How far along the nearer edge this is.
