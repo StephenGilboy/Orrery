@@ -1499,7 +1499,9 @@ mod serving {
         let (count, arm, wait) = (told.clone(), armed.clone(), [held.clone(), go.clone()]);
         let service = Service::new(data.clone(), move || {
             if arm.load(Ordering::SeqCst) > 0 && count.fetch_add(1, Ordering::SeqCst) == 0 {
-                wait.iter().for_each(|barrier| drop(barrier.wait()));
+                for barrier in &wait {
+                    barrier.wait();
+                }
             }
         });
         service.open_repository(world.repository.folder()).unwrap();

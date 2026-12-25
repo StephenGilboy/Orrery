@@ -119,12 +119,14 @@ impl Places {
         // On macOS it has this from the listener.
         stream.set_nonblocking(false)?;
         let Some(place) = self.take(&stream)? else {
-            return refuse(&stream);
+            refuse(&stream);
+            return Ok(());
         };
         let service = service.clone();
         let connection = thread::Builder::new().name("narrator connection".to_owned());
         let answer = move || {
-            // Dropped before the stream, so whoever sees the end of it finds a place.
+            // Let go when this ends, however it does. The second handle goes with it, so whoever
+            // sees the end of the connection finds a place.
             let place = place;
             // Its end is all there is to know: whoever was there is gone.
             let _ = answer(&service, &stream, &place.of.closed);
@@ -192,9 +194,9 @@ fn answer(service: &Service, stream: &UnixStream, closed: &AtomicBool) -> io::Re
     Ok(())
 }
 
-/// Says that there is no place, without waiting for whoever it is.
-fn refuse(stream: &UnixStream) -> io::Result<()> {
-    stream.set_nonblocking(true)?;
+/// Says that there is no place. It doesn't have to wait for whoever it is, because a connection
+/// that is new holds more than this.
+fn refuse(stream: &UnixStream) {
     let words = format!("{CONNECTIONS} programs are connected already, and no more can be");
     let busy = Reply::Refused(Refusal {
         reason: Reason::Busy,
@@ -202,7 +204,6 @@ fn refuse(stream: &UnixStream) -> io::Result<()> {
     });
     // It may be gone.
     let _ = write(stream, &busy);
-    Ok(())
 }
 
 /// Writes as it goes, so that there is no second copy of a large answer.
@@ -211,4 +212,62 @@ fn write(stream: &UnixStream, reply: &Reply) -> io::Result<()> {
     serde_json::to_writer(&mut to, reply)?;
     to.write_all(b"\n")?;
     to.flush()
+}
+
+/// A test from outside can't make the system refuse a connection.
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::SocketAddr;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Handles as many connections as there are kinds, each failing with its own, and gives the
+    /// time between them.
+    fn times(kinds: &[ErrorKind]) -> Vec<Duration> {
+        let path = std::env::temp_dir().join(format!("orrery-a{}.sock", kinds.len()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).unwrap();
+        let address = SocketAddr::from_pathname(&path).unwrap();
+        let connect = || UnixStream::connect_addr(&address).unwrap();
+        let _clients: Vec<_> = kinds.iter().map(|_| connect()).collect();
+        let (stop, stopped) = UnixStream::pair().unwrap();
+        let (mut stop, mut left) = (Some(stop), kinds.iter());
+        let mut last = Instant::now();
+        let mut times = Vec::new();
+        accept(&listener, &stopped, |_| {
+            times.push(last.elapsed());
+            last = Instant::now();
+            let kind = *left.next().unwrap();
+            if left.len() == 0 {
+                stop = None;
+            }
+            Err(kind.into())
+        });
+        times.push(last.elapsed());
+        std::fs::remove_file(&path).unwrap();
+        times
+    }
+
+    #[test]
+    fn after_a_connection_that_the_system_refuses_it_waits_but_not_with_its_end() {
+        let second = Duration::from_secs(1);
+        let times = times(&[ErrorKind::Other, ErrorKind::OutOfMemory]);
+        assert!(times[0] < second);
+        assert!(times[1] >= second);
+        assert!(times[2] < second, "{times:?}");
+    }
+
+    #[test]
+    fn it_does_not_wait_for_one_that_is_gone_again() {
+        let gone = [
+            ErrorKind::WouldBlock,
+            ErrorKind::Interrupted,
+            ErrorKind::ConnectionAborted,
+            // After the last one it would not wait whatever it was.
+            ErrorKind::WouldBlock,
+        ];
+        let times = times(&gone);
+        assert!(times.iter().sum::<Duration>() < Duration::from_secs(1));
+    }
 }
