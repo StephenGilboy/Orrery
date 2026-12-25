@@ -3,6 +3,7 @@ id: SVC-0002
 context: service
 epic: SVC
 title: The Snapshot of a Commit
+status: done
 type: shell
 wave: 3
 branch: story/SVC-0002-snapshot

@@ -8,19 +8,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, Once};
+use std::sync::{Condvar, Mutex, Once};
+use std::thread::{self, ThreadId};
+use std::time::Duration;
 
 use core_rules::model::{
     BlobId, CommitId, Function, Indexer, IndexerTag, LineRange, PackageKind, ParsedFile, RepoPath,
     Snapshot,
 };
 use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
-use git::repo::{RepoError, Repository};
+use git::repo::{ByteCount, RepoError, Repository};
 use index::functions::rust::RustIndexer;
 use index::functions::typescript::TypeScriptIndexer;
 use index::packages::is_manifest;
+use proptest::prelude::*;
 use service::snapshot::{
-    ReadSnapshot, SnapshotError, SnapshotRun, read_snapshot, read_snapshot_with,
+    Limits, ReadSnapshot, SnapshotError, SnapshotRun, read_snapshot, read_snapshot_with,
 };
 use store::cache::{Cache, CacheError, CacheKey};
 
@@ -75,7 +78,7 @@ impl Noting {
 
     fn read(&self, fixture: &Fixture, commit: &CommitId, cache: &mut Opened) -> ReadSnapshot {
         let repository = Repository::open(fixture.folder()).unwrap();
-        read_snapshot_with(&repository, commit, cache, &[self]).unwrap()
+        read_snapshot_with(&repository, commit, cache, &[self], Limits::default()).unwrap()
     }
 }
 
@@ -251,6 +254,9 @@ mod security {
         assert_eq!(lines.len(), 1);
         assert!(!lines[0].contains("secret"), "{}", lines[0]);
         assert!(!lines[0].contains('\n'));
+        // Nor does any line that doesn't name the Commit.
+        let all = LINES.0.lock().unwrap();
+        assert!(all.iter().all(|line| !line.contains("secret")));
     }
 }
 
@@ -414,15 +420,19 @@ mod contents {
         }
     }
 
+    /// Its lines are in the cache, so it is asked for only as a manifest.
     #[test]
-    fn given_no_cache_then_the_error_is_the_caches() {
-        let mut fixture = Fixture::new().unwrap();
-        let commit = fixture.commit(&[], "all", &everything(RUST)).unwrap();
+    fn given_a_manifest_that_went_missing_after_its_lines_were_stored_then_that_is_an_error() {
+        let (mut fixture, folder) = (Fixture::new().unwrap(), Folder::new());
+        let manifest = [FixtureFile::file("package.json", "{}")];
+        let commit = fixture.commit(&[], "one", &manifest).unwrap();
         let repository = Repository::open(fixture.folder()).unwrap();
-        let mut cache = Cache::open(&fixture.folder().join("nowhere"));
-        let error = cache.as_ref().unwrap_err().clone();
-        let given = read_snapshot(&repository, &commit, &mut cache);
-        assert_eq!(given.unwrap_err(), SnapshotError::Cache(error));
+        let given = read_snapshot(&repository, &commit, &mut folder.cache()).unwrap();
+        let blob = given.snapshot.files()[0].blob();
+        take_away(&fixture, [blob]);
+        let given = read_snapshot(&repository, &commit, &mut folder.cache());
+        let expected = SnapshotError::Repo(RepoError::MissingObject(blob.to_string()));
+        assert_eq!(given.unwrap_err(), expected);
     }
 }
 
@@ -515,7 +525,13 @@ mod what_is_parsed {
         let commit = fixture.commit(&[], "one", &files).unwrap();
         let repository = Repository::open(fixture.folder()).unwrap();
         let indexers: [&(dyn Indexer + Sync); 3] = [&TypeScriptIndexer, &RustIndexer, &Never];
-        let given = read_snapshot_with(&repository, &commit, &mut folder.cache(), &indexers);
+        let given = read_snapshot_with(
+            &repository,
+            &commit,
+            &mut folder.cache(),
+            &indexers,
+            Limits::default(),
+        );
         assert_eq!(given.unwrap().snapshot.functions().len(), 2);
     }
 
@@ -569,6 +585,577 @@ mod what_is_parsed {
             (too_large, ParsedFile::too_large()),
         ];
         assert_eq!(stored, BTreeMap::from(expected));
+    }
+}
+
+mod a_cache_that_fails {
+    use super::*;
+
+    const JOURNAL: &str = "cache.sqlite-journal";
+
+    /// Everything but the problem of the cache is as it would be with one that works.
+    fn is_complete(given: &ReadSnapshot, folder: &Folder, commit: &CommitId, fixture: &Fixture) {
+        let expected = read(fixture, commit).unwrap();
+        let expected = &expected.snapshot;
+        assert_eq!(given.snapshot.packages(), expected.packages());
+        assert_eq!(given.snapshot.files(), expected.files());
+        assert_eq!(given.snapshot.functions(), expected.functions());
+        assert!(given.without_functions.is_empty());
+        let [problem] = given.snapshot.problems() else {
+            panic!("{:?}", given.snapshot.problems());
+        };
+        let reason = problem.what.strip_prefix("the cache can't be used: ");
+        assert!(reason.is_some_and(|reason| !reason.is_empty()));
+        assert_eq!(problem.place, folder.0.display().to_string());
+        assert_eq!(problem.count.get(), 1);
+    }
+
+    fn with_everything() -> (Fixture, CommitId, Folder) {
+        let mut fixture = Fixture::new().unwrap();
+        let commit = fixture.commit(&[], "all", &everything(RUST)).unwrap();
+        (fixture, commit, Folder::new())
+    }
+
+    #[test]
+    fn given_one_that_cant_be_opened_then_the_snapshot_is_complete_and_says_so() {
+        let (fixture, commit, folder) = with_everything();
+        fs::create_dir(folder.0.join("cache.sqlite")).unwrap();
+        let (indexer, mut cache) = (Noting::default(), folder.cache());
+        // The next Snapshot has the same handle and has to say it too.
+        for _ in 0..2 {
+            let given = indexer.read(&fixture, &commit, &mut cache);
+            is_complete(&given, &folder, &commit, &fixture);
+            assert_eq!(numbers(&given.run), [15, 17, 4, 0]);
+        }
+    }
+
+    #[test]
+    fn given_one_that_cant_be_read_then_all_is_parsed_and_its_error_stays_in_its_place() {
+        let (fixture, commit, folder) = with_everything();
+        let indexer = Noting::default();
+        let mut cache = folder.cache();
+        indexer.read(&fixture, &commit, &mut cache);
+        fs::create_dir(folder.0.join(JOURNAL)).unwrap();
+        let given = indexer.read(&fixture, &commit, &mut cache);
+        is_complete(&given, &folder, &commit, &fixture);
+        assert_eq!(numbers(&given.run), [15, 17, 4, 0]);
+
+        // It isn't tried again, though now it would work. Opened anew, it does.
+        fs::remove_dir(folder.0.join(JOURNAL)).unwrap();
+        assert!(cache.is_err());
+        let given = indexer.read(&fixture, &commit, &mut cache);
+        is_complete(&given, &folder, &commit, &fixture);
+        let given = indexer.read(&fixture, &commit, &mut folder.cache());
+        assert_eq!(numbers(&given.run), [15, 4, 0, 13]);
+        assert!(given.snapshot.problems().is_empty());
+    }
+
+    /// Something gets in the way after the cache was read and before it is written.
+    #[test]
+    fn given_one_that_cant_be_written_then_the_snapshot_is_complete_and_nothing_is_stored() {
+        struct InTheWay(PathBuf);
+        impl Indexer for InTheWay {
+            fn tag(&self, path: &RepoPath) -> Option<IndexerTag> {
+                RustIndexer.tag(path)
+            }
+            fn parse(&self, path: &RepoPath, bytes: &[u8]) -> Option<ParsedFile> {
+                fs::create_dir(&self.0).unwrap();
+                RustIndexer.parse(path, bytes)
+            }
+        }
+        let (mut fixture, folder) = (Fixture::new().unwrap(), Folder::new());
+        let one = [FixtureFile::file("a.rs", RUST)];
+        let commit = fixture.commit(&[], "one", &one).unwrap();
+        let journal = folder.0.join(JOURNAL);
+        let repository = Repository::open(fixture.folder()).unwrap();
+        let (indexer, mut cache) = (InTheWay(journal.clone()), folder.cache());
+        let limits = Limits::default();
+        let given = read_snapshot_with(&repository, &commit, &mut cache, &[&indexer], limits);
+        is_complete(&given.unwrap(), &folder, &commit, &fixture);
+        assert!(cache.is_err());
+
+        fs::remove_dir(journal).unwrap();
+        let again = Noting::default().read(&fixture, &commit, &mut folder.cache());
+        assert_eq!(numbers(&again.run), [1, 1, 1, 0]);
+    }
+}
+
+/// Reads a Snapshot with a new cache and with these limits.
+fn read_within(fixture: &Fixture, commit: &CommitId, limits: Limits) -> ReadSnapshot {
+    let folder = Folder::new();
+    let repository = Repository::open(fixture.folder()).unwrap();
+    let indexers: [&(dyn Indexer + Sync); 2] = [&RustIndexer, &TypeScriptIndexer];
+    let cache = &mut folder.cache();
+    read_snapshot_with(&repository, commit, cache, &indexers, limits).unwrap()
+}
+
+fn functions_within(bytes: usize) -> Limits {
+    Limits {
+        functions: ByteCount::new(bytes as u64),
+        ..Limits::default()
+    }
+}
+
+fn manifests_within(bytes: usize) -> Limits {
+    Limits {
+        manifests: ByteCount::new(bytes as u64),
+        ..Limits::default()
+    }
+}
+
+mod security_limits {
+    use super::*;
+
+    const LEFT_OUT: &str =
+        ".: Files are without their Functions: those of all Files take too much memory";
+
+    /// Each Commit fits exactly, and has one File too many with a byte less.
+    #[test]
+    fn given_functions_and_problems_past_the_limit_then_the_file_has_its_lines_and_is_named() {
+        let long = "p".repeat(3_999) + "/a.rs";
+        let two = "fn one() {}\nfn eleven() {}\n";
+        let cases = [
+            // Two Functions: each its name, its path and 100.
+            (vec![("a.rs", two)], 3 + 6 + 2 * 104),
+            (vec![(&*long, two)], 3 + 6 + 2 * 4_104),
+            // One blob at three paths of 1, 2 and 3 letters and an ending.
+            (
+                vec![("a.rs", two), ("bb.rs", two), ("ccc.rs", two)],
+                3 * 217 + 2 * 3,
+            ),
+            // A problem and no Function.
+            (vec![("a.rs", ")\n")], 104),
+            (vec![("a.rs", ")\n"), ("b.rs", ")\n")], 208),
+            // Both.
+            (vec![("a.rs", "fn f() {}\n)\n")], 105 + 104),
+        ];
+        for (files, exactly) in cases {
+            let mut fixture = Fixture::new().unwrap();
+            let written: Vec<_> = files
+                .iter()
+                .map(|(path, text)| FixtureFile::file(path, text))
+                .collect();
+            let commit = fixture.commit(&[], "one", &written).unwrap();
+            let whole = read_within(&fixture, &commit, Limits::default());
+            assert!(whole.without_functions.is_empty());
+            let exact = read_within(&fixture, &commit, functions_within(exactly));
+            assert_eq!(exact.snapshot, whole.snapshot);
+
+            let less = read_within(&fixture, &commit, functions_within(exactly - 1));
+            assert_eq!(less.snapshot.files(), whole.snapshot.files());
+            // The paths of one blob are taken in their order.
+            let last = path(files.last().unwrap().0);
+            assert_eq!(less.without_functions, BTreeSet::from([last.clone()]));
+            let others = whole.snapshot.functions().iter();
+            let others: Vec<_> = others.filter(|f| f.id.path != last).cloned().collect();
+            assert_eq!(less.snapshot.functions(), others);
+            let named: Vec<_> = problems(&less.snapshot)
+                .into_iter()
+                .filter(|problem| !problem.starts_with("a.rs: places"))
+                .collect();
+            assert_eq!(named, [format!("{LEFT_OUT} (1)")]);
+        }
+    }
+
+    #[test]
+    fn given_a_file_that_does_not_fit_then_a_smaller_one_after_it_is_still_taken() {
+        let mut fixture = Fixture::new().unwrap();
+        let large = (0..8).map(|n| {
+            (
+                format!("large{n}.rs"),
+                format!("fn f() {{}} // {n}\nfn g() {{}}\n"),
+            )
+        });
+        let small = ("small.rs".to_owned(), "fn f() {}\n".to_owned());
+        let files: Vec<_> = large
+            .chain([small])
+            .map(|(path, text)| FixtureFile::file(&path, text))
+            .collect();
+        let commit = fixture.commit(&[], "nine", &files).unwrap();
+        let given = read_within(&fixture, &commit, functions_within(109));
+        assert_eq!(given.snapshot.functions().len(), 1);
+        assert_eq!(given.snapshot.functions()[0].id.path, path("small.rs"));
+        assert_eq!(problems(&given.snapshot), [format!("{LEFT_OUT} (8)")]);
+        assert_eq!(given.without_functions.len(), 8);
+        // They are taken by their ids, and one that is too large does come first.
+        let small = given.snapshot.file(&path("small.rs")).unwrap().blob();
+        assert!(
+            given
+                .snapshot
+                .files()
+                .iter()
+                .any(|file| file.blob() < small)
+        );
+    }
+
+    #[test]
+    fn given_one_blob_whose_first_path_does_not_fit_then_a_shorter_one_after_it_is_still_taken() {
+        let mut fixture = Fixture::new().unwrap();
+        let files = ["long.rs", "z.rs"].map(|path| FixtureFile::file(path, "fn f() {}\n"));
+        let commit = fixture.commit(&[], "two", &files).unwrap();
+        let given = read_within(&fixture, &commit, functions_within(1 + 100 + 4));
+        assert_eq!(given.snapshot.files().len(), 2);
+        assert_eq!(given.without_functions, BTreeSet::from([path("long.rs")]));
+        let [function] = given.snapshot.functions() else {
+            panic!("{:?}", given.snapshot.functions());
+        };
+        assert_eq!(function.id.path, path("z.rs"));
+    }
+
+    #[test]
+    fn given_no_answer_and_no_room_then_the_file_is_counted_once() {
+        let (mut fixture, folder) = (Fixture::new().unwrap(), Folder::new());
+        let files = [FixtureFile::file("a.rs", RUST)];
+        let commit = fixture.commit(&[], "one", &files).unwrap();
+        let indexer = Noting::default();
+        indexer.has_no_answer.store(true, Ordering::Relaxed);
+        let repository = Repository::open(fixture.folder()).unwrap();
+        for (bytes, whose) in [(104, "a.rs: its Functions are missing"), (103, LEFT_OUT)] {
+            let cache = &mut folder.cache();
+            let limits = functions_within(bytes);
+            let given = read_snapshot_with(&repository, &commit, cache, &[&indexer], limits);
+            let given = given.unwrap();
+            assert_eq!(given.without_functions, BTreeSet::from([path("a.rs")]));
+            let problems = problems(&given.snapshot);
+            assert_eq!(problems.len(), 1);
+            assert!(problems[0].starts_with(whose), "{problems:?}");
+        }
+    }
+
+    /// What a manifest takes from the limit.
+    fn cost((path, text): &(String, String)) -> usize {
+        1_000 + 10 * path.len() + text.len()
+    }
+
+    fn commit(fixture: &mut Fixture, manifests: &[(String, String)]) -> CommitId {
+        let files = manifests.iter();
+        let files: Vec<_> = files
+            .map(|(path, text)| FixtureFile::file(path, text))
+            .collect();
+        fixture.commit(&[], "manifests", &files).unwrap()
+    }
+
+    const UNREAD: &str = ".: manifests were not read: all of them take too much memory";
+
+    #[test]
+    fn given_manifests_past_the_limit_then_those_nearest_the_root_are_read_and_the_rest_counted() {
+        let crates = "[workspace]\nmembers = [\"b\", \"A/deep/a\"]\n";
+        let named = |name: &str| format!("[package]\nname = \"{name}\"\n");
+        // In the order in which they are to be read. By path, the deep ones come first.
+        let manifests = [
+            ("Cargo.toml", crates.to_owned()),
+            ("package.json", "{}".to_owned()),
+            ("b/Cargo.toml", named("b")),
+            ("A/deep/package.json", "{}".to_owned()),
+            ("A/deep/a/Cargo.toml", named("a")),
+        ]
+        .map(|(path, text)| (path.to_owned(), text));
+        let mut fixture = Fixture::new().unwrap();
+        let commit = commit(&mut fixture, &manifests);
+        let costs: Vec<usize> = manifests.iter().map(cost).collect();
+        let named = |given: &ReadSnapshot| -> Vec<String> {
+            let packages = given.snapshot.packages().iter().skip(1);
+            packages.map(|package| package.name().to_owned()).collect()
+        };
+
+        let all = costs.iter().sum::<usize>();
+        let given = read_within(&fixture, &commit, manifests_within(all));
+        assert_eq!(named(&given), ["a", "b"]);
+        assert_eq!(problems(&given.snapshot), [""; 0]);
+        assert_eq!(numbers(&given.run)[1], 9);
+
+        let given = read_within(&fixture, &commit, manifests_within(all - 1));
+        assert_eq!(named(&given), ["b"]);
+        let deep = "A/deep/a/Cargo.toml: it was not read (1)".to_owned();
+        assert_eq!(
+            problems(&given.snapshot),
+            [deep.clone(), format!("{UNREAD} (1)")]
+        );
+
+        // Room for three. The fourth is no Package, so only its number tells of it.
+        let three = costs[..3].iter().sum::<usize>();
+        let given = read_within(&fixture, &commit, manifests_within(three));
+        assert_eq!(named(&given), ["b"]);
+        assert_eq!(problems(&given.snapshot), [deep, format!("{UNREAD} (2)")]);
+        // The fourth had to be read to know that. The fifth was not.
+        assert_eq!(numbers(&given.run)[1], 8);
+        // Their lines don't depend on it.
+        assert_eq!(given.snapshot.files().len(), 5);
+        assert!(
+            given
+                .snapshot
+                .files()
+                .iter()
+                .all(|file| file.lines().get() > 0)
+        );
+    }
+
+    #[test]
+    fn given_many_empty_manifests_or_long_paths_then_those_count_too() {
+        let many = |n: usize| (format!("{n:02}/package.json"), String::new());
+        let many: Vec<_> = (0..20).map(many).collect();
+        let long = |n: usize| {
+            (
+                format!("{n:02}/{}/package.json", "p".repeat(999)),
+                String::new(),
+            )
+        };
+        let long: Vec<_> = (0..20).map(long).collect();
+        for manifests in [many, long] {
+            let mut fixture = Fixture::new().unwrap();
+            let commit = commit(&mut fixture, &manifests);
+            let ten = 10 * cost(&manifests[0]);
+            for (limit, left_out) in [(2 * ten, 0), (ten, 10), (ten - 1, 11)] {
+                let given = read_within(&fixture, &commit, manifests_within(limit));
+                let expected = (left_out > 0).then(|| format!("{UNREAD} ({left_out})"));
+                assert_eq!(problems(&given.snapshot), Vec::from_iter(expected));
+            }
+        }
+    }
+}
+
+mod batches {
+    use super::*;
+
+    /// Takes a blob out of the Repository when it is first given a File. If that blob was read
+    /// before, nobody misses it.
+    struct TakesAway(Mutex<Option<PathBuf>>);
+
+    impl Indexer for TakesAway {
+        fn tag(&self, path: &RepoPath) -> Option<IndexerTag> {
+            RustIndexer.tag(path)
+        }
+
+        fn parse(&self, path: &RepoPath, bytes: &[u8]) -> Option<ParsedFile> {
+            if let Some(blob) = self.0.lock().unwrap().take() {
+                fs::remove_file(blob).unwrap();
+            }
+            RustIndexer.parse(path, bytes)
+        }
+    }
+
+    /// A Commit of so many Files of 23 bytes with a Function of 1 letter each, and their blobs in
+    /// the order in which they are read.
+    fn with_files(count: usize) -> (Fixture, CommitId, Vec<BlobId>) {
+        let mut fixture = Fixture::new().unwrap();
+        let file = |n| FixtureFile::file(&format!("{n}.rs"), format!("fn f() {{}} // {n:09}\n"));
+        let files: Vec<_> = (0..count).map(file).collect();
+        let commit = fixture.commit(&[], "many", &files).unwrap();
+        let repository = Repository::open(fixture.folder()).unwrap();
+        let listed = repository.tree(&commit).unwrap().files;
+        let mut blobs: Vec<_> = listed.into_iter().map(|file| file.blob).collect();
+        blobs.sort();
+        (fixture, commit, blobs)
+    }
+
+    /// Whether this blob is read before the first File is parsed.
+    fn is_in_the_first_batch(
+        (fixture, commit, blobs): &(Fixture, CommitId, Vec<BlobId>),
+        at: usize,
+        limit: u64,
+        cache: &mut Opened,
+    ) -> bool {
+        let (folder, name) = blobs[at].as_str().split_at(2);
+        let objects = fixture.folder().join(".git/objects");
+        let indexer = TakesAway(Mutex::new(Some(objects.join(folder).join(name))));
+        let repository = Repository::open(fixture.folder()).unwrap();
+        let limits = Limits {
+            batch: ByteCount::new(limit),
+            ..Limits::default()
+        };
+        match read_snapshot_with(&repository, commit, cache, &[&indexer], limits) {
+            Ok(given) => {
+                assert_eq!(given.snapshot.functions().len(), blobs.len());
+                true
+            }
+            Err(error) => {
+                let gone = RepoError::MissingObject(blobs[at].to_string());
+                assert_eq!(error, SnapshotError::Repo(gone));
+                false
+            }
+        }
+    }
+
+    /// A cache that has the File with this blob, and no other.
+    fn with_one_stored(blob: &BlobId) -> Folder {
+        let folder = Folder::new();
+        let key = CacheKey {
+            blob: blob.clone(),
+            tag: RustIndexer.tag(&path("a.rs")).unwrap(),
+        };
+        let text = format!("fn f() {{}} // {:09}\n", 0);
+        let parsed = RustIndexer.parse(&path("a.rs"), text.as_bytes());
+        let mut cache = folder.cache().unwrap();
+        cache.put([(&key, &parsed.unwrap())]).unwrap();
+        folder
+    }
+
+    #[test]
+    fn a_batch_ends_at_64_contents() {
+        for (at, is_in) in [(63, true), (64, false)] {
+            // Whether the first one is parsed or comes from the cache makes no difference.
+            for is_stored in [false, true] {
+                let commit = with_files(65);
+                let first = is_stored.then(|| with_one_stored(&commit.2[0]));
+                let folder = first.unwrap_or_else(Folder::new);
+                let cache = &mut folder.cache();
+                assert_eq!(is_in_the_first_batch(&commit, at, u64::MAX, cache), is_in);
+            }
+        }
+    }
+
+    #[test]
+    fn a_batch_ends_once_it_holds_25_times_the_bytes_of_its_files() {
+        // Two Files reach the first limit and stay just below the second.
+        for (limit, third_is_in) in [(2 * 25 * 23, false), (2 * 25 * 23 + 1, true)] {
+            let given = is_in_the_first_batch(&with_files(3), 2, limit, &mut Folder::new().cache());
+            assert_eq!(given, third_is_in);
+        }
+    }
+
+    #[test]
+    fn a_file_from_the_cache_counts_with_its_functions() {
+        // A File in the cache holds its Function's name and 100 bytes, the second one its text.
+        for (limit, third_is_in) in [(101 + 25 * 23, false), (101 + 25 * 23 + 1, true)] {
+            let commit = with_files(3);
+            let folder = with_one_stored(&commit.2[0]);
+            let given = is_in_the_first_batch(&commit, 2, limit, &mut folder.cache());
+            assert_eq!(given, third_is_in);
+        }
+    }
+
+    /// Waits in each parse until two threads are in one.
+    #[derive(Default)]
+    struct Together {
+        inside: Mutex<u32>,
+        came: Condvar,
+        panics_beside: Option<ThreadId>,
+    }
+
+    impl Indexer for Together {
+        fn tag(&self, path: &RepoPath) -> Option<IndexerTag> {
+            RustIndexer.tag(path)
+        }
+
+        fn parse(&self, path: &RepoPath, bytes: &[u8]) -> Option<ParsedFile> {
+            let mut inside = self.inside.lock().unwrap();
+            *inside += 1;
+            self.came.notify_all();
+            let long = Duration::from_secs(20);
+            let (inside, _) = self
+                .came
+                .wait_timeout_while(inside, long, |inside| *inside < 2)
+                .unwrap();
+            assert_eq!(*inside, 2);
+            drop(inside);
+            if self
+                .panics_beside
+                .is_some_and(|it| it != thread::current().id())
+            {
+                panic!("a fault in an Indexer");
+            }
+            RustIndexer.parse(path, bytes)
+        }
+    }
+
+    fn read_together(indexer: &Together) -> ReadSnapshot {
+        let (fixture, commit, _) = with_files(2);
+        let repository = Repository::open(fixture.folder()).unwrap();
+        let cache = &mut Folder::new().cache();
+        read_snapshot_with(&repository, &commit, cache, &[indexer], Limits::default()).unwrap()
+    }
+
+    fn has_one_core() -> bool {
+        thread::available_parallelism().is_ok_and(|cores| cores.get() == 1)
+    }
+
+    #[test]
+    fn two_files_are_parsed_at_the_same_time() {
+        if !has_one_core() {
+            let given = read_together(&Together::default());
+            assert_eq!(given.snapshot.functions().len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_panic_of_an_indexer_on_another_thread_reaches_the_caller() {
+        if !has_one_core() {
+            let indexer = Together {
+                panics_beside: Some(thread::current().id()),
+                ..Together::default()
+            };
+            let read = std::panic::AssertUnwindSafe(|| read_together(&indexer));
+            let panic = std::panic::catch_unwind(read).unwrap_err();
+            assert_eq!(panic.downcast_ref(), Some(&"a fault in an Indexer"));
+        }
+    }
+
+    /// Pieces of Files with none, one and two Functions, in both languages, and with mistakes.
+    fn any_files() -> impl Strategy<Value = Vec<(String, String)>> {
+        let ending = prop::sample::select(vec!["rs", "ts", "md"]);
+        let piece = prop::sample::select(vec![
+            "fn f() {}\n",
+            "function g() {}\n",
+            ")\n",
+            "// text\n",
+            "\0",
+        ]);
+        let text = prop::collection::vec(piece, 0..4).prop_map(|pieces| pieces.concat());
+        let files = prop::collection::vec((ending, text), 0..12);
+        files.prop_map(|files| {
+            let named = files.into_iter().enumerate();
+            named
+                .map(|(n, (ending, text))| (format!("{n}.{ending}"), text))
+                .collect()
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        #[test]
+        fn a_snapshot_is_the_same_whatever_the_cache_had_and_however_large_a_batch_is(
+            files in any_files(),
+            functions in 0_u64..1_500,
+            batch in 0_u64..1_000,
+        ) {
+            let mut fixture = Fixture::new().unwrap();
+            let written = files.iter().map(|(path, text)| FixtureFile::file(path, text));
+            let commit = fixture.commit(&[], "any", &written.collect::<Vec<_>>()).unwrap();
+            // Some of its Files are in the cache already.
+            let some = files.iter().step_by(2);
+            let some = some.map(|(path, text)| FixtureFile::file(path, text));
+            let earlier = fixture.commit(&[], "some", &some.collect::<Vec<_>>()).unwrap();
+            let repository = Repository::open(fixture.folder()).unwrap();
+            let indexers: [&(dyn Indexer + Sync); 2] = [&RustIndexer, &TypeScriptIndexer];
+            let read = |commit: &CommitId, cache: &mut Opened, batch: u64| {
+                let limits = Limits {
+                    functions: ByteCount::new(functions),
+                    batch: ByteCount::new(batch),
+                    ..Limits::default()
+                };
+                read_snapshot_with(&repository, commit, cache, &indexers, limits).unwrap()
+            };
+
+            let folder = Folder::new();
+            let whole = read(&commit, &mut folder.cache(), u64::MAX);
+            let other = Folder::new();
+            read(&earlier, &mut other.cache(), batch);
+            for given in [
+                read(&commit, &mut folder.cache(), batch),
+                read(&commit, &mut other.cache(), batch),
+                read(&commit, &mut Folder::new().cache(), batch),
+            ] {
+                prop_assert_eq!(&given.snapshot, &whole.snapshot);
+                prop_assert_eq!(&given.without_functions, &whole.without_functions);
+            }
+            let without = read(&commit, &mut Cache::open(&folder.0.join("nowhere")), batch);
+            prop_assert_eq!(without.snapshot.files(), whole.snapshot.files());
+            prop_assert_eq!(without.snapshot.functions(), whole.snapshot.functions());
+            prop_assert_eq!(&without.without_functions, &whole.without_functions);
+            let problems = without.snapshot.problems().len();
+            prop_assert_eq!(problems, whole.snapshot.problems().len() + 1);
+        }
     }
 }
 
