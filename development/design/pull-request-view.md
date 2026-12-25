@@ -89,7 +89,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 
 - Until the diff is there: `Reading the diff`. If it can't be read: `The diff can't be read: `, the reason, and the button `Try again`, which Tab reaches after the bar.
 - The keys (D-95): with the focus on it, Up and Down go by three rows, Page Up and Page Down by its height less two rows, and Left and Right to the Step before and after. The same keys do the same on the bar and the checkboxes. Tab goes to the pane after the buttons of the steps, then to the bar and to each checkbox, which comes into view. A click gives the pane the focus.
-- In the accessibility tree it is a group, `Diff of Step 1 of 3`, with the paths and lines in view, such as `+    let x = 1;`. Every checkbox of the Step is in it, in view or not, such as `claims_for_routed, body changed, +3 −8`.
+- In the accessibility tree it is a group, `Diff of Step 1 of 3`, with the paths and lines in view, such as `+    let x = 1;`. Every checkbox of the Step is in it, in view or not, such as `claims_for_routed, body changed, +3 −8`, with its File's path as its description.
 
 ### The bar above the diff
 

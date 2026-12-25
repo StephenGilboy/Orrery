@@ -164,7 +164,6 @@ fn lines(
     pressed: &mut Vec<Pressed>,
 ) {
     let mut ui = ui.new_child(UiBuilder::new().max_rect(room));
-    ui.shrink_clip_rect(room);
     let Read::Done(diff, hidden) = &pane.diff else {
         return;
     };
@@ -238,6 +237,10 @@ fn lines(
             let checkbox = ui.interact(place, pane_id.with(i), Sense::click());
             checkbox.widget_info(|| {
                 WidgetInfo::selected(Role::CheckBox, true, is_shown, told_change(file, change))
+            });
+            // Two Files can have changes of the same name.
+            ui.ctx().accesskit_node_builder(checkbox.id, |node| {
+                node.set_description(told(file.path.as_str()));
             });
             stops.push(checkbox.id);
             if checkbox.clicked() {

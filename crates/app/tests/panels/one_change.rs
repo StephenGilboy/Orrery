@@ -308,6 +308,24 @@ mod what_stands_there {
         };
         let scrolled = above(&mut window);
         assert!(inside(&scrolled) == inside(&picture));
+        // Up to the last row above the lines, wherever they are scrolled to.
+        let edge = window.top() as u32 - 1;
+        window.press(Key::PageDown);
+        assert!(window.diff()[1..].iter().all(|told| told == "+line"));
+        for _ in 0..6 {
+            let picture = window.picture();
+            let row = (1_010..1_430).map(|x| picture.get_pixel(x, edge).0);
+            assert!(row.clone().all(|pixel| pixel == look::PANE.to_array()));
+            window.harness.hover_at(pos2(1_200.0, 500.0));
+            window.harness.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -5.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            });
+            window.harness.run_steps(20);
+        }
     }
 
     /// Each row of it that has no room for all goes on in the next one.
@@ -520,6 +538,40 @@ mod choosing {
         diff.files[0].lines = FileLines::TooMuch;
         window.read(diff);
         assert!(window.diff()[2].starts_with("Lines are missing here: +3 −8."));
+    }
+
+    /// Going to a change is given up by any other choice.
+    #[test]
+    fn show_all_or_a_checkbox_before_the_lines_are_there_leaves_the_diff_where_it_is() {
+        let making = eight();
+        for (is_failed, is_all) in [(false, true), (true, true), (false, false)] {
+            let mut window = window_with(&making);
+            window.click("Previous change");
+            if is_failed {
+                let wanted = window.asks().pop().unwrap();
+                window.fail(&wanted);
+            }
+            if is_all {
+                window.click("Show all");
+            } else {
+                let (first, _) = window.boxes().swap_remove(0);
+                window.switch(&first);
+            }
+            window.serve_diff(&making);
+            assert_eq!(window.diff()[1], "src/a.rs", "{is_failed}, {is_all}");
+        }
+    }
+
+    #[test]
+    fn after_a_failure_try_again_still_goes_to_the_change() {
+        let making = eight();
+        let mut window = window_with(&making);
+        window.click("Previous change");
+        let wanted = window.asks().pop().unwrap();
+        window.fail(&wanted);
+        window.click("Try again");
+        window.serve_diff(&making);
+        assert_eq!(window.diff()[1], "+line");
     }
 
     #[test]
@@ -759,6 +811,25 @@ mod keys {
     }
 
     #[test]
+    fn a_press_and_its_repeats_in_one_slow_frame_count_once() {
+        let making = eight();
+        let mut window = window_with(&making);
+        window.focus("Next change");
+        for repeat in [false, true, true] {
+            window.harness.input_mut().events.push(egui::Event::Key {
+                key: Key::Space,
+                physical_key: None,
+                pressed: true,
+                repeat,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        window.harness.step();
+        window.key(Key::Space, true, true);
+        assert_eq!(shown(&window, &making), [0]);
+    }
+
+    #[test]
     fn tab_reaches_every_checkbox_in_order_and_brings_it_into_view() {
         // Between two Files with checkboxes are more lines than the pane has room for.
         let making = Making::of(vec![
@@ -907,6 +978,12 @@ mod security {
         assert_eq!(boxes[0].0, "one[U+202E]two_0, body changed, +1 −1");
         window.place_of("[U+202E]");
         let drawn = window.drawn();
+        // What happened to it stands after the end of the name.
+        let end = window.place_of("two_0");
+        let words = drawn
+            .iter()
+            .find(|(text, place)| text == "  body changed" && place.min.y == end.min.y);
+        assert!(words.unwrap().1.min.x > end.max.x - 1.0);
         assert!(drawn.iter().all(|(text, _)| !text.contains('\u{202e}')));
     }
 
@@ -927,13 +1004,64 @@ mod security {
         let lines_drawn = drawn.iter().filter(|(text, _)| text == "+1 −1").count();
         assert_eq!(lines_drawn, 1, "only the first row has them");
         assert!(its.iter().all(|(_, place)| place.max.x < lines.min.x));
-        // The keys lead through it, and to the other.
+        // The keys lead through it, and to the other. It is higher than the pane, so its checkbox
+        // is at the top.
         window.focus("Next change");
         window.press(Key::Tab);
+        window.press(Key::PageDown);
         window.press(Key::Tab);
+        let place = window.checkbox(&boxes[1].0).rect();
+        assert!((place.min.y - window.top()).abs() < 0.1, "{place}");
         assert_eq!(window.focused().as_ref(), Some(&boxes[1].0));
         window.press(Key::Space);
         assert_eq!(shown(&window, &making), [0]);
+    }
+
+    #[test]
+    fn of_a_name_the_tree_has_10_000_letters() {
+        let made = functions("src/a.rs", &"é".repeat(10_001), 2);
+        let window = window_with(&Making::of(vec![made]));
+        let expected = format!("{}…, body changed, +1 −1", "é".repeat(10_000));
+        assert_eq!(window.boxes()[0].0, expected);
+    }
+
+    #[test]
+    fn a_long_name_ends_before_the_longest_counts() {
+        let mut made = functions("src/a.rs", &"x".repeat(200), 1);
+        made.rows.push("+outside".to_owned());
+        let rows: Vec<_> = (0..12_000).map(|_| "+    more".to_owned()).collect();
+        made.rows.splice(1..1, rows);
+        made.functions[0].rows.end += 12_000;
+        let window = window_with(&Making::of(vec![made]));
+        let counts = window.place_of("+12001 −1");
+        // The lines have the name too.
+        let row = window.boxes()[0].0.clone();
+        let row = window.checkbox(&row).rect();
+        let drawn = window.drawn();
+        let names: Vec<_> = drawn
+            .iter()
+            .filter(|(text, place)| text.starts_with("xx") && row.contains(place.center()))
+            .collect();
+        assert!(names.len() > 2);
+        assert!(names.iter().all(|(_, place)| place.max.x < counts.min.x));
+    }
+
+    /// Two Files can have changes of the same name.
+    #[test]
+    fn a_checkbox_is_described_by_the_path_of_its_file() {
+        let made = |path| Made::new(path, 3, &[(2, &["+x"])]);
+        let window = window_with(&Making::of(vec![
+            made("src/a\u{202e}.rs"),
+            made("src/b.rs"),
+        ]));
+        let boxes = window.harness.query_all_by_role(Role::CheckBox);
+        let told: Vec<_> = boxes
+            .map(|node| node.accesskit_node().description())
+            .collect();
+        assert_eq!(
+            told,
+            ["src/a[U+202E].rs", "src/b.rs"].map(|path| Some(path.to_owned()))
+        );
     }
 
     #[test]

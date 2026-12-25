@@ -224,8 +224,15 @@ impl Panes {
             let pane = &mut self.diff;
             match press {
                 Pressed::Again => pane.asked = None,
-                Pressed::Switch(id) => pane.choice.switch(&id),
-                Pressed::All => pane.choice.show_all(),
+                // Where Next change was about to go doesn't count any more.
+                Pressed::Switch(id) => {
+                    pane.choice.switch(&id);
+                    pane.target = None;
+                }
+                Pressed::All => {
+                    pane.choice.show_all();
+                    pane.target = None;
+                }
                 Pressed::Only(id) => {
                     pane.choice.show_only(&id);
                     pane.target = Some(id);

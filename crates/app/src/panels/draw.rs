@@ -91,17 +91,21 @@ pub(super) fn small_width(ui: &Ui, name: &str) -> f32 {
 
 /// Whether it was pressed just now. A key that is held down presses it once.
 pub(super) fn is_pressed(ui: &Ui, response: &Response) -> bool {
-    let is_held = |event: &Event| {
-        matches!(
-            event,
-            Event::Key {
-                key: Key::Space | Key::Enter,
-                repeat: true,
-                ..
-            }
-        )
+    let is_repeated = |event: &Event| match event {
+        Event::Key {
+            key: Key::Space | Key::Enter,
+            pressed: true,
+            repeat,
+            ..
+        } => Some(*repeat),
+        _ => None,
     };
-    response.clicked() && !ui.input(|input| input.events.iter().any(is_held))
+    // In a slow frame the press and its first repeat can come together.
+    let is_held = ui.input(|input| {
+        let mut keys = input.events.iter().filter_map(is_repeated).peekable();
+        keys.peek().is_some() && keys.all(|is_repeated| is_repeated)
+    });
+    response.clicked() && !is_held
 }
 
 fn button_with(
