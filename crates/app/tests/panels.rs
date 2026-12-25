@@ -12,7 +12,7 @@ use app::panels::{Ask, Panes};
 use core_rules::steps::StepNumber;
 use core_rules::walk::{Command, WalkError};
 use egui::accesskit::{Live, Role, Toggled};
-use egui::{Key, Modifiers, Rect, Stroke, UiBuilder, pos2};
+use egui::{Key, Modifiers, Rect, Stroke, Theme, UiBuilder, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use egui_kittest::{Harness, Node};
@@ -47,6 +47,8 @@ struct Shown {
     state: PullRequestState,
     /// Whether there is a button beside the panes, as in the bar of the shell.
     has_a_button_beside: bool,
+    /// How much of the left of the pane is covered.
+    covered: f32,
 }
 
 struct Window {
@@ -77,6 +79,7 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 asked: Asked::default(),
                 state,
                 has_a_button_beside: false,
+                covered: 0.0,
             },
         );
     let mut window = Window {
@@ -98,7 +101,7 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         pos2(STEPS, all.max.y),
     );
     ui.scope_builder(UiBuilder::new().max_rect(steps), |ui| {
-        ui.set_clip_rect(steps);
+        ui.set_clip_rect(steps.with_min_x(shown.covered));
         shown.panes.show_steps(ui, &mut shown.asked);
     });
     if shown.has_a_button_beside {
@@ -241,6 +244,12 @@ impl Window {
         rings.next()
     }
 
+    /// The picture of the steps pane alone.
+    fn steps_pane(&mut self) -> RgbaImage {
+        let all = self.picture();
+        image::imageops::crop_imm(&all, 0, BAR as u32, STEPS as u32, 840).to_image()
+    }
+
     fn picture(&mut self) -> RgbaImage {
         self.harness.render().unwrap()
     }
@@ -298,9 +307,48 @@ mod the_steps_pane {
         };
         let state = after(&making.state(), Command::SetUnderstood(StepNumber::FIRST));
         let mut window = window(after(&state, move_to(2)));
-        let picture = window.picture();
-        let steps = image::imageops::crop_imm(&picture, 0, BAR as u32, STEPS as u32, 840);
-        assert_matches_stored(&steps.to_image(), window.is_the_gates_driver, "steps");
+        let picture = window.steps_pane();
+        assert_matches_stored(&picture, window.is_the_gates_driver, "steps");
+    }
+
+    /// The last Step of eight, so the list is scrolled to its end, after a command was refused.
+    #[test]
+    fn at_the_last_of_eight_steps_after_a_refusal_the_steps_pane_matches_the_stored_image() {
+        let mut window = window(after(&with_packages(8).state(), move_to(8)));
+        window.refuse(CommandError::Refused(WalkError::UnknownStep(step(9))));
+        let picture = window.steps_pane();
+        assert_matches_stored(&picture, window.is_the_gates_driver, "steps-last");
+    }
+
+    /// egui would shade the ends of a list that goes on, darkly if the system has a dark theme.
+    #[test]
+    fn nothing_shades_the_rows_at_the_ends_of_the_list() {
+        let mut window = window(after(&with_packages(20).state(), move_to(10)));
+        for theme in [Theme::Light, Theme::Dark] {
+            window.harness.ctx.set_theme(theme);
+            window.harness.run();
+            let picture = window.picture();
+            let list = window.harness.get_by_role(Role::ListBox).rect();
+            // To the right of the texts, where only the lines between the rows are.
+            let ends = (list.min.y as u32 + 2, list.max.y as u32 - 2);
+            for y in ends.0..ends.1 {
+                let pixel = picture.get_pixel(380, y).0;
+                let flat = [look::PANE, look::TILE, look::CURRENT_STEP];
+                let is_flat = flat.iter().any(|color| color.to_array() == pixel);
+                assert!(is_flat, "{theme:?}: {pixel:?} at {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn it_draws_nothing_outside_of_what_the_window_lets_it() {
+        let mut window = window(pull_request_565().state());
+        window.harness.state_mut().covered = 100.0;
+        window.harness.run();
+        for clipped in &window.harness.output().shapes {
+            let is_text = matches!(clipped.shape, egui::Shape::Text(_));
+            assert!(!is_text || clipped.clip_rect.min.x >= 100.0);
+        }
     }
 
     #[test]
@@ -430,6 +478,7 @@ mod walking {
         assert!(is_disabled(&window, "Back") && !is_disabled(&window, "Next step"));
         window.click("Back");
         assert_eq!(window.asked(), []);
+        assert_eq!(window.focused().as_deref(), Some("Back"));
 
         window.click("Next step");
         window.serve();
@@ -463,6 +512,20 @@ mod walking {
         assert_eq!(window.asked(), [Command::ClearUnderstood(step(1))]);
         window.someone_else_does(Command::ClearUnderstood(step(1)));
         assert!(window.tells("Understood 0 of 3"));
+    }
+
+    #[test]
+    fn understood_is_for_the_current_step_on_and_off() {
+        let mut window = window(pull_request_565().state());
+        window.someone_else_does(Command::SetUnderstood(step(1)));
+        window.someone_else_does(move_to(2));
+        window.click("Understood");
+        assert_eq!(window.asked(), [Command::SetUnderstood(step(2))]);
+        window.someone_else_does(Command::SetUnderstood(step(2)));
+        let id = window.harness.state().state.id().clone();
+        window.harness.state_mut().panes.answered(&id, Ok(()));
+        window.click("Understood");
+        assert_eq!(window.asked(), [Command::ClearUnderstood(step(2))]);
     }
 
     /// Of the bar, whose segments have the colour of what is done.
@@ -613,6 +676,8 @@ mod waiting {
         assert_eq!(after.len(), before.len() + 1);
 
         // It goes with the next command that is accepted, and not before.
+        window.someone_else_does(Command::SetUnderstood(step(3)));
+        assert!(window.tells(&reason));
         window.click("Next step");
         assert!(window.tells(&reason));
         window.serve();
@@ -743,6 +808,10 @@ mod keys_and_focus {
         assert_eq!(window.ring(), None);
         window.press(Key::ArrowRight);
         assert_eq!(window.asked(), []);
+
+        // Nor does the pane take it when someone else moves the Marker.
+        window.someone_else_does(move_to(2));
+        assert_eq!(window.focused().as_deref(), Some("Beside"));
     }
 
     #[test]
@@ -876,6 +945,7 @@ mod keys_and_focus {
         window.someone_else_does(Command::SetUnderstood(step(2)));
         assert_eq!(top(&window), first - 96.0);
         window.press(Key::ArrowRight);
+        assert_eq!(top(&window), first - 96.0, "it isn't answered yet");
         window.serve();
         assert_eq!(top(&window), first);
     }

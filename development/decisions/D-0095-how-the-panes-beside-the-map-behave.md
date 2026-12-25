@@ -14,7 +14,7 @@ What the steps pane and the diff pane do where D-54, D-73, D-85 and the design p
 
 **Characters that can't be drawn.** In both panes a character stands as its number, such as `[U+202E]`, if it is one of D-85's marks, a blank other than a space, or one that the fonts can't draw by itself, such as Chinese letters and most combining marks. The number is underlined and has a colour of its own, so the same letters in the text don't look like it. The accessibility tree has numbers for the marks and the blanks alone, and the real letters otherwise, and there a number can't be told from the same letters in the text.
 
-**What the diff doesn't tell apart.** A tab is drawn as four spaces. If every line shown of a File ends the Windows way, with a carriage return, those aren't shown; if only some do, theirs are. Letters that look alike, such as `Ω` and the sign for ohm, look alike here too. The code font joins some signs, such as `!=`, into one shape.
+**What the diff doesn't tell apart.** A tab is drawn as four spaces. If every line shown of a File ends the Windows way, with a carriage return, those aren't shown; if only some do, theirs are. Letters that look alike, such as `Ω` and the sign for ohm, look alike here too. The code font joins some signs, such as `!=`, into one shape, and the text font draws `->` and `=>` as arrows.
 
 **The end of a File.** A last line without a newline says so in a line below it.
 

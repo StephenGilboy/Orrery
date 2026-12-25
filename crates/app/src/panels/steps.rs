@@ -31,6 +31,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
     ui.painter().rect_filled(room, 0, look::PANE);
     let mut ui = ui.new_child(UiBuilder::new().max_rect(room));
     ui.shrink_clip_rect(room);
+    draw::set_up(&mut ui);
     ui.spacing_mut().item_spacing = vec2(8.0, 12.0);
 
     let is_first = panes.steps.drawn.is_none();

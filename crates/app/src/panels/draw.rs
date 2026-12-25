@@ -3,13 +3,21 @@
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
 use egui::{
-    Color32, CornerRadius, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2,
+    Color32, CornerRadius, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, Visuals,
+    WidgetInfo, vec2,
 };
 
 use crate::look;
 
 /// How round the corners of buttons and tiles are.
 pub(super) const ROUND: u8 = 4;
+
+/// The pane looks the same whatever theme the system has, and nothing shades what goes on below
+/// its edge.
+pub(super) fn set_up(ui: &mut Ui) {
+    *ui.visuals_mut() = Visuals::light();
+    ui.spacing_mut().scroll.fade.strength = 0.0;
+}
 
 /// A text of our own words.
 pub(super) fn plain(text: &str, font: FontId, color: Color32) -> LayoutJob {
