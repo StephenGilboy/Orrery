@@ -74,19 +74,11 @@ fn accept(
     mut hand_on: impl FnMut(UnixStream) -> io::Result<()>,
 ) {
     loop {
-        let mut both = [
-            PollFd::new(stopped, PollFlags::IN),
-            PollFd::new(listener, PollFlags::IN),
-        ];
-        let waited = match poll(&mut both, None) {
-            Err(Errno::INTR) => continue,
-            waited => waited.map_err(io::Error::from),
+        let accepted = match wait(listener, stopped) {
+            Ok(Waited::Stopped) => return,
+            Ok(Waited::Somebody) => listener.accept(),
+            Err(error) => Err(error),
         };
-        let [stop, _] = &both;
-        if !stop.revents().is_empty() {
-            return;
-        }
-        let accepted = waited.and_then(|_| listener.accept());
         let handed_on = accepted.and_then(|(stream, _)| hand_on(stream));
         match handed_on.map_err(|error| (error.kind(), error)) {
             // Whoever it was is gone again.
@@ -103,6 +95,34 @@ fn accept(
             }
         }
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Waited {
+    Stopped,
+    /// Somebody wants to connect, or did.
+    Somebody,
+}
+
+/// Uses no time until there is something to do.
+fn wait(listener: &UnixListener, stopped: &UnixStream) -> io::Result<Waited> {
+    let mut both = [
+        PollFd::new(stopped, PollFlags::IN),
+        PollFd::new(listener, PollFlags::IN),
+    ];
+    loop {
+        match poll(&mut both, None) {
+            Err(Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+            Ok(_) => break,
+        }
+    }
+    let [stop, _] = &both;
+    Ok(if stop.revents().is_empty() {
+        Waited::Somebody
+    } else {
+        Waited::Stopped
+    })
 }
 
 /// Those that are connected.
@@ -222,16 +242,39 @@ mod tests {
 
     use super::*;
 
-    /// Handles as many connections as there are kinds, each failing with its own, and gives the
-    /// time between them.
-    fn times(kinds: &[ErrorKind]) -> Vec<Duration> {
+    /// The lines of the log, for each thread.
+    static LINES: Mutex<Vec<(thread::ThreadId, String)>> = Mutex::new(Vec::new());
+
+    struct Log;
+
+    impl log::Log for Log {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record) {
+            let line = (thread::current().id(), record.args().to_string());
+            LINES.lock().unwrap().push(line);
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// One of a name that nobody has, and its path.
+    fn listener() -> (UnixListener, std::path::PathBuf) {
         // An earlier run may have left others.
         let names = (0..).map(|at| std::env::temp_dir().join(format!("orrery-a{at}.sock")));
         let mut bound = names.filter_map(|path| match UnixListener::bind(&path) {
             Err(error) if error.kind() == ErrorKind::AddrInUse => None,
             bound => Some((bound.unwrap(), path)),
         });
-        let (listener, path) = bound.next().unwrap();
+        bound.next().unwrap()
+    }
+
+    /// Handles as many connections as there are kinds, each failing with its own, and gives the
+    /// time between them.
+    fn times(kinds: &[ErrorKind]) -> Vec<Duration> {
+        let (listener, path) = listener();
         let address = SocketAddr::from_pathname(&path).unwrap();
         let connect = || UnixStream::connect_addr(&address).unwrap();
         let _clients: Vec<_> = kinds.iter().map(|_| connect()).collect();
@@ -255,11 +298,39 @@ mod tests {
 
     #[test]
     fn after_a_connection_that_the_system_refuses_it_waits_but_not_with_its_end() {
+        let _ = log::set_logger(&Log);
+        log::set_max_level(log::LevelFilter::Trace);
         let second = Duration::from_secs(1);
         let times = times(&[ErrorKind::Other, ErrorKind::OutOfMemory]);
         assert!(times[0] < second);
         assert!(times[1] >= second);
         assert!(times[2] < second, "{times:?}");
+        let (all, own) = (LINES.lock().unwrap(), thread::current().id());
+        let own: Vec<_> = all.iter().filter(|(thread, _)| *thread == own).collect();
+        assert_eq!(own.len(), 2);
+        let words = "a program can't connect to the Narrator's socket";
+        assert!(own.iter().all(|(_, line)| line == words));
+    }
+
+    #[test]
+    fn it_waits_until_somebody_comes_or_it_is_over() {
+        let (listener, path) = listener();
+        let (stop, stopped) = UnixStream::pair().unwrap();
+        let still = Duration::from_millis(100);
+        thread::scope(|scope| {
+            let waits = scope.spawn(|| wait(&listener, &stopped).unwrap());
+            thread::sleep(still);
+            assert!(!waits.is_finished());
+            let _client = UnixStream::connect(&path).unwrap();
+            assert_eq!(waits.join().unwrap(), Waited::Somebody);
+            listener.accept().unwrap();
+            let waits = scope.spawn(|| wait(&listener, &stopped).unwrap());
+            thread::sleep(still);
+            assert!(!waits.is_finished());
+            drop(stop);
+            assert_eq!(waits.join().unwrap(), Waited::Stopped);
+        });
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

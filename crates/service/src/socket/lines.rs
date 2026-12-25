@@ -24,7 +24,7 @@ impl<R: Read> Lines<R> {
     /// The next one, once its newline is there. None at the end, also if something stands there
     /// without a newline: whoever sent it may not have been done.
     pub(super) fn next(&mut self) -> Result<Option<Line>> {
-        let mut line = Some(Vec::new());
+        let mut kept = Kept::new();
         loop {
             let part = match self.0.fill_buf() {
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
@@ -35,15 +35,44 @@ impl<R: Read> Lines<R> {
             }
             let end = part.iter().position(|byte| *byte == b'\n');
             let more = part.get(..end.unwrap_or(part.len())).unwrap_or_default();
-            line = line.filter(|line| line.len() + more.len() <= LINE_LIMIT);
-            if let Some(line) = &mut line {
-                line.extend_from_slice(more);
-            }
+            kept.add(more);
             let used = more.len() + usize::from(end.is_some());
             self.0.consume(used);
             if end.is_some() {
-                return Ok(Some(line.map_or(Line::TooLong, Line::Whole)));
+                return Ok(Some(kept.0.map_or(Line::TooLong, Line::Whole)));
             }
+        }
+    }
+}
+
+/// What has come of a line. None once it is more than [`LINE_LIMIT`].
+struct Kept(Option<Vec<u8>>);
+
+impl Kept {
+    fn new() -> Self {
+        Self(Some(Vec::new()))
+    }
+
+    fn add(&mut self, more: &[u8]) {
+        match &mut self.0 {
+            Some(line) if line.len() + more.len() <= LINE_LIMIT => line.extend_from_slice(more),
+            _ => self.0 = None,
+        }
+    }
+}
+
+/// From outside a line that is kept too long looks like one that isn't.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_over_the_limit_is_thrown_away_as_it_comes() {
+        let mut kept = Kept::new();
+        for at in 1..=100 {
+            kept.add(&[b'x'; 8_192]);
+            let length = kept.0.as_ref().map(Vec::len);
+            assert_eq!(length, (at <= 8).then_some(at * 8_192));
         }
     }
 }

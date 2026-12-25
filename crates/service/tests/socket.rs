@@ -1292,8 +1292,9 @@ mod serving {
         fn connect(&self) -> Client {
             let path = path_in(&DataFolder::at(&self.folder.0).unwrap());
             let stream = UnixStream::connect(path).unwrap();
-            stream.set_read_timeout(Some(PATIENCE)).unwrap();
-            stream.set_write_timeout(Some(PATIENCE)).unwrap();
+            // macOS refuses it if the other side has closed already.
+            let _ = stream.set_read_timeout(Some(PATIENCE));
+            let _ = stream.set_write_timeout(Some(PATIENCE));
             Client(BufReader::new(stream))
         }
 
@@ -1462,6 +1463,29 @@ mod serving {
         }
     }
 
+    /// Also if the other side keeps its end, and so do they all.
+    #[test]
+    fn when_it_stops_its_threads_end() {
+        let world = World::new();
+        let data = DataFolder::at(&world.folder.0).unwrap();
+        // The service holds it, and each thread holds the service.
+        let token = Arc::new(());
+        let (left, held) = (Arc::downgrade(&token), token);
+        let service = Service::new(data.clone(), move || {
+            let _ = &held;
+        });
+        let serving = Socket::bind(&data).unwrap().serve(service).unwrap();
+        let four = [(); CONNECTIONS].map(|()| world.seated());
+        assert!(left.upgrade().is_some());
+        let start = Instant::now();
+        drop(serving);
+        while left.upgrade().is_some() {
+            assert!(start.elapsed() < PATIENCE);
+            thread::sleep(Duration::from_millis(5));
+        }
+        drop(four);
+    }
+
     /// Four that don't read hold nobody up but themselves.
     #[test]
     fn an_answer_that_nobody_reads_holds_up_neither_the_window_nor_the_end() {
@@ -1520,7 +1544,10 @@ mod serving {
             .collect();
         client.send(lines.as_bytes());
         held.wait();
-        // It doesn't wait for the one that is held.
+        // The others don't wait for the one that is held, nor does the end.
+        for message in &world.six()[..4] {
+            assert!(world.connect().ask(message)["answer"].is_object());
+        }
         drop(serving);
         assert_eq!(client.rest(), b"");
         go.wait();
@@ -1562,6 +1589,47 @@ mod serving {
             assert!(world.all() == before);
             client.send(format!("{marker}{room}\n").as_bytes());
             assert!(client.answer()["answer"]["changed"].is_object());
+        }
+
+        /// The same as without a socket, but for every thread that has written a line.
+        #[test]
+        fn given_words_that_come_and_go_over_the_socket_then_no_line_of_the_log_holds_them() {
+            listen();
+            let files = [FixtureFile::file("one.rs", "fn one() { overheard() }\n")];
+            let mut repository = Fixture::new().unwrap();
+            let base = repository.commit(&[], "base", &[]).unwrap();
+            let head = repository.commit(&[&base], "overheard", &files).unwrap();
+            let world = World::of(repository, PullRequestId { base, head }).opened();
+            let serving = world.serve();
+            let mut client = world.connect();
+            let narration = with(&world.six()[4], "text", json!("overheard"));
+            let narration = with(&narration, "by", json!("overheard"));
+            for message in [
+                &narration,
+                &world.six()[0],
+                &world.six()[1],
+                &world.six()[2],
+            ] {
+                let answer = client.ask(message);
+                assert!(answer["answer"].is_object(), "{answer}");
+                assert!(answer.to_string().contains("overheard"), "{answer}");
+            }
+            client.send(b"overheard\n");
+            assert_eq!(client.reason(), "not_a_message");
+            client.send(&"overheard".repeat(10_000).into_bytes());
+            client.send(b"\n");
+            assert_eq!(client.reason(), "line_too_long");
+            client.send(b"overheard");
+            drop(serving);
+            client.rest();
+            let all = LINES.0.lock().unwrap();
+            for (_, line) in all.iter() {
+                assert!(!line.contains("overheard"), "{line}");
+            }
+            for told in ["open", "closed"] {
+                let told = format!("INFO the Narrator's socket is {told}");
+                assert!(all.iter().any(|(_, line)| *line == told), "{told}");
+            }
         }
 
         #[test]
