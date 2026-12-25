@@ -10,7 +10,7 @@
 
 **Limits**
 - *Functions*: 128 MB in all, which is what one listing may take (D-67). Each costs its path, its name and 100 bytes. A File's problem costs its path and 100 bytes from the same limit. A File that no longer fits keeps its lines, and one problem counts all such Files. A File further on that fits is still taken. A limit on the length of a path would not do: a File of 2 MB can hold 120,000 Functions, and a tree can name it at any number of paths.
-- *Manifests*: 32 MB in all. Each costs its bytes, 1,000 more and ten times its path, because `find_packages` can give about ten problems with that path. They are read from the root down. From the first that doesn't fit on, none is read, and one problem counts them.
+- *Manifests*: 32 MB in all. Each costs its bytes, 1,000 more and ten times its path, because `find_packages` can give about ten problems with that path. A link, a submodule and one that is too large cost the same without the bytes, since each of them is a problem too. They are read from the root down. From the first that doesn't fit on, all are left out, and one problem counts them. `find_packages` isn't given those, or it would name each. So a workspace that lists such a folder says that this member has no manifest, and the problem beside it says why.
 - *A batch*: contents are gathered, parsed and stored together. A batch ends with 64 of them, or as soon as it holds 64 MB, so it can go past that by one File. A parsed File counts as its names and 100 bytes a Function, one still to be parsed as 25 times its bytes. What the parser takes meanwhile isn't counted, nor is the text that the cache makes of a batch before it writes it, which is 38 to 57 MB for one File of 2 MB as dense as can be.
 
 **Files without Functions are named.** The answer names the Files whose Functions are missing though there may be some. The Core can't tell them from Files that have none, and all Functions of the other Commit would read as added or removed.
@@ -21,13 +21,13 @@
 
 **How much memory it takes.** The most a whole process held, in a release build on four cores:
 - Polyphony: 60 to 66 MB the first time, 44 MB on one thread, and 24 MB the second time.
-- Six TypeScript Files of 2 MB, a method on each line: 1.2 GB, 0.7 GB on one thread. One of them alone takes 0.4 GB, most of it in the parser. The size of a batch lets two or three of them be parsed at once, however many cores there are.
-- 600 such Files of 40 KB: 0.3 GB. One File of 120,000 Functions at 100 paths: 0.3 GB. 100,000 manifests: 0.1 GB.
+- Six TypeScript Files of 2 MB, a method on each line: 1.2 to 1.7 GB, 0.7 GB on one thread. One of them alone takes 0.4 GB, most of it in the parser. The size of a batch lets two or three of them be parsed at once, however many cores there are.
+- 600 such Files of 40 KB: 0.3 GB. One File of 120,000 Functions at 100 paths: 0.3 GB. 1,507,142 manifests from under 1 KB of objects, as links or as files: 0.5 GB, half of it for the listing.
 
 These are measurements, not limits.
 
 Adds to D-13, D-44, D-45, D-79 and D-87.
 
-*Why:* On Polyphony, 3,566 Files, the first Snapshot takes 7 s on one thread and 2 s on four. The second takes 0.05 s either way. One batch for everything would be faster still, but a small Repository could then hold gigabytes. Everything here is about Repositories that nobody has looked at yet.
+*Why:* On Polyphony, 3,566 Files, the first Snapshot takes 5.5 s on one thread and 2.5 s on four. The second takes 0.1 s either way. One batch for everything would be faster still, but a small Repository could then hold gigabytes. Everything here is about Repositories that nobody has looked at yet.
 
 *Way back:* The limits and the size of a batch are constants, and the threads are one function.

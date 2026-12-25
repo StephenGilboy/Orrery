@@ -650,6 +650,26 @@ mod a_cache_that_fails {
         assert!(given.snapshot.problems().is_empty());
     }
 
+    /// Nothing is stored here, so the reading alone has to tell.
+    #[test]
+    fn given_one_that_cant_be_read_and_nothing_to_store_then_a_problem_says_so() {
+        let (mut fixture, folder) = (Fixture::new().unwrap(), Folder::new());
+        let files = [FixtureFile::file("a.rs", RUST)];
+        let commit = fixture.commit(&[], "one", &files).unwrap();
+        let indexer = Noting::default();
+        indexer.has_no_answer.store(true, Ordering::Relaxed);
+        let mut cache = folder.cache();
+        assert!(cache.is_ok());
+        fs::create_dir(folder.0.join(JOURNAL)).unwrap();
+        let given = indexer.read(&fixture, &commit, &mut cache);
+        assert!(cache.is_err());
+        let problems = problems(&given.snapshot);
+        let said = problems
+            .iter()
+            .filter(|p| p.contains("the cache can't be used: "));
+        assert_eq!((problems.len(), said.count()), (2, 1));
+    }
+
     /// Something gets in the way after the cache was read and before it is written.
     #[test]
     fn given_one_that_cant_be_written_then_the_snapshot_is_complete_and_nothing_is_stored() {
@@ -835,7 +855,8 @@ mod security_limits {
         fixture.commit(&[], "manifests", &files).unwrap()
     }
 
-    const UNREAD: &str = ".: manifests were not read: all of them take too much memory";
+    const UNREAD: &str =
+        ".: manifests were left out, so Packages may be missing: all of them take too much memory";
 
     #[test]
     fn given_manifests_past_the_limit_then_those_nearest_the_root_are_read_and_the_rest_counted() {
@@ -866,17 +887,19 @@ mod security_limits {
 
         let given = read_within(&fixture, &commit, manifests_within(all - 1));
         assert_eq!(named(&given), ["b"]);
-        let deep = "A/deep/a/Cargo.toml: it was not read (1)".to_owned();
+        // The workspace says which of its members is missing.
+        let listed =
+            r#"Cargo.toml: a listed member has no manifest, the first: "A/deep/a" (1)"#.to_owned();
         assert_eq!(
             problems(&given.snapshot),
-            [deep.clone(), format!("{UNREAD} (1)")]
+            [listed.clone(), format!("{UNREAD} (1)")]
         );
 
         // Room for three. The fourth is no Package, so only its number tells of it.
         let three = costs[..3].iter().sum::<usize>();
         let given = read_within(&fixture, &commit, manifests_within(three));
         assert_eq!(named(&given), ["b"]);
-        assert_eq!(problems(&given.snapshot), [deep, format!("{UNREAD} (2)")]);
+        assert_eq!(problems(&given.snapshot), [listed, format!("{UNREAD} (2)")]);
         // The fourth had to be read to know that. The fifth was not.
         assert_eq!(numbers(&given.run)[1], 8);
         // Their lines don't depend on it.
@@ -888,6 +911,50 @@ mod security_limits {
                 .iter()
                 .all(|file| file.lines().get() > 0)
         );
+    }
+
+    /// Each that isn't read is a problem of its own, so those have to stop at the limit as well.
+    #[test]
+    fn given_manifests_that_are_not_read_then_they_count_and_those_past_the_limit_have_one_problem()
+    {
+        let link = |path: &str| FixtureFile::link(path, "x");
+        let id = CommitId::new(&"1".repeat(40)).unwrap();
+        let submodule = |path: &str| FixtureFile::submodule(path, &id);
+        let crates = |path: &str| FixtureFile::file(path, "[package]\n");
+        type Make<'a> = &'a dyn Fn(&str) -> FixtureFile;
+        let cases: [(Make, usize, usize); 3] = [
+            (&link, 0, 1),
+            (&submodule, 0, 1),
+            (&crates, "[package]\n".len(), 0),
+        ];
+        for (make, bytes, problems_of_each) in cases {
+            for name in ["Cargo.toml", "pnpm-workspace.yaml"] {
+                let paths = (0..20).map(|n| format!("{n:02}/{name}"));
+                let files: Vec<_> = paths.map(|path| make(&path)).collect();
+                let mut fixture = Fixture::new().unwrap();
+                let commit = fixture.commit(&[], "many", &files).unwrap();
+                let seven = 7 * (1_000 + 10 * (3 + name.len()) + bytes);
+                for (limit, fit) in [(seven, 7), (seven - 1, 6)] {
+                    let given = read_within(&fixture, &commit, manifests_within(limit));
+                    let mut told = problems(&given.snapshot);
+                    assert!(told.contains(&format!("{UNREAD} ({})", 20 - fit)));
+                    told.retain(|problem| problem.contains("it was not read"));
+                    assert_eq!(told.len(), fit * problems_of_each);
+                    // A pnpm workspace without a list is a mistake of its own.
+                    assert!(given.snapshot.problems().len() <= fit + 1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_usual_limits_are_those_of_the_decision() {
+        let expected = Limits {
+            functions: ByteCount::new(128_000_000),
+            manifests: ByteCount::new(32_000_000),
+            batch: ByteCount::new(64_000_000),
+        };
+        assert_eq!(Limits::default(), expected);
     }
 
     #[test]
