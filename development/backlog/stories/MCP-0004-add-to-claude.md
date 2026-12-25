@@ -14,14 +14,17 @@ depends_on: [MCP-0001]
 decisions: [D-43, D-52, D-56, D-72, D-99, D-100]
 blocked_by_oq: []
 acceptance:
-  - "orrery-mcp check lists every gap at once, each with what to do: no settings file, one that doesn't parse, one without mcpServers, no entry for Orrery, an entry that starts another program or one that isn't there; it exits 0 only if there is none"
-  - "With no entry yet, check prints the entry to paste, with the full path of the program that is running, and says where it goes in a file with other servers and in one without"
-  - "development/connect-claude.md has HUMAN-03's exact steps: build, copy the settings file with cp -p, which keeps it closed to others, paste, check, open the app again, see six tools, ask for one full part of a large Step, and how to put the copy back"
+  - "orrery-mcp check lists every gap at once, each with what to do: no settings file, one that doesn't parse, one without mcpServers, no entry for Orrery, an entry that starts another program or one that isn't there, `mcpServers` or `orrery` twice, and anything in the entry but this program's full path and an empty `args` or `env`; it exits 0 only if there is none"
+  - "With no entry yet, and one place for it, check prints the entry to paste, with the full path of the program that is running, and says where it goes in the file that is there, with a comma if something follows it; pasted there, the next check finds no gap. If there is no one place, it says what to put right first"
+  - "check says how many other servers the file has, without a name"
+  - "development/connect-claude.md has HUMAN-03's exact steps: build, copy the settings file with cp -p, which keeps it closed to others, paste, check, open the app again, see six tools, ask for one full part of a large Step, quit, check once more and only then delete the copy, and how to put the copy back; an older copy is never written over or put back unseen"
   - "The message of D-56 is in development/connect-claude.md word for word"
+  - "Started with an argument it doesn't know, orrery-mcp says how it is used, and an error is one plain sentence"
 security:
   - "Given any settings file, when check runs, then the file is byte for byte as it was, and so are its mode and its time of change"
-  - "Given a settings file whose other entries hold keys, when check runs, then nothing it prints or logs holds a value or a name from them, whether or not the file parses"
+  - "Given a settings file whose other entries hold keys, when check runs, then nothing it prints or logs holds a value or a name from them, whether or not the file parses, nor the command of an entry for Orrery that is wrong"
   - "Given a settings file that doesn't parse, when check runs, then it is left alone, and the line and column are told without the text that stands there"
+  - "Given something else than an ordinary file at the settings' path, such as a pipe, when check runs, then it says so and ends"
 tasks:
   - "check"
   - "The steps for HUMAN-03"
