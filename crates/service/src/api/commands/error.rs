@@ -1,4 +1,6 @@
+use core_rules::walk::WalkError;
 use git::repo::RepoError;
+use store::state::StateError;
 use thiserror::Error;
 
 use crate::folder::FolderError;
@@ -30,4 +32,20 @@ pub enum OpenPullRequestError {
     /// It can't be opened.
     #[error(transparent)]
     Open(#[from] OpenError),
+}
+
+/// Why a command on the Walkthrough is refused. Nothing changed. It never holds the text of a
+/// Narration, because it is logged.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CommandError {
+    /// It names another Pull request than the open one, or none is open.
+    #[error("that Pull request is not the open one")]
+    NotOpen,
+    /// There is no such Step, or the Narration is empty or too long.
+    #[error(transparent)]
+    Refused(#[from] WalkError),
+    /// It can't be stored, so it would be gone after a restart. If the state file can't be used,
+    /// that stays so until the Pull request is opened again.
+    #[error("it can't be kept: {0}")]
+    NotKept(StateError),
 }

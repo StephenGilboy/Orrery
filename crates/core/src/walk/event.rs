@@ -48,6 +48,12 @@ impl Event {
             EventKind::NarrationSet { key, .. } => Some(EventSubject::Narration(key.clone())),
         }
     }
+
+    /// Whether it may count though it can't be stored. Only for the Marker, which is a position:
+    /// a mark or a Narration that is shown has to be there after a restart too (D-92).
+    pub fn may_go_unkept(&self) -> bool {
+        matches!(self.kind, EventKind::MarkerMoved(_))
+    }
 }
 
 /// What an event settles. Its text is stored beside the event and never changes.

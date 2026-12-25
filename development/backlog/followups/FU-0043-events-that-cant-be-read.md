@@ -1,7 +1,7 @@
 ---
 id: FU-0043
 picked_up_by: "SVC-0003"
-status: "open"
+status: "done: SVC-0003, D-92"
 ---
 
 `State::events` passes over a row that can't be read, and counts it: an Opened by itself, everything else together (D-84). SVC-0003 says what you are told.
