@@ -32,13 +32,13 @@ A Block's two visible sides are its top colour darkened, to about 74% and 58%. A
 
 The legend above the map says, from left to right, code changed, tests changed, paper trail, removed and untouched, each beside a small Block of that look. A Plate with no Block has `NONE` after its name, as in `FUNCTIONS: NONE`. A name that doesn't fit its Block at 8 points is left out. A mark that can't be seen or that turns text around is `�` in a name on a Block (D-85).
 
-The map turns, by at most 45 degrees to either side and from 20 to 80 degrees up (D-86). Names run along the row of their Block then, and stay level up to 5 degrees to a side. The name of a Plate is under the lower end of its sheet, so it moves to the right end when the map is turned more than 5 degrees to the right. The last line below the map has the keys: `Arrows move    Page Up, Page Down plate    Shift+arrows turn    0 first view`.
+The map turns, by at most 45 degrees to either side and from 20 to 80 degrees up (D-86). Names run along the row of their Block then, and stay level up to 5 degrees to a side. The name of a Plate is under the lower end of its sheet, so it moves to the right end when the map is turned more than 5 degrees to the right. Where a sheet or a Block covers something, a click selects what is seen, and a name, the name of a Plate and the number of the Step are left out where they would stand on what is in front. The selected Block keeps its number and has its white line drawn over whatever covers it. The last line below the map has the keys: `Arrows move    Page Up, Page Down plate    Shift+arrows turn    0 first view`.
 
 ## Words for the states
 
 Below the map and in the accessibility tree a Block is its full name and its state, with a comma between, such as `counterpoint, changed: code`. A mark that can't be seen or that turns text around is its number there, such as `[U+202E]`.
 
-Below the map the letters are 12 points, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses its start, with `…` in its place, so the end of the name and the state are always there. The accessibility tree has all of it.
+Below the map the letters are 12 points, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses its start, with `…` in its place, so the end of the name is there in any pane, and the state is whole in one at least 120 points wide. The accessibility tree has all of it.
 
 | Block | Its state in words |
 | --- | --- |
