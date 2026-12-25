@@ -25,7 +25,8 @@ def run(args, cwd, env=None):
 class WorkspaceCase(unittest.TestCase):
     """A workspace with the real settings, the real check.sh and one crate.
 
-    It has its own small suite, so that check.sh does not start these tests again.
+    It has its own small suite, so that check.sh does not start these tests again, and no
+    backlog, so the script that would check one is an empty file.
     """
 
     def setUp(self):
@@ -41,6 +42,7 @@ class WorkspaceCase(unittest.TestCase):
         self.manifest()
         self.write("crates/sample/src/lib.rs", SAMPLE)
         self.write("development/scripts/test_nothing.py", NOTHING)
+        self.write("development/scripts/backlog-lint.py", "")
         self.git(self.root, "init", "-q")
         self.commit("start")
 
