@@ -30,7 +30,7 @@ echo "Looked at everything"
 ```
 
 - **The settings file:** the app makes one. In the app open Settings, then Developer, then Edit Config.
-- **A copy from an earlier try:** it may hold servers that the file has lost, or the file may have some that the copy lacks. Open both with `open -e "$settings" "$copy"` and look which servers each has. If only the copy has one that you need, go to “If something goes wrong”. If each has one that the other lacks, put the missing entries into the file by hand first, from the copy. If the file has all of them, delete the copy with `rm "$copy"`.
+- **A copy from an earlier try:** it may hold servers that the file has lost, or the file may have some that the copy lacks. Open both with `open -e "$settings" "$copy"` and look which servers each has. If only the copy has one that you need, go to “If something goes wrong”. If each has one that the other lacks, quit the Claude app, put the missing entries into the file by hand first, from the copy, and close both windows. If the file has all of them, delete the copy with `rm "$copy"`.
 
 ## 2. Build
 
@@ -62,7 +62,7 @@ It says **Not ready**, what is missing, and below that the lines to paste and wh
 open -e "$settings"
 ```
 
-Paste the lines where `check` says, save with Cmd-S, and close the window. If it stayed open, saving in it later would write over what the app or you changed since. They fit as they are, with a comma if one is needed. `check` has read your file, so it names one of these places:
+Paste the lines where `check` says, save with Cmd-S, and close the window. If it stayed open, saving in it later would write over what the app or you changed since. The lines fit as they are, with a comma if one is needed. `check` has read your file, so it names one of these places:
 
 | The file | Where the lines go |
 | --- | --- |
@@ -80,7 +80,7 @@ If `check` prints no lines, it says what to put right first.
 target/release/orrery-mcp check
 ```
 
-Go on only after **Ready**, with the same number of other servers as before. If it says **Not ready**, put right what it names, save, close the window, and run it again.
+Go on only after **Ready**, with the same number of other servers as before. If you took one out because `check` said that a name stands twice, remember the new number. If it says **Not ready**, put right what it names, save, close the window, and run it again.
 
 ## 6. Open the app
 
