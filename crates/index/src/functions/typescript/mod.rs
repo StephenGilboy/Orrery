@@ -1,5 +1,6 @@
 //! Functions in TypeScript Files.
 
+mod above;
 mod names;
 mod walk;
 
