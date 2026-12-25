@@ -7,6 +7,9 @@ use std::num::NonZeroU32;
 pub struct StepNumber(NonZeroU32);
 
 impl StepNumber {
+    /// The first Step.
+    pub const FIRST: Self = Self(NonZeroU32::MIN);
+
     /// None for 0.
     pub fn new(number: u32) -> Option<Self> {
         NonZeroU32::new(number).map(Self)
