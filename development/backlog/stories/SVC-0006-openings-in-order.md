@@ -3,6 +3,7 @@ id: SVC-0006
 context: service
 epic: SVC
 title: Openings in the order they were asked for
+status: done
 type: shell
 wave: 8
 branch: story/SVC-0006-openings-in-order
