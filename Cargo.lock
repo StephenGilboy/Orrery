@@ -2991,6 +2991,7 @@ dependencies = [
  "git",
  "index",
  "log",
+ "proptest",
  "store",
  "thiserror 2.0.24",
 ]
