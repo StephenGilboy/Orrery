@@ -1545,8 +1545,9 @@ mod serving {
         client.send(lines.as_bytes());
         held.wait();
         // The others don't wait for the one that is held, nor does the end.
+        let mut other = world.connect();
         for message in &world.six()[..4] {
-            assert!(world.connect().ask(message)["answer"].is_object());
+            assert!(other.ask(message)["answer"].is_object());
         }
         drop(serving);
         assert_eq!(client.rest(), b"");
@@ -1622,7 +1623,7 @@ mod serving {
             client.send(b"overheard");
             drop(serving);
             client.rest();
-            let all = LINES.0.lock().unwrap();
+            let all = LINES.0.lock().unwrap().clone();
             for (_, line) in all.iter() {
                 assert!(!line.contains("overheard"), "{line}");
             }

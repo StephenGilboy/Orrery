@@ -41,9 +41,9 @@ impl Socket {
         let accept = move || {
             log::info!("the Narrator's socket is open");
             let places = Arc::<Places>::default();
-            accept(self.listener(), &stopped, |stream| {
-                places.seat(stream, &service)
-            });
+            let take = |from: &UnixListener| from.accept().map(|(stream, _)| stream);
+            let seat = |stream| places.seat(stream, &service);
+            accept(self.listener(), &stopped, take, seat);
             places.close();
             // Now its file goes, and then its lock.
             drop(self);
@@ -67,34 +67,39 @@ impl Drop for Serving {
     }
 }
 
-/// Hands each connection on, until the other end of `stopped` is closed.
+/// Takes each connection and hands it on, until the other end of `stopped` is closed.
 fn accept(
     listener: &UnixListener,
     stopped: &UnixStream,
+    mut take: impl FnMut(&UnixListener) -> io::Result<UnixStream>,
     mut hand_on: impl FnMut(UnixStream) -> io::Result<()>,
 ) {
     loop {
-        let accepted = match wait(listener, stopped) {
+        let done = match wait(listener, stopped) {
             Ok(Waited::Stopped) => return,
-            Ok(Waited::Somebody) => listener.accept(),
+            Ok(Waited::Somebody) => match take(listener) {
+                Ok(stream) => hand_on(stream),
+                Err(error) if is_gone(error.kind()) => Ok(()),
+                Err(error) => Err(error),
+            },
             Err(error) => Err(error),
         };
-        let handed_on = accepted.and_then(|(stream, _)| hand_on(stream));
-        match handed_on.map_err(|error| (error.kind(), error)) {
-            // Whoever it was is gone again.
-            Ok(())
-            | Err((
-                ErrorKind::WouldBlock | ErrorKind::Interrupted | ErrorKind::ConnectionAborted,
-                _,
-            )) => {}
-            Err((_, error)) => {
-                let reason = error.to_string();
-                log::warn!(reason:?; "a program can't connect to the Narrator's socket");
-                // It would fail again at once. The wait ends early when all of it does.
-                let _ = poll(&mut [PollFd::new(stopped, PollFlags::IN)], Some(&PAUSE));
-            }
+        if let Err(error) = done {
+            let reason = error.to_string();
+            log::warn!(reason:?; "a program can't connect to the Narrator's socket");
+            // It would fail again at once. The wait ends early when all of it does.
+            let _ = poll(&mut [PollFd::new(stopped, PollFlags::IN)], Some(&PAUSE));
         }
     }
+}
+
+/// Whether whoever wanted to connect is gone again. It means that only of taking a connection:
+/// the system says `WouldBlock` too when it has no thread to give.
+fn is_gone(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::WouldBlock | ErrorKind::Interrupted | ErrorKind::ConnectionAborted
+    )
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -271,9 +276,9 @@ mod tests {
         bound.next().unwrap()
     }
 
-    /// Handles as many connections as there are kinds, each failing with its own, and gives the
-    /// time between them.
-    fn times(kinds: &[ErrorKind]) -> Vec<Duration> {
+    /// Handles as many connections as there are kinds, each failing with its own once it is taken
+    /// or already when it should be. Gives the time between them.
+    fn times(kinds: &[ErrorKind], once_taken: bool) -> Vec<Duration> {
         let (listener, path) = listener();
         let address = SocketAddr::from_pathname(&path).unwrap();
         let connect = || UnixStream::connect_addr(&address).unwrap();
@@ -282,15 +287,22 @@ mod tests {
         let (mut stop, mut left) = (Some(stop), kinds.iter());
         let mut last = Instant::now();
         let mut times = Vec::new();
-        accept(&listener, &stopped, |_| {
+        let mut fail = || {
             times.push(last.elapsed());
             last = Instant::now();
             let kind = *left.next().unwrap();
             if left.len() == 0 {
                 stop = None;
             }
-            Err(kind.into())
-        });
+            io::Error::from(kind)
+        };
+        let take = |from: &UnixListener| from.accept().map(|(stream, _)| stream);
+        if once_taken {
+            accept(&listener, &stopped, take, |_| Err(fail()));
+        } else {
+            let take = |from: &UnixListener| take(from).and_then(|_| Err(fail()));
+            accept(&listener, &stopped, take, |_| Ok(()));
+        }
         times.push(last.elapsed());
         std::fs::remove_file(&path).unwrap();
         times
@@ -301,13 +313,19 @@ mod tests {
         let _ = log::set_logger(&Log);
         log::set_max_level(log::LevelFilter::Trace);
         let second = Duration::from_secs(1);
-        let times = times(&[ErrorKind::Other, ErrorKind::OutOfMemory]);
-        assert!(times[0] < second);
-        assert!(times[1] >= second);
-        assert!(times[2] < second, "{times:?}");
-        let (all, own) = (LINES.lock().unwrap(), thread::current().id());
+        // `WouldBlock` is what it says without a thread to give.
+        for (kinds, once_taken) in [
+            ([ErrorKind::WouldBlock, ErrorKind::OutOfMemory], true),
+            ([ErrorKind::Other, ErrorKind::OutOfMemory], false),
+        ] {
+            let times = times(&kinds, once_taken);
+            assert!(times[0] < second);
+            assert!(times[1] >= second, "{kinds:?}");
+            assert!(times[2] < second, "{times:?}");
+        }
+        let (all, own) = (LINES.lock().unwrap().clone(), thread::current().id());
         let own: Vec<_> = all.iter().filter(|(thread, _)| *thread == own).collect();
-        assert_eq!(own.len(), 2);
+        assert_eq!(own.len(), 4);
         let words = "a program can't connect to the Narrator's socket";
         assert!(own.iter().all(|(_, line)| line == words));
     }
@@ -342,7 +360,7 @@ mod tests {
             // After the last one it would not wait whatever it was.
             ErrorKind::WouldBlock,
         ];
-        let times = times(&gone);
+        let times = times(&gone, false);
         assert!(times.iter().sum::<Duration>() < Duration::from_secs(1));
     }
 
