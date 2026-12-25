@@ -30,7 +30,7 @@ echo "Looked at everything"
 ```
 
 - **The settings file:** the app makes one. In the app open Settings, then Developer, then Edit Config.
-- **A copy from an earlier try:** it may hold servers that the file has lost, or the file may have some that the copy lacks. Open both with `open -e "$settings" "$copy"` and look which servers each has. If only the copy has one that you need, go to “If something goes wrong”. If each has one that the other lacks, quit the Claude app, put the missing entries into the file by hand first, from the copy, and close both windows. If the file has all of them, delete the copy with `rm "$copy"`.
+- **A copy from an earlier try:** it may hold servers that the file has lost, or the file may have some that the copy lacks. Open both with `open -e "$settings" "$copy"` and look which servers each has. If only the copy has one that you need, go to “If something goes wrong”. If each has one that the other lacks, quit the Claude app, put the missing entries into the file by hand first, from the copy, and close both windows. Then keep the copy under another name, with `mv "$copy" "$copy.older"`, and delete that one in step 8 too, with `rm "$copy.older"`. If the file has all of them, delete the copy with `rm "$copy"`.
 
 ## 2. Build
 

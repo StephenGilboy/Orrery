@@ -9,5 +9,5 @@ status: "open"
 - **How Orrery is opened.** Step 7 says “Open Orrery” and not how, because that is APP-0005's.
 - **Where Polyphony lies.** Step 1 looks for it beside Orrery's folder, with the Commit of #538.
 - **The program's path.** `check` and the entry are for `target/release/orrery-mcp`. If APP-0005 puts the app somewhere else, the server may belong there too.
-- **The page's lines with the app closed.** On the Mac mini the two that look for the open app were run as written only while it was open. Without that part they were run too, and copied and put back.
+- **The page's lines with the app closed.** The two that look for the open app were run on the Mac mini as they are now, at 730bf9f, only while it was open, and they refused. An earlier wording, at 2f5ba40, copied and put back there.
 - **A full part.** Whether part 1 of “The proof” in #538 is a full one, about 40,000 bytes.
