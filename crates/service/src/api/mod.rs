@@ -9,6 +9,8 @@ pub mod queries;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use store::state::State;
+
 use crate::folder::DataFolder;
 use crate::open::{OpenError, OpenedPullRequest, open_pull_request};
 
@@ -43,6 +45,9 @@ struct Turn {
     last: u64,
     /// The result of every open up to this number is dropped.
     dropped: u64,
+    /// The state file of the open Repository, as it was after the open Pull request was opened,
+    /// or why it can't be used. None if no Pull request is open.
+    kept: Option<Result<State, StateError>>,
 }
 
 #[derive(Default)]
@@ -101,6 +106,7 @@ impl Service {
             turn: Mutex::new(Turn {
                 last: 0,
                 dropped: 0,
+                kept: None,
             }),
             shown: Mutex::default(),
         }))

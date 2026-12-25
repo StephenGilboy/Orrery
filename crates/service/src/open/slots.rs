@@ -16,6 +16,14 @@ pub enum OpenWarning {
     /// The state file can't be used. The Packages may stand elsewhere than before, or may do so
     /// the next time.
     StateUnusable(StateError),
+    /// Some of what is stored of this Pull request can't be read, at this opening and each one
+    /// after it. The marks are what the rest gives (D-92).
+    EventsUnreadable {
+        /// How many Openeds. A mark can then be shown that shouldn't be, or be gone.
+        opened: usize,
+        /// How many marks, Narrations and Marker moves. They are gone.
+        others: usize,
+    },
 }
 
 /// Lays out the Scene with the slots of the state file in this folder, and stores those that are

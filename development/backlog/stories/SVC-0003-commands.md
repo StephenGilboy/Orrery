@@ -3,6 +3,7 @@ id: SVC-0003
 context: service
 epic: SVC
 title: Commands and the Walkthrough
+status: done
 type: shell
 wave: 5
 branch: story/SVC-0003-commands
