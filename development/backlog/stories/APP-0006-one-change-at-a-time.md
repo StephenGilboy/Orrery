@@ -14,7 +14,7 @@ paths:
   - "crates/app/src/strata/**"
   - "crates/app/src/shell/**"
   - "crates/app/tests/**"
-depends_on: [APP-0004]
+depends_on: [APP-0004, APP-0007]
 decisions: [D-11, D-15, D-28, D-54, D-70, D-71, D-73]
 blocked_by_oq: []
 acceptance:

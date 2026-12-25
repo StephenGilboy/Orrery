@@ -38,6 +38,7 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 4 | APP-0002 The Strata view | APP-0001 and CORE-0008 merged | no |
 | 4 | PLAT-0004 The merge script | PLAT-0006 and PLAT-0007 merged | no |
 | 4 | SVC-0001 Open a Pull request | GIT-0001, GIT-0002, SVC-0002, CORE-0003, CORE-0005 and STO-0002 merged | no |
+| 5 | APP-0007 Turn and zoom the map | APP-0002 merged | no |
 | 5 | PLAT-0003 The real check on Polyphony | SVC-0001 merged | no |
 | 5 | SVC-0003 Commands and the Walkthrough | SVC-0001 and CORE-0004 merged | no |
 | 6 | SVC-0005 Queries | SVC-0003 and CORE-0009 merged | no |
@@ -45,7 +46,7 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 7 | SVC-0004 The socket for the Narrator | SVC-0005 and MCP-0002 merged | no |
 | 8 | APP-0004 Opening, empty and error states | APP-0002 and APP-0003 merged | no |
 | 8 | MCP-0001 The local server for the Claude app | SVC-0004 and MCP-0002 merged | no |
-| 9 | APP-0006 Read one change at a time | APP-0004 merged | no |
+| 9 | APP-0006 Read one change at a time | APP-0004 and APP-0007 merged | no |
 | 10 | APP-0005 The running app | APP-0006 and SVC-0004 merged | no |
 | 11 | MCP-0003 The local server against the running app | MCP-0001 and APP-0005 merged | no |
 

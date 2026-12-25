@@ -10,9 +10,10 @@ The story files are what counts. They were cut from the drafts in `development/p
 | --- | --- | --- |
 | [APP-0001](../stories/APP-0001-ui-spike.md) | Spike: prove the interface stack | PLAT-0009 |
 | [APP-0002](../stories/APP-0002-strata-view.md) | The Strata view | APP-0001, CORE-0008 |
+| [APP-0007](../stories/APP-0007-turn-and-zoom.md) | Turn and zoom the map | APP-0002 |
 | [APP-0003](../stories/APP-0003-steps-and-diff.md) | Step list, Narration and diff | APP-0002, SVC-0005 |
 | [APP-0004](../stories/APP-0004-opening-and-errors.md) | Opening, empty and error states | APP-0002, APP-0003 |
-| [APP-0006](../stories/APP-0006-one-change-at-a-time.md) | Read one change at a time | APP-0004 |
+| [APP-0006](../stories/APP-0006-one-change-at-a-time.md) | Read one change at a time | APP-0004, APP-0007 |
 | [APP-0005](../stories/APP-0005-running-app.md) | The running app | APP-0006, SVC-0004 |
 
 ## Later chunks
