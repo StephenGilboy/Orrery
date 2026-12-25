@@ -17,7 +17,7 @@ A failure or a found Commit that isn't waited for any more changes nothing.
 
 **What opened all the same.** An opening can be done just before it is given up. The service has it open then, so the window goes by it:
 - A Repository counts unless a newer one has opened. It ends a search, and it closes a Pull request, open or opening, that was asked for before it. One asked for after it is in it already, because its start would have dropped a Repository that wasn't open yet.
-- A Pull request counts unless anything newer has opened. If it isn't waited for, you stay where you are, and the list has a button to it.
+- A Pull request counts unless anything newer has opened. If it isn't waited for and you are on the list or the opening screen, you stay there, and the list has a button to it. If you are on the Pull request that it takes the place of, it is shown at once, because the service refuses every command on the one before.
 
 **The focus** is on the button of the first screen and of the opening screen, on the field of the list, and on the steps of the Pull request. After a failure it is where you chose. Escape on the opening screen goes back to the list. The list of Commits is one Tab stop, where the arrows and page keys select and Return opens; a click opens at once.
 
@@ -28,6 +28,8 @@ A failure or a found Commit that isn't waited for any more changes nothing.
 | What | Words |
 | --- | --- |
 | First screen | `Orrery reads a git checkout on this Mac. It never changes it.` |
+| A folder is no checkout | `/path is not a git checkout.` |
+| A Repository can't be opened | `/path can't be opened: ` and the reason, or `something else was opened instead.` if it was called off by that |
 | Something is asked for | `Opening /path`, `Looking for #565`, `Reading the commits` |
 | No Commit | `This repository has no commit yet.` |
 | The list can't be read | `The commits can't be listed: ` and the reason, then `You can still open one by its id.` If they are too large, the reason is `they are too large` |
@@ -38,7 +40,7 @@ A failure or a found Commit that isn't waited for any more changes nothing.
 | The search was cut short | `#12 isn't among the newest commits. If it is an older one, you can open it by its id.` |
 | Not a number after `#` | `#x is not # and a number, such as #565.` |
 | No parent | `#12 can't be opened: there is no commit before it to compare it with.` |
-| Nothing changed | `#12 can't be opened: it changes nothing that can be shown.` With problems, then `2 things were left out, the first in a/path: what happened.` |
+| Nothing changed | `#12 can't be opened: it changes nothing that can be shown.` With problems, then `2 things were left out, the first in a/path: what happened.`, or `1 thing was left out, in a/path: what happened.` |
 | Too large | `#12 can't be opened: the commit itself is over 2 MB.` |
 | Called off by something else | `#12 can't be opened: something else was opened instead.` |
 | Any other | `#12 can't be opened: ` and the reason |
