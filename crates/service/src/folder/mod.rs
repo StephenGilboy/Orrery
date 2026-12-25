@@ -48,6 +48,9 @@ impl DataFolder {
 
     /// The one with this path, made if it isn't there. Refuses a path that isn't absolute.
     pub fn at(folder: &Path) -> Result<Self, FolderError> {
+        if !folder.is_absolute() {
+            return Err(FolderError::NotAbsolute(folder.to_owned()));
+        }
         let fail = |error| unavailable(folder, &error);
         let mut builder = DirBuilder::new();
         let made = builder.recursive(true).mode(OWNER_ONLY).create(folder);
@@ -73,15 +76,39 @@ impl DataFolder {
     }
 }
 
-fn key(_: &Path) -> String {
-    String::new()
+fn key(checkout: &Path) -> String {
+    let digest = Sha256::digest(checkout.as_os_str().as_bytes());
+    let bytes = digest.iter().take(KEY_BYTES);
+    bytes.map(|byte| format!("{byte:02x}")).collect()
 }
-fn folder_in(parent: &Path, _: &str) -> Result<PathBuf, FolderError> {
-    Ok(parent.to_owned())
+
+/// Makes a folder in one that is closed to others already. Refuses anything else that stands
+/// there, a link too: it could have been put there while the folder around it was open.
+fn folder_in(parent: &Path, name: &str) -> Result<PathBuf, FolderError> {
+    let folder = parent.join(name);
+    match DirBuilder::new().mode(OWNER_ONLY).create(&folder) {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => {
+            return Err(unavailable(&folder, &error));
+        }
+        _ => {}
+    }
+    close_to_others(&folder)?;
+    Ok(folder)
 }
-fn close_to_others(_: &Path) -> Result<(), FolderError> {
+
+/// Follows no link.
+fn close_to_others(folder: &Path) -> Result<(), FolderError> {
+    let fail = |error| unavailable(folder, &error);
+    let found = fs::symlink_metadata(folder).map_err(fail)?;
+    if !found.is_dir() {
+        return Err(FolderError::NotAFolder(folder.to_owned()));
+    }
+    if found.permissions().mode() & 0o7777 != OWNER_ONLY {
+        fs::set_permissions(folder, Permissions::from_mode(OWNER_ONLY)).map_err(fail)?;
+    }
     Ok(())
 }
+
 fn unavailable(folder: &Path, error: &std::io::Error) -> FolderError {
     FolderError::Unavailable {
         folder: folder.to_owned(),
