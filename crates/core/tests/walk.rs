@@ -321,6 +321,17 @@ mod commands {
     use super::*;
 
     #[test]
+    fn only_a_move_of_the_marker_may_go_unkept() {
+        let tests = || key("tests");
+        let may = |kind| now(kind).may_go_unkept();
+        assert!(may(EventKind::MarkerMoved(tests())));
+        assert!(!may(EventKind::UnderstoodSet(tests())));
+        assert!(!may(EventKind::UnderstoodCleared(tests())));
+        assert!(!may(narrated("tests", "why")));
+        assert!(!opened(&THREE).may_go_unkept());
+    }
+
+    #[test]
     fn the_marker_moved_to_2_and_step_1_understood_give_both_and_progress_1_of_3() {
         let walk = after(&THREE, &[MoveMarker(number(2)), SetUnderstood(number(1))]);
         assert_eq!(
