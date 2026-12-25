@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use super::WalkError;
+use super::{Narration, WalkError};
 use crate::model::{StepContents, StepKey};
 use crate::steps::Steps;
 
@@ -41,6 +41,13 @@ pub enum EventKind {
     UnderstoodSet(StepKey),
     /// You took that mark away.
     UnderstoodCleared(StepKey),
+    /// A Step was explained.
+    NarrationSet {
+        /// The Step.
+        key: StepKey,
+        /// What was said.
+        narration: Narration,
+    },
 }
 
 /// A Step as it was when its Pull request was opened.

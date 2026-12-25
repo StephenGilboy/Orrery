@@ -1,4 +1,4 @@
-use super::{Event, EventKind, OpenedSteps};
+use super::{Event, EventKind, Narration, OpenedSteps};
 use crate::model::{StepContents, StepKey};
 use crate::steps::StepNumber;
 
@@ -9,6 +9,7 @@ pub struct WalkStep {
     key: StepKey,
     contents: StepContents,
     understood: bool,
+    narration: Option<Narration>,
 }
 
 impl WalkStep {
@@ -31,6 +32,11 @@ impl WalkStep {
     pub fn understood(&self) -> bool {
         self.understood
     }
+
+    /// The newest explanation of what it holds now.
+    pub fn narration(&self) -> Option<&Narration> {
+        self.narration.as_ref()
+    }
 }
 
 /// How far you are.
@@ -42,7 +48,8 @@ pub struct Progress {
     pub steps: usize,
 }
 
-/// Where you are in a Pull request and what you have marked: what its events add up to.
+/// Where you are in a Pull request, what you have marked and what was explained: what its events
+/// add up to.
 ///
 /// Two are equal if all of that is. The times of the events are no part of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +62,7 @@ impl Walkthrough {
     /// What the events add up to, in the order they were added. None if the Pull request was
     /// never opened; what comes before its first Opened counts for nothing.
     ///
-    /// Any list has an answer. An event for a Step that isn't there gives no mark, and a Marker
+    /// Any list has an answer. An event for a Step that isn't there gives no mark and no Narration, and a Marker
     /// moved to one is on Step 1 (D-82).
     pub fn fold<'a>(events: impl IntoIterator<Item = &'a Event>) -> Option<Self> {
         events.into_iter().fold(None, |walk: Option<Self>, event| {
@@ -112,6 +119,7 @@ impl Walkthrough {
                 key: step.key.clone(),
                 contents: step.contents.clone(),
                 understood: false,
+                narration: None,
             });
         Self {
             steps: steps.collect(),
@@ -123,8 +131,11 @@ impl Walkthrough {
         match &event.kind {
             EventKind::Opened(steps) => return self.reopened(steps),
             EventKind::MarkerMoved(key) => self.marker = self.place_of(key),
-            EventKind::UnderstoodSet(key) => self.mark(key, true),
-            EventKind::UnderstoodCleared(key) => self.mark(key, false),
+            EventKind::UnderstoodSet(key) => self.change(key, |step| step.understood = true),
+            EventKind::UnderstoodCleared(key) => self.change(key, |step| step.understood = false),
+            EventKind::NarrationSet { key, narration } => {
+                self.change(key, |step| step.narration = Some(narration.clone()));
+            }
         }
         self
     }
@@ -137,6 +148,7 @@ impl Walkthrough {
             let before = self.steps.iter().find(|one| one.key == step.key);
             if let Some(before) = before.filter(|one| one.contents == step.contents) {
                 step.understood = before.understood;
+                step.narration = before.narration.clone();
             }
         }
         if let Some(on) = self.step(self.marker) {
@@ -151,9 +163,10 @@ impl Walkthrough {
         step.map_or(StepNumber::FIRST, |step| step.number)
     }
 
-    fn mark(&mut self, key: &StepKey, understood: bool) {
+    /// Changes the Step with this key, or nothing if it isn't there.
+    fn change(&mut self, key: &StepKey, change: impl FnOnce(&mut WalkStep)) {
         if let Some(step) = self.steps.iter_mut().find(|step| step.key == *key) {
-            step.understood = understood;
+            change(step);
         }
     }
 }
