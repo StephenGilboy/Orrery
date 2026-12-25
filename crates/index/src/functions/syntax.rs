@@ -31,7 +31,7 @@ pub(super) fn read(
     if Content::of(bytes) != Content::Text {
         return ParsedFile::plain(bytes);
     }
-    let found = on_a_stack_of(STACK + STACK_PER_BYTE * bytes.len(), || {
+    let found = on_a_stack_of(stack_for(bytes.len()), || {
         let tree = parse(bytes, language, highest_cost)?;
         Some(walk(&tree, bytes))
     });
@@ -39,6 +39,11 @@ pub(super) fn read(
         Some(found) => ParsedFile::read(bytes, found.functions, ErrorCount::new(found.errors)),
         None => ParsedFile::read(bytes, [], ErrorCount::new(1)),
     }
+}
+
+/// The stack for a File of so many bytes.
+fn stack_for(bytes: usize) -> usize {
+    STACK + STACK_PER_BYTE * bytes
 }
 
 /// None if the File was given up. That takes many errors in all that was found, but for one case:
@@ -75,5 +80,17 @@ fn add_up(cost: Arc<AtomicUsize>) -> impl FnMut(LogType, &str) {
             }
         };
         cost.fetch_add(price, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stack_for;
+
+    #[test]
+    fn the_stack_grows_with_the_file() {
+        // A usual thread has 2 MB.
+        assert_eq!(stack_for(0), 1 << 20);
+        assert_eq!(stack_for(100_000), (1 << 20) + 25_600_000);
     }
 }

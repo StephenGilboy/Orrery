@@ -43,10 +43,14 @@ impl Reason {
     }
 }
 
-/// How often each reason came up in each manifest, and the first text it was about. So a manifest
+/// The mistakes of each manifest.
+#[derive(Debug, Default)]
+pub(super) struct Problems<'a>(BTreeMap<&'a RepoPath, Mistakes>);
+
+/// How often each reason came up in one manifest, and the first text it was about. So a manifest
 /// full of mistakes gives a handful of problems.
 #[derive(Debug, Default)]
-pub(super) struct Problems(BTreeMap<(RepoPath, Reason), Seen>);
+pub(super) struct Mistakes(BTreeMap<Reason, Seen>);
 
 #[derive(Debug, Default)]
 struct Seen {
@@ -54,39 +58,46 @@ struct Seen {
     first: Option<String>,
 }
 
-impl Problems {
+impl Mistakes {
     /// Adds what happened so many times, which may be none.
-    pub(super) fn add(&mut self, manifest: &RepoPath, reason: Reason, times: usize) {
-        self.seen(manifest, reason).count += times;
+    pub(super) fn add(&mut self, reason: Reason, times: usize) {
+        self.0.entry(reason).or_default().count += times;
     }
 
     /// Adds what happened to this pattern.
-    pub(super) fn add_text(&mut self, manifest: &RepoPath, reason: Reason, text: &str) {
-        let seen = self.seen(manifest, reason);
+    pub(super) fn add_text(&mut self, reason: Reason, text: &str) {
+        let seen = self.0.entry(reason).or_default();
         seen.count += 1;
         seen.first.get_or_insert_with(|| shown(text));
     }
+}
 
-    fn seen(&mut self, manifest: &RepoPath, reason: Reason) -> &mut Seen {
-        self.0.entry((manifest.clone(), reason)).or_default()
+impl<'a> Problems<'a> {
+    /// The mistakes of this manifest, to add to.
+    pub(super) fn at(&mut self, manifest: &'a RepoPath) -> &mut Mistakes {
+        self.0.entry(manifest).or_default()
     }
 
     /// One problem for each manifest and reason, sorted.
     pub(super) fn into_list(self) -> Vec<Problem> {
-        let seen = self.0.into_iter();
-        let mut problems: Vec<_> = seen
-            .filter_map(|((manifest, reason), seen)| {
+        let mut problems = Vec::new();
+        for (manifest, mistakes) in self.0 {
+            for (reason, seen) in mistakes.0 {
+                let count = u32::try_from(seen.count).unwrap_or(u32::MAX);
+                let Some(count) = NonZeroU32::new(count) else {
+                    continue;
+                };
                 let words = reason.words();
-                Some(Problem {
+                problems.push(Problem {
                     what: match seen.first {
                         Some(first) => format!("{words}, the first: {first}"),
                         None => words.to_owned(),
                     },
-                    place: manifest.into(),
-                    count: NonZeroU32::new(u32::try_from(seen.count).unwrap_or(u32::MAX))?,
-                })
-            })
-            .collect();
+                    place: manifest.to_string(),
+                    count,
+                });
+            }
+        }
         problems.sort_by(|one, other| (&one.place, &one.what).cmp(&(&other.place, &other.what)));
         problems
     }

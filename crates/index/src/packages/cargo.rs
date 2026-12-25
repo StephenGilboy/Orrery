@@ -2,8 +2,9 @@
 
 use toml::de::{DeTable, DeValue};
 
+use super::folders::Listed;
 use super::problems::Reason;
-use super::{Listed, text_of};
+use super::text_of;
 use crate::deep_stack::on_a_stack_of;
 
 /// The stack a `Cargo.toml` is read on. `toml` lets a table be some 6,600 levels deep, and letting go

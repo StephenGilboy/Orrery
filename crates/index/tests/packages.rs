@@ -435,6 +435,61 @@ mod cargo {
     }
 }
 
+/// Paths of a few folders, whose names sort on either side of a slash.
+fn folders() -> impl Strategy<Value = String> {
+    let name = prop::sample::select(vec!["a", "a-b", "a0", "b"]);
+    proptest::collection::vec(name, 1..4).prop_map(|names| names.join("/"))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2_000))]
+
+    /// Compared with a rule that joins every pattern with its workspace and looks at every folder.
+    #[test]
+    fn given_any_folders_and_workspaces_then_the_members_are_the_folders_named(
+        crates in proptest::collection::btree_set(folders(), 0..12),
+        workspaces in proptest::collection::btree_map(
+            prop_oneof![Just(String::new()), folders()],
+            proptest::collection::vec((prop_oneof![Just(String::new()), folders()], any::<bool>()), 0..4),
+            0..4,
+        ),
+    ) {
+        let join = |one: &str, other: &str| {
+            let parts = [one, other].into_iter().filter(|part| !part.is_empty());
+            parts.collect::<Vec<_>>().join("/")
+        };
+        let mut files: BTreeMap<String, String> =
+            crates.iter().map(|folder| (folder.clone(), a_crate("x"))).collect();
+        let mut named = std::collections::BTreeSet::new();
+        for (workspace, patterns) in &workspaces {
+            let texts = patterns.iter().map(|(folder, each)| {
+                let pattern = join(folder, if *each { "*" } else { "" });
+                format!("\"./{pattern}\"")
+            });
+            let text = cargo_workspace(&texts.collect::<Vec<_>>().join(","));
+            files.entry(workspace.clone()).or_default().push_str(&text);
+        }
+        for (workspace, patterns) in &workspaces {
+            for (folder, each) in patterns {
+                let wanted = join(workspace, folder);
+                named.extend(files.keys().filter(|held| {
+                    let parent = held.rsplit_once('/').map_or("", |(parent, _)| parent);
+                    let of = if *each { parent } else { held.as_str() };
+                    !held.is_empty() && of == wanted && *held != workspace
+                }));
+            }
+        }
+        // Those that hold a workspace and no crate have no name.
+        named.retain(|folder| crates.contains(folder.as_str()));
+        let manifests = files.iter().map(|(folder, text)| {
+            (path(&join(folder, "Cargo.toml")), Some(text.clone().into_bytes()))
+        });
+        let found = find(&manifests.collect());
+        let members: Vec<_> = found.packages.iter().skip(1).map(|p| p.root().to_string()).collect();
+        prop_assert_eq!(members, named.into_iter().cloned().collect::<Vec<_>>());
+    }
+}
+
 mod security {
     use super::*;
 
@@ -585,6 +640,32 @@ mod security {
                 "Cargo.toml 80000x a member pattern is neither a path nor dir/*, the first: \"?\"",
             ]
         );
+    }
+
+    /// The most memory this process has taken, where the system tells it as Linux does.
+    fn most_memory_in_kb() -> Option<u64> {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        let most = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
+        most.trim().trim_end_matches(" kB").parse().ok()
+    }
+
+    #[test]
+    fn given_many_patterns_far_down_when_packages_are_found_then_the_path_is_not_kept_for_each() {
+        let folder = "deep/".repeat(20_000);
+        let gone: String = (0..40_000).map(|i| format!("\"gone{i}\",")).collect();
+        let workspace = cargo_workspace(&format!("{gone} \"a\", \"b/*\", \"*/c\""));
+        let files = commit(&[
+            (format!("{folder}Cargo.toml").as_str(), workspace),
+            (&format!("{folder}a/Cargo.toml"), a_crate("a")),
+            (&format!("{folder}b/c/Cargo.toml"), a_crate("c")),
+        ]);
+        let found = find_on_a_usual_thread(&files);
+        let names: Vec<_> = found.packages.iter().map(Package::name).collect();
+        assert_eq!(names, ["(root)", "a", "c"]);
+        let counts: Vec<_> = found.problems.iter().map(|p| p.count.get()).collect();
+        assert_eq!(counts, [40_000, 1]);
+        // The path for each of them would be 4 GB.
+        assert!(most_memory_in_kb().is_none_or(|most| most < 2_000_000));
     }
 
     /// Keys of 79 parts in 78 inline tables: `toml` allows both, and the table is over 6,000 deep.

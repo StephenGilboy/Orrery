@@ -12,6 +12,8 @@
 
 **What is not done.** Cargo also makes a member of every path dependency inside the workspace's folder; only what a list names counts here. pnpm passes over `node_modules` and folders that start with a dot; this doesn't. One manifest of 2 MB can take over a second and over 1.1 GB for a moment, the most found so far and no bound (FU-0047).
 
+A pattern is compared with the folders as it is written, without its workspace's path in front. That path can be as long as a listing allows (D-67), and a file of 2 MB holds 280,000 patterns: with the path kept for each, a clone of 372 KB took over 11 GB. Now 2 MB of patterns take 0.3 s and under 100 MB, whatever the path.
+
 *Why:* D-24 and D-46 say what a Package is, and left open how a list is spelt and what a broken file does. `serde_yaml` is given up by its author and `serde_yml` has an advisory. One list out of a small file needs only events.
 
 *Way back:* Each of these is one function or one constant in `index::packages`. Patterns can be added as real Repositories need them (D-46).
