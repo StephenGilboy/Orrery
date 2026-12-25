@@ -157,9 +157,31 @@ fn some_settings() -> impl Strategy<Value = String> {
     let server = (name, an_entry()).prop_map(|(name, entry)| format!("\"{name}\": {entry}"));
     let servers = prop::collection::vec(server, 0..3);
     let name = prop::sample::select(&["mcpServers", "mcpServers", "mcpServers", "KEY"][..]);
-    let block = (name, servers).prop_map(|(name, all)| format!("\"{name}\": {{{}}}", all.join(",")));
+    let block =
+        (name, servers).prop_map(|(name, all)| format!("\"{name}\": {{{}}}", all.join(",")));
     prop::collection::vec(block, 0..3).prop_map(|blocks| format!("{{{}}}", blocks.join(",")))
 }
+
+const PIECES: &[&[u8]] = &[
+    b"{",
+    b"}",
+    b"[",
+    b"]",
+    b":",
+    b",",
+    b"\"KEY\"",
+    b"\"mcpServers\"",
+    b"\"orrery\"",
+    b"\"command\"",
+    b"KEY",
+    b"4",
+    b"null",
+    b"\"",
+    b"\\",
+    b"\n",
+    b"\xc3",
+    b"\xef\xbb\xbf",
+];
 
 proptest! {
     /// `Value` keeps the last of two with one name, as the app's own parser does.
@@ -185,10 +207,7 @@ proptest! {
 
     #[test]
     fn no_bytes_are_shown_or_changed(
-        pieces in prop::collection::vec(prop::sample::select(&[
-            &b"{"[..], b"}", b"[", b"]", b":", b",", b"\"KEY\"", b"\"mcpServers\"", b"\"orrery\"",
-            b"\"command\"", b"KEY", b"4", b"null", b"\"", b"\\", b"\n", b"\xc3", b"\xef\xbb\xbf",
-        ][..]), 0..12),
+        pieces in prop::collection::vec(prop::sample::select(PIECES), 0..12),
     ) {
         let said = World::new().check(pieces.concat()).to_string();
         prop_assert!(!said.contains("KEY"));

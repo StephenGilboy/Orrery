@@ -3,6 +3,7 @@ id: MCP-0004
 context: mcp
 epic: MCP
 title: Add Orrery to the Claude app
+status: done
 type: security
 wave: 9
 branch: story/MCP-0004-add-to-claude

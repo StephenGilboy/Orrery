@@ -1,7 +1,7 @@
 ---
 id: FU-0022
 picked_up_by: "MCP-0004"
-status: "open"
+status: "done: MCP-0001, D-99; MCP-0004"
 ---
 
 What MCP-0002 found about the Claude app and MCP-0001's plan has to answer. MCP-0001 has answered all but the second point, which is MCP-0004's: the name in D-99, the ending in `crates/mcp/src/main.rs`, a saved answer among the known gaps of the threat model. The findings are in `development/design/claude-app-spike.md`, the decision is D-72.

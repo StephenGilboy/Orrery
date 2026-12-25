@@ -91,6 +91,8 @@ fn each_gap_of_the_file_has_its_sentence_and_nothing_to_paste() {
         // Three characters before it, of two bytes each.
         ("{\"ééé\" 1}".into(), not_json(1, 8)),
         ("{} {}".into(), not_json(1, 4)),
+        // Right after a newline there is no character before it.
+        ("{\"a\":\n".into(), not_json(2, 1)),
         (b"{\"a\": \"\xff\"}".to_vec(), not_json(1, 8)),
         ("[".repeat(10_000).into(), not_json(1, 128)),
         ("[]".into(), object.to_owned()),
@@ -135,13 +137,13 @@ fn each_gap_of_the_entry_has_its_sentence_and_the_right_entry() {
         (json!({"command": "~/orrery-mcp"}).to_string(), full),
         (json!({"command": missing}).to_string(), there),
         (json!({"command": below}).to_string(), there),
-        (
-            json!({"command": format!("{this}\0")}).to_string(),
-            there,
-        ),
+        (json!({"command": format!("{this}\0")}).to_string(), there),
         (json!({"command": other}).to_string(), another),
         (json!({"command": world.folder}).to_string(), another),
-        (json!({"command": this, "args": ["check"]}).to_string(), args),
+        (
+            json!({"command": this, "args": ["check"]}).to_string(),
+            args,
+        ),
         (json!({"command": this, "args": null}).to_string(), args),
         (json!({"command": this, "args": {}}).to_string(), args),
         (json!({"command": this, "args": ""}).to_string(), args),
@@ -150,7 +152,7 @@ fn each_gap_of_the_entry_has_its_sentence_and_the_right_entry() {
         (json!({"command": this, "url": "x"}).to_string(), more),
         (json!({"command": this, "Command": this}).to_string(), more),
         (
-            format!("{{\"command\": {quoted}, \"command\": {quoted}}}"),
+            format!("{{\"command\": \"x\", \"command\": {quoted}}}"),
             more,
         ),
         (
@@ -217,6 +219,14 @@ fn given_no_one_place_for_the_entry_when_checked_then_nothing_is_printed_to_past
             format!("{{\"mcpServers\": {right}, \"mcpServers\": {{}}}}"),
             vec![twice],
         ),
+        // The app reads the last, and here that one is right.
+        (
+            format!(
+                "{{\"mcpServers\": {{\"orrery\": {{}}, {}}}}}",
+                &right[1..right.len() - 1]
+            ),
+            vec!["There is more than one entry for Orrery. Keep one."],
+        ),
         (r#"{"orrery": {}}"#.to_owned(), vec![missing, stray]),
         (
             r#"{"orrery": {}, "mcpServers": {}}"#.to_owned(),
@@ -252,10 +262,20 @@ fn given_one_place_for_it_when_the_lines_are_pasted_there_then_the_next_check_is
         ("{▮}", first, 0),
         ("{▮\n}\n", first, 0),
         (r#"{▮"preferences": {"a": [1, 2]}}"#, first, 0),
-        ("{▮\n  \"preferences\": {\n    \"mcpServers\": {}\n  }\n}", first, 0),
+        (
+            "{▮\n  \"preferences\": {\n    \"mcpServers\": {}\n  }\n}",
+            first,
+            0,
+        ),
         (r#"{"mcpServers": {▮}}"#, after, 0),
         (r#"{"mcpServers": {▮}, "b": 1}"#, after, 0),
         (r#"{"mcpServers":{▮"a":{"command":"x"}}}"#, after, 1),
+        // Another name, for the app too.
+        (
+            r#"{"mcpServers": {▮"Orrery": {}}, "MCPServers": 1}"#,
+            after,
+            1,
+        ),
         (
             "{\n  \"a\": {\"mcpServers\": {}},\n  \"mcpServers\": {▮\n    \"a\": {\"env\": {\"K\": \
              \"v\"}},\n    \"b\": {}\n  }\n}\n",
