@@ -1,9 +1,12 @@
+use serde::{Deserialize, Serialize};
+
 use super::WalkError;
 
 /// The explanation of a Step in plain language. It was always generated, and says so.
 ///
 /// Its text can hold anything, markup too, so it is shown as plain text and never logged.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawNarration", into = "RawNarration")]
 pub struct Narration {
     text: String,
     by: Option<NarratorName>,
@@ -17,6 +20,10 @@ impl Narration {
     ///
     /// Refuses a text of nothing but white space and control characters, and one over the limit.
     pub fn new(text: String, by: &str) -> Result<Self, WalkError> {
+        Self::written_by(text, NarratorName::new(by))
+    }
+
+    fn written_by(text: String, by: Option<NarratorName>) -> Result<Self, WalkError> {
         if text.chars().all(|c| c.is_whitespace() || c.is_control()) {
             return Err(WalkError::EmptyNarration);
         }
@@ -24,7 +31,6 @@ impl Narration {
         if characters > Self::LIMIT {
             return Err(WalkError::NarrationTooLong { characters });
         }
-        let by = NarratorName::new(by);
         Ok(Self { text, by })
     }
 
@@ -44,9 +50,41 @@ impl Narration {
     }
 }
 
+/// The JSON of a Narration.
+#[derive(Serialize, Deserialize)]
+struct RawNarration {
+    text: String,
+    // Named, so that serde refuses a name that is missing and doesn't read it as none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    by: Option<NarratorName>,
+    generated: bool,
+}
+
+impl TryFrom<RawNarration> for Narration {
+    type Error = WalkError;
+
+    fn try_from(raw: RawNarration) -> Result<Self, WalkError> {
+        if !raw.generated {
+            return Err(WalkError::NotGenerated);
+        }
+        Self::written_by(raw.text, raw.by)
+    }
+}
+
+impl From<Narration> for RawNarration {
+    fn from(narration: Narration) -> Self {
+        Self {
+            generated: narration.is_generated(),
+            text: narration.text,
+            by: narration.by,
+        }
+    }
+}
+
 /// What a Narrator calls itself: at most 100 characters, none of which could change the label
 /// that the name is shown in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct NarratorName(String);
 
 impl NarratorName {
@@ -64,6 +102,22 @@ impl NarratorName {
     /// The name.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// Refuses a name that [`NarratorName::new`] would change.
+impl TryFrom<String> for NarratorName {
+    type Error = WalkError;
+
+    fn try_from(name: String) -> Result<Self, WalkError> {
+        let same = Self::new(&name).filter(|clean| clean.0 == name);
+        same.ok_or(WalkError::NotANarratorName)
+    }
+}
+
+impl From<NarratorName> for String {
+    fn from(name: NarratorName) -> Self {
+        name.0
     }
 }
 
