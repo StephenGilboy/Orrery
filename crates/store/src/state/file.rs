@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -49,6 +50,43 @@ const SCHEMA: Schema = Schema {
     ],
 };
 
+/// The state file as this app opened it.
+#[derive(Debug)]
+pub(super) struct InUse {
+    folder: PathBuf,
+    /// Its device and its number there. No other file has them while this one is open.
+    id: (u64, u64),
+    pub(super) connection: Connection,
+}
+
+impl InUse {
+    fn new(locked: &Locked, connection: Connection) -> Result<Self, Box<dyn Error>> {
+        Ok(Self {
+            folder: locked.at(""),
+            id: id_of(locked)?,
+            connection,
+        })
+    }
+
+    /// Fails if the file was set aside in the meantime, and keeps that from happening for as long
+    /// as the lock is there.
+    ///
+    /// SQLite must not even read a file that lost its name. It would take the journal of the new
+    /// one for its own, play it into the old one and delete it.
+    pub(super) fn hold(&self) -> Result<Locked, Box<dyn Error>> {
+        let locked = Locked::share(&self.folder)?;
+        if id_of(&locked)? != self.id {
+            return Err("another Orrery set the file aside".into());
+        }
+        Ok(locked)
+    }
+}
+
+fn id_of(locked: &Locked) -> std::io::Result<(u64, u64)> {
+    let file = fs::symlink_metadata(locked.at(FILE))?;
+    Ok((file.dev(), file.ino()))
+}
+
 /// What a file that is there turns out to be.
 enum Found {
     Sound(Connection),
@@ -58,10 +96,7 @@ enum Found {
 
 /// Opens the state file in this folder, and makes it if there is none. One that can't be used is
 /// set aside first. All that were ever set aside come with it.
-pub(super) fn open(
-    folder: &Path,
-    repository: &Path,
-) -> Result<(Connection, Vec<PathBuf>), StateError> {
+pub(super) fn open(folder: &Path, repository: &Path) -> Result<(InUse, Vec<PathBuf>), StateError> {
     let fail = |error| unavailable(folder, error);
     let repository = repository.to_string_lossy();
     let locked = Locked::enter(folder).map_err(fail)?;
@@ -72,7 +107,7 @@ pub(super) fn open(
         match look_at(&file, &repository).map_err(fail)? {
             Found::Sound(connection) => {
                 let all = aside::all(&locked).map_err(|error| fail(error.into()))?;
-                return Ok((connection, all));
+                return Ok((InUse::new(&locked, connection).map_err(fail)?, all));
             }
             Found::Newer(version) => return Err(StateError::NewerSchema { file, version }),
             Found::Unusable(fault) => {
@@ -88,7 +123,7 @@ pub(super) fn open(
     // What is set aside is looked for first: once the new file is there, nothing may fail.
     let made = aside::all(&locked)
         .map_err(Into::into)
-        .and_then(|all| Ok((make(&file, &repository)?, all)));
+        .and_then(|all| Ok((InUse::new(&locked, make(&file, &repository)?)?, all)));
     made.map_err(|error| match moved {
         Some(to) => fail(format!("{error}; the damaged file is now {}", to.display()).into()),
         None => fail(error),
@@ -225,8 +260,10 @@ mod tests {
         let folder = new_folder();
         // The first makes the file, and the second finds it.
         for _ in 0..2 {
-            let (connection, _) = open(&folder, Path::new("/repo")).unwrap();
-            let on = connection.query_row("PRAGMA fullfsync", [], |row| row.get::<_, bool>(0));
+            let (file, _) = open(&folder, Path::new("/repo")).unwrap();
+            let on = file
+                .connection
+                .query_row("PRAGMA fullfsync", [], |row| row.get::<_, bool>(0));
             assert!(on.unwrap());
         }
         fs::remove_dir_all(&folder).unwrap();

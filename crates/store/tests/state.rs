@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Barrier, Mutex, Once};
 use std::thread;
+use std::time::Duration;
 
 use core_rules::map::{BlockId, Slot, SlotEntry, SlotTable};
 use core_rules::model::{
@@ -299,7 +300,8 @@ mod events {
 
     #[test]
     fn a_new_file_has_no_events() {
-        let state = Folder::new().open();
+        let folder = Folder::new();
+        let state = folder.open();
         assert_eq!(events_of(&state, &pull_request('a', 'b')), []);
     }
 
@@ -1160,6 +1162,54 @@ mod damaged {
         assert_eq!(unavailable(old.add(&id, &events)), folder.0);
         assert!(fs::read(folder.at(ASIDE)).unwrap() == before);
         assert_eq!(events_of(&new, &id), []);
+    }
+
+    /// SQLite looks for a journal by its name, and that is now the new file's.
+    #[test]
+    fn given_a_cut_off_write_in_the_new_file_then_one_that_has_the_old_file_open_touches_neither() {
+        let folder = filled();
+        let mut old = folder.open();
+        folder
+            .sqlite()
+            .execute_batch("CREATE TABLE more (x)")
+            .unwrap();
+        let before = fs::read(folder.at(FILE)).unwrap();
+        drop(starts_again(&folder, &[ASIDE]));
+        let [torn, journal] = torn();
+        fs::write(folder.at(FILE), &torn).unwrap();
+        fs::write(folder.at(JOURNAL), &journal).unwrap();
+
+        type Call = fn(&mut State) -> Result<(), StateError>;
+        let calls: [(&str, Call); 4] = [
+            ("events", |old| old.events(&marked().0).map(drop)),
+            ("slots", |old| old.slots().map(drop)),
+            ("add", |old| old.add(&marked().0, &marked().1)),
+            ("keep_slots", |old| old.keep_slots(&SlotTable::default())),
+        ];
+        for (name, call) in calls {
+            assert_eq!(unavailable(call(&mut old)), folder.0, "{name}");
+            assert!(fs::read(folder.at(ASIDE)).unwrap() == before, "{name}");
+            assert!(fs::read(folder.at(FILE)).unwrap() == torn, "{name}");
+            assert!(fs::read(folder.at(JOURNAL)).unwrap() == journal, "{name}");
+        }
+        let new = open(&folder.0).unwrap();
+        let (id, events) = marked();
+        assert_eq!(events_of(&new.state, &id), events);
+    }
+
+    #[test]
+    fn given_another_that_may_be_setting_files_aside_then_a_call_waits_for_it() {
+        let folder = filled();
+        let other = fs::File::open(&folder.0).unwrap();
+        let state = folder.open();
+        other.lock().unwrap();
+        thread::scope(|scope| {
+            let call = scope.spawn(move || events_of(&state, &marked().0));
+            thread::sleep(Duration::from_millis(100));
+            assert!(!call.is_finished());
+            other.unlock().unwrap();
+            assert_eq!(call.join().unwrap(), marked().1);
+        });
     }
 
     #[test]

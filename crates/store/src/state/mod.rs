@@ -16,6 +16,8 @@ use core_rules::model::PullRequestId;
 use core_rules::walk::Event;
 use rusqlite::{Connection, Row, TransactionBehavior, params};
 
+use file::InUse;
+
 pub use error::StateError;
 pub use recent::Recent;
 
@@ -23,7 +25,7 @@ pub use recent::Recent;
 #[derive(Debug)]
 pub struct State {
     folder: PathBuf,
-    connection: Connection,
+    file: InUse,
 }
 
 /// A state file that can be used, and what became of those that couldn't.
@@ -53,10 +55,13 @@ impl State {
     /// written into it, for a person who looks at the folder.
     ///
     /// One that a newer Orrery made is [`StateError::NewerSchema`].
+    ///
+    /// If another Orrery sets the file aside later on, every call here is
+    /// [`StateError::Unavailable`] from then on, and it has to be opened again.
     pub fn open(folder: &Path, repository: &Path) -> Result<Opened, StateError> {
-        let (connection, set_aside) = file::open(folder, repository)?;
+        let (file, set_aside) = file::open(folder, repository)?;
         let folder = folder.to_owned();
-        let state = Self { folder, connection };
+        let state = Self { folder, file };
         Ok(Opened { state, set_aside })
     }
 
@@ -79,7 +84,11 @@ impl State {
 
     /// Every slot that was ever given.
     pub fn slots(&self) -> Result<SlotTable, StateError> {
-        read_slots(&self.connection).map_err(|error| unavailable(&self.folder, error))
+        let slots = self
+            .file
+            .hold()
+            .and_then(|_locked| read_slots(&self.file.connection));
+        slots.map_err(|error| unavailable(&self.folder, error))
     }
 
     /// Adds the slots that are new in this table, all of them or none. One that is there is
@@ -95,7 +104,8 @@ impl State {
     }
 
     fn read(&self, of: &PullRequestId) -> Result<StoredEvents, Box<dyn Error>> {
-        let mut select = self.connection.prepare(
+        let _locked = self.file.hold()?;
+        let mut select = self.file.connection.prepare(
             "SELECT subject, event FROM events WHERE base = ?1 AND head = ?2 ORDER BY id",
         )?;
         let mut rows = select.query(params![of.base.as_str(), of.head.as_str()])?;
@@ -132,7 +142,9 @@ impl State {
         events: impl IntoIterator<Item = &'a Event>,
     ) -> Result<(), Box<dyn Error>> {
         let (base, head) = (to.base.as_str(), to.head.as_str());
+        let _locked = self.file.hold()?;
         let transaction = self
+            .file
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut replace = transaction
@@ -153,7 +165,9 @@ impl State {
 
     /// Whether the table fits the stored one. If it doesn't, nothing is written.
     fn write_slots(&mut self, table: &SlotTable) -> Result<bool, Box<dyn Error>> {
+        let _locked = self.file.hold()?;
         let transaction = self
+            .file
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let stored = read_slots(&transaction)?;
