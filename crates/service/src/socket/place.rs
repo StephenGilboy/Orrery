@@ -49,7 +49,8 @@ impl Socket {
         let lock = lock(data.path().join(LOCK))?;
         match type_of(&path)? {
             None => {}
-            // Whoever made it doesn't listen any more, or the lock would be theirs.
+            // Whoever made it doesn't listen any more, or the lock would be theirs. Only a program
+            // that runs as you can remove a lock that is held, or listen here without one.
             Some(found) if found.is_socket() => {
                 fs::remove_file(&path).map_err(|error| SocketError::at(&path, &error))?;
             }
@@ -95,7 +96,7 @@ impl Drop for SocketFile {
 
 /// Holds the lock, or says that somebody else does. It ends with the file, after a crash too.
 fn lock(path: PathBuf) -> Result<File, SocketError> {
-    // A pipe would block, and what a link leads to is not ours.
+    // What a link leads to is not ours, and opening a pipe can block.
     if type_of(&path)?.is_some_and(|found| !found.is_file()) {
         return Err(SocketError::InTheWay(path));
     }

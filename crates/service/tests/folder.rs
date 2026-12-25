@@ -70,8 +70,8 @@ fn mode(path: &Path) -> u32 {
 /// Another user than the one this runs as.
 const SOMEBODY: u32 = 4321;
 
-/// Gives a folder to somebody else. Only the superuser can, as which the gate runs. To anybody
-/// else the system's own folders are somebody else's.
+/// Gives a folder to somebody else. Only the superuser can. To anybody else the system's own
+/// folders are somebody else's, and the rest is tried beside the code.
 fn given_away(folder: &Path) -> bool {
     chown(folder, Some(SOMEBODY), None).is_ok()
 }

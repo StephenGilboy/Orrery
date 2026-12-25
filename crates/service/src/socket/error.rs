@@ -6,7 +6,8 @@ use thiserror::Error;
 use super::Socket;
 use crate::folder::FolderError;
 
-/// Why Claude can't connect. Nothing that was there has changed.
+/// Why Claude can't connect. Nothing that was there has changed, but for a socket that nobody
+/// listened on.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SocketError {
     /// The data folder is open to others, or belongs to somebody else.
@@ -21,7 +22,7 @@ pub enum SocketError {
         bytes: usize,
     },
     /// Another Orrery has the same data folder, and Claude talks to that one.
-    #[error("another Orrery is running, and Claude is connected to that one")]
+    #[error("another Orrery is running, and Claude can only talk to that one")]
     AlreadyListening,
     /// Something that isn't Orrery's stands where the socket or its lock should be.
     #[error("something else is at {}, and was left as it is", .0.display())]

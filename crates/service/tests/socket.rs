@@ -1100,6 +1100,9 @@ mod place {
         assert_eq!(error.to_string(), words);
         assert_eq!(error, SocketError::PathTooLong { path, bytes });
         assert_eq!(names(longer.path()), [""; 0]);
+        // The path can't be helped by closing the folder, so it comes first.
+        fs::set_permissions(longer.path(), Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(Socket::bind(&longer).unwrap_err(), error);
     }
 
     #[test]
@@ -1142,12 +1145,16 @@ mod place {
         let before = stands(&path_in(&data));
         let error = Socket::bind(&data).unwrap_err();
         assert_eq!(error, SocketError::AlreadyListening);
-        let words = "another Orrery is running, and Claude is connected to that one";
+        let words = "another Orrery is running, and Claude can only talk to that one";
         assert_eq!(error.to_string(), words);
         assert_eq!(stands(&path_in(&data)), before);
         UnixStream::connect(path_in(&data)).unwrap();
-        // Still so when it is tried again, and only until the first ends.
+        // Whatever has taken the socket's place, it is the first one's to deal with.
+        fs::remove_file(path_in(&data)).unwrap();
+        fs::write(path_in(&data), "mine").unwrap();
         assert_eq!(Socket::bind(&data).unwrap_err(), error);
+        fs::remove_file(path_in(&data)).unwrap();
+        // Only until the first ends.
         drop(first);
         Socket::bind(&data).unwrap();
     }
