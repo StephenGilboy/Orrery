@@ -1,6 +1,7 @@
 //! The names on the map.
 
 use std::cell::LazyCell;
+use std::collections::BTreeSet;
 
 use egui::emath::Rot2;
 use egui::epaint::TextShape;
@@ -75,6 +76,7 @@ pub(super) fn of_blocks(
     scene: &Scene,
     camera: &Camera,
     front: &Front<'_>,
+    hidden: &BTreeSet<BlockId>,
     zoom: f32,
 ) {
     let sizes = SIZES.into_iter().filter(|size| *size <= LARGEST * zoom);
@@ -83,9 +85,9 @@ pub(super) fn of_blocks(
         if !painter.clip_rect().intersects(Rect::from_points(&top)) {
             continue;
         }
-        let look = Look::of(block.state);
-        let removed = (look == Look::Removed).then(|| "removed".to_owned());
-        let lines = removed
+        let look = Look::of(block, hidden);
+        let word = look.word().map(str::to_owned);
+        let lines = word
             .into_iter()
             .chain(block.label.lines().map(marks::as_signs));
         let text = lines.collect::<Vec<_>>().join("\n");

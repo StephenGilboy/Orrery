@@ -116,6 +116,14 @@ enum Read {
     Failed(String),
 }
 
+impl DiffPane {
+    fn switch(&mut self, change: &BlockId) {
+        self.choice.switch(change);
+        // Where Next change was about to go doesn't count any more.
+        self.target = None;
+    }
+}
+
 impl Panes {
     /// The panes of a Pull request that was just opened. They take the focus.
     ///
@@ -172,6 +180,18 @@ impl Panes {
         }
     }
 
+    /// The changes of the current Step that are hidden.
+    pub fn hidden(&self) -> &BTreeSet<BlockId> {
+        self.diff.choice.hidden()
+    }
+
+    /// Hides this change of the current Step, or shows it again. Nothing happens if it is none of
+    /// the Step, or the only one.
+    pub fn switch(&mut self, change: &BlockId) {
+        self.diff.switch(change);
+        self.diff.is_due = true;
+    }
+
     /// Takes the answer to a command, after [`Self::update`] with the state that it led to. One
     /// about another Pull request is dropped.
     pub fn answered(&mut self, of: &PullRequestId, answer: Result<(), CommandError>) {
@@ -224,11 +244,7 @@ impl Panes {
             let pane = &mut self.diff;
             match press {
                 Pressed::Again => pane.asked = None,
-                // Where Next change was about to go doesn't count any more.
-                Pressed::Switch(id) => {
-                    pane.choice.switch(&id);
-                    pane.target = None;
-                }
+                Pressed::Switch(id) => pane.switch(&id),
                 Pressed::All => {
                     pane.choice.show_all();
                     pane.target = None;

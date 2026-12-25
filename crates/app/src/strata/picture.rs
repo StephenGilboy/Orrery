@@ -1,6 +1,8 @@
 //! Draws the sheets and Blocks with wgpu into a picture of its own, with depth and smooth edges,
 //! and puts it in the pane. egui's own drawing has neither (D-71).
 
+use std::collections::BTreeSet;
+
 use egui::{Color32, Rect, Shape};
 use egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor};
 use service::map::{BlockId, Scene};
@@ -38,7 +40,12 @@ fn parts(colour: Color32) -> [f32; 4] {
     colour.to_array().map(|part| f32::from(part) / 255.0)
 }
 
-fn solids(scene: &Scene, selected: Option<&BlockId>, pixels_per_point: f32) -> Vec<Solid> {
+fn solids(
+    scene: &Scene,
+    selected: Option<&BlockId>,
+    hidden: &BTreeSet<BlockId>,
+    pixels_per_point: f32,
+) -> Vec<Solid> {
     let sheets = scene.plates.iter().map(|plate| Solid {
         corner: [plate.sheet.x, plate.sheet.y, plate.sheet.elevation].map(|at| at as f32),
         size: [plate.sheet.width as f32, plate.sheet.depth as f32, 0.0],
@@ -47,7 +54,7 @@ fn solids(scene: &Scene, selected: Option<&BlockId>, pixels_per_point: f32) -> V
         style: [pixels_per_point, 0.0, 0.0, 0.0],
     });
     let blocks = scene.blocks.iter().map(|block| {
-        let look = Look::of(block.state);
+        let look = Look::of(block, hidden);
         let outline = look.outline();
         let [dash, gap] = outline.dashes.unwrap_or_default();
         let ring = if selected == Some(&block.id) {
@@ -232,6 +239,7 @@ struct Picture {
 pub(super) fn of(
     scene: &Scene,
     selected: Option<&BlockId>,
+    hidden: &BTreeSet<BlockId>,
     camera: &Camera,
     pane: Rect,
     pixels_per_point: f32,
@@ -243,7 +251,7 @@ pub(super) fn of(
             matrix: camera.matrix(scene, pane),
             eye: [eye_x as f32, eye_y as f32, 0.0, 0.0],
         },
-        solids: solids(scene, selected, pixels_per_point),
+        solids: solids(scene, selected, hidden, pixels_per_point),
     };
     egui_wgpu::Callback::new_paint_callback(pane, picture).into()
 }

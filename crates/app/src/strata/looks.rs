@@ -1,11 +1,13 @@
 //! What a Block looks like.
 
+use std::collections::BTreeSet;
+
 use egui::Color32;
-use service::map::{BlockState, FunctionEdit, Kind, PackageState};
+use service::map::{Block, BlockId, BlockState, FunctionEdit, Kind, PackageState};
 
 use crate::look;
 
-/// The five ways a Block is drawn.
+/// The seven ways a Block is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Look {
     Changed,
@@ -13,6 +15,10 @@ pub(super) enum Look {
     PaperTrail,
     Removed,
     Untouched,
+    /// A Function whose change is hidden in the diff (D-73).
+    Hidden,
+    /// The same of one that was removed.
+    RemovedHidden,
 }
 
 /// The line around the top of a Block. Its lengths are in points.
@@ -24,8 +30,24 @@ pub(super) struct Outline {
     pub(super) dashes: Option<[f32; 2]>,
 }
 
+/// Whether the change that this Block stands for is hidden. That is one of a Function: a File has
+/// the id of its lines outside every Function, and is never hidden itself.
+pub(super) fn is_hidden(block: &Block, hidden: &BTreeSet<BlockId>) -> bool {
+    matches!(block.state, BlockState::Function { .. }) && hidden.contains(&block.id)
+}
+
 impl Look {
-    pub(super) fn of(state: BlockState) -> Self {
+    /// How this Block is drawn while these changes are hidden.
+    pub(super) fn of(block: &Block, hidden: &BTreeSet<BlockId>) -> Self {
+        let look = Self::of_state(block.state);
+        match (is_hidden(block, hidden), look) {
+            (false, _) => look,
+            (true, Self::Removed) => Self::RemovedHidden,
+            (true, _) => Self::Hidden,
+        }
+    }
+
+    fn of_state(state: BlockState) -> Self {
         match state {
             BlockState::Package(PackageState::Untouched) => Self::Untouched,
             BlockState::Package(PackageState::Changed(kinds)) => Self::of_kind(kinds.first()),
@@ -56,7 +78,8 @@ impl Look {
         match self {
             Self::Changed => Some(look::CHANGED),
             Self::Tests | Self::PaperTrail | Self::Untouched => Some(look::UNTOUCHED),
-            Self::Removed => None,
+            Self::Hidden => Some(look::HIDDEN),
+            Self::Removed | Self::RemovedHidden => None,
         }
     }
 
@@ -64,7 +87,18 @@ impl Look {
     pub(super) fn text(self) -> Color32 {
         match self {
             Self::Changed => look::TEXT,
+            Self::Hidden | Self::RemovedHidden => look::HIDDEN_TEXT,
             _ => look::ON_MAP,
+        }
+    }
+
+    /// What stands above its name.
+    pub(super) fn word(self) -> Option<&'static str> {
+        match self {
+            Self::Removed => Some("removed"),
+            Self::Hidden => Some("hidden"),
+            Self::RemovedHidden => Some("removed, hidden"),
+            Self::Changed | Self::Tests | Self::PaperTrail | Self::Untouched => None,
         }
     }
 
@@ -73,6 +107,7 @@ impl Look {
             Self::Changed => (look::CHANGED_EDGE, 3.0, None),
             Self::Tests | Self::Removed => (look::BROKEN_EDGE, 1.5, Some([4.0, 3.0])),
             Self::PaperTrail => (look::BROKEN_EDGE, 1.5, Some([1.5, 3.0])),
+            Self::Hidden | Self::RemovedHidden => (look::HIDDEN_EDGE, 1.5, Some([1.5, 3.0])),
             // It parts an untouched Block from the one behind.
             Self::Untouched => (look::SHEET, 1.0, None),
         };

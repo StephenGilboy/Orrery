@@ -7,7 +7,7 @@ use service::map::BlockId;
 use super::answers::{MadeFunction, path};
 use super::*;
 
-const CALL: &str = "claims_for_call, body changed, +7 −6";
+const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
 const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
 const READING: &str = "Reading the diff";
 
@@ -1052,7 +1052,8 @@ mod security {
         let made = |path| Made::new(path, 3, &[(2, &["+x"])]);
         let window = window_with(&Making::of(vec![
             made("src/a\u{202e}.rs"),
-            made("src/b.rs"),
+            functions("src/b.rs", "one", 2),
+            made(&"é".repeat(10_001)),
         ]));
         let boxes = window.harness.query_all_by_role(Role::CheckBox);
         let told: Vec<_> = boxes
@@ -1060,7 +1061,13 @@ mod security {
             .collect();
         assert_eq!(
             told,
-            ["src/a[U+202E].rs", "src/b.rs"].map(|path| Some(path.to_owned()))
+            [
+                "src/a[U+202E].rs",
+                "src/b.rs",
+                "src/b.rs",
+                &format!("{}…", "é".repeat(10_000))
+            ]
+            .map(|path| Some(path.to_owned()))
         );
     }
 
