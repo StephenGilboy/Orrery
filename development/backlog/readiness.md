@@ -22,7 +22,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 2 | IDX-0002 Packages | CORE-0001 merged | yes |
 | 2 | IDX-0003 Functions in TypeScript Files | CORE-0001 merged | yes |
 | 2 | MCP-0002 Spike: one tool called from the Claude app | PLAT-0009 merged | yes |
-| 2 | PLAT-0002 Backlog lint and the readiness table | PLAT-0009 merged | no |
+| 2 | PLAT-0002 Backlog lint and the readiness table | PLAT-0009 merged | yes |
 | 2 | PLAT-0005 The worktree script | PLAT-0009 merged | no |
 | 2 | STO-0001 The cache keyed by blob | CORE-0001 merged | yes |
 | 3 | CORE-0003 Steps in Reading order | CORE-0002 and CORE-0006 merged | yes |

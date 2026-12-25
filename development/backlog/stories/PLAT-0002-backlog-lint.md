@@ -3,6 +3,7 @@ id: PLAT-0002
 context: Platform
 epic: PLAT
 title: Backlog lint and the readiness table
+status: done
 type: platform
 wave: 2
 branch: story/PLAT-0002-backlog-lint
