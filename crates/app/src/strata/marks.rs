@@ -11,18 +11,19 @@ pub(super) fn as_signs(name: &str) -> String {
 /// like the name without it.
 pub(super) fn as_numbers(name: &str) -> String {
     let number = |c| {
-        if is_mark(c) {
-            format!("[U+{:04X}]", u32::from(c))
-        } else {
-            c.to_string()
-        }
+        if is_mark(c) { number(c) } else { c.to_string() }
     };
     name.chars().map(number).collect()
 }
 
+/// The number of a character, such as `[U+202E]`.
+pub(crate) fn number(c: char) -> String {
+    format!("[U+{:04X}]", u32::from(c))
+}
+
 /// Whether it is a control character, one of the two separators of lines, or one that Unicode
 /// calls default ignorable, which the ones that turn text around are too.
-fn is_mark(c: char) -> bool {
+pub(crate) fn is_mark(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
