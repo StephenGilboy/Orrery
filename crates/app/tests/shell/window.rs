@@ -1,5 +1,6 @@
 //! The window with no display, and what it asks for. The test answers when it wants.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use app::look;
@@ -13,7 +14,9 @@ use egui_kittest::{Harness, Node};
 use image::RgbaImage;
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::CommitsError;
-use service::api::{HistoryEntry, Message, PullRequestState};
+use service::api::{Command, Extent, HistoryEntry, Message, PullRequestId, PullRequestState};
+use service::map::BlockId;
+use service::steps::StepNumber;
 
 /// The window of the design page.
 pub const WINDOW: [f32; 2] = [1440.0, 900.0];
@@ -33,9 +36,33 @@ pub enum Ask {
     CallOff,
 }
 
+/// What its panes asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PaneAsk {
+    Walk(PullRequestId, Command),
+    Diff(PullRequestId, u32),
+}
+
 /// Writes down what is asked for.
 #[derive(Default)]
-struct Notes(Vec<Ask>);
+struct Notes(Vec<Ask>, Vec<PaneAsk>);
+
+impl app::panels::Ask for Notes {
+    fn walk(&mut self, of: &PullRequestId, command: Command) {
+        self.1.push(PaneAsk::Walk(of.clone(), command));
+    }
+
+    fn diff(
+        &mut self,
+        of: &PullRequestId,
+        step: StepNumber,
+        hidden: &BTreeSet<BlockId>,
+        extent: Extent,
+    ) {
+        assert_eq!((hidden.len(), extent), (0, Extent::Context));
+        self.1.push(PaneAsk::Diff(of.clone(), step.get()));
+    }
+}
 
 impl AskShell for Notes {
     fn choose_folder(&mut self) {
@@ -83,6 +110,7 @@ pub fn window_of(size: [f32; 2]) -> Window {
         egui_wgpu::RendererOptions::PREDICTABLE,
     );
     let adapter = render_state.adapter.get_info();
+    app::strata::set_up(&render_state);
     let harness = Harness::builder()
         .with_size(size)
         .with_step_dt(1.0 / 60.0)
@@ -139,6 +167,29 @@ impl Window {
     /// What was asked for since the last time.
     pub fn asked(&mut self) -> Vec<Ask> {
         std::mem::take(&mut self.harness.state_mut().notes.0)
+    }
+
+    /// What the panes asked for since the last time.
+    pub fn panes_asked(&mut self) -> Vec<PaneAsk> {
+        std::mem::take(&mut self.harness.state_mut().notes.1)
+    }
+
+    /// Whether the Pull request of this name is on screen, with the focus on its Steps.
+    pub fn is_on(&self, name: &str) -> bool {
+        self.tells(&format!("PR {name}")) && self.focused().as_deref() == Some("Steps")
+    }
+
+    /// Where this part of the window is.
+    pub fn part(&self, role: Role, name: &str) -> Rect {
+        self.harness.get_by_role_and_label(role, name).rect()
+    }
+
+    /// The Block that is selected on the map.
+    pub fn on_map(&self) -> Option<String> {
+        let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
+        let mut items = map.children_recursive();
+        let is_selected = |node: &Node<'_>| node.accesskit_node().is_selected() == Some(true);
+        items.find(is_selected)?.accesskit_node().label()
     }
 
     /// The same, if it is one thing.

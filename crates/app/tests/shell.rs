@@ -4,8 +4,14 @@
 
 #[path = "panels/answers.rs"]
 mod answers;
+#[path = "panels/changes.rs"]
+mod changes;
+#[path = "shell/open.rs"]
+mod open;
 #[path = "shell/opening.rs"]
 mod opening;
+#[path = "scenes/mod.rs"]
+mod scenes;
 #[path = "shell/window.rs"]
 mod window;
 
