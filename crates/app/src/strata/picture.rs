@@ -3,7 +3,7 @@
 
 use egui::{Color32, Rect, Shape};
 use egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor};
-use service::map::Scene;
+use service::map::{BlockId, Scene};
 
 use super::camera::{Camera, elevation};
 use super::looks::Look;
@@ -11,6 +11,8 @@ use crate::look;
 
 const SAMPLES: u32 = 4;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// How wide the white line around the selected Block is, in points.
+const RING: f32 = 3.0;
 /// Three faces of two triangles each.
 const CORNERS: u32 = 18;
 
@@ -22,7 +24,7 @@ struct Solid {
     size: [f32; 3],
     fill: [f32; 4],
     line: [f32; 4],
-    style: [f32; 3],
+    style: [f32; 4],
 }
 
 #[repr(C)]
@@ -36,24 +38,29 @@ fn parts(colour: Color32) -> [f32; 4] {
     colour.to_array().map(|part| f32::from(part) / 255.0)
 }
 
-fn solids(scene: &Scene, pixels_per_point: f32) -> Vec<Solid> {
+fn solids(scene: &Scene, selected: Option<&BlockId>, pixels_per_point: f32) -> Vec<Solid> {
     let sheets = scene.plates.iter().map(|plate| Solid {
         corner: [plate.sheet.x, plate.sheet.y, plate.sheet.elevation].map(|at| at as f32),
         size: [plate.sheet.width as f32, plate.sheet.depth as f32, 0.0],
         fill: parts(look::SHEET),
         line: parts(look::SHEET_EDGE),
-        style: [pixels_per_point, 0.0, 0.0],
+        style: [pixels_per_point, 0.0, 0.0, 0.0],
     });
     let blocks = scene.blocks.iter().map(|block| {
         let look = Look::of(block.state);
         let outline = look.outline();
         let [dash, gap] = outline.dashes.unwrap_or_default();
+        let ring = if selected == Some(&block.id) {
+            RING
+        } else {
+            0.0
+        };
         Solid {
             corner: [block.x, block.y, elevation(scene, block)].map(|at| at as f32),
             size: [block.width, block.depth, block.height].map(|size| size as f32),
             fill: look.fill().map_or([0.0; 4], parts),
             line: parts(outline.colour),
-            style: [outline.width, dash, gap].map(|points| points * pixels_per_point),
+            style: [outline.width, dash, gap, ring].map(|points| points * pixels_per_point),
         }
     });
     sheets.chain(blocks).collect()
@@ -122,7 +129,7 @@ fn pipeline(
 impl Kept {
     fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let attributes = wgpu::vertex_attr_array![
-            0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x4, 4 => Float32x3
+            0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4
         ];
         let layout = wgpu::VertexBufferLayout {
             array_stride: size_of::<Solid>() as u64,
@@ -222,14 +229,20 @@ struct Picture {
 }
 
 /// The picture of a Scene, to be put in a pane.
-pub(super) fn of(scene: &Scene, camera: &Camera, pane: Rect, pixels_per_point: f32) -> Shape {
+pub(super) fn of(
+    scene: &Scene,
+    selected: Option<&BlockId>,
+    camera: &Camera,
+    pane: Rect,
+    pixels_per_point: f32,
+) -> Shape {
     let picture = Picture {
         pane,
         view: View {
             matrix: camera.matrix(scene, pane),
             eye: [camera.eye_x() as f32, 0.0, 0.0, 0.0],
         },
-        solids: solids(scene, pixels_per_point),
+        solids: solids(scene, selected, pixels_per_point),
     };
     egui_wgpu::Callback::new_paint_callback(pane, picture).into()
 }

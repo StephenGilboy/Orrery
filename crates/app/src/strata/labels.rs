@@ -4,6 +4,7 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Align2, Painter, Rect, Vec2, vec2};
 use service::map::{Block, Scene};
 
+use super::CurrentStep;
 use super::camera::{Camera, elevation};
 use super::looks::Look;
 use super::marks;
@@ -73,4 +74,19 @@ fn room_on(block: &Block, scene: &Scene, camera: &Camera) -> Rect {
     let [left, right] = [block.x, block.x + block.width].map(|x| camera.project([x, y, z]).x);
     let [back, front] = [block.y, block.y + block.depth].map(|y| camera.project([x, y, z]).y);
     Rect::from_center_size(middle, vec2(right - left, front - back))
+}
+
+/// The number of the current Step on the corner of each of its Files Blocks, as the list of the
+/// Steps has it.
+pub(super) fn of_the_step(painter: &Painter, scene: &Scene, camera: &Camera, step: &CurrentStep) {
+    let blocks = scene.blocks.iter();
+    for block in blocks.filter(|block| step.files.contains(&block.id)) {
+        let [top, ..] = camera.faces(scene, block);
+        let number =
+            painter.layout_no_wrap(step.number.get().to_string(), look::text(10.0), look::PANE);
+        let size = vec2(number.size().x + 7.0, 14.0).max(vec2(14.0, 14.0));
+        let chip = Rect::from_min_size(top[0] - vec2(3.0, 5.0), size);
+        painter.rect_filled(chip, 7, look::MAIN_BUTTON);
+        painter.galley(chip.center() - number.size() / 2.0, number, look::PANE);
+    }
 }
