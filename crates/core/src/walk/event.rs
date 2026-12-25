@@ -1,4 +1,7 @@
 use std::collections::BTreeSet;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
 
 use super::{Narration, WalkError};
 use crate::model::{StepContents, StepKey};
@@ -6,7 +9,7 @@ use crate::steps::Steps;
 
 /// When something happened, in milliseconds since the start of 1970, UTC. The Core reads no
 /// clock, so the caller says it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct EventTime(i64);
 
 impl EventTime {
@@ -22,7 +25,7 @@ impl EventTime {
 }
 
 /// One thing that happened in the Walkthrough of a Pull request.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Event {
     /// When. It is kept, and counts for nothing in the state.
     pub at: EventTime,
@@ -30,8 +33,46 @@ pub struct Event {
     pub kind: EventKind,
 }
 
+impl Event {
+    /// What it is the newest word on. It replaces every earlier event of its Pull request with
+    /// the same subject: the state is the same without them (D-50, D-82).
+    ///
+    /// None for an Opened, which is always kept. It is what clears a mark whose Step changed.
+    pub fn subject(&self) -> Option<EventSubject> {
+        match &self.kind {
+            EventKind::Opened(_) => None,
+            EventKind::MarkerMoved(_) => Some(EventSubject::Marker),
+            EventKind::UnderstoodSet(key) | EventKind::UnderstoodCleared(key) => {
+                Some(EventSubject::Understood(key.clone()))
+            }
+            EventKind::NarrationSet { key, .. } => Some(EventSubject::Narration(key.clone())),
+        }
+    }
+}
+
+/// What an event settles. Its text is stored beside the event and never changes.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EventSubject {
+    /// Where the Marker is.
+    Marker,
+    /// Whether a Step is Understood.
+    Understood(StepKey),
+    /// How a Step is explained.
+    Narration(StepKey),
+}
+
+impl fmt::Display for EventSubject {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Marker => f.write_str("marker"),
+            Self::Understood(key) => write!(f, "understood:{key}"),
+            Self::Narration(key) => write!(f, "narration:{key}"),
+        }
+    }
+}
+
 /// What happened. A Step is named by its key, because its number can change (D-49).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventKind {
     /// The Pull request was opened with these Steps.
     Opened(OpenedSteps),
@@ -51,7 +92,7 @@ pub enum EventKind {
 }
 
 /// A Step as it was when its Pull request was opened.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenedStep {
     /// What names it.
     pub key: StepKey,
@@ -61,7 +102,8 @@ pub struct OpenedStep {
 
 /// The Steps a Pull request was opened with, in Reading order. There is at least one, and no key
 /// is there twice.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<OpenedStep>", into = "Vec<OpenedStep>")]
 pub struct OpenedSteps(Vec<OpenedStep>);
 
 impl OpenedSteps {
@@ -80,6 +122,20 @@ impl OpenedSteps {
     /// The Steps, in order.
     pub fn as_slice(&self) -> &[OpenedStep] {
         &self.0
+    }
+}
+
+impl TryFrom<Vec<OpenedStep>> for OpenedSteps {
+    type Error = WalkError;
+
+    fn try_from(steps: Vec<OpenedStep>) -> Result<Self, WalkError> {
+        Self::new(steps)
+    }
+}
+
+impl From<OpenedSteps> for Vec<OpenedStep> {
+    fn from(steps: OpenedSteps) -> Self {
+        steps.0
     }
 }
 
