@@ -5,9 +5,11 @@
 
 mod answer;
 mod error;
+mod lines;
 mod message;
 mod place;
 mod reply;
+mod serve;
 mod wire;
 
 pub use answer::{
@@ -15,6 +17,8 @@ pub use answer::{
     Mark, PullRequestAnswer, Section, StepAnswer, StepState, StepWithFiles, StepsAnswer, Totals,
 };
 pub use error::SocketError;
+pub use lines::LINE_LIMIT;
 pub use message::Message;
 pub use place::{Socket, path_in};
 pub use reply::{LINES_LIMIT, Reason, Refusal, Reply, reply_to};
+pub use serve::{CONNECTIONS, Serving};

@@ -156,7 +156,13 @@ mod tests {
     /// A new one. An earlier run may have left others.
     fn data_folder() -> DataFolder {
         let names = (0..).map(|at| env::temp_dir().join(format!("orrery-u{at}")));
-        let mut new = names.filter(|path| fs::create_dir(path).is_ok());
+        let mut new = names.filter(|path| match fs::create_dir(path) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => false,
+            made => {
+                made.unwrap();
+                true
+            }
+        });
         DataFolder::at(&new.next().unwrap()).unwrap()
     }
 
