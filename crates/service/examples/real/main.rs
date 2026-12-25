@@ -31,8 +31,13 @@ fn main() -> Result<(), String> {
     let [clone, data] = arguments.as_slice() else {
         return Err("give a full clone of Polyphony and an empty folder for data".to_owned());
     };
-    let (clone, data) = (Path::new(clone), Path::new(data));
-    let commits = ALL.iter().map(|one| Ok((one.number, commit_of(one)?)));
+    run(&ALL, Path::new(clone), Path::new(data))
+}
+
+/// Checks these, and then the Snapshot of the first of them alone. Fails if something is missing
+/// or not as written.
+fn run(all: &[Written], clone: &Path, data: &Path) -> Result<(), String> {
+    let commits = all.iter().map(|one| Ok((one.number, commit_of(one)?)));
     let commits = commits.collect::<Result<Vec<_>, String>>()?;
     let gaps = missing(clone, &commits);
     if !gaps.is_empty() {
@@ -42,7 +47,7 @@ fn main() -> Result<(), String> {
     println!("Cold is with an empty cache, warm the same again. The system may have the clone");
     println!("in its memory either way.");
     let mut wrong = Vec::new();
-    for (written, (number, commit)) in ALL.iter().zip(&commits) {
+    for (written, (number, commit)) in all.iter().zip(&commits) {
         let folder = new_folder(data, &number.to_string())?;
         let found = check(written, clone, commit, &folder)?;
         wrong.extend(found.into_iter().map(|line| format!("#{number}: {line}")));

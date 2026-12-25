@@ -13,7 +13,8 @@ use service::snapshot::{FileCount, SnapshotRun};
 
 use crate::missing::missing;
 use crate::opened::{Name, differences, differences_of_second};
-use crate::snapshot_differences;
+use crate::written::Written;
+use crate::{end, run, snapshot_differences};
 
 /// A folder of the test's own, removed with it.
 struct Folder(PathBuf);
@@ -347,5 +348,53 @@ mod what_is_not_as_written {
                 "the second Snapshot parsed 2 contents"
             ]
         );
+    }
+}
+
+mod how_it_ends {
+    use super::*;
+
+    /// What the whole run says of the fixture, as if these numbers of Steps were written.
+    fn run_with(steps: &[&'static [(Name, &'static [&'static str])]]) -> Result<(), String> {
+        let fixture = PullRequestFixture::new().unwrap();
+        let commit: &str = fixture.head.to_string().leak();
+        let all = steps.iter().zip(1..);
+        let all: Vec<_> = all
+            .map(|(lines, number)| Written {
+                number,
+                commit,
+                lines,
+            })
+            .collect();
+        run(&all, fixture.repository.folder(), &Folder::new().0)
+    }
+
+    /// The fixture never has as many Files as Polyphony, so that is always one.
+    #[test]
+    fn each_difference_of_each_pull_request_and_of_the_snapshot_counts() {
+        const RIGHT: &[(Name, &[&str])] = &[(Name::Steps, &["3"])];
+        const WRONG: &[(Name, &[&str])] = &[(Name::Steps, &["3", "4"])];
+        let failed = |count| Err(format!("not as written: {count}"));
+        assert_eq!(run_with(&[RIGHT, RIGHT]), failed(1));
+        assert_eq!(run_with(&[WRONG, RIGHT]), failed(2));
+        assert_eq!(run_with(&[RIGHT, WRONG]), failed(2));
+        assert_eq!(run_with(&[WRONG, WRONG]), failed(3));
+    }
+
+    #[test]
+    fn given_a_clone_that_lacks_the_commits_then_it_fails_before_it_opens_anything() {
+        let (repository, data) = (Fixture::new().unwrap(), Folder::new());
+        assert_eq!(
+            run(&crate::ALL, repository.folder(), &data.0),
+            Err("missing: 3".to_owned())
+        );
+        assert_eq!(fs::read_dir(&data.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn it_ends_well_only_without_a_line() {
+        assert_eq!(end(&[], "missing"), Ok(()));
+        let failed = Err("missing: 1".to_owned());
+        assert_eq!(end(&["a line".to_owned()], "missing"), failed);
     }
 }
