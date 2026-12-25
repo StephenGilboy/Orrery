@@ -9,9 +9,9 @@ use egui::{Color32, FontId, Stroke, Ui, Vec2};
 use crate::look;
 use crate::strata::marks;
 
-/// Letters to try a character after. The text font lacks the second and the code font the third,
-/// and a mark after such a letter can be dropped though the font has it.
-const BEFORE: [char; 3] = ['a', 'ℂ', 'ḯ'];
+/// Letters to try a character after. The text font lacks the second, and a mark after such a
+/// letter can be dropped though the font has it. The code font drops none for that reason.
+const BEFORE: [char; 2] = ['a', 'ℂ'];
 
 /// Which characters one font can draw by themselves, and how wide each is.
 pub(super) struct Letters {

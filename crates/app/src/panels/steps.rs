@@ -179,10 +179,7 @@ fn list(panes: &mut Panes, ui: &mut Ui, is_moved: bool, commands: &mut Vec<Comma
     list.widget_info(|| WidgetInfo::labeled(Role::ListBox, true, "Steps"));
     let inside = UiBuilder::new().max_rect(room);
     let mut place = ui.new_child(inside.accessibility_parent(list.id));
-    let area = ScrollArea::vertical()
-        .id_salt("steps")
-        .auto_shrink(false)
-        .min_scrolled_height(0.0);
+    let area = ScrollArea::vertical().id_salt("steps").auto_shrink(false);
     area.content_margin(0).show(&mut place, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (step, walk) in steps.iter().zip(state.walkthrough.steps()) {
