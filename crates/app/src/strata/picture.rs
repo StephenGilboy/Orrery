@@ -236,11 +236,12 @@ pub(super) fn of(
     pane: Rect,
     pixels_per_point: f32,
 ) -> Shape {
+    let [eye_x, eye_y] = camera.eye();
     let picture = Picture {
         pane,
         view: View {
             matrix: camera.matrix(scene, pane),
-            eye: [camera.eye_x() as f32, 0.0, 0.0, 0.0],
+            eye: [eye_x as f32, eye_y as f32, 0.0, 0.0],
         },
         solids: solids(scene, selected, pixels_per_point),
     };

@@ -45,7 +45,12 @@ const NAME: f32 = 10.0;
 const SIZES: [f32; 3] = [12.0, 10.0, 8.0];
 
 /// What the keys do, below the map.
-const KEYS: &str = "Arrows move    Page Up and Page Down change the plate";
+const KEYS: &str = "Arrows move    Page Up, Page Down plate    Shift+arrows turn    0 first view";
+
+/// How many degrees Shift and an arrow turn the map.
+const TURN: f64 = 5.0;
+/// And a drag, for each point.
+const DRAG: f64 = 0.25;
 
 /// The Step that the Marker is on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +68,8 @@ pub struct Strata {
     selection: Selection,
     /// How far away the camera stands.
     distance: f64,
+    /// From where it looks.
+    angle: Angle,
 }
 
 impl Strata {
@@ -75,6 +82,7 @@ impl Strata {
             scene,
             step,
             selection,
+            angle: Angle::FIRST,
         }
     }
 
@@ -93,16 +101,15 @@ impl Strata {
     /// Draws the map in all the room there is and takes its keys and clicks. Gives the Block that
     /// was activated, if one was. [`set_up`] has to be called before.
     pub fn show(&mut self, ui: &mut Ui) -> Option<BlockId> {
-        let (all, map) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+        let (all, map) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let pane = Rect::from_min_max(all.min + vec2(0.0, ABOVE), all.max - vec2(0.0, BELOW));
         let mut inside = pane.shrink2(AROUND);
         inside.max.y -= NAME;
-        // A window can be made too small for any of it.
-        let camera = inside
-            .is_positive()
-            .then(|| Camera::whole(&self.scene, Angle::FIRST, self.distance, inside));
-
-        let is_activated = self.take_keys(ui, &map) | self.take_clicks(&map, camera.as_ref());
+        // A click means what was there when it came.
+        let before = self.camera(inside);
+        let is_activated = self.take_clicks(&map, before.as_ref()) | self.take_keys(ui, &map);
+        self.take_drag(&map);
+        let camera = self.camera(inside);
 
         let painter = ui.painter_at(all);
         painter.rect_filled(all, 0, look::MAP);
@@ -127,6 +134,13 @@ impl Strata {
         activated.cloned()
     }
 
+    /// The camera that has the whole map in this part of the window. A window can be made too small
+    /// for any of it.
+    fn camera(&self, inside: Rect) -> Option<Camera> {
+        let has_room = inside.is_positive();
+        has_room.then(|| Camera::whole(&self.scene, self.angle, self.distance, inside))
+    }
+
     /// Whether Return was pressed.
     fn take_keys(&mut self, ui: &Ui, map: &Response) -> bool {
         if !map.has_focus() {
@@ -144,31 +158,55 @@ impl Strata {
                 key,
                 pressed: true,
                 repeat,
-                modifiers,
+                mut modifiers,
                 ..
             } = event
             else {
                 continue;
             };
+            let is_shift_down = std::mem::take(&mut modifiers.shift);
             if modifiers.any() {
                 continue;
             }
-            let way = match key {
-                Key::ArrowLeft => Way::Left,
-                Key::ArrowRight => Way::Right,
-                Key::ArrowUp => Way::Up,
-                Key::ArrowDown => Way::Down,
-                Key::PageUp => Way::PlateAbove,
-                Key::PageDown => Way::PlateBelow,
-                Key::Enter => {
-                    is_return_pressed |= !repeat;
-                    continue;
-                }
-                _ => continue,
-            };
-            self.selection.go(&self.scene, way);
+            match (key, is_shift_down) {
+                (Key::ArrowLeft, false) => self.selection.go(&self.scene, Way::Left),
+                (Key::ArrowRight, false) => self.selection.go(&self.scene, Way::Right),
+                (Key::ArrowUp, false) => self.selection.go(&self.scene, Way::Up),
+                (Key::ArrowDown, false) => self.selection.go(&self.scene, Way::Down),
+                (Key::PageUp, false) => self.selection.go(&self.scene, Way::PlateAbove),
+                (Key::PageDown, false) => self.selection.go(&self.scene, Way::PlateBelow),
+                (Key::ArrowLeft, true) => self.turn(-TURN, 0.0),
+                (Key::ArrowRight, true) => self.turn(TURN, 0.0),
+                (Key::ArrowUp, true) => self.turn(0.0, -TURN),
+                (Key::ArrowDown, true) => self.turn(0.0, TURN),
+                // Some keyboards have it above Shift.
+                (Key::Num0, _) => self.angle = Angle::FIRST,
+                (Key::Enter, false) => is_return_pressed |= !repeat,
+                _ => {}
+            }
         }
         is_return_pressed
+    }
+
+    /// Turns the map with the pointer.
+    fn take_drag(&mut self, map: &Response) {
+        if !map.dragged_by(egui::PointerButton::Primary) {
+            return;
+        }
+        map.request_focus();
+        // egui waits a few points before it calls it a drag.
+        let way = if map.drag_started() {
+            map.total_drag_delta()
+        } else {
+            None
+        };
+        let way = way.unwrap_or(map.drag_delta());
+        self.turn(DRAG * f64::from(way.x), DRAG * f64::from(way.y));
+    }
+
+    /// Turns the map as if its near side was moved so many degrees to the right and down.
+    fn turn(&mut self, right: f64, down: f64) {
+        self.angle = self.angle.turned(-right, down);
     }
 
     /// Selects the Block that was clicked. Whether it was a double click on one.

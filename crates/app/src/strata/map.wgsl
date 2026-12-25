@@ -1,6 +1,6 @@
 struct View {
     matrix: mat4x4<f32>,
-    // Where the eye is along a row, and three numbers that only fill the space.
+    // Where the eye is along a row and across the rows, and two numbers that only fill the space.
     eye: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> view: View;
@@ -23,7 +23,7 @@ struct Seen {
     @location(4) @interpolate(flat) style: vec4<f32>,
 }
 
-// The three faces that can be seen: the top, the front, and the side towards the eye.
+// The three faces that can be seen: the top, and of the others the two towards the eye.
 @vertex
 fn box_corner(@builtin(vertex_index) index: u32, box: Box) -> Seen {
     var quad = array(vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
@@ -33,7 +33,8 @@ fn box_corner(@builtin(vertex_index) index: u32, box: Box) -> Seen {
     var size = box.size.xy;
     var shade = 1.0;
     if face == 1u {
-        place = vec3(uv.x, 1.0, uv.y);
+        let front = select(0.0, 1.0, view.eye.y > box.corner.y + box.size.y / 2.0);
+        place = vec3(uv.x, front, uv.y);
         size = box.size.xz;
         shade = 0.74;
     } else if face == 2u {
