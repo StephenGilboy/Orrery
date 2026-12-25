@@ -261,6 +261,46 @@ mod opening {
     }
 
     #[test]
+    fn opened_for_the_first_time_there_is_an_event_to_add_and_nothing_before_it_counts() {
+        let first = opened(&THREE);
+        let early = now(EventKind::UnderstoodSet(key("tests")));
+        for before in [vec![], vec![early]] {
+            let (walk, event) = Walkthrough::open(&before, &steps(&THREE), NOW);
+            assert_eq!(event.as_ref(), Some(&first));
+            assert_eq!(told(&walk), told(&after(&THREE, &[])));
+        }
+    }
+
+    #[test]
+    fn opened_again_with_the_same_steps_it_is_as_it_was_with_nothing_to_add() {
+        let mark = now(EventKind::UnderstoodSet(key("tests")));
+        let events = [opened(&THREE), mark];
+        let given = Walkthrough::open(&events, &steps(&THREE), NOW);
+        assert_eq!(given, (Walkthrough::fold(&events).unwrap(), None));
+        assert!(given.0.step(number(2)).unwrap().understood());
+    }
+
+    #[test]
+    fn opened_with_other_steps_it_is_what_the_events_give_with_the_one_to_add() {
+        let marks = ["tests", "paper-trail"].map(|at| now(EventKind::UnderstoodSet(key(at))));
+        let mut events = [vec![opened(&THREE)], marks.to_vec()].concat();
+        let other = ["code:a=x", "tests=other", "paper-trail=z"];
+        let at = EventTime::from_millis(-5);
+        let (walk, event) = Walkthrough::open(&events, &steps(&other), at);
+        let kind = EventKind::Opened(steps(&other));
+        assert_eq!(event, Some(Event { at, kind }));
+        events.extend(event);
+        assert_eq!(Some(&walk), Walkthrough::fold(&events).as_ref());
+        let rows = [
+            "> 1 code:a=x",
+            "  2 tests=other",
+            " *3 paper-trail=z",
+            "1 of 3",
+        ];
+        assert_eq!(told(&walk), rows);
+    }
+
+    #[test]
     fn only_the_same_keys_in_the_same_order_with_the_same_contents_are_the_steps_that_are_open() {
         let walk = after(&THREE, &[MoveMarker(number(3)), SetUnderstood(number(2))]);
         assert!(walk.has_steps(&steps(&THREE)));

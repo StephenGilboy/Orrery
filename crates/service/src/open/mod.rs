@@ -21,8 +21,9 @@ use store::cache::{Cache, CacheError};
 use crate::snapshot::{
     FileCount, Limits, ReadSnapshot, SnapshotError, read_snapshot, read_snapshot_with,
 };
-use run::ms;
 use slots::with_slots;
+
+pub(crate) use run::ms;
 
 pub use error::OpenError;
 pub use run::{CoreRun, GitRun, IndexRun, OpenRun};
