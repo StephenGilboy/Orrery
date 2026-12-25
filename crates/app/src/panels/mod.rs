@@ -118,9 +118,10 @@ enum Read {
 
 impl DiffPane {
     fn switch(&mut self, change: &BlockId) {
-        self.choice.switch(change);
-        // Where Next change was about to go doesn't count any more.
-        self.target = None;
+        if self.choice.switch(change) {
+            // Where Next change was about to go doesn't count any more.
+            self.target = None;
+        }
     }
 }
 

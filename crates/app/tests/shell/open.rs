@@ -461,6 +461,55 @@ mod one_change {
         assert_eq!(window.panes_asked(), []);
     }
 
+    /// Nor does it change where the diff is about to go.
+    #[test]
+    fn space_on_what_is_no_change_of_this_step_leaves_the_diff_on_its_way_to_a_change() {
+        for (goes_astray, fails) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut window = on_call();
+            // So low that not all of a change fits.
+            window.resize([1440.0, 420.0]);
+            window.panes_asked();
+            window.click("Previous change");
+            window.tab_to("Map");
+            if fails {
+                let asked = window.panes_asked();
+                let [PaneAsk::Part(ask)] = asked.as_slice() else {
+                    panic!("one diff is asked for: {asked:?}")
+                };
+                let ask = ask.clone();
+                window.answer(move |shell, _| shell.read(&ask, Err(ReadError::NotOpen)));
+            }
+            if goes_astray {
+                window.press(Key::ArrowDown);
+                assert!(window.on_map().unwrap().ends_with(", test"));
+                window.press(Key::Space);
+            }
+            if fails {
+                window.click("Try again");
+            }
+            window.serve_diff();
+            // The diff starts at the change, below the path.
+            assert!(!window.tells(CALLS), "{goes_astray}, {fails}");
+        }
+    }
+
+    #[test]
+    fn the_only_change_of_a_step_cannot_be_hidden_on_the_map() {
+        let rows = ["-    old", "+    new"];
+        let rows = [&[" fn claims_for_call() {"][..], &rows, &[" }"]].concat();
+        let calls = Made::new(CALLS, 20, &[(5, &rows)]);
+        let calls = calls.function("claims_for_call", "fn claims_for_call() {");
+        let state = Making::of(vec![calls]).state();
+        let mut window = with(&with_map(state, scenes::pull_request_565()));
+        window.panes_asked();
+        window.tab_to("Map");
+        window.press(Key::PageDown);
+        assert_eq!(window.on_map().as_deref(), Some(CALL_ON_MAP));
+        window.press(Key::Space);
+        assert!(window.map_tells(CALL_ON_MAP));
+        assert_eq!(window.panes_asked(), []);
+    }
+
     #[test]
     fn on_another_step_everything_is_shown_in_both_panes() {
         let state = state_565();

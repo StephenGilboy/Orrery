@@ -236,7 +236,7 @@ impl Window {
 
     /// Presses Tab until this has the focus.
     pub fn tab_to(&mut self, name: &str) {
-        for _ in 0..8 {
+        for _ in 0..20 {
             if self.focused().as_deref() == Some(name) {
                 return;
             }
