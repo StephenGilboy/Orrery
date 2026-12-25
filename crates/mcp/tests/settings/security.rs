@@ -100,7 +100,7 @@ fn given_something_else_than_a_file_when_checked_then_it_says_so_and_ends() {
 fn given_settings_that_can_not_be_read_when_checked_then_it_says_why() {
     let world = World::new();
     fs::write(&world.settings, "{}").unwrap();
-    fs::set_permissions(&world.settings, Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&world.settings, Permissions::from_mode(0o000)).unwrap();
     // Nothing stops the superuser.
     if File::open(&world.settings).is_err() {
         let said = world.look().to_string();
