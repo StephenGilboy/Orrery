@@ -560,6 +560,137 @@ mod events_that_do_not_fit {
     }
 }
 
+mod what_the_store_needs {
+    use super::*;
+
+    /// Reads the JSON back as an event, or gives the refusal.
+    fn read(json: &str) -> Result<Event, String> {
+        serde_json::from_str(json).map_err(|error| error.to_string())
+    }
+
+    fn refused(kind: &str, reason: &str) {
+        let error = read(&format!(r#"{{"at":1,"kind":{kind}}}"#)).unwrap_err();
+        assert!(error.contains(reason), "{kind}: {error}");
+    }
+
+    #[test]
+    fn the_stored_json_of_each_kind_of_event_never_changes() {
+        let narrated = |by: &str| EventKind::NarrationSet {
+            key: key("tests"),
+            narration: Narration::new("Why.".to_owned(), by).unwrap(),
+        };
+        let stored = [
+            (
+                EventKind::Opened(steps(&["code:a=x", "paper-trail=y@3"])),
+                r#"{"Opened":[{"key":"code:a","contents":[{"path":"x","old_path":null,"hunks":[]}]},{"key":"paper-trail","contents":[{"path":"y","old_path":null,"hunks":[{"old":null,"new":{"first":1,"last":3}}]}]}]}"#,
+            ),
+            (
+                EventKind::MarkerMoved(key("code:")),
+                r#"{"MarkerMoved":"code:"}"#,
+            ),
+            (
+                EventKind::UnderstoodSet(key("code:a")),
+                r#"{"UnderstoodSet":"code:a"}"#,
+            ),
+            (
+                EventKind::UnderstoodCleared(key("tests")),
+                r#"{"UnderstoodCleared":"tests"}"#,
+            ),
+            (
+                narrated("client"),
+                r#"{"NarrationSet":{"key":"tests","narration":{"text":"Why.","by":"client","generated":true}}}"#,
+            ),
+            (
+                narrated(""),
+                r#"{"NarrationSet":{"key":"tests","narration":{"text":"Why.","by":null,"generated":true}}}"#,
+            ),
+        ];
+        for (kind, json) in stored {
+            let event = Event {
+                at: EventTime::from_millis(-1),
+                kind,
+            };
+            let json = format!(r#"{{"at":-1,"kind":{json}}}"#);
+            assert_eq!(serde_json::to_string(&event).unwrap(), json);
+            assert_eq!(read(&json), Ok(event));
+        }
+    }
+
+    #[test]
+    fn json_of_an_event_that_breaks_a_rule_is_refused() {
+        refused(r#"{"MarkerMoved":"code"}"#, "not a Step's key");
+        refused(r#"{"MarkerMoved":2}"#, "invalid type");
+        refused(r#"{"Closed":"tests"}"#, "unknown variant");
+        refused(r#"{"Opened":[]}"#, "no Steps");
+        let step = r#"{"key":"tests","contents":[{"path":"x","old_path":null,"hunks":[]}]}"#;
+        refused(
+            &format!(r#"{{"Opened":[{step},{step}]}}"#),
+            "tests is there twice",
+        );
+        refused(
+            r#"{"Opened":[{"key":"tests","contents":[]}]}"#,
+            "holds nothing",
+        );
+        assert!(
+            read(r#"{"kind":{"MarkerMoved":"tests"}}"#)
+                .unwrap_err()
+                .contains("missing field `at`")
+        );
+    }
+
+    #[test]
+    fn json_of_a_narration_that_breaks_a_rule_is_refused() {
+        let narration = |fields: &str| {
+            format!(r#"{{"NarrationSet":{{"key":"tests","narration":{{{fields}}}}}}}"#)
+        };
+        let text =
+            |text: &str| narration(&format!(r#""text":"{text}","by":null,"generated":true"#));
+        refused(&text(" "), "Narration is empty");
+        refused(&text(&"a".repeat(4001)), "4001 characters");
+        refused(
+            &narration(r#""text":"a","by":null,"generated":false"#),
+            "generated",
+        );
+        refused(
+            &narration(r#""text":"a","by":null"#),
+            "missing field `generated`",
+        );
+        refused(
+            &narration(r#""text":"a","generated":true"#),
+            "missing field `by`",
+        );
+        let long = "a".repeat(101);
+        for by in ["", " ", r"a\nb", r"a\u202eb", &long] {
+            let by = narration(&format!(r#""text":"a","by":"{by}","generated":true"#));
+            refused(&by, "name of a Narrator");
+        }
+    }
+
+    #[test]
+    fn every_event_but_an_opened_has_a_subject_with_one_text() {
+        let subject = |kind| now(kind).subject().map(|subject| subject.to_string());
+        let told = |text: &str| Some(text.to_owned());
+        assert_eq!(subject(EventKind::Opened(steps(&THREE))), None);
+        assert_eq!(
+            subject(EventKind::MarkerMoved(key("tests"))),
+            told("marker")
+        );
+        for (at, text) in [
+            ("code:", "code:"),
+            ("code:a/b", "code:a/b"),
+            ("tests", "tests"),
+        ] {
+            let mark = told(&format!("understood:{text}"));
+            assert_eq!(subject(EventKind::UnderstoodSet(key(at))), mark);
+            assert_eq!(subject(EventKind::UnderstoodCleared(key(at))), mark);
+            assert_eq!(
+                subject(narrated(at, "text")),
+                told(&format!("narration:{text}"))
+            );
+        }
+    }
+}
+
 mod any_list {
     use super::*;
 
@@ -703,6 +834,28 @@ mod any_list {
                     prop_assert_eq!(step.number().get() as usize, place + 1);
                 }
             }
+        }
+
+        #[test]
+        fn dropping_what_later_events_replace_gives_the_same_state(events in any_events()) {
+            // As the store does it: each event takes out the earlier ones with its subject.
+            let mut kept: Vec<Event> = Vec::new();
+            for (place, event) in events.iter().enumerate() {
+                let subject = event.subject();
+                kept.retain(|old| subject.is_none() || old.subject() != subject);
+                kept.push(event.clone());
+                prop_assert_eq!(Walkthrough::fold(&kept), Walkthrough::fold(&events[..=place]));
+            }
+            let opened = |events: &[Event]| events.iter().filter_map(steps_in).count();
+            prop_assert_eq!(opened(&kept), opened(&events));
+            // The Marker, and a mark and a Narration for each key.
+            prop_assert!(kept.len() - opened(&kept) <= 1 + 2 * KEYS.len());
+        }
+
+        #[test]
+        fn an_event_comes_back_from_its_json(events in any_events()) {
+            let json = serde_json::to_string(&events).unwrap();
+            prop_assert_eq!(serde_json::from_str::<Vec<Event>>(&json).unwrap(), events);
         }
 
         #[test]
