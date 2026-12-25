@@ -42,6 +42,8 @@ fn a_character_is_never_cut_and_counts_as_json_writes_it() {
     assert_eq!(texts("\"\"\"\"", 6), ["\"\"\"", "\""]);
     assert_eq!(texts("\u{1}\u{1}", 11), ["\u{1}", "\u{1}"]);
     assert_eq!(texts("\u{1}\u{1}", 12), ["\u{1}\u{1}"]);
+    // Those that JSON has a short form for.
+    assert_eq!(texts("\\\r\t\u{8}\u{c}", 10), ["\\\r\t\u{8}\u{c}"]);
 }
 
 #[test]

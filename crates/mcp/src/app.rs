@@ -170,3 +170,15 @@ fn fits(message: &Message, answer: &Answer) -> bool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No test brings it about over a socket: thousands of connections would have to wait.
+    #[test]
+    fn a_socket_with_too_many_waiting_is_a_busy_app() {
+        let reply = refused_by_the_system(&ErrorKind::WouldBlock.into()).unwrap();
+        assert!(matches!(reply, Reply::Refused(no) if no.reason == Reason::Busy));
+    }
+}

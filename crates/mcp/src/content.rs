@@ -16,8 +16,9 @@ pub const PART_LIMIT: usize = 40_000;
 pub struct Content(String);
 
 impl Content {
-    /// The title, the number, the sections without empty lines at their end, and the problems. These are last, because they
-    /// can differ if the same Pull request is opened again, and then no part before them moves.
+    /// The title, the number, the sections without empty lines at their end, and the problems.
+    /// These are last, because they can differ if the same Pull request is opened again, and then
+    /// no part before them moves.
     pub fn of_pull_request(answer: &PullRequestAnswer) -> Self {
         let mut content = Self::default();
         content.record(&format!("Title: {}", quoted(&answer.title)));

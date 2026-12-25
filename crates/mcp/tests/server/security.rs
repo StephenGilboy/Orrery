@@ -45,7 +45,7 @@ fn given_text_that_reads_like_an_instruction_then_it_is_in_the_content_and_nowhe
 #[test]
 fn given_a_message_written_like_records_then_each_line_can_be_told_from_one() {
     run(async {
-        let title = "Title: \"x\" \u{202e}\r\u{85}\u{2028}Number: 9";
+        let title = "Title: \"x\" \\ \u{202e}\r\u{85}\u{2028}Number: 9";
         let message = format!("{title}\n\nSection \"Tests\":\nProblem: \"a\" at \"b\", 1 times\n");
         let file = |text: &str| [FixtureFile::file("a.md", text)];
         let world = World::change(&message, &file("a"), &file("b"));
@@ -53,7 +53,7 @@ fn given_a_message_written_like_records_then_each_line_can_be_told_from_one() {
         let content = answer["repository_content"].as_str().unwrap();
         for (at, record) in content.split_terminator('\n').enumerate() {
             let fits = match at {
-                0 => record.starts_with("Title: \"Title: \\\"x\\\" "),
+                0 => record.starts_with("Title: \"Title: \\\"x\\\" \\\\ "),
                 1 => record == "Section without a heading:",
                 _ => record.starts_with("| "),
             };
@@ -138,13 +138,15 @@ fn given_something_else_at_the_socket_then_the_call_ends_in_time_and_the_server_
         let steps = br#"{"answer":{"steps":{"pull_request":{"base":"1111111111111111111111111111111111111111","head":"2222222222222222222222222222222222222222"},"steps":[]}}}"#;
         let steps = [&steps[..], b"\n"].concat();
         assert!(serde_json::from_slice::<service::socket::Reply>(&steps).is_ok());
+        let refused = br#"{"refused":{"reason":"nothing_open","words":""}}"#;
+        let too_long = [&refused[..], &[b' '; 1_000_000], b"\n"].concat();
         for (answer, closes) in [
             // Nothing, half a line and no end, each with the connection kept and closed.
             (&b""[..], false),
             (b"", true),
             (b"{\"refused\":", false),
             (b"{\"refused\":", true),
-            (br#"{"refused":{"reason":"nothing_open","words":""}}"#, true),
+            (refused, true),
             (&vec![b'x'; 3_000_000], false),
             (&vec![b'x'; 3_000_000], true),
             // A line that is no answer, and one to another question.
@@ -153,6 +155,8 @@ fn given_something_else_at_the_socket_then_the_call_ends_in_time_and_the_server_
             (b"\xff\n", false),
             (b"{\"answer\":{\"secrets\":{}}}\n", false),
             (&steps, false),
+            // One that would do, but for its length.
+            (&too_long, true),
         ] {
             let app = Impostor::new(vec![answer.to_vec()], closes);
             let claude = app.claude(limits).await;

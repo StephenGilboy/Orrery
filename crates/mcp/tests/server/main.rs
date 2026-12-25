@@ -100,6 +100,8 @@ Section "Tests":
             claude.ask("pull_request", &json!({"part": 1})).await,
             answer
         );
+        let told = claude.told("pull_request", &json!({"part": 2})).await;
+        assert_eq!(told, "This answer has only 1 part.");
     });
 }
 
