@@ -17,7 +17,7 @@ pub enum StateError {
     /// A newer Orrery made the file, and it stays where it is.
     #[error("{} is from a newer Orrery (version {version})", .file.display())]
     NewerSchema {
-        /// The file.
+        /// Its real path, which can differ from the folder that was given.
         file: PathBuf,
         /// Of its schema.
         version: i64,
