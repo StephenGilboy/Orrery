@@ -214,14 +214,14 @@ fn laid_out(
         let blob = BlobId::new(&"c".repeat(40)).unwrap();
         FileEntry::new(path(at), blob, Content::Text, LineCount::new(lines)).unwrap()
     };
+    let counted: Vec<_> = files
+        .iter()
+        .filter(|(at, ..)| !at.ends_with(".md"))
+        .map(|(at, _, lines, _)| (members.of(&path(at)).root().to_string(), *lines))
+        .collect();
     let unchanged = |folder: &str, lines: u64| {
-        let is_counted =
-            |at: &str| !at.ends_with(".md") && members.of(&path(at)).root().to_string() == folder;
-        let changed: u64 = files
-            .iter()
-            .filter(|(at, ..)| is_counted(at))
-            .map(|file| file.2)
-            .sum();
+        let its = counted.iter().filter(|(root, _)| root == folder);
+        let changed: u64 = its.map(|(_, lines)| lines).sum();
         let folder = if folder.is_empty() {
             String::new()
         } else {

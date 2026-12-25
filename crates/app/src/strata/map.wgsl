@@ -63,7 +63,10 @@ fn box_colour(seen: Seen) -> @location(0) vec4<f32> {
     let along = select(seen.on_face.x / pixel.x, seen.on_face.y / pixel.y, to_edge.x < to_edge.y);
     let period = seen.style.y + seen.style.z;
     let in_dash = period == 0.0 || along % period < seen.style.y;
-    if nearest < seen.style.x && in_dash { return seen.line; }
+    // On a top only a few pixels deep the line would leave nothing of the fill.
+    let size = seen.face_size / pixel;
+    let room = select(1e6, 0.25 * min(size.x, size.y), seen.fill.a > 0.0);
+    if nearest < min(seen.style.x, room) && in_dash { return seen.line; }
     if seen.fill.a == 0.0 { discard; }
     return seen.fill;
 }

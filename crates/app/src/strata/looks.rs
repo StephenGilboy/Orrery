@@ -60,6 +60,14 @@ impl Look {
         }
     }
 
+    /// The colour of the text on the top.
+    pub(super) fn text(self) -> Color32 {
+        match self {
+            Self::Changed => look::TEXT,
+            _ => look::ON_MAP,
+        }
+    }
+
     pub(super) fn outline(self) -> Outline {
         let (colour, width, dashes) = match self {
             Self::Changed => (look::CHANGED_EDGE, 3.0, None),
