@@ -137,14 +137,12 @@ impl Reading<'_> {
             return Ok(FileLines::TooMuch);
         };
         // A side that the File isn't on is an empty text.
-        let base = change.base_path();
-        let head = (*change.status() != FileStatus::Deleted).then(|| change.path());
         let read = |snapshot, path: Option<&RepoPath>| {
             let bytes = path.map(|path| bytes_of(&self.repository, snapshot, path));
             bytes.transpose().map(Option::unwrap_or_default)
         };
-        let base = read(&self.opened.base, base)?;
-        let head = read(&self.opened.head, head)?;
+        let base = read(&self.opened.base, change.base_path())?;
+        let head = read(&self.opened.head, Some(change.path()))?;
         let runs = diff_lines(file, &base, &head, hidden, self.extent)?;
         self.left = left.checked_sub(cost(&runs));
         Ok(match self.left {
