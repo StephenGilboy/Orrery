@@ -610,6 +610,7 @@ interface I {
                 "A.m body 1-1",
             ),
             ("class A { m = () => a() /* b\n c */ }", "A.m body 1-1"),
+            ("export default () => a() /* b\n c */", "default body 1-1"),
             ("const f = (() => { a();\n}) as\n B;", "f sig 1-1 body 2-3"),
         ]);
     }
