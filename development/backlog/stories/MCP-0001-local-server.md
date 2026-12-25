@@ -42,7 +42,7 @@ Stdio to the Claude app, and a client of SVC-0004's messages to the running app.
 - The tests use a socket served by the test. The first real call is MCP-0003, before Stephen's HUMAN-03. What MCP-0002 found about the Claude app comes first in the survey.
 - Sending the same Narration again is safe: CORE-0004 proves that twice leaves the same state as once.
 - `development/connect-claude.md` holds HUMAN-03's exact steps, with a check of what must be in place first, and the message of D-56 word for word.
-- A very large Step may be more than Claude can take in one answer (FU-0005). To try the parts on something real and bigger than #565, use Polyphony's #538 (58111b8b): the text of `git diff` for each of its three Kinds is about 80,000 bytes. #64 is bigger still, with 225,000 for its code.
+- A very large Step may be more than Claude can take in one answer (FU-0005). To try the parts on something real and bigger than #565, use Polyphony's #538 (58111b8b): its tests and its paper trail are one Step each, of about 80,000 bytes of `git diff`. #64 is bigger still, with about 219,000 for its tests. Code is split by Package, so its Steps are smaller.
 - At trust boundary B4.
 
 ## Out of scope
