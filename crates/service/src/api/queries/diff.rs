@@ -15,9 +15,6 @@ use super::source::bytes_of;
 use crate::api::Service;
 use crate::open::OpenedPullRequest;
 
-/// What the lines of one answer may take (D-94).
-const USUAL: ByteCount = ByteCount::new(500_000_000);
-
 /// What changed in the Files of a Step, line by line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepDiff {
@@ -27,6 +24,11 @@ pub struct StepDiff {
     pub step: StepNumber,
     /// The Files, in the order of the Step.
     pub files: Vec<FileDiff>,
+}
+
+impl StepDiff {
+    /// What the lines of one answer may take (D-94).
+    pub const USUAL: ByteCount = ByteCount::new(500_000_000);
 }
 
 /// What changed in a File.
@@ -63,7 +65,7 @@ impl Service {
         hidden: &BTreeSet<BlockId>,
         extent: Extent,
     ) -> Result<StepDiff, ReadError> {
-        self.diff_within(step, hidden, extent, USUAL)
+        self.diff_within(step, hidden, extent, StepDiff::USUAL)
     }
 
     /// The same with another limit than the usual one, for tests.

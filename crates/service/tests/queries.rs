@@ -1209,6 +1209,21 @@ mod limit {
     }
 
     #[test]
+    fn every_line_counts_also_those_that_didnt_change() {
+        let fixture = PullRequestFixture::new().unwrap();
+        let world = World::at(&fixture.repository, &fixture.head);
+        // Two runs, of 9 and 10 lines, with 439 bytes of text.
+        let size = 19 * size_of::<DiffLine>() as u64 + 439;
+        assert_eq!(short(&world.within(1, size, &[])), "L");
+        assert_eq!(short(&world.within(1, size - 1, &[])), "T");
+    }
+
+    #[test]
+    fn the_usual_limit_is_that_of_d_94() {
+        assert_eq!(StepDiff::USUAL, ByteCount::new(500_000_000));
+    }
+
+    #[test]
     fn hiding_makes_room_and_a_file_with_all_hidden_is_never_too_much() {
         let (_fixture, world) = five();
         let limit = size_of::<DiffLine>() as u64 + 10;
