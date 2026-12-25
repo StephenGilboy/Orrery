@@ -4,7 +4,7 @@ picked_up_by: "APP-0005"
 status: "open"
 ---
 
-With an empty cache, a Pull request of Polyphony opens more slowly on the Mac mini than in a cloud container, and nobody knows why. Stephen will feel it there first. Both ran `check-real.sh` on 349059e, a release build, on Dec 25, 2026. The container has 4 cores. The Mac mini has an Apple M4 with 10 cores, 4 performance and 6 efficiency, 16 GB and macOS 27.0.1. It ran once, with the clone probably in the system's memory. The container's numbers are those in the notes of PLAT-0003.
+With an empty cache, a Pull request of Polyphony opens more slowly on the Mac mini than in a cloud container, and nobody knows why. Stephen will feel it there first. Both ran `check-real.sh`, a release build, on Dec 25, 2026. The container has 4 cores. Its numbers are the first run's in the notes of PLAT-0003, from before the code review's fixes, which changed nothing that is timed. The Mac mini ran 349059e. It has an Apple M4 with 10 cores, 4 performance and 6 efficiency, 16 GB and macOS 27.0.1. That was one run, with the clone probably in the system's memory.
 
 | | Container, cold | of it git, index, core | warm | Mac mini, cold | of it git, index, core | warm |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -19,4 +19,4 @@ Nearly all of the difference is in the stage index, which reads, parses and stor
 - *Storing.* Each batch is a transaction of its own, and has to reach the disk. A full flush of the disk's own cache (`fullfsync`) would explain a lot, but the code asks for it only for the state file (`crates/store/src/state/file.rs`), not for the cache. So it would have to be the plain sync that is slow. For the 25 ms of the stage core, which writes the state file, the full flush does fit.
 - *Threads.* A batch is parsed on up to 8 threads (D-88), and this Mac has 4 performance cores. A batch ends with its slowest thread, which may be on an efficiency core.
 
-**How to tell them apart:** time the reading, the parsing and the storing of the batches separately, on the Mac mini, and run it again with 4 threads. `SnapshotRun` could carry these times and the log line show them.
+**How to tell them apart:** time the reading, the parsing and the storing of the batches separately, on the Mac mini, and run it again with 4 threads. `SnapshotRun` could carry these times and the log line show them. That is in `crates/service`, which APP-0005 doesn't have among its paths, so its plan would have to add it.
