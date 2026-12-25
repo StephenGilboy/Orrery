@@ -3,8 +3,8 @@
 
 use core_rules::change::kinds::KindRules;
 use core_rules::model::{
-    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, LineCount, Packages,
-    PullRequestId, RepoPath, Snapshot, StepContents, StepFile, StepKey,
+    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Hunk, LineCount, LineRange,
+    Packages, PullRequestId, RepoPath, Snapshot, StepContents, StepFile, StepKey,
 };
 use core_rules::steps::{StepNumber, steps_of};
 use core_rules::walk::Command::{ClearUnderstood, MoveMarker, SetUnderstood};
@@ -18,10 +18,19 @@ fn key(text: &str) -> StepKey {
     StepKey::parse(text).unwrap()
 }
 
-/// What a Step holds: one File with this name.
-fn contents(name: &str) -> StepContents {
-    let file = StepFile::new(RepoPath::new(name).unwrap(), None, vec![]);
-    StepContents::new(vec![file.unwrap()]).unwrap()
+/// What a Step holds, written as its Files with a `+` between them. `x@3` is a File x with one
+/// Hunk that adds lines 1 to 3, and `x` one with no Hunks.
+fn contents(written: &str) -> StepContents {
+    let files = written.split('+').map(|file| {
+        let (name, last) = file.split_once('@').unzip();
+        let hunk = last.map(|last| {
+            let added = LineRange::new(1, last.parse().unwrap()).unwrap();
+            Hunk::new(None, Some(added)).unwrap()
+        });
+        let path = RepoPath::new(name.unwrap_or(file)).unwrap();
+        StepFile::new(path, None, hunk.into_iter().collect()).unwrap()
+    });
+    StepContents::new(files.collect()).unwrap()
 }
 
 fn step_of(at: &str, holds: &str) -> OpenedStep {
@@ -96,7 +105,7 @@ mod opening {
     #[test]
     fn no_steps_and_a_key_twice_are_refused() {
         assert_eq!(OpenedSteps::new(vec![]), Err(WalkError::NoSteps));
-        let twice = ["code:a", "tests", "tests"].map(|at| step_of(at, at));
+        let twice = ["code:b", "tests", "code:a", "tests"].map(|at| step_of(at, at));
         assert_eq!(
             OpenedSteps::new(twice.to_vec()),
             Err(WalkError::StepTwice(key("tests")))
@@ -175,6 +184,23 @@ mod opening {
             told(&changed.with(&opened(&THREE))),
             [" *1 code:a=x", "> 2 tests=y", "  3 paper-trail=z", "1 of 3"]
         );
+    }
+
+    #[test]
+    fn a_step_with_the_same_files_and_another_hunk_in_any_of_them_is_not_the_same() {
+        let one = ["tests=x@3", "tests=x@3+y@5"];
+        let other = [["tests=x@4", "tests=x"], ["tests=x@3+y@6", "tests=x@3"]];
+        for (before, others) in one.iter().zip(other) {
+            let walk = after(&[before], &[SetUnderstood(number(1))]);
+            for now in others {
+                assert!(!walk.has_steps(&steps(&[now])), "{before} {now}");
+                let changed = walk.with(&opened(&[now]));
+                assert!(!changed.steps()[0].understood(), "{before} {now}");
+                let back = changed.with(&opened(&[before]));
+                assert!(!back.steps()[0].understood(), "{before} {now}");
+            }
+            assert!(walk.with(&opened(&[before])).steps()[0].understood());
+        }
     }
 
     #[test]
