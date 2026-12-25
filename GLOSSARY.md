@@ -31,6 +31,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Pull request | Two Commits, a base and a head, plus the message that came with the head. |
 | Diff | The Files and Hunks that differ between base and head. |
 | Hunk | One run of removed and added lines in one File. |
+| Diff line | One line of a File as the diff shows it: added, removed, or context, which is an unchanged line near a change. |
 | Kind | What a File is for: code, tests or paper trail. |
 | Function change | What happened to one Function: added, removed, signature, body or doc only. |
 | Reach | The Functions, Files and Packages a change affects without changing their code. Slice 1b. |
