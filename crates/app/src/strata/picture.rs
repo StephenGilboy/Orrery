@@ -12,7 +12,7 @@ use crate::look;
 const SAMPLES: u32 = 4;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// How wide the white line around the selected Block is, in points.
-const RING: f32 = 3.0;
+pub(super) const RING: f32 = 3.0;
 /// Three faces of two triangles each.
 const CORNERS: u32 = 18;
 
@@ -236,7 +236,7 @@ pub(super) fn of(
     pane: Rect,
     pixels_per_point: f32,
 ) -> Shape {
-    let [eye_x, eye_y] = camera.eye();
+    let [eye_x, eye_y, _] = camera.eye();
     let picture = Picture {
         pane,
         view: View {

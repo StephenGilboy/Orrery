@@ -1,15 +1,19 @@
 //! The names on the map.
 
+use std::cell::LazyCell;
+
 use egui::emath::Rot2;
 use egui::epaint::TextShape;
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align, Align2, Painter, Rect, Vec2, vec2};
-use service::map::Scene;
+use egui::{Align, Align2, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
+use service::map::{Block, BlockId, Scene};
 
 use super::CurrentStep;
 use super::camera::{Camera, contains};
+use super::front::Front;
 use super::looks::Look;
 use super::marks;
+use super::picture::RING;
 use crate::look;
 
 /// The sizes a label can have. They are few, since egui draws each letter once for every size
@@ -23,7 +27,7 @@ const LEVEL: f64 = 5.0;
 
 /// The name of each Plate, under the near end of its sheet's left edge. Under the right one, if
 /// that is the lower one on screen.
-pub(super) fn of_plates(painter: &Painter, scene: &Scene, camera: &Camera) {
+pub(super) fn of_plates(painter: &Painter, scene: &Scene, camera: &Camera, front: &Front<'_>) {
     for plate in &scene.plates {
         let is_empty = scene.blocks.iter().all(|block| block.plate != plate.name);
         let name = plate.name.to_string().to_uppercase();
@@ -34,23 +38,28 @@ pub(super) fn of_plates(painter: &Painter, scene: &Scene, camera: &Camera) {
             (sheet.x, 2.0, Align2::LEFT_TOP)
         };
         let corner = camera.project([x, sheet.y + sheet.depth, sheet.elevation]);
-        painter.text(
-            corner + vec2(aside, 3.0),
-            align,
-            if is_empty {
-                format!("{name}: NONE")
-            } else {
-                name
-            },
-            look::text(10.0),
-            look::ON_MAP,
-        );
+        let name = if is_empty {
+            format!("{name}: NONE")
+        } else {
+            name
+        };
+        let name = painter.layout_no_wrap(name, look::text(10.0), look::ON_MAP);
+        let place = align.anchor_size(corner + vec2(aside, 3.0), name.size());
+        let ends = [
+            place.left_top(),
+            place.right_top(),
+            place.right_bottom(),
+            place.left_bottom(),
+        ];
+        if !ends.iter().any(|at| front.is_a_higher_plate_at(plate, *at)) {
+            painter.galley(place.min, name, look::ON_MAP);
+        }
     }
 }
 
 /// The label of each Block in the middle of its top, along its row, as large as it fits there. One
-/// that doesn't fit at the smallest size is left out.
-pub(super) fn of_blocks(painter: &Painter, scene: &Scene, camera: &Camera) {
+/// that doesn't fit at the smallest size, or has something in front of it, is left out.
+pub(super) fn of_blocks(painter: &Painter, scene: &Scene, camera: &Camera, front: &Front<'_>) {
     for block in &scene.blocks {
         let look = Look::of(block.state);
         let removed = (look == Look::Removed).then(|| "removed".to_owned());
@@ -60,7 +69,7 @@ pub(super) fn of_blocks(painter: &Painter, scene: &Scene, camera: &Camera) {
         let text = lines.collect::<Vec<_>>().join("\n");
         let border = look.outline().width;
         let [top, ..] = camera.faces(scene, block);
-        let [back, right, front, left] =
+        let [far, right, near, left] =
             [0, 1, 2, 3].map(|i| top[i] + (top[(i + 1) % 4] - top[i]) / 2.0);
         let middle = camera.middle_of(scene, block);
         let is_level = camera.turn().abs() <= LEVEL;
@@ -78,33 +87,78 @@ pub(super) fn of_blocks(painter: &Painter, scene: &Scene, camera: &Camera) {
             job.halign = Align::Center;
             painter.layout_job(job)
         };
+        let corners = |size: Vec2| {
+            [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
+                .map(|[x, y]| middle + along * (size * vec2(x, y)))
+        };
         let fits = |size: Vec2| {
             let size = size + Vec2::splat(2.0 * border);
             if is_level {
                 // On the slanted top the ends of a long name can touch the outline.
-                size.x <= right.x - left.x && size.y <= front.y - back.y
+                size.x <= right.x - left.x && size.y <= near.y - far.y
             } else {
-                let corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
-                let mut corners = corners
-                    .map(|[x, y]| middle + along * (size * vec2(x, y)))
-                    .into_iter();
-                corners.all(|corner| contains(&top, corner))
+                corners(size).iter().all(|corner| contains(&top, *corner))
             }
         };
+        let nearby = LazyCell::new(|| front.within(Rect::from_points(&top)));
+        let is_seen = |size: Vec2| {
+            // The end of a level name can be beside the top.
+            let corners = corners(size)
+                .into_iter()
+                .filter(|corner| contains(&top, *corner));
+            let mut seen = corners.map(|corner| nearby.block_at(corner));
+            seen.all(|seen| seen.is_some_and(|seen| seen.id == block.id))
+        };
         let mut sizes = SIZES.into_iter().map(laid_out);
-        if let Some(label) = sizes.find(|label| fits(label.size())) {
+        if let Some(label) = sizes.find(|label| fits(label.size()) && is_seen(label.size())) {
             let start = middle - along * vec2(0.0, label.size().y / 2.0);
             painter.add(TextShape::new(start, label, look.text()).with_angle(along.angle()));
         }
     }
 }
 
+/// The line around the selected Block once more, where something in front of the Block hides a part
+/// of its top.
+pub(super) fn of_the_selected(
+    painter: &Painter,
+    scene: &Scene,
+    camera: &Camera,
+    front: &Front<'_>,
+    block: &Block,
+) {
+    let [top, ..] = camera.faces(scene, block);
+    let middle = camera.middle_of(scene, block);
+    // A little inside, since on its edge a top can't be told from what is beside it.
+    let inside = top.map(|corner| corner + 0.02 * (middle - corner));
+    let is_hidden = |at: &Pos2| front.block_at(*at).is_none_or(|seen| seen.id != block.id);
+    if inside.iter().any(is_hidden) {
+        painter.add(Shape::closed_line(
+            top.to_vec(),
+            Stroke::new(RING, look::SELECTED),
+        ));
+    }
+}
+
 /// The number of the current Step on the corner of each of its Files Blocks, as the list of the
-/// Steps has it.
-pub(super) fn of_the_step(painter: &Painter, scene: &Scene, camera: &Camera, step: &CurrentStep) {
+/// Steps has it. On a File that a higher Plate covers it is left out, unless that is the selected
+/// one.
+pub(super) fn of_the_step(
+    painter: &Painter,
+    scene: &Scene,
+    camera: &Camera,
+    front: &Front<'_>,
+    step: &CurrentStep,
+    selected: Option<&BlockId>,
+) {
     let blocks = scene.blocks.iter();
     for block in blocks.filter(|block| step.files.contains(&block.id)) {
         let [top, ..] = camera.faces(scene, block);
+        let is_selected = selected == Some(&block.id);
+        let plate = scene.plates.iter().find(|plate| plate.name == block.plate);
+        let is_covered = plate.is_some_and(|plate| front.is_a_higher_plate_at(plate, top[0]));
+        if !is_selected && is_covered {
+            continue;
+        }
         let number =
             painter.layout_no_wrap(step.number.get().to_string(), look::text(10.0), look::PANE);
         let size = vec2(number.size().x + 7.0, 14.0).max(vec2(14.0, 14.0));

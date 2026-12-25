@@ -442,6 +442,7 @@ mod names {
 
     fn named_on(plate: PlateName, state: BlockState, name: &str, room: [f64; 2]) -> Window {
         let mut scene = scenes::one_block(state);
+        scene.plates[0].name = plate;
         let block = &mut scene.blocks[0];
         block.plate = plate;
         block.label = Label::new(plate, name, name);
@@ -656,13 +657,21 @@ mod security {
             ] {
                 let mut scene = scenes::one_block(state);
                 let name = format!("ab{mark}cd");
+                scene.plates[0].name = plate_of(state);
                 let block = &mut scene.blocks[0];
                 block.plate = plate_of(state);
                 block.label = Label::new(block.plate, &name, &name);
                 assert_eq!(block.label.lines().count(), 1);
-                let texts = texts(&window(scene, PANE, 1.0));
-                let is_there = texts.iter().any(|(text, _)| text == "ab\u{FFFD}cd");
-                assert!(is_there, "{state:?}, {mark:?}: {texts:?}");
+                let mut window = focused(scene, step(1, &["a.rs"]));
+                for _ in 0..2 {
+                    let texts = texts(&window);
+                    let is_there = texts.iter().any(|(text, _)| text == "ab\u{FFFD}cd");
+                    assert!(is_there, "{state:?}, {mark:?}: {texts:?}");
+                    // And once more on a turned map.
+                    let turn = (Modifiers::SHIFT, Key::ArrowLeft);
+                    window.harness.key_press_modifiers(turn.0, turn.1);
+                    window.harness.run();
+                }
             }
         }
     }
@@ -929,16 +938,47 @@ impl Window {
 
     /// Clicks so many times, fast.
     fn click(&mut self, at: egui::Pos2, times: usize) {
-        self.harness.hover_at(at);
-        for pressed in (0..2 * times).map(|i| i % 2 == 0) {
-            self.harness.event(egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
+        self.clicks(&vec![at; times]);
+    }
+
+    /// Clicks at each of these points, fast.
+    fn clicks(&mut self, points: &[egui::Pos2]) {
+        for at in points {
+            self.harness.hover_at(*at);
+            for pressed in [true, false] {
+                self.harness.event(press_at(*at, pressed));
+            }
         }
         self.harness.run();
+    }
+
+    /// On the way down from here, the last point of what is drawn, the first one of the sheet, and
+    /// one a little inside of what comes then.
+    fn edges_below(&mut self, from: egui::Pos2) -> [egui::Pos2; 3] {
+        let picture = self.harness.render().unwrap();
+        let points = (1..60).map(|i| from + egui::vec2(0.0, i as f32));
+        let is_sheet = |at: &egui::Pos2| colour(&picture, at.x as u32, at.y as u32) == look::SHEET;
+        let mut below = points.skip_while(|at| !is_sheet(at));
+        let beside = below.next().unwrap();
+        let next = below.find(|at| !is_sheet(at)).unwrap();
+        let little = egui::vec2(0.0, 1.0);
+        [beside - 2.0 * little, beside, next + little]
+    }
+}
+
+/// The words of the first Block that has this in them.
+fn said_of(window: &Window, part: &str) -> String {
+    let mut items = window.items().into_iter();
+    items.find(|(words, _)| words.contains(part)).unwrap().0
+}
+
+/// The main button goes down or up.
+fn press_at(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
     }
 }
 
@@ -1155,16 +1195,10 @@ mod the_selection {
         let pos = window.place_of("claims_for_call, doc comment changed");
         window.harness.hover_at(pos);
         window.harness.run();
-        let button = |pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
         let events = &mut window.harness.input_mut().events;
         events.extend([
-            button(true),
-            button(false),
+            press_at(pos, true),
+            press_at(pos, false),
             key(Key::ArrowRight, Modifiers::NONE),
         ]);
         window.harness.run();
@@ -1181,6 +1215,56 @@ mod the_selection {
             .unwrap();
         let at = window.place_of(&words);
         window.click(at, 2);
+        assert_eq!(window.harness.state().activated, [file_id(CALLS)]);
+    }
+
+    #[test]
+    fn only_the_first_of_quick_clicks_selects() {
+        // Small, so that the next Block is near enough for a double click.
+        let small = [340.0, 520.0];
+        let mut window = window_at(scenes::pull_request_565(), step(1, &[]), small, 1.0);
+        let first = said_of(&window, "calls.rs");
+        let [own, _, other] = window.edges_below(window.place_of(&first));
+        assert!((other - own).length() < 6.0, "{own} {other}");
+        window.click(other, 1);
+        assert_ne!(window.selected(), first);
+        window.harness.run_steps(40);
+
+        window.clicks(&[own, other]);
+        assert_eq!(window.selected(), first);
+        assert_eq!(window.harness.state().activated, [file_id(CALLS)]);
+
+        window.harness.run_steps(40);
+        window.clicks(&[own, own, other]);
+        assert_eq!(window.selected(), first);
+        assert_eq!(window.harness.state().activated.len(), 2);
+    }
+
+    #[test]
+    fn a_double_click_that_began_beside_the_blocks_gives_nothing() {
+        let mut window = at_calls();
+        let before = window.selected();
+        let calls = window.place_of(&before);
+        let [own, beside, _] = window.edges_below(calls);
+        window.clicks(&[beside, own]);
+        assert_eq!(window.selected(), before);
+        assert_eq!(window.harness.state().activated, []);
+        window.harness.run_steps(40);
+        window.clicks(&[own, own]);
+        assert_eq!(window.harness.state().activated, [file_id(CALLS)]);
+    }
+
+    #[test]
+    fn two_clicks_in_one_slow_frame_are_a_double_click() {
+        let mut window = window_at(scenes::pull_request_565(), step(1, &[]), PANE, 1.0);
+        let words = said_of(&window, "calls.rs");
+        let pos = window.place_of(&words);
+        window.harness.hover_at(pos);
+        window.harness.run();
+        let presses = [true, false, true, false].map(|pressed| press_at(pos, pressed));
+        window.harness.input_mut().events.extend(presses);
+        window.harness.run();
+        assert_eq!(window.selected(), words);
         assert_eq!(window.harness.state().activated, [file_id(CALLS)]);
     }
 
@@ -1273,8 +1357,30 @@ mod the_selection {
         assert!(two.1 > 3 * one.1, "{} and {}", one.1, two.1);
     }
 
+    #[test]
+    fn on_a_top_that_is_nearly_a_line_the_white_one_still_shows_and_so_does_its_colour() {
+        let state = BlockState::Package(PackageState::Untouched);
+        let count = |of: Color32, depth: f64| {
+            let mut scene = scenes::one_block(state);
+            [scene.blocks[0].depth, scene.blocks[0].height] = [depth, 1.0];
+            let picture = window_at(scene, step(1, &["a.rs"]), PANE, 1.0)
+                .harness
+                .render()
+                .unwrap();
+            let all = picture.pixels();
+            all.filter(|pixel| pixel.0 == of.to_array()).count()
+        };
+        for depth in [3.0, 4.0, 5.0, 6.0, 8.0, 10.0] {
+            let white = count(look::SELECTED, depth);
+            assert!(white > 40, "{depth}: {white}");
+        }
+        // The legend has some of it too.
+        let fills = [3.0, 5.0, 6.0, 8.0].map(|depth| count(look::UNTOUCHED, depth));
+        assert!(fills.is_sorted_by(|one, next| one < next), "{fills:?}");
+    }
+
     /// What is written of a Block with so long a name below a map in a window so wide.
-    fn below(letters: usize, width: f32) -> String {
+    fn below(letters: usize, width: f32) -> (String, f32) {
         let name = "x".repeat(letters);
         let mut scene = scenes::one_block(BlockState::Package(PackageState::Untouched));
         scene.blocks[0].label = Label::new(PlateName::Files, "x", &name);
@@ -1282,32 +1388,39 @@ mod the_selection {
         let texts = texts(&window);
         let is_it = |(text, _): &&(String, egui::Rect)| text.contains(", in this step");
         let (words, place) = texts.iter().find(is_it).unwrap();
+        let size = size_of(&window, words).unwrap();
         assert!(place.top() >= 756.0 && place.bottom() <= 818.0, "{place}");
         assert!(
             place.left() >= 16.0 && place.right() <= width - 16.0,
             "{place}"
         );
-        words.clone()
+        (words.clone(), size)
     }
 
     #[test]
     fn its_full_name_and_state_stand_below_the_map() {
-        for (letters, width) in [
-            (122, 580.0),
-            (180, 580.0),
-            (300, 580.0),
-            (500, 580.0),
-            (200, 300.0),
+        for (letters, width, size) in [
+            (122, 580.0, 12.0),
+            (180, 580.0, 12.0),
+            (300, 580.0, 10.0),
+            (500, 580.0, 8.0),
+            (200, 300.0, 8.0),
         ] {
             let whole = format!("{}, untouched, in this step", "x".repeat(letters));
-            assert_eq!(below(letters, width), whole);
+            assert_eq!(below(letters, width), (whole, size));
         }
     }
 
     #[test]
     fn of_a_name_too_long_for_the_smallest_letters_the_end_and_the_state_stand_there() {
-        for (letters, width, least) in [(700, 580.0, 480), (4000, 580.0, 480), (4000, 300.0, 200)] {
-            let words = below(letters, width);
+        for (letters, width, least) in [
+            (700, 580.0, 480),
+            (4000, 580.0, 480),
+            (4000, 300.0, 200),
+            (4000, 120.0, 20),
+        ] {
+            let (words, size) = below(letters, width);
+            assert_eq!(size, 8.0);
             let end = words.strip_prefix('…').unwrap();
             let left = end.strip_suffix(", untouched, in this step").unwrap();
             assert!(
@@ -1360,17 +1473,24 @@ mod turning {
     fn a_click_selects_the_block_that_is_there_on_the_turned_map() {
         for sideways in [Key::ArrowLeft, Key::ArrowRight] {
             let mut window = turned(&[(sideways, 8)]);
-            for words in [
-                "claims_for_call, doc comment changed",
-                "@polyphony/tonic, untouched",
-            ] {
-                let at = window.place_of(words);
+            for part in ["given_a_token", "/tonic,", "CTR-0011.md"] {
+                let words = said_of(&window, part);
+                let at = window.place_of(&words);
                 window.click(at, 1);
                 assert_eq!(window.selected(), words, "{sideways:?}");
                 // Long enough for the next not to be a double click.
                 window.harness.run_steps(40);
             }
         }
+    }
+
+    #[test]
+    fn a_click_selects_what_is_in_front_and_not_what_is_behind_it() {
+        let mut window = turned(&[(Key::ArrowLeft, 8), (Key::ArrowDown, 3)]);
+        let calls = window.selected();
+        let at = window.place_of(&calls);
+        window.click(at, 1);
+        assert_eq!(window.selected(), "@polyphony/cadence, untouched");
     }
 
     #[test]
