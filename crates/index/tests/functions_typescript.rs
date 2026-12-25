@@ -1070,6 +1070,15 @@ mod security {
     }
 
     #[test]
+    fn given_a_long_sound_file_with_a_table_of_comparisons_at_its_end_then_it_is_not_given_up() {
+        // What was open and is settled doesn't count for the table.
+        let sound = "f((a, b) => a < b, c);\n".repeat(20_000);
+        let table = "(a, b) => a < b,\n".repeat(1_000);
+        let source = format!("{sound}const t = [{table}];\nfunction last() {{}}");
+        assert_eq!(names(&source), ["last"]);
+    }
+
+    #[test]
     fn given_text_with_ever_more_readings_then_the_file_is_kept_to_a_known_length() {
         let left = |times| {
             let source = format!("function f() {{}}\n{}", "a<a,".repeat(times));

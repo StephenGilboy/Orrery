@@ -21,15 +21,16 @@ const STACK_PER_BYTE: usize = 256;
 /// How much the parser may keep open, for any language. Where a text can be read in several ways,
 /// it follows them side by side, and at the end of the File it copies all that it has read for each
 /// place where two of them met. That can take gigabytes for 100 KB, in one step that can't be
-/// called off, so it is worked out before: tokens times such places. The most seen in a published
-/// File is 4.7 million (D-83).
+/// called off. This counts tokens times such places while there is no error. An error hides them
+/// from it, so a File made for it still gets by (FU-0029). The most seen in a published File is
+/// 1.9 million (D-83).
 const MOST_OPEN: usize = 500_000_000;
 
 /// Parses a File and hands its tree to the walk, unless it isn't text: the Core drops what is found
 /// there, and a large one would only take time.
 ///
 /// A File whose errors cost more than the limit is given up, and so is one with too much open.
-/// Some texts would take all the memory there is.
+/// Some texts would take all the memory there is, and not all of them are caught.
 pub(super) fn read(
     bytes: &[u8],
     language: &Language,
@@ -94,8 +95,6 @@ struct Spent {
     /// costs as many as the tokens before it. Each character that it looks at costs one.
     cost: usize,
     tokens: usize,
-    /// How often it had to choose between two ways to read a part with errors in it.
-    choices: usize,
     /// The tokens since there was last a single way to read the text, and how often two ways met.
     tokens_since: usize,
     meetings_since: usize,
@@ -110,8 +109,6 @@ impl Spent {
             self.tokens_since += 1;
         } else if message.starts_with("resume version") {
             self.cost += self.tokens;
-        } else if message.starts_with("select_smaller_error") {
-            self.choices += 1;
         } else if message == "condense" {
             self.meetings_since += 1;
         } else if message.starts_with("process") && message.contains("version_count:1,") {
@@ -122,8 +119,7 @@ impl Spent {
 
     /// See `MOST_OPEN`.
     fn open(&self) -> usize {
-        let meetings = self.tokens_since.saturating_mul(self.meetings_since);
-        meetings.max(self.tokens.saturating_mul(self.choices))
+        self.tokens_since.saturating_mul(self.meetings_since)
     }
 }
 
