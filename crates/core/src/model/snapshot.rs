@@ -96,6 +96,12 @@ impl Snapshot {
         these
     }
 
+    /// The same without the Functions of these Files, which stay.
+    pub(crate) fn without_functions_of(mut self, files: &BTreeSet<&RepoPath>) -> Self {
+        self.functions.retain(|f| !files.contains(&f.id.path));
+        self
+    }
+
     /// What was left out or could not be read.
     pub fn problems(&self) -> &[Problem] {
         &self.problems

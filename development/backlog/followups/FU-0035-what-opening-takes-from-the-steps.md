@@ -1,7 +1,7 @@
 ---
 id: FU-0035
 picked_up_by: "SVC-0001"
-status: "open"
+status: "done: SVC-0001, D-89"
 ---
 
 Two things for whoever puts the stages in order.

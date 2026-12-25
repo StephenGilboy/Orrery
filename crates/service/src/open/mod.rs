@@ -4,22 +4,29 @@
 
 mod error;
 mod run;
+mod slots;
 mod summary;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use core_rules::change::functions::leave_out_unread;
 use core_rules::change::kinds::KindRules;
-use core_rules::model::{CommitId, Snapshot};
+use core_rules::map::{Change, Scene, lay_out};
+use core_rules::model::{CommitId, FunctionChange, Indexer, Snapshot};
 use core_rules::steps::{Steps, StepsError, steps_of};
 use git::repo::Repository;
-use store::cache::Cache;
+use store::cache::{Cache, CacheError};
 
-use crate::snapshot::{FileCount, read_snapshot};
+use crate::snapshot::{
+    FileCount, Limits, ReadSnapshot, SnapshotError, read_snapshot, read_snapshot_with,
+};
 use run::ms;
+use slots::with_slots;
 
 pub use error::OpenError;
 pub use run::{CoreRun, GitRun, IndexRun, OpenRun};
+pub use slots::OpenWarning;
 pub use summary::{Summary, Totals};
 
 /// A Pull request with everything that is shown of it.
@@ -29,24 +36,56 @@ pub struct OpenedPullRequest {
     pub summary: Summary,
     /// Its Steps, in Reading order.
     pub steps: Steps,
-    /// The Commit it starts from.
+    /// The map, with each Package at its slot.
+    pub scene: Scene,
+    /// The Commit it starts from. A changed File whose Functions one of the two Commits lacks has
+    /// none in either, because its Steps and the map were made without them.
     pub base: Snapshot,
-    /// The Commit it ends with.
+    /// The Commit it ends with, likewise.
     pub head: Snapshot,
     /// What it took.
     pub run: OpenRun,
+    /// What went wrong beside it.
+    pub warnings: Vec<OpenWarning>,
 }
 
 /// Opens the Pull request that was merged as this Commit.
 ///
 /// Takes the folder of the checkout, and the one that holds the files that are kept of this
-/// Repository, which has to be there. Nothing is written into the checkout.
+/// Repository, which has to be there. Nothing is written into the checkout. A slot is given to
+/// each Package that had none, but only if all else went well.
 ///
 /// Each stage writes one line to the log when it is done, or one warning if it fails.
 pub fn open_pull_request(
     checkout: &Path,
     head: &CommitId,
     data: &Path,
+) -> Result<OpenedPullRequest, OpenError> {
+    open(checkout, head, data, read_snapshot)
+}
+
+/// The same with other Indexers and limits than the usual ones, for tests.
+pub fn open_pull_request_with(
+    checkout: &Path,
+    head: &CommitId,
+    data: &Path,
+    indexers: &[&(dyn Indexer + Sync)],
+    limits: Limits,
+) -> Result<OpenedPullRequest, OpenError> {
+    open(checkout, head, data, |repository, commit, cache| {
+        read_snapshot_with(repository, commit, cache, indexers, limits)
+    })
+}
+
+fn open(
+    checkout: &Path,
+    head: &CommitId,
+    data: &Path,
+    read: impl Fn(
+        &Repository,
+        &CommitId,
+        &mut Result<Cache, CacheError>,
+    ) -> Result<ReadSnapshot, SnapshotError>,
 ) -> Result<OpenedPullRequest, OpenError> {
     let ((repository, pull_request, diff), duration) = stage("git", head, || {
         let repository = Repository::open(checkout)?;
@@ -63,8 +102,8 @@ pub fn open_pull_request(
 
     let ((base, new), duration) = stage("index", head, || {
         let mut cache = Cache::open(data);
-        let base = read_snapshot(&repository, &pull_request.id.base, &mut cache)?;
-        let new = read_snapshot(&repository, head, &mut cache)?;
+        let base = read(&repository, &pull_request.id.base, &mut cache)?;
+        let new = read(&repository, head, &mut cache)?;
         Ok((base, new))
     })?;
     let index = IndexRun {
@@ -73,34 +112,66 @@ pub fn open_pull_request(
         head: new.run,
     };
     index.log(head);
-    let (base, new) = (base.snapshot, new.snapshot);
 
-    let ((summary, steps), duration) = stage("core", head, || {
+    let (made, duration) = stage("core", head, || {
         let rules = KindRules::default();
-        let summary = Summary::of(pull_request, &diff, [&base, &new], &rules);
-        match steps_of(&base, &new, &diff, &rules) {
-            Ok(steps) => Ok((summary, steps)),
-            Err(StepsError::EmptyChange) => Err(OpenError::EmptyChange {
-                problems: summary.problems,
-            }),
-            Err(other) => Err(OpenError::Steps(other)),
-        }
+        let summary = Summary::of(pull_request, &diff, [&base.snapshot, &new.snapshot], &rules);
+        let (base, new) = leave_out_unread(
+            &diff,
+            (base.snapshot, &base.without_functions),
+            (new.snapshot, &new.without_functions),
+        );
+        let steps = match steps_of(&base, &new, &diff, &rules) {
+            Ok(steps) => steps,
+            Err(StepsError::EmptyChange) => {
+                let problems = summary.problems;
+                return Err(OpenError::EmptyChange { problems });
+            }
+            Err(other) => return Err(OpenError::Steps(other)),
+        };
+        let functions = function_changes(&steps);
+        let change = Change {
+            base: &base,
+            head: &new,
+            diff: &diff,
+            functions: &functions,
+            kind_of: &|path| rules.kind_of(path),
+        };
+        let (scene, warnings) = with_slots(data, checkout, |slots| lay_out(&change, slots))?;
+        Ok((summary, base, new, steps, functions.len(), scene, warnings))
     })?;
-    let files = steps.as_slice().iter().flat_map(|step| step.files());
+    let (summary, base, new, steps, functions, scene, warnings) = made;
     let core = CoreRun {
         duration,
         steps: steps.as_slice().len(),
-        functions: files.map(|file| file.functions().changes().len()).sum(),
+        functions,
+        blocks: scene.blocks.len(),
     };
     core.log(head);
+    for warning in &warnings {
+        // The store has logged a file that it set aside.
+        if let OpenWarning::StateUnusable(error) = warning {
+            let reason = error.to_string();
+            log::warn!(commit:% = head, reason:?; "the slots of the Packages can't be kept");
+        }
+    }
 
     Ok(OpenedPullRequest {
         summary,
         steps,
+        scene,
         base,
         head: new,
         run: OpenRun { git, index, core },
+        warnings,
     })
+}
+
+/// Those that the Steps were made with, so that they are worked out once (FU-0035).
+fn function_changes(steps: &Steps) -> Vec<FunctionChange> {
+    let files = steps.as_slice().iter().flat_map(|step| step.files());
+    let changes = files.flat_map(|file| file.functions().changes());
+    changes.cloned().collect()
 }
 
 /// Does the work of a stage and says how long it took. If it fails, that is logged.

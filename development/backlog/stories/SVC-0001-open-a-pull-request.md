@@ -3,6 +3,7 @@ id: SVC-0001
 context: service
 epic: SVC
 title: Open a Pull request
+status: done
 type: shell
 wave: 4
 branch: story/SVC-0001-open-a-pull-request

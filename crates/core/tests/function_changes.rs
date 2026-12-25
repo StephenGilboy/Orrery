@@ -16,7 +16,9 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use core_rules::change::functions::{FileFunctions, FunctionsError, function_changes};
+use core_rules::change::functions::{
+    FileFunctions, FunctionsError, function_changes, leave_out_unread,
+};
 use core_rules::map::{BlockState, Change, PlateName, Scene, SlotTable, lay_out};
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionChange,
@@ -261,6 +263,86 @@ fn tell_text(text: &str) -> Vec<String> {
         panic!("one File gives one answer");
     };
     tell(file)
+}
+
+/// Files whose Functions one of the two Snapshots lacks though there may be some.
+mod unread {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    /// One Function `f` in each side a File has, with one changed line in it.
+    const F: &str = "
+        = fn f() {  | f.sig
+        - a         | f.body
+        + b         | f.body
+        = }         | f.body";
+
+    /// The paths of the Functions that are left in the base and in the head.
+    fn left(files: &[Sides], in_base: &[&str], in_head: &[&str]) -> [Vec<String>; 2] {
+        let set = |paths: &[&str]| -> BTreeSet<_> { paths.iter().map(|at| path(at)).collect() };
+        let Pull { base, head, diff } = Pull::of(files);
+        let files = [&base, &head].map(|snapshot| snapshot.files().to_vec());
+        let (base, head) = leave_out_unread(&diff, (base, &set(in_base)), (head, &set(in_head)));
+        // The Files themselves stay.
+        assert_eq!([base.files(), head.files()], files);
+        // What comes out is what the Core can take.
+        function_changes(&base, &head, &diff).unwrap();
+        [base, head].map(|snapshot| {
+            let functions = snapshot.functions().iter();
+            functions.map(|f| f.id.path.to_string()).collect()
+        })
+    }
+
+    #[test]
+    fn a_file_that_one_side_lacks_the_functions_of_has_none_on_either() {
+        let files = || {
+            let modified = |at| file(at, FileStatus::Modified, F);
+            [modified("a.rs"), modified("b.rs"), modified("c.rs")]
+        };
+        assert_eq!(left(&files(), &[], &[]), [["a.rs", "b.rs", "c.rs"]; 2]);
+        assert_eq!(left(&files(), &["b.rs"], &[]), [["a.rs", "c.rs"]; 2]);
+        assert_eq!(left(&files(), &[], &["b.rs"]), [["a.rs", "c.rs"]; 2]);
+        assert_eq!(left(&files(), &["a.rs"], &["b.rs"]), [["c.rs"]; 2]);
+        // One that isn't in the Diff changes nothing.
+        assert_eq!(
+            left(&files(), &["d.rs"], &["d.rs"]),
+            [["a.rs", "b.rs", "c.rs"]; 2]
+        );
+    }
+
+    /// Another File now stands at its old path, and is a File of its own.
+    #[test]
+    fn a_renamed_file_is_one_file_and_the_one_at_its_old_path_another() {
+        let files = || {
+            [
+                file("new.rs", renamed("old.rs"), F),
+                file("old.rs", FileStatus::Added, "+ fn g() {} | g.body"),
+            ]
+        };
+        let nothing: [&str; 0] = [];
+        assert_eq!(
+            left(&files(), &["old.rs"], &[]),
+            [&nothing[..], &["old.rs"]]
+        );
+        assert_eq!(
+            left(&files(), &[], &["new.rs"]),
+            [&nothing[..], &["old.rs"]]
+        );
+        assert_eq!(left(&files(), &[], &["old.rs"]), [["old.rs"], ["new.rs"]]);
+        // No File of the base is there.
+        assert_eq!(
+            left(&files(), &["new.rs"], &[]),
+            [&["old.rs"][..], &["new.rs", "old.rs"]]
+        );
+    }
+
+    #[test]
+    fn a_deleted_file_without_its_functions_has_none() {
+        let gone = || [file("gone.rs", FileStatus::Deleted, "- fn f() {} | f.body")];
+        assert_eq!(left(&gone(), &[], &[])[0], ["gone.rs"]);
+        assert_eq!(left(&gone(), &["gone.rs"], &[])[0], [""; 0]);
+    }
 }
 
 mod the_five_edits {
