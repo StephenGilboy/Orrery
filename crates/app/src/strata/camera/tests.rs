@@ -1,0 +1,135 @@
+//! The camera, worked out without drawing.
+
+use egui::{Rect, pos2, vec2};
+use service::map::{BlockState, PackageState, Scene};
+
+use super::super::scenes;
+use super::{Angle, Camera, Point, block_corners, corners_of, elevation};
+
+fn lowered(mut scene: Scene) -> Scene {
+    for block in &mut scene.blocks {
+        block.height = 0.75;
+    }
+    scene
+}
+
+/// Scenes of all sizes, each with its name.
+fn all_sizes() -> Vec<(&'static str, Scene)> {
+    vec![
+        ("#565", scenes::pull_request_565()),
+        ("twelve rows of Files", twelve_rows_of_files()),
+        ("300 Blocks", scenes::crowd(100, 100, 100)),
+        ("400 Files", scenes::crowd(33, 400, 9)),
+        ("60 rows a Plate", scenes::crowd(300, 180, 180)),
+        ("60 low rows", lowered(scenes::crowd(300, 180, 180))),
+        ("one Block", one_block()),
+    ]
+}
+
+fn twelve_rows_of_files() -> Scene {
+    scenes::crowd(33, 36, 9)
+}
+
+fn one_block() -> Scene {
+    scenes::one_block(BlockState::Package(PackageState::Untouched))
+}
+
+/// Whether a sheet is between the eye and a point on a Block, for points all over the Blocks'
+/// tops and fronts. It follows lines through the Scene and never looks at the screen.
+fn is_a_sheet_in_the_way(scene: &Scene, distance: f64) -> bool {
+    let camera = Camera::unscaled(scene, Angle::FIRST, distance);
+    let (turn, steepness) = (camera.turn, camera.steepness);
+    let towards_the_eye = [
+        turn.sin() * steepness.cos(),
+        turn.cos() * steepness.cos(),
+        steepness.sin(),
+    ];
+    let eye = [0, 1, 2].map(|axis| camera.target[axis] + distance * towards_the_eye[axis]);
+    let is_hidden = |point: Point| {
+        scene.plates.iter().map(|plate| &plate.sheet).any(|sheet| {
+            let part = (sheet.elevation - point[2]) / (eye[2] - point[2]);
+            let [x, y] = [0, 1].map(|axis| point[axis] + part * (eye[axis] - point[axis]));
+            part > 0.0
+                && part < 1.0
+                && (sheet.x..=sheet.x + sheet.width).contains(&x)
+                && (sheet.y..=sheet.y + sheet.depth).contains(&y)
+        })
+    };
+    scene.blocks.iter().any(|block| {
+        let base = elevation(scene, block);
+        let parts = || (0..=6).map(|part| f64::from(part) / 6.0);
+        let points = parts().flat_map(|across| {
+            parts().flat_map(move |part| {
+                let x = block.x + across * block.width;
+                [
+                    [x, block.y + part * block.depth, base + block.height],
+                    [x, block.y + block.depth, base + part * block.height],
+                ]
+            })
+        });
+        // Not the line where it stands on its own sheet.
+        points.filter(|point| point[2] > base).any(is_hidden)
+    })
+}
+
+#[test]
+fn the_first_camera_has_every_block_in_the_pane() {
+    for (name, scene) in all_sizes() {
+        let distance = Camera::distance(&scene);
+        for size in [vec2(556.0, 682.0), vec2(120.0, 682.0), vec2(1400.0, 90.0)] {
+            let pane = Rect::from_min_size(pos2(30.0, 50.0), size);
+            let camera = Camera::whole(&scene, Angle::FIRST, distance, pane);
+            for block in &scene.blocks {
+                let base = elevation(&scene, block);
+                for corner in [base, base + block.height].map(|z| block_corners(block, z)) {
+                    let mut seen = corner.map(|corner| camera.project(corner)).into_iter();
+                    assert!(
+                        seen.all(|at| pane.expand(0.1).contains(at)),
+                        "{name}, {size}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn no_sheet_covers_a_block_of_another() {
+    for (name, scene) in all_sizes() {
+        let distance = Camera::distance(&scene);
+        assert!(!is_a_sheet_in_the_way(&scene, distance), "{name}");
+    }
+}
+
+#[test]
+fn the_camera_goes_back_only_when_a_sheet_would_cover_a_block() {
+    let far = twelve_rows_of_files();
+    let least = Camera::least_distance(&far);
+    assert!(is_a_sheet_in_the_way(&far, least));
+    assert!(Camera::distance(&far) >= 2.0 * least);
+    assert!(is_a_sheet_in_the_way(&far, Camera::distance(&far) / 2.0));
+
+    let near = scenes::pull_request_565();
+    // Six widths of the map, which is 800 wide.
+    assert!((Camera::distance(&near) - 6.0 * 790.0).abs() < 0.1);
+}
+
+#[test]
+fn at_any_angle_every_corner_is_well_in_front_of_the_eye() {
+    for (name, scene) in all_sizes() {
+        for (turn, steepness) in [(5.0, 50.0), (45.0, 20.0), (-45.0, 20.0), (45.0, 80.0)] {
+            let angle = Angle { turn, steepness };
+            let camera = Camera::unscaled(&scene, angle, Camera::distance(&scene));
+            let nearest = corners_of(&scene).map(|corner| camera.seen(corner)[2]);
+            assert!(nearest.fold(f64::INFINITY, f64::min) >= 0.75, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_scene_with_nothing_in_it_has_a_camera_too() {
+    let pane = Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 100.0));
+    let scene = scenes::empty_sheets(&[]);
+    let camera = Camera::whole(&scene, Angle::FIRST, Camera::distance(&scene), pane);
+    assert!(camera.project([0.0; 3]).is_finite());
+}
