@@ -3,8 +3,8 @@
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
 use egui::{
-    Color32, CornerRadius, Event, FontId, Key, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
-    Visuals, WidgetInfo, vec2,
+    Color32, CornerRadius, Event, FontId, Key, Pos2, Rect, Response, Sense, Shape, Stroke,
+    StrokeKind, Ui, Vec2, Visuals, WidgetInfo, vec2,
 };
 
 use crate::look;
@@ -87,6 +87,53 @@ pub(super) fn small_button(ui: &mut Ui, name: &str, look: Look) -> Response {
 pub(super) fn small_width(ui: &Ui, name: &str) -> f32 {
     let text = plain(name, look::text(IN_SMALL.0), look::TEXT);
     ui.painter().layout_job(text).size().x + IN_SMALL.1
+}
+
+/// How large a checkbox is.
+pub(super) const BOX: f32 = 14.0;
+
+/// A box with its middle here, and a tick in it if it is on.
+pub(super) fn tick_box(ui: &Ui, middle: Pos2, is_on: bool) {
+    let around = Rect::from_center_size(middle, vec2(BOX, BOX));
+    let (fill, line) = if is_on {
+        (look::MAIN_BUTTON, look::MAIN_BUTTON)
+    } else {
+        (look::PANE, look::SECONDARY_TEXT)
+    };
+    let line = Stroke::new(1.0, line);
+    ui.painter().rect(around, 2, fill, line, StrokeKind::Inside);
+    if is_on {
+        let tick = [vec2(-3.5, 0.0), vec2(-1.0, 2.5), vec2(3.5, -2.5)];
+        let tick = tick.map(|at| middle + at).to_vec();
+        let line = Stroke::new(1.5, look::PANE);
+        ui.painter().add(Shape::line(tick, line));
+    }
+}
+
+/// What is free between the box and the name of a small checkbox.
+const BESIDE_BOX: f32 = 6.0;
+
+/// A checkbox as high as a small button, with its name beside it.
+pub(super) fn small_checkbox(ui: &mut Ui, name: &str, is_on: bool) -> Response {
+    let size = vec2(small_checkbox_width(ui, name), SMALL);
+    let (room, response) = ui.allocate_exact_size(size, Sense::click());
+    tick_box(ui, room.left_center() + vec2(BOX / 2.0, 0.0), is_on);
+    let text = plain(name, look::text(IN_SMALL.0), look::TEXT);
+    let galley = ui.painter().layout_job(text);
+    let at = room.left_center() + vec2(BOX + BESIDE_BOX, -galley.size().y / 2.0);
+    ui.painter().galley(at, galley, look::TEXT);
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, is_on, name));
+    if response.clicked() {
+        response.request_focus();
+    }
+    focus_ring(ui, &response);
+    response
+}
+
+/// How wide a small checkbox with this name is.
+pub(super) fn small_checkbox_width(ui: &Ui, name: &str) -> f32 {
+    let text = plain(name, look::text(IN_SMALL.0), look::TEXT);
+    (BOX + BESIDE_BOX + ui.painter().layout_job(text).size().x).ceil()
 }
 
 /// Whether it was pressed just now. A key that is held down presses it once.

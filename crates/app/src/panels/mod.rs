@@ -8,6 +8,7 @@ mod choice;
 mod diff;
 pub(crate) mod draw;
 pub(crate) mod letters;
+mod place;
 mod rows;
 mod scroll;
 mod steps;
@@ -26,6 +27,7 @@ use crate::look;
 use choice::Choice;
 use diff::Pressed;
 use letters::Letters;
+use place::Kept;
 use scroll::Scroll;
 
 /// What the panes ask for. It returns at once: the answer comes to the [`Panes`] later.
@@ -102,6 +104,11 @@ struct DiffPane {
     /// The diff of the last answer. It stays until there is another one for the same Step.
     diff: Read,
     rows: Option<diff::Fitted>,
+    /// What was at the top before the rows were others.
+    kept: Option<Kept>,
+    /// Those that scroll the diff when it is drawn next.
+    keys: Vec<Key>,
+    is_whole_file: bool,
     stops: Vec<Id>,
 }
 
@@ -123,6 +130,17 @@ impl DiffPane {
             self.target = None;
         }
     }
+
+    /// Takes note of what is at the top, before the rows are others.
+    fn keep_place(&mut self) {
+        let (Read::Done(diff, _), Some(fitted)) = (&self.diff, &self.rows) else {
+            return;
+        };
+        let offset = self.scroll.at();
+        if self.kept.is_none_or(|kept| kept.offset != offset) {
+            self.kept = Kept::at(&fitted.rows, diff, offset);
+        }
+    }
 }
 
 impl Panes {
@@ -140,6 +158,9 @@ impl Panes {
             target: None,
             diff: Read::Waiting,
             rows: None,
+            kept: None,
+            keys: Vec::new(),
+            is_whole_file: false,
             stops: Vec::new(),
         };
         Self {
@@ -160,6 +181,12 @@ impl Panes {
         }
     }
 
+    /// The same with the whole of each File from the start, or without.
+    pub fn with_whole_file(mut self, is_whole_file: bool) -> Self {
+        self.diff.is_whole_file = is_whole_file;
+        self
+    }
+
     /// Takes the focus when they are drawn next, as after they were away.
     pub(crate) fn take_the_focus(&mut self) {
         self.steps.is_focus_due = true;
@@ -176,9 +203,15 @@ impl Panes {
         if self.state.walkthrough.marker() != before {
             self.diff.choice = Choice::all_of(&self.state);
             self.diff.target = None;
+            self.diff.kept = None;
             self.diff.scroll.back_to_top();
             self.diff.is_due = true;
         }
+    }
+
+    /// Whether the whole of each File is shown, and not only the lines near a change.
+    pub fn is_whole_file(&self) -> bool {
+        self.diff.is_whole_file
     }
 
     /// The changes of the current Step that are hidden.
@@ -207,6 +240,7 @@ impl Panes {
     pub fn read(&mut self, wanted: &DiffAsk, answer: Result<StepDiff, ReadError>) {
         if self.diff.is_reading && self.diff.asked.as_ref() == Some(wanted) {
             self.diff.is_reading = false;
+            self.diff.keep_place();
             self.diff.diff = match answer {
                 Ok(diff) => Read::Done(diff, wanted.hidden.clone()),
                 Err(error) => Read::Failed(error.to_string()),
@@ -233,8 +267,8 @@ impl Panes {
         self.ask_if_due(ask);
         for key in keys(ui, &self.diff.stops) {
             // Before the diff is there, a key would scroll it when it comes.
-            if !self.walks(key, ask) && self.diff.rows.is_some() {
-                self.diff.scroll.press(key);
+            if !self.walks(key, ask) && matches!(self.diff.diff, Read::Done(..)) {
+                self.diff.keys.push(key);
             }
         }
         let pressed = diff::show(self, ui);
@@ -254,6 +288,7 @@ impl Panes {
                     pane.choice.show_only(&id);
                     pane.target = Some(id);
                 }
+                Pressed::WholeFile => pane.is_whole_file = !pane.is_whole_file,
             }
             pane.is_due = true;
         }
@@ -272,7 +307,11 @@ impl Panes {
             of: self.state.id().clone(),
             step: self.state.walkthrough.marker(),
             hidden: self.diff.choice.hidden().clone(),
-            extent: Extent::Context,
+            extent: if self.diff.is_whole_file {
+                Extent::WholeFile
+            } else {
+                Extent::Context
+            },
         };
         let asked = self.diff.asked.as_ref();
         if asked == Some(&wanted) {

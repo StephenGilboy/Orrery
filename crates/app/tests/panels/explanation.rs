@@ -361,8 +361,8 @@ mod without_lines {
         let panes = &mut window.harness.state_mut().panes;
         panes.read(&wanted(&id, 1), Err(ReadError::NotOpen));
         window.focus_diff();
-        // The three buttons of the bar are before it.
-        for _ in 0..4 {
+        // The three buttons and the checkbox of the bar are before it.
+        for _ in 0..5 {
             window.press(Key::Tab);
         }
         assert_eq!(window.focused().as_deref(), Some("Try again"));

@@ -78,6 +78,8 @@ pub struct Shell {
     typed: String,
     /// What takes the focus when the screen is drawn next.
     focus_due: Option<Focus>,
+    /// Whether the diff has the whole of each File, in this Pull request and the next.
+    is_whole_file: bool,
     fonts: Fonts,
 }
 
@@ -188,6 +190,7 @@ impl Shell {
             is_on_list: false,
             typed: String::new(),
             focus_due: Some(Focus::Main),
+            is_whole_file: false,
             fonts: Fonts {
                 small: Letters::new(look::code(12.0)),
                 text: Letters::new(look::text(14.0)),

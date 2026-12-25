@@ -2,15 +2,15 @@
 
 use egui::accesskit::{Live, Role};
 use egui::{
-    Align2, Color32, FontId, Id, Rect, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo,
-    pos2, vec2,
+    Align2, Color32, FontId, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use service::api::LineMark;
 use service::api::queries::{FileDiff, StepDiff};
 use service::map::BlockId;
 
-use super::draw::{Look, fit, focus_ring_at, write};
+use super::draw::{BOX, Look, fit, focus_ring_at, write};
 use super::letters::{Letters, told};
+use super::place::Kept;
 use super::rows::{self, Item, LETTERS, Row, Rows, TAB, Widths};
 use super::scroll::ROW;
 use super::{DiffPane, Panes, Read, bar, draw, is_focus_lost, words};
@@ -22,8 +22,6 @@ pub(super) const SIZE: f32 = 11.5;
 const NUMBER: f32 = 10.0;
 /// What stays free at the sides, and between a number, its sign and the text.
 const SIDE: f32 = 5.0;
-/// How large a checkbox is.
-const BOX: f32 = 14.0;
 /// How many letters of one line are in the accessibility tree (D-95).
 const TOLD: usize = 10_000;
 
@@ -31,7 +29,9 @@ const TOLD: usize = 10_000;
 pub(super) struct Fitted {
     columns: Columns,
     pixels_per_point: f32,
-    rows: Rows,
+    /// How high the pane was.
+    height: f32,
+    pub(super) rows: Rows,
 }
 
 /// Where a line has its parts, from the left edge of the pane.
@@ -81,6 +81,8 @@ pub(super) enum Pressed {
     Only(BlockId),
     /// Show every change.
     All,
+    /// Show the whole File around the changes, or only the lines near them.
+    WholeFile,
 }
 
 /// Draws the pane, and gives what was pressed in it.
@@ -108,6 +110,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
         &mut ui,
         room,
         &diff.choice,
+        diff.is_whole_file,
         is_of_before,
         &mut stops,
         &mut pressed,
@@ -164,35 +167,58 @@ fn lines(
     pressed: &mut Vec<Pressed>,
 ) {
     let mut ui = ui.new_child(UiBuilder::new().max_rect(room));
+    let pixels_per_point = ui.pixels_per_point();
+    let is_fitted = pane.rows.as_ref().is_some_and(|fitted| {
+        fitted.pixels_per_point == pixels_per_point
+            && fitted.columns.widths.other == room.width() - 2.0 * SIDE
+    });
+    let is_as_high = pane
+        .rows
+        .as_ref()
+        .is_some_and(|its| its.height == room.height());
+    let is_moved = !is_fitted || !is_as_high;
+    if is_moved {
+        pane.keep_place();
+    }
     let Read::Done(diff, hidden) = &pane.diff else {
         return;
     };
-    let pixels_per_point = ui.pixels_per_point();
-    let fitted = pane.rows.take().filter(|fitted| {
-        let columns = fitted.columns;
-        fitted.pixels_per_point == pixels_per_point
-            && columns.widths.other == room.width() - 2.0 * SIDE
-    });
-    let fitted = fitted.unwrap_or_else(|| {
+    let fitted = pane.rows.take().filter(|_| is_fitted);
+    let mut fitted = fitted.unwrap_or_else(|| {
         let columns = Columns::new(&ui, letters, diff, pane.choice.is_there(), room.width());
         let mut measure = |c| letters.width(&ui, c);
         Fitted {
             columns,
             pixels_per_point,
+            height: room.height(),
             rows: Rows::new(diff, hidden, columns.widths, LETTERS, &mut measure),
         }
     });
+    fitted.height = room.height();
     let rows = &fitted.rows;
     let all = rows.len() as f32 * ROW;
+    pane.scroll.fit(all, room.height());
+    // The rows are always new here, since another choice is shown.
     if !pane.is_reading
         && let Some(target) = pane.target.take()
         && let Some(row) = rows.first_of(diff, &target)
     {
-        pane.scroll.go_to(row as f32 * ROW, all, room.height());
+        pane.kept = Kept::at(rows, diff, row as f32 * ROW);
+    }
+    if is_moved {
+        let kept = pane.kept.as_ref();
+        let top = kept.map_or(pane.scroll.at(), |kept| kept.top(rows, diff));
+        pane.scroll.go_to(top);
+        if let Some(kept) = &mut pane.kept {
+            kept.offset = pane.scroll.at();
+        }
+    }
+    for key in pane.keys.drain(..) {
+        pane.scroll.press(key);
     }
     let choice = pane.choice.is_there().then_some(&pane.choice);
     let mut in_focus = None;
-    let area = pane.scroll.area("diff pane");
+    let area = pane.scroll.area(&mut ui, "diff pane");
     let output = area.show_viewport(&mut ui, |ui, view| {
         ui.set_width(room.width());
         ui.set_height(all);
@@ -259,12 +285,16 @@ fn lines(
                 in_focus = Some([its.start, its.end].map(|row| row as f32 * ROW));
             }
             if place.intersects(room) {
-                draw_box(ui, place, is_shown);
+                let middle = place.left_top() + vec2(SIDE + BOX / 2.0, ROW / 2.0);
+                draw::tick_box(ui, middle, is_shown);
                 focus_ring_at(ui, &checkbox, place.shrink(2.0));
             }
         }
     });
     pane.scroll.drawn(&output);
+    // It is remembered until you scroll.
+    let offset = pane.scroll.at();
+    pane.kept = pane.kept.take().filter(|kept| kept.offset == offset);
     if let Some([top, end]) = in_focus {
         pane.scroll.show(top, end);
         ui.ctx().request_repaint();
@@ -405,25 +435,6 @@ fn lines_of(file: &FileDiff, change: usize) -> String {
     change.map_or(String::new(), |change| {
         words::lines(change.added(), change.removed())
     })
-}
-
-/// The box at the start of a change, with a tick if it is shown.
-fn draw_box(ui: &Ui, place: Rect, is_shown: bool) {
-    let middle = place.left_top() + vec2(SIDE + BOX / 2.0, ROW / 2.0);
-    let around = Rect::from_center_size(middle, vec2(BOX, BOX));
-    let (fill, line) = if is_shown {
-        (look::MAIN_BUTTON, look::MAIN_BUTTON)
-    } else {
-        (look::PANE, look::SECONDARY_TEXT)
-    };
-    let line = Stroke::new(1.0, line);
-    ui.painter().rect(around, 2, fill, line, StrokeKind::Inside);
-    if is_shown {
-        let tick = [vec2(-3.5, 0.0), vec2(-1.0, 2.5), vec2(3.5, -2.5)];
-        let tick = tick.map(|at| middle + at).to_vec();
-        let line = Stroke::new(1.5, look::PANE);
-        ui.painter().add(Shape::line(tick, line));
-    }
 }
 
 /// What a line starts with, as text.
