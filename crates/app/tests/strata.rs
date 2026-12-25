@@ -226,6 +226,18 @@ mod other_panes {
     }
 
     #[test]
+    fn given_two_pixels_a_point_when_drawn_then_an_outline_has_the_same_dashes() {
+        let wide = PANE.map(|size| 4.0 * size);
+        let dashes = |pixels_per_point| {
+            let removed = BlockState::Package(PackageState::Removed(Kinds::of(Kind::Code)));
+            let mut window = window(scenes::one_block(removed), wide, pixels_per_point);
+            areas(&window.harness.render().unwrap(), look::BROKEN_EDGE, 1)
+        };
+        let [one, two] = [dashes(1.0), dashes(2.0)];
+        assert!(one > 10 && one.abs_diff(two) * 20 < one, "{one} and {two}");
+    }
+
+    #[test]
     fn given_a_map_beside_something_else_when_drawn_then_it_is_the_same_map_there() {
         let state = create_render_state(
             default_wgpu_setup(),
