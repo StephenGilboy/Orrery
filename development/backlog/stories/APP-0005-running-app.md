@@ -4,7 +4,7 @@ context: app
 epic: APP
 title: The running app
 type: shell
-wave: 10
+wave: 11
 branch: story/APP-0005-running-app
 model_tier: mid
 paths:

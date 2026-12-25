@@ -4,7 +4,7 @@ context: app
 epic: APP
 title: Warnings and diagnostics
 type: shell
-wave: 9
+wave: 10
 branch: story/APP-0008-warnings-and-diagnostics
 model_tier: mid
 paths:
@@ -16,14 +16,15 @@ paths:
   - crates/app/tests/panels.rs
   - "crates/app/tests/snapshots/shell/**"
   - development/design/pull-request-view.md
-depends_on: [APP-0004]
+depends_on: [APP-0004, APP-0006]
 decisions: [D-44, D-52, D-84, D-89, D-92, D-94, D-95, D-97, D-98]
 blocked_by_oq: []
 acceptance:
   - "The diagnostics panel shows the last run's stage durations and counts and the problems by name, and says so when there has been no run"
+  - "Without a run the panel says No pull request was opened since Orrery started; the panel and the button that dismisses are reached by Tab, Escape closes the panel, and both are read in the accessibility tree"
   - "A state file that was moved aside is told in one sentence that names where it went, and that can be dismissed"
   - "A state file that can't be used is told with the reason, without saying that marks are lost, since they may be kept"
-  - "Marks, Narration and Marker moves that can't be read are told with their number; if an Opened is among what can't be read, so is that a mark may be shown that you didn't set"
+  - "Marks, Narration and Marker moves that can't be read are told with their number; if an Opened is among what can't be read, so is that a mark may be shown that you set before its Step changed, or be missing"
   - "The button that dismisses a sentence says for how long: until the next start; one that is dismissed hides no other, whether it is of another file, another Repository or another Pull request"
   - "A mark or a Narration that can't be kept says so in the steps pane, and that opening the Pull request again can help"
 security:
@@ -42,7 +43,7 @@ When something went wrong beside the Pull request you see, the window tells you,
 The three warnings come with the opened Pull request (`OpenWarning`), and `NotKept` as the answer to a command. The last run is `Service::last_run`, which copies all its problems: ask when the panel opens and when a Pull request has opened, not in every frame.
 
 ## Notes
-Cut from APP-0004 (D-98); its first two lines are that story's. It picks up FU-0055 and FU-0058. `StateSetAside` comes back at each opening until the file is moved away, one for each file. Each Repository has a state file of its own, so a dismissed `StateUnusable` belongs to its Repository.
+Cut from APP-0004 (D-98); the lines on the panel and on the file that was moved aside are that story's. APP-0006 comes first, because both change the shell and the panes. It picks up FU-0055 and FU-0058. `StateSetAside` comes back at each opening until the file is moved away, one for each file. Each Repository has a state file of its own, so a dismissed `StateUnusable` belongs to its Repository.
 
 First launch has one button and nothing else to act on (APP-0004), so the panel is reached from the list and from the Pull request.
 
