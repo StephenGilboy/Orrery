@@ -18,7 +18,8 @@ use service::api::commands::OpenPullRequestError;
 use service::api::queries::{CommitsError, LastRun, ReadError, Side};
 use service::api::{
     Command, CommitError, CommitId, FunctionId, Heading, Message, Narration, Progress,
-    PullRequestId, PullRequestNumber, QualifiedName, RepoError, RepoPath, Service, StepNumber,
+    PullRequestId, PullRequestNumber, PullRequestState, QualifiedName, RepoError, RepoPath,
+    Service, StepNumber,
 };
 use service::fixtures::{PullRequestFixture, files_of_base};
 use service::folder::DataFolder;
@@ -143,8 +144,13 @@ fn stored(bytes: &[u8]) -> Vec<u8> {
     parts.concat()
 }
 
-/// Does this while the opening of the head is held back in the middle, and lets it end.
-fn while_held_back(fixture: &PullRequestFixture, held: &CommitId, look: impl FnOnce(&Service)) {
+/// Does this while the opening of the head is held back in the middle, and lets it end. Gives how
+/// it ended.
+fn while_held_back(
+    fixture: &PullRequestFixture,
+    held: &CommitId,
+    look: impl FnOnce(&Service),
+) -> (World, Result<PullRequestState, OpenPullRequestError>) {
     const LIMIT: Duration = Duration::from_secs(60);
     let folder = Folder::new();
     let (reached, is_reached) = channel();
@@ -166,7 +172,7 @@ fn while_held_back(fixture: &PullRequestFixture, held: &CommitId, look: impl FnO
         .open_repository(fixture.repository.folder())
         .unwrap();
     service.open_pull_request(&fixture.head).unwrap();
-    thread::scope(|scope| {
+    let ended = thread::scope(|scope| {
         // Dropped if `look` fails, so that the other thread ends.
         let let_go: Sender<()> = let_go;
         let running = scope.spawn(|| service.open_pull_request(held));
@@ -174,9 +180,10 @@ fn while_held_back(fixture: &PullRequestFixture, held: &CommitId, look: impl FnO
         look(&service);
         assert!(!running.is_finished());
         let_go.send(()).unwrap();
-        let opened: Result<_, OpenPullRequestError> = running.join().unwrap();
-        assert_eq!(&opened.unwrap().id().head, held);
+        running.join().unwrap()
     });
+    let _folder = folder;
+    (World { service, _folder }, ended)
 }
 
 mod security {
@@ -217,6 +224,8 @@ mod security {
         for path in ["checkout.rs", ".git/hook.rs"] {
             fs::write(fixture.folder().join(path), one).unwrap();
         }
+        // This one the Pull request has, and it was edited since.
+        fs::write(fixture.folder().join("one.rs"), "fn one() { edited() }\n").unwrap();
         let other = FixtureFile::file("later.rs", one);
         fixture.commit(&[&ends.head], "later", &[other]).unwrap();
         let world = World::at(&fixture, &ends.head);
@@ -226,6 +235,8 @@ mod security {
             (".git/hook.rs", "one"),
             ("later.rs", "one"),
             ("one.rs", "two"),
+            ("one.rs", "on"),
+            ("one.rs", "ne"),
             ("one", "one"),
         ] {
             for side in [Side::Base, Side::Head] {
@@ -460,6 +471,7 @@ mod diagnostics {
         let last = world.service.last_run().unwrap();
         assert_eq!(&last.pull_request, state.id());
         assert_eq!(told(&last, &second), stages(from));
+        assert_eq!(last.run, state.opened.run);
         assert_eq!(last.problems, state.opened.summary.problems);
         assert_eq!(last.problems.len(), 1, "{:?}", last.problems);
 
@@ -771,7 +783,7 @@ mod at_the_same_time {
         let mut fixture = PullRequestFixture::new().unwrap();
         let base = [&fixture.base];
         let held = fixture.repository.commit(&base, "held (#13)", &[]).unwrap();
-        while_held_back(&fixture, &held, |service| {
+        let (_, ended) = while_held_back(&fixture, &held, |service| {
             assert_eq!(service.history(None).unwrap().len(), 2);
             assert_eq!(service.find_commit("#13").as_ref(), Ok(&held));
             let open = &fixture.head;
@@ -781,6 +793,22 @@ mod at_the_same_time {
             let fee = service.function_source(Side::Head, &function(LOANS, "fee"));
             assert_eq!(&fee.unwrap().pull_request.head, open);
         });
+        assert_eq!(ended.unwrap().id().head, held);
+    }
+
+    #[test]
+    fn an_open_that_is_called_off_leaves_the_last_run_as_it_was() {
+        let mut fixture = PullRequestFixture::new().unwrap();
+        let base = [&fixture.base];
+        let held = fixture.repository.commit(&base, "held (#13)", &[]).unwrap();
+        let mut before = None;
+        let (world, ended) = while_held_back(&fixture, &held, |service| {
+            before = service.last_run();
+            service.call_off();
+        });
+        assert_eq!(ended, Err(OpenPullRequestError::CalledOff));
+        assert_eq!(before.as_ref().unwrap().pull_request.head, fixture.head);
+        assert_eq!(world.service.last_run(), before);
     }
 }
 
