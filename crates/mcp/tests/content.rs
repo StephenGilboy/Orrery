@@ -1,0 +1,82 @@
+//! How a long text is cut into parts.
+#![cfg(test)]
+
+use mcp::content::{Part, cut};
+use proptest::prelude::*;
+
+/// All the parts, asked for one at a time as Claude does.
+fn parts(text: &str, limit: usize) -> Vec<Part<'_>> {
+    let parts: Vec<_> = (1..).map_while(|number| cut(text, limit, number)).collect();
+    assert!(parts.iter().all(|part| part.of == parts.len()));
+    parts
+}
+
+fn texts(text: &str, limit: usize) -> Vec<&str> {
+    parts(text, limit).iter().map(|part| part.text).collect()
+}
+
+/// As it stands in an answer, without the quotes around it.
+fn size(text: &str) -> usize {
+    serde_json::to_string(text).unwrap().len() - 2
+}
+
+#[test]
+fn a_part_ends_with_a_line_and_only_a_longer_line_is_cut_inside() {
+    // A newline is two bytes in JSON.
+    assert_eq!(texts("ab\ncd\nef\n", 8), ["ab\ncd\n", "ef\n"]);
+    assert_eq!(texts("ab\ncd\nef\n", 7), ["ab\n", "cd\n", "ef\n"]);
+    assert_eq!(texts("ab\ncd\nef\n", 12), ["ab\ncd\nef\n"]);
+    assert_eq!(texts("ab\ncd\nef\n", 11), ["ab\ncd\n", "ef\n"]);
+    let long = "a\n0123456789\nb\n";
+    assert_eq!(texts(long, 6), ["a\n", "012345", "6789\n", "b\n"]);
+    let inside: Vec<_> = parts(long, 6)
+        .iter()
+        .map(|part| part.starts_inside_a_line)
+        .collect();
+    assert_eq!(inside, [false, false, true, false]);
+}
+
+#[test]
+fn a_character_is_never_cut_and_counts_as_json_writes_it() {
+    assert_eq!(texts("üüüü", 7), ["üüü", "ü"]);
+    assert_eq!(texts("\"\"\"\"", 6), ["\"\"\"", "\""]);
+    assert_eq!(texts("\u{1}\u{1}", 11), ["\u{1}", "\u{1}"]);
+    assert_eq!(texts("\u{1}\u{1}", 12), ["\u{1}\u{1}"]);
+}
+
+#[test]
+fn an_empty_text_is_one_part_and_there_is_none_before_or_after() {
+    let empty = Part {
+        text: "",
+        of: 1,
+        starts_inside_a_line: false,
+    };
+    assert_eq!(cut("", 6, 1), Some(empty));
+    assert_eq!(cut("", 6, 2), None);
+    assert_eq!(cut("a", 6, 0), None);
+    assert_eq!(cut("a", 6, 2), None);
+}
+
+proptest! {
+    /// Mostly of what JSON writes in another way than it is, and with lines of all lengths.
+    #[test]
+    fn for_any_text_the_parts_are_the_whole_and_none_is_over_the_limit(
+        text in "([a-c\"\\\\\n\t\r\u{0}\u{1f}\u{7f}ü\u{2028}😀]|\n){0,200}",
+        limit in 6_usize..80,
+    ) {
+        let parts = parts(&text, limit);
+        let whole: String = parts.iter().map(|part| part.text).collect();
+        prop_assert_eq!(&whole, &text);
+        for (at, part) in parts.iter().enumerate() {
+            prop_assert!(size(part.text) <= limit);
+            prop_assert!(!part.text.is_empty() || text.is_empty());
+            let before = at.checked_sub(1).map(|at| parts[at].text);
+            let inside = before.is_some_and(|before| !before.ends_with('\n'));
+            prop_assert_eq!(part.starts_inside_a_line, inside);
+            // It is cut inside a line only if that is over the limit by itself.
+            if !part.text.ends_with('\n') && at + 1 < parts.len() {
+                prop_assert!(!part.text.contains('\n'));
+            }
+        }
+    }
+}
