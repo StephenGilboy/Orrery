@@ -3,16 +3,16 @@ id: PLAT-0003
 context: Platform
 epic: PLAT
 title: The real check on Polyphony
+status: done
 type: platform
 wave: 5
 branch: story/PLAT-0003-real-check
 model_tier: mid
 paths:
   - check-real.sh
-  - crates/service/Cargo.toml
-  - crates/service/tests/real.rs
+  - crates/service/examples/real/
 depends_on: [SVC-0001]
-decisions: [D-08, D-22, D-24, D-46, D-47, D-65]
+decisions: [D-08, D-22, D-24, D-46, D-47, D-65, D-90]
 blocked_by_oq: []
 acceptance:
   - "Opening Commit bafd109 gives 10 Files, 184 lines added and 35 removed, in three Steps"
@@ -23,9 +23,9 @@ acceptance:
   - "It prints cold and warm indexing times for the checkout of 3,566 Files, and each stage's time"
   - "Opening Commit ca4d0d5b, pull request #64, gives 104 Files, 9,771 lines added and 273 removed (code 64, tests 34, paper trail 6), and prints each stage's time"
   - "Opening Commit 58111b8b, pull request #538, gives 64 Files, 1,528 lines added and 341 removed (code 39, tests 18, paper trail 7), and prints each stage's time"
-  - "Without the path to a checkout, or on a clone that lacks the Commit, it stops and says what is missing"
+  - "Without the path to a checkout, on a bare clone, or on a clone that lacks a Commit, it stops and says what is missing"
 tasks:
-  - "The ignored test"
+  - "The program that opens the three Pull requests and compares"
   - "check-real.sh with its checks up front"
 ---
 
@@ -33,7 +33,7 @@ tasks:
 The built fixtures show that the code does what we think Polyphony looks like. This run on the real checkout finds what they hid, before Stephen does.
 
 ## Interface
-`check-real.sh <path to a full clone of Polyphony>`. The test reads the path from an environment variable.
+`check-real.sh <path to a full clone of Polyphony>`. It runs an example of the crate `service`, which gets the path as its argument (D-90).
 
 ## Notes
 - The builder runs it on a full clone and puts the output in the notes. It never runs in CI.

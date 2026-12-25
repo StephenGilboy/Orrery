@@ -39,7 +39,7 @@ Until PLAT-0002 has merged there is no script behind this table: it was written 
 | 4 | PLAT-0004 The merge script | PLAT-0006 and PLAT-0007 merged | no |
 | 4 | SVC-0001 Open a Pull request | GIT-0001, GIT-0002, SVC-0002, CORE-0003, CORE-0005 and STO-0002 merged | yes |
 | 5 | APP-0007 Turn and zoom the map | APP-0002 merged | no |
-| 5 | PLAT-0003 The real check on Polyphony | SVC-0001 merged | no |
+| 5 | PLAT-0003 The real check on Polyphony | SVC-0001 merged | yes |
 | 5 | SVC-0003 Commands and the Walkthrough | SVC-0001 and CORE-0004 merged | no |
 | 6 | SVC-0005 Queries | SVC-0003 and CORE-0009 merged | no |
 | 7 | APP-0003 Step list, Narration and diff | APP-0002 and SVC-0005 merged | no |
