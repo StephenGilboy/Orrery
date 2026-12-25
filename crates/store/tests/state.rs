@@ -1,8 +1,11 @@
-//! What the state file keeps: the events of each Walkthrough. It can't be made again.
+//! What the state file keeps, the events of each Walkthrough and the slots, and what was opened
+//! last. None of it can be made again.
 #![cfg(test)]
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs::{self, Permissions};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
@@ -10,9 +13,10 @@ use std::sync::Barrier;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
+use core_rules::map::{BlockId, Slot, SlotEntry, SlotTable};
 use core_rules::model::{
-    BlobId, CommitId, ErrorCount, IndexerTag, ParsedFile, PullRequestId, RepoPath, StepContents,
-    StepFile, StepKey,
+    BlobId, CommitId, ErrorCount, IndexerTag, PackageRoot, ParsedFile, PullRequestId, RepoPath,
+    StepContents, StepFile, StepKey,
 };
 use core_rules::walk::{
     Event, EventKind, EventTime, Narration, OpenedStep, OpenedSteps, Walkthrough,
@@ -20,7 +24,7 @@ use core_rules::walk::{
 use proptest::prelude::*;
 use rusqlite::Connection;
 use store::cache::{Cache, CacheKey};
-use store::state::{State, StateError};
+use store::state::{Recent, State, StateError};
 
 const FILE: &str = "state.sqlite";
 const JOURNAL: &str = "state.sqlite-journal";
@@ -125,8 +129,67 @@ fn unavailable<T>(given: Result<T, StateError>) -> PathBuf {
     folder
 }
 
+/// The id of the Package in this folder, or of the root for none.
+fn package(folder: &str) -> BlockId {
+    BlockId::package(&PackageRoot::try_from(folder.to_owned()).unwrap())
+}
+
+fn entry(parent: Option<&BlockId>, child: &BlockId, slot: u32) -> SlotEntry {
+    SlotEntry {
+        parent: parent.cloned(),
+        child: child.clone(),
+        slot: Slot::new(slot),
+    }
+}
+
+fn table(entries: &[SlotEntry]) -> SlotTable {
+    SlotTable::new(entries.to_vec()).unwrap()
+}
+
+const RECENT: &str = "recent.json";
+
+fn recent() -> Recent {
+    Recent {
+        repository: PathBuf::from("/a \"b\"/ü"),
+        pull_request: Some(pull_request('a', 'b')),
+    }
+}
+
 mod security {
     use super::*;
+
+    #[test]
+    fn given_a_package_path_that_reads_like_sql_when_its_slot_is_stored_then_it_comes_back() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let odd = package("a'; DROP TABLE slots;--\n\"");
+        let stored = table(&[entry(None, &odd, 1), entry(Some(&odd), &package("b"), 0)]);
+        state.keep_slots(&stored).unwrap();
+        assert_eq!(state.slots().unwrap(), stored);
+        assert_eq!(state.events(&pull_request('a', 'b')).unwrap(), []);
+    }
+
+    #[test]
+    fn given_a_link_in_place_of_recent_json_then_it_reads_as_none_and_a_write_leaves_its_target() {
+        for name in [RECENT, "recent.json.new"] {
+            let (folder, elsewhere) = (Folder::new(), Folder::new());
+            recent().write(&elsewhere.0).unwrap();
+            let target = elsewhere.at(RECENT);
+            fs::set_permissions(&target, Permissions::from_mode(0o644)).unwrap();
+            let before = fs::read(&target).unwrap();
+            symlink(&target, folder.at(name)).unwrap();
+            assert_eq!(Recent::read(&folder.0), None);
+            let other = Recent {
+                pull_request: None,
+                ..recent()
+            };
+            other.write(&folder.0).unwrap();
+            assert_eq!(Recent::read(&folder.0), Some(other));
+            assert_eq!(folder.files(), [(RECENT.to_owned(), 0o600)]);
+            assert_eq!(fs::read(&target).unwrap(), before);
+            assert_eq!(elsewhere.files(), [(RECENT.to_owned(), 0o644)]);
+        }
+    }
 
     #[test]
     fn given_narration_that_reads_like_sql_when_it_is_stored_then_it_comes_back_and_nothing_else_changed()
@@ -277,6 +340,16 @@ mod events {
     }
 
     #[test]
+    fn steps_whose_keys_differ_only_in_case_are_two() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let id = pull_request('a', 'b');
+        let events = ["code:a", "code:A"].map(|of| at(0, EventKind::UnderstoodSet(key(of))));
+        state.add(&id, &events).unwrap();
+        assert_eq!(state.events(&id).unwrap(), events);
+    }
+
+    #[test]
     fn a_flood_leaves_one_narration_a_step_one_marker_move_and_every_opened() {
         let folder = Folder::new();
         let mut state = folder.open();
@@ -369,6 +442,250 @@ mod events {
             let different: BTreeSet<_> = subjects.iter().collect();
             prop_assert_eq!(subjects.len(), different.len());
         }
+    }
+}
+
+mod slots {
+    use super::*;
+
+    #[test]
+    fn a_new_file_has_an_empty_slot_table() {
+        assert_eq!(Folder::new().open().slots().unwrap(), SlotTable::default());
+    }
+
+    #[test]
+    fn slots_come_back_after_a_restart_each_under_its_parent() {
+        let folder = Folder::new();
+        let (root, a, b) = (package(""), package("a"), package("b"));
+        // The same child under no parent, under the root Package and under another.
+        let stored = table(&[
+            entry(None, &a, 0),
+            entry(Some(&root), &a, 7),
+            entry(Some(&b), &a, 0),
+            entry(None, &root, u32::MAX),
+        ]);
+        folder.open().keep_slots(&stored).unwrap();
+        assert_eq!(folder.open().slots().unwrap(), stored);
+        // Each is found again under its own parent, so none is new.
+        folder.open().keep_slots(&stored).unwrap();
+        assert_eq!(folder.open().slots().unwrap(), stored);
+    }
+
+    #[test]
+    fn a_later_table_only_adds() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let children = ["a", "b", "c"].map(package);
+        let first = table(&[entry(None, &children[0], 0), entry(None, &children[1], 2)]);
+        state.keep_slots(&first).unwrap();
+        state.keep_slots(&first).unwrap();
+        assert_eq!(state.slots().unwrap(), first);
+        // One with fewer takes none away.
+        state.keep_slots(&SlotTable::default()).unwrap();
+        state
+            .keep_slots(&table(&[entry(None, &children[1], 2)]))
+            .unwrap();
+        assert_eq!(state.slots().unwrap(), first);
+
+        let more = first.with(None, children.clone());
+        assert_eq!(more.slot(None, &children[2]), Some(Slot::new(1)));
+        state.keep_slots(&more).unwrap();
+        assert_eq!(state.slots().unwrap(), more);
+    }
+
+    #[test]
+    fn a_table_that_disagrees_with_the_stored_one_is_refused_and_none_of_it_is_stored() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let (a, b, c) = (package("a"), package("b"), package("c"));
+        let stored = table(&[entry(None, &b, 1), entry(Some(&a), &b, 5)]);
+        state.keep_slots(&stored).unwrap();
+        for other in [
+            // The child has another slot, or its slot another child.
+            [entry(None, &a, 0), entry(None, &b, 2)],
+            [entry(None, &a, 0), entry(None, &c, 1)],
+            [entry(None, &a, 0), entry(Some(&a), &c, 5)],
+        ] {
+            let given = state.keep_slots(&table(&other));
+            assert_eq!(given, Err(StateError::SlotsChanged));
+            assert_eq!(state.slots().unwrap(), stored);
+        }
+    }
+
+    #[test]
+    fn given_two_that_give_slots_from_one_table_then_the_second_has_to_read_it_again() {
+        let folder = Folder::new();
+        let (mut one, mut two) = (folder.open(), folder.open());
+        let read = two.slots().unwrap();
+        one.keep_slots(&read.with(None, [package("a")])).unwrap();
+        let laid_out = read.with(None, [package("b")]);
+        assert_eq!(two.keep_slots(&laid_out), Err(StateError::SlotsChanged));
+        let again = two.slots().unwrap().with(None, [package("b")]);
+        two.keep_slots(&again).unwrap();
+        assert_eq!(one.slots().unwrap(), again);
+        assert_eq!(again.slot(None, &package("b")), Some(Slot::new(1)));
+    }
+
+    #[test]
+    fn given_four_that_give_slots_at_once_then_each_has_to_read_again_at_most_and_none_is_lost() {
+        let folder = Folder::new();
+        let start = Barrier::new(4);
+        thread::scope(|scope| {
+            for writer in ["a", "b", "c", "d"] {
+                let (folder, start) = (&folder, &start);
+                scope.spawn(move || {
+                    let mut state = folder.open();
+                    start.wait();
+                    for n in 0..15 {
+                        let child = package(&format!("{writer}/{n}"));
+                        loop {
+                            let table = state.slots().unwrap().with(None, [child.clone()]);
+                            match state.keep_slots(&table) {
+                                Err(StateError::SlotsChanged) => {}
+                                kept => break kept.unwrap(),
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        let slots: Vec<_> = folder.open().slots().unwrap().entries().collect();
+        assert_eq!(slots.len(), 60);
+        assert!(slots.iter().all(|one| one.slot.get() < 60));
+    }
+
+    #[test]
+    fn the_file_itself_refuses_a_second_slot_for_a_child_and_a_second_child_for_a_slot() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        state
+            .keep_slots(&table(&[entry(None, &package("a"), 0)]))
+            .unwrap();
+        for row in ["'', 'package:a', 1", "'', 'package:b', 0"] {
+            let insert = format!("INSERT INTO slots VALUES ({row})");
+            assert!(folder.sqlite().execute(&insert, []).is_err(), "{row}");
+        }
+    }
+
+    #[test]
+    fn given_a_slot_that_cant_be_stored_or_read_then_the_state_file_is_unavailable() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let refuse = "CREATE TRIGGER t BEFORE INSERT ON slots WHEN new.slot = 1
+            BEGIN SELECT RAISE(ABORT, 'refused'); END";
+        folder.sqlite().execute_batch(refuse).unwrap();
+        let two = table(&[entry(None, &package("a"), 0), entry(None, &package("b"), 1)]);
+        assert_eq!(unavailable(state.keep_slots(&two)), folder.0);
+        assert_eq!(state.slots().unwrap(), SlotTable::default());
+
+        for row in [
+            "'', 'a', 0",
+            "'x', 'package:a', 0",
+            "'', 'package:a', -1",
+            "'', 'package:a', 4294967296",
+            "'', 'secret', 4242424242424",
+            "'secret', 'package:a', 0",
+            "'', CAST(x'ff' AS TEXT), 0",
+        ] {
+            let sqlite = folder.sqlite();
+            let insert = format!("DELETE FROM slots; INSERT INTO slots VALUES ({row})");
+            sqlite.execute_batch(&insert).unwrap();
+            let error = state.slots().unwrap_err();
+            let text = format!("{error} {error:?}");
+            assert!(!text.contains("secret") && !text.contains("4242"), "{text}");
+            assert_eq!(unavailable::<()>(Err(error)), folder.0, "{row}");
+            assert_eq!(unavailable(state.keep_slots(&two)), folder.0, "{row}");
+        }
+    }
+}
+
+mod what_was_opened_last {
+    use super::*;
+
+    #[test]
+    fn it_comes_back_with_and_without_a_pull_request_and_the_later_one_counts() {
+        let folder = Folder::new();
+        assert_eq!(Recent::read(&folder.0), None);
+        let alone = Recent {
+            pull_request: None,
+            ..recent()
+        };
+        for last in [recent(), alone, recent()] {
+            last.write(&folder.0).unwrap();
+            assert_eq!(Recent::read(&folder.0), Some(last));
+            assert_eq!(folder.files(), [(RECENT.to_owned(), 0o600)]);
+        }
+    }
+
+    #[test]
+    fn four_that_write_at_once_all_can_and_one_of_them_counts() {
+        let folder = Folder::new();
+        let start = Barrier::new(4);
+        thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..25 {
+                        recent().write(&folder.0).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(Recent::read(&folder.0), Some(recent()));
+    }
+
+    #[test]
+    fn its_json_never_changes() {
+        let folder = Folder::new();
+        recent().write(&folder.0).unwrap();
+        let json = format!(
+            r#"{{"repository":"/a \"b\"/ü","pull_request":{{"base":"{}","head":"{}"}}}}"#,
+            "a".repeat(40),
+            "b".repeat(40)
+        );
+        assert_eq!(fs::read_to_string(folder.at(RECENT)).unwrap(), json);
+    }
+
+    #[test]
+    fn given_one_that_is_damaged_when_read_then_there_is_none_and_a_write_mends_it() {
+        let folder = Folder::new();
+        let damaged = [
+            "",
+            "{",
+            "null",
+            r#"{"repository":"/a"}"#,
+            r#"{"pull_request":null}"#,
+            r#"{"repository":"/a","pull_request":{"base":"a","head":"b"}}"#,
+        ];
+        for json in damaged {
+            fs::write(folder.at(RECENT), json).unwrap();
+            assert_eq!(Recent::read(&folder.0), None, "{json}");
+        }
+        fs::write(folder.at(RECENT), b"\xff").unwrap();
+        assert_eq!(Recent::read(&folder.0), None);
+        // What a write that was cut off leaves.
+        fs::write(folder.at("recent.json.new"), "{").unwrap();
+        recent().write(&folder.0).unwrap();
+        assert_eq!(Recent::read(&folder.0), Some(recent()));
+        assert_eq!(folder.files(), [(RECENT.to_owned(), 0o600)]);
+    }
+
+    #[test]
+    fn given_no_folder_or_something_in_the_way_when_written_then_the_error_names_the_folder() {
+        let folder = Folder::new();
+        let missing = folder.at("missing");
+        assert_eq!(unavailable(recent().write(&missing)), missing);
+        assert_eq!(Recent::read(&missing), None);
+        // JSON has no way to write this path.
+        let unwritable = Recent {
+            repository: PathBuf::from(OsStr::from_bytes(b"/\xff")),
+            ..recent()
+        };
+        assert_eq!(unavailable(unwritable.write(&folder.0)), folder.0);
+        assert_eq!(folder.files(), []);
+        fs::create_dir(folder.at(RECENT)).unwrap();
+        assert_eq!(unavailable(recent().write(&folder.0)), folder.0);
+        assert_eq!(Recent::read(&folder.0), None);
     }
 }
 

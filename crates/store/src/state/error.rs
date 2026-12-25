@@ -14,4 +14,8 @@ pub enum StateError {
         /// what is stored, because it is logged.
         reason: String,
     },
+    /// Another Orrery gave a slot since the table was read. Nothing is stored: read it and lay
+    /// out again.
+    #[error("another Orrery gave a slot in the meantime")]
+    SlotsChanged,
 }

@@ -127,18 +127,20 @@ pub(crate) fn is_there(path: &Path) -> Result<bool, Box<dyn Error>> {
     }
 }
 
-/// Makes a file with empty tables, in place. A journal that a crash left there belongs to no new
-/// file, and SQLite removes it only beside an empty one (D-79).
-pub(crate) fn make(file: &Path, schema: &Schema) -> Result<Connection, Box<dyn Error>> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(OWNER_ONLY);
-    drop(options.open(file)?);
-    let connection = connect(file)?;
+/// Lays empty tables out in a file that was just created, in place. A journal that a crash left
+/// there belongs to no new file, and SQLite removes it only beside an empty one (D-79).
+pub(crate) fn lay_out(connection: &Connection, schema: &Schema) -> rusqlite::Result<()> {
     let (parts, version) = (schema.parts.join("; "), schema.version);
     connection.execute_batch(&format!(
         "BEGIN IMMEDIATE; {parts}; PRAGMA user_version = {version}; COMMIT"
-    ))?;
-    Ok(connection)
+    ))
+}
+
+/// Creates an empty file that only its owner can read. Refuses a path where anything stands.
+pub(crate) fn create(file: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true).mode(OWNER_ONLY);
+    options.open(file)
 }
 
 /// Keeps everybody but the owner out of it. It has to be a file, because a link is followed.

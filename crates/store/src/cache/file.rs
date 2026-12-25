@@ -44,5 +44,8 @@ pub(super) fn open(folder: &Path) -> Result<Connection, Box<dyn Error>> {
             "the cache can't be used and starts again empty"
         );
     }
-    file::make(&file, &SCHEMA)
+    file::create(&file)?;
+    let connection = file::connect(&file)?;
+    file::lay_out(&connection, &SCHEMA)?;
+    Ok(connection)
 }
