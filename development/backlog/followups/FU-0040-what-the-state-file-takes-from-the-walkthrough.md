@@ -1,7 +1,7 @@
 ---
 id: FU-0040
 picked_up_by: "STO-0002"
-status: "open"
+status: "done"
 ---
 
 What CORE-0004 settled for the store (D-82).
