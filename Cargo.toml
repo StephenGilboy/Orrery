@@ -28,6 +28,8 @@ index = { path = "crates/index" }
 # With its fields for the numbers and names of a line (D-79).
 log = { version = "=0.4.35", features = ["kv"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+# The system's folder chooser, for macOS only: on Linux it would start a program (D-97).
+rfd = { version = "=0.18.0", default-features = false }
 # With its own SQLite, so that the version tested is the one that runs (D-79).
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
 # Says as which user we run, and waits for one of two sockets, which std doesn't (D-96).
