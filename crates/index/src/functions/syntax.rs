@@ -3,7 +3,7 @@
 use std::ops::ControlFlow;
 use std::panic::resume_unwind;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use core_rules::model::{Content, ErrorCount, ParsedFile};
@@ -18,11 +18,18 @@ use super::found::Found;
 const STACK: usize = 1 << 20;
 const STACK_PER_BYTE: usize = 256;
 
+/// How much the parser may keep open, for any language. Where a text can be read in several ways,
+/// it follows them side by side, and at the end of the File it copies all that it has read for each
+/// place where two of them met. That can take gigabytes for 100 KB, in one step that can't be
+/// called off, so it is worked out before: tokens times such places. The most seen in a published
+/// File is 4.7 million (D-83).
+const MOST_OPEN: usize = 500_000_000;
+
 /// Parses a File and hands its tree to the walk, unless it isn't text: the Core drops what is found
 /// there, and a large one would only take time.
 ///
-/// A File whose errors cost more than the limit is given up. Some broken texts would take all the
-/// memory there is.
+/// A File whose errors cost more than the limit is given up, and so is one with too much open.
+/// Some texts would take all the memory there is.
 pub(super) fn read(
     bytes: &[u8],
     language: &Language,
@@ -52,15 +59,23 @@ fn on_a_deep_stack<T: Send>(bytes: usize, work: impl FnOnce() -> T + Send) -> Op
     })
 }
 
-/// None if the File was given up. One in which the parser finds no error never is: at 2 MB, the
-/// most that is parsed, it costs 4 million at most. But no grammar knows all of its language.
+/// None if the File was given up. One in which the parser finds no error costs 4 million at most at
+/// 2 MB, the most that is parsed. It is given up only if thousands of lines on end can be read in
+/// several ways until the last one (D-83).
 fn parse(bytes: &[u8], language: &Language, highest_cost: usize) -> Option<Tree> {
-    let cost = Arc::new(AtomicUsize::new(0));
+    let is_too_much = Arc::new(AtomicBool::new(false));
     let mut parser = Parser::new();
     parser.set_language(language).ok()?;
-    parser.set_logger(Some(Box::new(add_up(Arc::clone(&cost)))));
+    let mut spent = Spent::default();
+    let tell = Arc::clone(&is_too_much);
+    parser.set_logger(Some(Box::new(move |kind, message| {
+        spent.add(kind, message);
+        if spent.cost > highest_cost || spent.open() > MOST_OPEN {
+            tell.store(true, Ordering::Relaxed);
+        }
+    })));
     let mut watch = |_: &ParseState| {
-        if cost.load(Ordering::Relaxed) > highest_cost {
+        if is_too_much.load(Ordering::Relaxed) {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())
@@ -71,21 +86,44 @@ fn parse(bytes: &[u8], language: &Language, highest_cost: usize) -> Option<Tree>
     parser.parse_with_options(&mut rest, None, Some(options))
 }
 
-/// Reads the parser's log, the only place where it says that it met an error. To get past one
-/// it may copy all that it has read, so an error costs as many as the tokens before it. Each
-/// character that it looks at costs one.
-fn add_up(cost: Arc<AtomicUsize>) -> impl FnMut(LogType, &str) {
-    let mut tokens = 0;
-    move |kind, message| {
-        let price = match kind {
-            LogType::Lex => 1,
-            LogType::Parse if message.starts_with("resume version") => tokens,
-            LogType::Parse => {
-                tokens += usize::from(message.starts_with("shift"));
-                return;
-            }
-        };
-        cost.fetch_add(price, Ordering::Relaxed);
+/// What a parse has taken so far. It is read from the parser's log, the only place where it says
+/// that it met an error or reads the text in several ways.
+#[derive(Default)]
+struct Spent {
+    /// What the errors cost. To get past one the parser may copy all that it has read, so an error
+    /// costs as many as the tokens before it. Each character that it looks at costs one.
+    cost: usize,
+    tokens: usize,
+    /// How often it had to choose between two ways to read a part with errors in it.
+    choices: usize,
+    /// The tokens since there was last a single way to read the text, and how often two ways met.
+    tokens_since: usize,
+    meetings_since: usize,
+}
+
+impl Spent {
+    fn add(&mut self, kind: LogType, message: &str) {
+        if matches!(kind, LogType::Lex) {
+            self.cost += 1;
+        } else if message.starts_with("shift") {
+            self.tokens += 1;
+            self.tokens_since += 1;
+        } else if message.starts_with("resume version") {
+            self.cost += self.tokens;
+        } else if message.starts_with("select_smaller_error") {
+            self.choices += 1;
+        } else if message == "condense" {
+            self.meetings_since += 1;
+        } else if message.starts_with("process") && message.contains("version_count:1,") {
+            self.tokens_since = 0;
+            self.meetings_since = 0;
+        }
+    }
+
+    /// See `MOST_OPEN`.
+    fn open(&self) -> usize {
+        let meetings = self.tokens_since.saturating_mul(self.meetings_since);
+        meetings.max(self.tokens.saturating_mul(self.choices))
     }
 }
 
