@@ -480,7 +480,7 @@ mod narration {
 
     #[test]
     fn the_name_of_the_writer_is_cut_to_100_characters() {
-        assert_eq!(by("local agent"), Some("local agent".to_owned()));
+        assert_eq!(by(" local agent "), Some(" local agent ".to_owned()));
         let long = format!("{}bc", "é".repeat(99));
         assert_eq!(by(&long), Some(format!("{}b", "é".repeat(99))));
     }
