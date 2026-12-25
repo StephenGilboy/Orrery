@@ -10,4 +10,8 @@ What would settle it: the press keeps the number of the Step that was on screen,
 
 Nothing is needed from the Service: `SetUnderstood` and `ClearUnderstood` carry the Step's number already, and each command names its Pull request (D-53). So it is APP-0005's and not SVC-0006's.
 
-Found by the code review of MCP-0001's third pull request, by reading the code. Nobody has tried it in a running window.
+This doesn't settle a Marker that moves, and is drawn, just before you press: you had no time to see it. APP-0005's plan decides whether that is good enough.
+
+What a press keeps until the click ends belongs in `StepsPane`, in `crates/app/src/panels/mod.rs`.
+
+Found by the first code review of MCP-0001's third pull request. The second one brought it about in the test window of the panes, by mouse, by key and through the accessibility tree. Nobody has tried it in a running window.
