@@ -30,6 +30,8 @@ thiserror = "=2.0.24"
 # Without its default features, which only make regular expressions faster. None is used.
 tree-sitter = { version = "=0.27.3", default-features = false }
 tree-sitter-rust = "=0.24.2"
+# TypeScript and TSX, two grammars (D-83).
+tree-sitter-typescript = "=0.23.2"
 
 [workspace.lints.rust]
 missing_docs = "deny"
