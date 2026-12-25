@@ -35,7 +35,7 @@ security:
   - "Given a long name with so many Functions in it that their names would take gigabytes, when it is parsed, then all names together stay under a limit, and what is left out counts as an error"
   - "Given a File over 2 MB or with a zero byte in its first 8,000 bytes, when it is parsed, then it has no Functions and no errors"
   - "Given broken text under a sound Function that would take gigabytes to parse, when it is parsed, then it is given up early, with no Functions and one error; a File made to get round this is a known gap"
-  - "Given a text with hardly an error that can be read in ever more ways, when it is parsed, then it is given up early, with no Functions and one error"
+  - "Given a text without an error before its end that can be read in ever more ways, when it is parsed, then it is given up early, with no Functions and one error; one with errors in between is a known gap"
   - "Given a File whose decorators, imports and calls name programs, when it is parsed, then only Functions come back and nothing is run"
 tasks:
   - "Names"
