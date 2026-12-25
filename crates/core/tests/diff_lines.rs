@@ -8,16 +8,44 @@
 //! dot where there is none, then the sign and the text. `~` stands between two runs.
 #![cfg(test)]
 
-use core_rules::change::lines::{
-    CONTEXT_LINES, DiffLine, LineMark, LineRun, LinesError, diff_lines,
-};
+use std::collections::BTreeSet;
+
+use core_rules::change::kinds::KindRules;
+use core_rules::change::lines::{CONTEXT_LINES, DiffLine, Extent, LineMark, LineRun, LinesError};
 use core_rules::model::{
-    Content, FileChange, FileStatus, Hunk, LineCount, LineNumber, LineRange, RepoPath,
+    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Hunk, LineCount,
+    LineNumber, LineRange, Packages, PullRequestId, RepoPath, Snapshot,
 };
+use core_rules::steps::steps_of;
 use proptest::prelude::*;
 
 fn path(text: &str) -> RepoPath {
     RepoPath::new(text).unwrap()
+}
+
+/// The lines with nothing hidden and three lines of context. No File here has a Function.
+fn diff_lines(change: &FileChange, base: &[u8], head: &[u8]) -> Result<Vec<LineRun>, LinesError> {
+    let commit = |digit: &str| CommitId::new(&digit.repeat(40)).unwrap();
+    let snapshot = |digit, at: Option<&RepoPath>| {
+        let blob = BlobId::new(&"c".repeat(40)).unwrap();
+        let entry = |at: &RepoPath| {
+            FileEntry::new(at.clone(), blob, Content::Text, LineCount::ZERO).unwrap()
+        };
+        let packages = Packages::new(vec![]).unwrap();
+        let entries = at.map(entry).into_iter().collect();
+        Snapshot::new(commit(digit), packages, entries, vec![], vec![]).unwrap()
+    };
+    let in_head = (*change.status() != FileStatus::Deleted).then(|| change.path());
+    let (old, new) = (snapshot("a", change.base_path()), snapshot("b", in_head));
+    let ends = PullRequestId {
+        base: commit("a"),
+        head: commit("b"),
+    };
+    let diff = Diff::new(ends, vec![change.clone()], vec![]).unwrap();
+    let steps = steps_of(&old, &new, &diff, &KindRules::default()).unwrap();
+    let file = &steps.as_slice()[0].files()[0];
+    let nothing = BTreeSet::new();
+    core_rules::change::lines::diff_lines(file, base, head, &nothing, Extent::Context)
 }
 
 /// A change of a File, with its text in the base and in the head.
@@ -314,6 +342,15 @@ mod refusals {
         Err(LinesError::OtherText(path("a.rs")))
     }
 
+    fn texts_of_odd_bytes() -> Texts {
+        let odd = texts(
+            FileStatus::Modified,
+            &[('=', b"\xff\n".to_vec()), row("+ n")],
+        );
+        assert!(odd.read().is_ok());
+        odd
+    }
+
     /// Two Hunks, the first with one line for two and the second with two for one.
     fn two_hunks() -> Texts {
         file(&[
@@ -349,6 +386,9 @@ mod refusals {
             assert_eq!(diff_lines(change, &swap(base), head), other_text());
             assert_eq!(diff_lines(change, base, &swap(head)), other_text());
         }
+        // Two bytes that are not UTF-8 would be the same text.
+        let odd = texts_of_odd_bytes();
+        assert_eq!(diff_lines(&odd.change, b"\xfe\n", &odd.head), other_text());
         let unended = base.strip_suffix(b"\n").unwrap();
         assert_eq!(diff_lines(change, unended, head), other_text());
     }
