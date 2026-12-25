@@ -1,6 +1,8 @@
 //! The use cases, and the queries that the window and the Narrator read.
 
 pub mod api;
+#[cfg(feature = "fixtures")]
+pub mod fixtures;
 pub mod folder;
 pub mod open;
 pub mod snapshot;
