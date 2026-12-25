@@ -1,7 +1,7 @@
 //! Where the names stand, without a window.
 
 use egui::{Context, Pos2, RawInput, Rect, Shape, pos2, vec2};
-use service::map::{PlateName, Scene};
+use service::map::{Block, PlateName, Scene};
 use service::steps::StepNumber;
 
 use super::super::camera::Angle;
@@ -195,36 +195,61 @@ fn a_covered_file_of_the_step_has_its_number_only_when_it_is_the_selected_one() 
     let more: usize = selected.map(|with| with - seen).sum();
     // Each covered one gets its number back, and no other one a second.
     assert_eq!((seen, more), (0, files.len()));
+    // Here a Plate in front would be under a part of some, but not under the corner of the Block.
+    let some = [at(-35.0, 80.0), at(-10.0, 55.0), at(45.0, 45.0)];
+    assert_eq!(some.map(|angle| numbers(angle, None)), [0, 7, 9]);
+}
+
+/// The Blocks that get a white line once more when they are the selected one.
+fn lined(scene: &Scene, angle: Angle) -> Vec<&str> {
+    let camera = Camera::whole(scene, angle, Camera::distance(scene), PANE);
+    let front = Front::new(scene, &camera);
+    let is_lined = |block: &&Block| {
+        let mut output = Context::default().run_ui(RawInput::default(), |ui| {
+            of_the_selected(ui.painter(), scene, &camera, &front, block);
+        });
+        output.textures_delta.clear();
+        let mut shapes = output.shapes.iter();
+        shapes.any(|clipped| matches!(clipped.shape, Shape::Path(_)))
+    };
+    let lined = scene.blocks.iter().filter(is_lined);
+    lined.map(|block| block.label.full()).collect()
 }
 
 #[test]
-fn a_white_line_is_drawn_around_the_selected_block_only_where_something_is_in_front_of_it() {
+fn a_white_line_is_drawn_around_the_selected_block_where_something_is_in_front_of_it() {
     let scene = scenes::pull_request_565();
-    let lines = |angle: Angle| {
-        let camera = Camera::whole(&scene, angle, Camera::distance(&scene), PANE);
-        let front = Front::new(&scene, &camera);
-        let count = |plate: PlateName| {
-            let blocks = scene.blocks.iter().filter(|block| block.plate == plate);
-            let context = Context::default();
-            let output = context.run_ui(RawInput::default(), |ui| {
-                for block in blocks.clone() {
-                    of_the_selected(ui.painter(), &scene, &camera, &front, block);
-                }
-            });
-            let mut output = output;
-            output.textures_delta.clear();
-            let lines = output
-                .shapes
-                .iter()
-                .filter_map(|clipped| match &clipped.shape {
-                    Shape::Path(path) => Some(path.points.clone()),
-                    _ => None,
-                });
-            lines.count()
-        };
-        [PlateName::Packages, PlateName::Files, PlateName::Functions].map(count)
+    // In the first view the high Blocks of a changed row hide a part of the ones behind.
+    assert_eq!(
+        lined(&scene, at(5.0, 50.0)),
+        [
+            "(root)",
+            "antiphon-wasm",
+            "@polyphony/testkit",
+            "development/backlog/pr-notes/CTR-0011.md"
+        ]
+    );
+    // From steep the higher sheets hide all of the lower Plates.
+    let lower = scene.blocks.iter();
+    let lower = lower.filter(|block| block.plate != PlateName::Packages);
+    let lower: Vec<_> = lower.map(|block| block.label.full()).collect();
+    assert_eq!(lined(&scene, at(5.0, 80.0)), lower);
+}
+
+#[test]
+fn a_white_line_is_drawn_too_where_only_a_sheet_or_the_middle_of_an_edge_is_in_front() {
+    let scene = scenes::pull_request_565();
+    let mut empty_on_top = scenes::pull_request_565();
+    empty_on_top
+        .blocks
+        .retain(|block| block.plate != PlateName::Packages);
+    let is_lined = |scene: &Scene, angle, part: &str| {
+        let lined = lined(scene, angle);
+        lined.iter().any(|name| name.contains(part))
     };
-    // In the first view only the high Blocks of a changed row hide a part of the one behind.
-    assert_eq!(lines(at(5.0, 50.0)), [3, 1, 0]);
-    assert_eq!(lines(at(5.0, 80.0)), [0, 10, 8]);
+    assert!(is_lined(&empty_on_top, at(5.0, 80.0), "calls.rs"));
+    // Only the middle of its near edge is behind calls.rs.
+    for turn in [-20.0, 20.0] {
+        assert!(is_lined(&scene, at(turn, 35.0), "FU-0878"));
+    }
 }

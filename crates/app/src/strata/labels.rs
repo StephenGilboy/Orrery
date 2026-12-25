@@ -5,8 +5,8 @@ use std::cell::LazyCell;
 use egui::emath::Rot2;
 use egui::epaint::TextShape;
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align, Align2, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
-use service::map::{Block, BlockId, Scene};
+use egui::{Align, Align2, Painter, Rect, Shape, Stroke, Vec2, vec2};
+use service::map::{Block, BlockId, Plate, Scene};
 
 use super::CurrentStep;
 use super::camera::{Camera, contains};
@@ -21,6 +21,9 @@ use crate::look;
 const SIZES: [f32; 4] = [11.0, 10.0, 9.0, 8.0];
 /// How high a line of a label is, in sizes of its letters.
 const LINE: f32 = 1.1;
+
+/// At how many points of each edge of the selected Block's top it is asked what is in front.
+const EDGE: usize = 16;
 
 /// Up to how many degrees to the side all names stay level. Turned letters are a little rougher.
 const LEVEL: f64 = 5.0;
@@ -45,16 +48,21 @@ pub(super) fn of_plates(painter: &Painter, scene: &Scene, camera: &Camera, front
         };
         let name = painter.layout_no_wrap(name, look::text(10.0), look::ON_MAP);
         let place = align.anchor_size(corner + vec2(aside, 3.0), name.size());
-        let ends = [
-            place.left_top(),
-            place.right_top(),
-            place.right_bottom(),
-            place.left_bottom(),
-        ];
-        if !ends.iter().any(|at| front.is_a_higher_plate_at(plate, *at)) {
+        if !is_on_a_higher_one(front, plate, place) {
             painter.galley(place.min, name, look::ON_MAP);
         }
     }
+}
+
+/// Whether any end of what is written for this Plate would stand on a Plate that is in front of it.
+fn is_on_a_higher_one(front: &Front<'_>, plate: &Plate, place: Rect) -> bool {
+    let ends = [
+        place.left_top(),
+        place.right_top(),
+        place.right_bottom(),
+        place.left_bottom(),
+    ];
+    ends.iter().any(|at| front.is_a_higher_plate_at(plate, *at))
 }
 
 /// The label of each Block in the middle of its top, along its row, as large as it fits there. One
@@ -130,8 +138,14 @@ pub(super) fn of_the_selected(
     let middle = camera.middle_of(scene, block);
     // A little inside, since on its edge a top can't be told from what is beside it.
     let inside = top.map(|corner| corner + 0.02 * (middle - corner));
-    let is_hidden = |at: &Pos2| front.block_at(*at).is_none_or(|seen| seen.id != block.id);
-    if inside.iter().any(is_hidden) {
+    // What is in front can hide the middle of an edge and none of its ends.
+    let mut edges = (0..4).flat_map(|i| {
+        let way = inside[(i + 1) % 4] - inside[i];
+        (0..EDGE).map(move |step| inside[i] + way * (step as f32 / EDGE as f32))
+    });
+    let nearby = front.within(Rect::from_points(&top));
+    let is_hidden = |at| nearby.block_at(at).is_none_or(|seen| seen.id != block.id);
+    if edges.any(is_hidden) {
         painter.add(Shape::closed_line(
             top.to_vec(),
             Stroke::new(RING, look::SELECTED),
@@ -153,16 +167,15 @@ pub(super) fn of_the_step(
     let blocks = scene.blocks.iter();
     for block in blocks.filter(|block| step.files.contains(&block.id)) {
         let [top, ..] = camera.faces(scene, block);
-        let is_selected = selected == Some(&block.id);
-        let plate = scene.plates.iter().find(|plate| plate.name == block.plate);
-        let is_covered = plate.is_some_and(|plate| front.is_a_higher_plate_at(plate, top[0]));
-        if !is_selected && is_covered {
-            continue;
-        }
         let number =
             painter.layout_no_wrap(step.number.get().to_string(), look::text(10.0), look::PANE);
         let size = vec2(number.size().x + 7.0, 14.0).max(vec2(14.0, 14.0));
         let chip = Rect::from_min_size(top[0] - vec2(3.0, 5.0), size);
+        let is_selected = selected == Some(&block.id);
+        let plate = scene.plates.iter().find(|plate| plate.name == block.plate);
+        if !is_selected && plate.is_some_and(|plate| is_on_a_higher_one(front, plate, chip)) {
+            continue;
+        }
         painter.rect_filled(chip, 7, look::MAIN_BUTTON);
         painter.galley(chip.center() - number.size() / 2.0, number, look::PANE);
     }

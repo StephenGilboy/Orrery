@@ -1241,6 +1241,23 @@ mod the_selection {
     }
 
     #[test]
+    fn a_second_click_that_is_all_in_one_frame_selects_nothing_either() {
+        // Small, so that the next Block is near enough for a double click.
+        let small = [340.0, 520.0];
+        let mut window = window_at(scenes::pull_request_565(), step(1, &[]), small, 1.0);
+        let first = said_of(&window, "calls.rs");
+        let [own, _, other] = window.edges_below(window.place_of(&first));
+        window.clicks(&[own]);
+        window.harness.hover_at(other);
+        window.harness.step();
+        let presses = [true, false].map(|pressed| press_at(other, pressed));
+        window.harness.input_mut().events.extend(presses);
+        window.harness.run();
+        assert_eq!(window.selected(), first);
+        assert_eq!(window.harness.state().activated, [file_id(CALLS)]);
+    }
+
+    #[test]
     fn a_double_click_that_began_beside_the_blocks_gives_nothing() {
         let mut window = at_calls();
         let before = window.selected();
