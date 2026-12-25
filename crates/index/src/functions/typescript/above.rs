@@ -68,8 +68,15 @@ impl Above {
         self
     }
 
-    /// The rows of a Function that this stands above. Its body opens at one of them.
-    pub(super) fn rows(mut self, function: Node, brace: Option<usize>, bytes: &[u8]) -> Rows {
+    /// The rows of a Function that this stands above. Its body opens at one of them. The value is
+    /// the function itself, if what has the name is something around it.
+    pub(super) fn rows(
+        mut self,
+        function: Node,
+        value: Node,
+        brace: Option<usize>,
+        bytes: &[u8],
+    ) -> Rows {
         let is_expression = matches!(
             function.kind(),
             "function_expression" | "generator_function"
@@ -90,12 +97,13 @@ impl Above {
         }
         self.end_doc(row);
         let start = self.statement.unwrap_or(row);
+        let last = last_part(function, value);
         Rows {
             doc: self.doc,
             first: self.first_decorator.unwrap_or(start),
             start,
             brace,
-            end: function.end_position().row,
+            end: last.end_position().row,
         }
     }
 
@@ -106,6 +114,20 @@ impl Above {
         }
         self.doc_is_last = false;
     }
+}
+
+/// Where a Function ends: at the brace of its body, or else with its value. A comment behind that
+/// can be in the same node. If the value is wrapped, as in `(() => {}) as T`, that is a part of it.
+fn last_part<'a>(function: Node<'a>, value: Node<'a>) -> Node<'a> {
+    if function != value && function.child_by_field_name("value") != Some(value) {
+        return function;
+    }
+    let Some(body) = value.child_by_field_name("body") else {
+        return value;
+    };
+    let mut cursor = body.walk();
+    let mut parts = body.children(&mut cursor);
+    parts.find(|part| part.kind() == "}").unwrap_or(value)
 }
 
 /// `/** */`, but not `/**/`.

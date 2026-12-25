@@ -87,7 +87,7 @@ fn open(
     let path = scope.path.as_ref();
     let path = path.and_then(|path| inside(path, ".", &named.name));
     if let Some(function) = named.function {
-        let rows = above.rows(node, body(function), bytes);
+        let rows = above.rows(node, function, body(function), bytes);
         found.add(path.as_deref(), &rows, false);
     }
     Scope {
