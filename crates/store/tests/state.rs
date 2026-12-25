@@ -37,9 +37,11 @@ struct Folder(PathBuf);
 impl Folder {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        // On macOS it is behind a link, and the state file names real paths.
+        let temporary = fs::canonicalize(std::env::temp_dir()).unwrap();
         loop {
             let name = format!("orrery-s{}", NEXT.fetch_add(1, Ordering::Relaxed));
-            let path = std::env::temp_dir().join(name);
+            let path = temporary.join(name);
             match fs::create_dir(&path) {
                 // An earlier run that was stopped may have left this one.
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -731,6 +733,30 @@ mod file {
         symlink(&folder.0, &link).unwrap();
         drop(open(&link).unwrap());
         assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
+    }
+
+    #[test]
+    fn given_a_folder_behind_a_link_then_each_file_that_is_named_is_named_by_its_real_path() {
+        let (folder, elsewhere) = (filled(), Folder::new());
+        let link = elsewhere.at("link");
+        symlink(&folder.0, &link).unwrap();
+        let (id, events) = marked();
+        assert_eq!(events_of(&open(&link).unwrap().state, &id), events);
+
+        folder
+            .sqlite()
+            .execute_batch("PRAGMA user_version = 3")
+            .unwrap();
+        let file = folder.at(FILE);
+        let newer = StateError::NewerSchema { file, version: 3 };
+        assert_eq!(open(&link).err(), Some(newer));
+
+        fs::write(folder.at(FILE), "no database").unwrap();
+        let opened = open(&link).unwrap();
+        assert_eq!(opened.set_aside, [folder.at(ASIDE)]);
+        // An error about the folder has the path that was given.
+        fs::remove_file(folder.at(FILE)).unwrap();
+        assert_eq!(unavailable(opened.state.events(&id)), link);
     }
 
     #[test]
