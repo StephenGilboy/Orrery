@@ -11,7 +11,7 @@ paths:
   - "crates/mcp/**"
   - development/connect-claude.md
 depends_on: [MCP-0001]
-decisions: [D-43, D-52, D-56, D-72, D-100]
+decisions: [D-43, D-52, D-56, D-72, D-99, D-100]
 blocked_by_oq: []
 acceptance:
   - "orrery-mcp check lists every gap at once, each with what to do: no settings file, one that doesn't parse, one without mcpServers, no entry for Orrery, an entry that starts another program or one that isn't there; it exits 0 only if there is none"
