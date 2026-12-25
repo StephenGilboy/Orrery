@@ -1114,7 +1114,7 @@ mod diff {
         let two = FixtureFile::file("a.md", "two\n");
         for (text, both) in [("one\n", true), ("two\n", true), ("two\n", false)] {
             let base = if both { &[one.clone()][..] } else { &[] };
-            let (fixture, ends) = change(base, &[two.clone()]);
+            let (fixture, ends) = change(base, std::slice::from_ref(&two));
             let world = World::at(&fixture, &ends.head);
             let blob = fixture.object(ObjectKind::Blob, text.as_bytes()).unwrap();
             fixture.remove(&blob).unwrap();
