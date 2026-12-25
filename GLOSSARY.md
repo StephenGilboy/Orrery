@@ -12,7 +12,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Commit | One commit in the Repository, named by its id. |
 | Snapshot | Everything the app knows about one Commit: its Packages, Files and Functions. |
 | System | One software system as a whole: everything a team builds and runs under one name. In slice 1a it is everything the Repository builds. Later its code may come from several Repositories. In Polyphony: all of it. |
-| Package | One member of a Cargo or pnpm workspace, but not the workspace's own folder (D-46). In Polyphony: each crate, npm package and Worker. The Repository root is drawn as a Package too, and holds whatever no member contains. Older documents say System or Part for this (D-65). |
+| Package | One member of a Cargo or pnpm workspace, but not the workspace's own folder, unless another workspace lists it (D-46, D-87). In Polyphony: each crate, npm package and Worker. The Repository root is drawn as a Package too, and holds whatever no member contains. Older documents say System or Part for this (D-65). |
 | Application | One or more Packages that make up one named thing that runs. In Polyphony: Cadence, which is one Package. Libraries and the Repository root stand at the same level. From Zoom 1 (D-80). |
 | Library | One or more Packages that others use and that don't run by themselves. In Polyphony: Counterpoint, which is three. It has no Entry point, so it opens straight into its Functions. From Zoom 1 (D-80). |
 | Entry point | One way into an Application, and what runs from there, such as a web request or a timer. From Zoom 2 (D-80). |

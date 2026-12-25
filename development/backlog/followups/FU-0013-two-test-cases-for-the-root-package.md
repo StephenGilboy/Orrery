@@ -1,7 +1,7 @@
 ---
 id: FU-0013
 picked_up_by: "IDX-0002"
-status: "open"
+status: "done in IDX-0002"
 ---
 
 `Packages::new` adds the root Package itself and refuses one that is handed in. The code is right, but the last review of CORE-0001 found two ways to break that check that no test notices:

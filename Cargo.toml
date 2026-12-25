@@ -35,6 +35,8 @@ serde_json = "=1.0.157"
 service = { path = "crates/service" }
 store = { path = "crates/store" }
 thiserror = "=2.0.24"
+# Its own table only, which needs no serde. Never with `unbounded`, which lifts its limits (D-87).
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "std"] }
 # Without its default features, which only make regular expressions faster. None is used.
 tree-sitter = { version = "=0.27.3", default-features = false }
 tree-sitter-rust = "=0.24.2"
