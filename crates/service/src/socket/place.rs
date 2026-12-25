@@ -19,15 +19,15 @@ pub fn path_in(data: &DataFolder) -> PathBuf {
     data.path().join(SOCKET)
 }
 
-/// The socket, bound and nobody else's. Nothing answers on it yet.
+/// The socket, bound and nobody else's. Whoever connects waits until it is served.
 ///
 /// When it is dropped, its file goes.
 #[derive(Debug)]
 pub struct Socket {
     // Dropped in this order. While the listener is open no other file can have its inode, so
     // the file at the path can be told from one that took its place.
-    _file: SocketFile,
-    _listener: UnixListener,
+    file: SocketFile,
+    listener: UnixListener,
 }
 
 impl Socket {
@@ -65,10 +65,15 @@ impl Socket {
         };
         // Some systems don't look at it. The folder is what keeps others out.
         fs::set_permissions(&path, Permissions::from_mode(OWNER_ONLY)).map_err(fail)?;
-        Ok(Self {
-            _file: file,
-            _listener: listener,
-        })
+        Ok(Self { file, listener })
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.file.path
+    }
+
+    pub(super) fn listener(&self) -> &UnixListener {
+        &self.listener
     }
 }
 

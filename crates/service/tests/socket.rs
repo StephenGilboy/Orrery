@@ -3,6 +3,8 @@
 #![cfg(feature = "fixtures")]
 
 use std::fs::{self, Permissions};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -10,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex, Once};
 use std::thread::{self, ThreadId};
+use std::time::{Duration, Instant};
 
 use core_rules::walk::Event;
 use git::fixtures::{Fixture, FixtureFile, ObjectKind};
@@ -21,7 +24,10 @@ use service::api::{
 };
 use service::fixtures::PullRequestFixture;
 use service::folder::{DataFolder, FolderError};
-use service::socket::{Message, Reason, Refusal, Reply, Socket, SocketError, path_in, reply_to};
+use service::socket::{
+    CONNECTIONS, LINE_LIMIT, Message, Reason, Refusal, Reply, Serving, Socket, SocketError,
+    path_in, reply_to,
+};
 use store::state::State;
 
 /// A folder of the test's own, removed with it. Its path has no link in it.
@@ -1265,6 +1271,417 @@ mod place {
             assert_eq!(error, SocketError::Folder(open));
             assert_eq!(names(&folder.0), [""; 0]);
             assert_eq!(mode(&folder.0), 0o755);
+        }
+    }
+}
+
+/// The socket in use, with real connections.
+mod serving {
+    use super::*;
+
+    /// Longer than anything here takes, so that a test fails instead of waiting for good.
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    impl World {
+        fn serve(&self) -> Serving {
+            let data = DataFolder::at(&self.folder.0).unwrap();
+            let socket = Socket::bind(&data).unwrap();
+            socket.serve(self.service.clone()).unwrap()
+        }
+
+        fn connect(&self) -> Client {
+            let path = path_in(&DataFolder::at(&self.folder.0).unwrap());
+            let stream = UnixStream::connect(path).unwrap();
+            // macOS refuses it if the other side has closed already.
+            let _ = stream.set_read_timeout(Some(PATIENCE));
+            let _ = stream.set_write_timeout(Some(PATIENCE));
+            Client(BufReader::new(stream))
+        }
+
+        /// One that has a place, for which it may have to wait until another has let go.
+        fn seated(&self) -> Client {
+            let start = Instant::now();
+            loop {
+                let mut client = self.connect();
+                // A refused one may be closed before it has written.
+                let _ = client.0.get_mut().write_all(b"{}\n");
+                match client.reason().as_str() {
+                    "not_a_message" => return client,
+                    other => assert_eq!(other, "busy"),
+                }
+                assert!(start.elapsed() < PATIENCE);
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    struct Client(BufReader<UnixStream>);
+
+    impl Client {
+        fn send(&mut self, bytes: &[u8]) {
+            self.0.get_mut().write_all(bytes).unwrap();
+        }
+
+        fn answer(&mut self) -> Value {
+            let mut line = String::new();
+            self.0.read_line(&mut line).unwrap();
+            assert!(line.ends_with('\n'), "{line:?}");
+            serde_json::from_str(&line).unwrap()
+        }
+
+        fn reason(&mut self) -> String {
+            let answer = self.answer();
+            answer["refused"]["reason"].as_str().unwrap().to_owned()
+        }
+
+        fn ask(&mut self, message: &Value) -> Value {
+            self.send(format!("{message}\n").as_bytes());
+            self.answer()
+        }
+
+        /// What still comes until the connection ends, which it has to.
+        fn rest(&mut self) -> Vec<u8> {
+            let mut rest = Vec::new();
+            match self.0.read_to_end(&mut rest) {
+                // As Linux tells it if something that was sent had not been read.
+                Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
+                read => drop(read.unwrap()),
+            }
+            rest
+        }
+    }
+
+    /// Of this length, and refused if it is read.
+    fn line_of(length: usize) -> Vec<u8> {
+        let mut line = vec![b'x'; length];
+        line.push(b'\n');
+        line
+    }
+
+    #[test]
+    fn each_of_the_six_gets_over_the_socket_what_it_gets_without_one() {
+        let (world, other) = (World::new(), World::new());
+        let _serving = world.serve();
+        let mut client = world.connect();
+        for (message, same) in world.six().iter().zip(other.six()) {
+            assert_eq!(client.ask(message), other.ask(&same), "{message}");
+        }
+        // The window sees it too.
+        let state = world.service.pull_request().unwrap();
+        assert_eq!(state.walkthrough.marker(), step(2));
+        assert!(state.walkthrough.steps()[0].narration().is_some());
+    }
+
+    #[test]
+    fn a_line_is_a_message_however_it_is_cut_when_it_comes() {
+        let world = World::new();
+        let _serving = world.serve();
+        let mut client = world.connect();
+        let [first, second] = [0, 1].map(|at| world.six()[at].to_string());
+        client.send(format!("{first}\n{second}\n").as_bytes());
+        assert!(client.answer()["answer"]["pull_request"].is_object());
+        assert!(client.answer()["answer"]["steps"].is_object());
+        let (start, end) = first.split_at(9);
+        for part in [start, end, "\n"] {
+            client.send(part.as_bytes());
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(client.answer()["answer"]["pull_request"].is_object());
+        // An empty one is a line as well.
+        client.send(b"\n");
+        assert_eq!(client.reason(), "not_a_message");
+    }
+
+    #[test]
+    fn five_at_once_are_one_too_many_and_a_place_that_is_let_go_can_be_taken_again() {
+        assert_eq!(CONNECTIONS, 4);
+        let world = World::new();
+        let _serving = world.serve();
+        let mut four = [(); CONNECTIONS].map(|()| world.seated());
+        for _ in 0..3 {
+            let mut fifth = world.connect();
+            let words = "4 programs are connected already, and no more can be";
+            let busy = json!({"refused": {"reason": "busy", "words": words}});
+            assert_eq!(fifth.answer(), busy);
+            assert_eq!(fifth.rest(), b"");
+        }
+        // The four are as they were, and each place can be had again, more than once.
+        for at in [0, 3, 1, 2, 0] {
+            for client in &mut four {
+                assert!(client.ask(&world.six()[1])["answer"].is_object());
+            }
+            four[at].0.get_mut().shutdown(Shutdown::Both).unwrap();
+            four[at] = world.seated();
+            assert_eq!(world.connect().reason(), "busy");
+        }
+    }
+
+    #[test]
+    fn a_command_that_panics_ends_its_own_connection_and_gives_the_place_back() {
+        let world = World::new();
+        let data = DataFolder::at(&world.folder.0).unwrap();
+        let checkout = world.repository.folder();
+        let armed = Arc::<AtomicUsize>::default();
+        let panics = armed.clone();
+        let service = Service::new(data.clone(), move || {
+            if panics.load(Ordering::SeqCst) > 0 {
+                std::panic::resume_unwind(Box::new(()));
+            }
+        });
+        service.open_repository(checkout).unwrap();
+        service.open_pull_request(&world.id.head).unwrap();
+        let _serving = Socket::bind(&data).unwrap().serve(service).unwrap();
+        armed.store(1, Ordering::SeqCst);
+        let mut others = [(); CONNECTIONS - 1].map(|()| world.seated());
+        for _ in 0..5 {
+            let mut client = world.seated();
+            client.send(format!("{}\n", world.six()[5]).as_bytes());
+            assert_eq!(client.rest(), b"");
+            // Whoever sees the end finds the place free at once.
+            let mut next = world.connect();
+            assert!(next.ask(&world.six()[0])["answer"].is_object());
+        }
+        for client in &mut others {
+            assert!(client.ask(&world.six()[0])["answer"].is_object());
+        }
+    }
+
+    #[test]
+    fn when_it_stops_those_who_wait_are_let_go_and_another_can_listen() {
+        let world = World::new();
+        for _ in 0..3 {
+            let serving = world.serve();
+            let mut four = [(); CONNECTIONS].map(|()| world.seated());
+            let start = Instant::now();
+            drop(serving);
+            assert!(start.elapsed() < Duration::from_secs(5));
+            let path = path_in(&DataFolder::at(&world.folder.0).unwrap());
+            assert!(!path.exists());
+            for client in &mut four {
+                assert_eq!(client.rest(), b"");
+            }
+        }
+    }
+
+    /// Also if the other side keeps its end, and so do they all.
+    #[test]
+    fn when_it_stops_its_threads_end() {
+        let world = World::new();
+        let data = DataFolder::at(&world.folder.0).unwrap();
+        // The service holds it, and each thread holds the service.
+        let token = Arc::new(());
+        let (left, held) = (Arc::downgrade(&token), token);
+        let service = Service::new(data.clone(), move || {
+            let _ = &held;
+        });
+        let serving = Socket::bind(&data).unwrap().serve(service).unwrap();
+        let four = [(); CONNECTIONS].map(|()| world.seated());
+        assert!(left.upgrade().is_some());
+        let start = Instant::now();
+        drop(serving);
+        while left.upgrade().is_some() {
+            assert!(start.elapsed() < PATIENCE);
+            thread::sleep(Duration::from_millis(5));
+        }
+        drop(four);
+    }
+
+    /// Four that don't read hold nobody up but themselves.
+    #[test]
+    fn an_answer_that_nobody_reads_holds_up_neither_the_window_nor_the_end() {
+        let text = "0123456789abcdef\n".repeat(110_000);
+        let world = World::change(&[], &[FixtureFile::file("a.md", text)]);
+        let serving = world.serve();
+        let mut four = [(); CONNECTIONS].map(|()| world.seated());
+        for client in &mut four {
+            client.send(b"{\"message\":\"step\",\"step\":1}\n");
+            // The rest is more than a connection holds, so its thread waits from here on.
+            assert!(!client.0.fill_buf().unwrap().is_empty());
+        }
+        let start = Instant::now();
+        let understood = Command::SetUnderstood(step(1));
+        world.service.walk(&world.id, understood).unwrap();
+        assert!(world.ask(&world.six()[0])["answer"].is_object());
+        assert_eq!(world.connect().reason(), "busy");
+        drop(serving);
+        assert!(start.elapsed() < Duration::from_secs(10));
+        for client in &mut four {
+            let rest = client.rest();
+            assert!(!rest.ends_with(b"\n"), "{}", rest.len());
+        }
+        drop(world.serve());
+    }
+
+    /// One command is held in the middle of it, with others behind it on the same connection.
+    #[test]
+    fn what_is_still_waiting_when_it_stops_is_never_done() {
+        let world = World::new();
+        let data = DataFolder::at(&world.folder.0).unwrap();
+        let (held, go) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+        let armed = Arc::<AtomicUsize>::default();
+        let told = Arc::<AtomicUsize>::default();
+        let (count, arm, wait) = (told.clone(), armed.clone(), [held.clone(), go.clone()]);
+        let service = Service::new(data.clone(), move || {
+            if arm.load(Ordering::SeqCst) > 0 && count.fetch_add(1, Ordering::SeqCst) == 0 {
+                for barrier in &wait {
+                    barrier.wait();
+                }
+            }
+        });
+        service.open_repository(world.repository.folder()).unwrap();
+        service.open_pull_request(&world.id.head).unwrap();
+        armed.store(1, Ordering::SeqCst);
+        let serving = Socket::bind(&data).unwrap();
+        let serving = serving.serve(service.clone()).unwrap();
+        let mut client = world.connect();
+        let lines: String = (0..20)
+            .map(|at| {
+                format!(
+                    "{}\n",
+                    with(&world.six()[5], "step", json!((at + 1) % 3 + 1))
+                )
+            })
+            .collect();
+        client.send(lines.as_bytes());
+        held.wait();
+        // The others don't wait for the one that is held, nor does the end.
+        let mut other = world.connect();
+        for message in &world.six()[..4] {
+            assert!(other.ask(message)["answer"].is_object());
+        }
+        drop(serving);
+        assert_eq!(client.rest(), b"");
+        go.wait();
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(told.load(Ordering::SeqCst), 1);
+        let state = service.pull_request().unwrap();
+        assert_eq!(state.walkthrough.marker(), step(2));
+    }
+
+    mod security {
+        use super::*;
+
+        #[test]
+        fn given_a_line_over_the_limit_or_one_that_does_not_parse_then_the_connection_stays_open() {
+            assert_eq!(LINE_LIMIT, 65_536);
+            let world = World::new();
+            let _serving = world.serve();
+            let mut client = world.connect();
+            let before = world.all();
+            let words = "a line can have 65536 bytes, and this one has more";
+            let too_long = json!({"refused": {"reason": "line_too_long", "words": words}});
+            for length in [LINE_LIMIT - 1, LINE_LIMIT] {
+                client.send(&line_of(length));
+                assert_eq!(client.reason(), "not_a_message", "{length}");
+            }
+            for length in [LINE_LIMIT + 1, 2 * LINE_LIMIT + 1, 5_000_000] {
+                client.send(&line_of(length));
+                assert_eq!(client.answer(), too_long, "{length}");
+                assert!(client.ask(&world.six()[0])["answer"].is_object());
+            }
+            // A whole message is refused for its length alone.
+            let marker = world.six()[5].to_string();
+            let room = " ".repeat(LINE_LIMIT - marker.len());
+            client.send(format!("{marker} {room}\n").as_bytes());
+            assert_eq!(client.answer(), too_long);
+            client.send(b"{\"message\":\"understood\"}\n\xff\xfe\0\n");
+            assert_eq!(client.reason(), "not_a_message");
+            assert_eq!(client.reason(), "not_a_message");
+            assert!(world.all() == before);
+            client.send(format!("{marker}{room}\n").as_bytes());
+            assert!(client.answer()["answer"]["changed"].is_object());
+        }
+
+        /// The same as without a socket, but for every thread that has written a line.
+        #[test]
+        fn given_words_that_come_and_go_over_the_socket_then_no_line_of_the_log_holds_them() {
+            listen();
+            let files = [FixtureFile::file("one.rs", "fn one() { overheard() }\n")];
+            let mut repository = Fixture::new().unwrap();
+            let base = repository.commit(&[], "base", &[]).unwrap();
+            let head = repository.commit(&[&base], "overheard", &files).unwrap();
+            let world = World::of(repository, PullRequestId { base, head }).opened();
+            let serving = world.serve();
+            let mut client = world.connect();
+            let narration = with(&world.six()[4], "text", json!("overheard"));
+            let narration = with(&narration, "by", json!("overheard"));
+            for message in [
+                &narration,
+                &world.six()[0],
+                &world.six()[1],
+                &world.six()[2],
+            ] {
+                let answer = client.ask(message);
+                assert!(answer["answer"].is_object(), "{answer}");
+                assert!(answer.to_string().contains("overheard"), "{answer}");
+            }
+            client.send(b"overheard\n");
+            assert_eq!(client.reason(), "not_a_message");
+            client.send(&"overheard".repeat(10_000).into_bytes());
+            client.send(b"\n");
+            assert_eq!(client.reason(), "line_too_long");
+            client.send(b"overheard");
+            drop(serving);
+            client.rest();
+            let all = LINES.0.lock().unwrap().clone();
+            for (_, line) in all.iter() {
+                assert!(!line.contains("overheard"), "{line}");
+            }
+            for told in ["open", "closed"] {
+                let told = format!("INFO the Narrator's socket is {told}");
+                assert!(all.iter().any(|(_, line)| *line == told), "{told}");
+            }
+        }
+
+        #[test]
+        fn given_the_longest_narration_all_escaped_then_it_fits_on_a_line() {
+            let world = World::new();
+            let _serving = world.serve();
+            let text = "\\ud83d\\udcda".repeat(4_000);
+            let message = world.six()[4].to_string();
+            let message = message.replace("Weeks count from their start.", &text);
+            let mut client = world.connect();
+            client.send(format!("{message}\n").as_bytes());
+            let answer = client.answer();
+            let narration = &answer["answer"]["changed"]["step"]["narration"]["text"];
+            assert_eq!(narration, &json!("\u{1f4da}".repeat(4_000)));
+        }
+
+        #[test]
+        fn given_a_whole_message_without_its_newline_when_its_sender_is_gone_then_nothing_changes()
+        {
+            let world = World::new();
+            let _serving = world.serve();
+            let before = world.all();
+            let mut client = world.connect();
+            client.send(world.six()[5].to_string().as_bytes());
+            client.0.get_mut().shutdown(Shutdown::Write).unwrap();
+            // It ends once all that was sent has been read.
+            assert_eq!(client.rest(), b"");
+            assert!(world.all() == before);
+        }
+
+        #[test]
+        fn given_the_six_and_a_thousand_narrations_then_the_repository_is_the_same_and_little_kept()
+        {
+            let world = World::new();
+            let before = world.repository.contents().unwrap();
+            let serving = world.serve();
+            let mut client = world.connect();
+            for message in world.six() {
+                assert!(client.ask(&message)["answer"].is_object(), "{message}");
+            }
+            for at in 0..1_000 {
+                let text = format!("{at} {}", "\u{1f4da}".repeat(3_900));
+                let message = with(&world.six()[4], "text", json!(text));
+                assert!(client.ask(&message)["answer"].is_object(), "{at}");
+            }
+            drop(serving);
+            assert!(world.repository.contents().unwrap() == before);
+            let data = DataFolder::at(&world.folder.0).unwrap();
+            let files = data.of_repository(world.repository.folder()).unwrap();
+            let kept = fs::metadata(files.join("state.sqlite")).unwrap().len();
+            assert!((1..1_000_000).contains(&kept), "{kept}");
         }
     }
 }

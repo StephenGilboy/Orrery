@@ -43,6 +43,10 @@ pub struct Refusal {
 pub enum Reason {
     /// The line is none of the six messages, or something in it is missing or unknown.
     NotAMessage,
+    /// The line has more than [`LINE_LIMIT`](super::LINE_LIMIT) bytes. The next one can be sent.
+    LineTooLong,
+    /// Too many programs are connected already, and this connection ends. A later one may do.
+    Busy,
     /// No Pull request is open.
     NothingOpen,
     /// Another Pull request is open than the one it names.
