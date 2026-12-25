@@ -7,6 +7,7 @@
 mod changes;
 mod error;
 mod hide;
+mod none;
 mod order;
 mod runs;
 
@@ -14,6 +15,7 @@ use std::collections::BTreeSet;
 
 pub use changes::{ChangeInFile, ChangedPart, changes_in};
 pub use error::LinesError;
+pub use none::{NoHunks, why_no_hunks};
 pub use runs::{CONTEXT_LINES, DiffLine, Extent, LineMark, LineRun};
 
 use crate::map::BlockId;

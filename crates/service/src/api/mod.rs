@@ -13,13 +13,23 @@ use store::state::State;
 
 use crate::folder::DataFolder;
 use crate::open::{OpenError, OpenedPullRequest, open_pull_request};
+use queries::LastRun;
 
-pub use core_rules::model::{CommitId, PullRequestId};
+pub use core_rules::change::lines::{
+    ChangeInFile, ChangedPart, DiffLine, Extent, LineMark, LineRun, LinesError, NoHunks,
+};
+pub use core_rules::model::{
+    CommitId, FileStatus, Function, FunctionChange, FunctionId, FunctionLines, LineCount,
+    LineNumber, LineRange, ModelError, Problem, PullRequestId, QualifiedName, RepoPath,
+};
 pub use core_rules::steps::StepNumber;
 pub use core_rules::walk::{
     Command, Narration, NarratorName, Progress, WalkError, WalkStep, Walkthrough,
 };
-pub use git::repo::RepoError;
+pub use git::commits::{
+    CommitError, Heading, HistoryEntry, Message, PullRequestNumber, Section, Title,
+};
+pub use git::repo::{ByteCount, RepoError};
 pub use store::state::{Recent, StateError};
 
 /// The one handle on what is open. A copy of it is the same handle, for another thread.
@@ -54,6 +64,8 @@ struct Turn {
 struct Shown {
     repository: Option<OpenRepository>,
     pull_request: Option<PullRequestState>,
+    /// It stays when another Repository opens (D-94).
+    last_run: Option<Arc<LastRun>>,
 }
 
 #[derive(Clone)]
@@ -126,7 +138,8 @@ impl Service {
     }
 }
 
-/// What a thread that panicked leaves behind is whole, because it is only ever swapped as a whole.
+/// What a thread that panicked leaves behind is whole, because nothing that sets it can panic
+/// halfway.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

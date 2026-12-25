@@ -79,7 +79,7 @@ impl Repository {
         while entries.len() < PAGE
             && let Some((id, commit)) = walk.step()?
         {
-            let (title, number) = Message::read_subject(&commit.message);
+            let (title, number) = Message::read_subject(commit.message());
             entries.push(HistoryEntry {
                 id: commit_id(id)?,
                 title,
@@ -102,7 +102,7 @@ impl Repository {
     ) -> Result<CommitId, CommitError> {
         let mut walk = self.walk(None, limit)?;
         while let Some((id, commit)) = walk.step()? {
-            if Message::read_subject(&commit.message).1 == Some(number) {
+            if Message::read_subject(commit.message()).1 == Some(number) {
                 return Ok(commit_id(id)?);
             }
         }

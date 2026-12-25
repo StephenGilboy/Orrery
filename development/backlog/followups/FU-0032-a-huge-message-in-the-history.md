@@ -1,7 +1,7 @@
 ---
 id: FU-0032
 picked_up_by: "SVC-0005"
-status: "open"
+status: "done"
 ---
 
 One Commit with a message of 510 MB fits the limit of a page of history or a search (D-78), and can take 2.2 MB on disk. The code review of GIT-0002 listed one made of bytes that are not UTF-8: about 5 seconds and 3.5 GB of memory at the peak. D-78 says about 3 seconds and names no memory. No real Commit is like that; the longest in Polyphony has 47 KB.
@@ -14,3 +14,5 @@ Two test cases go with it, whoever changes the walk through the history (`crates
 - A damaged parent while the file `shallow` names a Commit. In the test there is, `shallow` is empty.
 
 Moved from SVC-0003, which lists no history. SVC-0005 is the first that does.
+
+Done by SVC-0005 (D-94): the list reads the first 2,000,000 bytes of a message, and the message isn't copied. The same Commit now takes 0.8 seconds and 0.5 GB. Both test cases are there.

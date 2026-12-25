@@ -308,6 +308,50 @@ mod security {
         assert_eq!(subject(format!("{whole}é (#5)")), titled(&cut, 5));
     }
 
+    /// FU-0032. What is looked at is 2,000,000 bytes from the start of the message.
+    #[test]
+    fn given_a_commit_too_large_to_open_when_it_is_listed_then_its_start_gives_title_and_number() {
+        const LOOKED_AT: usize = 2_000_000;
+        let listed = |message: &[u8]| {
+            let head = format!("tree {NOWHERE}\n\n");
+            let fixture = Fixture::new().unwrap();
+            let id = raw_commit(&fixture, &[head.as_bytes(), message].concat());
+            fixture.raw("HEAD", format!("{id}\n").as_bytes()).unwrap();
+            let list = page(&fixture, None).unwrap();
+            let [entry] = &*list else {
+                unreachable!("{list:?}");
+            };
+            let number = entry.number.map(PullRequestNumber::get);
+            if let Some(number) = number {
+                assert_eq!(find(&fixture, number), Ok(id));
+            }
+            (entry.title.as_str().to_owned(), number)
+        };
+        let body = [b"one (#5)\n\n", &*vec![0xff; 3_000_000]].concat();
+        assert_eq!(listed(&body), titled("one", 5));
+
+        let long = "x".repeat(LOOKED_AT + 1);
+        let cut = format!("{}…", "x".repeat(999));
+        assert_eq!(listed(long.as_bytes()), titled(&cut, None));
+
+        // Blank lines count, so the subject can be put anywhere in what is looked at.
+        let at_the_cut = |before: usize, message: &str| {
+            let blank = "\n".repeat(LOOKED_AT - before);
+            listed(format!("{blank}{message}").as_bytes())
+        };
+        // The subject has ended if the blank line after it is there as a whole.
+        assert_eq!(at_the_cut(10, "one (#12)\n\nx"), titled("one (#12)", None));
+        assert_eq!(at_the_cut(11, "one (#12)\n\nx"), titled("one", 12));
+        assert_eq!(at_the_cut(11, "one (#12)\n  x"), titled("one (#12)", None));
+        assert_eq!(
+            at_the_cut(9, "one (#12) two (#3)"),
+            titled("one (#12)", None)
+        );
+        assert_eq!(at_the_cut(0, "one (#12)\n\n"), titled("", None));
+        // With nothing after what is looked at, the subject is at its end.
+        assert_eq!(at_the_cut(9, "one (#12)"), titled("one", 12));
+    }
+
     proptest! {
         #[test]
         fn given_any_bytes_as_a_commit_when_it_is_read_then_nothing_panics(
@@ -746,12 +790,19 @@ mod history {
         let (folder, name) = ids[1].as_str().split_at(2);
         let path = format!("objects/{folder}/{name}");
         fixture.remove(&ObjectId::from(&ids[1])).unwrap();
-        fixture.raw(&path, &stored(b"commit 9\0")).unwrap();
         let damaged = CommitError::Repo(RepoError::Damaged(ids[1].to_string()));
-        assert_eq!(page(&fixture, None), Err(damaged.clone()));
-        assert_eq!(find(&fixture, 1), Err(damaged.clone()));
-        fixture.raw("shallow", b"").unwrap();
-        assert_eq!(page(&fixture, None), Err(damaged));
+        let shallow = format!("{}\n", ids[2]);
+        for shallow in [None, Some(""), Some(&*shallow)] {
+            if let Some(shallow) = shallow {
+                fixture.raw("shallow", shallow.as_bytes()).unwrap();
+            }
+            // The size of the first can still be read, and that of an empty file can't.
+            for bytes in [&*stored(b"commit 9\0"), b""] {
+                fixture.raw(&path, bytes).unwrap();
+                assert_eq!(page(&fixture, None), Err(damaged.clone()), "{shallow:?}");
+                assert_eq!(find(&fixture, 1), Err(damaged.clone()), "{shallow:?}");
+            }
+        }
     }
 
     #[test]

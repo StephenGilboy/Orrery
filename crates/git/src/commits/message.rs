@@ -63,6 +63,10 @@ impl Heading {
     }
 }
 
+/// How many bytes of a message are looked at for a list. The message of a Commit that can be
+/// opened has no more (D-94).
+const LOOKED_AT: usize = 2_000_000;
+
 /// The longest title, in characters.
 const LONGEST: usize = 1_000;
 
@@ -118,26 +122,35 @@ pub struct Message {
 }
 
 impl Message {
-    /// Bytes that are not UTF-8 become replacement characters.
-    pub(super) fn read(bytes: &[u8]) -> Self {
+    /// What a message says, from its bytes. Those that are not UTF-8 become replacement
+    /// characters.
+    pub fn read(bytes: &[u8]) -> Self {
         let text = String::from_utf8_lossy(bytes);
-        let (subject, body) = split(&text);
+        let (subject, rest) = split(&text);
         let (title, number) = numbered(&subject);
         Self {
             title,
             number,
-            sections: sections(body),
+            sections: sections(after_blank_lines(rest)),
         }
     }
 
-    /// The title and the number alone.
+    /// The title and the number alone, from the start of the message. No number if the subject
+    /// goes on after that.
     pub(super) fn read_subject(bytes: &[u8]) -> (Title, Option<PullRequestNumber>) {
-        numbered(&split(&String::from_utf8_lossy(bytes)).0)
+        let start = bytes.get(..LOOKED_AT).unwrap_or(bytes);
+        let text = String::from_utf8_lossy(start);
+        let (subject, rest) = split(&text);
+        // A line that is blank so far may not be.
+        if start.len() < bytes.len() && !rest.contains('\n') {
+            return (Title::new(subject.trim()), None);
+        }
+        numbered(&subject)
     }
 }
 
-/// The subject is the first paragraph, on one line with a space behind, as in git's own list. The body starts at the
-/// next line that is not blank.
+/// The subject, which is the first paragraph on one line with a space behind, as in git's own
+/// list, and what follows it. That is nothing, or starts with a blank line.
 fn split(text: &str) -> (String, &str) {
     let mut rest = after_blank_lines(text);
     let mut subject = String::new();
@@ -148,7 +161,7 @@ fn split(text: &str) -> (String, &str) {
         subject.push(' ');
         rest = rest.get(line.len()..).unwrap_or_default();
     }
-    (subject, after_blank_lines(rest))
+    (subject, rest)
 }
 
 fn after_blank_lines(text: &str) -> &str {
