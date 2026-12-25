@@ -1,6 +1,6 @@
 ---
 id: FU-0032
-picked_up_by: "SVC-0003"
+picked_up_by: "SVC-0005"
 status: "open"
 ---
 
@@ -12,3 +12,5 @@ Two test cases go with it, whoever changes the walk through the history (`crates
 
 - A parent so damaged that its size can't be read, such as an empty file. The test there is damages one whose size can still be read.
 - A damaged parent while the file `shallow` names a Commit. In the test there is, `shallow` is empty.
+
+Moved from SVC-0003, which lists no history. SVC-0005 is the first that does.
