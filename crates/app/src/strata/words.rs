@@ -47,7 +47,8 @@ fn kind(of: Kind) -> &'static str {
     }
 }
 
-fn edited(edit: FunctionEdit) -> &'static str {
+/// What happened to a Function. The diff says it in the same words.
+pub(crate) fn edited(edit: FunctionEdit) -> &'static str {
     match edit {
         FunctionEdit::Added => "added",
         FunctionEdit::Removed => "removed",

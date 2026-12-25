@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use proptest::prelude::*;
@@ -60,6 +61,9 @@ fn diff(files: Vec<FileDiff>) -> StepDiff {
     }
 }
 
+/// What is said of the one change of each File here.
+const WHOLE: &str = "All of this file";
+
 /// One wide, but for a few.
 fn width_of(c: char) -> Option<f32> {
     match c {
@@ -72,9 +76,10 @@ fn width_of(c: char) -> Option<f32> {
 fn rows_of(diff: &StepDiff, width: f32, letters: usize) -> Rows {
     let widths = Widths {
         line: width,
+        change: 1_000.0,
         other: 1_000.0,
     };
-    Rows::new(diff, widths, letters, &mut width_of)
+    Rows::new(diff, &BTreeSet::new(), widths, letters, &mut width_of)
 }
 
 /// The text of each row.
@@ -94,7 +99,7 @@ fn told(diff: &StepDiff, rows: &Rows) -> Vec<String> {
 fn wrapped(text: &str, width: f32) -> Vec<String> {
     // The second line keeps the first from being taken for one that ends the Windows way.
     let diff = diff(vec![file("a", &[&[&format!("+{text}"), " "]])]);
-    let mut rows = told(&diff, &rows_of(&diff, width, LETTERS)).split_off(1);
+    let mut rows = told(&diff, &rows_of(&diff, width, LETTERS)).split_off(2);
     rows.pop();
     rows
 }
@@ -130,10 +135,14 @@ fn a_path_has_more_room_than_a_line() {
     let diff = diff(vec![file("abcdefgh", &[&["+abcdefgh"]])]);
     let widths = Widths {
         line: 4.0,
+        change: 6.0,
         other: 8.0,
     };
-    let rows = Rows::new(&diff, widths, LETTERS, &mut width_of);
-    assert_eq!(told(&diff, &rows), ["abcdefgh", "abcd", "efgh"]);
+    let rows = Rows::new(&diff, &BTreeSet::new(), widths, LETTERS, &mut width_of);
+    assert_eq!(
+        told(&diff, &rows),
+        ["abcdefgh", "All of", " this ", "file", "abcd", "efgh"]
+    );
 }
 
 #[test]
@@ -166,6 +175,7 @@ fn the_files_come_in_order_with_their_paths_runs_and_ends() {
     let missing = "Lines are missing here: +12 −3. This step has more than can be shown at once.";
     let expected = [
         "one.rs",
+        WHOLE,
         "a",
         "b",
         "c",
@@ -174,12 +184,15 @@ fn the_files_come_in_order_with_their_paths_runs_and_ends() {
         "d",
         "(space)",
         "two.png",
+        WHOLE,
         "A binary file, so there are no lines to show.",
         "(space)",
         "three.rs",
+        WHOLE,
         missing,
         "(space)",
         "four.rs",
+        WHOLE,
     ];
     assert_eq!(told(&diff, &rows_of(&diff, 100.0, LETTERS)), expected);
 }
@@ -198,19 +211,19 @@ fn the_first_file_that_does_not_fit_and_those_after_it_are_without_lines() {
         let is_missing = |file| {
             rows.items
                 .iter()
-                .any(|(_, item)| *item == Item::Missing(file))
+                .any(|(_, item)| matches!(item, Item::Missing { file: its, .. } if *its == file))
         };
         let missing = [is_missing(0), is_missing(1), is_missing(2)];
         missing.map(|is_missing| !is_missing)
     };
-    // A line counts 16 letters more than it has, and a path as many as it has.
-    let all = (3 + 20) + (3 + 26) + (5 + 17);
+    // A line and a change count 16 letters more than they have, and a path as many as it has.
+    let all = (3 + 16 + 20) + (3 + 16 + 26) + (5 + 16 + 17);
     let diff = two("abcdefghij");
     assert_eq!(has_lines(&diff, all), [true, true, true]);
     assert_eq!(has_lines(&diff, all - 1), [true, true, false]);
     // The third would fit, but one can't tell then why the second is left out.
-    assert_eq!(has_lines(&diff, 23 + 28), [true, false, false]);
-    assert_eq!(has_lines(&diff, 22), [false, false, false]);
+    assert_eq!(has_lines(&diff, 39 + 44), [true, false, false]);
+    assert_eq!(has_lines(&diff, 38), [false, false, false]);
 
     // Nor are the words about the File free, which can hold another path.
     let mut moved = two("abcdefghij");
@@ -228,6 +241,7 @@ fn carriage_returns_are_left_out_only_if_every_line_that_ends_has_one() {
         let mut shown = told(&diff, &rows_of(&diff, 100.0, LETTERS));
         assert_eq!(shown.split_off(shown.len() - 2), ["x\r", "y"]);
         shown.retain(|row| row != words::NO_NEWLINE);
+        shown.retain(|row| row != WHOLE);
         shown[1..=lines.len()].to_vec()
     };
     assert_eq!(shown(&["-a\r", "+b\r\r"]), ["a", "b\r"]);
@@ -278,6 +292,54 @@ fn a_line_has_its_number_in_the_head_or_in_the_base_if_it_is_removed() {
         assert_eq!(digits(&diff(vec![its.clone()])), [2, 2, 3][i]);
     }
     assert_eq!(digits(&diff(vec![])), 1);
+}
+
+/// The Files that say how many lines are missing, with what they say.
+fn missing(diff: &StepDiff, hidden: &[&str], letters: usize) -> Vec<(usize, u64, u64)> {
+    let hidden = hidden
+        .iter()
+        .map(|path| BlockId::file(&RepoPath::new(path).unwrap()));
+    let widths = Widths {
+        line: 100.0,
+        change: 100.0,
+        other: 100.0,
+    };
+    let rows = Rows::new(diff, &hidden.collect(), widths, letters, &mut width_of);
+    let missing = rows.items.iter().filter_map(|(_, item)| match item {
+        Item::Missing {
+            file,
+            added,
+            removed,
+        } => Some((*file, added.get(), removed.get())),
+        _ => None,
+    });
+    missing.collect()
+}
+
+#[test]
+fn a_file_with_every_change_hidden_never_says_that_lines_are_missing() {
+    let diff = diff(vec![
+        file("one", &[&["+abcd"]]),
+        file("two", &[]),
+        file("three", &[&["+a"]]),
+    ]);
+    assert_eq!(missing(&diff, &["two"], LETTERS), []);
+    assert_eq!(missing(&diff, &["two"], 38), [(0, 12, 3), (2, 12, 3)]);
+}
+
+#[test]
+fn only_the_lines_of_the_changes_that_are_shown_are_missing() {
+    let mut its = file("one", &[&["+abcd"]]);
+    its.changes.push(ChangeInFile {
+        id: BlockId::file(&RepoPath::new("other").unwrap()),
+        part: ChangedPart::Outside {
+            added: LineCount::new(5),
+            removed: LineCount::new(7),
+        },
+    });
+    let diff = diff(vec![its]);
+    assert_eq!(missing(&diff, &[], 10), [(0, 17, 10)]);
+    assert_eq!(missing(&diff, &["other"], 10), [(0, 12, 3)]);
 }
 
 /// Text with what is hard about it: blanks, wide letters, letters of another font beside each
@@ -335,10 +397,13 @@ fn no_row_is_drawn_wider_than_the_pane_but_for_one_letter_that_is() {
             let diff = diff(vec![file("a", &[&[&format!("+{text}")]])]);
             let widths = Widths {
                 line: width,
+                change: 1_000.0,
                 other: 1_000.0,
             };
-            let rows = Rows::new(&diff, widths, LETTERS, &mut |c| letters.width(ui, c));
-            for row in rows.get(&diff, 1..rows.len()) {
+            let rows = Rows::new(&diff, &BTreeSet::new(), widths, LETTERS, &mut |c| {
+                letters.width(ui, c)
+            });
+            for row in rows.get(&diff, 2..rows.len()) {
                 let text = rows.text(&diff, row.item)[row.bytes].to_owned();
                 let pieces = letters.row(ui, &text, look::TEXT);
                 // Where each piece has to end, so that it isn't drawn over the next.

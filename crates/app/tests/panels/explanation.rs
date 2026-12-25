@@ -10,6 +10,8 @@ use super::*;
 
 const NONE: &str = "No explanation yet";
 const COPY: &str = "Copy the message";
+/// The sentence of the bar above the diff.
+const SHOWING: &str = "Showing all 2 changes";
 
 fn narrated(state: &PullRequestState, text: &str, by: &str) -> PullRequestState {
     let command = Command::SetNarration {
@@ -284,10 +286,10 @@ mod without_lines {
     #[test]
     fn until_the_diff_is_there_the_pane_says_that_it_is_read() {
         let mut window = window(pull_request_565().state());
-        assert_eq!(window.diff(), ["Reading the diff"]);
+        assert_eq!(window.diff(), [SHOWING, "Reading the diff"]);
         assert!(is_read_out(&window, "Reading the diff"));
         window.read(pull_request_565().diff(1));
-        assert_eq!(window.diff()[0], CALLS);
+        assert_eq!(window.diff()[1], CALLS);
     }
 
     #[test]
@@ -298,22 +300,22 @@ mod without_lines {
         window.asked_for();
         let error = ReadError::UnknownStep(step(9));
         let panes = &mut window.harness.state_mut().panes;
-        panes.read(&id, step(1), Err(error));
+        panes.read(&wanted(&id, 1), Err(error));
         window.harness.run();
         assert_eq!(
             window.diff(),
-            ["The diff can't be read: there is no Step 9"]
+            [SHOWING, "The diff can't be read: there is no Step 9"]
         );
         assert_eq!(window.asked_for(), [] as [u32; 0]);
 
         window.click("Try again");
         assert_eq!(window.asked_for(), [1]);
-        assert_eq!(window.diff(), ["Reading the diff"]);
+        assert_eq!(window.diff(), [SHOWING, "Reading the diff"]);
         assert_eq!(window.focused().as_deref(), Some("Diff of Step 1 of 3"));
         window.press(Key::ArrowRight);
         assert_eq!(window.asked(), [move_to(2)]);
         window.read(making.diff(1));
-        assert_eq!(window.diff()[0], CALLS);
+        assert_eq!(window.diff()[1], CALLS);
     }
 
     #[test]
@@ -323,14 +325,14 @@ mod without_lines {
         let folder = "/re\u{202e}po\u{4e2d}";
         let error = service::api::RepoError::NotARepository(folder.into());
         let panes = &mut window.harness.state_mut().panes;
-        panes.read(&id, step(1), Err(error.into()));
+        panes.read(&wanted(&id, 1), Err(error.into()));
         window.harness.run();
         let reason = "The diff can't be read: /re[U+202E]po";
         assert_eq!(
-            window.diff(),
+            window.diff()[1..],
             [format!("{reason}\u{4e2d} is not a git checkout")]
         );
-        assert!(is_read_out(&window, &window.diff()[0]));
+        assert!(is_read_out(&window, &window.diff()[1]));
         window.place_of(&format!("{reason}[U+4E2D] is not a git checkout"));
     }
 
@@ -341,7 +343,7 @@ mod without_lines {
         let folder = "/a/long/way/down".repeat(20);
         let error = service::api::RepoError::NotARepository(folder.clone().into());
         let panes = &mut window.harness.state_mut().panes;
-        panes.read(&id, step(1), Err(error.into()));
+        panes.read(&wanted(&id, 1), Err(error.into()));
         window.harness.run();
         let place = window.place_of(&format!(
             "The diff can't be read: {folder} is not a git checkout"
@@ -357,9 +359,12 @@ mod without_lines {
         let mut window = window(pull_request_565().state());
         let id = window.harness.state().state.id().clone();
         let panes = &mut window.harness.state_mut().panes;
-        panes.read(&id, step(1), Err(ReadError::NotOpen));
+        panes.read(&wanted(&id, 1), Err(ReadError::NotOpen));
         window.focus_diff();
-        window.press(Key::Tab);
+        // The three buttons of the bar are before it.
+        for _ in 0..4 {
+            window.press(Key::Tab);
+        }
         assert_eq!(window.focused().as_deref(), Some("Try again"));
         window.press(Key::ArrowRight);
         assert_eq!(window.asked(), [move_to(2)]);
@@ -401,8 +406,8 @@ mod without_lines {
         ];
         let design = include_str!("../../../../development/design/pull-request-view.md");
         let making = pull_request_565();
-        let mut window = window(making.state());
         for (lines, words) in reasons {
+            let mut window = window(making.state());
             let mut diff = making.diff(1);
             let changes = &diff.files[0].changes;
             let count = |of: fn(&_) -> service::api::LineCount| -> u64 {
@@ -416,7 +421,7 @@ mod without_lines {
             let words = words.replace("+14 −13", &counts);
             diff.files[0].lines = lines;
             window.read(diff);
-            assert_eq!(window.diff(), [CALLS, &words]);
+            assert_eq!(window.diff(), [SHOWING, CALLS, &words]);
             let in_design = words.replace(&counts, "+12 −3");
             assert!(design.contains(&in_design), "{in_design}");
         }
@@ -426,7 +431,6 @@ mod without_lines {
     #[test]
     fn below_the_path_stands_what_happened_to_the_file() {
         let making = pull_request_565();
-        let mut window = window(making.state());
         let from = path("old/\u{202e}calls.rs");
         for (status, words) in [
             (FileStatus::Added, "added"),
@@ -436,20 +440,24 @@ mod without_lines {
                 "moved from old/[U+202E]calls.rs",
             ),
         ] {
+            let mut window = window(making.state());
             let mut diff = making.diff(1);
             diff.files[0].status = status;
             diff.files[0].lines = FileLines::NoHunks(NoHunks::Empty);
             window.read(diff);
-            assert_eq!(window.diff(), [CALLS, words, "An empty file."]);
+            assert_eq!(window.diff(), [SHOWING, CALLS, words, "An empty file."]);
             assert_eq!(window.color_of("An empty file."), look::SECONDARY_TEXT);
             let color = window.color_of(words.split('[').next().unwrap());
             assert_eq!(color, look::SECONDARY_TEXT);
             assert_eq!(window.color_of(CALLS), look::TEXT);
-            // It is on the colour of the path, and the words for the lines aren't.
+            // It is on the colour of the path, like the two changes, and the words for the lines
+            // aren't.
+            let top = window.button("Next change").rect().max.y as u32 + 12;
             let picture = window.picture();
-            let behind = |row: u32| picture.get_pixel(1_430, BAR as u32 + 18 * row + 9).0;
-            let expected = [look::TILE, look::TILE, look::PANE].map(|color| color.to_array());
-            assert_eq!([behind(0), behind(1), behind(2)], expected);
+            let behind = |row: u32| picture.get_pixel(1_437, top + 18 * row + 9).0;
+            let rows = [0, 1, 2, 3, 4].map(behind);
+            let [tile, pane] = [look::TILE, look::PANE].map(|color| color.to_array());
+            assert_eq!(rows, [tile, tile, tile, tile, pane]);
         }
     }
 }

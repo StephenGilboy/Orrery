@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 use service::api::commands::{CommandError, OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::{CommitsError, ReadError, StepDiff};
 use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
-use service::steps::StepNumber;
 
 use super::window::Window;
 use super::{
     AskShell, Asked, Focus, List, NoChooser, OpenPullRequest, OpenRepository, Place, Shell, Wanted,
     words,
 };
+use crate::panels::DiffAsk;
 
 impl Shell {
     /// Takes the folder that you chose, or none if you closed the chooser.
@@ -174,14 +174,9 @@ impl Shell {
     }
 
     /// Takes the diff of a Step, as [`Panes::read`](crate::panels::Panes::read) does.
-    pub fn read(
-        &mut self,
-        of: &PullRequestId,
-        step: StepNumber,
-        answer: Result<StepDiff, ReadError>,
-    ) {
+    pub fn read(&mut self, wanted: &DiffAsk, answer: Result<StepDiff, ReadError>) {
         if let Some(open) = &mut self.pull_request {
-            open.window.panes.read(of, step, answer);
+            open.window.panes.read(wanted, answer);
         }
     }
 

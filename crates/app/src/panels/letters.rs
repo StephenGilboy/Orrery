@@ -80,6 +80,17 @@ impl Letters {
         job
     }
 
+    /// How long a text is as [`Self::row`] writes it.
+    pub(super) fn length(&mut self, ui: &Ui, text: &str) -> f32 {
+        let cell = self.width(ui, '0').unwrap_or_default();
+        let its = text.chars().map(|c| match self.width(ui, c) {
+            _ if c == '\t' => TAB.len() as f32 * cell,
+            Some(width) => width,
+            None => marks::number(c).len() as f32 * cell,
+        });
+        its.sum()
+    }
+
     /// The pieces of a row of a diff, each with its place from the start of the row. A letter
     /// that the font of the code lacks comes from another one, where two beside each other can be
     /// wider than each alone. So each is a piece by itself.
