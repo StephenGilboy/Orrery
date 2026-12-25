@@ -1,0 +1,214 @@
+use std::io::{self, BufWriter, ErrorKind, Write};
+use std::net::Shutdown;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
+
+use super::lines::{LINE_LIMIT, Line, Lines};
+use super::{Reason, Refusal, Reply, Socket, SocketError, reply_to};
+use crate::api::Service;
+
+/// How many programs can be connected at once. Claude's app takes two.
+pub const CONNECTIONS: usize = 4;
+/// How long to wait after the system refused a connection, such as for too many open files.
+const PAUSE: Timespec = Timespec {
+    tv_sec: 1,
+    tv_nsec: 0,
+};
+
+/// Answers what comes over the socket, until it is dropped.
+///
+/// Then nobody is connected any more and the socket is gone. A message that is being answered at
+/// that moment may still be carried out, and none after it.
+#[derive(Debug)]
+pub struct Serving {
+    /// Closing it ends the wait of the thread that accepts.
+    stop: Option<UnixStream>,
+    accepting: Option<JoinHandle<()>>,
+}
+
+impl Socket {
+    /// Answers with [`reply_to`], on threads of its own.
+    pub fn serve(self, service: Service) -> Result<Serving, SocketError> {
+        let path = self.path().to_owned();
+        let fail = |error| SocketError::at(&path, &error);
+        self.listener().set_nonblocking(true).map_err(fail)?;
+        let (stop, stopped) = UnixStream::pair().map_err(fail)?;
+        let accept = move || {
+            log::info!("the Narrator's socket is open");
+            let places = Arc::<Places>::default();
+            accept(self.listener(), &stopped, |stream| {
+                places.seat(stream, &service)
+            });
+            places.close();
+            // Now its file goes, and then its lock.
+            drop(self);
+            log::info!("the Narrator's socket is closed");
+        };
+        let accepting = thread::Builder::new().name("narrator".to_owned());
+        Ok(Serving {
+            stop: Some(stop),
+            accepting: Some(accepting.spawn(accept).map_err(fail)?),
+        })
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        drop(self.stop.take());
+        if let Some(accepting) = self.accepting.take() {
+            // If it panicked, that was told when it did, and the socket is gone as well.
+            let _ = accepting.join();
+        }
+    }
+}
+
+/// Hands each connection on, until the other end of `stopped` is closed.
+fn accept(
+    listener: &UnixListener,
+    stopped: &UnixStream,
+    mut hand_on: impl FnMut(UnixStream) -> io::Result<()>,
+) {
+    loop {
+        let mut both = [
+            PollFd::new(stopped, PollFlags::IN),
+            PollFd::new(listener, PollFlags::IN),
+        ];
+        let waited = match poll(&mut both, None) {
+            Err(Errno::INTR) => continue,
+            waited => waited.map_err(io::Error::from),
+        };
+        let [stop, _] = &both;
+        if !stop.revents().is_empty() {
+            return;
+        }
+        let accepted = waited.and_then(|_| listener.accept());
+        let handed_on = accepted.and_then(|(stream, _)| hand_on(stream));
+        match handed_on.map_err(|error| (error.kind(), error)) {
+            // Whoever it was is gone again.
+            Ok(())
+            | Err((
+                ErrorKind::WouldBlock | ErrorKind::Interrupted | ErrorKind::ConnectionAborted,
+                _,
+            )) => {}
+            Err((_, error)) => {
+                let reason = error.to_string();
+                log::warn!(reason:?; "a program can't connect to the Narrator's socket");
+                // It would fail again at once. The wait ends early when all of it does.
+                let _ = poll(&mut [PollFd::new(stopped, PollFlags::IN)], Some(&PAUSE));
+            }
+        }
+    }
+}
+
+/// Those that are connected.
+#[derive(Default)]
+struct Places {
+    /// Each has a second handle on its connection, to end it from outside.
+    taken: Mutex<[Option<UnixStream>; CONNECTIONS]>,
+    closed: AtomicBool,
+}
+
+impl Places {
+    /// Answers this connection on a thread of its own, or says that there is no place for it.
+    fn seat(self: &Arc<Self>, stream: UnixStream, service: &Service) -> io::Result<()> {
+        // On macOS it has this from the listener.
+        stream.set_nonblocking(false)?;
+        let Some(place) = self.take(&stream)? else {
+            return refuse(&stream);
+        };
+        let service = service.clone();
+        let connection = thread::Builder::new().name("narrator connection".to_owned());
+        let answer = move || {
+            // Dropped before the stream, so whoever sees the end of it finds a place.
+            let place = place;
+            // Its end is all there is to know: whoever was there is gone.
+            let _ = answer(&service, &stream, &place.of.closed);
+        };
+        connection.spawn(answer).map(drop)
+    }
+
+    fn take(self: &Arc<Self>, stream: &UnixStream) -> io::Result<Option<Place>> {
+        let mut taken = self.taken();
+        let Some(at) = taken.iter().position(Option::is_none) else {
+            return Ok(None);
+        };
+        if let Some(free) = taken.get_mut(at) {
+            *free = Some(stream.try_clone()?);
+        }
+        let of = self.clone();
+        Ok(Some(Place { of, at }))
+    }
+
+    /// Ends all connections. It doesn't wait for their threads, which a checkout that hangs can
+    /// hold for good.
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        for stream in self.taken().iter().flatten() {
+            // It fails if the other side is gone, and then it has ended.
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+    }
+
+    fn taken(&self) -> MutexGuard<'_, [Option<UnixStream>; CONNECTIONS]> {
+        self.taken.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A place that is taken, until this is dropped, after a panic too.
+struct Place {
+    of: Arc<Places>,
+    at: usize,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        if let Some(taken) = self.of.taken().get_mut(self.at) {
+            *taken = None;
+        }
+    }
+}
+
+fn answer(service: &Service, stream: &UnixStream, closed: &AtomicBool) -> io::Result<()> {
+    let mut lines = Lines::new(stream);
+    while let Some(line) = lines.next()? {
+        // Many can come at once, and be here already when it ends.
+        if closed.load(Ordering::SeqCst) {
+            break;
+        }
+        let reply = match line {
+            Line::Whole(line) => reply_to(service, &line),
+            Line::TooLong => Reply::Refused(Refusal {
+                reason: Reason::LineTooLong,
+                words: format!("a line can have {LINE_LIMIT} bytes, and this one has more"),
+            }),
+        };
+        write(stream, &reply)?;
+    }
+    Ok(())
+}
+
+/// Says that there is no place, without waiting for whoever it is.
+fn refuse(stream: &UnixStream) -> io::Result<()> {
+    stream.set_nonblocking(true)?;
+    let words = format!("{CONNECTIONS} programs are connected already, and no more can be");
+    let busy = Reply::Refused(Refusal {
+        reason: Reason::Busy,
+        words,
+    });
+    // It may be gone.
+    let _ = write(stream, &busy);
+    Ok(())
+}
+
+/// Writes as it goes, so that there is no second copy of a large answer.
+fn write(stream: &UnixStream, reply: &Reply) -> io::Result<()> {
+    let mut to = BufWriter::new(stream);
+    serde_json::to_writer(&mut to, reply)?;
+    to.write_all(b"\n")?;
+    to.flush()
+}
