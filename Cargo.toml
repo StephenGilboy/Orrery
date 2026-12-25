@@ -35,6 +35,8 @@ saphyr-parser = "=0.4.1"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 service = { path = "crates/service" }
+# Names the folder of a Repository by its path (D-52). Never for a secret.
+sha2 = { version = "=0.11.3", default-features = false }
 store = { path = "crates/store" }
 thiserror = "=2.0.24"
 # Its own table only, which needs no serde. Never with `unbounded`, which lifts its limits (D-87).
