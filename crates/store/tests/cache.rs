@@ -924,6 +924,18 @@ mod moved_aside {
         }
     }
 
+    /// The first opening of every Repository goes this way.
+    #[test]
+    fn given_a_cache_that_was_just_made_then_it_too_is_unavailable_once_it_is_moved_aside() {
+        for (name, call) in CALLS {
+            let folder = Folder::new();
+            let mut cache = folder.open();
+            fs::rename(folder.at(FILE), folder.at(OLD)).unwrap();
+            drop(folder.open());
+            assert_eq!(unavailable(call(&mut cache)), folder.0, "{name}");
+        }
+    }
+
     #[test]
     fn given_another_that_moves_the_file_aside_then_a_call_waits_and_finds_it_gone() {
         for (name, call) in CALLS {
