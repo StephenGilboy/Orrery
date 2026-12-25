@@ -316,13 +316,10 @@ pub fn empty_sheets(names: &[PlateName]) -> Scene {
     }
 }
 
-/// One Block in this state, 100 by 60 and 20 high, in the middle of a sheet.
+/// One Block in this state, 100 by 60 and 20 high, in the middle of a sheet. It is on the Files
+/// Plate whatever it is, so that nothing is selected unless the current Step holds `a.rs`.
 pub fn one_block(state: BlockState) -> Scene {
-    let plate = match state {
-        BlockState::Package(_) => PlateName::Packages,
-        BlockState::File { .. } => PlateName::Files,
-        BlockState::Function { .. } => PlateName::Functions,
-    };
+    let plate = PlateName::Files;
     let block = Block {
         id: BlockId::file(&RepoPath::new("a.rs").unwrap()),
         parent: None,
@@ -339,4 +336,9 @@ pub fn one_block(state: BlockState) -> Scene {
         blocks: vec![block],
         ..empty_sheets(&[plate])
     }
+}
+
+/// The id of the Block of this File.
+pub fn file_id(path: &str) -> BlockId {
+    BlockId::file(&RepoPath::new(path).unwrap())
 }

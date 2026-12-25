@@ -121,6 +121,32 @@ impl Camera {
         self.target[0] + self.distance * self.steepness.cos() * self.turn.sin()
     }
 
+    /// Where the faces of a Block that can be seen are on screen: its top, its front, and the side
+    /// towards the eye.
+    pub(super) fn faces(&self, scene: &Scene, block: &Block) -> [[Pos2; 4]; 3] {
+        let z = elevation(scene, block);
+        let [back_left, back_right, front_right, front_left] =
+            block_corners(block, z).map(|corner| self.project(corner));
+        let top = block_corners(block, z + block.height).map(|corner| self.project(corner));
+        let side = if self.eye_x() > block.x + block.width / 2.0 {
+            [top[1], top[2], front_right, back_right]
+        } else {
+            [top[0], top[3], front_left, back_left]
+        };
+        [top, [top[3], top[2], front_right, front_left], side]
+    }
+
+    /// The Block at this point of the screen.
+    pub(super) fn block_at<'a>(&self, scene: &'a Scene, at: Pos2) -> Option<&'a Block> {
+        let is_there = |block: &&Block| {
+            let mut faces = self.faces(scene, block).into_iter();
+            faces.any(|face| contains(&face, at))
+        };
+        // The one nearer to the eye stands in front: a row nearer, since no sheet covers a Block.
+        let there = scene.blocks.iter().filter(is_there);
+        there.max_by(|a, b| a.y.total_cmp(&b.y))
+    }
+
     /// The same view for the shader, as the columns of a matrix, one after another. Depth runs
     /// from the nearest corner of the Scene to the farthest, so that a low Block stands clear of
     /// its sheet from however far away.
@@ -244,6 +270,15 @@ fn overlap(one: &[Pos2; 4], other: &[Pos2; 4]) -> bool {
         })
     };
     !is_outside_a_side(one, other) && !is_outside_a_side(other, one)
+}
+
+/// Whether a point is inside an outline without a dent: on the same hand of all its sides.
+fn contains(outline: &[Pos2; 4], at: Pos2) -> bool {
+    let hands = [0, 1, 2, 3].map(|i| {
+        let side = outline[(i + 1) % 4] - outline[i];
+        side.rot90().dot(at - outline[i])
+    });
+    hands.iter().all(|hand| *hand >= 0.0) || hands.iter().all(|hand| *hand <= 0.0)
 }
 
 #[cfg(test)]

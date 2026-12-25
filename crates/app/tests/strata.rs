@@ -6,25 +6,49 @@ mod scenes;
 use std::path::Path;
 
 use app::look;
-use app::strata::{self, Strata};
-use core_rules::map::{BlockState, Kinds, Label, PackageState, PlateName, Scene};
+use app::strata::{self, CurrentStep, Strata};
+use core_rules::map::{BlockId, BlockState, Kinds, Label, PackageState, PlateName, Scene};
 use core_rules::model::{FunctionEdit, Kind};
-use egui::Color32;
+use core_rules::steps::StepNumber;
+use egui::accesskit::Role;
+use egui::{Color32, Key, Modifiers};
 use egui_kittest::Harness;
+use egui_kittest::kittest::NodeT;
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use image::RgbaImage;
+
+const CALLS: &str = "crates/counterpoint/src/calls.rs";
 
 /// The map pane of the design page, which is 580 of a window of 1440 by 900.
 const PANE: [f32; 2] = [580.0, 840.0];
 
+/// What the window holds: the map, and what it said was activated.
+struct Shown {
+    strata: Strata,
+    activated: Vec<BlockId>,
+}
+
 /// The map of this Scene in a window of its own.
 struct Window {
-    harness: Harness<'static, Strata>,
+    harness: Harness<'static, Shown>,
     /// Whether what it draws can be compared with a stored image.
     is_the_gates_driver: bool,
 }
 
+/// The Files Blocks of these paths, as the Step of this number.
+fn step(number: u32, paths: &[&str]) -> CurrentStep {
+    CurrentStep {
+        number: StepNumber::new(number).unwrap(),
+        files: paths.iter().map(|path| scenes::file_id(path)).collect(),
+    }
+}
+
+/// With a Step that holds no File, so that a Scene without Packages has nothing selected.
 fn window(scene: Scene, size: [f32; 2], pixels_per_point: f32) -> Window {
+    window_at(scene, step(1, &[]), size, pixels_per_point)
+}
+
+fn window_at(scene: Scene, step: CurrentStep, size: [f32; 2], pixels_per_point: f32) -> Window {
     let state = create_render_state(
         default_wgpu_setup(),
         egui_wgpu::RendererOptions::PREDICTABLE,
@@ -34,11 +58,18 @@ fn window(scene: Scene, size: [f32; 2], pixels_per_point: f32) -> Window {
     let harness = Harness::builder()
         .with_size(size)
         .with_pixels_per_point(pixels_per_point)
+        .with_step_dt(1.0 / 60.0)
         .renderer(WgpuTestRenderer::from_render_state(state))
         .with_context_setup(|ctx| ctx.set_fonts(look::fonts()))
         // As in the app: a letter that no font has is a box, and not the end of the process.
         .allow_missing_glyphs()
-        .build_ui_state(in_all_of_the_window, Strata::new(scene));
+        .build_ui_state(
+            in_all_of_the_window,
+            Shown {
+                strata: Strata::new(scene, step),
+                activated: vec![],
+            },
+        );
     Window {
         harness,
         is_the_gates_driver: adapter.name.starts_with("llvmpipe"),
@@ -46,11 +77,11 @@ fn window(scene: Scene, size: [f32; 2], pixels_per_point: f32) -> Window {
 }
 
 /// Without the margin that the harness puts around what it is given.
-fn in_all_of_the_window(ui: &mut egui::Ui, strata: &mut Strata) {
+fn in_all_of_the_window(ui: &mut egui::Ui, shown: &mut Shown) {
     let all = ui.ctx().content_rect();
     ui.scope_builder(egui::UiBuilder::new().max_rect(all), |ui| {
         ui.set_clip_rect(all);
-        strata.show(ui);
+        shown.activated.extend(shown.strata.show(ui));
     });
 }
 
@@ -58,16 +89,16 @@ fn drawn(scene: Scene, size: [f32; 2]) -> RgbaImage {
     window(scene, size, 1.0).harness.render().unwrap()
 }
 
-/// The picture without the legend.
-fn below_the_legend(picture: &RgbaImage, pixels_per_point: u32) -> RgbaImage {
+/// The picture without the legend and what is written below the map.
+fn without_the_texts_around(picture: &RgbaImage, pixels_per_point: u32) -> RgbaImage {
     let legend = 44 * pixels_per_point;
     let (width, height) = picture.dimensions();
-    let below = height.saturating_sub(legend);
-    image::imageops::crop_imm(picture, 0, legend, width, below).to_image()
+    let pane = height.saturating_sub(legend + 84 * pixels_per_point);
+    image::imageops::crop_imm(picture, 0, legend, width, pane).to_image()
 }
 
 fn map(scene: Scene, size: [f32; 2]) -> RgbaImage {
-    below_the_legend(&drawn(scene, size), 1)
+    without_the_texts_around(&drawn(scene, size), 1)
 }
 
 /// Compares every pixel with the stored image, those that smooth an edge too (FU-0020). What was
@@ -141,13 +172,24 @@ fn reach(picture: &RgbaImage, legend: u32) -> [u32; 4] {
     [least[0], least[1], most[0], most[1]]
 }
 
-/// Every text in the window with its place, in the order they are drawn.
+/// The Plate that a Block in this state is on.
+fn plate_of(state: BlockState) -> PlateName {
+    match state {
+        BlockState::Package(_) => PlateName::Packages,
+        BlockState::File { .. } => PlateName::Files,
+        BlockState::Function { .. } => PlateName::Functions,
+    }
+}
+
+/// Every text in the window with its place, in the order they are drawn. One that is cut off has
+/// a sign after it.
 fn texts(window: &Window) -> Vec<(String, egui::Rect)> {
     let shapes = window.harness.output().shapes.iter();
     let text = shapes.filter_map(|clipped| match &clipped.shape {
         egui::Shape::Text(text) => {
             let place = text.galley.rect.translate(text.pos.to_vec2());
-            Some((text.galley.text().to_owned(), place))
+            let cut = if text.galley.elided { "…" } else { "" };
+            Some((format!("{}{cut}", text.galley.text()), place))
         }
         _ => None,
     });
@@ -194,7 +236,8 @@ mod the_picture {
 
     #[test]
     fn given_pull_request_565_when_drawn_then_it_matches_the_stored_image() {
-        let mut window = window(scenes::pull_request_565(), PANE, 1.0);
+        let first = step(1, &[CALLS]);
+        let mut window = window_at(scenes::pull_request_565(), first, PANE, 1.0);
         let picture = window.harness.render().unwrap();
         assert_matches_stored(&picture, window.is_the_gates_driver, "pull-request-565");
     }
@@ -286,7 +329,7 @@ mod other_panes {
             let removed = BlockState::Package(PackageState::Removed(Kinds::of(Kind::Code)));
             let mut window = window(scenes::one_block(removed), wide, pixels_per_point);
             let picture = window.harness.render().unwrap();
-            let picture = below_the_legend(&picture, pixels_per_point as u32);
+            let picture = without_the_texts_around(&picture, pixels_per_point as u32);
             areas(&picture, look::BROKEN_EDGE, 1)
         };
         let [one, two] = [dashes(1.0), dashes(2.0)];
@@ -310,7 +353,7 @@ mod other_panes {
                     ui.set_clip_rect(place);
                     ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| strata.show(ui));
                 },
-                Strata::new(scenes::pull_request_565()),
+                Strata::new(scenes::pull_request_565(), step(1, &[])),
             );
         let picture = harness.render().unwrap();
         let there = image::imageops::crop_imm(&picture, 300, 40, 580, 840).to_image();
@@ -392,12 +435,17 @@ mod names {
 
     const PACKAGE: BlockState = BlockState::Package(PackageState::Untouched);
 
-    /// One Block with this name, so wide and so deep.
-    fn named(state: BlockState, name: &str, [width, depth]: [f64; 2]) -> Window {
+    /// One Block with this name, so wide and so deep. It is not selected.
+    fn named(state: BlockState, name: &str, room: [f64; 2]) -> Window {
+        named_on(Files, state, name, room)
+    }
+
+    fn named_on(plate: PlateName, state: BlockState, name: &str, room: [f64; 2]) -> Window {
         let mut scene = scenes::one_block(state);
         let block = &mut scene.blocks[0];
-        block.label = Label::new(block.plate, name, name);
-        (block.width, block.depth) = (width, depth);
+        block.plate = plate;
+        block.label = Label::new(plate, name, name);
+        [block.width, block.depth] = room;
         window(scene, PANE, 1.0)
     }
 
@@ -531,11 +579,11 @@ mod names {
         for state in removed() {
             for name in ["bach", "server/scope_claims_of_a_routed_call.rs"] {
                 let mut label = "removed".to_owned();
-                let plate = scenes::one_block(state).blocks[0].plate;
+                let plate = plate_of(state);
                 for line in Label::new(plate, name, name).lines() {
                     label = format!("{label}\n{line}");
                 }
-                let window = named(state, name, [400.0, 70.0]);
+                let window = named_on(plate, state, name, [400.0, 70.0]);
                 assert!(size_of(&window, &label).is_some(), "{state:?}, {label}");
             }
         }
@@ -554,8 +602,8 @@ mod names {
         ];
         let texts = texts(&window(scenes::empty_sheets(&[]), PANE, 1.0));
         let legend: Vec<_> = texts.iter().map(|(text, _)| text.as_str()).collect();
-        assert_eq!(legend, words);
-        for pair in texts.windows(2) {
+        assert_eq!(legend[..5], words);
+        for pair in texts[..5].windows(2) {
             assert!(pair[0].1.right() + 20.0 < pair[1].1.left());
         }
         assert!(texts[4].1.right() < 580.0);
@@ -609,11 +657,35 @@ mod security {
                 let mut scene = scenes::one_block(state);
                 let name = format!("ab{mark}cd");
                 let block = &mut scene.blocks[0];
+                block.plate = plate_of(state);
                 block.label = Label::new(block.plate, &name, &name);
                 assert_eq!(block.label.lines().count(), 1);
                 let texts = texts(&window(scene, PANE, 1.0));
                 let is_there = texts.iter().any(|(text, _)| text == "ab\u{FFFD}cd");
                 assert!(is_there, "{state:?}, {mark:?}: {texts:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_mark_in_a_name_is_its_number_below_the_map_and_in_the_tree() {
+        for plate in [PlateName::Packages, PlateName::Files, PlateName::Functions] {
+            for (mark, number) in [
+                ('\n', "[U+000A]"),
+                ('\u{200B}', "[U+200B]"),
+                ('\u{2028}', "[U+2028]"),
+                ('\u{202E}', "[U+202E]"),
+                ('\u{E0041}', "[U+E0041]"),
+            ] {
+                let mut scene = scenes::one_block(BlockState::Package(PackageState::Untouched));
+                let name = format!("ab{mark}cd");
+                scene.plates[0].name = plate;
+                scene.blocks[0].plate = plate;
+                scene.blocks[0].label = Label::new(plate, &name, &name);
+                let window = window_at(scene, step(1, &["a.rs"]), PANE, 1.0);
+                let words = format!("ab{number}cd, untouched, in this step");
+                assert_eq!(window.items(), [(words.clone(), true)]);
+                assert!(texts(&window).iter().any(|(text, _)| *text == words));
             }
         }
     }
@@ -802,4 +874,519 @@ fn each_of_the_three_fonts_has_the_signs_the_window_uses() {
         .with_context_setup(|ctx| ctx.set_fonts(look::fonts()))
         .build_ui(ui);
     harness.run();
+}
+
+/// #565 at Step 1, with the focus on the map.
+fn focused(scene: Scene, step: CurrentStep) -> Window {
+    let mut window = window_at(scene, step, PANE, 1.0);
+    window.map().focus();
+    window.harness.run();
+    window
+}
+
+impl Window {
+    fn node(&self, is_it: impl Fn(&egui_kittest::Node<'_>) -> bool) -> egui_kittest::Node<'_> {
+        let mut nodes = self.harness.root().children_recursive();
+        nodes.find(is_it).expect("it is in the tree")
+    }
+
+    fn map(&self) -> egui_kittest::Node<'_> {
+        self.node(|node| node.accesskit_node().role() == Role::ListBox)
+    }
+
+    /// The items of the list with this said of them.
+    fn items(&self) -> Vec<(String, bool)> {
+        let nodes = self.harness.root().children_recursive();
+        let items = nodes.filter(|node| node.accesskit_node().role() == Role::ListBoxOption);
+        let said = items.map(|node| {
+            let node = node.accesskit_node();
+            (node.label().unwrap(), node.is_selected().unwrap())
+        });
+        said.collect()
+    }
+
+    /// The one item that is said to be selected.
+    fn selected(&self) -> String {
+        let mut selected = self
+            .items()
+            .into_iter()
+            .filter(|(_, is_selected)| *is_selected);
+        let (words, _) = selected.next().expect("one is selected");
+        assert_eq!(selected.next(), None);
+        words
+    }
+
+    fn press(&mut self, key: Key) {
+        self.harness.key_press(key);
+        self.harness.run();
+    }
+
+    /// Where the middle of this Block's top is.
+    fn place_of(&self, words: &str) -> egui::Pos2 {
+        let item = self.node(|node| node.accesskit_node().label().as_deref() == Some(words));
+        item.rect().center()
+    }
+
+    /// Clicks so many times, fast.
+    fn click(&mut self, at: egui::Pos2, times: usize) {
+        self.harness.hover_at(at);
+        for pressed in (0..2 * times).map(|i| i % 2 == 0) {
+            self.harness.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        self.harness.run();
+    }
+}
+
+mod the_selection {
+    use super::scenes::file_id;
+    use super::*;
+
+    fn at_calls() -> Window {
+        focused(scenes::pull_request_565(), step(1, &[CALLS]))
+    }
+
+    #[test]
+    fn the_keys_move_it_while_the_map_has_the_focus() {
+        let mut window = at_calls();
+        assert!(window.selected().contains("calls.rs"));
+        let mut walk = vec![];
+        for key in [
+            Key::ArrowRight,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::ArrowUp,
+            Key::PageDown,
+            Key::PageUp,
+            Key::PageUp,
+        ] {
+            window.press(key);
+            walk.push(window.selected());
+        }
+        let tests = |path: &str| format!("{path}, changed: tests");
+        let calls = format!("{CALLS}, changed: code, in this step");
+        let expected = [
+            tests("crates/counterpoint/tests/calls_behaviour.rs"),
+            tests("edge/packages/counterpoint/test/policy.test.ts"),
+            tests("edge/packages/counterpoint/test/acceptance.test.ts"),
+            calls.clone(),
+            "claims_for_call, doc comment changed".to_owned(),
+            calls,
+            "(root), changed: paper trail".to_owned(),
+        ];
+        assert_eq!(walk, expected);
+        for with in [
+            Modifiers::SHIFT,
+            Modifiers::ALT,
+            Modifiers::CTRL,
+            Modifiers::COMMAND,
+        ] {
+            window.harness.key_press_modifiers(with, Key::ArrowDown);
+            window.harness.run();
+            assert_eq!(window.selected(), walk[6], "{with:?}");
+        }
+    }
+
+    #[test]
+    fn without_the_focus_no_key_does_anything() {
+        let mut window = window_at(scenes::pull_request_565(), step(1, &[CALLS]), PANE, 1.0);
+        for key in [Key::ArrowRight, Key::PageUp, Key::Enter, Key::Space] {
+            window.press(key);
+        }
+        assert!(window.selected().contains("calls.rs"));
+        assert_eq!(window.harness.state().activated, []);
+    }
+
+    /// The map with a button above, below, left and right of it.
+    fn among_buttons() -> Harness<'static, Strata> {
+        let state = create_render_state(
+            default_wgpu_setup(),
+            egui_wgpu::RendererOptions::PREDICTABLE,
+        );
+        strata::set_up(&state);
+        Harness::builder()
+            .with_size([580.0, 900.0])
+            .renderer(WgpuTestRenderer::from_render_state(state))
+            .with_context_setup(|ctx| ctx.set_fonts(look::fonts()))
+            .build_ui_state(
+                |ui, strata: &mut Strata| {
+                    _ = ui.button("before");
+                    let left = ui.cursor().min;
+                    let at = |x| left + egui::vec2(x, 0.0);
+                    let map = egui::Rect::from_min_size(at(60.0), egui::vec2(440.0, 700.0));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(map), |ui| {
+                        strata.show(ui);
+                        assert!(
+                            ui.cursor().min.y >= map.max.y,
+                            "the next thing is below the map"
+                        );
+                    });
+                    _ = ui.button("after");
+                    for (x, name) in [(0.0, "left"), (510.0, "right")] {
+                        let place = egui::Rect::from_min_size(at(x), egui::vec2(50.0, 700.0));
+                        ui.put(place, egui::Button::new(name));
+                    }
+                },
+                Strata::new(scenes::pull_request_565(), step(1, &[CALLS])),
+            )
+    }
+
+    /// What has the focus after this key.
+    fn focus_after(harness: &mut Harness<'_, Strata>, key: Key) -> String {
+        harness.key_press(key);
+        harness.run();
+        let mut nodes = harness.root().children_recursive();
+        let focused = nodes.find(egui_kittest::Node::is_focused).unwrap();
+        focused.accesskit_node().label().unwrap()
+    }
+
+    #[test]
+    fn tab_takes_the_focus_to_the_map_as_a_whole_and_away_from_it() {
+        let mut harness = among_buttons();
+        let walk = [Key::Tab; 3].map(|key| focus_after(&mut harness, key));
+        // The list has the focus, and says so of its selected item.
+        let item = format!("{CALLS}, changed: code, in this step");
+        assert_eq!(walk, ["before", &item, "after"]);
+    }
+
+    #[test]
+    fn no_arrow_takes_the_focus_away_from_the_map() {
+        for key in [
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::ArrowUp,
+            Key::ArrowDown,
+        ] {
+            let mut harness = among_buttons();
+            harness.run();
+            focus_after(&mut harness, Key::Tab);
+            focus_after(&mut harness, Key::Tab);
+            for _ in 0..8 {
+                let focused = focus_after(&mut harness, key);
+                assert!(focused.contains(", changed: "), "{key:?} went to {focused}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_map_with_the_focus_has_a_line_around_it() {
+        let corner = |window: &mut Window| colour(&window.harness.render().unwrap(), 0, 400);
+        let mut window = window(scenes::pull_request_565(), PANE, 1.0);
+        assert_eq!(corner(&mut window), look::MAP);
+        window.press(Key::Tab);
+        assert_eq!(corner(&mut window), look::SELECTED);
+    }
+
+    #[test]
+    fn return_gives_the_selected_block_once_a_press() {
+        let mut window = at_calls();
+        let key = |pressed, repeat| egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat,
+            modifiers: Modifiers::NONE,
+        };
+        for event in [
+            key(true, false),
+            key(true, true),
+            key(true, true),
+            key(false, false),
+        ] {
+            window.harness.event(event);
+            window.harness.run();
+        }
+        assert_eq!(window.harness.state().activated, [file_id(CALLS)]);
+        window.press(Key::ArrowRight);
+        window.press(Key::Enter);
+        let selected = window.harness.state().strata.selected().cloned().unwrap();
+        assert_ne!(selected, file_id(CALLS));
+        assert_eq!(window.harness.state().activated, [file_id(CALLS), selected]);
+    }
+
+    #[test]
+    fn space_does_nothing() {
+        let mut window = at_calls();
+        window.press(Key::Space);
+        assert!(window.selected().contains("calls.rs"));
+        assert_eq!(window.harness.state().activated, []);
+    }
+
+    #[test]
+    fn a_click_only_selects_and_takes_the_focus() {
+        let mut window = window_at(scenes::pull_request_565(), step(1, &[CALLS]), PANE, 1.0);
+        for (i, (words, _)) in window.items().into_iter().enumerate().step_by(5) {
+            let at = window.place_of(&words);
+            window.click(at, 1);
+            assert_eq!(window.selected(), words, "{i}");
+            // Long enough for the next not to be a double click.
+            window.harness.run_steps(40);
+        }
+        assert!(window.map().accesskit_node().is_focused_in_tree());
+        assert_eq!(window.harness.state().activated, []);
+
+        let before = window.selected();
+        window.click(egui::pos2(300.0, 800.0), 2);
+        assert_eq!(window.selected(), before);
+        assert_eq!(window.harness.state().activated, []);
+    }
+
+    #[test]
+    fn a_double_click_gives_the_block_once() {
+        let mut window = window_at(scenes::pull_request_565(), step(1, &[]), PANE, 1.0);
+        let (words, _) = window
+            .items()
+            .into_iter()
+            .find(|(words, _)| words.contains("calls.rs"))
+            .unwrap();
+        let at = window.place_of(&words);
+        window.click(at, 2);
+        assert_eq!(window.harness.state().activated, [file_id(CALLS)]);
+    }
+
+    #[test]
+    fn with_nothing_selected_nothing_is_given_and_it_says_so() {
+        let mut window = focused(scenes::empty_sheets(&[PlateName::Files]), step(1, &[]));
+        for key in [Key::ArrowDown, Key::PageUp, Key::Enter, Key::Space] {
+            window.press(key);
+        }
+        window.click(egui::pos2(300.0, 400.0), 2);
+        assert_eq!(window.harness.state().activated, []);
+        assert_eq!(window.harness.state().strata.selected(), None);
+        assert!(
+            texts(&window)
+                .iter()
+                .any(|(text, _)| text == "Nothing is selected")
+        );
+        window.node(|node| {
+            let node = node.accesskit_node();
+            node.value().as_deref() == Some("Nothing is selected")
+        });
+    }
+
+    #[test]
+    fn when_the_marker_moves_it_goes_to_the_first_file_of_the_step() {
+        let mut window = at_calls();
+        let policy = "edge/packages/counterpoint/test/policy.test.ts";
+        let security = "edge/packages/counterpoint/test/security.test.ts";
+        let go = |window: &mut Window, step| {
+            window.harness.state_mut().strata.go_to(step);
+            window.harness.run();
+        };
+        go(&mut window, step(2, &[security, policy]));
+        let words = format!("{policy}, changed: tests, in this step");
+        assert_eq!(window.selected(), words);
+        go(&mut window, step(3, &[policy, CALLS]));
+        assert_eq!(window.selected(), words);
+        go(&mut window, step(4, &[]));
+        assert_eq!(window.selected(), "(root), changed: paper trail");
+    }
+
+    #[test]
+    fn each_file_of_the_step_has_its_number_and_no_other_block() {
+        let window = window_at(
+            scenes::pull_request_565(),
+            step(12, &[CALLS, "GLOSSARY.md"]),
+            PANE,
+            1.0,
+        );
+        let texts = texts(&window);
+        let chips: Vec<_> = texts.iter().filter(|(text, _)| text == "12").collect();
+        assert_eq!(chips.len(), 2);
+        for name in ["GLOSSARY.md", "calls.rs"] {
+            let label = texts.iter().find(|(text, _)| text == name).unwrap().1;
+            let is_beside = |chip: egui::Rect| {
+                let way = label.center() - chip.center();
+                way.x > 0.0 && way.x < 80.0 && way.y > 0.0 && way.y < 25.0
+            };
+            assert!(chips.iter().any(|(_, chip)| is_beside(*chip)), "{name}");
+        }
+        let shapes = window.harness.output().shapes.iter();
+        let grounds = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == look::MAIN_BUTTON => Some(rect.rect),
+            _ => None,
+        });
+        for (ground, (_, number)) in grounds.zip(chips) {
+            assert!(ground.shrink2(egui::vec2(3.0, 0.0)).contains_rect(*number));
+        }
+    }
+
+    #[test]
+    fn the_selected_block_has_a_white_line_around_it() {
+        let white = |files: &[&str], pixels_per_point: u32| {
+            let state = BlockState::File {
+                kind: Kind::Code,
+                is_removed: false,
+            };
+            let scene = scenes::one_block(state);
+            let mut window = window_at(scene, step(1, files), PANE, pixels_per_point as f32);
+            let picture = window.harness.render().unwrap();
+            let picture = without_the_texts_around(&picture, pixels_per_point);
+            let is_it = |pixel: &&image::Rgba<u8>| pixel.0 == look::SELECTED.to_array();
+            let count = picture.pixels().filter(is_it).count();
+            (areas(&picture, look::SELECTED, 300), count)
+        };
+        assert_eq!(white(&[], 1).0, 0);
+        let [one, two] = [1, 2].map(|pixels_per_point| white(&["a.rs"], pixels_per_point));
+        assert_eq!([one.0, two.0], [1, 1]);
+        // Twice as wide and twice as long.
+        assert!(two.1 > 3 * one.1, "{} and {}", one.1, two.1);
+    }
+
+    /// What is written of a Block with so long a name below a map in a window so wide.
+    fn below(letters: usize, width: f32) -> String {
+        let name = "x".repeat(letters);
+        let mut scene = scenes::one_block(BlockState::Package(PackageState::Untouched));
+        scene.blocks[0].label = Label::new(PlateName::Files, "x", &name);
+        let window = window_at(scene, step(1, &["a.rs"]), [width, 840.0], 1.0);
+        let texts = texts(&window);
+        let is_it = |(text, _): &&(String, egui::Rect)| text.contains(", in this step");
+        let (words, place) = texts.iter().find(is_it).unwrap();
+        assert!(place.top() >= 756.0 && place.bottom() <= 818.0, "{place}");
+        assert!(
+            place.left() >= 16.0 && place.right() <= width - 16.0,
+            "{place}"
+        );
+        words.clone()
+    }
+
+    #[test]
+    fn its_full_name_and_state_stand_below_the_map() {
+        for (letters, width) in [
+            (122, 580.0),
+            (180, 580.0),
+            (300, 580.0),
+            (500, 580.0),
+            (200, 300.0),
+        ] {
+            let whole = format!("{}, untouched, in this step", "x".repeat(letters));
+            assert_eq!(below(letters, width), whole);
+        }
+    }
+
+    #[test]
+    fn of_a_name_too_long_for_the_smallest_letters_the_end_and_the_state_stand_there() {
+        for (letters, width, least) in [(700, 580.0, 480), (4000, 580.0, 480), (4000, 300.0, 200)] {
+            let words = below(letters, width);
+            let end = words.strip_prefix('…').unwrap();
+            let left = end.strip_suffix(", untouched, in this step").unwrap();
+            assert!(
+                left.len() >= least && left.len() < letters,
+                "{}",
+                left.len()
+            );
+        }
+    }
+}
+
+mod the_accessibility_tree {
+    use super::*;
+
+    #[test]
+    fn every_block_is_an_item_in_the_group_of_its_plate() {
+        let window = window_at(scenes::pull_request_565(), step(1, &[CALLS]), PANE, 1.0);
+        let map = window.map();
+        assert_eq!(map.accesskit_node().label().as_deref(), Some("Map"));
+        let groups: Vec<_> = map.children().collect();
+        let names: Vec<_> = groups
+            .iter()
+            .map(|group| group.accesskit_node().label().unwrap())
+            .collect();
+        assert_eq!(names, ["Packages", "Files", "Functions"]);
+        let items = |group: &egui_kittest::Node<'_>| -> Vec<String> {
+            group
+                .children()
+                .map(|item| item.accesskit_node().label().unwrap())
+                .collect()
+        };
+        let items: Vec<_> = groups.iter().map(items).collect();
+        assert_eq!(items.iter().map(Vec::len).collect::<Vec<_>>(), [33, 10, 8]);
+        let blocks = scenes::pull_request_565().blocks;
+        for (item, block) in items.iter().flatten().zip(&blocks) {
+            assert!(
+                item.starts_with(&format!("{}, ", block.label.full())),
+                "{item}"
+            );
+        }
+        for (plate, words) in [
+            (0, "@polyphony/counterpoint, changed: tests"),
+            (0, "antiphon-core, untouched"),
+            (
+                1,
+                "crates/counterpoint/src/calls.rs, changed: code, in this step",
+            ),
+            (1, "GLOSSARY.md, changed: paper trail"),
+            (2, "claims_for_routed, body changed"),
+        ] {
+            assert!(items[plate].iter().any(|item| item == words), "{words}");
+        }
+    }
+
+    #[test]
+    fn an_empty_plate_says_so() {
+        let names = [PlateName::Packages, PlateName::Files, PlateName::Functions];
+        let window = window(scenes::empty_sheets(&names), PANE, 1.0);
+        let groups = window.map().children();
+        let names: Vec<_> = groups
+            .map(|group| group.accesskit_node().label().unwrap())
+            .collect();
+        assert_eq!(names, ["Packages: none", "Files: none", "Functions: none"]);
+        assert_eq!(window.items(), []);
+    }
+
+    #[test]
+    fn a_window_too_small_for_the_map_still_tells_all_of_it() {
+        let window = window_at(
+            scenes::pull_request_565(),
+            step(1, &[CALLS]),
+            [20.0, 100.0],
+            1.0,
+        );
+        assert_eq!(window.items().len(), 51);
+        assert!(window.selected().contains("calls.rs"));
+    }
+
+    /// The table of `development/design/pull-request-view.md`.
+    #[test]
+    fn each_state_is_said_in_the_words_of_the_design_page() {
+        let page = include_str!("../../../development/design/pull-request-view.md");
+        let package = |kinds| BlockState::Package(PackageState::Changed(kinds));
+        let gone = |kinds| BlockState::Package(PackageState::Removed(kinds));
+        let file = |kind, is_removed| BlockState::File { kind, is_removed };
+        let function = |edit, is_test| BlockState::Function { edit, is_test };
+        let all = Kinds::of(Kind::PaperTrail)
+            .with(Kind::Tests)
+            .with(Kind::Code);
+        for (state, words) in [
+            (BlockState::Package(PackageState::Untouched), "untouched"),
+            (package(Kinds::of(Kind::Code)), "changed: code"),
+            (package(all), "changed: code, tests, paper trail"),
+            (gone(Kinds::of(Kind::Tests)), "removed: tests"),
+            (file(Kind::Code, false), "changed: code"),
+            (file(Kind::Tests, false), "changed: tests"),
+            (file(Kind::PaperTrail, true), "removed: paper trail"),
+            (function(FunctionEdit::Added, false), "added"),
+            (function(FunctionEdit::Removed, true), "removed, test"),
+            (
+                function(FunctionEdit::Signature, false),
+                "signature changed",
+            ),
+            (function(FunctionEdit::Body, true), "body changed, test"),
+            (
+                function(FunctionEdit::DocOnly, false),
+                "doc comment changed",
+            ),
+        ] {
+            assert!(page.contains(&format!("`{words}`")), "the page has {words}");
+            for (files, step_words) in [(&[][..], ""), (&["a.rs"], ", in this step")] {
+                let window = window_at(scenes::one_block(state), step(1, files), PANE, 1.0);
+                let item = format!("a, {words}{step_words}");
+                assert_eq!(window.items(), [(item, !files.is_empty())]);
+            }
+        }
+    }
 }

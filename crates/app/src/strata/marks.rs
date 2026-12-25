@@ -7,6 +7,19 @@ pub(super) fn as_signs(name: &str) -> String {
     name.chars().map(sign).collect()
 }
 
+/// The name with the number of each such character, such as `[U+202E]`, so that it never reads
+/// like the name without it.
+pub(super) fn as_numbers(name: &str) -> String {
+    let number = |c| {
+        if is_mark(c) {
+            format!("[U+{:04X}]", u32::from(c))
+        } else {
+            c.to_string()
+        }
+    };
+    name.chars().map(number).collect()
+}
+
 /// Whether it is a control character, one of the two separators of lines, or one that Unicode
 /// calls default ignorable, which the ones that turn text around are too.
 fn is_mark(c: char) -> bool {
