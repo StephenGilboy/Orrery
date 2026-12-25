@@ -1,0 +1,177 @@
+//! What a Pull request was opened as, in the words of [`crate::written`], and what is not as
+//! written.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use core_rules::map::{Block, BlockId, BlockState, PackageState};
+use core_rules::model::{FunctionEdit, PackageRoot};
+use service::open::{OpenedPullRequest, Summary, Totals};
+
+/// What there are lines about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Name {
+    /// How many Files each Kind has.
+    Files,
+    /// The lines added and removed in all.
+    Lines,
+    /// The lines added and removed in the Files of each Kind.
+    LinesOfKinds,
+    /// How many Steps there are.
+    Steps,
+    /// The Function changes of the Steps.
+    FunctionChanges,
+    /// The Blocks of the map that stand for a Function.
+    FunctionBlocks,
+    /// The Packages that are drawn as Changed.
+    ChangedPackages,
+    /// How many Packages of each sort the head has in each folder.
+    Packages,
+    /// What went wrong beside the answer.
+    Warnings,
+}
+
+impl fmt::Display for Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Files => "Files",
+            Self::Lines => "lines",
+            Self::LinesOfKinds => "lines of each Kind",
+            Self::Steps => "Steps",
+            Self::FunctionChanges => "Function changes",
+            Self::FunctionBlocks => "Function Blocks",
+            Self::ChangedPackages => "Changed Packages",
+            Self::Packages => "Packages",
+            Self::Warnings => "warnings",
+        })
+    }
+}
+
+/// One line for each that is written and wasn't found, and for each that was found and isn't
+/// written. No warning is ever written.
+pub fn differences(written: &[(Name, &[&str])], opened: &OpenedPullRequest) -> Vec<String> {
+    let mut found = Vec::new();
+    for (name, wanted) in written.iter().chain(&[(Name::Warnings, &[] as &[&str])]) {
+        let mut extra = lines(*name, opened);
+        for line in *wanted {
+            match extra.iter().position(|other| other == line) {
+                Some(at) => drop(extra.remove(at)),
+                None => found.push(format!("{name}: {line:?} is written, and was not found")),
+            }
+        }
+        let extra = extra.into_iter();
+        found.extend(extra.map(|line| format!("{name}: {line:?} was found, and is not written")));
+    }
+    found
+}
+
+/// What a second opening has other than the first, though nothing changed. What it took is not
+/// compared, but for this: it parses nothing.
+pub fn differences_of_second(first: &OpenedPullRequest, second: &OpenedPullRequest) -> Vec<String> {
+    let mut found = Vec::new();
+    let parsed = second.run.index.parsed().get();
+    if parsed > 0 {
+        found.push(format!("the second opening parsed {parsed} contents"));
+    }
+    let as_the_first = OpenedPullRequest {
+        run: first.run,
+        ..second.clone()
+    };
+    if as_the_first != *first {
+        found.push("the second opening gave another answer than the first".to_owned());
+    }
+    found
+}
+
+fn lines(name: Name, opened: &OpenedPullRequest) -> Vec<String> {
+    let summary = &opened.summary;
+    match name {
+        Name::Files => of_kinds(summary, |totals| totals.files.get().to_string()),
+        Name::Lines => {
+            let kinds = [summary.code, summary.tests, summary.paper_trail];
+            let added: u64 = kinds.iter().map(|totals| totals.added.get()).sum();
+            let removed: u64 = kinds.iter().map(|totals| totals.removed.get()).sum();
+            vec![format!("+{added} -{removed}")]
+        }
+        Name::LinesOfKinds => of_kinds(summary, |totals| {
+            format!("+{} -{}", totals.added.get(), totals.removed.get())
+        }),
+        Name::Steps => vec![opened.steps.as_slice().len().to_string()],
+        Name::FunctionChanges => function_changes(opened),
+        Name::FunctionBlocks => opened
+            .scene
+            .blocks
+            .iter()
+            .filter_map(function_block)
+            .collect(),
+        Name::ChangedPackages => changed_packages(opened),
+        Name::Packages => packages(opened),
+        Name::Warnings => opened.warnings.iter().map(|w| format!("{w:?}")).collect(),
+    }
+}
+
+fn of_kinds(summary: &Summary, line: impl Fn(&Totals) -> String) -> Vec<String> {
+    let kinds = [
+        ("code", &summary.code),
+        ("tests", &summary.tests),
+        ("paper trail", &summary.paper_trail),
+    ];
+    let lines = kinds.map(|(kind, totals)| format!("{kind} {}", line(totals)));
+    lines.into()
+}
+
+fn function_changes(opened: &OpenedPullRequest) -> Vec<String> {
+    let files = opened.steps.as_slice().iter().flat_map(|step| step.files());
+    let changes = files.flat_map(|file| file.functions().changes());
+    let lines = changes.map(|change| {
+        let id = change.id();
+        function(&format!("{}//{}", id.path, id.name), change.edit())
+    });
+    lines.collect()
+}
+
+fn function_block(block: &Block) -> Option<String> {
+    let BlockState::Function { edit, .. } = block.state else {
+        return None;
+    };
+    let id = block.id.to_string();
+    Some(function(id.strip_prefix("function:").unwrap_or(&id), edit))
+}
+
+fn function(name: &str, edit: FunctionEdit) -> String {
+    format!("{name} {edit:?}")
+}
+
+/// By their names. One that only the base has would be drawn as removed, not as Changed.
+fn changed_packages(opened: &OpenedPullRequest) -> Vec<String> {
+    let blocks = opened.scene.blocks.iter();
+    let changed =
+        blocks.filter(|block| matches!(block.state, BlockState::Package(PackageState::Changed(_))));
+    let changed: Vec<&BlockId> = changed.map(|block| &block.id).collect();
+    let packages = opened.head.packages().iter();
+    let names = packages
+        .filter(|package| changed.contains(&&BlockId::package(package.root())))
+        .map(|package| package.name().to_owned());
+    names.collect()
+}
+
+fn packages(opened: &OpenedPullRequest) -> Vec<String> {
+    let mut counts = BTreeMap::new();
+    for package in opened.head.packages().iter() {
+        let sort = match package.root() {
+            PackageRoot::Repository => "the root".to_owned(),
+            PackageRoot::Folder(path) => {
+                let above = path
+                    .as_str()
+                    .rsplit_once('/')
+                    .map_or("", |(above, _)| above);
+                format!("{above}: {:?}", package.kind())
+            }
+        };
+        *counts.entry(sort).or_insert(0) += 1;
+    }
+    let counts = counts.into_iter();
+    counts
+        .map(|(sort, count)| format!("{sort} {count}"))
+        .collect()
+}
