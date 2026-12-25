@@ -66,6 +66,8 @@ impl View {
             turn: (self.angle.turn - right).clamp(-TO_A_SIDE, TO_A_SIDE),
             steepness: (self.angle.steepness + down).clamp(least, most),
         };
+        // From nearest it can be a little less near at the new angle.
+        self.zoom = self.zoom.min(map.nearest(self.angle));
         let seen = map.seen_by(self);
         if let Some((before, after)) = before.zip(place(&seen)) {
             self.middle += (after - before) / seen.outline.size();

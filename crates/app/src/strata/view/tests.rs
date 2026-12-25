@@ -188,6 +188,26 @@ fn turning_leaves_the_selected_block_where_it_is() {
 }
 
 #[test]
+fn turning_from_nearest_leaves_it_there_too_when_the_map_gets_smaller_by_it() {
+    let scene = scenes::pull_request_565();
+    let map = map(&scene, PANES[0]);
+    let mut smaller = 0;
+    // The Blocks well inside the map, where no edge comes near.
+    for block in [&scene.blocks[11], &scene.blocks[12], &scene.blocks[16]] {
+        for (right, down) in [(5.0, 0.0), (-5.0, 0.0), (0.0, 5.0), (0.0, -5.0)] {
+            let mut view = from_nearest(map, block);
+            let (zoom, camera) = (view.zoom(), view.settle(map, Some(block)));
+            let before = camera.middle_of(&scene, block);
+            view.turn(map, right, down, Some(block));
+            let after = view.settle(map, Some(block)).middle_of(&scene, block);
+            assert!((after - before).length() < 0.1, "{before} to {after}");
+            smaller += usize::from(view.zoom() < zoom);
+        }
+    }
+    assert!(smaller > 0);
+}
+
+#[test]
 fn the_selected_block_comes_in_by_as_little_as_it_takes() {
     let scene = scenes::pull_request_565();
     let map = map(&scene, PANES[0]);

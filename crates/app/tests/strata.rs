@@ -1946,6 +1946,18 @@ mod zooming {
         }
         sizes.dedup();
         assert_eq!(sizes, [11.0, 14.0, 18.0]);
+        // Where there is room for more, they get no larger than this.
+        let mut window = focused(
+            scenes::one_block(BlockState::Package(PackageState::Untouched)),
+            step(1, &["a.rs"]),
+        );
+        let sizes = [0, 1, 1, 1, 1, 1].map(|times| {
+            for _ in 0..times {
+                window.press(Key::Plus);
+            }
+            size_of(&window, "a").unwrap()
+        });
+        assert_eq!(sizes, [11.0, 11.0, 14.0, 18.0, 22.0, 22.0]);
     }
 
     #[test]
