@@ -1,0 +1,32 @@
+use super::{Event, EventKind, EventTime, WalkError, Walkthrough};
+use crate::steps::StepNumber;
+
+/// What you, or the Narrator, ask for. A Step is named by the number you see.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Put the Marker on a Step.
+    MoveMarker(StepNumber),
+    /// Mark a Step Understood.
+    SetUnderstood(StepNumber),
+    /// Take that mark away.
+    ClearUnderstood(StepNumber),
+}
+
+impl Walkthrough {
+    /// The event that a command comes to at this time. The state after it is
+    /// [`Walkthrough::with`].
+    ///
+    /// Refuses a Step that doesn't exist.
+    pub fn command(&self, command: Command, at: EventTime) -> Result<Event, WalkError> {
+        let key = |number| {
+            let step = self.step(number).ok_or(WalkError::UnknownStep(number))?;
+            Ok(step.key().clone())
+        };
+        let kind = match command {
+            Command::MoveMarker(number) => EventKind::MarkerMoved(key(number)?),
+            Command::SetUnderstood(number) => EventKind::UnderstoodSet(key(number)?),
+            Command::ClearUnderstood(number) => EventKind::UnderstoodCleared(key(number)?),
+        };
+        Ok(Event { at, kind })
+    }
+}

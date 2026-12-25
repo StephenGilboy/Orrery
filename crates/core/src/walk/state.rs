@@ -1,0 +1,159 @@
+use super::{Event, EventKind, OpenedSteps};
+use crate::model::{StepContents, StepKey};
+use crate::steps::StepNumber;
+
+/// A Step of a Walkthrough, with what was said about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WalkStep {
+    number: StepNumber,
+    key: StepKey,
+    contents: StepContents,
+    understood: bool,
+}
+
+impl WalkStep {
+    /// Its place in Reading order.
+    pub fn number(&self) -> StepNumber {
+        self.number
+    }
+
+    /// What names it for as long as marks are stored.
+    pub fn key(&self) -> &StepKey {
+        &self.key
+    }
+
+    /// What it holds.
+    pub fn contents(&self) -> &StepContents {
+        &self.contents
+    }
+
+    /// Whether you marked it Understood, holding what it holds now.
+    pub fn understood(&self) -> bool {
+        self.understood
+    }
+}
+
+/// How far you are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// How many Steps you marked Understood.
+    pub understood: usize,
+    /// How many Steps there are.
+    pub steps: usize,
+}
+
+/// Where you are in a Pull request and what you have marked: what its events add up to.
+///
+/// Two are equal if all of that is. The times of the events are no part of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Walkthrough {
+    steps: Vec<WalkStep>,
+    marker: StepNumber,
+}
+
+impl Walkthrough {
+    /// What the events add up to, in the order they were added. None if the Pull request was
+    /// never opened; what comes before its first Opened counts for nothing.
+    ///
+    /// Any list has an answer. An event for a Step that isn't there gives no mark, and a Marker
+    /// moved to one is on Step 1 (D-82).
+    pub fn fold<'a>(events: impl IntoIterator<Item = &'a Event>) -> Option<Self> {
+        events.into_iter().fold(None, |walk: Option<Self>, event| {
+            match (walk, &event.kind) {
+                (Some(walk), _) => Some(walk.after(event)),
+                (None, EventKind::Opened(steps)) => Some(Self::opened(steps)),
+                (None, _) => None,
+            }
+        })
+    }
+
+    /// The state after one more event.
+    pub fn with(&self, event: &Event) -> Self {
+        self.clone().after(event)
+    }
+
+    /// The Steps, in order.
+    pub fn steps(&self) -> &[WalkStep] {
+        &self.steps
+    }
+
+    /// The Step with this number, if there is one.
+    pub fn step(&self, number: StepNumber) -> Option<&WalkStep> {
+        self.steps.iter().find(|step| step.number == number)
+    }
+
+    /// The number of the Step you are on.
+    pub fn marker(&self) -> StepNumber {
+        self.marker
+    }
+
+    /// How many of the Steps are Understood.
+    pub fn progress(&self) -> Progress {
+        Progress {
+            understood: self.steps.iter().filter(|step| step.understood).count(),
+            steps: self.steps.len(),
+        }
+    }
+
+    /// Whether these are its Steps: the same keys in the same order, with the same contents. If
+    /// they are, opening the Pull request again adds no event.
+    pub fn has_steps(&self, steps: &OpenedSteps) -> bool {
+        let mine = self.steps.iter().map(|step| (&step.key, &step.contents));
+        let theirs = steps.as_slice().iter();
+        mine.eq(theirs.map(|step| (&step.key, &step.contents)))
+    }
+
+    fn opened(steps: &OpenedSteps) -> Self {
+        let numbers = (1..).filter_map(StepNumber::new);
+        let steps = numbers
+            .zip(steps.as_slice())
+            .map(|(number, step)| WalkStep {
+                number,
+                key: step.key.clone(),
+                contents: step.contents.clone(),
+                understood: false,
+            });
+        Self {
+            steps: steps.collect(),
+            marker: StepNumber::FIRST,
+        }
+    }
+
+    fn after(mut self, event: &Event) -> Self {
+        match &event.kind {
+            EventKind::Opened(steps) => return self.reopened(steps),
+            EventKind::MarkerMoved(key) => self.marker = self.place_of(key),
+            EventKind::UnderstoodSet(key) => self.mark(key, true),
+            EventKind::UnderstoodCleared(key) => self.mark(key, false),
+        }
+        self
+    }
+
+    /// What was said about a Step goes on only if the Step holds the same as before. The Marker
+    /// is only a position, so it stays on its Step whatever that holds (D-49).
+    fn reopened(&self, steps: &OpenedSteps) -> Self {
+        let mut next = Self::opened(steps);
+        for step in &mut next.steps {
+            let before = self.steps.iter().find(|one| one.key == step.key);
+            if let Some(before) = before.filter(|one| one.contents == step.contents) {
+                step.understood = before.understood;
+            }
+        }
+        if let Some(on) = self.step(self.marker) {
+            next.marker = next.place_of(&on.key);
+        }
+        next
+    }
+
+    /// The number of the Step with this key, or of the first one if it isn't there.
+    fn place_of(&self, key: &StepKey) -> StepNumber {
+        let step = self.steps.iter().find(|step| step.key == *key);
+        step.map_or(StepNumber::FIRST, |step| step.number)
+    }
+
+    fn mark(&mut self, key: &StepKey, understood: bool) {
+        if let Some(step) = self.steps.iter_mut().find(|step| step.key == *key) {
+            step.understood = understood;
+        }
+    }
+}
