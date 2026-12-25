@@ -12,7 +12,7 @@ mod picture;
 mod reader;
 mod selection;
 mod view;
-mod words;
+pub(crate) mod words;
 
 use std::sync::Arc;
 

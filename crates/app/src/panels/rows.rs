@@ -4,10 +4,12 @@
 //! Nothing here draws. How wide a letter is comes from whoever does.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use service::api::queries::{FileDiff, FileLines, StepDiff};
-use service::api::{DiffLine, LineCount, NoHunks};
+use service::api::{ChangeInFile, DiffLine, LineCount, LineMark, NoHunks};
+use service::map::BlockId;
 
 use super::words;
 
@@ -17,6 +19,8 @@ pub(super) const LETTERS: usize = 10_000_000;
 const LINE: usize = 16;
 /// What a tab is drawn as.
 pub(super) const TAB: &str = "    ";
+/// Between the name of a change and what happened to it.
+pub(super) const BESIDE: &str = "  ";
 
 /// Whatever takes rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +32,8 @@ pub(super) enum Item {
     /// Says what happened to the File as a whole. It isn't in the row of the path, where a path
     /// could say it too.
     Happened(usize),
+    /// The name of a change of a File, and what happened to it.
+    Change { file: usize, change: usize },
     /// A line of a File, in one of its runs.
     Line {
         file: usize,
@@ -38,8 +44,12 @@ pub(super) enum Item {
     NoNewline,
     /// Between two runs, where lines are left out.
     Gap,
-    /// Says that the lines of a File are missing.
-    Missing(usize),
+    /// Says that so many changed lines of a File are missing.
+    Missing {
+        file: usize,
+        added: LineCount,
+        removed: LineCount,
+    },
     /// Says why a File has no lines.
     NoLines(usize, NoHunks),
 }
@@ -60,6 +70,8 @@ pub(super) struct Row {
 pub(super) struct Widths {
     /// That of a line, beside its number and its sign.
     pub line: f32,
+    /// That of a change, beside its checkbox and its lines.
+    pub change: f32,
     /// That of all else.
     pub other: f32,
 }
@@ -70,15 +82,19 @@ pub(super) struct Rows {
     items: Vec<(usize, Item)>,
     /// At which byte of its item's text each row starts.
     starts: Vec<usize>,
+    /// Which of the items are changes.
+    changes: Vec<usize>,
     /// For each File whether the carriage returns at the ends of its lines are left out.
     is_windows: Vec<bool>,
 }
 
 impl Rows {
     /// Takes how wide each character is by itself, and None for one that stands as its number.
-    /// The Files beyond so many letters are without their lines.
+    /// The Files beyond so many letters are without their lines, and say how many changed ones
+    /// are missing, but for those of the hidden changes.
     pub(super) fn new(
         diff: &StepDiff,
+        hidden: &BTreeSet<BlockId>,
         widths: Widths,
         letters: usize,
         measure: &mut dyn FnMut(char) -> Option<f32>,
@@ -86,6 +102,7 @@ impl Rows {
         let mut rows = Self {
             items: Vec::new(),
             starts: Vec::new(),
+            changes: Vec::new(),
             is_windows: diff.files.iter().map(is_windows).collect(),
         };
         let mut sizes = Sizes::new(measure);
@@ -97,22 +114,31 @@ impl Rows {
             rows.push(diff, Item::Path(file), widths, &mut sizes);
             let happened = words::happened(&its.status);
             let paths = its.path.as_str().len() + happened.as_ref().map_or(0, String::len);
-            left = left.map(|left| left.saturating_sub(paths));
+            let names = (0..its.changes.len()).map(|change| words::change(its, change).0);
+            let names: usize = names.map(|name| name.len() + LINE).sum();
+            left = left.map(|left| left.saturating_sub(paths + names));
             if happened.is_some() {
                 rows.push(diff, Item::Happened(file), widths, &mut sizes);
             }
+            for change in 0..its.changes.len() {
+                rows.changes.push(rows.items.len());
+                rows.push(diff, Item::Change { file, change }, widths, &mut sizes);
+            }
+            let missing = || missing(file, its, hidden);
             match &its.lines {
                 FileLines::NoHunks(reason) => {
                     let item = Item::NoLines(file, *reason);
                     rows.push(diff, item, widths, &mut sizes);
                 }
-                FileLines::TooMuch => rows.push(diff, Item::Missing(file), widths, &mut sizes),
+                FileLines::TooMuch => rows.push(diff, missing(), widths, &mut sizes),
+                // Every change of it is hidden.
+                FileLines::Runs(runs) if runs.is_empty() => {}
                 FileLines::Runs(runs) => {
                     let lines = runs.iter().flat_map(|run| &run.lines);
                     let cost = lines.map(|line| line.text.len().saturating_add(LINE)).sum();
                     left = left.and_then(|left| left.checked_sub(cost));
                     if left.is_none() {
-                        rows.push(diff, Item::Missing(file), widths, &mut sizes);
+                        rows.push(diff, missing(), widths, &mut sizes);
                         continue;
                     }
                     for (run, lines) in runs.iter().enumerate() {
@@ -135,10 +161,10 @@ impl Rows {
 
     fn push(&mut self, diff: &StepDiff, item: Item, widths: Widths, sizes: &mut Sizes<'_>) {
         self.items.push((self.starts.len(), item));
-        let width = if matches!(item, Item::Line { .. }) {
-            widths.line
-        } else {
-            widths.other
+        let width = match item {
+            Item::Line { .. } => widths.line,
+            Item::Change { .. } => widths.change,
+            _ => widths.other,
         };
         let text = self.text(diff, item);
         sizes.wrap(&text, width, &mut self.starts);
@@ -147,6 +173,28 @@ impl Rows {
     /// How many there are.
     pub(super) fn len(&self) -> usize {
         self.starts.len()
+    }
+
+    /// Each change with its rows, in the order of the Step.
+    pub(super) fn changes(&self) -> impl Iterator<Item = (Item, Range<usize>)> {
+        self.changes.iter().filter_map(|at| {
+            let (first, item) = *self.items.get(*at)?;
+            let after = self.items.get(at + 1);
+            Some((item, first..after.map_or(self.len(), |(first, _)| *first)))
+        })
+    }
+
+    /// The first row of the first line of this change, or that of the path of its File if it has
+    /// no line. None if no File has it.
+    pub(super) fn first_of(&self, diff: &StepDiff, id: &BlockId) -> Option<usize> {
+        let mut files = diff.files.iter();
+        let file = files.position(|file| file.changes.iter().any(|change| change.id == *id))?;
+        let its = self.items.iter();
+        let mut its = its.skip_while(|(_, item)| *item != Item::Path(file));
+        let (path, _) = its.next()?;
+        let mut its = its.take_while(|(_, item)| !matches!(item, Item::Path(_)));
+        let line = its.find(|(_, item)| line(diff, *item).and_then(change_of) == Some(id));
+        Some(line.map_or(*path, |(line, _)| *line))
     }
 
     /// Those with these numbers, as far as there are any.
@@ -194,12 +242,16 @@ impl Rows {
                 happened.unwrap_or_default().into()
             }
             Item::NoLines(_, reason) => words::no_lines(reason).into(),
-            Item::Missing(file) => {
-                let changes = diff.files.get(file).map_or(&[][..], |file| &file.changes);
-                let added: LineCount = changes.iter().map(|change| change.added()).sum();
-                let removed: LineCount = changes.iter().map(|change| change.removed()).sum();
-                words::missing(added, removed).into()
+            Item::Change { file, change } => {
+                let Some(file) = diff.files.get(file) else {
+                    return "".into();
+                };
+                match words::change(file, change) {
+                    ("", words) => words.into(),
+                    (name, words) => format!("{name}{BESIDE}{words}").into(),
+                }
             }
+            Item::Missing { added, removed, .. } => words::missing(added, removed).into(),
             Item::Line { file, .. } => {
                 let Some(line) = line(diff, item) else {
                     return "".into();
@@ -210,6 +262,25 @@ impl Rows {
                 shown.unwrap_or(&line.text).into()
             }
         }
+    }
+}
+
+/// That the lines of a File are missing which its shown changes have.
+fn missing(file: usize, its: &FileDiff, hidden: &BTreeSet<BlockId>) -> Item {
+    let changes = its.changes.iter();
+    let shown = changes.filter(|change| !hidden.contains(&change.id));
+    Item::Missing {
+        file,
+        added: shown.clone().map(ChangeInFile::added).sum(),
+        removed: shown.map(ChangeInFile::removed).sum(),
+    }
+}
+
+/// Which change marks this line. None if it is context.
+fn change_of(line: &DiffLine) -> Option<&BlockId> {
+    match &line.mark {
+        LineMark::Added { change, .. } | LineMark::Removed { change, .. } => Some(change),
+        LineMark::Context { .. } => None,
     }
 }
 

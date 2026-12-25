@@ -3,6 +3,8 @@
 //! They show what they are given and ask for what you want. Neither they nor the window wait for
 //! an answer (D-95).
 
+mod bar;
+mod choice;
 mod diff;
 pub(crate) mod draw;
 pub(crate) mod letters;
@@ -21,6 +23,8 @@ use service::map::BlockId;
 use service::steps::StepNumber;
 
 use crate::look;
+use choice::Choice;
+use diff::Pressed;
 use letters::Letters;
 use scroll::Scroll;
 
@@ -30,14 +34,22 @@ pub trait Ask {
     /// once for it.
     fn walk(&mut self, of: &PullRequestId, command: Command);
 
-    /// Reads the diff of a Step of it. [`Panes::read`] has to be called with it.
-    fn diff(
-        &mut self,
-        of: &PullRequestId,
-        step: StepNumber,
-        hidden: &BTreeSet<BlockId>,
-        extent: Extent,
-    );
+    /// Reads the diff of a Step. [`Panes::read`] has to be called with this and with it.
+    fn diff(&mut self, wanted: &DiffAsk);
+}
+
+/// Which diff the panes ask for. The answer comes back with it, so that one to an earlier choice
+/// can be told from the one that is waited for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffAsk {
+    /// Of which Pull request.
+    pub of: PullRequestId,
+    /// Which of its Steps.
+    pub step: StepNumber,
+    /// The changes of the Step that are hidden (D-73).
+    pub hidden: BTreeSet<BlockId>,
+    /// How much is shown around a change.
+    pub extent: Extent,
 }
 
 /// The two panes of one Pull request.
@@ -75,22 +87,31 @@ struct StepsPane {
 }
 
 /// What the diff pane keeps from one frame to the next.
-#[derive(Default)]
 struct DiffPane {
     scroll: Scroll,
-    /// The Step whose diff was asked for last. It is the current one whenever the pane is drawn.
-    asked: Option<StepNumber>,
+    /// Which changes of the current Step you want to see.
+    choice: Choice,
+    /// Whether that may be another diff than the one that was asked for last.
+    is_due: bool,
+    /// What was asked for last.
+    asked: Option<DiffAsk>,
+    /// Whether that isn't answered yet.
+    is_reading: bool,
+    /// The change to go to when its lines are there.
+    target: Option<BlockId>,
+    /// The diff of the last answer. It stays until there is another one for the same Step.
     diff: Read,
     rows: Option<diff::Fitted>,
     stops: Vec<Id>,
 }
 
-/// The diff of the current Step, as far as it is there.
+/// A diff of the current Step, as far as it is there.
 #[derive(Default)]
 enum Read {
     #[default]
     Waiting,
-    Done(StepDiff),
+    /// The diff, and what is hidden in it.
+    Done(StepDiff, BTreeSet<BlockId>),
     /// Why it can't be read.
     Failed(String),
 }
@@ -101,6 +122,17 @@ impl Panes {
     /// The same Pull request opened again has the same id. So an answer that the panes before
     /// were waiting for counts for these.
     pub fn new(state: PullRequestState) -> Self {
+        let diff = DiffPane {
+            scroll: Scroll::default(),
+            choice: Choice::all_of(&state),
+            is_due: true,
+            asked: None,
+            is_reading: false,
+            target: None,
+            diff: Read::Waiting,
+            rows: None,
+            stops: Vec::new(),
+        };
         Self {
             state,
             is_waiting: false,
@@ -115,7 +147,7 @@ impl Panes {
                 is_focus_due: true,
                 ..StepsPane::default()
             },
-            diff: DiffPane::default(),
+            diff,
         }
     }
 
@@ -125,9 +157,18 @@ impl Panes {
     }
 
     /// Shows the state as it is now, whoever changed it. One of another Pull request is dropped.
+    /// On another Step every change is shown (D-73).
     pub fn update(&mut self, state: PullRequestState) {
-        if state.id() == self.state.id() {
-            self.state = state;
+        if state.id() != self.state.id() {
+            return;
+        }
+        let before = self.state.walkthrough.marker();
+        self.state = state;
+        if self.state.walkthrough.marker() != before {
+            self.diff.choice = Choice::all_of(&self.state);
+            self.diff.target = None;
+            self.diff.scroll.back_to_top();
+            self.diff.is_due = true;
         }
     }
 
@@ -140,17 +181,13 @@ impl Panes {
         }
     }
 
-    /// Takes the diff of a Step. One of another Pull request or of another Step than was asked for
-    /// last is dropped, and so is why it can't be read.
-    pub fn read(
-        &mut self,
-        of: &PullRequestId,
-        step: StepNumber,
-        answer: Result<StepDiff, ReadError>,
-    ) {
-        if of == self.state.id() && Some(step) == self.diff.asked {
+    /// Takes the answer to [`Ask::diff`], with what was asked for. One to anything but what was
+    /// asked for last is dropped, and so is a second one to that (D-102).
+    pub fn read(&mut self, wanted: &DiffAsk, answer: Result<StepDiff, ReadError>) {
+        if self.diff.is_reading && self.diff.asked.as_ref() == Some(wanted) {
+            self.diff.is_reading = false;
             self.diff.diff = match answer {
-                Ok(diff) => Read::Done(diff),
+                Ok(diff) => Read::Done(diff, wanted.hidden.clone()),
                 Err(error) => Read::Failed(error.to_string()),
             };
             self.diff.rows = None;
@@ -170,29 +207,62 @@ impl Panes {
     }
 
     /// Draws the diff of the current Step in all the room there is, and takes its keys. It asks
-    /// for the diff when the Step is another one.
+    /// for the diff when the Step is another one or another choice of its changes is shown.
     pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) {
-        let marker = self.state.walkthrough.marker();
-        if self.diff.asked.replace(marker) != Some(marker) {
-            self.diff.scroll.back_to_top();
-            self.ask_for_the_diff(ask);
-        }
+        self.ask_if_due(ask);
         for key in keys(ui, &self.diff.stops) {
             // Before the diff is there, a key would scroll it when it comes.
             if !self.walks(key, ask) && self.diff.rows.is_some() {
                 self.diff.scroll.press(key);
             }
         }
-        if diff::show(self, ui) {
-            self.ask_for_the_diff(ask);
+        let pressed = diff::show(self, ui);
+        if pressed.is_empty() {
+            return;
         }
+        for press in pressed {
+            let pane = &mut self.diff;
+            match press {
+                Pressed::Again => pane.asked = None,
+                Pressed::Switch(id) => pane.choice.switch(&id),
+                Pressed::All => pane.choice.show_all(),
+                Pressed::Only(id) => {
+                    pane.choice.show_only(&id);
+                    pane.target = Some(id);
+                }
+            }
+            pane.is_due = true;
+        }
+        self.ask_if_due(ask);
+        // The other parts of the window may have been drawn with what was shown before.
+        ui.ctx().request_repaint();
     }
 
-    fn ask_for_the_diff(&mut self, ask: &mut dyn Ask) {
-        self.diff.diff = Read::Waiting;
-        self.diff.rows = None;
-        let marker = self.state.walkthrough.marker();
-        ask.diff(self.state.id(), marker, &BTreeSet::new(), Extent::Context);
+    /// Asks for the diff of the current Step as you want to see it, unless that is what was asked
+    /// for last.
+    fn ask_if_due(&mut self, ask: &mut dyn Ask) {
+        if !std::mem::take(&mut self.diff.is_due) {
+            return;
+        }
+        let wanted = DiffAsk {
+            of: self.state.id().clone(),
+            step: self.state.walkthrough.marker(),
+            hidden: self.diff.choice.hidden().clone(),
+            extent: Extent::Context,
+        };
+        let asked = self.diff.asked.as_ref();
+        if asked == Some(&wanted) {
+            return;
+        }
+        // The lines of another choice stay until there are others, those of another Step don't.
+        let is_of_the_step = asked.is_some_and(|asked| asked.step == wanted.step);
+        if !is_of_the_step || !matches!(self.diff.diff, Read::Done(..)) {
+            self.diff.diff = Read::Waiting;
+            self.diff.rows = None;
+        }
+        self.diff.is_reading = true;
+        ask.diff(&wanted);
+        self.diff.asked = Some(wanted);
     }
 
     /// Goes to another Step if it is a key for that.

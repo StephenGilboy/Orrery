@@ -3,8 +3,8 @@
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
 use egui::{
-    Color32, CornerRadius, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, Visuals,
-    WidgetInfo, vec2,
+    Color32, CornerRadius, Event, FontId, Key, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+    Visuals, WidgetInfo, vec2,
 };
 
 use crate::look;
@@ -64,18 +64,60 @@ pub(crate) enum Look {
     Dim,
 }
 
+/// The height of a small button.
+pub(super) const SMALL: f32 = 24.0;
+/// The height of the letters of a small button, and what is free beside them.
+const IN_SMALL: (f32, f32) = (13.0, 20.0);
+
 /// A button with this name, which can show other words. A press while it is dim is none.
 pub(crate) fn button(ui: &mut Ui, name: &str, shown: &str, look: Look) -> Response {
+    let text = |color| plain(shown, look::text(14.0), color);
+    button_with(ui, name, text, look, |text| text + vec2(28.0, 20.0))
+}
+
+/// A button that is no higher than a row of text needs.
+pub(super) fn small_button(ui: &mut Ui, name: &str, look: Look) -> Response {
+    let text = |color| plain(name, look::text(IN_SMALL.0), color);
+    button_with(ui, name, text, look, |text| {
+        vec2(text.x + IN_SMALL.1, SMALL)
+    })
+}
+
+/// How wide a small button with this name is.
+pub(super) fn small_width(ui: &Ui, name: &str) -> f32 {
+    let text = plain(name, look::text(IN_SMALL.0), look::TEXT);
+    ui.painter().layout_job(text).size().x + IN_SMALL.1
+}
+
+/// Whether it was pressed just now. A key that is held down presses it once.
+pub(super) fn is_pressed(ui: &Ui, response: &Response) -> bool {
+    let is_held = |event: &Event| {
+        matches!(
+            event,
+            Event::Key {
+                key: Key::Space | Key::Enter,
+                repeat: true,
+                ..
+            }
+        )
+    };
+    response.clicked() && !ui.input(|input| input.events.iter().any(is_held))
+}
+
+fn button_with(
+    ui: &mut Ui,
+    name: &str,
+    text: impl Fn(Color32) -> LayoutJob,
+    look: Look,
+    size: impl Fn(Vec2) -> Vec2,
+) -> Response {
     let (fill, line, color) = match look {
         Look::Main => (look::MAIN_BUTTON, look::MAIN_BUTTON, look::PANE),
         Look::Other => (look::PANE, look::SECONDARY_TEXT, look::TEXT),
         Look::Dim => (look::TILE, look::TILE, look::SECONDARY_TEXT),
     };
-    let galley = ui
-        .painter()
-        .layout_job(plain(shown, look::text(14.0), color));
-    let size = galley.size() + vec2(28.0, 20.0);
-    let (room, response) = ui.allocate_exact_size(size, Sense::click());
+    let galley = ui.painter().layout_job(text(color));
+    let (room, response) = ui.allocate_exact_size(size(galley.size()), Sense::click());
     let painter = ui.painter();
     let corners = CornerRadius::same(ROUND);
     painter.rect(

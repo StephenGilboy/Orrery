@@ -1,0 +1,165 @@
+//! Which changes of the current Step are shown (D-73). Only the window holds it, and it changes
+//! nothing but what you look at.
+
+use std::collections::BTreeSet;
+
+use service::api::{PullRequestState, changes_in};
+use service::map::BlockId;
+
+/// The changes of one Step, and which of them are hidden.
+pub(super) struct Choice {
+    /// In the order of the diff.
+    changes: Vec<BlockId>,
+    /// Always some of these.
+    hidden: BTreeSet<BlockId>,
+}
+
+impl Choice {
+    /// Everything in the Step that the Marker is on.
+    pub(super) fn all_of(state: &PullRequestState) -> Self {
+        let marker = state.walkthrough.marker();
+        let mut steps = state.opened.steps.as_slice().iter();
+        let step = steps.find(|step| step.number() == marker);
+        let files = step.map_or(&[][..], |step| step.files());
+        let changes = files.iter().flat_map(changes_in);
+        Self {
+            changes: changes.map(|change| change.id).collect(),
+            hidden: BTreeSet::new(),
+        }
+    }
+
+    /// Whether there is more than one change, so that one can be hidden.
+    pub(super) fn is_there(&self) -> bool {
+        self.changes.len() > 1
+    }
+
+    pub(super) fn hidden(&self) -> &BTreeSet<BlockId> {
+        &self.hidden
+    }
+
+    pub(super) fn count(&self) -> usize {
+        self.changes.len()
+    }
+
+    pub(super) fn shown(&self) -> usize {
+        self.changes.len() - self.hidden.len()
+    }
+
+    /// Hides this change, or shows it again. Nothing happens if it is none of the Step.
+    pub(super) fn switch(&mut self, id: &BlockId) {
+        if !self.is_there() || !self.changes.contains(id) {
+            return;
+        }
+        if !self.hidden.remove(id) {
+            self.hidden.insert(id.clone());
+        }
+    }
+
+    pub(super) fn show_all(&mut self) {
+        self.hidden.clear();
+    }
+
+    /// Hides all but this change of the Step.
+    pub(super) fn show_only(&mut self, id: &BlockId) {
+        let others = self.changes.iter().filter(|change| *change != id);
+        self.hidden = others.cloned().collect();
+    }
+
+    /// The change after the only one that is shown, or the first if another number of them is.
+    pub(super) fn next(&self) -> Option<&BlockId> {
+        match self.only_one() {
+            Some(at) => self.changes.get(at + 1),
+            None => self.changes.first(),
+        }
+    }
+
+    /// The change before the only one that is shown, or the last if another number of them is.
+    pub(super) fn previous(&self) -> Option<&BlockId> {
+        match self.only_one() {
+            Some(at) => self.changes.get(at.checked_sub(1)?),
+            None => self.changes.last(),
+        }
+    }
+
+    fn only_one(&self) -> Option<usize> {
+        let mut changes = self.changes.iter();
+        let first = changes.position(|change| !self.hidden.contains(change));
+        first.filter(|_| self.shown() == 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use service::api::RepoPath;
+
+    use super::*;
+
+    fn id(i: usize) -> BlockId {
+        BlockId::file(&RepoPath::new(&format!("{i}")).unwrap())
+    }
+
+    /// So many changes, of which the digits of this number say whether each is shown.
+    fn choice(count: usize, shown: u32) -> Choice {
+        let hidden = (0..count).filter(|i| shown >> i & 1 == 0);
+        Choice {
+            changes: (0..count).map(id).collect(),
+            hidden: hidden.map(id).collect(),
+        }
+    }
+
+    /// Which are shown after going to this one.
+    fn after(choice: &mut Choice, to: Option<BlockId>) -> Vec<usize> {
+        if let Some(to) = to {
+            choice.show_only(&to);
+        }
+        (0..choice.count())
+            .filter(|i| !choice.hidden().contains(&id(*i)))
+            .collect()
+    }
+
+    #[test]
+    fn next_and_previous_go_on_from_a_single_one_and_start_over_from_any_other_number() {
+        for shown in 0_u32..256 {
+            let mut its = choice(8, shown);
+            let at = (shown.count_ones() == 1).then(|| shown.trailing_zeros() as usize);
+            let to = its.next().cloned();
+            assert_eq!(
+                after(&mut its, to),
+                [at.map_or(0, |at| (at + 1).min(7))],
+                "{shown:b}"
+            );
+            let mut its = choice(8, shown);
+            let to = its.previous().cloned();
+            let expected = at.map_or(7, |at| at.saturating_sub(1));
+            assert_eq!(after(&mut its, to), [expected], "{shown:b}");
+        }
+        assert_eq!(choice(8, 1 << 7).next(), None);
+        assert_eq!(choice(8, 1).previous(), None);
+    }
+
+    #[test]
+    fn a_change_is_hidden_and_shown_again_and_another_one_than_those_of_the_step_is_not() {
+        let mut its = choice(3, 0b111);
+        its.switch(&id(1));
+        assert_eq!((its.shown(), its.count()), (2, 3));
+        assert!(its.hidden().contains(&id(1)));
+        its.switch(&id(3));
+        assert_eq!(its.shown(), 2);
+        its.switch(&id(1));
+        assert_eq!(its.shown(), 3);
+        its.switch(&id(0));
+        its.switch(&id(2));
+        its.show_all();
+        assert_eq!(its.shown(), 3);
+    }
+
+    #[test]
+    fn with_fewer_than_two_changes_none_can_be_hidden() {
+        for count in [0, 1] {
+            let mut its = choice(count, 0b11);
+            its.switch(&id(0));
+            assert_eq!((its.is_there(), its.shown()), (false, count));
+        }
+        assert!(choice(2, 0b11).is_there());
+    }
+}
