@@ -13,6 +13,7 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [SVC-0003](../stories/SVC-0003-commands.md) | Commands and the Walkthrough | SVC-0001, CORE-0004 |
 | [SVC-0005](../stories/SVC-0005-queries.md) | Queries | SVC-0003, CORE-0009 |
 | [SVC-0004](../stories/SVC-0004-narrator-socket.md) | The socket for the Narrator | SVC-0005, MCP-0002 |
+| [SVC-0006](../stories/SVC-0006-openings-in-order.md) | Openings in the order they were asked for | SVC-0004 |
 
 ## Later chunks
 
