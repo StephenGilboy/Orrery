@@ -105,7 +105,7 @@ fn tell_line(line: &DiffLine) -> String {
     };
     let number =
         |line: Option<LineNumber>| line.map_or(".".to_owned(), |line| line.get().to_string());
-    let (old, new) = (number(line.mark.old()), number(line.mark.new()));
+    let (old, new) = (number(line.mark.old_line()), number(line.mark.new_line()));
     let end = if line.has_newline { "" } else { "\\" };
     format!("{old} {new} {sign}{}{end}", line.text)
 }
