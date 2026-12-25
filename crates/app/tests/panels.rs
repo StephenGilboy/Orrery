@@ -1255,6 +1255,14 @@ mod the_diff_pane {
         // As many letters, but one of them has two bytes.
         let more = window_with(&adding(&[&format!("{}é", &line[1..])])).diff();
         assert_eq!(more, ["src/lib.rs", "All of this file, +1 −0", missing]);
+        // The name of a Function counts too: 3 here, and 16 more. So do the lines around it.
+        let line = &line[..10_000_000 - 10 - (3 + 16) - (10 + 16) - 16 - (1 + 16)];
+        for (more, count) in [("", 5), ("x", 3)] {
+            let rows = [" fn one() {", &format!("+{line}{more}"), " }"];
+            let made = Made::new("src/lib.rs", 2, &[(1, &rows)]).function("one", "fn one() {");
+            let shown = window_with(&Making::of(vec![made])).diff();
+            assert_eq!(shown.len(), count, "{:?}", shown[1]);
+        }
     }
 
     #[test]

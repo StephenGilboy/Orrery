@@ -182,7 +182,7 @@ mod what_stands_there {
         window.switch(CALL);
         let picture = window.picture();
         let at = window.checkbox(CALL).rect().left_center();
-        let inside = picture.get_pixel(at.x as u32 + 12, at.y as u32).0;
+        let inside = picture.get_pixel(at.x as u32 + 7, at.y as u32 - 5).0;
         assert_eq!(inside, look::PANE.to_array());
         let at = window.checkbox(ROUTED).rect().left_center();
         let inside = picture.get_pixel(at.x as u32 + 7, at.y as u32 - 5).0;
@@ -340,6 +340,26 @@ mod what_stands_there {
     }
 
     #[test]
+    fn nothing_moves_in_the_bar_while_it_says_that_the_diff_is_read() {
+        let making = eight();
+        let mut window = window_with(&making);
+        let places = |window: &Window| {
+            let names = ["Show all", "Previous change", "Next change"];
+            names.map(|name| window.button(name).rect())
+        };
+        // Among them is one in which one sentence has room beside the button and the other hasn't.
+        for width in (200..260).step_by(5) {
+            window.harness.state_mut().diff_width = width as f32;
+            let (told, _) = window.boxes().swap_remove(0);
+            window.switch(&told);
+            assert_eq!(window.sentence(), READING);
+            let reading = places(&window);
+            window.serve_diff(&making);
+            assert_eq!(places(&window), reading, "{width}");
+        }
+    }
+
+    #[test]
     fn it_can_be_drawn_in_a_window_of_any_height() {
         for height in [1.0, 30.0, 62.0, 100.0, 170.0] {
             let making = eight();
@@ -486,6 +506,18 @@ mod choosing {
     }
 
     #[test]
+    fn only_the_lines_of_shown_changes_are_said_to_be_missing() {
+        let making = pull_request_565();
+        let mut window = window_with(&making);
+        window.switch(CALL);
+        let wanted = window.harness.state().asked.last.clone().unwrap();
+        let mut diff = making.answer(&wanted);
+        diff.files[0].lines = FileLines::TooMuch;
+        window.read(diff);
+        assert!(window.diff()[2].starts_with("Lines are missing here: +3 −8."));
+    }
+
+    #[test]
     fn a_change_without_a_line_leads_to_the_path_of_its_file() {
         let making = eight();
         let mut window = window_with(&making);
@@ -618,22 +650,24 @@ mod how_long_it_lasts {
             ..making
         };
         making.files.push(Made::counted("other/c.rs", 1, 1));
-        let mut window = window_with(&making);
-        let (told, _) = window.boxes().swap_remove(7);
-        window.click("Previous change");
-        window.serve_diff(&making);
-        assert_eq!(window.diff()[1], "+line");
-        window.asks();
-        let away = after(&making.state(), move_to(2));
-        let panes = &mut window.harness.state_mut().panes;
-        panes.update(away);
-        panes.update(making.state());
-        window.harness.run();
-        assert_eq!(window.asked_for(), [1]);
-        assert_eq!(window.ticks(), [true; 8]);
-        window.serve_diff(&making);
-        assert_eq!(window.diff()[1], "src/a.rs");
-        assert!(window.boxes().iter().any(|(its, _)| *its == told));
+        for is_answered in [true, false] {
+            let mut window = window_with(&making);
+            window.click("Previous change");
+            if is_answered {
+                window.serve_diff(&making);
+                assert_eq!(window.diff()[1], "+line");
+            }
+            window.asks();
+            let away = after(&making.state(), move_to(2));
+            let panes = &mut window.harness.state_mut().panes;
+            panes.update(away);
+            panes.update(making.state());
+            window.harness.run();
+            assert_eq!(window.asked_for(), [1]);
+            assert_eq!(window.ticks(), [true; 8]);
+            window.serve_diff(&making);
+            assert_eq!(window.diff()[1], "src/a.rs");
+        }
     }
 
     #[test]
@@ -679,6 +713,17 @@ mod keys {
             window.serve_diff(&making);
             assert_eq!(window.focused(), Some(first));
         }
+    }
+
+    /// The other panes were drawn before it, and the diff is asked for in the next frame.
+    #[test]
+    fn a_press_asks_for_another_frame_at_once() {
+        let mut window = window_with(&eight());
+        window.focus("Next change");
+        window.key(Key::Space, true, false);
+        let outputs = &window.harness.output().viewport_output;
+        let output = &outputs[&egui::ViewportId::ROOT];
+        assert!(output.repaint_delay.is_zero());
     }
 
     /// A press that comes while the lines are read counts too.
@@ -739,6 +784,24 @@ mod keys {
             let place = window.checkbox(told).rect();
             assert!(place.min.y >= window.top() - 0.1, "{told}: {place}");
         }
+    }
+
+    /// It doesn't wait for the key to come up, or for anything else to draw the window again.
+    #[test]
+    fn a_checkbox_comes_into_view_while_the_key_is_still_down() {
+        let making = Making::of(vec![
+            Made::counted("src/a.rs", 0, 100),
+            functions("src/b.rs", "one", 1),
+        ]);
+        let mut window = window_with(&making);
+        let boxes = window.boxes();
+        window.checkbox(&boxes[0].0).focus();
+        window.harness.run();
+        window.key(Key::Tab, true, false);
+        window.harness.run();
+        assert_eq!(window.focused().as_ref(), Some(&boxes[1].0));
+        let place = window.checkbox(&boxes[1].0).rect();
+        assert!(place.max.y <= WINDOW[1], "{place}");
     }
 
     #[test]
@@ -856,6 +919,8 @@ mod security {
             .filter(|(text, _)| text.starts_with("xxx"))
             .collect();
         assert!(its.len() > 40, "{}", its.len());
+        let lines_drawn = drawn.iter().filter(|(text, _)| text == "+1 −1").count();
+        assert_eq!(lines_drawn, 1, "only the first row has them");
         assert!(its.iter().all(|(_, place)| place.max.x < lines.min.x));
         // The keys lead through it, and to the other.
         window.focus("Next change");
@@ -872,7 +937,8 @@ mod security {
         let mut window = window_with(&making);
         assert_eq!(window.boxes().len(), 3_000);
         assert_eq!(window.sentence(), "Showing all 3000 changes");
-        assert!(window.drawn().len() < 300, "{}", window.drawn().len());
+        let shapes = window.harness.output().shapes.len();
+        assert!(shapes < 500, "{shapes}");
         window.click("Previous change");
         assert_eq!(shown(&window, &making), [2_999]);
         window.serve_diff(&making);

@@ -114,13 +114,12 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
     );
     let below = room.with_min_y(end.min(room.max.y));
     if let Read::Done(..) = diff.diff {
-        let id = pane.id.with(walk.marker());
         lines(
             diff,
             &mut fonts.code,
             &mut ui,
             below,
-            id,
+            pane.id,
             &mut stops,
             &mut pressed,
         );
@@ -160,7 +159,7 @@ fn lines(
     letters: &mut Letters,
     ui: &mut Ui,
     room: Rect,
-    of_step: Id,
+    pane_id: Id,
     stops: &mut Vec<Id>,
     pressed: &mut Vec<Pressed>,
 ) {
@@ -236,7 +235,7 @@ fn lines(
                 .with_min_y(top_of(its.start))
                 .with_max_y(top_of(its.end));
             let is_shown = !choice.hidden().contains(id);
-            let checkbox = ui.interact(place, of_step.with(i), Sense::click());
+            let checkbox = ui.interact(place, pane_id.with(i), Sense::click());
             checkbox.widget_info(|| {
                 WidgetInfo::selected(Role::CheckBox, true, is_shown, told_change(file, change))
             });

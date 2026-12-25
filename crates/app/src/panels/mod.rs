@@ -233,8 +233,8 @@ impl Panes {
             }
             pane.is_due = true;
         }
-        self.ask_if_due(ask);
-        // The other parts of the window may have been drawn with what was shown before.
+        // The next frame asks for it. The other parts of the window may have been drawn with what
+        // was shown before.
         ui.ctx().request_repaint();
     }
 
