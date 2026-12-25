@@ -211,6 +211,14 @@ fn the_first_file_that_does_not_fit_and_those_after_it_are_without_lines() {
     // The third would fit, but one can't tell then why the second is left out.
     assert_eq!(has_lines(&diff, 23 + 28), [true, false, false]);
     assert_eq!(has_lines(&diff, 22), [false, false, false]);
+
+    // Nor are the words about the File free, which can hold another path.
+    let mut moved = two("abcdefghij");
+    let from = RepoPath::new("0123456789").unwrap();
+    moved.files[0].status = FileStatus::Renamed { from };
+    let more = "moved from 0123456789".len();
+    assert_eq!(has_lines(&moved, all + more), [true, true, true]);
+    assert_eq!(has_lines(&moved, all + more - 1), [true, true, false]);
 }
 
 #[test]

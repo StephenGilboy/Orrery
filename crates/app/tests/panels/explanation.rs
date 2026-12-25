@@ -187,6 +187,21 @@ mod security {
     }
 
     #[test]
+    fn it_is_no_stop_for_tab_and_a_click_on_it_is_one_on_the_pane() {
+        let mut window = window_with(HOSTILE);
+        window.press(Key::Tab);
+        // Back can't be missed: it is the next control below the list.
+        assert_eq!(window.focused().as_deref(), Some("Back"));
+        let told = told_in_frame(&window).1;
+        let at = window.place_of(&told).center();
+        window.harness.hover_at(at);
+        window.harness.drag_at(at);
+        window.harness.drop_at(at);
+        window.harness.run();
+        assert_eq!(window.focused().as_deref(), Some("Steps"));
+    }
+
+    #[test]
     fn whatever_it_says_the_diff_and_the_steps_are_the_same_as_without_it() {
         let making = pull_request_565();
         let mut without = window(making.state());
@@ -320,6 +335,24 @@ mod without_lines {
     }
 
     #[test]
+    fn a_long_reason_is_whole_and_in_the_pane() {
+        let mut window = window(pull_request_565().state());
+        let id = window.harness.state().state.id().clone();
+        let folder = "/a/long/way/down".repeat(20);
+        let error = service::api::RepoError::NotARepository(folder.clone().into());
+        let panes = &mut window.harness.state_mut().panes;
+        panes.read(&id, step(1), Err(error.into()));
+        window.harness.run();
+        let place = window.place_of(&format!(
+            "The diff can't be read: {folder} is not a git checkout"
+        ));
+        assert!(
+            place.max.x <= WINDOW[0] - 19.0 && place.height() > 60.0,
+            "{place}"
+        );
+    }
+
+    #[test]
     fn with_the_focus_on_try_again_the_arrows_walk() {
         let mut window = window(pull_request_565().state());
         let id = window.harness.state().state.id().clone();
@@ -408,6 +441,7 @@ mod without_lines {
             diff.files[0].lines = FileLines::NoHunks(NoHunks::Empty);
             window.read(diff);
             assert_eq!(window.diff(), [CALLS, words, "An empty file."]);
+            assert_eq!(window.color_of("An empty file."), look::SECONDARY_TEXT);
             let color = window.color_of(words.split('[').next().unwrap());
             assert_eq!(color, look::SECONDARY_TEXT);
             assert_eq!(window.color_of(CALLS), look::TEXT);

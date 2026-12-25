@@ -95,9 +95,10 @@ impl Rows {
                 rows.push(diff, Item::Space, widths, &mut sizes);
             }
             rows.push(diff, Item::Path(file), widths, &mut sizes);
-            let path = its.path.as_str().len();
-            left = left.map(|left| left.saturating_sub(path));
-            if words::happened(&its.status).is_some() {
+            let happened = words::happened(&its.status);
+            let paths = its.path.as_str().len() + happened.as_ref().map_or(0, String::len);
+            left = left.map(|left| left.saturating_sub(paths));
+            if happened.is_some() {
                 rows.push(diff, Item::Happened(file), widths, &mut sizes);
             }
             match &its.lines {
