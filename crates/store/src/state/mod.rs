@@ -3,6 +3,7 @@
 //!
 //! What an event replaces and what a slot table may hold is the Core's to say (D-10, D-82).
 
+mod aside;
 mod error;
 mod file;
 mod recent;
@@ -25,19 +26,42 @@ pub struct State {
     connection: Connection,
 }
 
+/// A state file that can be used, and what became of those that couldn't.
+#[derive(Debug)]
+pub struct Opened {
+    /// The one to use.
+    pub state: State,
+    /// Every damaged one that is in the folder, whenever it was set aside. The last is the
+    /// newest.
+    pub set_aside: Vec<PathBuf>,
+}
+
+/// The events of a Pull request, as far as they can be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredEvents {
+    /// In the order they were added.
+    pub events: Vec<Event>,
+    /// How many Openeds can't be read. A mark can then count that shouldn't, or not count.
+    pub unreadable_opened: usize,
+    /// How many marks, Narrations and Marker moves can't be read.
+    pub unreadable_others: usize,
+}
+
 impl State {
-    /// Opens the state file in this folder, and makes it if there is none. The folder has to be
-    /// there.
-    pub fn open(folder: &Path) -> Result<Self, StateError> {
-        let connection = file::open(folder).map_err(|error| unavailable(folder, error))?;
-        Ok(Self {
-            folder: folder.to_owned(),
-            connection,
-        })
+    /// Opens the state file in this folder, which has to be there, and makes it if there is none.
+    /// A damaged one is set aside first, and an older one is migrated. The checkout's path is
+    /// written into it, for a person who looks at the folder.
+    ///
+    /// One that a newer Orrery made is [`StateError::NewerSchema`].
+    pub fn open(folder: &Path, repository: &Path) -> Result<Opened, StateError> {
+        let (connection, set_aside) = file::open(folder, repository)?;
+        let folder = folder.to_owned();
+        let state = Self { folder, connection };
+        Ok(Opened { state, set_aside })
     }
 
-    /// The events of a Pull request, in the order they were added.
-    pub fn events(&self, of: &PullRequestId) -> Result<Vec<Event>, StateError> {
+    /// The events of a Pull request. Those that can't be read any more are only counted.
+    pub fn events(&self, of: &PullRequestId) -> Result<StoredEvents, StateError> {
         self.read(of)
             .map_err(|error| unavailable(&self.folder, error))
     }
@@ -70,18 +94,36 @@ impl State {
         }
     }
 
-    fn read(&self, of: &PullRequestId) -> Result<Vec<Event>, Box<dyn Error>> {
-        let mut select = self
-            .connection
-            .prepare("SELECT event FROM events WHERE base = ?1 AND head = ?2 ORDER BY id")?;
+    fn read(&self, of: &PullRequestId) -> Result<StoredEvents, Box<dyn Error>> {
+        let mut select = self.connection.prepare(
+            "SELECT subject, event FROM events WHERE base = ?1 AND head = ?2 ORDER BY id",
+        )?;
         let mut rows = select.query(params![of.base.as_str(), of.head.as_str()])?;
-        let mut events = Vec::new();
+        let mut stored = StoredEvents {
+            events: Vec::new(),
+            unreadable_opened: 0,
+            unreadable_others: 0,
+        };
         while let Some(row) = rows.next()? {
-            // The JSON's own error can quote Narration, so it is not passed on.
-            let event = serde_json::from_slice(row.get_ref(0)?.as_bytes()?);
-            events.push(event.map_err(|_| "an event can't be read")?);
+            let subject = row.get_ref(0)?.as_bytes_or_null()?;
+            // An error of the JSON can quote Narration, so nothing is told of it.
+            let event = serde_json::from_slice(row.get_ref(1)?.as_bytes()?).ok();
+            // A wrong letter would put a mark on another Step.
+            let agrees = |event: &Event| {
+                let own = event.subject().map(|own| own.to_string());
+                own.as_ref().map(String::as_bytes) == subject
+            };
+            match event.filter(agrees) {
+                Some(event) => stored.events.push(event),
+                None if subject.is_none() => stored.unreadable_opened += 1,
+                None => stored.unreadable_others += 1,
+            }
         }
-        Ok(events)
+        let (opened, others) = (stored.unreadable_opened, stored.unreadable_others);
+        if opened + others > 0 {
+            log::warn!(folder:? = self.folder, opened, others; "events can't be read");
+        }
+        Ok(stored)
     }
 
     fn write<'a>(

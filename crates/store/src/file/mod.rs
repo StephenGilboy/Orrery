@@ -15,7 +15,7 @@ const OWNER_ONLY: u32 = 0o600;
 /// one of its files.
 pub(crate) struct Locked {
     real: PathBuf,
-    _lock: File,
+    lock: File,
 }
 
 impl Locked {
@@ -25,12 +25,17 @@ impl Locked {
         let real = fs::canonicalize(folder)?;
         let lock = File::open(&real)?;
         lock.lock()?;
-        Ok(Self { real, _lock: lock })
+        Ok(Self { real, lock })
     }
 
     /// The path of a file in it.
     pub(crate) fn at(&self, name: &str) -> PathBuf {
         self.real.join(name)
+    }
+
+    /// Returns once the names in it are on the disk as they are now.
+    pub(crate) fn sync(&self) -> std::io::Result<()> {
+        self.lock.sync_all()
     }
 }
 
@@ -105,7 +110,7 @@ fn has_parts(transaction: &Transaction, parts: &[&str]) -> rusqlite::Result<bool
 
 /// Whether SQLite gives up because of what is in the file. A header with a wrong bit can make it
 /// say any of these.
-fn is_damage(error: &(dyn Error + 'static)) -> bool {
+pub(crate) fn is_damage(error: &(dyn Error + 'static)) -> bool {
     let error = error.downcast_ref::<rusqlite::Error>();
     let code = error.and_then(rusqlite::Error::sqlite_error);
     code.is_some_and(|error| {
@@ -129,11 +134,9 @@ pub(crate) fn is_there(path: &Path) -> Result<bool, Box<dyn Error>> {
 
 /// Lays empty tables out in a file that was just created, in place. A journal that a crash left
 /// there belongs to no new file, and SQLite removes it only beside an empty one (D-79).
-pub(crate) fn lay_out(connection: &Connection, schema: &Schema) -> rusqlite::Result<()> {
+pub(crate) fn lay_out(transaction: &Transaction, schema: &Schema) -> rusqlite::Result<()> {
     let (parts, version) = (schema.parts.join("; "), schema.version);
-    connection.execute_batch(&format!(
-        "BEGIN IMMEDIATE; {parts}; PRAGMA user_version = {version}; COMMIT"
-    ))
+    transaction.execute_batch(&format!("{parts}; PRAGMA user_version = {version}"))
 }
 
 /// Creates an empty file that only its owner can read. Refuses a path where anything stands.
