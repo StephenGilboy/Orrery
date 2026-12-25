@@ -1,7 +1,7 @@
 ---
 id: FU-0052
 picked_up_by: "APP-0004"
-status: "open"
+status: "done"
 ---
 
 `Problem::place` in the Core promises a path "with odd bytes escaped". The problems of a tree keep to that. Those of a File with parse errors (`crates/service/src/snapshot/gathered.rs`) and those of manifests (`crates/index/src/packages/problems.rs`) have the path as it is.

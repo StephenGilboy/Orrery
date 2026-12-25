@@ -4,6 +4,8 @@
 
 #[path = "panels/answers.rs"]
 mod answers;
+#[path = "panels/changes.rs"]
+mod changes;
 #[path = "panels/explanation.rs"]
 mod explanation;
 
@@ -25,7 +27,8 @@ use service::api::queries::{ReadError, StepDiff};
 use service::api::{Extent, PullRequestId, PullRequestState};
 use service::map::BlockId;
 
-use answers::{CALLS, Made, Making, after, pull_request_565, step};
+use answers::{CALLS, Made, Making, pull_request_565};
+use changes::{after, step};
 
 /// The window of the design page.
 const WINDOW: [f32; 2] = [1440.0, 900.0];

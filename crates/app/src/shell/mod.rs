@@ -2,19 +2,21 @@
 //!
 //! It shows what it is told and asks for what you want. It never waits for an answer.
 
+mod answers;
 mod bar;
 mod chooser;
 mod first;
 mod list;
+mod opening;
+mod presses;
 mod words;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use egui::accesskit::Live;
+use egui::text::LayoutJob;
 use egui::{Rect, Response, Sense, Ui, UiBuilder};
-use service::api::HistoryEntry;
-use service::api::commands::OpenRepositoryError;
-use service::api::queries::CommitsError;
+use service::api::{CommitId, HistoryEntry};
 
 use crate::look;
 use crate::panels::draw::{self, fit, write};
@@ -30,8 +32,8 @@ const STATUS_ROWS: usize = 4;
 /// What the window asks for. It returns at once: every answer comes later, by a call on the
 /// [`Shell`].
 ///
-/// The openings have to start in the service in the order they are asked for here, because the
-/// Shell goes by that order when an answer comes late.
+/// The openings and what calls them off have to start in the service in the order they are asked
+/// for here, because the Shell goes by that order when an answer comes late.
 pub trait AskShell {
     /// Lets you choose a folder. [`Shell::chosen`] has to be called once for it.
     fn choose_folder(&mut self);
@@ -41,6 +43,16 @@ pub trait AskShell {
 
     /// Reads the newest 30 Commits of the open Repository. [`Shell::listed`] has the answer.
     fn history(&mut self, asked: Asked);
+
+    /// Finds the Commit that this text names. [`Shell::found`] has the answer.
+    fn find(&mut self, asked: Asked, text: &str);
+
+    /// Opens the Pull request that was merged as this Commit. [`Shell::pull_request_opened`] has
+    /// the answer.
+    fn open_pull_request(&mut self, asked: Asked, head: &CommitId);
+
+    /// Gives up whatever is being opened.
+    fn call_off(&mut self);
 }
 
 /// Tells one ask from another. A later one is greater.
@@ -57,8 +69,13 @@ pub struct Shell {
     /// Why what you asked for last didn't work.
     refusal: Option<String>,
     repository: Option<OpenRepository>,
-    /// Whether what a screen is there for takes the focus when it is drawn next.
-    is_focus_due: bool,
+    pull_request: Option<OpenPullRequest>,
+    /// Whether you are on the list although a Pull request is open.
+    is_on_list: bool,
+    /// What is typed in the field for an id or a number.
+    typed: String,
+    /// What takes the focus when the screen is drawn next.
+    focus_due: Option<Focus>,
     fonts: Fonts,
 }
 
@@ -72,8 +89,35 @@ struct Fonts {
 /// The one thing that is waited for, beside the list.
 struct Waiting {
     asked: Asked,
-    /// What is said of it.
-    words: String,
+    wanted: Wanted,
+}
+
+enum Wanted {
+    /// A Repository to open, and what is said of it.
+    Repository(String),
+    /// The Commit that this text names.
+    Commit(String),
+    PullRequest(Picked),
+}
+
+/// A Pull request that you chose to open.
+struct Picked {
+    head: CommitId,
+    /// Its number, such as `#565`, or the start of its id.
+    name: String,
+    /// Its title, if it is on the list.
+    title: Option<String>,
+    /// What gets the focus if it can't be opened.
+    from: Focus,
+}
+
+/// What takes the focus on a screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    /// What the screen is there for.
+    Main,
+    /// The Commits, on the list.
+    Rows,
 }
 
 /// The Repository that the service has open.
@@ -86,18 +130,40 @@ struct OpenRepository {
     list: List,
 }
 
+/// The Pull request that the service has open.
+struct OpenPullRequest {
+    asked: Asked,
+    name: String,
+}
+
 /// The newest Commits, as far as they are there.
 enum List {
     Reading,
     Read {
         commits: Vec<HistoryEntry>,
-        /// Which of them is selected. There is none without a Commit.
-        selected: usize,
-        /// How high the rows' place was when the selected one was last brought into view.
-        in_view_at: f32,
+        place: Place,
     },
     /// Why they can't be listed.
     Failed(String),
+}
+
+/// Where you are in the list.
+struct Place {
+    /// Which Commit is selected. There is none without a Commit.
+    selected: usize,
+    /// How high the rows' place was when it was drawn last.
+    height: f32,
+    /// Whether the selected row was in view then.
+    is_in_view: bool,
+}
+
+/// What you want when you press something.
+enum Press {
+    ChooseFolder,
+    Open(Picked),
+    Find,
+    ToList,
+    ToPullRequest,
 }
 
 impl Default for Shell {
@@ -115,81 +181,15 @@ impl Shell {
             waiting: None,
             refusal: None,
             repository: None,
-            is_focus_due: true,
+            pull_request: None,
+            is_on_list: false,
+            typed: String::new(),
+            focus_due: Some(Focus::Main),
             fonts: Fonts {
                 small: Letters::new(look::code(12.0)),
                 text: Letters::new(look::text(14.0)),
                 name: Letters::new(look::title(17.0)),
             },
-        }
-    }
-
-    /// Takes the folder that you chose, or none if you closed the chooser.
-    pub fn chosen(&mut self, folder: Result<Option<PathBuf>, NoChooser>, ask: &mut dyn AskShell) {
-        self.is_choosing = false;
-        match folder {
-            Ok(None) => {}
-            Ok(Some(folder)) => {
-                let asked = self.wait(words::opening(&words::path(&folder)));
-                ask.open_repository(asked, &folder);
-            }
-            Err(error) => self.refusal = Some(error.to_string()),
-        }
-    }
-
-    /// Takes the answer to [`AskShell::open_repository`]. One that opened is what the service has
-    /// open now, so it is shown unless a newer one opened, whatever is waited for.
-    pub fn repository_opened(
-        &mut self,
-        asked: Asked,
-        checkout: &Path,
-        answer: Result<(), OpenRepositoryError>,
-        ask: &mut dyn AskShell,
-    ) {
-        let is_waited_for = self.waiting.as_ref().is_some_and(|it| it.asked == asked);
-        if let Err(error) = answer {
-            if is_waited_for {
-                self.waiting = None;
-                self.refusal = Some(words::repository_not_opened(checkout, &error));
-            }
-            return;
-        }
-        if self
-            .repository
-            .as_ref()
-            .is_some_and(|open| open.asked > asked)
-        {
-            return;
-        }
-        if is_waited_for {
-            self.waiting = None;
-        }
-        self.refusal = None;
-        self.is_focus_due = true;
-        let list_asked = self.next();
-        self.repository = Some(OpenRepository {
-            asked,
-            name: words::name_of(checkout),
-            list_asked,
-            list: List::Reading,
-        });
-        ask.history(list_asked);
-    }
-
-    /// Takes the answer to [`AskShell::history`]. Only the list that was asked for last counts.
-    pub fn listed(&mut self, asked: Asked, answer: Result<Vec<HistoryEntry>, CommitsError>) {
-        let Some(open) = &mut self.repository else {
-            return;
-        };
-        if open.list_asked == asked {
-            open.list = match answer {
-                Ok(commits) => List::Read {
-                    commits,
-                    selected: 0,
-                    in_view_at: 0.0,
-                },
-                Err(error) => List::Failed(words::not_listed(&error)),
-            };
         }
     }
 
@@ -199,42 +199,56 @@ impl Shell {
         let mut ui = ui.new_child(UiBuilder::new().max_rect(room));
         draw::set_up(&mut ui);
         ui.painter().rect_filled(room, 0, look::PANE);
-        let is_pressed = if self.repository.is_some() {
-            list::show(self, &mut ui, room)
-        } else {
+        let press = if self.repository.is_none() {
             first::show(self, &mut ui, room)
+        } else if self.is_opening() {
+            opening::show(self, &mut ui, room)
+        } else if self.pull_request.is_some() && !self.is_on_list {
+            self.show_pull_request(&mut ui, room)
+        } else {
+            list::show(self, &mut ui, room)
         };
-        if is_pressed && !self.is_choosing {
-            self.is_choosing = true;
-            self.refusal = None;
-            ask.choose_folder();
+        if let Some(press) = press {
+            self.press(press, ask);
         }
+    }
+
+    /// Whether the screen is the one that says which Pull request is opening.
+    fn is_opening(&self) -> bool {
+        let wanted = self.waiting.as_ref().map(|waiting| &waiting.wanted);
+        matches!(wanted, Some(Wanted::PullRequest(_)))
+    }
+
+    fn show_pull_request(&mut self, ui: &mut Ui, room: Rect) -> Option<Press> {
+        let open = self.repository.as_ref()?;
+        let top = room.with_max_y(room.min.y + bar::HEIGHT);
+        let buttons = ["Pick another pull request"];
+        let [another] = bar::show(ui, top, &mut self.fonts, &open.name, buttons);
+        self.focus(&another, None);
+        another.clicked().then_some(Press::ToList)
     }
 
     /// Writes what goes on, or else what went wrong, if anything does or did.
     fn write_status(&mut self, ui: &mut Ui) {
         let (text, color) = match (&self.waiting, &self.refusal) {
-            (Some(waiting), _) => (&waiting.words, look::SECONDARY_TEXT),
+            (Some(waiting), _) => (&waiting.wanted.told(), look::SECONDARY_TEXT),
             (None, Some(refusal)) => (refusal, look::REMOVED_TEXT),
             (None, None) => return,
         };
         write_aloud(ui, &mut self.fonts.text, text, color);
     }
 
-    /// Gives the focus to what a screen is there for, once.
-    fn focus(&mut self, main: &Response) {
-        if std::mem::take(&mut self.is_focus_due) {
-            main.request_focus();
-            // The line around it is drawn in the next frame, which nothing else may ask for.
-            main.ctx.request_repaint();
-        }
-    }
-
-    /// From now on this is what is waited for, in place of what was.
-    fn wait(&mut self, words: String) -> Asked {
-        let asked = self.next();
-        self.waiting = Some(Waiting { asked, words });
-        asked
+    /// Gives the focus to what a screen is there for, once, or to the Commits if they are there
+    /// and it is due to them.
+    fn focus(&mut self, main: &Response, rows: Option<&Response>) {
+        let to = match self.focus_due.take() {
+            Some(Focus::Main) => main,
+            Some(Focus::Rows) => rows.unwrap_or(main),
+            None => return,
+        };
+        to.request_focus();
+        // The line around it is drawn in the next frame, which nothing else may ask for.
+        to.ctx.request_repaint();
     }
 
     fn next(&mut self) -> Asked {
@@ -243,11 +257,27 @@ impl Shell {
     }
 }
 
+impl Wanted {
+    /// What is said while it is waited for.
+    fn told(&self) -> String {
+        match self {
+            Self::Repository(what) => words::opening(what),
+            Self::Commit(text) => words::looking_for(text),
+            Self::PullRequest(picked) => words::opening(&picked.name),
+        }
+    }
+}
+
 /// Writes a text that a screen reader says by itself when it appears.
 fn write_aloud(ui: &mut Ui, letters: &mut Letters, text: &str, color: egui::Color32) {
     let job = letters.drawn(ui, text, color);
     let width = ui.available_width();
-    let line = write(ui, fit(job, width, STATUS_ROWS), &told(text));
+    write_aloud_as(ui, fit(job, width, STATUS_ROWS), &told(text));
+}
+
+/// The same with a look of its own.
+fn write_aloud_as(ui: &mut Ui, job: LayoutJob, told: &str) {
+    let line = write(ui, job, told);
     ui.ctx().accesskit_node_builder(line.id, |node| {
         node.set_live(Live::Polite);
     });
