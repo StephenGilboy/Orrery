@@ -47,7 +47,7 @@ class Refuses(unittest.TestCase):
                 self.assert_refused(f"---\na: 1\n{line}\n---\n".encode(), f"line 3: {FORM}")
 
     def test_given_a_wrong_line_in_a_list_then_its_number_is_told(self):
-        for line in ("   - b", " - b", "  -b", "    b", "  - ", "- b"):
+        for line in ("   - b", " - b", "  -b", "    b", "  -  b", "- b"):
             with self.subTest(line):
                 self.assert_refused(f"---\nkey:\n  - a\n{line}\n---\n".encode(), f"line 4: {FORM}")
 

@@ -21,7 +21,7 @@ fail() {
 # The names of the steps, in order: the fixed ones, one a suite and one a spike.
 steps() {
   local folder
-  printf '%s\n' settings format lint lint-escapes process-ban dependencies secrets tests scripts
+  printf '%s\n' settings backlog format lint lint-escapes process-ban dependencies secrets tests scripts
   for folder in development/scripts/tests/*/; do
     folder=$(basename "$folder")
     if [[ $folder != '*' && $folder != __pycache__ ]]; then echo "suite:$folder"; fi
@@ -34,6 +34,7 @@ steps() {
 run_step() {
   case $1 in
     settings) python3 -I development/gate/settings.py ;;
+    backlog) python3 -I development/scripts/backlog-lint.py ;;
     format) cargo fmt --all --check ;;
     # The second run sees the code that is there only when a feature is off.
     lint) cargo clippy --workspace --all-targets --all-features --locked -- -D warnings \

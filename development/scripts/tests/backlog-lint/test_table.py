@@ -51,10 +51,10 @@ class Table(BacklogCase):
         self.assertEqual(self.readiness(), f"# Readiness\n\n{BEGIN}\n\n{HEAD}{first}{second}{layout}{window}{tenth}\n{END}\n")
 
     def test_given_markers_that_are_not_one_pair_then_it_is_refused_and_not_written(self):
-        for text in ("", BEGIN, END, f"{END}\n{BEGIN}", table(ROWS) + BEGIN, table(ROWS) + END, table(ROWS).replace("do not edit", "edit")):
+        for text in ("", BEGIN, END, f"{END}\n{BEGIN}", table(ROWS) + BEGIN, table(ROWS) + f"\nA note on {END}", table(ROWS).replace("do not edit", "edit")):
             with self.subTest(text):
                 self.write(READINESS, text)
-                found = f"{READINESS}: the table stands between one line {BEGIN} and one line {END} after it"
+                found = f"{READINESS}: the table stands between one {BEGIN} and one {END} after it"
                 self.assertEqual(self.lint("--write"), (1, [found], ""))
                 self.assertEqual(self.readiness(), text)
 

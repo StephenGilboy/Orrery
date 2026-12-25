@@ -36,7 +36,7 @@ class Fields(BacklogCase):
         for field in (
             "id", "context", "epic", "title", "type", "wave", "branch", "model_tier",
             "paths", "depends_on", "decisions", "blocked_by_oq", "acceptance", "tasks",
-        ):  # fmt: skip
+        ):
             with self.subTest(field):
                 self.story(WINDOW, **{field: None})
                 self.assert_found(f"{WINDOW}: {field} is missing")
@@ -68,6 +68,7 @@ class Fields(BacklogCase):
             ("title", '""', "title is empty or a list"),
             ("title", "[a]", "title is empty or a list"),
             ("wave", "two", "wave is a whole number"),
+            ("wave", "2 or 3", "wave is a whole number"),
             ("wave", "[1]", "wave is a whole number"),
             ("wave", "²", "wave is a whole number"),
             ("wave", '""', "wave is a whole number"),
@@ -75,10 +76,11 @@ class Fields(BacklogCase):
             ("paths", "[]", f"paths {filled}"),
             ("paths", "a.rs", f"paths {filled}"),
             ("acceptance", "[]", f"acceptance {filled}"),
-            ("acceptance", '\n  - ""', f"acceptance {filled}"),
+            ("acceptance", '\n  - It works\n  - ""', f"acceptance {filled}"),
             ("tasks", "[]", f"tasks {filled}"),
             ("security", "[]", f"security {filled}"),
             ("depends_on", "CORE-0001", "depends_on is a list of ids like CORE-0001, or []"),
+            ("depends_on", "[CORE-00012]", "depends_on is a list of ids like CORE-0001, or []"),
             ("depends_on", "[CORE-1]", "depends_on is a list of ids like CORE-0001, or []"),
             ("decisions", "D-01", "decisions is a list of numbers like D-07, or []"),
             ("decisions", "[D-01, 10]", "decisions is a list of numbers like D-07, or []"),
@@ -110,7 +112,7 @@ class Fields(BacklogCase):
                 self.assert_found(f"{WINDOW}: id is the epic and four digits, like CORE-0001")
 
     def test_given_a_file_with_no_slug_then_its_name_is_refused(self):
-        for name in ("APP-0002", "APP-0002-", "APP-0002-Second", "APP-0002-a--b"):
+        for name in ("APP-0002", "APP-0002-", "APP-0002-Second", "APP-0002-a--b", "APP-0002-a.md"):
             with self.subTest(name):
                 path = f"{STORIES}/{name}.md"
                 self.write(path, story("APP-0002-x", branch=f"story/{name}"))
@@ -147,13 +149,13 @@ class References(BacklogCase):
 
     def test_given_a_heading_that_is_not_the_names_number_then_the_file_is_named(self):
         path = f"{OURS}/D-0011-new.md"
-        for text in ("### D-10 New [E]\n", "No heading\n", "### D-11 New [E]\n\n### D-12 Newer [E]\n", "Text\n### D-110 New\n"):
+        for text in ("### D-10 New [E]\n", "No heading\n", "### D-11 New [E]\n\n### D-12 Newer [E]\n", "Text\n### D-110 New\n", "See ### D-11 New\n"):
             with self.subTest(text):
                 self.write(path, text)
                 self.assert_found(f"{path}: its one heading of the form ### D-nn is D-11, as the file is named")
 
     def test_given_a_decision_file_with_another_name_then_the_form_is_told(self):
-        for name in ("D-11-new.md", "D-0011.md", "notes.md", "D-0011-New.md"):
+        for name in ("D-11-new.md", "D-0011.md", "notes.md", "D-0011-New.md", "D-0011-new.md.md"):
             with self.subTest(name):
                 self.write(f"{OURS}/{name}", "### D-11 New [E]\n")
                 self.assert_found(f"{OURS}/{name}: a decision's file is named D-<four digits>-<slug>.md")
@@ -185,17 +187,17 @@ class References(BacklogCase):
         )
 
     def test_given_two_loops_with_a_common_link_then_the_second_shows_when_the_first_is_mended(self):
-        self.story(MODEL, depends_on="[CORE-0002]")
-        self.story(LAYOUT, depends_on="[CORE-0001, APP-0001]")
         self.story(WINDOW, depends_on="[CORE-0001]")
+        self.story(MODEL, depends_on="[APP-0001, CORE-0002]")
+        self.story(LAYOUT, depends_on="[APP-0001]")
         code, first, _ = self.lint()
         self.assertEqual((code, len(first)), (1, 1), first)
-        short = "CORE-0001, CORE-0002, CORE-0001" in first[0]
-        self.story(LAYOUT, depends_on="[APP-0001]" if short else "[CORE-0001]")
+        long = "CORE-0002" in first[0]
+        self.story(MODEL, depends_on="[APP-0001]" if long else "[CORE-0002]")
         code, second, _ = self.lint()
         self.assertEqual((code, len(second)), (1, 1), second)
-        self.assertIn("a loop", second[0])
-        self.assertNotEqual(first, second)
+        both = [f"{WINDOW}: a loop, each depends on the next: APP-0001, CORE-0001, {rest}APP-0001" for rest in ("", "CORE-0002, ")]
+        self.assertEqual(sorted([*first, *second]), sorted(both))
 
 
 class Unreadable(BacklogCase):
