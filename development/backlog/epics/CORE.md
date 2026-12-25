@@ -22,14 +22,28 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Open questions are in `requirements/open-questions.md`.
 
+### Zoom 1: into a function
+
+| Chunk | Epic | Outcome | Known | Decide first |
+| --- | --- | --- | --- | --- |
+| Groups of Packages | CORE, then APP | Packages are grouped into Applications under your names | Slice 1a draws 32 Blocks and the root. Packages get a new place once | Open question 6 |
+| The Scene of the zoom | CORE | Each level holds the next, and everything in it has one place that it keeps | The Scene is a tree, and the slot table is keyed by parent and child (D-61) | How a Function keeps its place when Entry points come between it and its Application in Zoom 2. The Orchestrator decides |
+| The inside of a Function, before and after | CORE | The steps inside a changed Function at both Commits, and which of them changed | #565, read by hand: in `claims_for_routed` one Scope took the place of a filter | Nothing |
+
 ### Milestone 1b: show what it reaches
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
 | Reach, Boundary and Guard | CORE | From a Function change: its callers to a set depth, each Boundary crossed and the Guard on it | For #565, read by hand: `claims_for_call` and `check_call` end in `claims_for_routed` | Open question 13 |
 | A fourth Step | CORE | “What it reaches”, after “What changed” | The Reading order already names it | Nothing |
-| Groups of Packages | CORE, then APP | Packages are grouped under your names | Slice 1a draws 32 Blocks and the root | Open question 6 |
 | Renamed Functions | CORE | A renamed Function is shown as one change | Slice 1a shows a removal and an addition | Open question 7 |
+
+### Zoom 2: all five levels
+
+| Chunk | Epic | Outcome | Known | Decide first |
+| --- | --- | --- | --- | --- |
+| Links written down by hand | CORE | A link that can't be read from the code is written down, checked against the Snapshot and drawn dashed | Cadence hands `callMotif` to the MCP library, which calls it back. D-04 does the same for a Path | Open question 11, since such a file has the same home |
+| Links between Applications | CORE | Code used in one Application and placed in another is a link, and Functions that only pass a call on are folded into it | Between Cadence and `check_call` three Functions do that. It needs the call edges of 1b | Open question 20 |
 
 ### Milestone 2: Score strip on a real path
 
@@ -45,7 +59,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | Run and Stand-in | CORE | Inputs, outputs and the comparison of two results | Both terms are reserved in the Glossary | Open question 15 |
 | Stand-ins for impure Functions | CORE, then SVC | A Function that reads a store or calls a binding runs against a stand-in | D-06 puts these after the pure ones | Open question 16 |
 
-### Milestone 4: request walkthrough, and Town
+### Milestone 4: request walkthrough
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
