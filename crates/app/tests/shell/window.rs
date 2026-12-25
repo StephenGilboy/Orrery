@@ -271,6 +271,19 @@ impl Window {
         self.harness.run();
     }
 
+    /// Presses these in one frame, as in a window that is slow.
+    pub fn press_at_once(&mut self, keys: &[Key]) {
+        let events = keys.iter().map(|key| egui::Event::Key {
+            key: *key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        self.harness.input_mut().events.extend(events);
+        self.harness.run();
+    }
+
     pub fn press_with(&mut self, modifiers: Modifiers, key: Key) {
         self.harness.key_press_modifiers(modifiers, key);
         self.harness.run();

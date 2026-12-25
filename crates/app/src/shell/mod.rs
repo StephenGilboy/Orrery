@@ -210,8 +210,6 @@ impl Shell {
         };
         if let Some(press) = press {
             self.press(press, ask);
-            // What it leads to is drawn in the next frame, which nothing else may ask for.
-            ui.ctx().request_repaint();
         }
     }
 

@@ -50,9 +50,12 @@ pub(super) fn show<const N: usize>(
             .layout(egui::Layout::left_to_right(egui::Align::Min)),
     );
     place.spacing_mut().item_spacing.x = GAP;
-    // Each keeps its id, and so the focus, when another one comes in beside it.
+    // Each keeps its id by its place from the right, and so the focus, when another one comes in
+    // at the left or its name changes.
+    let mut from_right = N;
     buttons.map(|button| {
-        let its = UiBuilder::new().scope_id(Id::unique(("bar", button)));
+        from_right -= 1;
+        let its = UiBuilder::new().scope_id(Id::unique(("bar", from_right)));
         let its = place.scope_builder(its, |ui| draw::button(ui, button, button, Look::Other));
         its.inner
     })

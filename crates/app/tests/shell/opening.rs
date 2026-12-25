@@ -80,6 +80,26 @@ mod choosing {
     }
 
     #[test]
+    fn return_opens_the_row_that_was_selected_when_it_was_pressed() {
+        let mut window = Window::with(commits(30));
+        window.tab_to("Commits");
+        window.press_at_once(&[Key::ArrowDown, Key::Enter, Key::ArrowDown]);
+        assert_eq!(window.told(), ["Opening #128", "Change 128"]);
+    }
+
+    #[test]
+    fn an_empty_field_is_looked_for_too_and_the_answer_says_what_an_id_needs() {
+        let mut window = Window::with(commits(3));
+        window.press(Key::Enter);
+        let Ask::Find(asked, text) = window.asked_one() else {
+            panic!("it is not looked for");
+        };
+        assert_eq!(text, "");
+        window.found(asked, Err(repo(RepoError::TooShort(text))));
+        assert!(window.tells("An id needs at least four characters."));
+    }
+
+    #[test]
     fn a_commit_without_a_number_is_called_by_the_start_of_its_id() {
         let mut window = Window::with(vec![commit(7, "Written on main")]);
         window.click_row("Written on main, 0000007");
@@ -475,6 +495,38 @@ mod late_answers {
     }
 
     #[test]
+    fn a_failure_that_was_given_up_is_told_nowhere_when_nothing_is_waited_for() {
+        let nothing = ["polyphony", "Pick a pull request", FIELD];
+        let mut window = Window::with(commits(30));
+        let asked = window.find("#565");
+        window.open_row(ROW_129);
+        window.press(Key::Escape);
+        window.found(asked, Err(CommitsError::NoRepository));
+        assert_eq!(window.told(), nothing);
+
+        let asked = window.choose_while_there("/code/other");
+        window.open_row(ROW_129);
+        window.press(Key::Escape);
+        let error = service::api::commands::OpenRepositoryError::CalledOff;
+        window.repository(asked, "/code/other", Err(error));
+        assert_eq!(window.told(), nothing);
+    }
+
+    #[test]
+    fn of_two_lists_the_one_that_was_asked_for_last_counts() {
+        let mut window = with_one_open();
+        window.click("Back to #128");
+        window.click(PICK);
+        let older = window.list_asked();
+        window.click("Back to #128");
+        window.click(PICK);
+        let newer = window.list_asked();
+        window.list(newer, Ok(commits(31)));
+        window.list(older, Ok(commits(30)));
+        assert_eq!(window.rows().len(), 31);
+    }
+
+    #[test]
     fn a_repository_that_opened_ends_a_find_whenever_it_was_asked_for() {
         let mut window = Window::with(commits(30));
         let repository = window.choose("/code/other");
@@ -626,6 +678,17 @@ mod late_answers {
         assert_eq!(window.buttons(), [PICK]);
         window.click(PICK);
         assert!(window.buttons().contains(&"Back to #129".to_owned()));
+    }
+
+    #[test]
+    fn the_way_back_keeps_the_focus_when_it_leads_to_another_one() {
+        let mut window = with_one_open();
+        let asked = window.open_row(ROW_129);
+        window.press(Key::Escape);
+        window.tab_to("Back to #128");
+        window.pull_request(asked, Ok(pull_request("Change 129 (#129)", 'c')));
+        assert_eq!(window.focused().as_deref(), Some("Back to #129"));
+        assert!(window.has_a_ring());
     }
 
     #[test]
