@@ -4,7 +4,7 @@ use std::path::Path;
 
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::CommitsError;
-use service::api::{CommitError, CommitId, Problem, PullRequestNumber, RepoError};
+use service::api::{CommitError, CommitId, Problem, PullRequestId, PullRequestNumber, RepoError};
 use service::open::OpenError;
 
 /// How many letters of a path are shown. A longer one loses its start.
@@ -37,6 +37,11 @@ pub(super) fn looking_for(text: &str) -> String {
 /// What a Pull request is called: its number, or the start of its id if it has none.
 pub(super) fn name_of_pull_request(number: Option<PullRequestNumber>, head: &CommitId) -> String {
     number.map_or_else(|| short(head), |number| format!("#{number}"))
+}
+
+/// From which Commit to which, such as `ca7b004 → bafd109`.
+pub(super) fn commits(id: &PullRequestId) -> String {
+    format!("{} → {}", short(&id.base), short(&id.head))
 }
 
 /// A path, or the end of it with `…` in place of what is missing.

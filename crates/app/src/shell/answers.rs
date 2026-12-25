@@ -2,10 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
-use service::api::queries::CommitsError;
-use service::api::{CommitId, HistoryEntry, PullRequestState};
+use service::api::commands::{CommandError, OpenPullRequestError, OpenRepositoryError};
+use service::api::queries::{CommitsError, ReadError, StepDiff};
+use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
+use service::steps::StepNumber;
 
+use super::window::Window;
 use super::{
     AskShell, Asked, Focus, List, NoChooser, OpenPullRequest, OpenRepository, Place, Shell, Wanted,
     words,
@@ -144,10 +146,42 @@ impl Shell {
         }
         let summary = &state.opened.summary;
         let name = words::name_of_pull_request(summary.message.number, &summary.id.head);
-        self.pull_request = Some(OpenPullRequest { asked, name });
+        self.pull_request = Some(OpenPullRequest {
+            asked,
+            name,
+            window: Window::new(state),
+        });
         if self.take_wanted(asked).is_some() {
             self.typed.clear();
             self.go_to_pull_request();
+        }
+    }
+
+    /// Shows the open Pull request as it is now, whoever changed it. One that isn't open here is
+    /// dropped, so this has to be called with the newest state after [`Self::pull_request_opened`]
+    /// too.
+    pub fn update(&mut self, state: PullRequestState) {
+        if let Some(open) = &mut self.pull_request {
+            open.window.update(state);
+        }
+    }
+
+    /// Takes the answer to a command, as [`Panes::answered`](crate::panels::Panes::answered) does.
+    pub fn answered(&mut self, of: &PullRequestId, answer: Result<(), CommandError>) {
+        if let Some(open) = &mut self.pull_request {
+            open.window.panes.answered(of, answer);
+        }
+    }
+
+    /// Takes the diff of a Step, as [`Panes::read`](crate::panels::Panes::read) does.
+    pub fn read(
+        &mut self,
+        of: &PullRequestId,
+        step: StepNumber,
+        answer: Result<StepDiff, ReadError>,
+    ) {
+        if let Some(open) = &mut self.pull_request {
+            open.window.panes.read(of, step, answer);
         }
     }
 

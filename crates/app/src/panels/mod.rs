@@ -64,6 +64,8 @@ struct Fonts {
 #[derive(Default)]
 struct StepsPane {
     scroll: Scroll,
+    /// Whether the list of the Steps takes the focus when it is drawn next.
+    is_focus_due: bool,
     /// The Step that was the current one when it was last drawn.
     drawn: Option<StepNumber>,
     /// Whether the message for Claude was copied while on this Step.
@@ -109,9 +111,17 @@ impl Panes {
                 title: Letters::new(look::title(23.0)),
                 code: Letters::new(look::code(diff::SIZE)),
             },
-            steps: StepsPane::default(),
+            steps: StepsPane {
+                is_focus_due: true,
+                ..StepsPane::default()
+            },
             diff: DiffPane::default(),
         }
+    }
+
+    /// Takes the focus when they are drawn next, as after they were away.
+    pub(crate) fn take_the_focus(&mut self) {
+        self.steps.is_focus_due = true;
     }
 
     /// Shows the state as it is now, whoever changed it. One of another Pull request is dropped.
