@@ -270,6 +270,23 @@ mod naming {
     }
 
     #[test]
+    fn a_method_of_a_class_that_is_only_declared_counts_like_one_of_an_interface() {
+        check(&[
+            ("class A { m(a: B): void; m(a: any) {} }", "A.m A.m#2"),
+            ("declare class A { m(): void; }", "A.m"),
+            ("abstract class A { abstract get x(): B; }", "A.x"),
+        ]);
+    }
+
+    #[test]
+    fn a_name_that_is_empty_keeps_its_quotes() {
+        check(&[
+            ("run({ \"\"() {} });", "\"\""),
+            ("const o = { '': () => 1 };", "o.''"),
+        ]);
+    }
+
+    #[test]
     fn a_name_in_another_script_is_kept_as_written() {
         assert_eq!(names("const größe = { $名_: () => 1 };"), ["größe.$名_"]);
     }
