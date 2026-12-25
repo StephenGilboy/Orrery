@@ -39,6 +39,20 @@ fn with_map(state: PullRequestState, scene: Scene) -> PullRequestState {
     }
 }
 
+impl Window {
+    /// Answers the diff of #565 that was asked for last.
+    fn serve_diff(&mut self) {
+        let making = pull_request_565();
+        let ask = match self.panes_asked().pop() {
+            Some(PaneAsk::Diff(of, number)) => wanted(&of, number),
+            Some(PaneAsk::Part(ask)) => ask,
+            other => panic!("no diff is asked for: {other:?}"),
+        };
+        let diff = making.answer(&ask);
+        self.answer(|shell, _| shell.read(&ask, Ok(diff)));
+    }
+}
+
 /// The window with this open.
 fn with(state: &PullRequestState) -> Window {
     let mut window = Window::with(commits(30));
@@ -78,6 +92,12 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
 
     let text = "The claims carry the one scope that the called tool requires.";
     window.answer(|shell, _| shell.update(narrated(&state, text)));
+    // As in `development/design/one-change-at-a-time.png`.
+    window.tab_to("Map");
+    window.press(Key::PageDown);
+    window.press(Key::Space);
+    window.serve_diff();
+    assert!(window.tells("Showing 1 of 2 changes"));
     window.assert_matches_stored("window");
 }
 
@@ -332,6 +352,193 @@ fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
         "Steps",
     ];
     assert_eq!(stops, expected);
+}
+
+mod one_change {
+    use super::*;
+
+    const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
+    const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
+    const CALL_ON_MAP: &str = "claims_for_call, doc comment changed";
+    const ROUTED_ON_MAP: &str = "claims_for_routed, body changed";
+
+    /// #565 with its diff, and the focus on `claims_for_call` on the map.
+    fn on_call() -> Window {
+        let mut window = with(&state_565());
+        window.serve_diff();
+        window.tab_to("Map");
+        window.press(Key::PageDown);
+        assert_eq!(window.on_map().as_deref(), Some(CALL_ON_MAP));
+        window
+    }
+
+    /// Both panes say the same of the two changes: whether each is shown.
+    fn assert_shown(window: &Window, [call, routed]: [bool; 2]) {
+        let map = [(CALL_ON_MAP, call), (ROUTED_ON_MAP, routed)];
+        for (words, is_shown) in map {
+            let hidden = format!("{words}, hidden");
+            assert_eq!(window.map_tells(words), is_shown, "{words}");
+            assert_eq!(window.map_tells(&hidden), !is_shown, "{words}");
+        }
+        assert_eq!(
+            [CALL, ROUTED].map(|name| window.is_ticked(name)),
+            [call, routed]
+        );
+    }
+
+    #[test]
+    fn space_on_a_function_hides_its_change_in_both_panes_and_the_same_again_shows_it() {
+        let mut window = on_call();
+        window.press(Key::Space);
+        assert_shown(&window, [false, true]);
+        let asked = window.panes_asked();
+        let [PaneAsk::Part(ask)] = &asked[..] else {
+            panic!("one diff is asked for: {asked:?}")
+        };
+        let hidden: Vec<_> = ask.hidden.iter().map(ToString::to_string).collect();
+        assert!(
+            hidden.len() == 1 && hidden[0].ends_with("claims_for_call"),
+            "{hidden:?}"
+        );
+        window.press(Key::ArrowRight);
+        window.press(Key::Space);
+        assert_shown(&window, [false, false]);
+        window.press(Key::Space);
+        window.press(Key::ArrowLeft);
+        window.press(Key::Space);
+        assert_shown(&window, [true, true]);
+        assert_eq!(window.asked(), []);
+    }
+
+    #[test]
+    fn a_checkbox_or_a_button_of_the_bar_hides_it_on_the_map_too() {
+        let mut window = on_call();
+        window.click("Next change");
+        assert_shown(&window, [true, false]);
+        window.press(Key::Space);
+        assert_shown(&window, [false, true]);
+        window.press(Key::Tab);
+        window.press(Key::Space);
+        assert_shown(&window, [true, true]);
+    }
+
+    #[test]
+    fn two_presses_in_one_frame_change_nothing_and_ask_for_nothing() {
+        let mut window = on_call();
+        window.panes_asked();
+        window.press_at_once(&[Key::Space, Key::Space]);
+        assert_shown(&window, [true, true]);
+        assert_eq!(window.panes_asked(), []);
+    }
+
+    #[test]
+    fn after_a_press_both_panes_agree_in_the_next_frame_and_then_nothing_more_is_drawn() {
+        let mut window = on_call();
+        let before = window.frames();
+        window.press_at_once(&[Key::Space]);
+        assert_shown(&window, [false, true]);
+        assert!(
+            window.frames() - before <= 3,
+            "{}",
+            window.frames() - before
+        );
+    }
+
+    #[test]
+    fn space_on_what_is_no_change_of_this_step_does_nothing() {
+        let mut window = on_call();
+        window.panes_asked();
+        // A test of Step 2, the File of this one and its Package.
+        window.press(Key::ArrowDown);
+        let of_another_step = window.on_map().unwrap();
+        assert!(of_another_step.ends_with(", test"), "{of_another_step}");
+        window.press(Key::Space);
+        for _ in 0..2 {
+            window.press(Key::PageUp);
+            window.press(Key::Space);
+        }
+        assert_shown(&window, [true, true]);
+        assert_eq!(window.panes_asked(), []);
+    }
+
+    /// Nor does it change where the diff is about to go.
+    #[test]
+    fn space_on_what_is_no_change_of_this_step_leaves_the_diff_on_its_way_to_a_change() {
+        for (goes_astray, fails) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut window = on_call();
+            // So low that not all of a change fits.
+            window.resize([1440.0, 420.0]);
+            window.panes_asked();
+            window.click("Previous change");
+            window.tab_to("Map");
+            if fails {
+                let asked = window.panes_asked();
+                let [PaneAsk::Part(ask)] = asked.as_slice() else {
+                    panic!("one diff is asked for: {asked:?}")
+                };
+                let ask = ask.clone();
+                window.answer(move |shell, _| shell.read(&ask, Err(ReadError::NotOpen)));
+            }
+            if goes_astray {
+                window.press(Key::ArrowDown);
+                assert!(window.on_map().unwrap().ends_with(", test"));
+                window.press(Key::Space);
+            }
+            if fails {
+                window.click("Try again");
+            }
+            window.serve_diff();
+            // The diff starts at the change, below the path.
+            assert!(!window.tells(CALLS), "{goes_astray}, {fails}");
+        }
+    }
+
+    #[test]
+    fn the_only_change_of_a_step_cannot_be_hidden_on_the_map() {
+        let rows = ["-    old", "+    new"];
+        let rows = [&[" fn claims_for_call() {"][..], &rows, &[" }"]].concat();
+        let calls = Made::new(CALLS, 20, &[(5, &rows)]);
+        let calls = calls.function("claims_for_call", "fn claims_for_call() {");
+        let state = Making::of(vec![calls]).state();
+        let mut window = with(&with_map(state, scenes::pull_request_565()));
+        window.panes_asked();
+        window.tab_to("Map");
+        window.press(Key::PageDown);
+        assert_eq!(window.on_map().as_deref(), Some(CALL_ON_MAP));
+        window.press(Key::Space);
+        assert!(window.map_tells(CALL_ON_MAP));
+        assert_eq!(window.panes_asked(), []);
+    }
+
+    #[test]
+    fn on_another_step_everything_is_shown_in_both_panes() {
+        let state = state_565();
+        let mut window = on_call();
+        window.press(Key::Space);
+        window.answer(|shell, _| {
+            shell.update(after(&state, Command::MoveMarker(step(2))));
+        });
+        window.answer(|shell, _| shell.update(state.clone()));
+        window.serve_diff();
+        assert_shown(&window, [true, true]);
+    }
+
+    #[test]
+    fn a_narration_and_the_way_to_the_list_and_back_leave_it_as_it_is() {
+        let mut window = on_call();
+        window.press(Key::Space);
+        window.answer(|shell, _| shell.update(narrated(&state_565(), "Here it is.")));
+        assert_shown(&window, [false, true]);
+        window.click(PICK);
+        window.click("Back to #565");
+        assert_shown(&window, [false, true]);
+        // Opened again it shows everything.
+        window.click(PICK);
+        let asked = window.open_row(ROW_128);
+        window.pull_request(asked, Ok(state_565()));
+        window.serve_diff();
+        assert_shown(&window, [true, true]);
+    }
 }
 
 #[test]

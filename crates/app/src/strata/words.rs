@@ -8,12 +8,13 @@ use super::marks;
 /// Said when no Block is selected.
 pub(super) const NOTHING: &str = "Nothing is selected";
 
-/// The full name of a Block and its state, such as `claims_for_routed, body changed`.
-pub(super) fn name_and_state(block: &Block, is_of_the_step: bool) -> String {
+/// The full name of a Block and its state, such as `claims_for_routed, body changed, hidden`.
+pub(super) fn name_and_state(block: &Block, is_of_the_step: bool, is_hidden: bool) -> String {
     let name = marks::as_numbers(block.label.full());
     let state = state(block.state);
     let step = if is_of_the_step { ", in this step" } else { "" };
-    format!("{name}, {state}{step}")
+    let hidden = if is_hidden { ", hidden" } else { "" };
+    format!("{name}, {state}{hidden}{step}")
 }
 
 fn state(state: BlockState) -> String {

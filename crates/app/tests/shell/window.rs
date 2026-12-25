@@ -39,6 +39,8 @@ pub enum Ask {
 pub enum PaneAsk {
     Walk(PullRequestId, Command),
     Diff(PullRequestId, u32),
+    /// With some changes hidden.
+    Part(DiffAsk),
 }
 
 /// Writes down what is asked for.
@@ -51,12 +53,12 @@ impl app::panels::Ask for Notes {
     }
 
     fn diff(&mut self, wanted: &DiffAsk) {
-        assert_eq!(
-            *wanted,
-            super::changes::wanted(&wanted.of, wanted.step.get())
-        );
-        self.1
-            .push(PaneAsk::Diff(wanted.of.clone(), wanted.step.get()));
+        let whole = super::changes::wanted(&wanted.of, wanted.step.get());
+        self.1.push(if *wanted == whole {
+            PaneAsk::Diff(wanted.of.clone(), wanted.step.get())
+        } else {
+            PaneAsk::Part(wanted.clone())
+        });
     }
 }
 
@@ -180,6 +182,23 @@ impl Window {
         self.harness.get_by_role_and_label(role, name).rect()
     }
 
+    /// Whether the diff has this checkbox ticked.
+    pub fn is_ticked(&self, name: &str) -> bool {
+        let checkbox = self.harness.get_by_role_and_label(Role::CheckBox, name);
+        checkbox.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    }
+
+    /// Whether the map has a Block with this said of it.
+    pub fn map_tells(&self, words: &str) -> bool {
+        let mut items = self.harness.get_all_by_role(Role::ListBoxOption);
+        items.any(|item| item.accesskit_node().label().as_deref() == Some(words))
+    }
+
+    /// How many frames were drawn.
+    pub fn frames(&self) -> u64 {
+        self.harness.ctx.cumulative_frame_nr()
+    }
+
     /// The Block that is selected on the map.
     pub fn on_map(&self) -> Option<String> {
         let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
@@ -217,7 +236,7 @@ impl Window {
 
     /// Presses Tab until this has the focus.
     pub fn tab_to(&mut self, name: &str) {
-        for _ in 0..8 {
+        for _ in 0..20 {
             if self.focused().as_deref() == Some(name) {
                 return;
             }
@@ -320,13 +339,18 @@ impl Window {
 
     /// Presses these in one frame, as in a window that is slow.
     pub fn press_at_once(&mut self, keys: &[Key]) {
-        let events = keys.iter().map(|key| egui::Event::Key {
-            key: *key,
+        let event = |key, pressed| egui::Event::Key {
+            key,
             physical_key: None,
-            pressed: true,
+            pressed,
             repeat: false,
             modifiers: Modifiers::NONE,
-        });
+        };
+        // A key that isn't up again would count as held down.
+        let events = keys
+            .iter()
+            .map(|key| [true, false].map(|is| event(*key, is)));
+        let events = events.flatten();
         self.harness.input_mut().events.extend(events);
         self.harness.run();
     }

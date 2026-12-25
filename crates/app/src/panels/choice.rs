@@ -45,14 +45,16 @@ impl Choice {
         self.changes.len() - self.hidden.len()
     }
 
-    /// Hides this change, or shows it again. Nothing happens if it is none of the Step.
-    pub(super) fn switch(&mut self, id: &BlockId) {
+    /// Hides this change, or shows it again, and gives whether it did. Nothing happens if it is
+    /// none of the Step.
+    pub(super) fn switch(&mut self, id: &BlockId) -> bool {
         if !self.is_there() || !self.changes.contains(id) {
-            return;
+            return false;
         }
         if !self.hidden.remove(id) {
             self.hidden.insert(id.clone());
         }
+        true
     }
 
     pub(super) fn show_all(&mut self) {
@@ -140,15 +142,15 @@ mod tests {
     #[test]
     fn a_change_is_hidden_and_shown_again_and_another_one_than_those_of_the_step_is_not() {
         let mut its = choice(3, 0b111);
-        its.switch(&id(1));
+        assert!(its.switch(&id(1)));
         assert_eq!((its.shown(), its.count()), (2, 3));
         assert!(its.hidden().contains(&id(1)));
-        its.switch(&id(3));
+        assert!(!its.switch(&id(3)));
         assert_eq!(its.shown(), 2);
-        its.switch(&id(1));
+        assert!(its.switch(&id(1)));
         assert_eq!(its.shown(), 3);
-        its.switch(&id(0));
-        its.switch(&id(2));
+        assert!(its.switch(&id(0)));
+        assert!(its.switch(&id(2)));
         its.show_all();
         assert_eq!(its.shown(), 3);
     }
@@ -157,7 +159,7 @@ mod tests {
     fn with_fewer_than_two_changes_none_can_be_hidden() {
         for count in [0, 1] {
             let mut its = choice(count, 0b11);
-            its.switch(&id(0));
+            assert!(!its.switch(&id(0)));
             assert_eq!((its.is_there(), its.shown()), (false, count));
         }
         assert!(choice(2, 0b11).is_there());
