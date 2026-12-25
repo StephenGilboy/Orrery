@@ -14,6 +14,12 @@ pub enum FolderError {
     /// A file or a link stands where the folder should be.
     #[error("{} is not a folder", .0.display())]
     NotAFolder(PathBuf),
+    /// Another user could open it up or put other files in it.
+    #[error("the folder {} belongs to somebody else", .0.display())]
+    NotYours(PathBuf),
+    /// Others can enter it, or do more with it than its owner alone should.
+    #[error("the folder {} is open to others", .0.display())]
+    OpenToOthers(PathBuf),
     /// It can't be made, looked at or closed to others.
     #[error("the folder {} can't be used: {reason}", folder.display())]
     Unavailable {

@@ -1,18 +1,20 @@
 //! The app's own data folder (D-52, D-91).
 //!
 //! The window and the server for the Narrator both ask here, so that they agree on where it is.
-//! Nobody but its owner can enter a folder that comes from here.
+//! Nobody but its owner can enter a folder that comes from here, and its owner is whoever runs
+//! Orrery.
 
 mod error;
 
 use std::env;
 use std::ffi::OsString;
-use std::fs::{self, DirBuilder, Permissions};
+use std::fs::{self, DirBuilder, Metadata, Permissions};
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use rustix::process::geteuid;
 use sha2::{Digest, Sha256};
 
 pub use error::FolderError;
@@ -66,6 +68,15 @@ impl DataFolder {
         &self.0
     }
 
+    /// Looks again, and changes nothing: somebody may have opened it up since, or put another in
+    /// its place.
+    pub fn refuse_unless_closed(&self) -> Result<(), FolderError> {
+        if is_closed(&ours(&self.0)?) {
+            return Ok(());
+        }
+        Err(FolderError::OpenToOthers(self.0.clone()))
+    }
+
     /// The folder for the files that are kept of the Repository in this checkout, made if it
     /// isn't there. A checkout has the same one whichever path leads to it.
     pub fn of_repository(&self, checkout: &Path) -> Result<PathBuf, FolderError> {
@@ -96,17 +107,29 @@ fn folder_in(parent: &Path, name: &str) -> Result<PathBuf, FolderError> {
     Ok(folder)
 }
 
-/// Follows no link.
 fn close_to_others(folder: &Path) -> Result<(), FolderError> {
-    let fail = |error| unavailable(folder, &error);
-    let found = fs::symlink_metadata(folder).map_err(fail)?;
+    if is_closed(&ours(folder)?) {
+        return Ok(());
+    }
+    let closed = fs::set_permissions(folder, Permissions::from_mode(OWNER_ONLY));
+    closed.map_err(|error| unavailable(folder, &error))
+}
+
+/// What is known of a folder of this user. Refuses anything else, and follows no link.
+fn ours(folder: &Path) -> Result<Metadata, FolderError> {
+    let found = fs::symlink_metadata(folder).map_err(|error| unavailable(folder, &error))?;
     if !found.is_dir() {
         return Err(FolderError::NotAFolder(folder.to_owned()));
     }
-    if found.permissions().mode() & 0o7777 != OWNER_ONLY {
-        fs::set_permissions(folder, Permissions::from_mode(OWNER_ONLY)).map_err(fail)?;
+    // The superuser could close it, and its owner could open it again.
+    if found.uid() != geteuid().as_raw() {
+        return Err(FolderError::NotYours(folder.to_owned()));
     }
-    Ok(())
+    Ok(found)
+}
+
+fn is_closed(folder: &Metadata) -> bool {
+    folder.permissions().mode() & 0o7777 == OWNER_ONLY
 }
 
 fn unavailable(folder: &Path, error: &std::io::Error) -> FolderError {
