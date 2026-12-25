@@ -69,7 +69,8 @@ fn box_colour(seen: Seen) -> @location(0) vec4<f32> {
     // On a top only a few pixels deep the lines would leave nothing of the fill.
     let size = seen.face_size / pixel;
     let room = select(1e6, 0.25 * min(size.x, size.y), seen.fill.a > 0.0);
-    let ring = min(seen.style.w, 0.5 * room);
+    // But the ring that says it is selected always shows.
+    let ring = min(seen.style.w, max(0.5 * room, 1.0));
     if ring > 0.0 && nearest < ring { return vec4(1.0); }
     if nearest < ring + min(seen.style.x, room - ring) && in_dash { return seen.line; }
     if seen.fill.a == 0.0 { discard; }

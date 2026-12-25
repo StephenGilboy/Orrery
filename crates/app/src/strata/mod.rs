@@ -3,6 +3,7 @@
 //! It draws the Scene it is given and works out nothing about the change (D-11).
 
 mod camera;
+mod front;
 mod labels;
 mod legend;
 mod looks;
@@ -16,14 +17,15 @@ use std::sync::Arc;
 
 use egui::text::LayoutJob;
 use egui::{
-    Event, EventFilter, Galley, Key, Label, Rect, Response, Sense, Stroke, StrokeKind, Ui,
-    UiBuilder, Vec2, vec2,
+    Event, EventFilter, Galley, Key, Label, PointerButton, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, vec2,
 };
 use service::map::{BlockId, Scene};
 use service::steps::StepNumber;
 
 use crate::look;
 use camera::{Angle, Camera};
+use front::Front;
 use selection::{Selection, Way};
 
 pub use picture::set_up;
@@ -70,6 +72,8 @@ pub struct Strata {
     distance: f64,
     /// From where it looks.
     angle: Angle,
+    /// Whether the last click was on a Block, not counting those that quickly followed another.
+    is_block_clicked: bool,
 }
 
 impl Strata {
@@ -83,6 +87,7 @@ impl Strata {
             step,
             selection,
             angle: Angle::FIRST,
+            is_block_clicked: false,
         }
     }
 
@@ -107,7 +112,7 @@ impl Strata {
         inside.max.y -= NAME;
         // A click means what was there when it came.
         let before = self.camera(inside);
-        let is_activated = self.take_clicks(&map, before.as_ref()) | self.take_keys(ui, &map);
+        let is_activated = self.take_clicks(ui, &map, before.as_ref()) | self.take_keys(ui, &map);
         self.take_drag(&map);
         let camera = self.camera(inside);
 
@@ -118,9 +123,17 @@ impl Strata {
             let (scene, selected) = (&self.scene, self.selection.id());
             let pixels_per_point = ui.pixels_per_point();
             painter.add(picture::of(scene, selected, camera, pane, pixels_per_point));
-            labels::of_plates(&painter, scene, camera);
-            labels::of_blocks(&painter, scene, camera);
-            labels::of_the_step(&painter, scene, camera, &self.step);
+            let front = Front::new(scene, camera);
+            labels::of_plates(&painter, scene, camera, &front);
+            labels::of_blocks(&painter, scene, camera, &front);
+            if let Some(block) = scene
+                .blocks
+                .iter()
+                .find(|block| Some(&block.id) == selected)
+            {
+                labels::of_the_selected(&painter, scene, camera, &front, block);
+            }
+            labels::of_the_step(&painter, scene, camera, &front, &self.step, selected);
         }
         if map.has_focus() {
             let line = Stroke::new(1.0, look::SELECTED);
@@ -190,7 +203,7 @@ impl Strata {
 
     /// Turns the map with the pointer.
     fn take_drag(&mut self, map: &Response) {
-        if !map.dragged_by(egui::PointerButton::Primary) {
+        if !map.dragged_by(PointerButton::Primary) {
             return;
         }
         map.request_focus();
@@ -210,18 +223,39 @@ impl Strata {
     }
 
     /// Selects the Block that was clicked. Whether it was a double click on one.
-    fn take_clicks(&mut self, map: &Response, camera: Option<&Camera>) -> bool {
+    ///
+    /// The first click of two can move the map, so the ones after it select nothing.
+    fn take_clicks(&mut self, ui: &Ui, map: &Response, camera: Option<&Camera>) -> bool {
         // egui calls Return and Space on what has the focus a click too, but not this.
-        if !map.clicked_by(egui::PointerButton::Primary) {
+        if !map.clicked_by(PointerButton::Primary) {
             return false;
         }
         map.request_focus();
-        let at = map.interact_pointer_pos().zip(camera);
-        let block = at.and_then(|(at, camera)| camera.block_at(&self.scene, at));
-        if let Some(block) = block {
-            self.selection.select(block);
+        let is_first = !map.double_clicked() && !map.triple_clicked();
+        // In a slow frame both clicks can come at once.
+        let releases = ui.input(|input| {
+            let events = input.events.iter();
+            let is_it = |event: &&Event| {
+                matches!(
+                    event,
+                    Event::PointerButton {
+                        button: PointerButton::Primary,
+                        pressed: false,
+                        ..
+                    }
+                )
+            };
+            events.filter(is_it).count()
+        });
+        if is_first || (map.double_clicked() && releases > 1) {
+            let at = map.interact_pointer_pos().zip(camera);
+            let block = at.and_then(|(at, camera)| Front::new(&self.scene, camera).block_at(at));
+            self.is_block_clicked = block.is_some();
+            if let Some(block) = block {
+                self.selection.select(block);
+            }
         }
-        block.is_some() && map.double_clicked()
+        self.is_block_clicked && map.double_clicked()
     }
 
     /// The full name and state of the selected Block, and the keys.

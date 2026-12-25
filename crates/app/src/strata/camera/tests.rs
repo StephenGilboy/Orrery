@@ -1,7 +1,7 @@
 //! The camera, worked out without drawing.
 
 use egui::{Pos2, Rect, pos2, vec2};
-use service::map::{Block, BlockState, PackageState, PlateName, Scene};
+use service::map::{BlockState, PackageState, Scene};
 
 use super::super::scenes;
 use super::{Angle, Camera, Point, block_corners, corners_of, elevation, overlap};
@@ -34,22 +34,11 @@ fn one_block() -> Scene {
     scenes::one_block(BlockState::Package(PackageState::Untouched))
 }
 
-/// Where the eye is in the Scene.
-fn eye(camera: &Camera) -> Point {
-    let (turn, steepness) = (camera.turn, camera.steepness);
-    let towards_the_eye = [
-        turn.sin() * steepness.cos(),
-        turn.cos() * steepness.cos(),
-        steepness.sin(),
-    ];
-    [0, 1, 2].map(|axis| camera.target[axis] + camera.distance * towards_the_eye[axis])
-}
-
 /// Whether a sheet is between the eye and a point on a Block, for points all over the Blocks'
 /// tops and fronts. It follows lines through the Scene and never looks at the screen.
 fn is_a_sheet_in_the_way(scene: &Scene, distance: f64) -> bool {
     let camera = Camera::unscaled(scene, Angle::FIRST, distance);
-    let eye = eye(&camera);
+    let eye = camera.eye();
     let is_hidden = |point: Point| {
         scene.plates.iter().map(|plate| &plate.sheet).any(|sheet| {
             let part = (sheet.elevation - point[2]) / (eye[2] - point[2]);
@@ -196,102 +185,6 @@ fn a_scene_with_nothing_in_it_has_a_camera_too() {
     assert!(camera.project([0.0; 3]).is_finite());
 }
 
-/// The part of the way from the eye through a point after which a Block is met.
-fn is_met_after(scene: &Scene, block: &Block, eye: Point, through: Point) -> Option<f64> {
-    let least = [block.x, block.y, elevation(scene, block)];
-    let size = [block.width, block.depth, block.height];
-    let (mut enters, mut leaves) = (f64::NEG_INFINITY, f64::INFINITY);
-    for axis in 0..3 {
-        let way = through[axis] - eye[axis];
-        let one = (least[axis] - eye[axis]) / way;
-        let other = (least[axis] + size[axis] - eye[axis]) / way;
-        enters = enters.max(one.min(other));
-        leaves = leaves.min(one.max(other));
-    }
-    (enters < leaves).then_some(enters)
-}
-
-fn meets_the_same(name: &str, scene: &Scene, angle: Angle) {
-    let pane = Rect::from_min_size(pos2(12.0, 44.0), vec2(556.0, 716.0));
-    let parts = [0.02, 0.35, 0.65, 0.98];
-    let camera = Camera::whole(scene, angle, Camera::distance(scene), pane);
-    let eye = eye(&camera);
-    let step = scene.blocks.len() / 20 + 1;
-    for block in scene.blocks.iter().step_by(step) {
-        let base = elevation(scene, block);
-        let points = parts.iter().flat_map(|one| {
-            parts.iter().flat_map(move |other| {
-                [
-                    [*one, *other, 1.0],
-                    [*one, 0.0, *other],
-                    [*one, 1.0, *other],
-                    [0.0, *one, *other],
-                    [1.0, *one, *other],
-                ]
-            })
-        });
-        for [x, y, z] in points {
-            let point = [
-                block.x + x * block.width,
-                block.y + y * block.depth,
-                base + z * block.height,
-            ];
-            let met = scene
-                .blocks
-                .iter()
-                .filter_map(|other| Some((is_met_after(scene, other, eye, point)?, &other.id)));
-            let first = met.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id);
-            let found = camera.block_at(scene, camera.project(point));
-            assert_eq!(
-                found.map(|block| &block.id),
-                first,
-                "{name} {angle:?}: {point:?}"
-            );
-        }
-    }
-}
-
-/// Points all over the tops, fronts and both sides of the Blocks, against the Block that a line
-/// from the eye through the point meets first. In the first view no sheet and no other Plate's
-/// Block is in front of a Block. In the others that is so for the Blocks of one Plate alone.
-#[test]
-fn the_block_at_a_point_is_the_first_one_that_the_eye_meets_there() {
-    let mut last_first = scenes::pull_request_565();
-    last_first.blocks.reverse();
-    let mut scenes = all_sizes();
-    scenes.push(("#565, the last Block first", last_first));
-    for (name, scene) in &scenes {
-        meets_the_same(name, scene, Angle::FIRST);
-    }
-    for (name, scene) in &mut scenes {
-        scene
-            .blocks
-            .retain(|block| block.plate == PlateName::Packages);
-        for (turn, steepness) in [(-45.0, 20.0), (-20.0, 50.0), (45.0, 20.0)] {
-            let angle = Angle { turn, steepness };
-            meets_the_same(name, scene, angle);
-        }
-    }
-}
-
-#[test]
-fn beside_the_blocks_there_is_none() {
-    let pane = Rect::from_min_size(pos2(12.0, 44.0), vec2(556.0, 716.0));
-    let scene = one_block();
-    let camera = Camera::whole(&scene, Angle::FIRST, Camera::distance(&scene), pane);
-    let block = &scene.blocks[0];
-    let seen = camera.faces(&scene, block).into_iter().flatten();
-    let around = Rect::from_points(&seen.collect::<Vec<_>>()).expand(2.0);
-    for at in [
-        around.left_center(),
-        around.right_center(),
-        around.center_top(),
-        around.center_bottom(),
-    ] {
-        assert_eq!(camera.block_at(&scene, at), None, "{at}");
-    }
-}
-
 #[test]
 fn the_camera_turns_and_tilts_as_far_as_its_limits() {
     let angle = |turn, steepness| Angle { turn, steepness };
@@ -346,7 +239,7 @@ fn at_any_angle_the_sides_of_a_block_that_are_drawn_look_to_the_eye() {
     for (name, scene) in all_sizes() {
         for angle in all_angles() {
             let camera = Camera::unscaled(&scene, angle, Camera::distance(&scene));
-            let [eye_x, eye_y, _] = eye(&camera);
+            let [eye_x, eye_y, _] = camera.eye();
             for block in &scene.blocks {
                 let [_, across, along] = camera.faces(&scene, block);
                 let z = elevation(&scene, block);
