@@ -850,6 +850,16 @@ mod security {
     }
 
     #[test]
+    fn given_errors_with_many_ways_on_when_they_are_parsed_then_the_file_is_given_up_early() {
+        // 38 KB of this take 3 GB, and what the errors cost is just below the limit for that.
+        let left = |times| {
+            let source = format!("fn f() {{}}\n{}", "extends (=>".repeat(times));
+            parse(source).functions().len()
+        };
+        assert_eq!((left(1_600), left(1_900)), (1, 0));
+    }
+
+    #[test]
     fn given_long_sound_calls_of_macros_when_they_are_parsed_then_they_are_not_given_up() {
         // The parser takes many steps for each token of these.
         for (start, line, end) in [

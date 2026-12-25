@@ -596,6 +596,21 @@ interface I {
             ("class A { m() { a(); } /* b\n c */ }", "A.m body 1-1"),
             ("run(function f() { a(); } /* b\n c */);", "f body 1-1"),
             ("const f = () => { a(); } /* b\n c */;", "f body 1-1"),
+            (
+                "export default () => { a(); } /* b\n c */",
+                "default body 1-1",
+            ),
+            (
+                "export default function () { a(); } /* b\n c */",
+                "default body 1-1",
+            ),
+            ("class A { m = () => { a(); } /* b\n c */ }", "A.m body 1-1"),
+            (
+                "class A { m = function () { a(); } /* b\n c */ }",
+                "A.m body 1-1",
+            ),
+            ("class A { m = () => a() /* b\n c */ }", "A.m body 1-1"),
+            ("const f = (() => { a();\n}) as\n B;", "f sig 1-1 body 2-3"),
         ]);
     }
 
@@ -1038,6 +1053,31 @@ mod security {
     }
 
     #[test]
+    fn given_text_with_ever_more_readings_when_it_is_parsed_then_it_is_given_up() {
+        // Without a limit of its own, 125 KB of the first take more than 6 GB. Errors come only at
+        // the end of these, so what they cost says nothing.
+        for text in ["a<a,", "a<b|", "a<b&", "a<", "a<a,\n"] {
+            for start in ["", "function f() {}\n", "function f() {\n"] {
+                for at in ["a.ts", "a.tsx"] {
+                    let source = format!("{start}{}", text.repeat(200_000 / text.len()));
+                    let file = parse_at(at, source);
+                    assert_eq!(file.functions(), [], "{at} {start}{text}");
+                    assert_eq!(file.parse_errors().get(), 1, "{at} {start}{text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn given_text_with_ever_more_readings_then_the_file_is_kept_to_a_known_length() {
+        let left = |times| {
+            let source = format!("function f() {{}}\n{}", "a<a,".repeat(times));
+            parse_at("a.ts", source).functions().len()
+        };
+        assert_eq!((left(6_700), left(7_500)), (1, 0));
+    }
+
+    #[test]
     fn given_much_syntax_that_the_grammar_does_not_know_then_the_file_is_kept_to_a_known_length() {
         // 100 KB of this are kept. At the limit for Rust, 75 KB would be given up.
         let left = |lines| {
@@ -1066,6 +1106,13 @@ mod security {
                 "export type A<B> = B extends (infer C)[] ? C | 'd' : never;\n",
                 "",
             ),
+            // The parser has several readings of these until each line ends.
+            (
+                "",
+                "const a = <T,>(b: T, c?: d): T => e(b, (f) => f < c, g<h, i>(j));\n",
+                "",
+            ),
+            ("", "a(b<c, d>(e), b<c, d>e);\n", ""),
         ] {
             let lines = line.repeat(500_000 / line.len());
             let source = format!("{start}{lines}{end}\nfunction last() {{}}");
