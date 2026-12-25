@@ -23,8 +23,14 @@ impl Angle {
     };
 }
 
-/// How far away the camera stands, in widths of the map.
-const AWAY: f64 = 6.0;
+/// How far away the camera stands at least, in widths of the map.
+const WIDTHS: f64 = 6.0;
+/// And at least so many times as far as the farthest corner is from the middle of the map, so
+/// that at any angle all of it is well in front of the eye.
+const REACHES: f64 = 4.0;
+/// How often the camera may go twice as far back. By the spacing of D-70 a few times are enough
+/// for any Scene that the Core lays out.
+const STEPS_BACK: usize = 16;
 
 /// Looks at one point of the Scene from in front and above, with perspective.
 #[derive(Debug, Clone, Copy)]
@@ -41,8 +47,8 @@ pub(super) struct Camera {
 
 impl Camera {
     /// The camera at this angle that has the whole Scene in the pane.
-    pub(super) fn whole(scene: &Scene, angle: Angle, pane: Rect) -> Self {
-        let from_afar = Self::unscaled(scene, angle);
+    pub(super) fn whole(scene: &Scene, angle: Angle, distance: f64, pane: Rect) -> Self {
+        let from_afar = Self::unscaled(scene, angle, distance);
         let mut seen = Rect::NOTHING;
         for corner in corners_of(scene) {
             seen.extend_with(from_afar.project(corner));
@@ -58,17 +64,36 @@ impl Camera {
         }
     }
 
-    fn unscaled(scene: &Scene, angle: Angle) -> Self {
-        let sheets = || scene.plates.iter().map(|plate| &plate.sheet);
-        let depth = sheets()
-            .map(|sheet| sheet.y + sheet.depth)
-            .fold(0.0, f64::max);
-        let height = sheets().map(|sheet| sheet.elevation).fold(0.0, f64::max);
+    /// How far away the camera has to stand for this Scene. As long as the first camera would see
+    /// a sheet in front of a Block of another, it goes back, since from farther away the sheets
+    /// come apart on screen.
+    pub(super) fn distance(scene: &Scene) -> f64 {
+        let least = Self::least_distance(scene);
+        let is_clear = |distance: &f64| {
+            let camera = Self::unscaled(scene, Angle::FIRST, *distance);
+            !is_a_block_covered(scene, &camera)
+        };
+        let mut distances = std::iter::successors(Some(least), |last| Some(last * 2.0));
+        let clear = distances.by_ref().take(STEPS_BACK).find(is_clear);
+        clear.unwrap_or(least)
+    }
+
+    fn least_distance(scene: &Scene) -> f64 {
+        let target = target(scene);
+        let away = |corner: Point| {
+            let ways = [0, 1, 2].map(|axis| corner[axis] - target[axis]);
+            ways.iter().map(|way| way * way).sum::<f64>().sqrt()
+        };
+        let reach = corners_of(scene).map(away).fold(0.0, f64::max);
+        f64::max(WIDTHS * width(scene), REACHES * reach)
+    }
+
+    fn unscaled(scene: &Scene, angle: Angle, distance: f64) -> Self {
         Self {
-            target: [width(scene) / 2.0, depth / 2.0, height / 2.0],
+            target: target(scene),
             turn: angle.turn.to_radians(),
             steepness: angle.steepness.to_radians(),
-            distance: AWAY * width(scene),
+            distance,
             scale: 1.0,
             middle: Pos2::ZERO,
         }
@@ -130,6 +155,18 @@ impl Camera {
     }
 }
 
+/// The middle of the Scene, which the camera looks at.
+fn target(scene: &Scene) -> Point {
+    let sheets = || scene.plates.iter().map(|plate| &plate.sheet);
+    let depths = sheets().map(|sheet| sheet.y + sheet.depth);
+    let heights = sheets().map(|sheet| sheet.elevation);
+    [
+        width(scene) / 2.0,
+        depths.fold(0.0, f64::max) / 2.0,
+        heights.fold(0.0, f64::max) / 2.0,
+    ]
+}
+
 /// The corners of every sheet and every Block.
 fn corners_of(scene: &Scene) -> impl Iterator<Item = Point> {
     let sheets = scene
@@ -180,3 +217,34 @@ fn corners([x, y]: [f64; 2], [width, depth]: [f64; 2], z: f64) -> [Point; 4] {
         [x, y + depth, z],
     ]
 }
+
+/// Whether a sheet is in front of a part of a Block that lies lower. The camera looks down, so a
+/// sheet that shares a point of the screen with a lower Block is in front of it.
+fn is_a_block_covered(scene: &Scene, camera: &Camera) -> bool {
+    let on_screen = |corners: [Point; 4]| corners.map(|corner| camera.project(corner));
+    scene.blocks.iter().any(|block| {
+        let z = elevation(scene, block);
+        let top = on_screen(block_corners(block, z + block.height));
+        let sheets = scene.plates.iter().map(|plate| &plate.sheet);
+        sheets
+            .filter(|sheet| sheet.elevation > z)
+            .any(|sheet| overlap(&on_screen(sheet_corners(sheet)), &top))
+    })
+}
+
+/// Whether two outlines without a dent overlap, which they do unless all of one is outside a
+/// side of the other.
+/// Both go round from the far left corner by the far right one.
+fn overlap(one: &[Pos2; 4], other: &[Pos2; 4]) -> bool {
+    let is_outside_a_side = |of: &[Pos2; 4], outline: &[Pos2; 4]| {
+        (0..4).any(|i| {
+            let outward = (of[(i + 1) % 4] - of[i]).rot90();
+            let is_outside = |corner: &Pos2| outward.dot(*corner - of[i]) >= 0.0;
+            outline.iter().all(is_outside)
+        })
+    };
+    !is_outside_a_side(one, other) && !is_outside_a_side(other, one)
+}
+
+#[cfg(test)]
+mod tests;
