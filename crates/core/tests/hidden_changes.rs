@@ -452,54 +452,35 @@ mod hiding {
         for (hidden, expected) in [
             (
                 &["f"][..],
-                &[
-                    "3 . -x1 [outside]",
-                    "4 . -g1 [g]",
-                    ". 2  f2",
-                    ". 3 +x2 [outside]",
-                    ". 4 +g2 [g]",
-                ][..],
+                "3 . -x1 [outside]; 4 . -g1 [g]; . 2  f2; . 3 +x2 [outside]; . 4 +g2 [g]",
             ),
             (
                 &["g"],
-                &[
-                    "2 . -f1 [f]",
-                    "3 . -x1 [outside]",
-                    ". 2 +f2 [f]",
-                    ". 3 +x2 [outside]",
-                    ". 4  g2",
-                ],
+                "2 . -f1 [f]; 3 . -x1 [outside]; . 2 +f2 [f]; . 3 +x2 [outside]; . 4  g2",
             ),
             (
                 &["outside"],
-                &[
-                    "2 . -f1 [f]",
-                    "4 . -g1 [g]",
-                    ". 2 +f2 [f]",
-                    ". 3  x2",
-                    ". 4 +g2 [g]",
-                ],
+                "2 . -f1 [f]; 4 . -g1 [g]; . 2 +f2 [f]; . 3  x2; . 4 +g2 [g]",
             ),
             (
                 &["f", "g"],
-                &[
-                    "3 . -x1 [outside]",
-                    ". 2  f2",
-                    ". 3 +x2 [outside]",
-                    ". 4  g2",
-                ],
+                "3 . -x1 [outside]; . 2  f2; . 3 +x2 [outside]; . 4  g2",
             ),
             (
                 &["g", "outside"],
-                &["2 . -f1 [f]", ". 2 +f2 [f]", ". 3  x2", ". 4  g2"],
+                "2 . -f1 [f]; . 2 +f2 [f]; . 3  x2; . 4  g2",
             ),
             (
                 &["f", "outside"],
-                &["4 . -g1 [g]", ". 2  f2", ". 3  x2", ". 4 +g2 [g]"],
+                "4 . -g1 [g]; . 2  f2; . 3  x2; . 4 +g2 [g]",
             ),
         ] {
-            let ends = [&["1 1  a"], expected, &["5 5  z"]].concat();
-            assert_eq!(file.told(hidden), ends, "{hidden:?} hidden");
+            let lines = file.told(hidden).join("; ");
+            assert_eq!(
+                lines,
+                format!("1 1  a; {expected}; 5 5  z"),
+                "{hidden:?} hidden"
+            );
         }
     }
 
@@ -514,35 +495,13 @@ mod hiding {
                 kept(2),
                 kept(after)
             );
-            file(&text).told(&["h"])
+            file(&text).told(&["h"]).join("; ")
         };
-        assert_eq!(
-            apart(2),
-            [
-                ". 1 +f [f]",
-                "1 2  k",
-                "2 3  k",
-                ". 4  h2",
-                ". 5  h3",
-                "4 6  k",
-                "5 7  k",
-                ". 8 +g [g]"
-            ]
-        );
-        assert_eq!(
-            apart(3),
-            [
-                ". 1 +f [f]",
-                "1 2  k",
-                "2 3  k",
-                ". 4  h2",
-                "~",
-                "4 6  k",
-                "5 7  k",
-                "6 8  k",
-                ". 9 +g [g]"
-            ]
-        );
+        let start = ". 1 +f [f]; 1 2  k; 2 3  k; . 4  h2";
+        let joined = format!("{start}; . 5  h3; 4 6  k; 5 7  k; . 8 +g [g]");
+        assert_eq!(apart(2), joined);
+        let parted = format!("{start}; ~; 4 6  k; 5 7  k; 6 8  k; . 9 +g [g]");
+        assert_eq!(apart(3), parted);
     }
 
     #[test]
@@ -907,7 +866,7 @@ mod any_file {
                 if extent == Extent::WholeFile && shown != (0, 0) {
                     let of_head = lines().filter(|line| !is_removed(&line.mark));
                     let text: String = of_head.map(|line| format!("{}\n", line.text)).collect();
-                    prop_assert_eq!(text.into_bytes(), file.head);
+                    prop_assert_eq!(text.as_bytes(), &file.head);
                 }
             }
         }

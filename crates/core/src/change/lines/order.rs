@@ -1,13 +1,19 @@
 use std::iter::Peekable;
 
-use super::{LineMark, LinesError};
+use super::LinesError;
 use crate::model::{FileChange, Hunk, LineNumber, LineRange, ModelError};
 
 /// A line of one of the two texts, with its newline if it has one.
-#[derive(Clone, Copy)]
 pub(super) struct Ordered<'a> {
-    pub(super) mark: LineMark,
+    pub(super) place: Place,
     pub(super) bytes: &'a [u8],
+}
+
+/// Which of the two texts have a line, with its number in each.
+pub(super) enum Place {
+    Base(LineNumber),
+    Head(LineNumber),
+    Both { old: LineNumber, new: LineNumber },
 }
 
 /// Every line of both texts in the order of the diff, an unchanged one once.
@@ -33,12 +39,12 @@ pub(super) fn in_order<'a>(
         let (removed, added) = (hunk.old_range(), hunk.new_range());
         unchanged(&mut old, &mut new, removed, added, &mut lines).ok_or_else(other_text)?;
         while let Some((old, bytes)) = old.next_if(|line| is_in(removed, line)) {
-            let mark = LineMark::Removed { old };
-            lines.push(Ordered { mark, bytes });
+            let place = Place::Base(old);
+            lines.push(Ordered { place, bytes });
         }
         while let Some((new, bytes)) = new.next_if(|line| is_in(added, line)) {
-            let mark = LineMark::Added { new };
-            lines.push(Ordered { mark, bytes });
+            let place = Place::Head(new);
+            lines.push(Ordered { place, bytes });
         }
     }
     unchanged(&mut old, &mut new, None, None, &mut lines).ok_or_else(other_text)?;
@@ -86,11 +92,11 @@ fn unchanged<'a>(
         if bytes != new_bytes {
             return None;
         }
-        let mark = LineMark::Context {
+        let place = Place::Both {
             old: old_number,
             new: new_number,
         };
-        lines.push(Ordered { mark, bytes });
+        lines.push(Ordered { place, bytes });
         old.next();
         new.next();
     }
