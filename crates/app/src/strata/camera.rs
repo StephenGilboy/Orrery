@@ -15,27 +15,12 @@ pub(super) struct Angle {
     pub(super) steepness: f64,
 }
 
-/// How far the camera turns to either side, so that Right on the keyboard stays right on screen.
-const TURN: f64 = 45.0;
-/// How level and how steep it looks at most.
-const STEEPNESS: [f64; 2] = [20.0, 80.0];
-
 impl Angle {
     /// The first camera's (D-70).
     pub(super) const FIRST: Self = Self {
         turn: 5.0,
         steepness: 50.0,
     };
-
-    /// Turned by so many degrees to the side, and looking from so many degrees steeper, as far as
-    /// the camera goes.
-    pub(super) fn turned(self, turn: f64, steeper: f64) -> Self {
-        let [least, most] = STEEPNESS;
-        Self {
-            turn: (self.turn + turn).clamp(-TURN, TURN),
-            steepness: (self.steepness + steeper).clamp(least, most),
-        }
-    }
 }
 
 /// How far away the camera stands at least, in widths of the map.
@@ -64,10 +49,7 @@ impl Camera {
     /// The camera at this angle that has the whole Scene in the pane.
     pub(super) fn whole(scene: &Scene, angle: Angle, distance: f64, pane: Rect) -> Self {
         let from_afar = Self::unscaled(scene, angle, distance);
-        let mut seen = Rect::NOTHING;
-        for corner in corners_of(scene) {
-            seen.extend_with(from_afar.project(corner));
-        }
+        let seen = from_afar.outline_of_all(scene);
         if !seen.is_positive() {
             return from_afar;
         }
@@ -77,6 +59,31 @@ impl Camera {
             middle: pane.center() - seen.center().to_vec2() * scale,
             ..from_afar
         }
+    }
+
+    /// The same picture so many times as large, with what was at one point of the screen now at
+    /// another.
+    pub(super) fn larger(self, times: f32, from: Pos2, to: Pos2) -> Self {
+        Self {
+            scale: self.scale * f64::from(times),
+            middle: to + (self.middle - from) * times,
+            ..self
+        }
+    }
+
+    /// Around the whole map on screen.
+    pub(super) fn outline_of_all(&self, scene: &Scene) -> Rect {
+        let mut outline = Rect::NOTHING;
+        for corner in corners_of(scene) {
+            outline.extend_with(self.project(corner));
+        }
+        outline
+    }
+
+    /// Around a Block on screen.
+    pub(super) fn outline_of(&self, scene: &Scene, block: &Block) -> Rect {
+        let corner = [block.x, block.y, elevation(scene, block)];
+        self.outline(corner, [block.width, block.depth, block.height])
     }
 
     /// How far away the camera has to stand for this Scene. As long as the first camera would see

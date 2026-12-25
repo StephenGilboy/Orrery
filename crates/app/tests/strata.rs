@@ -667,9 +667,11 @@ mod security {
                     let texts = texts(&window);
                     let is_there = texts.iter().any(|(text, _)| text == "ab\u{FFFD}cd");
                     assert!(is_there, "{state:?}, {mark:?}: {texts:?}");
-                    // And once more on a turned map.
-                    let turn = (Modifiers::SHIFT, Key::ArrowLeft);
-                    window.harness.key_press_modifiers(turn.0, turn.1);
+                    // And once more on a turned map from nearer.
+                    window
+                        .harness
+                        .key_press_modifiers(Modifiers::SHIFT, Key::ArrowLeft);
+                    window.harness.key_press(Key::Plus);
                     window.harness.run();
                 }
             }
@@ -1659,6 +1661,347 @@ mod turning {
             .map(|part| (f32::from(part) * 0.74).round() as u8);
         let side = areas(&picture(&mut window), Color32::from_rgb(r, g, b), 30);
         assert_eq!(side, 1);
+    }
+}
+
+mod zooming {
+    use super::*;
+    use egui::{Event, MouseWheelUnit, TouchPhase, Vec2, vec2};
+
+    const FUNCTION: &str = "claims_for_call, doc comment changed";
+
+    fn at_calls() -> Window {
+        focused(scenes::pull_request_565(), step(1, &[CALLS]))
+    }
+
+    fn picture(window: &mut Window) -> RgbaImage {
+        window.harness.remove_cursor();
+        window.harness.run();
+        window.harness.render().unwrap()
+    }
+
+    fn wheel(unit: MouseWheelUnit, delta: Vec2, modifiers: Modifiers) -> Event {
+        Event::MouseWheel {
+            unit,
+            delta,
+            phase: TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers,
+        }
+    }
+
+    /// Zooms with this at this point.
+    fn send(window: &mut Window, at: egui::Pos2, event: Event) {
+        window.harness.hover_at(at);
+        window.harness.run();
+        window.harness.event(event);
+        // egui spreads the wheel over some frames for others.
+        window.harness.run_steps(30);
+    }
+
+    /// How large the top of this Block is on screen.
+    fn size(window: &Window, words: &str) -> Vec2 {
+        let item = window.node(|node| node.accesskit_node().label().as_deref() == Some(words));
+        item.rect().size()
+    }
+
+    fn assert_times(before: Vec2, after: Vec2, times: f32) {
+        let ratio = after / before;
+        let is_it = (ratio - Vec2::splat(times)).abs().max_elem() < 0.01;
+        assert!(is_it, "{ratio} instead of {times}");
+    }
+
+    #[test]
+    fn plus_makes_it_a_quarter_larger_and_minus_smaller_around_the_selected_block() {
+        let mut window = at_calls();
+        let words = window.selected();
+        let first = size(&window, &words);
+        let place = window.place_of(&words);
+        for (key, times) in [
+            (Key::Plus, 1.25),
+            (Key::Equals, 1.25 * 1.25),
+            (Key::Minus, 1.25),
+            (Key::Minus, 1.0),
+            (Key::Minus, 1.0),
+        ] {
+            window.press(key);
+            assert_times(first, size(&window, &words), times);
+        }
+        // With Shift as well, for the keyboards that need it.
+        for (key, times) in [(Key::Plus, 1.25), (Key::Minus, 1.0), (Key::Equals, 1.25)] {
+            window.harness.key_press_modifiers(Modifiers::SHIFT, key);
+            window.harness.run();
+            assert_times(first, size(&window, &words), times);
+        }
+        assert!((window.place_of(&words) - place).length() < 1.0);
+    }
+
+    #[test]
+    fn zero_brings_the_first_view_back() {
+        let mut window = at_calls();
+        let first = picture(&mut window);
+        for key in [Key::Plus, Key::Plus, Key::PageDown, Key::PageUp] {
+            window.press(key);
+        }
+        assert!(!are_alike(&first, &picture(&mut window)));
+        window.press(Key::Num0);
+        assert!(are_alike(&first, &picture(&mut window)));
+    }
+
+    #[test]
+    fn with_ctrl_or_cmd_or_without_the_focus_the_keys_do_not_zoom() {
+        let mut window = at_calls();
+        let first = picture(&mut window);
+        for with in [Modifiers::CTRL, Modifiers::COMMAND, Modifiers::ALT] {
+            for key in [Key::Plus, Key::Equals, Key::Minus] {
+                window.harness.key_press_modifiers(with, key);
+                window.harness.run();
+                window.harness.ctx.set_zoom_factor(1.0);
+            }
+        }
+        window.harness.run();
+        assert!(are_alike(&first, &picture(&mut window)));
+
+        let mut window = window_at(scenes::pull_request_565(), step(1, &[CALLS]), PANE, 1.0);
+        let first = picture(&mut window);
+        window.press(Key::Plus);
+        assert!(are_alike(&first, &picture(&mut window)));
+    }
+
+    #[test]
+    fn the_wheel_and_a_pinch_zoom_around_the_pointer() {
+        for (event, times) in [
+            (
+                wheel(MouseWheelUnit::Point, vec2(0.0, 100.0), Modifiers::NONE),
+                0.5_f32.exp(),
+            ),
+            (
+                wheel(MouseWheelUnit::Line, vec2(0.0, 2.0), Modifiers::NONE),
+                0.5_f32.exp(),
+            ),
+            (
+                wheel(MouseWheelUnit::Page, vec2(0.0, 0.1), Modifiers::NONE),
+                0.356_f32.exp(),
+            ),
+            (
+                wheel(MouseWheelUnit::Point, vec2(0.0, 100.0), Modifiers::CTRL),
+                0.5_f32.exp(),
+            ),
+            (
+                wheel(MouseWheelUnit::Point, vec2(300.0, 0.0), Modifiers::NONE),
+                1.0,
+            ),
+            (
+                wheel(MouseWheelUnit::Point, vec2(0.0, -100.0), Modifiers::NONE),
+                1.0,
+            ),
+            (Event::Zoom(1.5), 1.5),
+            (Event::Zoom(0.5), 1.0),
+        ] {
+            let mut window = at_calls();
+            let selected = window.selected();
+            // Near the selected Block, which then stays in the pane by itself.
+            let at = window.place_of(&selected) + vec2(20.0, -10.0);
+            let first = size(&window, &selected);
+            let place = window.place_of(&selected);
+            send(&mut window, at, event);
+            assert_times(first, size(&window, &selected), times);
+            let expected = at + times * (place - at);
+            let moved = window.place_of(&selected) - expected;
+            assert!(moved.length() < 1.0, "{moved} at {times}");
+            assert_eq!(window.selected(), selected);
+        }
+    }
+
+    #[test]
+    fn beside_the_map_the_wheel_does_nothing() {
+        let mut window = at_calls();
+        let first = picture(&mut window);
+        for at in [egui::pos2(300.0, 20.0), egui::pos2(300.0, 800.0)] {
+            send(&mut window, at, Event::Zoom(1.5));
+            assert!(are_alike(&first, &picture(&mut window)), "{at}");
+        }
+    }
+
+    #[test]
+    fn a_move_is_complete_in_the_next_frame() {
+        let mut window = at_calls();
+        window.harness.hover_at(egui::pos2(300.0, 300.0));
+        window.harness.run();
+        for event in [
+            key(Key::Plus, Modifiers::NONE),
+            wheel(MouseWheelUnit::Line, vec2(0.0, 1.0), Modifiers::NONE),
+        ] {
+            let before = window.harness.render().unwrap();
+            window.harness.input_mut().events.push(event);
+            window.harness.step();
+            let next = window.harness.render().unwrap();
+            assert!(!are_alike(&before, &next));
+            window.harness.run_steps(30);
+            assert!(are_alike(&next, &window.harness.render().unwrap()));
+        }
+    }
+
+    /// From nearest.
+    fn near() -> Window {
+        let mut window = at_calls();
+        for _ in 0..12 {
+            window.press(Key::Plus);
+        }
+        window
+    }
+
+    #[test]
+    fn given_pull_request_565_from_nearest_then_it_matches_the_stored_image() {
+        let mut window = near();
+        let picture = window.harness.render().unwrap();
+        assert_matches_stored(
+            &picture,
+            window.is_the_gates_driver,
+            "pull-request-565-nearest",
+        );
+    }
+
+    #[test]
+    fn the_selected_block_is_in_the_pane_wherever_the_selection_goes() {
+        let mut window = near();
+        let pane = egui::Rect::from_min_max(egui::pos2(12.0, 52.0), egui::pos2(568.0, 738.0));
+        for key in [
+            Key::ArrowRight,
+            Key::PageUp,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::PageDown,
+            Key::PageDown,
+        ] {
+            for _ in 0..3 {
+                window.press(key);
+                let words = window.selected();
+                let item =
+                    window.node(|node| node.accesskit_node().label().as_deref() == Some(&words));
+                assert!(
+                    pane.expand(1.0).contains_rect(item.rect()),
+                    "{words}: {}",
+                    item.rect()
+                );
+            }
+        }
+        window.harness.state_mut().strata.go_to(step(2, &[CALLS]));
+        window.harness.run();
+        assert!(pane.contains(window.place_of(&window.selected())));
+    }
+
+    #[test]
+    fn a_double_click_on_a_block_partly_in_the_pane_gives_that_one() {
+        let mut window = near();
+        // A Block that reaches over the lower edge of the pane. A click brings it in, so that
+        // something else is under the pointer then.
+        let selected = window.selected();
+        let is_cut = |place: egui::Rect| {
+            place.top() < 750.0
+                && place.bottom() > 790.0
+                && place.right() > 60.0
+                && place.left() < 500.0
+        };
+        let nodes = window.harness.root().children_recursive();
+        let mut nodes = nodes.filter(|node| node.accesskit_node().role() == Role::ListBoxOption);
+        let node = nodes.find(|node| is_cut(node.rect())).unwrap();
+        let words = node.accesskit_node().label().unwrap();
+        let at = egui::pos2(node.rect().center().x.clamp(20.0, 560.0), 753.0);
+        drop(nodes);
+        assert_ne!(words, selected);
+        window.click(at, 2);
+        assert_eq!(window.selected(), words);
+        assert_eq!(window.harness.state().activated.len(), 1);
+        let activated = &window.harness.state().activated[0];
+        assert_eq!(window.harness.state().strata.selected(), Some(activated));
+    }
+
+    #[test]
+    fn a_click_on_the_words_around_the_map_selects_nothing() {
+        let mut window = near();
+        let selected = window.selected();
+        for y in [2.0, 20.0, 43.0, 757.0, 790.0, 830.0] {
+            for x in [30.0, 200.0, 400.0] {
+                window.click(egui::pos2(x, y), 1);
+                window.harness.run_steps(40);
+                assert_eq!(window.selected(), selected, "{x} {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn names_get_larger_with_the_map() {
+        let mut window = at_calls();
+        let mut sizes = vec![];
+        for _ in 0..12 {
+            let is_name = |text: &&(String, egui::Rect)| text.0.contains("calls.rs");
+            let texts = texts(&window);
+            let name = texts
+                .iter()
+                .filter(|(text, _)| !text.contains(','))
+                .find(is_name);
+            sizes.extend(name.map(|(text, _)| size_of(&window, text).unwrap()));
+            window.press(Key::Plus);
+        }
+        sizes.dedup();
+        assert_eq!(sizes, [11.0, 14.0, 18.0]);
+        // Where there is room for more, they get no larger than this.
+        let mut window = focused(
+            scenes::one_block(BlockState::Package(PackageState::Untouched)),
+            step(1, &["a.rs"]),
+        );
+        let sizes = [0, 1, 1, 1, 1, 1].map(|times| {
+            for _ in 0..times {
+                window.press(Key::Plus);
+            }
+            size_of(&window, "a").unwrap()
+        });
+        assert_eq!(sizes, [11.0, 11.0, 14.0, 18.0, 22.0, 22.0]);
+    }
+
+    #[test]
+    fn nothing_of_the_map_is_written_or_drawn_outside_its_pane() {
+        let mut window = near();
+        let shapes = window.harness.output().shapes.iter();
+        let texts = shapes.filter(|clipped| matches!(clipped.shape, egui::Shape::Text(_)));
+        let clips: Vec<_> = texts.map(|clipped| clipped.clip_rect).collect();
+        let pane = egui::Rect::from_min_max(egui::pos2(0.0, 44.0), egui::pos2(580.0, 756.0));
+        assert!(clips.iter().filter(|clip| **clip == pane).count() > 2);
+        // What is around the map is as it is in the first view.
+        let near = window.harness.render().unwrap();
+        window.press(Key::Num0);
+        let first = window.harness.render().unwrap();
+        for (y, height) in [(0, 44), (757, 83)] {
+            let part = |picture| image::imageops::crop_imm(picture, 0, y, 580, height).to_image();
+            assert!(part(&near) == part(&first), "from {y}");
+        }
+    }
+
+    #[test]
+    fn a_map_with_no_block_does_not_zoom() {
+        let mut window = focused(scenes::empty_sheets(&[PlateName::Files]), step(1, &[]));
+        let first = picture(&mut window);
+        window.press(Key::Plus);
+        send(&mut window, egui::pos2(300.0, 400.0), Event::Zoom(2.0));
+        assert!(are_alike(&first, &picture(&mut window)));
+        window
+            .harness
+            .key_press_modifiers(Modifiers::SHIFT, Key::ArrowLeft);
+        window.press(Key::Plus);
+        assert!(!are_alike(&first, &picture(&mut window)));
+        window.press(Key::Num0);
+        assert!(are_alike(&first, &picture(&mut window)));
+    }
+
+    #[test]
+    fn the_tree_follows_the_view_and_keeps_its_words() {
+        let mut window = at_calls();
+        let items = window.items();
+        let before = window.place_of(FUNCTION);
+        window.press(Key::Plus);
+        assert_eq!(window.items(), items);
+        assert!((window.place_of(FUNCTION) - before).length() > 5.0);
     }
 }
 

@@ -3,6 +3,7 @@ id: APP-0007
 context: app
 epic: APP
 title: Turn and zoom the map
+status: done
 type: shell
 wave: 5
 branch: story/APP-0007-turn-and-zoom
