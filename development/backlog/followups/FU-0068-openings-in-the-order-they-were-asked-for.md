@@ -1,0 +1,11 @@
+---
+id: FU-0068
+picked_up_by: "APP-0005"
+status: "open"
+---
+
+The window's shell (APP-0004) numbers its asks and goes by these numbers when an answer comes late (D-97). The service has numbers of its own (D-92), which it gives when a call starts. Both agree only if the opening of a Repository, the opening of a Pull request and a call off start in the service in the order the window asked for them. Otherwise the window can show one Repository while the service has another open.
+
+Each opening needs a thread of its own, because one can block for good. Two threads can start in either order. What would settle it: one thread takes the asks in turn, and the service gives out the number of an opening apart from doing it, so that this thread takes the number and another one opens. That is a change in `crates/service/src/api/commands`. It can wait for the disk for up to five seconds, so the window's own thread can't do it.
+
+Two more things that APP-0005 wants need `crates/app/src/shell`: reopening the last Pull request without the list in between, and Return on a Files Block, which `Strata::show` gives back and the shell passes over. Both paths are in the story now.

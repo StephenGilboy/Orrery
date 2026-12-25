@@ -22,13 +22,10 @@ acceptance:
   - "Typing a commit id, full or short, or # and a number opens that Pull request; one that matches nothing, or more than one, shows the reason and stays on the list"
   - "A Commit with no parent is listed and can't be opened, and one that changes nothing says so, each with the reason"
   - "While a Pull request is opening, the window says which, still answers to keys and can go back to the list, which calls the open off"
-  - "The diagnostics panel shows the last run's stage durations and counts and the problems by name, and says so when there has been no run"
-  - "A state file that was moved aside is told in one sentence that names where it went, and that can be dismissed"
 tasks:
   - "The first screen"
   - "The list and the field"
   - "Waiting and failing"
-  - "Diagnostics"
 ---
 
 ## Intent
@@ -41,4 +38,4 @@ The folder chooser is behind a trait, since the system's own dialog can't be ope
 Tested against answers written in the test. The first real call, the chooser included, is APP-0005 on the Mac mini. The chooser must not start a process: check what the crate does on macOS.
 
 ## Out of scope
-Opening a pull request that is not merged (open question 5). Opening any two Commits: `git` can compare them, and no screen offers it.
+Opening a pull request that is not merged (open question 5). Opening any two Commits: `git` can compare them, and no screen offers it. Warnings about the state file, and the diagnostics panel (APP-0008).
