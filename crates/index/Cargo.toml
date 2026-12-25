@@ -9,6 +9,7 @@ publish.workspace = true
 core-rules.workspace = true
 tree-sitter.workspace = true
 tree-sitter-rust.workspace = true
+tree-sitter-typescript.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
