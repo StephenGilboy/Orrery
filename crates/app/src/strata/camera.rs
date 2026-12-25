@@ -131,11 +131,16 @@ impl Camera {
         self.middle + vec2(on_screen(right), on_screen(down))
     }
 
-    /// Where it stands along a row and across the rows, which says which sides of a Block it sees.
-    pub(super) fn eye(&self) -> [f64; 2] {
-        let away = self.distance * self.steepness.cos();
+    /// Where it stands in the Scene. That says which sides of a Block it sees.
+    pub(super) fn eye(&self) -> Point {
+        let away = self.away();
+        [0, 1, 2].map(|axis| self.target[axis] + away[axis])
+    }
+
+    fn away(&self) -> Point {
         let (aside, ahead) = self.turn.sin_cos();
-        [self.target[0] + away * aside, self.target[1] + away * ahead]
+        let (steep, level) = self.steepness.sin_cos();
+        [aside * level, ahead * level, steep].map(|part| part * self.distance)
     }
 
     /// How far it is turned to the side, in degrees.
@@ -150,7 +155,7 @@ impl Camera {
         let [back_left, back_right, front_right, front_left] =
             block_corners(block, z).map(|corner| self.project(corner));
         let top = block_corners(block, z + block.height).map(|corner| self.project(corner));
-        let [eye_x, eye_y] = self.eye();
+        let [eye_x, eye_y, _] = self.eye();
         let across = if eye_y > block.y + block.depth / 2.0 {
             [top[3], top[2], front_right, front_left]
         } else {
@@ -164,30 +169,36 @@ impl Camera {
         [top, across, along]
     }
 
+    /// Around a box on screen.
+    pub(super) fn outline(&self, corner: Point, size: Point) -> Rect {
+        let [x, y, z] = corner;
+        let ends = [z, z + size[2]].map(|z| corners([x, y], [size[0], size[1]], z));
+        let ends = ends
+            .as_flattened()
+            .iter()
+            .map(|corner| self.project(*corner));
+        Rect::from_points(&ends.collect::<Vec<_>>())
+    }
+
     /// The middle of a Block's top on screen.
     pub(super) fn middle_of(&self, scene: &Scene, block: &Block) -> Pos2 {
         let z = elevation(scene, block) + block.height;
         self.project([block.x + block.width / 2.0, block.y + block.depth / 2.0, z])
     }
 
-    /// The Block at this point of the screen.
-    pub(super) fn block_at<'a>(&self, scene: &'a Scene, at: Pos2) -> Option<&'a Block> {
-        let is_there = |block: &&Block| {
-            let mut faces = self.faces(scene, block).into_iter();
-            faces.any(|face| contains(&face, at))
-        };
-        // Of one Plate, the one nearer to the eye stands in front: by its row, then in its row.
-        let away = |block: &Block| {
-            let [eye_x, eye_y] = self.eye();
-            let rows = (block.y + block.depth / 2.0 - eye_y).abs();
-            (rows, (block.x + block.width / 2.0 - eye_x).abs())
-        };
-        let nearer = |a: &&Block, b: &&Block| {
-            let ((row, place), (other_row, other_place)) = (away(a), away(b));
-            row.total_cmp(&other_row)
-                .then(place.total_cmp(&other_place))
-        };
-        scene.blocks.iter().filter(is_there).min_by(nearer)
+    /// The way from the eye to what is at this point of the screen and as far away as the target.
+    pub(super) fn way_to(&self, at: Pos2) -> Point {
+        let (aside, ahead) = self.turn.sin_cos();
+        let (steep, level) = self.steepness.sin_cos();
+        let on_screen = at - self.middle;
+        let [right, down] = [on_screen.x, on_screen.y].map(|way| f64::from(way) / self.scale);
+        let there = [
+            right * ahead + down * aside * steep,
+            down * ahead * steep - right * aside,
+            -down * level,
+        ];
+        let away = self.away();
+        [0, 1, 2].map(|axis| there[axis] - away[axis])
     }
 
     /// The same view for the shader, as the columns of a matrix, one after another. Depth runs
