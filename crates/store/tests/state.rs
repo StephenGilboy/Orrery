@@ -3,7 +3,9 @@
 #![cfg(test)]
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs::{self, Permissions};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
@@ -464,6 +466,9 @@ mod slots {
         ]);
         folder.open().keep_slots(&stored).unwrap();
         assert_eq!(folder.open().slots().unwrap(), stored);
+        // Each is found again under its own parent, so none is new.
+        folder.open().keep_slots(&stored).unwrap();
+        assert_eq!(folder.open().slots().unwrap(), stored);
     }
 
     #[test]
@@ -566,6 +571,23 @@ mod what_was_opened_last {
     }
 
     #[test]
+    fn four_that_write_at_once_all_can_and_one_of_them_counts() {
+        let folder = Folder::new();
+        let start = Barrier::new(4);
+        thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..25 {
+                        recent().write(&folder.0).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(Recent::read(&folder.0), Some(recent()));
+    }
+
+    #[test]
     fn its_json_never_changes() {
         let folder = Folder::new();
         recent().write(&folder.0).unwrap();
@@ -607,6 +629,13 @@ mod what_was_opened_last {
         let missing = folder.at("missing");
         assert_eq!(unavailable(recent().write(&missing)), missing);
         assert_eq!(Recent::read(&missing), None);
+        // JSON has no way to write this path.
+        let unwritable = Recent {
+            repository: PathBuf::from(OsStr::from_bytes(b"/\xff")),
+            ..recent()
+        };
+        assert_eq!(unavailable(unwritable.write(&folder.0)), folder.0);
+        assert_eq!(folder.files(), []);
         fs::create_dir(folder.at(RECENT)).unwrap();
         assert_eq!(unavailable(recent().write(&folder.0)), folder.0);
         assert_eq!(Recent::read(&folder.0), None);
