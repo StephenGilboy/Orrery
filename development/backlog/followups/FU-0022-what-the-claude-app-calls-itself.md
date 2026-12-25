@@ -1,6 +1,6 @@
 ---
 id: FU-0022
-picked_up_by: "MCP-0001"
+picked_up_by: "MCP-0001, MCP-0004"
 status: "open"
 ---
 

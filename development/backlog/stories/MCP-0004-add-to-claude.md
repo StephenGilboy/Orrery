@@ -14,9 +14,9 @@ depends_on: [MCP-0001]
 decisions: [D-43, D-52, D-56, D-72, D-100]
 blocked_by_oq: []
 acceptance:
-  - "orrery-mcp check lists every gap at once, each with what to do: no settings file, one that doesn't parse, no entry for Orrery, an entry that starts another program or one that isn't there; it exits 0 only if there is none"
+  - "orrery-mcp check lists every gap at once, each with what to do: no settings file, one that doesn't parse, one without mcpServers, no entry for Orrery, an entry that starts another program or one that isn't there; it exits 0 only if there is none"
   - "With no entry yet, check prints the entry to paste, with the full path of the program that is running, and says where it goes in a file with other servers and in one without"
-  - "development/connect-claude.md has HUMAN-03's exact steps: build, copy the settings file, paste, check, open the app again, see six tools, ask for one full part of a large Step, and how to put the copy back"
+  - "development/connect-claude.md has HUMAN-03's exact steps: build, copy the settings file with cp -p, which keeps it closed to others, paste, check, open the app again, see six tools, ask for one full part of a large Step, and how to put the copy back"
   - "The message of D-56 is in development/connect-claude.md word for word"
 security:
   - "Given any settings file, when check runs, then the file is byte for byte as it was, and so are its mode and its time of change"
@@ -38,7 +38,7 @@ Stephen adds Orrery to the Claude app in about five minutes, and nothing that wa
 - `check` changes nothing, so it can be run at any time.
 - The copy holds the same keys as the file. The steps say to delete it once the app shows six tools.
 - FU-0022 has what the spike found. The app starts its servers when it is opened, so it has to be quit first and not only closed.
-- One review round, which looks at security too.
+- One review round, by a top reviewer, which looks at security too.
 
 ## Out of scope
 The run against the real app (MCP-0003). Connecting Claude, which is Stephen's (HUMAN-03).
