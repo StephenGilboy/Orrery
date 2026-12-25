@@ -14,10 +14,13 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use core_rules::walk::EventTime;
 use git::repo::Repository;
 
-use super::{CommitId, OpenRepository, PullRequestState, Recent, RepoError, Service, Shown, Turn};
+use super::{
+    Command, CommitId, OpenRepository, PullRequestId, PullRequestState, Recent, RepoError, Service,
+    Shown, Turn,
+};
 use crate::open::ms;
 
-pub use error::{OpenPullRequestError, OpenRepositoryError};
+pub use error::{CommandError, OpenPullRequestError, OpenRepositoryError};
 
 impl Service {
     /// Opens the checkout in this folder. The Pull request that was open is closed.
@@ -34,7 +37,7 @@ impl Service {
         checkout: &Path,
         meanwhile: impl FnOnce(),
     ) -> Result<(), OpenRepositoryError> {
-        self.run("open_repository", || {
+        self.run("open_repository", |_| {
             let number = self.turn().start();
             // No lock is held, because a pipe in place of a file in it can block for good.
             let opened = self.look_at(checkout);
@@ -49,6 +52,7 @@ impl Service {
             if last.is_none_or(|last| last.repository != opened.checkout) {
                 self.remember(&opened, None);
             }
+            turn.kept = None;
             let next = Shown {
                 repository: Some(opened),
                 pull_request: None,
@@ -77,7 +81,7 @@ impl Service {
         &self,
         head: &CommitId,
     ) -> Result<PullRequestState, OpenPullRequestError> {
-        self.run("open_pull_request", || {
+        self.run("open_pull_request", |_| {
             let (number, repository) = {
                 let mut turn = self.turn();
                 let repository = self.shown().repository.clone();
@@ -86,18 +90,51 @@ impl Service {
                 (turn.start(), repository)
             };
             let opened = (self.0.opening)(&repository.checkout, head, &repository.data);
-            let turn = self.turn();
+            let mut turn = self.turn();
             if turn.is_dropped(number) {
                 return Err(OpenPullRequestError::CalledOff);
             }
             let mut opened = opened?;
-            let walkthrough = resume::resume(&repository, &mut opened, now());
+            let (walkthrough, kept) = resume::resume(&repository, &mut opened, now());
             self.remember(&repository, Some(&opened));
             let state = PullRequestState {
                 opened: Arc::new(opened),
                 walkthrough,
             };
+            turn.kept = Some(kept);
             // Let go after the lock too.
+            let _before = self.shown().pull_request.replace(state.clone());
+            Ok(state)
+        })
+    }
+
+    /// Moves the Marker, sets or clears Understood, or sets Narration, on the Pull request with
+    /// this id. Gives the new state.
+    ///
+    /// If it can't be stored it is refused, but for a move of the Marker, whose place is then
+    /// forgotten at the end.
+    pub fn walk(
+        &self,
+        of: &PullRequestId,
+        command: Command,
+    ) -> Result<PullRequestState, CommandError> {
+        self.run(name_of(&command), |outcome| {
+            let mut turn = self.turn();
+            let state = self.pull_request().filter(|state| state.id() == of);
+            let mut state = state.ok_or(CommandError::NotOpen)?;
+            let event = state.walkthrough.command(command, now())?;
+            let stored = match &mut turn.kept {
+                Some(Ok(file)) => file.add(of, [&event]),
+                Some(Err(error)) => Err(error.clone()),
+                None => return Err(CommandError::NotOpen),
+            };
+            if let Err(error) = stored {
+                if !event.may_go_unkept() {
+                    return Err(CommandError::NotKept(error));
+                }
+                *outcome = "not kept";
+            }
+            state.walkthrough = state.walkthrough.with(&event);
             let _before = self.shown().pull_request.replace(state.clone());
             Ok(state)
         })
@@ -105,7 +142,7 @@ impl Service {
 
     /// Drops every open that has started and isn't done, of a Repository too. What is open stays.
     pub fn call_off(&self) {
-        let Ok(()) = self.run("call_off", || {
+        let Ok(()) = self.run("call_off", |_| {
             let mut turn = self.turn();
             turn.dropped = turn.last;
             Ok::<_, Infallible>(())
@@ -137,17 +174,19 @@ impl Service {
     }
 
     /// Does the work of a command, writes its line and tells the listener. No lock is held then.
+    /// The work can put another word for how it went than `done`.
     fn run<T, E: Display>(
         &self,
         command: &str,
-        work: impl FnOnce() -> Result<T, E>,
+        work: impl FnOnce(&mut &'static str) -> Result<T, E>,
     ) -> Result<T, E> {
         let start = Instant::now();
-        let done = work();
+        let mut outcome = "done";
+        let done = work(&mut outcome);
         let ms = ms(start.elapsed());
         match &done {
             Ok(_) => {
-                log::info!(command, ms, outcome = "done"; "a command");
+                log::info!(command, ms, outcome; "a command");
                 (self.0.listener)();
             }
             Err(error) => {
@@ -169,6 +208,16 @@ impl Turn {
 
     fn is_dropped(&self, number: u64) -> bool {
         number <= self.dropped
+    }
+}
+
+/// As it stands in the log.
+fn name_of(command: &Command) -> &'static str {
+    match command {
+        Command::MoveMarker(_) => "move_marker",
+        Command::SetUnderstood(_) => "set_understood",
+        Command::ClearUnderstood(_) => "clear_understood",
+        Command::SetNarration { .. } => "set_narration",
     }
 }
 
