@@ -96,7 +96,7 @@ mod opening {
     #[test]
     fn no_steps_and_a_key_twice_are_refused() {
         assert_eq!(OpenedSteps::new(vec![]), Err(WalkError::NoSteps));
-        let twice = ["tests", "code:a", "tests"].map(|at| step_of(at, at));
+        let twice = ["code:a", "tests", "tests"].map(|at| step_of(at, at));
         assert_eq!(
             OpenedSteps::new(twice.to_vec()),
             Err(WalkError::StepTwice(key("tests")))
