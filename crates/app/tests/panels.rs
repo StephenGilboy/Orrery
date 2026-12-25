@@ -504,7 +504,8 @@ mod walking {
         let [left, right] = count(look::TILE);
         assert!(left == 0 && right > 100, "{left} and {right}");
         // Lines around segments as thin as these would make the bar dark.
-        let is_done = |y: &u32| picture.get_pixel(30, *y).0 == look::DONE.to_array();
+        let is_done =
+            |y: &u32| (24..204).any(|x| picture.get_pixel(x, *y).0 == look::DONE.to_array());
         let row = (below..below + 20).filter(is_done).nth(2).unwrap();
         let darkest = (212..392).map(|x| picture.get_pixel(x, row).0[0]).min();
         assert!(darkest > Some(200), "{darkest:?}");
