@@ -30,6 +30,8 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 
 A Block's two visible sides are its top colour darkened, to about 74% and 58%. A Paper trail Block has the untouched colours and a dotted outline. A Removed Block has no fill, and its label starts with “removed”. A hidden Block (D-73) is darker than an untouched one, with a dim dotted outline and the word “hidden” on a line of its own; a Removed one that is hidden has no fill, that outline and the words “removed, hidden”. None of these is on the board: they are my choice.
 
+The legend above the map says, from left to right, code changed, tests changed, paper trail, removed and untouched, each beside a small Block of that look. A Plate with no Block has `NONE` after its name, as in `FUNCTIONS: NONE`. A name that doesn't fit its Block at 8 points is left out. A mark that can't be seen or that turns text around is `�` in a name on a Block (D-85).
+
 ## Type
 
 The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for code, paths and counts. All three are under the SIL Open Font License. Text is 13 to 14.5, titles 23, diff lines 11.5 on an 18 line, labels on the map 11.
