@@ -48,7 +48,7 @@ As of Dec 25, 2026, with 19 stories done: PLAT-0001 and PLAT-0009, the workspace
 - **In flight:** CORE-0009, the lines of a diff with some changes hidden (#57), and IDX-0002, Packages, one session each. On `main` there is code in `crates/core`, `crates/git`, `crates/index` and `crates/store`; the other crates are still empty modules.
 - **On macOS:** all 346 tests of the workspace passed on the Mac mini at a4ee208, the first run there of the code for git, the cache and the map's layout. All 96 tests of `crates/store` passed there at a80781d, the code of #55. Until PLAT-0008 has merged, CI runs on Linux only (FU-0021).
 - **Next:**
-  1. These can start, with never more than two builders at a time: APP-0002, PLAT-0002, PLAT-0005 and PLAT-0008. Stephen merges the last three: two add `development/scripts/` and one a workflow. SVC-0002 can start once IDX-0002 has merged.
+  1. These can start as soon as one of the two in flight is done: APP-0002, PLAT-0002, PLAT-0005 and PLAT-0008. Stephen merges the last three: two add `development/scripts/` and one a workflow. SVC-0002 can start once IDX-0002 has merged.
   2. What else opens up is in `development/backlog/readiness.md`.
 - **The continuous zoom:** settled by Stephen (D-80, #41): five levels, 3D flowchart symbols, no Town. It is two milestones, Zoom 1 after 1a and Zoom 2 after 1b, with their gates in `requirements/product.md` and their chunks in the epic files. Slice 1a goes on as it was; its three Plates are replaced once Zoom 1 passes. His merge of #41 on Dec 25, 2026, also answered how #565 is judged at the gates of 1a and 1b.
 - **Owed by Stephen:**
