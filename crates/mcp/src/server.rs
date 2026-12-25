@@ -10,8 +10,8 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, ServiceExt};
 use serde::Serialize;
-use service::api::PullRequestId;
-use service::socket::{Answer, PullRequestAnswer, Reason, Totals};
+use service::api::{Narration, PullRequestId, StepNumber};
+use service::socket::{Answer, PullRequestAnswer, Reason, StepState, StepsAnswer, Totals};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::app::{App, AskError};
@@ -63,18 +63,21 @@ impl Server {
         match answer {
             Answer::PullRequest(answer) => {
                 let content = Content::of_pull_request(&answer);
-                reading(
-                    tool,
-                    call,
-                    &answer.pull_request,
-                    Counts::of(&answer),
-                    &content,
-                )
+                let own = Counts::of(&answer);
+                reading(tool, call, &answer.pull_request, own, &content)
             }
-            // The app was not asked for any of these.
-            Answer::Steps(_) | Answer::Step(_) | Answer::FunctionSource(_) | Answer::Changed(_) => {
-                Err(Failure::Written)
+            Answer::Steps(answer) => {
+                let content = Content::of_steps(&answer);
+                let own = (call.part == 1).then(|| Walk::of(&answer));
+                reading(tool, call, &answer.pull_request, own, &content)
             }
+            Answer::Step(answer) => {
+                let content = Content::of_step(&answer);
+                let own = OneStep::of(&answer.step, call.part == 1);
+                reading(tool, call, &answer.pull_request, own, &content)
+            }
+            // The app was not asked for either.
+            Answer::FunctionSource(_) | Answer::Changed(_) => Err(Failure::Written),
         }
     }
 }
@@ -134,6 +137,68 @@ impl Counts {
             tests: answer.tests,
             paper_trail: answer.paper_trail,
         }
+    }
+}
+
+/// Where you are and what you marked, in numbers of Steps. It can change between two parts, so
+/// it comes with the first.
+#[derive(Serialize)]
+struct Walk {
+    marker: Option<u32>,
+    understood: Vec<u32>,
+    with_narration: Vec<u32>,
+}
+
+impl Walk {
+    fn of(answer: &StepsAnswer) -> Self {
+        let those = |which: fn(&StepState) -> bool| {
+            let steps = answer.steps.iter().map(|step| &step.step);
+            let numbers = steps
+                .filter(move |step| which(step))
+                .map(|step| step.number);
+            numbers.map(StepNumber::get)
+        };
+        Self {
+            marker: those(|step| step.marker).next(),
+            understood: those(|step| step.understood).collect(),
+            with_narration: those(|step| step.narration.is_some()).collect(),
+        }
+    }
+}
+
+/// One Step, without what comes from the Repository.
+#[derive(Serialize)]
+struct OneStep<'a> {
+    step: Described<'a>,
+}
+
+#[derive(Serialize)]
+struct Described<'a> {
+    number: u32,
+    title: &'a str,
+    #[serde(flatten)]
+    now: Option<Now<'a>>,
+}
+
+/// What was said and marked. It can change between two parts, so it comes with the first.
+#[derive(Serialize)]
+struct Now<'a> {
+    marker: bool,
+    understood: bool,
+    /// With its flag that it was generated, and its writer's name.
+    narration: Option<&'a Narration>,
+}
+
+impl<'a> OneStep<'a> {
+    fn of(step: &'a StepState, with_now: bool) -> Self {
+        let now = with_now.then_some(Now {
+            marker: step.marker,
+            understood: step.understood,
+            narration: step.narration.as_ref(),
+        });
+        let (number, title) = (step.number.get(), step.title.as_str());
+        let step = Described { number, title, now };
+        Self { step }
     }
 }
 

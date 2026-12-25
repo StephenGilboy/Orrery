@@ -20,7 +20,8 @@ pub use core_rules::change::lines::{
 };
 pub use core_rules::model::{
     CommitId, FileStatus, Function, FunctionChange, FunctionId, FunctionLines, LineCount,
-    LineNumber, LineRange, ModelError, Problem, PullRequestId, QualifiedName, RepoPath,
+    LineNumber, LineRange, ModelError, Package, PackageKind, PackageRoot, Problem, PullRequestId,
+    QualifiedName, RepoPath,
 };
 pub use core_rules::steps::StepNumber;
 pub use core_rules::walk::{
