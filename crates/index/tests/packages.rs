@@ -427,11 +427,325 @@ mod cargo {
             ("a/xCargo.toml", false),
             ("Cargo.toml.orig", false),
             ("Cargo.lock", false),
+            ("package.json", true),
+            ("a/package.json", true),
+            ("package-lock.json", false),
+            ("pnpm-workspace.yaml", true),
+            ("a/pnpm-workspace.yaml", true),
+            ("pnpm-workspace.yml", false),
+            ("pnpm-lock.yaml", false),
         ] {
             assert_eq!(is_manifest(&path(at)), expected, "{at}");
         }
         // A file of another name is passed over, whatever it holds.
         check(&[("a/Cargo.toml.orig", "[")], &[], &[]);
+    }
+}
+
+mod npm {
+    use super::*;
+
+    fn named(name: &str) -> String {
+        format!("{{\"name\": \"{name}\", \"version\": \"1.0.0\"}}")
+    }
+
+    fn workspace(members: &str) -> String {
+        format!("packages:\n{members}")
+    }
+
+    /// The packages `web` and `api` beside this workspace file.
+    #[track_caller]
+    fn check_workspace(text: &str, expected: &[&str], problem: &[&str]) {
+        let files = [
+            ("pnpm-workspace.yaml", text.to_owned()),
+            ("web/package.json", named("@x/web")),
+            ("api/package.json", named("@x/api")),
+        ];
+        check(&files, expected, problem);
+    }
+
+    const WEB: &[&str] = &["web Npm @x/web"];
+
+    #[test]
+    fn a_repository_with_both_workspaces_gives_the_packages_of_each_and_the_root() {
+        let files = [
+            ("Cargo.toml", cargo_workspace(r#""crates/*""#)),
+            ("crates/a/Cargo.toml", a_crate("a")),
+            ("crates/b/Cargo.toml", a_crate("b")),
+            ("edge/package.json", named("edge")),
+            (
+                "edge/pnpm-workspace.yaml",
+                workspace("  - packages/*\n  - workers/*\n\nsavePrefix: ''\n"),
+            ),
+            ("edge/packages/web/package.json", named("@x/web")),
+            ("edge/workers/mail/package.json", named("mail")),
+            // In neither workspace.
+            ("infra/spike/package.json", named("spike")),
+            // A second workspace file, with settings and no members.
+            (
+                "infra/spike/pnpm-workspace.yaml",
+                "allowBuilds:\n  esbuild: false\n".to_owned(),
+            ),
+        ];
+        check(
+            &files,
+            &[
+                "crates/a Crate a",
+                "crates/b Crate b",
+                "edge/packages/web Npm @x/web",
+                "edge/workers/mail Npm mail",
+            ],
+            &[],
+        );
+        let packages = find(&commit(&files)).packages;
+        for (file, package) in [
+            ("README.md", "(root)"),
+            ("infra/spike/package.json", "(root)"),
+            ("infra/spike/src/index.ts", "(root)"),
+            ("edge/package.json", "(root)"),
+            ("crates/a/src/lib.rs", "a"),
+            ("edge/workers/mail/src/index.ts", "mail"),
+        ] {
+            assert_eq!(packages.of(&path(file)).name(), package, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_folder_in_both_workspaces_is_a_crate_or_nothing() {
+        let mut files = commit(&[
+            ("Cargo.toml", cargo_workspace(r#""packages/*""#)),
+            ("pnpm-workspace.yaml", workspace("  - packages/*\n")),
+            ("packages/both/Cargo.toml", a_crate("as-a-crate")),
+            ("packages/both/package.json", named("as-npm")),
+            ("packages/broken/Cargo.toml", "[".to_owned()),
+            ("packages/broken/package.json", named("broken")),
+            ("packages/crate/Cargo.toml", a_crate("crate")),
+            ("packages/unnamed/Cargo.toml", "[package]".to_owned()),
+            ("packages/unnamed/package.json", named("unnamed")),
+            ("packages/unread/package.json", named("unread")),
+            ("packages/web/package.json", named("web")),
+        ]);
+        files.insert(path("packages/unread/Cargo.toml"), None);
+        let found = find(&files);
+        assert_eq!(
+            packages(&found),
+            [
+                "packages/both Crate as-a-crate",
+                "packages/crate Crate crate",
+                "packages/web Npm web",
+            ]
+        );
+        assert_eq!(
+            problems(&found),
+            [
+                "packages/broken/Cargo.toml 1x it does not parse",
+                "packages/unnamed/Cargo.toml 1x it gives its Package no name",
+                "packages/unread/Cargo.toml 1x it was not read",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folder_that_each_workspace_names_needs_that_workspace_s_manifest() {
+        let files = [
+            ("Cargo.toml", cargo_workspace(r#""web""#)),
+            ("pnpm-workspace.yaml", workspace("  - web\n  - tool\n")),
+            ("web/package.json", named("web")),
+            ("tool/Cargo.toml", a_crate("tool")),
+        ];
+        check(
+            &files,
+            &["web Npm web"],
+            &[
+                "Cargo.toml 1x a listed member has no manifest, the first: \"web\"",
+                "pnpm-workspace.yaml 1x a listed member has no manifest, the first: \"tool\"",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_workspace_file_makes_no_package_of_its_own_folder_but_another_can() {
+        let files = [
+            ("pnpm-workspace.yaml", workspace("  - .\n  - apps/*\n")),
+            ("package.json", named("all")),
+            ("apps/web/pnpm-workspace.yaml", workspace("  - .\n")),
+            ("apps/web/package.json", named("web")),
+        ];
+        check(&files, &["apps/web Npm web"], &[]);
+        let files = [
+            ("Cargo.toml", cargo_workspace(r#""node""#)),
+            ("node/Cargo.toml", a_crate("node")),
+            ("node/pnpm-workspace.yaml", "allowBuilds: {}\n".to_owned()),
+        ];
+        check(&files, &["node Crate node"], &[]);
+    }
+
+    #[test]
+    fn the_members_are_read_however_the_yaml_writes_them() {
+        for text in [
+            "packages:\n  - web\n",
+            "packages:\n- web",
+            "packages: [web]",
+            "packages: ['web', \"./web/\"] # both\n",
+            "\"packages\":\n  # why\n  - 'web' # this\n",
+            "{packages: [web]}",
+            "---\npackages:\r\n  - web\r\n...\n",
+            "\u{feff}packages: [web]",
+            "a: {packages: [api], b: [[c]]}\npackages: [web]\nz: [{packages: [api]}]\n",
+            "[packages]: [api]\n? {a: b}\n: [api]\npackages: [web]\n",
+            "packages:\n  - >-\n    web\n",
+        ] {
+            check_workspace(text, WEB, &[]);
+        }
+    }
+
+    #[test]
+    fn a_workspace_file_with_no_members_adds_no_package() {
+        for text in [
+            "",
+            "# nothing\n",
+            "---\n",
+            "~",
+            "null",
+            "{}",
+            "packages:",
+            "packages: ~",
+            "packages: null\nother: 1",
+            "packages: []",
+            "other:\n  packages: [web]\n",
+            "Packages: [web]",
+        ] {
+            check_workspace(text, &[], &[]);
+        }
+    }
+
+    #[test]
+    fn members_that_are_no_list_and_entries_that_are_no_text_are_problems() {
+        for text in [
+            "packages: web",
+            "packages: 'null'",
+            "packages: ''",
+            "packages: {web: 1}",
+            "a: &a [web]\npackages: *a",
+            "- web",
+            "'null'",
+            "web",
+        ] {
+            let problem = "pnpm-workspace.yaml 1x its members are not a list";
+            check_workspace(text, &[], &[problem]);
+        }
+        check_workspace(
+            "a: &a api\npackages: [*a, [api], {api: [api]}, web]",
+            WEB,
+            &["pnpm-workspace.yaml 3x a listed member is not a text"],
+        );
+        // An entry that is not there is a pattern of no text.
+        check_workspace(
+            "packages:\n  -\n  - ''\n  - web\n",
+            WEB,
+            &[
+                "pnpm-workspace.yaml 2x a member pattern is neither a path nor dir/*, the first: \"\"",
+            ],
+        );
+        // Not in quotes, and still the name of a folder.
+        let files = [
+            ("pnpm-workspace.yaml", "packages: [12, true]"),
+            ("12/package.json", "{\"name\": \"twelve\"}"),
+            ("true/package.json", "{\"name\": \"yes\"}"),
+        ];
+        check(&files, &["12 Npm twelve", "true Npm yes"], &[]);
+    }
+
+    #[test]
+    fn a_workspace_file_that_does_not_parse_is_a_problem_and_loses_its_members() {
+        for text in [
+            "packages: [web",
+            "packages: [web]\npackages: [api]",
+            "packages: [web]\n---\npackages: [api]",
+            "packages: [web]\n---\n",
+            "packages: [web]\nother: 'open",
+            "packages: [web, *none]",
+            "packages: [web]\n\tother: 1",
+            "packages:\n  - web\n other: 1",
+        ] {
+            let problem = "pnpm-workspace.yaml 1x it does not parse";
+            check_workspace(text, &[], &[problem]);
+        }
+        let mut files = commit(&[
+            ("web/package.json", named("web")),
+            ("a/pnpm-workspace.yaml", workspace("  - b\n")),
+            ("a/b/package.json", named("b")),
+        ]);
+        files.insert(path("pnpm-workspace.yaml"), None);
+        files.insert(
+            path("c/pnpm-workspace.yaml"),
+            Some(b"packages: [\xff]".to_vec()),
+        );
+        let found = find(&files);
+        assert_eq!(packages(&found), ["a/b Npm b"]);
+        assert_eq!(
+            problems(&found),
+            [
+                "c/pnpm-workspace.yaml 1x it does not parse",
+                "pnpm-workspace.yaml 1x it was not read",
+            ]
+        );
+    }
+
+    #[test]
+    fn other_patterns_are_problems_and_the_other_packages_are_found() {
+        check_workspace(
+            "packages: ['!web', '**', '../x', /y, gone, 'web']",
+            WEB,
+            &[
+                "pnpm-workspace.yaml 1x a listed member has no manifest, the first: \"gone\"",
+                "pnpm-workspace.yaml 1x a member pattern climbs out with .., the first: \"../x\"",
+                "pnpm-workspace.yaml 1x a member pattern is absolute, the first: \"/y\"",
+                "pnpm-workspace.yaml 2x a member pattern is neither a path nor dir/*, the first: \"!web\"",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_member_s_package_json_gives_its_name_or_is_a_problem() {
+        let long = "a".repeat(1_001);
+        let (no_name, not_parsed) = (
+            &["web/package.json 1x it gives its Package no name"][..],
+            &["web/package.json 1x it does not parse"][..],
+        );
+        for (text, expected, problem) in [
+            ("\u{feff}{\"name\": \"@x/web\"}", WEB, &[][..]),
+            ("{\"a\": {\"name\": 1}, \"name\": \"@x/web\"}", WEB, &[]),
+            ("{}", &[], no_name),
+            ("{\"name\": \"\"}", &[], no_name),
+            ("{\"name\": 5}", &[], no_name),
+            ("{\"a\": {\"name\": \"web\"}}", &[], no_name),
+            ("[\"name\"]", &[], no_name),
+            ("", &[], not_parsed),
+            ("{\"name\": \"web\",}", &[], not_parsed),
+            (
+                &named(&long),
+                &[],
+                &["web/package.json 1x the name of its Package is over 1000 bytes long"],
+            ),
+        ] {
+            let files = [
+                (
+                    "pnpm-workspace.yaml",
+                    workspace("  - web\n").as_str().to_owned(),
+                ),
+                ("web/package.json", text.to_owned()),
+                // Nobody lists it, so nobody reads it.
+                ("other/package.json", text.to_owned()),
+            ];
+            check(&files, expected, problem);
+        }
+        let mut files = commit(&[("pnpm-workspace.yaml", workspace("  - '*'\n"))]);
+        files.insert(path("web/package.json"), None);
+        files.insert(path("x/y/package.json"), None);
+        let found = find(&files);
+        assert_eq!(packages(&found), [""; 0]);
+        assert_eq!(problems(&found), ["web/package.json 1x it was not read"]);
     }
 }
 
@@ -733,6 +1047,63 @@ mod security {
         }
     }
 
+    #[test]
+    fn given_a_deep_or_repeating_yaml_file_when_packages_are_found_then_an_answer_comes_back() {
+        const MB: usize = 1_000_000;
+        let aliases: String = (1..60_000)
+            .map(|i| format!("k{i}: &k{i} [*k{}, *k{}]\n", i - 1, i - 1))
+            .collect();
+        let brackets = "it does not parse";
+        let no_list = "its members are not a list";
+        let not_text = "a listed member is not a text";
+        for (text, problem) in [
+            ("- ".repeat(MB), Some(no_list)),
+            ("? ".repeat(MB), None),
+            (format!("packages:\n{}", "- ".repeat(MB)), Some(not_text)),
+            (format!("packages:\n {}", "? ".repeat(MB)), Some(no_list)),
+            (format!("a:\n {}\npackages: []", "- ".repeat(MB)), None),
+            ("[".repeat(2 * MB), Some(brackets)),
+            ("{a: ".repeat(MB / 2), Some(brackets)),
+            (format!("packages: {}", "[".repeat(2 * MB)), Some(brackets)),
+            (
+                format!("k0: &k0 [a]\n{aliases}packages: *k9"),
+                Some(no_list),
+            ),
+        ] {
+            let found = find_on_a_usual_thread(&commit(&[("pnpm-workspace.yaml", &text)]));
+            let expected = problem.map(|what| format!("pnpm-workspace.yaml 1x {what}"));
+            let start: String = text.chars().take(20).collect();
+            assert_eq!(problems(&found), Vec::from_iter(expected), "{start}");
+        }
+    }
+
+    #[test]
+    fn given_a_deep_package_json_when_packages_are_found_then_it_does_not_parse() {
+        for piece in ["[", "{\"name\":"] {
+            let files = [
+                ("pnpm-workspace.yaml", "packages: [a]".to_owned()),
+                ("a/package.json", piece.repeat(200_000)),
+            ];
+            let found = find_on_a_usual_thread(&commit(&files));
+            assert_eq!(problems(&found), ["a/package.json 1x it does not parse"]);
+        }
+    }
+
+    #[test]
+    fn given_an_npm_package_with_install_scripts_when_packages_are_found_then_they_do_not_run() {
+        let marker = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("an-install-script");
+        let touch = format!("touch '{}'", marker.display());
+        let manifest = format!(
+            r#"{{"name": "a", "scripts": {{"preinstall": "{touch}", "prepare": "{touch}"}}}}"#
+        );
+        let files = [
+            ("pnpm-workspace.yaml", "packages: [a]".to_owned()),
+            ("a/package.json", manifest),
+        ];
+        assert_eq!(packages(&find(&commit(&files))), ["a Npm a"]);
+        assert!(!marker.exists());
+    }
+
     /// Pieces that manifests are made of, some of them broken.
     fn pieces() -> impl Strategy<Value = String> {
         let piece = prop::sample::select(vec![
@@ -759,6 +1130,12 @@ mod security {
             "5",
             "a",
             "'",
+            "- ",
+            ": ",
+            "&a ",
+            "*a",
+            "\n  - ",
+            "packages",
         ]);
         proptest::collection::vec(piece, 0..40).prop_map(|pieces| pieces.concat())
     }
@@ -773,11 +1150,19 @@ mod security {
                     proptest::collection::vec(any::<u8>(), 0..60),
                     pieces().prop_map(String::into_bytes),
                     pieces().prop_map(|rest| [b"[workspace]\nmembers = [", rest.as_bytes()].concat()),
+                    pieces().prop_map(|rest| [b"packages:\n  - ", rest.as_bytes()].concat()),
                 ],
-                3,
+                6,
             )
         ) {
-            let places = ["Cargo.toml", "a/Cargo.toml", "b/a/Cargo.toml"];
+            let places = [
+                "Cargo.toml",
+                "a/Cargo.toml",
+                "b/a/Cargo.toml",
+                "pnpm-workspace.yaml",
+                "a/package.json",
+                "b/a/package.json",
+            ];
             let files: Vec<_> = places.into_iter().zip(texts).collect();
             // It checks that the root is there.
             find(&commit(&files));
