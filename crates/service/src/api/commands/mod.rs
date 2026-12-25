@@ -3,11 +3,11 @@
 
 mod error;
 mod resume;
+mod started;
 
 use std::convert::Infallible;
 use std::fmt::Display;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use core_rules::walk::EventTime;
@@ -17,16 +17,13 @@ use super::{
     Command, CommitId, OpenRepository, PullRequestId, PullRequestState, Recent, RepoError, Service,
     Turn,
 };
-use crate::api::queries::LastRun;
 use crate::open::ms;
 
 pub use error::{CommandError, OpenPullRequestError, OpenRepositoryError};
+pub use started::{StartedPullRequest, StartedRepository};
 
 impl Service {
-    /// Opens the checkout in this folder. The Pull request that was open is closed.
-    ///
-    /// It is dropped if something newer takes its place before it is done: another Repository
-    /// that has opened, or a Pull request that starts to open. If it fails, nothing changes.
+    /// Opens the checkout in this folder: [`Service::start_repository`] and its run in one call.
     pub fn open_repository(&self, checkout: &Path) -> Result<(), OpenRepositoryError> {
         self.open_repository_with(checkout, || ())
     }
@@ -37,30 +34,16 @@ impl Service {
         checkout: &Path,
         meanwhile: impl FnOnce(),
     ) -> Result<(), OpenRepositoryError> {
-        self.run("open_repository", |_| {
-            let number = self.turn().start();
-            // No lock is held, because a pipe in place of a file in it can block for good.
-            let opened = self.look_at(checkout);
-            meanwhile();
-            let mut turn = self.turn();
-            if turn.is_dropped(number) {
-                return Err(OpenRepositoryError::CalledOff);
-            }
-            let opened = opened?;
-            turn.dropped = number;
-            let last = Recent::read(self.0.data.path());
-            if last.is_none_or(|last| last.repository != opened.checkout) {
-                self.remember(&opened, None);
-            }
-            turn.kept = None;
-            // What was open can be large. It is let go after the lock, which readers wait for.
-            let _before = {
-                let mut shown = self.shown();
-                shown.repository = Some(opened);
-                shown.pull_request.take()
-            };
-            Ok(())
-        })
+        self.start_repository(checkout).run_with(meanwhile)
+    }
+
+    /// Opens the Pull request that was merged as this Commit, in the open Repository:
+    /// [`Service::start_pull_request`] and its run in one call.
+    pub fn open_pull_request(
+        &self,
+        head: &CommitId,
+    ) -> Result<PullRequestState, OpenPullRequestError> {
+        self.start_pull_request(head)?.run()
     }
 
     fn look_at(&self, checkout: &Path) -> Result<OpenRepository, OpenRepositoryError> {
@@ -70,47 +53,6 @@ impl Service {
         let data = self.0.data.of_repository(&real)?;
         let checkout = real;
         Ok(OpenRepository { checkout, data })
-    }
-
-    /// Opens the Pull request that was merged as this Commit, in the open Repository. You are
-    /// where you left it, if its Steps are the same as then.
-    ///
-    /// It can take seconds, and nothing waits for it. Every open that started before it is
-    /// dropped. If it fails, the Pull request that was open still is.
-    pub fn open_pull_request(
-        &self,
-        head: &CommitId,
-    ) -> Result<PullRequestState, OpenPullRequestError> {
-        self.run("open_pull_request", |_| {
-            let (number, repository) = {
-                let mut turn = self.turn();
-                let repository = self.shown().repository.clone();
-                let repository = repository.ok_or(OpenPullRequestError::NoRepository)?;
-                turn.dropped = turn.last;
-                (turn.start(), repository)
-            };
-            let opened = (self.0.opening)(&repository.checkout, head, &repository.data);
-            let mut turn = self.turn();
-            if turn.is_dropped(number) {
-                return Err(OpenPullRequestError::CalledOff);
-            }
-            let mut opened = opened?;
-            let (walkthrough, kept) = resume::resume(&repository, &mut opened, now());
-            self.remember(&repository, Some(&opened));
-            let state = PullRequestState {
-                opened: Arc::new(opened),
-                walkthrough,
-            };
-            turn.kept = Some(kept);
-            // Let go after the lock too.
-            let last_run = Arc::new(LastRun::of(&state.opened));
-            let _before = {
-                let mut shown = self.shown();
-                let run = shown.last_run.replace(last_run);
-                (shown.pull_request.replace(state.clone()), run)
-            };
-            Ok(state)
-        })
     }
 
     /// Moves the Marker, sets or clears Understood, or sets Narration, on the Pull request with
@@ -178,17 +120,29 @@ impl Service {
         }
     }
 
-    /// Does the work of a command, writes its line and tells the listener. No lock is held then.
-    /// The work can put another word for how it went than `done`.
+    /// Does the work of a command, writes its line and tells the listener. The work can put
+    /// another word for how it went than `done`.
     fn run<T, E: Display>(
         &self,
         command: &str,
         work: impl FnOnce(&mut &'static str) -> Result<T, E>,
     ) -> Result<T, E> {
-        let start = Instant::now();
+        let since = Instant::now();
         let mut outcome = "done";
         let done = work(&mut outcome);
-        let ms = ms(start.elapsed());
+        self.end(command, since, outcome, done)
+    }
+
+    /// Writes the line of a command that has done its work, and tells the listener. No lock is
+    /// held here.
+    fn end<T, E: Display>(
+        &self,
+        command: &str,
+        since: Instant,
+        outcome: &str,
+        done: Result<T, E>,
+    ) -> Result<T, E> {
+        let ms = ms(since.elapsed());
         match &done {
             Ok(_) => {
                 log::info!(command, ms, outcome; "a command");
@@ -205,12 +159,6 @@ impl Service {
 }
 
 impl Turn {
-    /// The number of an open that starts now.
-    fn start(&mut self) -> u64 {
-        self.last += 1;
-        self.last
-    }
-
     fn is_dropped(&self, number: u64) -> bool {
         number <= self.dropped
     }
@@ -240,9 +188,9 @@ fn now() -> EventTime {
 mod tests {
     use std::fs;
     use std::path::PathBuf;
-    use std::sync::Mutex;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::sync::{Arc, Mutex};
     use std::thread;
     use std::time::Duration;
 
@@ -454,6 +402,35 @@ mod tests {
             folder.unlock().unwrap();
             let state = running.join().unwrap().unwrap();
             assert_eq!(called_off.join().unwrap(), Some(state));
+        });
+    }
+
+    /// The one who holds the turn stands for a disk that is slow.
+    #[test]
+    fn the_time_that_a_start_waits_for_its_turn_counts() {
+        let world = World::new();
+        world.open_other();
+        let (service, head) = (&world.service, &world.other.head.clone());
+        let checkout = world.one.repository.folder();
+        let (asked, wait) = (&Signal::new(), Duration::from_millis(200));
+        thread::scope(|scope| {
+            let turn = service.turn();
+            let repository = scope.spawn(move || {
+                asked.give();
+                service.start_repository(checkout).since
+            });
+            let pull_request = scope.spawn(move || {
+                asked.give();
+                let started = service.start_pull_request(head);
+                started.map(|started| started.since).unwrap()
+            });
+            asked.wait();
+            asked.wait();
+            thread::sleep(wait);
+            let end = Instant::now();
+            drop(turn);
+            assert!(repository.join().unwrap() < end);
+            assert!(pull_request.join().unwrap() < end);
         });
     }
 
