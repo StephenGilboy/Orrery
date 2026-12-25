@@ -13,7 +13,7 @@ pub struct NoChooser;
 #[cfg(target_os = "macos")]
 pub fn choose_folder() -> Result<Option<PathBuf>, NoChooser> {
     let chooser = rfd::FileDialog::new().set_title("Open a git checkout");
-    Ok(chooser.pick_folder())
+    Ok(chooser.pick_folders())
 }
 
 /// There is none.
