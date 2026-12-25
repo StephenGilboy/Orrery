@@ -1,0 +1,347 @@
+//! The window with no display, and what it asks for. The test answers when it wants.
+
+use std::path::{Path, PathBuf};
+
+use app::look;
+use app::shell::{AskShell, Asked, Shell};
+use core_rules::model::CommitId;
+use egui::accesskit::Role;
+use egui::{Color32, Key, Modifiers, Rect, Stroke};
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
+use egui_kittest::{Harness, Node};
+use image::RgbaImage;
+use service::api::commands::OpenRepositoryError;
+use service::api::queries::CommitsError;
+use service::api::{HistoryEntry, Message};
+
+/// The window of the design page.
+pub const WINDOW: [f32; 2] = [1440.0, 900.0];
+
+/// What the window asked for, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    Folder,
+    Repository(Asked, PathBuf),
+    History(Asked),
+}
+
+/// Writes down what is asked for.
+#[derive(Default)]
+struct Notes(Vec<Ask>);
+
+impl AskShell for Notes {
+    fn choose_folder(&mut self) {
+        self.0.push(Ask::Folder);
+    }
+
+    fn open_repository(&mut self, asked: Asked, checkout: &Path) {
+        self.0.push(Ask::Repository(asked, checkout.to_owned()));
+    }
+
+    fn history(&mut self, asked: Asked) {
+        self.0.push(Ask::History(asked));
+    }
+}
+
+struct Shown {
+    shell: Shell,
+    notes: Notes,
+}
+
+pub struct Window {
+    harness: Harness<'static, Shown>,
+    is_the_gates_driver: bool,
+}
+
+pub fn window() -> Window {
+    window_of(WINDOW)
+}
+
+pub fn window_of(size: [f32; 2]) -> Window {
+    let render_state = create_render_state(
+        default_wgpu_setup(),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let adapter = render_state.adapter.get_info();
+    let harness = Harness::builder()
+        .with_size(size)
+        .with_step_dt(1.0 / 60.0)
+        .renderer(WgpuTestRenderer::from_render_state(render_state))
+        .with_context_setup(|ctx| ctx.set_fonts(look::fonts()))
+        .allow_missing_glyphs()
+        .build_ui_state(
+            |ui, shown: &mut Shown| {
+                let all = ui.ctx().content_rect();
+                ui.scope_builder(egui::UiBuilder::new().max_rect(all), |ui| {
+                    ui.set_clip_rect(all);
+                    shown.shell.show(ui, &mut shown.notes);
+                });
+            },
+            Shown {
+                shell: Shell::new(),
+                notes: Notes::default(),
+            },
+        );
+    let mut window = Window {
+        harness,
+        is_the_gates_driver: adapter.name.starts_with("llvmpipe"),
+    };
+    window.harness.run();
+    window
+}
+
+/// So many Commits, the newest first, such as `#130 Change 130`.
+pub fn commits(count: u64) -> Vec<HistoryEntry> {
+    let numbers = (100..100 + count).rev();
+    numbers
+        .map(|number| commit(number, &format!("Change {number} (#{number})")))
+        .collect()
+}
+
+/// One whose id is made of this number.
+pub fn commit(id: u64, subject: &str) -> HistoryEntry {
+    let message = Message::read(subject.as_bytes());
+    HistoryEntry {
+        id: CommitId::new(&format!("{id:07}{}", "e".repeat(33))).unwrap(),
+        title: message.title,
+        number: message.number,
+    }
+}
+
+impl Window {
+    /// Answers with this on the Shell, and draws until all is still.
+    pub fn answer(&mut self, answer: impl FnOnce(&mut Shell, &mut dyn AskShell)) {
+        let shown = self.harness.state_mut();
+        answer(&mut shown.shell, &mut shown.notes);
+        self.harness.run();
+    }
+
+    /// What was asked for since the last time.
+    pub fn asked(&mut self) -> Vec<Ask> {
+        std::mem::take(&mut self.harness.state_mut().notes.0)
+    }
+
+    /// The same, if it is one thing.
+    pub fn asked_one(&mut self) -> Ask {
+        let mut asked = self.asked();
+        let one = asked.pop().unwrap();
+        assert_eq!(asked, []);
+        one
+    }
+
+    /// Chooses this folder, which is then being opened.
+    pub fn choose(&mut self, folder: &str) -> Asked {
+        self.answer(|shell, ask| shell.chosen(Ok(Some(folder.into())), ask));
+        let Ask::Repository(asked, path) = self.asked_one() else {
+            panic!("it is not opened");
+        };
+        assert_eq!(path, Path::new(folder));
+        asked
+    }
+
+    /// It has opened, or not.
+    pub fn repository(&mut self, asked: Asked, folder: &str, how: Result<(), OpenRepositoryError>) {
+        self.answer(|shell, ask| shell.repository_opened(asked, Path::new(folder), how, ask));
+    }
+
+    /// The number of the one list that was asked for.
+    pub fn list_asked(&mut self) -> Asked {
+        match self.asked_one() {
+            Ask::History(asked) => asked,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub fn list(&mut self, asked: Asked, commits: Result<Vec<HistoryEntry>, CommitsError>) {
+        self.answer(|shell, _| shell.listed(asked, commits));
+    }
+
+    /// A window with this list of `/code/polyphony`.
+    pub fn with(commits: Vec<HistoryEntry>) -> Self {
+        let mut window = window();
+        window.open_with(commits);
+        window
+    }
+
+    pub fn open_with(&mut self, commits: Vec<HistoryEntry>) {
+        let asked = self.choose("/code/polyphony");
+        self.repository(asked, "/code/polyphony", Ok(()));
+        let asked = self.list_asked();
+        self.list(asked, Ok(commits));
+    }
+
+    pub fn press(&mut self, key: Key) {
+        self.harness.key_press(key);
+        self.harness.run();
+    }
+
+    pub fn press_with(&mut self, modifiers: Modifiers, key: Key) {
+        self.harness.key_press_modifiers(modifiers, key);
+        self.harness.run();
+    }
+
+    pub fn click(&mut self, name: &str) {
+        self.button(name).click();
+        self.harness.run();
+    }
+
+    pub fn button<'a>(&'a self, name: &'a str) -> Node<'a> {
+        self.harness.get_by_role_and_label(Role::Button, name)
+    }
+
+    /// The names of all buttons.
+    pub fn buttons(&self) -> Vec<String> {
+        let buttons = self.harness.query_all_by_role(Role::Button);
+        buttons
+            .map(|node| node.accesskit_node().label().unwrap())
+            .collect()
+    }
+
+    /// Clicks a row of the list.
+    pub fn click_row(&mut self, name: &str) {
+        self.harness
+            .get_by_role_and_label(Role::ListBoxOption, name)
+            .click();
+        self.harness.run();
+    }
+
+    /// The rows of the list, all of them.
+    pub fn rows(&self) -> Vec<String> {
+        let rows = self.harness.query_all_by_role(Role::ListBoxOption);
+        rows.map(|row| row.accesskit_node().label().unwrap())
+            .collect()
+    }
+
+    /// The one that is selected, and whether all of it is in view.
+    pub fn selected(&self) -> (String, bool) {
+        let rows = self.harness.get_all_by_role(Role::ListBoxOption);
+        let is_selected = |row: &Node<'_>| row.accesskit_node().is_selected() == Some(true);
+        let selected: Vec<_> = rows.filter(is_selected).collect();
+        assert_eq!(selected.len(), 1);
+        let list = self.harness.get_by_role(Role::ListBox).rect().expand(0.5);
+        let name = selected[0].accesskit_node().label().unwrap();
+        (name, list.contains_rect(selected[0].rect()))
+    }
+
+    /// Every label in the accessibility tree, but for rows and buttons.
+    pub fn told(&self) -> Vec<String> {
+        let nodes = self.harness.root().children_recursive();
+        let labels = nodes.filter(|node| node.accesskit_node().role() == Role::Label);
+        labels.filter_map(|node| node.value()).collect()
+    }
+
+    pub fn tells(&self, text: &str) -> bool {
+        self.told().iter().any(|told| told == text)
+    }
+
+    /// Whether a screen reader says this by itself.
+    pub fn is_said_aloud(&self, text: &str) -> bool {
+        let mut nodes = self.harness.root().children_recursive();
+        let node = nodes.find(|node| node.value().as_deref() == Some(text));
+        node.unwrap().accesskit_node().live() == egui::accesskit::Live::Polite
+    }
+
+    /// Every text that is drawn, with its place and the part of the window it can be seen in.
+    pub fn drawn(&self) -> Vec<(String, Rect, Rect)> {
+        let shapes = self.harness.output().shapes.iter();
+        let text = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => {
+                let place = text.galley.rect.translate(text.pos.to_vec2());
+                Some((text.galley.text().to_owned(), place, clipped.clip_rect))
+            }
+            _ => None,
+        });
+        text.collect()
+    }
+
+    /// Where this is drawn.
+    pub fn place_of(&self, text: &str) -> Rect {
+        let drawn = self.drawn();
+        let found = drawn.iter().find(|(drawn, ..)| drawn == text);
+        found
+            .unwrap_or_else(|| panic!("{text} is not in {drawn:?}"))
+            .1
+    }
+
+    /// The colour it is drawn in.
+    pub fn color_of(&self, text: &str) -> Color32 {
+        let shapes = self.harness.output().shapes.iter();
+        let mut colors = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(drawn) if drawn.galley.text() == text => {
+                Some(drawn.galley.job.sections[0].format.color)
+            }
+            _ => None,
+        });
+        colors.next().unwrap()
+    }
+
+    /// Makes the window this large.
+    pub fn resize(&mut self, size: [f32; 2]) {
+        self.harness.set_size(size.into());
+        self.harness.run();
+    }
+
+    /// The name of what has the focus.
+    pub fn focused(&self) -> Option<String> {
+        let mut nodes = self.harness.root().children_recursive();
+        let focused = nodes.find(|node| node.is_focused())?;
+        // In a list that has the focus it is on the current row for whoever can't see it.
+        if focused.accesskit_node().role() == Role::ListBoxOption {
+            let mut around = std::iter::successors(focused.parent(), NodeT::parent);
+            let list = around.find(|node| node.accesskit_node().role() == Role::ListBox);
+            return list?.accesskit_node().label();
+        }
+        focused.accesskit_node().label()
+    }
+
+    /// The row that a screen reader is told of while the list has the focus.
+    pub fn focused_row(&self) -> Option<String> {
+        let mut nodes = self.harness.root().children_recursive();
+        let focused = nodes.find(|node| node.is_focused())?;
+        let focused = focused.accesskit_node();
+        (focused.role() == Role::ListBoxOption).then(|| focused.label())?
+    }
+
+    /// Whether the line around what has the focus is drawn, all of it in the window.
+    pub fn has_a_ring(&self) -> bool {
+        let shapes = self.harness.output().shapes.iter();
+        let mut rings = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.stroke == Stroke::new(2.0, look::TEXT) => {
+                Some(clipped.clip_rect.contains_rect(rect.rect.expand(2.0)))
+            }
+            _ => None,
+        });
+        rings.next() == Some(true) && rings.next().is_none()
+    }
+
+    /// Compares every pixel with the stored image, like the tests of the map do. What was drawn
+    /// is left in the folder for that, since the gate can't write into the checkout.
+    pub fn assert_matches_stored(&mut self, name: &str) {
+        self.harness.remove_cursor();
+        self.harness.run();
+        let drawn = self.picture();
+        let left = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("shell-{name}.png"));
+        drawn.save(&left).unwrap();
+        if !self.is_the_gates_driver {
+            assert!(
+                std::env::var_os("ORRERY_IN_GATE").is_none(),
+                "the gate has another driver, so {name} can't be compared"
+            );
+            println!("{name}: not compared, since this is not the gate's driver");
+            return;
+        }
+        let stored = Path::new("tests/snapshots/shell").join(format!("{name}.png"));
+        let stored = image::open(&stored)
+            .expect("there is a stored image")
+            .to_rgba8();
+        assert_eq!(drawn.dimensions(), stored.dimensions(), "{name}");
+        let pairs = drawn.pixels().zip(stored.pixels());
+        let off = pairs.filter(|(a, b)| a != b).count();
+        assert_eq!(off, 0, "{name}: pixels differ. Drawn: {}", left.display());
+    }
+
+    fn picture(&mut self) -> RgbaImage {
+        self.harness.render().unwrap()
+    }
+}

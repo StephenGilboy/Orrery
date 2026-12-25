@@ -4,16 +4,18 @@ context: app
 epic: APP
 title: The running app
 type: shell
-wave: 10
+wave: 11
 branch: story/APP-0005-running-app
 model_tier: mid
 paths:
   - crates/app/Cargo.toml
   - crates/app/src/main.rs
   - "crates/app/src/wire/**"
+  - "crates/app/src/shell/**"
+  - "crates/service/src/api/commands/**"
   - crates/app/tests/walkthrough.rs
   - run.sh
-depends_on: [APP-0006, SVC-0004]
+depends_on: [APP-0006, APP-0008, SVC-0004]
 decisions: [D-18, D-22, D-32, D-43, D-52, D-54, D-73]
 blocked_by_oq: []
 acceptance:
@@ -39,7 +41,7 @@ The window meets the real service, and one command starts it on Stephen's Mac. A
 `run.sh`, from the root of the repository. The app's log lines go to standard error, so they show in the terminal that ran it.
 
 ## Notes
-- Until here the window was tested against written answers. This story is the first real call for APP-0002, APP-0003, APP-0004 and APP-0006.
+- Until here the window was tested against written answers. This story is the first real call for APP-0002, APP-0003, APP-0004, APP-0006 and APP-0008.
 - The builder runs it on the Mac mini from the pushed branch, opens Polyphony at #565 and puts a screenshot and the times in the notes, before HUMAN-03 (D-43). Which checkout of Polyphony to use there is asked first if there is none.
 - `run.sh` is a script beside the workspace, so the process ban does not cover it.
 

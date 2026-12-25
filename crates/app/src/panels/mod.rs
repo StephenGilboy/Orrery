@@ -4,8 +4,8 @@
 //! an answer (D-95).
 
 mod diff;
-mod draw;
-mod letters;
+pub(crate) mod draw;
+pub(crate) mod letters;
 mod rows;
 mod scroll;
 mod steps;
@@ -230,7 +230,7 @@ fn is_focus_lost(ui: &Ui, before: &[Id], now: &[Id]) -> bool {
 
 /// The keys that were pressed while one of these has the focus, which then doesn't move with the
 /// arrows. One with Ctrl, Alt, Shift or Command isn't among them.
-fn keys(ui: &Ui, stops: &[Id]) -> Vec<Key> {
+pub(crate) fn keys(ui: &Ui, stops: &[Id]) -> Vec<Key> {
     let focused = ui.memory(|memory| memory.focused());
     let Some(focused) = focused.filter(|id| stops.contains(id)) else {
         return Vec::new();

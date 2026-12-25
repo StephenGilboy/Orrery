@@ -15,7 +15,7 @@ use crate::strata::marks;
 const BEFORE: [char; 2] = ['a', 'ℂ'];
 
 /// Which characters one font can draw by themselves, and how wide each is.
-pub(super) struct Letters {
+pub(crate) struct Letters {
     font: FontId,
     pixels_per_point: f32,
     known: BTreeMap<char, Option<f32>>,
@@ -23,7 +23,7 @@ pub(super) struct Letters {
 
 impl Letters {
     /// Nothing is tried yet.
-    pub(super) fn new(font: FontId) -> Self {
+    pub(crate) fn new(font: FontId) -> Self {
         Self {
             font,
             pixels_per_point: 0.0,
@@ -32,7 +32,7 @@ impl Letters {
     }
 
     /// The width of a character by itself. None if it stands as its number.
-    pub(super) fn width(&mut self, ui: &Ui, c: char) -> Option<f32> {
+    pub(crate) fn width(&mut self, ui: &Ui, c: char) -> Option<f32> {
         if self.pixels_per_point != ui.pixels_per_point() {
             self.pixels_per_point = ui.pixels_per_point();
             self.known.clear();
@@ -43,7 +43,7 @@ impl Letters {
     }
 
     /// The text on one line, with the number of each character that can't be drawn.
-    pub(super) fn drawn(&mut self, ui: &Ui, text: &str, color: Color32) -> LayoutJob {
+    pub(crate) fn drawn(&mut self, ui: &Ui, text: &str, color: Color32) -> LayoutJob {
         let mut job = LayoutJob::default();
         let plain = TextFormat::simple(self.font.clone(), color);
         let mut piece = String::new();
@@ -173,7 +173,7 @@ pub(super) fn told_lines(text: &str) -> String {
 
 /// The text for the accessibility tree: with the number of each mark and of each blank that isn't
 /// a space, and all other letters as they are.
-pub(super) fn told(text: &str) -> String {
+pub(crate) fn told(text: &str) -> String {
     let told = |c: char| {
         if marks::is_mark(c) || (c.is_whitespace() && c != ' ') {
             marks::number(c)

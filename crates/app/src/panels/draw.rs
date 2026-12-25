@@ -10,22 +10,22 @@ use egui::{
 use crate::look;
 
 /// How round the corners of buttons and tiles are.
-pub(super) const ROUND: u8 = 4;
+pub(crate) const ROUND: u8 = 4;
 
 /// The scroll bars are those for a light pane whatever theme the window has, and nothing shades
 /// what goes on below an edge.
-pub(super) fn set_up(ui: &mut Ui) {
+pub(crate) fn set_up(ui: &mut Ui) {
     *ui.visuals_mut() = Visuals::light();
     ui.spacing_mut().scroll.fade.strength = 0.0;
 }
 
 /// A text of our own words.
-pub(super) fn plain(text: &str, font: FontId, color: Color32) -> LayoutJob {
+pub(crate) fn plain(text: &str, font: FontId, color: Color32) -> LayoutJob {
     LayoutJob::simple(text.to_owned(), font, color, f32::INFINITY)
 }
 
 /// The text on at most so many rows. What doesn't fit is cut, with `…` at the end.
-pub(super) fn fit(mut job: LayoutJob, width: f32, rows: usize) -> LayoutJob {
+pub(crate) fn fit(mut job: LayoutJob, width: f32, rows: usize) -> LayoutJob {
     job.wrap.max_width = width;
     job.wrap.max_rows = rows;
     job.wrap.break_anywhere = rows == 1;
@@ -33,7 +33,7 @@ pub(super) fn fit(mut job: LayoutJob, width: f32, rows: usize) -> LayoutJob {
 }
 
 /// Writes the text below what is there, and says this in the accessibility tree.
-pub(super) fn write(ui: &mut Ui, job: LayoutJob, told: &str) -> Response {
+pub(crate) fn write(ui: &mut Ui, job: LayoutJob, told: &str) -> Response {
     let galley = ui.painter().layout_job(job);
     let (room, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
     ui.painter().galley(room.min, galley, look::TEXT);
@@ -42,12 +42,12 @@ pub(super) fn write(ui: &mut Ui, job: LayoutJob, told: &str) -> Response {
 }
 
 /// Around whatever has the focus.
-pub(super) fn focus_ring(ui: &Ui, response: &Response) {
+pub(crate) fn focus_ring(ui: &Ui, response: &Response) {
     focus_ring_at(ui, response, response.rect.expand(1.0));
 }
 
 /// The same with another place for the line, whose inner side this is.
-pub(super) fn focus_ring_at(ui: &Ui, response: &Response, around: Rect) {
+pub(crate) fn focus_ring_at(ui: &Ui, response: &Response, around: Rect) {
     if response.has_focus() {
         let line = Stroke::new(2.0, look::TEXT);
         ui.painter()
@@ -57,7 +57,7 @@ pub(super) fn focus_ring_at(ui: &Ui, response: &Response, around: Rect) {
 
 /// How a button looks, and whether it does something now.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Look {
+pub(crate) enum Look {
     Main,
     Other,
     /// It does nothing, but keeps the focus if it has it.
@@ -65,7 +65,7 @@ pub(super) enum Look {
 }
 
 /// A button with this name, which can show other words. A press while it is dim is none.
-pub(super) fn button(ui: &mut Ui, name: &str, shown: &str, look: Look) -> Response {
+pub(crate) fn button(ui: &mut Ui, name: &str, shown: &str, look: Look) -> Response {
     let (fill, line, color) = match look {
         Look::Main => (look::MAIN_BUTTON, look::MAIN_BUTTON, look::PANE),
         Look::Other => (look::PANE, look::SECONDARY_TEXT, look::TEXT),
