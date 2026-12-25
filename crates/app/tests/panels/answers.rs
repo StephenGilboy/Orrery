@@ -2,14 +2,16 @@
 //! the Steps from them, so the answers can't drift from what it does.
 
 use std::num::NonZeroU32;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 use core_rules::change::kinds::KindRules;
 use core_rules::map::Scene;
 use core_rules::model::{
-    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Hunk, Kind, LineCount,
-    LineRange, Package, PackageKind, Packages, Problem, PullRequestId, RepoPath, Snapshot,
+    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionId,
+    FunctionLines, Hunk, Kind, LineCount, LineRange, Package, PackageKind, Packages, Problem,
+    PullRequestId, QualifiedName, RepoPath, Snapshot,
 };
 use core_rules::steps::steps_of;
 use core_rules::walk::{EventTime, OpenedSteps, Walkthrough};
@@ -21,10 +23,20 @@ use service::snapshot::{FileCount, SnapshotRun};
 #[derive(Clone)]
 pub struct Made {
     pub path: String,
-    status: FileStatus,
+    pub status: FileStatus,
     content: Content,
     /// Its lines in the base and in the head together: each starts with a space, `-` or `+`.
-    rows: Vec<String>,
+    pub rows: Vec<String>,
+    pub functions: Vec<MadeFunction>,
+}
+
+/// A Function of a File, by its rows there.
+#[derive(Clone)]
+pub struct MadeFunction {
+    pub name: String,
+    pub rows: Range<usize>,
+    /// How many of them are its doc comment.
+    pub doc: usize,
 }
 
 impl Made {
@@ -50,7 +62,54 @@ impl Made {
             status: FileStatus::Modified,
             content: Content::Text,
             rows,
+            functions: vec![],
         }
+    }
+
+    /// The same with this Function, from the row with this text to the next one that is `}`. The
+    /// rows that start with `///` are its doc comment.
+    pub fn function(mut self, name: &str, starts: &str) -> Self {
+        let mut rows = self.rows.iter();
+        let first = rows.position(|row| &row[1..] == starts).unwrap();
+        let end = first + rows.position(|row| &row[1..] == "}").unwrap() + 2;
+        let rows = first..end;
+        let is_doc = |row: &&String| row[1..].starts_with("///");
+        let doc = self.rows[first..end].iter().take_while(is_doc).count();
+        let name = name.to_owned();
+        self.functions.push(MadeFunction { name, rows, doc });
+        self
+    }
+
+    /// Its Functions in the base with `+`, or in the head with `-`, as far as they are there.
+    fn functions(&self, without: char) -> Vec<Function> {
+        let at = match &self.status {
+            FileStatus::Renamed { from } if without == '+' => from.clone(),
+            _ => path(&self.path),
+        };
+        // How many of its lines are above each row.
+        let mut above = vec![0];
+        for row in &self.rows {
+            above.push(above[above.len() - 1] + u32::from(!row.starts_with(without)));
+        }
+        let line = |row: usize| above[row];
+        let range = |rows: Range<usize>| LineRange::new(line(rows.start) + 1, line(rows.end)).ok();
+        let its = self.functions.iter().filter_map(|function| {
+            let rows = function.rows.clone();
+            let code = rows.start + function.doc;
+            let doc = range(rows.start..code);
+            // One row of signature.
+            let row = (code..rows.end).find(|row| !self.rows[*row].starts_with(without))?;
+            let lines = FunctionLines::new(doc, range(code..row + 1), range(row + 1..rows.end));
+            Some(Function {
+                id: FunctionId {
+                    path: at.clone(),
+                    name: QualifiedName::new(&function.name).unwrap(),
+                },
+                lines: lines.unwrap(),
+                is_test: false,
+            })
+        });
+        its.collect()
     }
 
     /// The same with so many lines removed and added in one place.
@@ -156,7 +215,9 @@ impl Making {
                 FileEntry::new(at, blob, file.content, LineCount::new(lines)).unwrap()
             };
             let files = self.files.iter().filter(is_there).map(entry).collect();
-            Snapshot::new(commit.clone(), packages.clone(), files, vec![], vec![]).unwrap()
+            let functions = self.files.iter().flat_map(|file| file.functions(other));
+            let functions = functions.collect();
+            Snapshot::new(commit.clone(), packages.clone(), files, functions, vec![]).unwrap()
         };
         let (base, head) = (snapshot(&id.base, '+'), snapshot(&id.head, '-'));
         let changes: Vec<_> = self.files.iter().map(Made::change).collect();
@@ -313,9 +374,19 @@ pub fn pull_request_565() -> Making {
                     "         issued_at: now,",
                     "         expires_at,",
                     "         request: ctx.request.clone(),",
+                    "     })",
+                    " }",
                 ],
             ),
         ],
+    )
+    .function(
+        "claims_for_call",
+        "/// The claims Counterpoint signs for one call of a Tool.",
+    )
+    .function(
+        "claims_for_routed",
+        "/// The Scope check and claims for a Tool [`BoundMotifs::route`] returned.",
     );
     let others = [
         ("GLOSSARY.md", 1, 1),

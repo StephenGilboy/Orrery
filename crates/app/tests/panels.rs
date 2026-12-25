@@ -8,13 +8,13 @@ mod answers;
 mod changes;
 #[path = "panels/explanation.rs"]
 mod explanation;
+#[path = "panels/one_change.rs"]
+mod one_change;
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use app::look;
-use app::panels::{Ask, Panes};
-use core_rules::steps::StepNumber;
+use app::panels::{Ask, DiffAsk, Panes};
 use core_rules::walk::{Command, WalkError};
 use egui::accesskit::{Live, Role, Toggled};
 use egui::{Key, Modifiers, Rect, Stroke, Theme, UiBuilder, pos2};
@@ -24,11 +24,10 @@ use egui_kittest::{Harness, Node};
 use image::RgbaImage;
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
-use service::api::{Extent, PullRequestId, PullRequestState};
-use service::map::BlockId;
+use service::api::{PullRequestId, PullRequestState};
 
 use answers::{CALLS, Made, Making, pull_request_565};
-use changes::{after, step};
+use changes::{after, step, wanted};
 
 /// The window of the design page.
 const WINDOW: [f32; 2] = [1440.0, 900.0];
@@ -41,8 +40,10 @@ const DIFF: f32 = 440.0;
 #[derive(Default)]
 struct Asked {
     commands: Vec<(PullRequestId, Command)>,
-    /// The Steps whose diff was asked for.
-    diffs: Vec<u32>,
+    /// The diffs that were asked for since the test looked last.
+    diffs: Vec<DiffAsk>,
+    /// The one that was asked for last.
+    last: Option<DiffAsk>,
 }
 
 impl Ask for Asked {
@@ -50,16 +51,10 @@ impl Ask for Asked {
         self.commands.push((of.clone(), command));
     }
 
-    fn diff(
-        &mut self,
-        of: &PullRequestId,
-        step: StepNumber,
-        hidden: &BTreeSet<BlockId>,
-        extent: Extent,
-    ) {
-        assert_eq!(of.base.to_string(), "a".repeat(40));
-        assert_eq!((hidden.len(), extent), (0, Extent::Context));
-        self.diffs.push(step.get());
+    fn diff(&mut self, wanted: &DiffAsk) {
+        assert_eq!(wanted.of.base.to_string(), "a".repeat(40));
+        self.diffs.push(wanted.clone());
+        self.last = Some(wanted.clone());
     }
 }
 
@@ -72,6 +67,8 @@ struct Shown {
     has_a_button_beside: bool,
     /// How much of the left of the pane is covered.
     covered: f32,
+    /// How wide the diff is.
+    diff_width: f32,
 }
 
 struct Window {
@@ -103,6 +100,7 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 state,
                 has_a_button_beside: false,
                 covered: 0.0,
+                diff_width: DIFF,
             },
         );
     let mut window = Window {
@@ -128,7 +126,7 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         shown.panes.show_steps(ui, &mut shown.asked);
     });
     let diff = steps
-        .with_min_x((all.max.x - DIFF).max(0.0))
+        .with_min_x((all.max.x - shown.diff_width).max(0.0))
         .with_max_x(all.max.x);
     if all.width() > STEPS {
         ui.scope_builder(UiBuilder::new().max_rect(diff), |ui| {
@@ -192,16 +190,21 @@ impl Window {
         self.harness.run();
     }
 
-    /// Which diffs were asked for since the last time.
+    /// Of which Steps the diff was asked for since the last time, with nothing hidden.
     fn asked_for(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.harness.state_mut().asked.diffs)
+        let asked = std::mem::take(&mut self.harness.state_mut().asked.diffs);
+        let steps = asked.into_iter().map(|ask| {
+            assert_eq!(ask, wanted(&ask.of, ask.step.get()));
+            ask.step.get()
+        });
+        steps.collect()
     }
 
-    /// The diff of the current Step arrives.
+    /// What was asked for last arrives.
     fn read(&mut self, diff: StepDiff) {
         let shown = self.harness.state_mut();
-        let id = shown.state.id().clone();
-        shown.panes.read(&id, diff.step, Ok(diff));
+        let wanted = shown.asked.last.clone().unwrap();
+        shown.panes.read(&wanted, Ok(diff));
         self.harness.run();
     }
 
@@ -886,7 +889,17 @@ mod keys_and_focus {
         let mut window = window(pull_request_565().state());
         let diff = "Diff of Step 1 of 3";
         let copy = "Copy the message";
-        let names = ["Steps", copy, "Back", "Next step", "Understood", diff];
+        let names = [
+            "Steps",
+            copy,
+            "Back",
+            "Next step",
+            "Understood",
+            diff,
+            "Show all",
+            "Previous change",
+            "Next change",
+        ];
         for name in names {
             assert_eq!(window.focused().as_deref(), Some(name));
             let ring = window.ring().unwrap();
@@ -916,7 +929,7 @@ mod keys_and_focus {
             .harness
             .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
         window.harness.run();
-        assert_eq!(window.focused().as_deref(), Some(diff));
+        assert_eq!(window.focused().as_deref(), Some("Next change"));
     }
 
     #[test]
@@ -1144,10 +1157,20 @@ mod the_diff_pane {
         Making::of(vec![Made::new("src/lib.rs", 1, &[(2, &rows)])])
     }
 
-    /// What is drawn in the pane, with its places.
+    /// Where the lines start: below the bar, if there is one.
+    fn top(window: &Window) -> f32 {
+        let last = window.harness.query_by_label("Next change");
+        last.map_or(BAR, |last| last.rect().max.y + 12.0)
+    }
+
+    /// What is drawn of the lines, with its places.
     fn in_pane(window: &Window) -> Vec<(String, Rect)> {
+        let top = top(window);
         let mut drawn = window.drawn();
-        drawn.retain(|(text, place)| place.min.x > WINDOW[0] - DIFF - 1.0 && !text.is_empty());
+        drawn.retain(|(text, place)| {
+            let is_there = place.min.x > WINDOW[0] - DIFF - 1.0 && place.max.y > top;
+            is_there && !text.is_empty()
+        });
         drawn
     }
 
@@ -1163,6 +1186,7 @@ mod the_diff_pane {
         ]);
         let window = window_with(&making);
         let expected = [
+            "Showing all 2 changes",
             "src/a.rs",
             " // 2",
             " // 3",
@@ -1207,7 +1231,7 @@ mod the_diff_pane {
         assert_eq!((count("+"), count("2")), (1, 1));
         let rows = drawn
             .iter()
-            .filter(|(text, _)| text.len() > 10 && text != "src/lib.rs");
+            .filter(|(text, _)| text.starts_with("let") || text.len() > 30);
         let rows: Vec<_> = rows.collect();
         assert!(rows.len() > 929 / 58, "{}", rows.len());
         let text: String = rows.iter().map(|(text, _)| text.as_str()).collect();
@@ -1220,17 +1244,17 @@ mod the_diff_pane {
 
     #[test]
     fn the_window_shows_10_000_000_letters_of_a_step_and_not_one_more() {
-        // The line before it counts 20, the path 10, and each line 16 more than it has.
-        let line = "x".repeat(10_000_000 - 20 - 10 - 16);
+        // The line before it counts 20, the path 10, the change 16, and each line 16 more than it has.
+        let line = "x".repeat(10_000_000 - 20 - 10 - 16 - 16);
         let missing =
             "Lines are missing here: +1 −0. This step has more than can be shown at once.";
         let fits = window_with(&adding(&[&line])).diff();
-        assert_eq!(fits.len(), 3, "the path and two lines");
+        assert_eq!(fits.len(), 4, "the path, its change and two lines");
         let more = window_with(&adding(&[&format!("{line}x")])).diff();
-        assert_eq!(more, ["src/lib.rs", missing]);
+        assert_eq!(more, ["src/lib.rs", "All of this file, +1 −0", missing]);
         // As many letters, but one of them has two bytes.
         let more = window_with(&adding(&[&format!("{}é", &line[1..])])).diff();
-        assert_eq!(more, ["src/lib.rs", missing]);
+        assert_eq!(more, ["src/lib.rs", "All of this file, +1 −0", missing]);
     }
 
     #[test]
@@ -1259,9 +1283,9 @@ mod the_diff_pane {
 
         window.someone_else_does(move_to(2));
         assert_eq!(window.asked_for(), [2]);
-        assert_eq!(window.diff(), ["Reading the diff"]);
+        assert_eq!(window.diff(), ["Showing all 5 changes", "Reading the diff"]);
         window.read(pull_request_565().diff(2));
-        assert!(window.diff()[0].ends_with(".rs") && window.diff() != first);
+        assert!(window.diff()[1].ends_with(".rs") && window.diff() != first);
         window.someone_else_does(move_to(1));
         assert_eq!(window.asked_for(), [1]);
     }
@@ -1282,18 +1306,16 @@ mod the_diff_pane {
             (&other, 1, Err(ReadError::NotOpen)),
             (&id, 2, Ok(making.diff(2))),
             (&id, 2, Err(ReadError::NotOpen)),
+            // It was answered.
+            (&id, 1, Ok(making.diff(2))),
+            (&id, 1, Err(ReadError::NotOpen)),
         ];
         for (of, number, answer) in late {
             let panes = &mut window.harness.state_mut().panes;
-            panes.read(of, step(number), answer);
+            panes.read(&wanted(of, number), answer);
             window.harness.run();
             assert_eq!(window.diff(), first);
         }
-        // One of the same Step isn't dropped.
-        let panes = &mut window.harness.state_mut().panes;
-        panes.read(&id, step(1), Err(ReadError::NotOpen));
-        window.harness.run();
-        assert!(window.diff() != first);
     }
 
     #[test]
@@ -1301,7 +1323,6 @@ mod the_diff_pane {
         let making = pull_request_565();
         let mut window = window_with(&making);
         window.focus_diff();
-        // The place of the first line of the last run.
         let first_row = |window: &Window| {
             let drawn = in_pane(window);
             drawn
@@ -1309,15 +1330,17 @@ mod the_diff_pane {
                 .map(|(_, place)| place.min.y)
                 .fold(f32::MAX, f32::min)
         };
-        let top = first_row(&window);
+        let first = first_row(&window);
+        let top = top(&window);
+        assert!(top > BAR + 60.0 && first < top + 5.0, "{first} below {top}");
         let path = |window: &Window| window.diff().iter().any(|told| told == CALLS);
         window.press(Key::ArrowUp);
-        assert_eq!(first_row(&window), top);
+        assert_eq!(first_row(&window), first);
         assert!(path(&window));
         let fourth = in_pane(&window);
         window.press(Key::ArrowDown);
         assert!(!path(&window));
-        // What was at 60 is at the top now, less what is left of three rows.
+        // What was at 60 is at the top now.
         let text = |drawn: &[(String, Rect)], y: f32| {
             let mut at = drawn
                 .iter()
@@ -1325,8 +1348,8 @@ mod the_diff_pane {
             at.next_back().map(|(text, _)| text.clone())
         };
         assert_eq!(
-            text(&in_pane(&window), BAR + 18.0),
-            text(&fourth, BAR + 18.0 + 54.0)
+            text(&in_pane(&window), top + 18.0),
+            text(&fourth, top + 18.0 + 54.0)
         );
         window.press(Key::PageDown);
         window.press(Key::PageUp);
@@ -1342,8 +1365,8 @@ mod the_diff_pane {
         window.someone_else_does(move_to(2));
         window.read(making.diff(2));
         assert_eq!(window.focused().as_deref(), Some("Diff of Step 2 of 3"));
-        assert_eq!(first_row(&window), top);
-        assert_eq!(window.diff()[0], making.diff(2).files[0].path.as_str());
+        assert_eq!(first_row(&window), first);
+        assert_eq!(window.diff()[1], making.diff(2).files[0].path.as_str());
     }
 
     #[test]
@@ -1356,7 +1379,7 @@ mod the_diff_pane {
         window.press(Key::PageDown);
         window.press(Key::ArrowDown);
         window.read(making.diff(2));
-        assert_eq!(window.diff()[0], making.diff(2).files[0].path.as_str());
+        assert_eq!(window.diff()[1], making.diff(2).files[0].path.as_str());
     }
 
     #[test]
@@ -1366,7 +1389,7 @@ mod the_diff_pane {
         let shown = window.harness.state_mut();
         let id = shown.state.id().clone();
         shown.panes.update(after(&shown.state, move_to(2)));
-        shown.panes.read(&id, step(1), Ok(making.diff(1)));
+        shown.panes.read(&wanted(&id, 1), Ok(making.diff(1)));
         shown.panes.update(shown.state.clone());
         window.harness.run();
         assert_eq!(window.asked_for(), [1]);
@@ -1374,7 +1397,7 @@ mod the_diff_pane {
     }
 
     #[test]
-    fn a_second_answer_for_a_step_takes_the_place_of_the_first() {
+    fn an_answer_without_files_leaves_the_pane_empty_and_a_second_one_is_dropped() {
         let making = adding(&["one", "two"]);
         let mut window = window(making.state());
         let mut less = making.diff(1);
@@ -1382,7 +1405,7 @@ mod the_diff_pane {
         window.read(less);
         assert_eq!(window.diff(), [] as [&str; 0]);
         window.read(making.diff(1));
-        assert_eq!(window.diff().len(), 4);
+        assert_eq!(window.diff(), [] as [&str; 0]);
     }
 
     #[test]
@@ -1415,9 +1438,9 @@ mod the_diff_pane {
         assert!(window.diff().len() <= 48);
         window.focus_diff();
         window.press(Key::PageDown);
-        // A page is 44.7 rows: the path, the line before and 42 lines are above.
+        // A page is 44.7 rows: the path, its change, the line before and 41 lines are above.
         let first = window.diff()[0].clone();
-        assert_eq!(first, "+line 43");
+        assert_eq!(first, "+line 42");
         window.press_at_once(Key::PageDown, 460);
         assert_eq!(window.diff().last().unwrap(), "+line 20000");
         assert!(in_pane(&window).len() <= 3 * 48);
@@ -1471,8 +1494,11 @@ mod the_diff_pane {
             window.harness.set_pixels_per_point(pixels);
             window.harness.run();
             let after = rows(&window);
-            window.read(making.diff(1));
-            assert_eq!(rows(&window), after, "{pixels}");
+            let mut new = super::window(making.state());
+            new.harness.set_pixels_per_point(pixels);
+            new.harness.run();
+            new.read(making.diff(1));
+            assert_eq!(rows(&new), after, "{pixels}");
         }
     }
 
