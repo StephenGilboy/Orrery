@@ -166,7 +166,7 @@ fn each_gap_of_the_entry_has_its_sentence_and_the_right_entry() {
             "1. {sentence}\n\n\
              Put this in place of the whole entry for Orrery, and leave the comma after it if \
              there is one:\n\n    \
-             \"orrery\": {{\n      \"command\": {quoted}\n    }}\n"
+             \"orrery\": {{\n      \"command\": {quoted}\n    }}\n\n"
         );
         assert_eq!(said, expected, "{settings}");
     }
@@ -204,6 +204,8 @@ fn given_no_one_place_for_the_entry_when_checked_then_nothing_is_printed_to_past
                   with the servers between them.";
     let stray = "An \"orrery\" stands beside \"mcpServers\", where the app doesn't look. Take it \
                  out.";
+    let another = "The name of another server stands there more than once, and only the last one \
+                   counts. Rename one of them, or take out the one you don't need.";
     let missing = "There is no \"mcpServers\", and so no entry for Orrery.";
     let quoted = json!(world.program);
     let right = format!("{{\"orrery\": {{\"command\": {quoted}}}}}");
@@ -228,6 +230,26 @@ fn given_no_one_place_for_the_entry_when_checked_then_nothing_is_printed_to_past
             vec!["There is more than one entry for Orrery. Keep one."],
         ),
         (r#"{"orrery": {}}"#.to_owned(), vec![missing, stray]),
+        // The second is written otherwise, and is the same name.
+        (
+            r#"{"mcpServers": {"abc": {}, "\u0061bc": {}}}"#.to_owned(),
+            vec![none, another],
+        ),
+        (
+            format!(
+                "{{\"mcpServers\": {{\"a\": 1, \"a\": 1, {}}}}}",
+                &right[1..right.len() - 1]
+            ),
+            vec![another],
+        ),
+        // Moved into one, these two would be one.
+        (
+            format!(
+                "{{\"mcpServers\": {{\"a\": 1}}, \"mcpServers\": {{\"a\": 1, {}}}}}",
+                &right[1..right.len() - 1]
+            ),
+            vec![twice, another],
+        ),
         (
             r#"{"orrery": {}, "mcpServers": {}}"#.to_owned(),
             vec![stray, none],
@@ -296,6 +318,8 @@ fn given_one_place_for_it_when_the_lines_are_pasted_there_then_the_next_check_is
         let said = report.to_string();
         assert!(!report.is_ready());
         assert!(said.contains(&format!("\n\n{place}\n\n")), "{said}");
+        let count = format!("\nOther servers in them: {others}\n\n1. ");
+        assert!(said.contains(&count), "{said}");
         let after = [pieces[0], &lines(&report), pieces[pieces.len() - 1]].concat();
         let report = world.check(&after);
         assert!(report.is_ready(), "{after}\n{report}");
@@ -357,7 +381,11 @@ fn the_page_says_what_the_program_and_the_decision_say() {
     assert_eq!(said.len(), 1);
     assert!(said[0].starts_with("Explain the pull request that is open in Orrery."));
     assert_eq!(message(page).last(), Some(&said[0]));
-    for shared in [SETTINGS, "**Ready**", "orrery-mcp check", "cp -p "] {
+    let open = r#"if pgrep -a -x Claude > /dev/null; then echo "The Claude app is still open"; "#;
+    let copy = r#"elif [ -e "$copy" ]; then echo "There is a copy already: see step 1"; "#;
+    let copy = format!("{open}{copy}else cp -p \"$settings\" \"$copy\" && echo \"Copied\"; fi");
+    let back = format!("{open}elif [ -L \"$settings\" ]; then ");
+    for shared in [SETTINGS, "**Ready**", "orrery-mcp check", &copy, &back] {
         assert!(page.contains(shared), "{shared}");
     }
 }

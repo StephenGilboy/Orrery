@@ -3,6 +3,7 @@
 //! They can hold the keys of other servers. So a report holds fixed sentences, a line and a
 //! column, a count, and the paths of the file and of this program, and nothing else.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::fs::{File, metadata};
 use std::io::{self, ErrorKind, Read};
@@ -48,6 +49,7 @@ enum Gap {
     BesideServers,
     NoEntry,
     EntryTwice,
+    AnotherTwice,
     EntryNotAnObject,
     NoCommand,
     NotAFullPath,
@@ -82,7 +84,10 @@ pub fn check(settings: &Path, program: &str) -> Report {
     };
     match read(settings) {
         Err(gap) => {
-            report.place = (gap == Gap::Empty).then_some(Place::WholeFile);
+            if gap == Gap::Empty {
+                report.others = Some(0);
+                report.place = Some(Place::WholeFile);
+            }
             report.gaps.push(gap);
         }
         Ok(top) => report.look_at(&top),
@@ -104,6 +109,10 @@ impl Report {
             .flat_map(|servers| named(servers, ORRERY))
             .collect();
         let beside = named(top, ORRERY).next().is_some();
+        let mut others: Vec<_> = objects.iter().flat_map(|servers| *servers).collect();
+        others.retain(|(name, _)| name != ORRERY);
+        let names: HashSet<_> = others.iter().map(|(name, _)| name).collect();
+        let another_twice = names.len() < others.len();
         for (is, gap) in [
             (blocks.is_empty(), Gap::NoServers),
             (blocks.len() > 1, Gap::ServersTwice),
@@ -111,6 +120,7 @@ impl Report {
             (beside, Gap::BesideServers),
             (!objects.is_empty() && entries.is_empty(), Gap::NoEntry),
             (entries.len() > 1, Gap::EntryTwice),
+            (another_twice, Gap::AnotherTwice),
         ] {
             if is {
                 self.gaps.push(gap);
@@ -119,11 +129,11 @@ impl Report {
         if let Some(entry) = entries.last() {
             self.gaps.extend(gaps_of(entry, Path::new(&self.program)));
         }
-        if let [servers] = objects[..] {
-            self.others = Some(servers.len() - entries.len());
+        if blocks.is_empty() || objects.len() == 1 {
+            self.others = Some(others.len());
         }
         self.place = match (&blocks[..], &objects[..], &entries[..]) {
-            _ if beside || self.gaps.is_empty() => None,
+            _ if beside || another_twice || self.gaps.is_empty() => None,
             ([], ..) => Some(Place::TopLevel {
                 more_follows: !top.is_empty(),
             }),
@@ -324,7 +334,7 @@ impl fmt::Display for Report {
         match self.place {
             Some(place) => {
                 let command = serde_json::Value::from(self.program.as_str());
-                writeln!(f, "\n{}\n\n{}", place.words(), place.lines(&command))
+                writeln!(f, "\n{}\n\n{}\n", place.words(), place.lines(&command))
             }
             None => writeln!(f, "\nPut that right first, then run this again."),
         }
@@ -391,6 +401,10 @@ impl fmt::Display for Gap {
             }
             Self::NoEntry => "There is no entry for Orrery in \"mcpServers\".",
             Self::EntryTwice => "There is more than one entry for Orrery. Keep one.",
+            Self::AnotherTwice => {
+                "The name of another server stands there more than once, and only the last one \
+                 counts. Rename one of them, or take out the one you don't need."
+            }
             Self::EntryNotAnObject => "The entry for Orrery is no JSON object.",
             Self::NoCommand => "The entry for Orrery has no \"command\" that is a text.",
             Self::NotAFullPath => {

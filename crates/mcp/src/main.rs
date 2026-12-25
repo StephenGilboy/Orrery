@@ -8,7 +8,7 @@ use std::{env, fmt};
 
 use mcp::app::App;
 use mcp::server::Server;
-use mcp::settings::{SETTINGS, check};
+use mcp::settings::{Report, SETTINGS, check};
 use tokio::runtime::Runtime;
 
 /// One plain sentence. Rust writes the error of `main` in its debug form, into the app's log.
@@ -64,6 +64,11 @@ fn check_settings() -> Result<(), Failed> {
     let program = full_path(env::current_exe()?.canonicalize()?)?;
     let report = check(&settings, &program);
     stdout().write_all(report.to_string().as_bytes())?;
+    ended(&report)
+}
+
+/// An error makes the program end with 1.
+fn ended(report: &Report) -> Result<(), Failed> {
     if report.is_ready() {
         Ok(())
     } else {
@@ -112,6 +117,20 @@ mod tests {
     fn an_error_is_a_plain_sentence() {
         let error = Failed::from(Error::other("the client did not start as MCP does"));
         assert_eq!(words(&error), "the client did not start as MCP does");
+    }
+
+    #[test]
+    fn it_ends_well_only_if_the_settings_are_ready() {
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let settings = env::temp_dir().join(format!("orrery-m{now}.json"));
+        let missing = ended(&check(&settings, "/bin/sh")).unwrap_err();
+        let entry = r#"{"mcpServers": {"orrery": {"command": "/bin/sh"}}}"#;
+        std::fs::write(&settings, entry).unwrap();
+        let ready = ended(&check(&settings, "/bin/sh"));
+        std::fs::remove_file(&settings).unwrap();
+        assert!(ready.is_ok());
+        let sentence = "the Claude app's settings are not ready for Orrery";
+        assert_eq!(words(&missing), sentence);
     }
 
     #[test]

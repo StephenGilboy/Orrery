@@ -7,7 +7,7 @@ You add one entry to the Claude app's settings file. That file can hold the keys
 - **Never paste the file or its copy into a chat.** What `orrery-mcp check` prints can be pasted anywhere: it holds no name and no value of anything else in the file.
 - Orrery only reads the file. You make a copy first, and it is there until the end.
 
-Lines in a box go into Terminal, all in one window. If you open another window, start it with these three, which change nothing. The first is the folder of your checkout.
+Lines in a box go into the Terminal app, all in one window. Don't use a terminal inside the Claude app: you quit that app on the way. If you open another window, start it with these three, which change nothing. The first is the folder of your checkout.
 
 ```sh
 cd ~/code/Orrery
@@ -30,7 +30,7 @@ echo "Looked at everything"
 ```
 
 - **The settings file:** the app makes one. In the app open Settings, then Developer, then Edit Config.
-- **A copy from an earlier try:** it may hold servers that the file has lost, or the file may have some that the copy lacks. Open both with `open -e "$settings" "$copy"` and look which servers each has. If the file lacks one, go to “If something goes wrong”. If the file has all of them, delete the copy with `rm "$copy"`.
+- **A copy from an earlier try:** it may hold servers that the file has lost, or the file may have some that the copy lacks. Open both with `open -e "$settings" "$copy"` and look which servers each has. If only the copy has one that you need, go to “If something goes wrong”. If each has one that the other lacks, put the missing entries into the file by hand first, from the copy. If the file has all of them, delete the copy with `rm "$copy"`.
 
 ## 2. Build
 
@@ -45,7 +45,7 @@ The first time it takes a few minutes. The program is `target/release/orrery-mcp
 Press Cmd-Q in the Claude app. To close its window isn't enough: the app starts its servers only when it is opened, and it can write to this file while it runs.
 
 ```sh
-if pgrep -x Claude > /dev/null; then echo "The Claude app is still open"; elif [ -e "$copy" ]; then echo "There is a copy already: see step 1"; else cp -p "$settings" "$copy" && echo "Copied"; fi
+if pgrep -a -x Claude > /dev/null; then echo "The Claude app is still open"; elif [ -e "$copy" ]; then echo "There is a copy already: see step 1"; else cp -p "$settings" "$copy" && echo "Copied"; fi
 ```
 
 Go on only after **Copied**. The copy lies beside the file, and only those who can read the file can read it.
@@ -62,7 +62,7 @@ It says **Not ready**, what is missing, and below that the lines to paste and wh
 open -e "$settings"
 ```
 
-Paste the lines where `check` says, and save with Cmd-S. They fit as they are, with a comma if one is needed. `check` has read your file, so it names one of these places:
+Paste the lines where `check` says, save with Cmd-S, and close the window. If it stayed open, saving in it later would write over what the app or you changed since. They fit as they are, with a comma if one is needed. `check` has read your file, so it names one of these places:
 
 | The file | Where the lines go |
 | --- | --- |
@@ -80,7 +80,7 @@ If `check` prints no lines, it says what to put right first.
 target/release/orrery-mcp check
 ```
 
-Go on only after **Ready**, with the same number of other servers as before. If it says **Not ready**, put right what it names, save, and run it again.
+Go on only after **Ready**, with the same number of other servers as before. If it says **Not ready**, put right what it names, save, close the window, and run it again.
 
 ## 6. Open the app
 
@@ -120,15 +120,15 @@ For a walk through a pull request. The window of Orrery has the same message, wi
 
 ## If something goes wrong
 
-**Put the copy back.** Quit the Claude app first, with Cmd-Q. This puts the settings back as they were in step 3, and what was changed since is gone:
+**Put the copy back.** Quit the Claude app first, with Cmd-Q, and close the file in TextEdit. This puts the settings back as they were in step 3, and what was changed since is gone:
 
 ```sh
-if pgrep -x Claude > /dev/null; then echo "The Claude app is still open"; elif [ -L "$settings" ]; then cp -p "$copy" "$settings" && rm "$copy" && echo "Put back"; else mv -f "$copy" "$settings" && echo "Put back"; fi
+if pgrep -a -x Claude > /dev/null; then echo "The Claude app is still open"; elif [ -L "$settings" ]; then cp -p "$copy" "$settings" && rm "$copy" && echo "Put back"; else mv -f "$copy" "$settings" && echo "Put back"; fi
 ```
 
 **A server is missing in step 6 or 8, or the number is lower.** Put the copy back, and tell the agent what `check` said before and after.
 
-**The app shows no `orrery`, but `check` says Ready.** Quit the app and open it again. What the server says is in a file of its own. It holds no text of a repository:
+**The app shows no `orrery`, but `check` says Ready.** Quit the app and open it again. The app's log of the server says why. The app writes it, and it may hold source text that Claude read, so look at the lines before you paste them anywhere:
 
 ```sh
 tail -n 20 ~/Library/Logs/Claude/mcp-server-orrery.log
