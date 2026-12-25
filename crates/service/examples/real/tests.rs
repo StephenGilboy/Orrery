@@ -1,0 +1,309 @@
+//! What is said of a clone that lacks something, and of a Pull request that is not as written.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use core_rules::map::{BlockState, PlateName};
+use core_rules::model::{CommitId, FunctionEdit};
+use git::fixtures::{Fixture, FixtureFile, ObjectId};
+use service::fixtures::PullRequestFixture;
+use service::open::{OpenWarning, OpenedPullRequest, open_pull_request};
+use service::snapshot::{FileCount, SnapshotRun};
+
+use crate::missing::missing;
+use crate::opened::{Name, differences, differences_of_second};
+use crate::snapshot_differences;
+
+/// A folder of the test's own, removed with it.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let name = format!("orrery-real{}", NEXT.fetch_add(1, Ordering::Relaxed));
+            let path = std::env::temp_dir().join(name);
+            match fs::create_dir(&path) {
+                // An earlier run that was stopped may have left this one.
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                made => {
+                    made.unwrap();
+                    return Self(path);
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+mod what_a_clone_lacks {
+    use super::*;
+
+    const ADVICE: &str = "A full clone has it: git fetch, with --unshallow if it is shallow";
+
+    /// A Repository with three Commits, one after the other.
+    fn three() -> (Fixture, [CommitId; 3]) {
+        let mut repository = Fixture::new().unwrap();
+        let mut commit = |parents: &[&CommitId], text: &str| {
+            let files = [FixtureFile::file("a.rs", text)];
+            repository.commit(parents, text, &files).unwrap()
+        };
+        let first = commit(&[], "one");
+        let second = commit(&[&first], "two");
+        let third = commit(&[&second], "three");
+        (repository, [first, second, third])
+    }
+
+    fn unknown() -> CommitId {
+        CommitId::new(&"a".repeat(40)).unwrap()
+    }
+
+    #[test]
+    fn given_a_checkout_with_every_commit_then_nothing_is_missing_and_nothing_is_written() {
+        let (repository, [_, second, third]) = three();
+        let before = repository.contents().unwrap();
+        let none: [&str; 0] = [];
+        assert_eq!(
+            missing(repository.folder(), &[(2, second), (3, third)]),
+            none
+        );
+        assert_eq!(repository.contents().unwrap(), before);
+    }
+
+    #[test]
+    fn given_commits_that_are_not_there_then_each_has_a_line_with_its_number() {
+        let (repository, [_, second, _]) = three();
+        let commits = [(64, unknown()), (2, second), (538, unknown())];
+        let lines = missing(repository.folder(), &commits);
+        assert_eq!(
+            lines,
+            [64, 538].map(|number| format!(
+                "#{number}: there is no Commit {:?}. {ADVICE}",
+                unknown().to_string()
+            ))
+        );
+    }
+
+    /// As a shallow clone is: the Commit is there and names a parent that isn't.
+    #[test]
+    fn given_a_commit_without_its_base_then_the_base_is_missing() {
+        let (repository, [_, second, third]) = three();
+        repository
+            .remove(&ObjectId::new(&second.to_string()))
+            .unwrap();
+        let lines = missing(repository.folder(), &[(3, third)]);
+        assert_eq!(
+            lines,
+            [format!(
+                "#3: there is no Commit {:?}. {ADVICE}",
+                second.to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn given_a_bare_clone_then_it_says_so_and_what_to_do() {
+        let (repository, [_, second, _]) = three();
+        let bare = repository.folder().join(".git");
+        let lines = missing(&bare, &[(2, second), (3, unknown())]);
+        let expected =
+            format!("{bare:?} is a bare clone. Orrery opens a checkout: clone it without --bare");
+        assert_eq!(lines, [expected]);
+    }
+
+    #[test]
+    fn given_a_folder_that_is_no_clone_or_isnt_there_then_that_is_the_one_line() {
+        let folder = Folder::new();
+        for folder in [folder.0.clone(), folder.0.join("none")] {
+            let lines = missing(&folder, &[(1, unknown()), (2, unknown())]);
+            let expected = format!("{} is not a git checkout", folder.display());
+            assert_eq!(lines, [format!("{expected:?}")]);
+        }
+    }
+}
+
+mod what_is_not_as_written {
+    use super::*;
+
+    const FUNCTIONS: &[&str] = &[
+        "crates/lending/src/loans.rs//Loans::may_borrow DocOnly",
+        "crates/lending/src/loans.rs//fee Body",
+    ];
+
+    /// What the fixture has, but for its Functions.
+    const WRITTEN: [(Name, &[&str]); 6] = [
+        (Name::Files, &["code 1", "tests 5", "paper trail 4"]),
+        (Name::Lines, &["+29 -15"]),
+        (
+            Name::LinesOfKinds,
+            &["code +3 -6", "tests +17 -6", "paper trail +9 -3"],
+        ),
+        (Name::Steps, &["3"]),
+        (
+            Name::ChangedPackages,
+            &["(root)", "lending", "lending-wasm", "@library/lending"],
+        ),
+        (
+            Name::Packages,
+            &["the root 1", "crates: Crate 3", "web/packages: Npm 1"],
+        ),
+    ];
+
+    fn opened_twice() -> [OpenedPullRequest; 2] {
+        let fixture = PullRequestFixture::new().unwrap();
+        let data = Folder::new();
+        let open = || open_pull_request(fixture.repository.folder(), &fixture.head, &data.0);
+        [open().unwrap(), open().unwrap()]
+    }
+
+    fn opened() -> OpenedPullRequest {
+        let [first, _] = opened_twice();
+        first
+    }
+
+    /// The names of the Functions of tests are long, so they are taken from what was found. Their
+    /// number is written here.
+    fn functions(opened: &OpenedPullRequest) -> Vec<String> {
+        let found = differences(&[(Name::FunctionChanges, &[])], opened);
+        let cut = |line: &String| line.split('"').nth(1).unwrap().to_owned();
+        found.iter().map(cut).collect()
+    }
+
+    #[test]
+    fn given_what_the_fixture_has_then_there_is_no_difference() {
+        let none: [&str; 0] = [];
+        assert_eq!(differences(&WRITTEN, &opened()), none);
+    }
+
+    #[test]
+    fn the_functions_are_told_by_file_name_and_edit_alike_from_the_steps_and_from_the_map() {
+        let opened = opened();
+        let all = functions(&opened);
+        assert_eq!(all.len(), 8);
+        assert!(FUNCTIONS.iter().all(|line| all.contains(&line.to_string())));
+        for edit in [("Added", 3), ("Removed", 2), ("Body", 2), ("DocOnly", 1)] {
+            let has = |line: &&String| line.ends_with(&format!(" {}", edit.0));
+            assert_eq!(all.iter().filter(has).count(), edit.1, "{}", edit.0);
+        }
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        let none: [&str; 0] = [];
+        for name in [Name::FunctionChanges, Name::FunctionBlocks] {
+            assert_eq!(differences(&[(name, &all)], &opened), none);
+        }
+    }
+
+    /// One that is other is one that is missing and one too many.
+    #[test]
+    fn given_one_line_that_is_other_then_both_are_told_for_every_name() {
+        let opened = opened();
+        for (name, lines) in WRITTEN {
+            let mut other = lines.to_vec();
+            let last = other.pop().unwrap();
+            other.push("other 7");
+            assert_eq!(
+                differences(&[(name, &other)], &opened),
+                [
+                    format!("{name}: \"other 7\" is written, and was not found"),
+                    format!("{name}: {last:?} was found, and is not written"),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn given_a_line_twice_and_found_once_then_one_is_missing() {
+        assert_eq!(
+            differences(&[(Name::Steps, &["3", "3"])], &opened()),
+            ["Steps: \"3\" is written, and was not found"]
+        );
+    }
+
+    #[test]
+    fn given_a_function_block_with_another_edit_or_none_then_only_the_blocks_differ() {
+        let mut opened = opened();
+        let all = functions(&opened);
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        let written = [
+            (Name::FunctionChanges, &*all),
+            (Name::FunctionBlocks, &*all),
+        ];
+        let is_fee = |line: &str| line.ends_with("//fee");
+        let mut blocks = opened.scene.blocks.iter_mut();
+        let fee = blocks.find(|block| is_fee(&block.id.to_string())).unwrap();
+        fee.state = BlockState::Function {
+            edit: FunctionEdit::Signature,
+            is_test: false,
+        };
+        let gone = format!(
+            "Function Blocks: {:?} is written, and was not found",
+            FUNCTIONS[1]
+        );
+        assert_eq!(
+            differences(&written, &opened),
+            [
+                gone.clone(),
+                "Function Blocks: \"crates/lending/src/loans.rs//fee Signature\" was found, and is not written".to_owned()
+            ]
+        );
+        opened
+            .scene
+            .blocks
+            .retain(|block| block.plate != PlateName::Functions || !is_fee(&block.id.to_string()));
+        assert_eq!(differences(&written, &opened), [gone]);
+    }
+
+    #[test]
+    fn given_a_warning_then_it_is_a_difference_though_nothing_is_written_of_it() {
+        let mut opened = opened();
+        let warning = OpenWarning::StateSetAside("a\nb".into());
+        opened.warnings.push(warning);
+        assert_eq!(
+            differences(&[], &opened),
+            [r#"warnings: "StateSetAside(\"a\\nb\")" was found, and is not written"#]
+        );
+    }
+
+    #[test]
+    fn a_second_opening_that_parses_or_gives_another_answer_is_a_difference() {
+        let [first, second] = opened_twice();
+        let none: [&str; 0] = [];
+        assert_eq!(differences_of_second(&first, &second), none);
+        // The first opening parsed all there is, for both Commits.
+        let parsed = first.run.index.parsed().get();
+        assert!(parsed > 0);
+        assert_eq!(
+            differences_of_second(&second, &first),
+            [format!("the second opening parsed {parsed} contents")]
+        );
+        let mut other = second;
+        other.scene.blocks.pop();
+        assert_eq!(
+            differences_of_second(&first, &other),
+            ["the second opening gave another answer than the first"]
+        );
+    }
+
+    #[test]
+    fn a_snapshot_with_other_files_or_one_that_is_parsed_again_is_a_difference() {
+        let run = |files, parsed| SnapshotRun {
+            files: FileCount::new(files),
+            parsed: FileCount::new(parsed),
+            ..SnapshotRun::default()
+        };
+        let none: [&str; 0] = [];
+        assert_eq!(snapshot_differences(&run(3566, 9), &run(3566, 0)), none);
+        assert_eq!(
+            snapshot_differences(&run(3565, 9), &run(3565, 2)),
+            [
+                "3566 Files are written, and 3565 were found",
+                "the second Snapshot parsed 2 contents"
+            ]
+        );
+    }
+}
