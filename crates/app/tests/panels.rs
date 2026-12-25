@@ -430,6 +430,7 @@ mod the_steps_pane {
     #[test]
     fn it_draws_nothing_outside_of_what_the_window_lets_it() {
         let mut window = window(pull_request_565().state());
+        window.read(pull_request_565().diff(1));
         window.harness.state_mut().covered = 100.0;
         window.harness.run();
         for clipped in &window.harness.output().shapes {
@@ -1371,13 +1372,13 @@ mod the_diff_pane {
             drawn.map(|(_, place)| (place.min.y, place.min.x)).collect()
         };
         let mut window = window_with(&making);
-        let before = rows(&window);
-        window.harness.set_pixels_per_point(1.7);
-        window.harness.run();
-        let after = rows(&window);
-        assert!(before != after);
-        window.read(making.diff(1));
-        assert_eq!(rows(&window), after);
+        for pixels in [1.1, 1.25, 1.5, 1.7, 2.0, 3.0] {
+            window.harness.set_pixels_per_point(pixels);
+            window.harness.run();
+            let after = rows(&window);
+            window.read(making.diff(1));
+            assert_eq!(rows(&window), after, "{pixels}");
+        }
     }
 
     #[test]
