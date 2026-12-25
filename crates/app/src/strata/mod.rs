@@ -7,7 +7,7 @@ mod front;
 mod labels;
 mod legend;
 mod looks;
-mod marks;
+pub(crate) mod marks;
 mod picture;
 mod reader;
 mod selection;
