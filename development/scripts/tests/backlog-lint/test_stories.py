@@ -186,6 +186,11 @@ class References(BacklogCase):
             f"{MODEL}: a loop, each depends on the next: CORE-0001, CORE-0002, CORE-0001",
         )
 
+    def test_given_two_loops_through_one_story_by_other_links_then_both_are_named(self):
+        self.story(MODEL, depends_on="[APP-0001]")
+        self.story(LAYOUT, depends_on="[APP-0001]")
+        self.assert_found(*(f"{WINDOW}: a loop, each depends on the next: APP-0001, {other}, APP-0001" for other in ("CORE-0001", "CORE-0002")))
+
     def test_given_two_loops_with_a_common_link_then_the_second_shows_when_the_first_is_mended(self):
         self.story(WINDOW, depends_on="[CORE-0001]")
         self.story(MODEL, depends_on="[APP-0001, CORE-0002]")

@@ -68,7 +68,7 @@ run_steps() {
       if (run_step "$name"); then result=passed; else result=FAILED failed=$name; fi
       result="$result in $((SECONDS - began)) s"
     fi
-    report+=("$(printf '%-16s %s' "$name" "$result")")
+    report+=("$(printf '%-18s %s' "$name" "$result")")
   done 3<<< "$names"
   echo "==> report"
   printf '%s\n' "${report[@]}"
