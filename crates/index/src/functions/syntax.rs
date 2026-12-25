@@ -13,17 +13,16 @@ use super::found::Found;
 
 /// The stack for a File of any size, and for each byte of it. tree-sitter frees its own stack
 /// by calling itself, about once for every token, so a small File can end a program that parses
-/// it on a usual stack (D-77). So this grows with the File. The deep texts
-/// in the tests come back with it, which proves nothing for others. What is not used takes no
-/// memory.
+/// it on a usual stack (D-77). So this grows with the File. The deep texts in the tests come back
+/// with it, which proves nothing for others. What is not used takes no memory.
 const STACK: usize = 1 << 20;
 const STACK_PER_BYTE: usize = 256;
 
 /// Parses a File and hands its tree to the walk, unless it isn't text: the Core drops what is found
 /// there, and a large one would only take time.
 ///
-/// A File whose errors cost more than the limit is given up. That doesn't hold for every text: some
-/// still take gigabytes, and a short File made for it can end the app (D-83).
+/// A File whose errors cost more than the limit is given up. The limit doesn't see every costly
+/// text: some still take gigabytes, and a short File made for it can end the app (D-83).
 pub(super) fn read(
     bytes: &[u8],
     language: &Language,
@@ -53,8 +52,8 @@ fn on_a_deep_stack<T: Send>(bytes: usize, work: impl FnOnce() -> T + Send) -> Op
     })
 }
 
-/// None if the File was given up. One in which the parser finds no error never is: at 2 MB, the
-/// most that is parsed, it costs 4 million at most. But no grammar knows all of its language.
+/// None if the File was given up. That takes many errors in all that was found, but for one case:
+/// in TypeScript, thousands of lines of comment inside a statement cost as much without one (D-83).
 fn parse(bytes: &[u8], language: &Language, highest_cost: usize) -> Option<Tree> {
     let cost = Arc::new(AtomicUsize::new(0));
     let mut parser = Parser::new();

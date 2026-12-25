@@ -8,18 +8,18 @@
 
 **The grammar** is the official one, `tree-sitter-typescript`, whose newest version is of November 2024. It doesn't know `interface A<out T>`, `import("x").B<T>`, `typeof import("x")` as a type argument, or `export type * from`. Of 30,196 published Files from 97 packages 2,939 show an error for such reasons, most of them `.d.ts`, though nearly all are sound to TypeScript itself, and of Polyphony's 1,101 Files 5, all tests. Some things it reads as something else, without an error: `using a = ...` as an assignment, and an arrow function whose body is a tagged template with a type, such as ``(a) => sql<T>`…` ``, as a call of the arrow function. Neither gives a name. An `export` alone on its line it reads as a statement of its own, so the Function starts on the next line and a doc comment above the `export` stays with the File. A `let` alone on its line gives no name either, and a method below a `static` alone on its line starts without it.
 
-**The limit** on what errors cost (D-77) is 100 million here. At Rust's 50 million three published Files are given up, which cost up to 78.6 million and take 16 MB. At 100 million none is. With all names of a File limited, a long name for 390,000 methods takes 274 MB; without, it took 1.8 GB. One line over and over is given up from about 67,000 bytes with `declare const a: import("x").B<string>;`, 91,000 with `interface Cell<out A> { a: A }` and 129,000 with `export type * from "./x";`.
+**The limit** on what errors cost (D-77) is 100 million here. At Rust's 50 million three published Files are given up, which cost up to 78.6 million and take 16 MB. At 100 million none is. With all names of a File limited, a long name for 390,000 methods takes 274 MB; without, it took 1.8 GB. One line over and over is given up from about 67,000 bytes with `declare const a: import("x").B<string>;`, 91,000 with `interface Cell<out A> { a: A }` and 129,000 with `export type * from "./x";`. A File without an error can be given up too: each character that the parser looks at costs one, and at a comment inside a statement it looks at all the comments that follow. `const a = b`, then 2,240 comment lines of 40 bytes, then `.c();` is given up, 90 KB in all, and with 8,200 lines of `//` alone it is 25 KB. The dearest published File without an error costs 2.3 million.
 
 **What no limit here stops.** A short File made for it can end the app, with or without errors in its text. The most found so far is over 6 GB, from 28 KB of TypeScript and from 35 KB of Rust. That is no maximum: no limit here holds for every File.
 
 | Text | Size | Errors | MB |
 | --- | --- | --- | --- |
 | TypeScript, `a<b\|` 7,000 times, then `b` | 28.0 KB | 0 | 4,035 |
-| the same, 7,100 times | 28.4 KB | | ended at 6,000 |
+| the same, 7,100 times | 28.4 KB | | ended at the cap |
 | Rust, `+return ->` 3,000 times | 30 KB | 3,000 | 3,853 |
-| the same, 3,500 times | 35 KB | | ended at 6,000 |
+| the same, 3,500 times | 35 KB | | ended at the cap |
 
-The tests had a cap of 6 GB, so what these take without it isn't known. The Rust texts found all have errors. The parser takes the memory in one step at the end of the File, which can't be called off. D-77 called 1,037 MB the most and is corrected. A guard that counted how many ways of reading a text were open was tried: it let through the 28.4 KB above, gave up harmless tables of comparisons, and was dropped.
+An MB is 1,024 × 1,024 bytes here. The tests had a cap of about 6 GB, so what these take without it isn't known. The Rust texts found all have errors. The parser takes the memory in one step at the end of the File, which can't be called off. D-77 called 1,037 MB the most and is corrected. A guard that counted how many ways of reading a text were open was tried: it let through the 28.4 KB above, gave up harmless tables of comparisons, and was dropped.
 
 The app ends again each time that Pull request is opened. The Orchestrator accepts that on 2026-12-25 for slice 1a only, in both languages: Orrery then opens Stephen's own Repositories, nothing leaves the machine, and no published File tried is given up. It ends when Orrery is to open Pull requests from people Stephen doesn't know. What would hold is a parser in a process of its own (FU-0029), and that comes first then.
 
