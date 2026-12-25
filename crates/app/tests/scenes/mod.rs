@@ -180,8 +180,10 @@ pub fn crowd(packages: u32, files: u32, functions: u32) -> Scene {
         .iter()
         .map(|path| (&**path, Kind::Code, 10_000, FileStatus::Modified))
         .collect();
-    let function = |(name, i)| (&*paths[0], &**name, FunctionEdit::Body, 1 + 10 * i, 9);
-    let functions: Vec<_> = names.iter().zip(0..).map(function).collect();
+    let functions: Vec<_> = (0..)
+        .zip(&names)
+        .map(|(i, name)| (&*paths[0], &**name, FunctionEdit::Body, 1 + 10 * i, 9))
+        .collect();
     let root_lines = 10_000 * u64::from(u32::try_from(files.len()).unwrap());
     laid_out(&packages, root_lines, &files, &functions)
 }
@@ -307,9 +309,9 @@ pub fn empty_sheets(names: &[PlateName]) -> Scene {
             elevation: 200.0 * f64::from(place),
         },
     };
-    let from_below = names.iter().rev().zip(0..).map(plate);
+    let places = (0..names.len() as u32).rev();
     Scene {
-        plates: from_below.rev().collect(),
+        plates: names.iter().zip(places).map(plate).collect(),
         blocks: vec![],
     }
 }

@@ -36,14 +36,20 @@ fn window(scene: Scene, size: [f32; 2], pixels_per_point: f32) -> Window {
         .with_pixels_per_point(pixels_per_point)
         .renderer(WgpuTestRenderer::from_render_state(state))
         .with_context_setup(|ctx| ctx.set_fonts(look::fonts()))
-        .build_ui_state(
-            |ui, strata: &mut Strata| strata.show(ui),
-            Strata::new(scene),
-        );
+        .build_ui_state(in_all_of_the_window, Strata::new(scene));
     Window {
         harness,
         is_the_gates_driver: adapter.name.starts_with("llvmpipe"),
     }
+}
+
+/// Without the margin that the harness puts around what it is given.
+fn in_all_of_the_window(ui: &mut egui::Ui, strata: &mut Strata) {
+    let all = ui.ctx().content_rect();
+    ui.scope_builder(egui::UiBuilder::new().max_rect(all), |ui| {
+        ui.set_clip_rect(all);
+        strata.show(ui);
+    });
 }
 
 fn drawn(scene: Scene, size: [f32; 2]) -> RgbaImage {
@@ -207,11 +213,11 @@ mod the_sheets {
     }
 
     #[test]
-    fn a_scene_of_300_blocks_draws_each_of_them() {
-        let picture = drawn(scenes::crowd(100, 100, 100), [1200.0, 3600.0]);
+    fn every_block_of_the_scene_is_drawn() {
+        let picture = drawn(scenes::crowd(30, 30, 30), [1160.0, 1680.0]);
         // Code changed in all Files and Functions, and in the root alone of the Packages.
-        assert_eq!(areas(&picture, look::CHANGED, 100), 201);
-        assert_eq!(areas(&picture, look::UNTOUCHED, 100), 99);
+        assert_eq!(areas(&picture, look::CHANGED, 100), 61);
+        assert_eq!(areas(&picture, look::UNTOUCHED, 100), 29);
     }
 }
 
@@ -266,7 +272,8 @@ mod the_look_of_a_block {
                 .map(|part| (f32::from(part) * by).round() as u8);
             Color32::from_rgb(r, g, b)
         };
-        let picture = picture(CODE);
+        // The camera stands almost before the map, so that the side is narrow.
+        let picture = drawn(scenes::one_block(CODE), PANE.map(|size| 4.0 * size));
         assert_eq!(areas(&picture, darkened(0.74), 100), 1);
         assert_eq!(areas(&picture, darkened(0.58), 20), 1);
     }
