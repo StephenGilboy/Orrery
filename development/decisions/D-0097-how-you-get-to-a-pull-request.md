@@ -31,6 +31,7 @@ A failure or a found Commit that isn't waited for any more changes nothing.
 | A folder is no checkout | `/path is not a git checkout.` |
 | A Repository can't be opened | `/path can't be opened: ` and the reason, or `something else was opened instead.` if it was called off by that |
 | Something is asked for | `Opening /path`, `Looking for #565`, `Reading the commits` |
+| Above the field | `Type a commit's id, or # and a pull request's number, or pick one of the newest` |
 | No Commit | `This repository has no commit yet.` |
 | The list can't be read | `The commits can't be listed: ` and the reason, then `You can still open one by its id.` If they are too large, the reason is `they are too large` |
 | No Commit has the id | `No commit here has an id that starts with abcd.` If it is a number, then `For a pull request's number, write #1234.` |

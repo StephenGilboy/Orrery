@@ -88,14 +88,16 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 - The keys (D-95): with the focus on it, Up and Down go by three rows, Page Up and Page Down by its height less two rows, and Left and Right to the Step before and after. It is one stop for Tab, after the buttons, and a click gives it the focus.
 - In the accessibility tree it is a group, `Diff of Step 1 of 3`, with the paths and lines in view, such as `+    let x = 1;`.
 
-## The first screen and the list
+## The first screen, the list and the opening screen
 
-The board has neither. D-97 has the words and why each is as it is.
+The board has none of them. D-97 has the words and why each is as it is.
 
 - **The first screen** has, in a column of 560 whose top is a third of the way down, the title `Orrery`, the line `Orrery reads a git checkout on this Mac. It never changes it.` and the main button `Open a repository`, which has the focus. Under the button stands what is opening, or why a folder can't be opened. The button works while one opens.
-- **The list** has the bar of the layout above it, with the Repository's name, 17 high, and the button `Open another repository`. A name that is too long is cut with `…`, and the button stays whole. Below, in a column of 880, stand the title `Pick a pull request`, what goes on or went wrong, and a row for each Commit, 40 high: `#565`, the title and the first seven letters of the id. A Commit without a number has none. A title that is too long is cut before the id. The selected row has the current Step's tint.
+- **The list** has the bar of the layout above it, with the Repository's name, 17 high, and the button `Open another repository`. A name that is too long is cut with `…`, and the button stays whole. Below, in a column of 880, stand the title `Pick a pull request`, the field with the button `Open` beside it, what goes on or went wrong, and a row for each Commit, 40 high: `#565`, the title and the first seven letters of the id. A Commit without a number has none. A title that is too long is cut before the id. The selected row has the current Step's tint and at its left a bar in the colour of a done segment, 3 wide. If a Pull request is open, the bar at the top has the button `Back to #565` too, left of the other.
+- **The field** is 420 wide at the most and 37 high, and takes 200 letters. Above it stands, in the colour of secondary text, `Type a commit's id, or # and a pull request's number, or pick one of the newest`, which is also its name in the accessibility tree. It has the focus when you come to the list. Return and the button look for what it holds, and what you typed stays until a Pull request opens. What you type is shown as egui draws it; the sentences about it show each odd character's number.
 - What goes on, such as `Opening /path`, has the colour of secondary text, and what went wrong that of a removed line's text. It takes four rows at most, and the accessibility tree has all of it. A screen reader says it when it appears. Of a path with more than 200 letters the last 199 are shown, after `…`.
-- The rows are one stop for Tab, and the button the other. Up and Down go by one row, Page Up and Page Down by those in view less one. The selected row stays in view. A click selects a row.
+- **The opening screen** has, where the first screen has its title, `Opening #565`, the title on three rows at most if it is on the list, and the button `Back to the list`, which has the focus. Escape does the same.
+- Tab goes from the field to `Open`, the rows and the buttons of the bar. The rows are one stop. Up and Down go by one row, Page Up and Page Down by those in view less one. Return opens the selected one, and a click the one under it. The selected row stays in view, unless you turned the wheel.
 - In the accessibility tree the rows are a list, `Commits`, with one such as `#565, A title, bafd109`.
 - Titles, names, paths and reasons are written as in the panes: a character that can't be seen or that turns text around stands as its number (D-95).
 

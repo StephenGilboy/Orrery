@@ -18,6 +18,8 @@ paths:
   - crates/app/tests/shell.rs
   - "crates/app/tests/shell/**"
   - "crates/app/tests/snapshots/shell/**"
+  - crates/app/tests/panels.rs
+  - "crates/app/tests/panels/**"
   - crates/core/src/model/problem.rs
   - development/design/pull-request-view.md
 depends_on: [APP-0002, APP-0003]
