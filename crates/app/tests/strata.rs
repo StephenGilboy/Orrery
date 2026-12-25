@@ -979,11 +979,16 @@ mod the_selection {
             "(root), changed: paper trail".to_owned(),
         ];
         assert_eq!(walk, expected);
-        window
-            .harness
-            .key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
-        window.harness.run();
-        assert_eq!(window.selected(), walk[6]);
+        for with in [
+            Modifiers::SHIFT,
+            Modifiers::ALT,
+            Modifiers::CTRL,
+            Modifiers::COMMAND,
+        ] {
+            window.harness.key_press_modifiers(with, Key::ArrowDown);
+            window.harness.run();
+            assert_eq!(window.selected(), walk[6], "{with:?}");
+        }
     }
 
     #[test]
@@ -1013,7 +1018,13 @@ mod the_selection {
                     let left = ui.cursor().min;
                     let at = |x| left + egui::vec2(x, 0.0);
                     let map = egui::Rect::from_min_size(at(60.0), egui::vec2(440.0, 700.0));
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(map), |ui| strata.show(ui));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(map), |ui| {
+                        strata.show(ui);
+                        assert!(
+                            ui.cursor().min.y >= map.max.y,
+                            "the next thing is below the map"
+                        );
+                    });
                     _ = ui.button("after");
                     for (x, name) in [(0.0, "left"), (510.0, "right")] {
                         let place = egui::Rect::from_min_size(at(x), egui::vec2(50.0, 700.0));
@@ -1206,29 +1217,69 @@ mod the_selection {
 
     #[test]
     fn the_selected_block_has_a_white_line_around_it() {
-        let white = |files: &[&str]| {
+        let white = |files: &[&str], pixels_per_point: u32| {
             let state = BlockState::File {
                 kind: Kind::Code,
                 is_removed: false,
             };
-            let mut window = window_at(scenes::one_block(state), step(1, files), PANE, 1.0);
-            let picture = without_the_texts_around(&window.harness.render().unwrap(), 1);
-            areas(&picture, look::SELECTED, 300)
+            let scene = scenes::one_block(state);
+            let mut window = window_at(scene, step(1, files), PANE, pixels_per_point as f32);
+            let picture = window.harness.render().unwrap();
+            let picture = without_the_texts_around(&picture, pixels_per_point);
+            let is_it = |pixel: &&image::Rgba<u8>| pixel.0 == look::SELECTED.to_array();
+            let count = picture.pixels().filter(is_it).count();
+            (areas(&picture, look::SELECTED, 300), count)
         };
-        assert_eq!([white(&[]), white(&["a.rs"])], [0, 1]);
+        assert_eq!(white(&[], 1).0, 0);
+        let [one, two] = [1, 2].map(|pixels_per_point| white(&["a.rs"], pixels_per_point));
+        assert_eq!([one.0, two.0], [1, 1]);
+        // Twice as wide and twice as long.
+        assert!(two.1 > 3 * one.1, "{} and {}", one.1, two.1);
+    }
+
+    /// What is written of a Block with so long a name below a map in a window so wide.
+    fn below(letters: usize, width: f32) -> String {
+        let name = "x".repeat(letters);
+        let mut scene = scenes::one_block(BlockState::Package(PackageState::Untouched));
+        scene.blocks[0].label = Label::new(PlateName::Files, "x", &name);
+        let window = window_at(scene, step(1, &["a.rs"]), [width, 840.0], 1.0);
+        let texts = texts(&window);
+        let is_it = |(text, _): &&(String, egui::Rect)| text.contains(", in this step");
+        let (words, place) = texts.iter().find(is_it).unwrap();
+        assert!(place.top() >= 756.0 && place.bottom() <= 818.0, "{place}");
+        assert!(
+            place.left() >= 16.0 && place.right() <= width - 16.0,
+            "{place}"
+        );
+        words.clone()
     }
 
     #[test]
     fn its_full_name_and_state_stand_below_the_map() {
-        let name = "x".repeat(180);
-        let mut scene = scenes::one_block(BlockState::Package(PackageState::Untouched));
-        scene.blocks[0].label = Label::new(PlateName::Files, "x", &name);
-        let window = window_at(scene, step(1, &["a.rs"]), PANE, 1.0);
-        let texts = texts(&window);
-        let words = format!("{name}, untouched, in this step");
-        let (_, place) = texts.iter().find(|(text, _)| *text == words).unwrap();
-        assert!(place.top() >= 756.0 && place.bottom() <= 818.0, "{place}");
-        assert!(place.left() >= 16.0 && place.right() <= 564.0, "{place}");
+        for (letters, width) in [
+            (122, 580.0),
+            (180, 580.0),
+            (300, 580.0),
+            (500, 580.0),
+            (200, 300.0),
+        ] {
+            let whole = format!("{}, untouched, in this step", "x".repeat(letters));
+            assert_eq!(below(letters, width), whole);
+        }
+    }
+
+    #[test]
+    fn of_a_name_too_long_for_the_smallest_letters_the_end_and_the_state_stand_there() {
+        for (letters, width, least) in [(700, 580.0, 480), (4000, 580.0, 480), (4000, 300.0, 200)] {
+            let words = below(letters, width);
+            let end = words.strip_prefix('…').unwrap();
+            let left = end.strip_suffix(", untouched, in this step").unwrap();
+            assert!(
+                left.len() >= least && left.len() < letters,
+                "{}",
+                left.len()
+            );
+        }
     }
 }
 

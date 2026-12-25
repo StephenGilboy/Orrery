@@ -12,10 +12,12 @@ mod reader;
 mod selection;
 mod words;
 
+use std::sync::Arc;
+
 use egui::text::LayoutJob;
 use egui::{
-    Event, EventFilter, Key, Label, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
-    vec2,
+    Event, EventFilter, Galley, Key, Label, Rect, Response, Sense, Stroke, StrokeKind, Ui,
+    UiBuilder, Vec2, vec2,
 };
 use service::map::{BlockId, Scene};
 use service::steps::StepNumber;
@@ -38,6 +40,9 @@ const BELOW: f32 = 84.0;
 const AROUND: Vec2 = vec2(12.0, 8.0);
 /// And below that, for the name of the lowest Plate.
 const NAME: f32 = 10.0;
+
+/// The sizes of the letters that name the selected Block, below the map.
+const SIZES: [f32; 3] = [12.0, 10.0, 8.0];
 
 /// What the keys do, below the map.
 const KEYS: &str = "Arrows move    Page Up and Page Down change the plate";
@@ -189,16 +194,8 @@ impl Strata {
             words::name_and_state(block, self.step.files.contains(&block.id))
         });
         let room = room.shrink2(vec2(16.0, 6.0));
-        let mut write = |text: LayoutJob, room: Rect| {
-            if room.is_positive() {
-                let place = UiBuilder::new().max_rect(room);
-                ui.scope_builder(place, |ui| ui.add(Label::new(text).selectable(false)));
-            }
-        };
         let keys = room.with_min_y(room.max.y - 16.0);
-        let mut words = LayoutJob::simple(words, look::code(12.0), look::ON_MAP, room.width());
-        words.wrap.max_rows = 3;
-        write(words, room.with_max_y(keys.min.y));
+        let above = room.with_max_y(keys.min.y);
         let mut text = LayoutJob::simple(
             KEYS.to_owned(),
             look::text(11.0),
@@ -206,6 +203,37 @@ impl Strata {
             room.width(),
         );
         text.wrap.max_rows = 1;
-        write(text, keys);
+        let words = fitting(ui, &words, above.size());
+        for (text, room) in [(words, above), (ui.painter().layout_job(text), keys)] {
+            if room.is_positive() {
+                // In a ui of its own, so that what the caller draws next is below all of the map.
+                let mut place = ui.new_child(UiBuilder::new().max_rect(room));
+                place.add(Label::new(text).selectable(false));
+            }
+        }
     }
+}
+
+/// The words in the largest letters that fit this room. What fits in none loses its start, since
+/// the state of a Block and what tells two paths apart stand at the end.
+fn fitting(ui: &Ui, words: &str, room: Vec2) -> Arc<Galley> {
+    let lay_out = |words: String, size| {
+        let font = look::code(size);
+        let row = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let mut job = LayoutJob::simple(words, font, look::ON_MAP, room.x);
+        job.wrap.max_rows = (room.y / row) as usize;
+        ui.painter().layout_job(job)
+    };
+    let mut whole = SIZES
+        .map(|size| lay_out(words.to_owned(), size))
+        .into_iter();
+    if let Some(whole) = whole.find(|galley| !galley.elided) {
+        return whole;
+    }
+    let cut = |start: usize| {
+        let end = words.chars().skip(start);
+        lay_out(std::iter::once('…').chain(end).collect(), SIZES[2])
+    };
+    let starts: Vec<_> = (0..words.chars().count()).collect();
+    cut(starts.partition_point(|start| cut(*start).elided))
 }

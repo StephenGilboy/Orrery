@@ -36,6 +36,8 @@ The legend above the map says, from left to right, code changed, tests changed, 
 
 Below the map and in the accessibility tree a Block is its full name and its state, with a comma between, such as `counterpoint, changed: code`. A mark that can't be seen or that turns text around is its number there, such as `[U+202E]`.
 
+Below the map the letters are 12 points, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses its start, with `…` in its place, so the end of the name and the state are always there. The accessibility tree has all of it.
+
 | Block | Its state in words |
 | --- | --- |
 | Package | `untouched`; `changed: code, tests, paper trail`, with those of the three that changed, so `changed: code` if it is code alone; `removed: tests` and so on |
