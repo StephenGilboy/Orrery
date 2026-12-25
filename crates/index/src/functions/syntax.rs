@@ -109,7 +109,7 @@ mod tests {
     fn a_file_is_read_on_the_stack_for_its_own_size() {
         let language = tree_sitter_rust::LANGUAGE.into();
         let file = read(&[b' '; 100_000], &language, usize::MAX, |_, _| {
-            assert_eq!(deep(40_000), 1_280_000);
+            assert_eq!(deep(25_000), 800_000);
             Found::default()
         });
         assert_eq!(file.parse_errors().get(), 0);

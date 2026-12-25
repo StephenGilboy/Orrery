@@ -546,6 +546,16 @@ mod npm {
     }
 
     #[test]
+    fn a_crate_that_no_cargo_workspace_lists_is_an_npm_package_if_pnpm_lists_it() {
+        let files = [
+            ("pnpm-workspace.yaml", workspace("  - web\n")),
+            ("web/Cargo.toml", a_crate("web-in-rust")),
+            ("web/package.json", named("web")),
+        ];
+        check(&files, &["web Npm web"], &[]);
+    }
+
+    #[test]
     fn a_folder_that_each_workspace_names_needs_that_workspace_s_manifest() {
         let files = [
             ("Cargo.toml", cargo_workspace(r#""web""#)),
@@ -611,6 +621,8 @@ mod npm {
             "packages:",
             "packages: ~",
             "packages: null\nother: 1",
+            "packages: Null",
+            "packages: NULL",
             "packages: []",
             "other:\n  packages: [web]\n",
             "Packages: [web]",
