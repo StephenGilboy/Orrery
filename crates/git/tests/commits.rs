@@ -330,6 +330,10 @@ mod security {
         let body = [b"one (#5)\n\n", &*vec![0xff; 3_000_000]].concat();
         assert_eq!(listed(&body), titled("one", 5));
 
+        let long = "x".repeat(LOOKED_AT + 1);
+        let cut = format!("{}…", "x".repeat(999));
+        assert_eq!(listed(long.as_bytes()), titled(&cut, None));
+
         // Blank lines count, so the subject can be put anywhere in what is looked at.
         let at_the_cut = |before: usize, message: &str| {
             let blank = "\n".repeat(LOOKED_AT - before);
