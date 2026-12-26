@@ -10,6 +10,8 @@ mod changes;
 mod explanation;
 #[path = "panels/one_change.rs"]
 mod one_change;
+#[path = "panels/understood.rs"]
+mod understood;
 
 use std::path::{Path, PathBuf};
 
