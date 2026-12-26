@@ -8,7 +8,7 @@ evidence: ["https://github.com/StephenGilboy/Orrery/pull/127", "development/back
 ---
 
 ## What happened
-A first opening took 3.3 s on a Mac mini and 2.0 s in a slower cloud container. Two guesses were written down: the disk, and the Mac's slower cores. A script that timed each stage, with one to eight threads, showed that both were wrong. On the Mac eight threads took 3.1 s and one took 2.4 s. The parser wrote a log line for each character, and on macOS threads hold each other up in formatting text. Without the log it takes 0.6 s.
+A first opening took 3.3 s on a Mac mini and 2.0 s in a slower cloud container. Two guesses were written down: the disk, and the Mac's slower cores. A script that timed each stage of the largest part, the Snapshot, with one to eight threads, showed that both were wrong. On the Mac eight threads took 3.1 s and one took 2.4 s. The parser wrote a log line for each character, and on macOS threads hold each other up in formatting text. Without the log the Snapshot takes 0.6 s and the whole opening 0.8 s.
 
 ## What we learned
 That more threads help had been measured in the container only, where it was true. The total alone would never have shown it: one run with a single thread did. So time the stages apart, run once with one thread, and do both on the machine that people will use, before guessing a cause.
