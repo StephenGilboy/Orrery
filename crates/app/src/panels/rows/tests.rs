@@ -16,7 +16,7 @@ use crate::look;
 use crate::strata::marks;
 
 /// Each row of a line begins with `+`, `-` or a space. One that ends with `$` has no newline.
-fn file(path: &str, runs: &[&[&str]]) -> FileDiff {
+pub(in crate::panels) fn file(path: &str, runs: &[&[&str]]) -> FileDiff {
     let at = LineNumber::new(7).unwrap();
     let path = RepoPath::new(path).unwrap();
     let change = Arc::new(BlockId::file(&path));
@@ -52,7 +52,7 @@ fn file(path: &str, runs: &[&[&str]]) -> FileDiff {
     }
 }
 
-fn diff(files: Vec<FileDiff>) -> StepDiff {
+pub(in crate::panels) fn diff(files: Vec<FileDiff>) -> StepDiff {
     let [base, head] = ["a", "b"].map(|digit| CommitId::new(&digit.repeat(40)).unwrap());
     StepDiff {
         pull_request: PullRequestId { base, head },
@@ -73,7 +73,7 @@ fn width_of(c: char) -> Option<f32> {
     }
 }
 
-fn rows_of(diff: &StepDiff, width: f32, letters: usize) -> Rows {
+pub(in crate::panels) fn rows_of(diff: &StepDiff, width: f32, letters: usize) -> Rows {
     let widths = Widths {
         line: width,
         change: 1_000.0,

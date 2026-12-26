@@ -31,6 +31,8 @@ use changes::{after, step, wanted};
 
 /// The window of the design page.
 const WINDOW: [f32; 2] = [1440.0, 900.0];
+/// The checkbox of the bar above the diff.
+const WHOLE: &str = "Whole file";
 /// The height of the bar above the panes, and how wide the two are.
 const BAR: f32 = 60.0;
 const STEPS: f32 = 420.0;
@@ -899,6 +901,7 @@ mod keys_and_focus {
             "Show all",
             "Previous change",
             "Next change",
+            WHOLE,
         ];
         for name in names {
             assert_eq!(window.focused().as_deref(), Some(name));
@@ -908,6 +911,8 @@ mod keys_and_focus {
             } else if name == diff {
                 // Around the pane, there is no room for it.
                 window.harness.get_by_label(diff).rect().shrink(3.0)
+            } else if name == WHOLE {
+                window.harness.get_by_label(name).rect()
             } else {
                 window.button(name).rect()
             };
@@ -929,7 +934,7 @@ mod keys_and_focus {
             .harness
             .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
         window.harness.run();
-        assert_eq!(window.focused().as_deref(), Some("Next change"));
+        assert_eq!(window.focused().as_deref(), Some("Whole file"));
     }
 
     #[test]
@@ -1097,6 +1102,18 @@ mod keys_and_focus {
         window.press(Key::ArrowRight);
         assert_eq!(top(&window), first - 96.0, "it isn't answered yet");
         window.serve();
+        assert_eq!(top(&window), first);
+    }
+
+    #[test]
+    fn another_pull_request_starts_at_the_top() {
+        let state = pull_request_565().state();
+        let mut window = window_of(state.clone(), [1440.0, 300.0]);
+        let first = top(&window);
+        window.press(Key::PageDown);
+        assert_eq!(top(&window), first - 96.0);
+        window.harness.state_mut().panes = Panes::new(state);
+        window.harness.run();
         assert_eq!(top(&window), first);
     }
 }
@@ -1442,15 +1459,15 @@ mod the_diff_pane {
         let lines: Vec<_> = lines.iter().map(String::as_str).collect();
         let making = adding(&lines);
         let mut window = window_with(&making);
-        // The pane has room for 46.7 rows, and each has a number, a sign and a text at most.
-        assert!(in_pane(&window).len() <= 3 * 48);
-        assert!(window.diff().len() <= 48);
+        // The pane has room for 44 rows, and each has a number, a sign and a text at most.
+        assert!(in_pane(&window).len() <= 3 * 46);
+        assert!(window.diff().len() <= 46);
         window.focus_diff();
         window.press(Key::PageDown);
-        // A page is 44.7 rows: the path, its change, the line before and 41 lines are above.
+        // A page is 42 rows: the path, its change, the line before and 39 lines are above.
         let first = window.diff()[0].clone();
-        assert_eq!(first, "+line 42");
-        window.press_at_once(Key::PageDown, 460);
+        assert_eq!(first, "+line 40");
+        window.press_at_once(Key::PageDown, 480);
         assert_eq!(window.diff().last().unwrap(), "+line 20000");
         assert!(in_pane(&window).len() <= 3 * 48);
         let last = window.place_of("line 20000");
@@ -1533,7 +1550,8 @@ mod the_diff_pane {
             window.harness.ctx.set_theme(theme);
             window.harness.run();
             let picture = window.picture();
-            for y in BAR as u32 + 5..WINDOW[1] as u32 - 5 {
+            // The bar with `Whole file` is 48 high.
+            for y in BAR as u32 + 48..WINDOW[1] as u32 - 5 {
                 let pixel = picture.get_pixel(1_400, y).0;
                 assert_eq!(pixel, look::ADDED.to_array(), "{theme:?} at {y}");
             }

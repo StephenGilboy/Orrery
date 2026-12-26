@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 
+use app::panels::DiffAsk;
 use core_rules::map::{BlockState, PackageState, PlateName, Scene};
 use egui::Key;
 use egui::accesskit::Role;
 use service::api::commands::CommandError;
 use service::api::queries::ReadError;
-use service::api::{Command, PullRequestState};
+use service::api::{Command, Extent, PullRequestState};
 use service::open::OpenedPullRequest;
 
 use super::answers::{CALLS, Made, Making, pull_request_565};
@@ -333,7 +334,7 @@ mod walking {
 fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
     let mut window = with(&state_565());
     let mut stops = Vec::new();
-    for _ in 0..12 {
+    for _ in 0..13 {
         stops.push(window.focused().unwrap());
         window.press(Key::Tab);
     }
@@ -348,6 +349,7 @@ fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
         "Show all",
         "Previous change",
         "Next change",
+        "Whole file",
         PICK,
         "Steps",
     ];
@@ -417,6 +419,8 @@ mod one_change {
         assert_shown(&window, [true, false]);
         window.press(Key::Space);
         assert_shown(&window, [false, true]);
+        // Past `Whole file`.
+        window.press(Key::Tab);
         window.press(Key::Tab);
         window.press(Key::Space);
         assert_shown(&window, [true, true]);
@@ -575,6 +579,51 @@ fn one_that_took_the_place_of_another_has_its_own_panes() {
         window.panes_asked().last(),
         Some(&PaneAsk::Diff(state.id().clone(), 1))
     );
+}
+
+/// Whole file is about how you read, and not about one Pull request. How far you scrolled is.
+#[test]
+fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() {
+    let long = Making::of(vec![Made::counted("src/long.rs", 1, 200)]);
+    let mut window = with(&long.state());
+    let extents = |window: &mut Window| -> Vec<Extent> {
+        let asked = window.panes_asked().into_iter();
+        let extents = asked.filter_map(|ask| match ask {
+            PaneAsk::Diff(..) => Some(Extent::Context),
+            PaneAsk::Part(ask) => Some(ask.extent),
+            PaneAsk::Walk(..) => None,
+        });
+        extents.collect()
+    };
+    let answer = |window: &mut Window, making: &Making| {
+        let (id, diff) = (making.state().id().clone(), making.diff(1));
+        for extent in [Extent::Context, Extent::WholeFile] {
+            let asked = DiffAsk {
+                extent,
+                ..wanted(&id, 1)
+            };
+            let diff = diff.clone();
+            window.answer(move |shell, _| shell.read(&asked, Ok(diff)));
+        }
+    };
+    assert_eq!(extents(&mut window), [Extent::Context]);
+    answer(&mut window, &long);
+    window.tab_to("Whole file");
+    window.press(Key::Space);
+    window.press(Key::PageDown);
+    assert_eq!(extents(&mut window), [Extent::WholeFile]);
+    answer(&mut window, &long);
+    assert!(!window.tells("src/long.rs"));
+
+    window.click(PICK);
+    let asked = window.open_row(ROW_129);
+    let mut other = Making::of(vec![Made::counted("src/other.rs", 1, 200)]);
+    other.head = 'c';
+    window.pull_request(asked, Ok(other.state()));
+    assert_eq!(extents(&mut window), [Extent::WholeFile]);
+    answer(&mut window, &other);
+    assert!(window.is_ticked("Whole file"));
+    assert!(window.tells("src/other.rs"));
 }
 
 #[test]

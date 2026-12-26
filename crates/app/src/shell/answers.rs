@@ -149,7 +149,7 @@ impl Shell {
         self.pull_request = Some(OpenPullRequest {
             asked,
             name,
-            window: Window::new(state),
+            window: Window::new(state, self.is_whole_file),
         });
         if self.take_wanted(asked).is_some() {
             self.typed.clear();

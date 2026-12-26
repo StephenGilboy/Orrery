@@ -28,18 +28,19 @@ pub(super) struct Window {
 }
 
 impl Window {
-    pub(super) fn new(state: PullRequestState) -> Self {
+    pub(super) fn new(state: PullRequestState, is_whole_file: bool) -> Self {
         let summary = &state.opened.summary;
         let number = summary.message.number;
+        let map = Strata::new(state.opened.scene.clone(), current_step(&state));
         Self {
             id: summary.id.clone(),
             facts: Facts {
                 number: number.map(|number| format!("PR #{number}")),
                 commits: words::commits(&summary.id),
             },
-            map: Strata::new(state.opened.scene.clone(), current_step(&state)),
+            map,
             step: state.walkthrough.marker(),
-            panes: Panes::new(state),
+            panes: Panes::new(state).with_whole_file(is_whole_file),
         }
     }
 
@@ -97,6 +98,7 @@ pub(super) fn show(
         ui.ctx().request_repaint();
     }
     window.panes.show_diff(&mut pane(ui, diff, "diff"), ask);
+    shell.is_whole_file = window.panes.is_whole_file();
     another.clicked().then_some(Press::ToList)
 }
 

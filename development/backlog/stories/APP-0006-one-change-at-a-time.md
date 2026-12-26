@@ -3,6 +3,7 @@ id: APP-0006
 context: app
 epic: APP
 title: Read one change at a time
+status: done
 type: shell
 wave: 9
 branch: story/APP-0006-one-change-at-a-time

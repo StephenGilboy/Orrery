@@ -47,7 +47,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
 
     let above = room.with_max_y((room.max.y - BELOW).max(room.min.y));
     let mut place = ui.new_child(UiBuilder::new().max_rect(above));
-    let area = panes.steps.scroll.area("steps pane");
+    let area = panes.steps.scroll.area(&mut place, "steps pane");
     let output = area
         .content_margin(Margin::symmetric(SIDE as i8, 20))
         .show(&mut place, |ui| {
