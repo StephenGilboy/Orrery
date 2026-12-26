@@ -42,6 +42,12 @@ Still chunks:
 | --- | --- | --- | --- | --- |
 | The zoom | APP | One camera move from the System into a Function and back, with the way you came in view | It replaces the three Plates of slice 1a. Colours, labels and the accessibility work carry over. A mouse has to be able to move the zoomed map sideways, not only turn it (FU-0086). The names of Plates go with the Plates (FU-0089) | What Stephen’s walk of #565 says about the camera. How a drag turns and how it moves |
 
+### After the gate of Zoom 1: notes beside the code
+
+| Chunk | Epic | Outcome | Known | Decide first |
+| --- | --- | --- | --- | --- |
+| Notes beside the code | APP | You write a question for Claude or a note for the backlog beside code, and Claude's answer stands there. It needs the state file, the service and two or three tools of the Narrator too | D-135, and `development/design/comments-on-code.md` | How you point at code on the map of Zoom 1, and what the second walk says |
+
 ### Milestone 1b: show what it reaches
 
 | Chunk | Epic | Outcome | Known | Decide first |
