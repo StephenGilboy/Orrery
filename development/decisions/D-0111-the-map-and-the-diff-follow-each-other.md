@@ -26,4 +26,6 @@ Adds to D-54, D-73, D-85 and D-102. Changes D-85, where only Files had the numbe
 
 *Why:* The first test of the real window found the two panes side by side with nothing between them, and a map that looks the same in every Step. The filled top is what the eye finds first, so it goes to the code you are reading. A changed Block that you aren't reading is still part of the picture you take away, so it isn't dimmed like a hidden one. Each difference is told without colour too: by the number, a word or the style of a line. If selecting showed a hidden change, moving over the map with the arrows would undo your choice.
 
-*Way back:* All of it is in `app::strata`, `app::panels` and `app::shell`. Nothing is stored.
+**A departure from the board.** On the Phase 1 board every Block of changed code is filled, in every Step. Stephen hasn't seen the new look yet; he judges it by a mock-up on #565 and then in the window.
+
+*Way back:* To fill every Block of changed code again, give changed code of another Step the look of a change in `app::strata::looks` and take its entry out of the legend. The numbers, the word and the links between the panes stay as they are. Everything else is in `app::strata`, `app::panels` and `app::shell`. Nothing is stored.
