@@ -33,17 +33,21 @@ impl Selection {
         self.selected = Some(block.id.clone());
     }
 
-    /// To the first of these Files Blocks, which are the ones of the current Step, or to the
-    /// first Packages Block if none of them is on the map. It stays if it is on one of them.
+    /// To the first of these Files Blocks, which are the ones of the current Step in the order of
+    /// the diff, or to the first Packages Block if none of them is on the map. It stays if it is
+    /// on one of them or on a Function of one.
     pub(super) fn start(&mut self, scene: &Scene, of_the_step: &[BlockId]) {
-        if self.id().is_some_and(|id| of_the_step.contains(id)) {
+        let find = |id: &BlockId| scene.blocks.iter().find(|block| block.id == *id);
+        let selected = self.id().and_then(find);
+        if selected.is_some_and(|block| {
+            let its = [Some(&block.id), block.parent.as_ref()];
+            its.into_iter().flatten().any(|id| of_the_step.contains(id))
+        }) {
             return;
         }
         let mut blocks = scene.blocks.iter();
-        let first = blocks
-            .clone()
-            .find(|block| of_the_step.contains(&block.id))
-            .or_else(|| blocks.find(|block| block.plate == PlateName::Packages));
+        let first = of_the_step.iter().find_map(find);
+        let first = first.or_else(|| blocks.find(|block| block.plate == PlateName::Packages));
         match first {
             Some(block) => self.select(block),
             None => self.selected = None,

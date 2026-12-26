@@ -58,7 +58,9 @@ impl Window {
         if std::mem::replace(&mut self.step, step) != step {
             self.map.go_to(current_step(&state));
         }
-        self.panes.update(state);
+        if let Some(block) = self.panes.update(state) {
+            self.map.select(&block);
+        }
     }
 }
 
@@ -145,9 +147,11 @@ pub(super) fn show(
         window.panes.go_to(block, ask);
     }
     let selected = window.map.selected();
-    window
-        .panes
-        .show_diff(&mut pane(ui, diff, "diff"), selected, ask);
+    let mut place = pane(ui, diff, "diff");
+    if let Some(change) = window.panes.show_diff(&mut place, selected, ask) {
+        // The next frame draws it on the map. It is no press there, so the diff stays.
+        window.map.select(&change);
+    }
     shell.is_whole_file = window.panes.is_whole_file();
     if draw::is_pressed(ui, &diagnostics) || is_problems {
         Some(Press::ToDiagnostics)

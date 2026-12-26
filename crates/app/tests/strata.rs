@@ -1193,6 +1193,15 @@ impl Window {
         words
     }
 
+    /// Where each Block is, by its words.
+    fn places(&self) -> Vec<(String, egui::Rect)> {
+        let nodes = self.harness.root().children_recursive();
+        let items = nodes.filter(|node| node.accesskit_node().role() == Role::ListBoxOption);
+        let place =
+            |node: egui_kittest::Node<'_>| (node.accesskit_node().label().unwrap(), node.rect());
+        items.map(place).collect()
+    }
+
     fn press(&mut self, key: Key) {
         self.harness.key_press(key);
         self.harness.run();
@@ -2108,10 +2117,13 @@ mod the_selection {
             window.harness.run();
         };
         go(&mut window, step(2, &[security, policy]));
-        let words = format!("{policy}, changed: tests, in this step");
+        // The first in the diff, which isn't the first on the map.
+        let words = format!("{security}, changed: tests, in this step");
         assert_eq!(window.selected(), words);
-        go(&mut window, step(3, &[policy, CALLS]));
+        go(&mut window, step(3, &[policy, CALLS, security]));
         assert_eq!(window.selected(), words);
+        go(&mut window, step(1, &[policy, CALLS]));
+        assert!(window.selected().starts_with(policy));
         go(&mut window, step(4, &[]));
         assert_eq!(window.selected(), "(root), changed: paper trail");
     }
@@ -2662,6 +2674,49 @@ mod zooming {
         window.harness.state_mut().strata.go_to(step(2, &[CALLS]));
         window.harness.run();
         assert!(pane.contains(window.place_of(&window.selected())));
+    }
+
+    /// As when the diff goes to the lines of a Block.
+    #[test]
+    fn a_block_selected_from_the_diff_comes_into_the_pane_and_nothing_moves_if_it_is_there() {
+        let mut window = near();
+        let pane = egui::Rect::from_min_max(egui::pos2(12.0, 52.0), egui::pos2(568.0, 738.0));
+        let scene = scenes::pull_request_565();
+        let mut had_to_move = [0, 0];
+        for block in &scene.blocks {
+            let words = |window: &Window| {
+                let shown = window.harness.state();
+                assert_eq!(shown.strata.selected(), Some(&block.id));
+                window.selected()
+            };
+            let before: Vec<_> = window.places();
+            window.harness.state_mut().strata.select(&block.id);
+            window.harness.run();
+            let words = words(&window);
+            let after = window.places();
+            let at = after.iter().find(|(its, _)| *its == words).unwrap().1;
+            assert!(pane.expand(1.0).contains_rect(at), "{words}: {at}");
+            let was = before
+                .iter()
+                .find(|(its, _)| *its == words)
+                .map(|its| its.1);
+            let was_in = was.is_some_and(|was| pane.contains_rect(was));
+            had_to_move[usize::from(was_in)] += 1;
+            if was_in {
+                assert_eq!(was, Some(at), "{words}");
+            }
+        }
+        assert!(
+            had_to_move.iter().all(|count| *count > 2),
+            "{had_to_move:?}"
+        );
+        // What is not on the map can't be selected, and it is no press.
+        let selected = window.selected();
+        let none = scenes::file_id("src/none.rs");
+        window.harness.state_mut().strata.select(&none);
+        window.harness.run();
+        assert_eq!(window.selected(), selected);
+        assert!(window.harness.state().activated.is_empty());
     }
 
     #[test]
