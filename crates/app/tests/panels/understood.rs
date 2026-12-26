@@ -215,7 +215,7 @@ mod security {
         for how in [How::Key(Key::Space), How::Tree, How::QuickMouse] {
             window.go_to(UNDERSTOOD, how);
             window.press_it(UNDERSTOOD, how);
-            assert_eq!(window.asked(), [set.clone()], "{how:?}");
+            assert_eq!(window.asked(), std::slice::from_ref(&set), "{how:?}");
             let id = window.harness.state().state.id().clone();
             window.harness.state_mut().panes.answered(&id, Ok(()));
         }
@@ -250,7 +250,7 @@ mod security {
         /// Answers this one command, after which the Narrator moves the Marker there.
         fn serve_one(&mut self, command: &Command, to: Option<u32>) {
             let asked = self.asked();
-            assert_eq!(asked, [command.clone()]);
+            assert_eq!(asked, std::slice::from_ref(command));
             let shown = self.harness.state_mut();
             shown.state = after(&shown.state, command.clone());
             shown.panes.update(shown.state.clone());
