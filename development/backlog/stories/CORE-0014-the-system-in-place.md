@@ -36,7 +36,7 @@ The map can show the whole System and not only what changed: every Application, 
 
 ## Interface
 ```rust
-pub fn place_world(change: &Change<'_>, groups: &[PackageGroup], slots: &SlotTable) -> Result<(World, SlotTable), MapError>;
+pub fn place_world(change: &Change<'_>, groups: &[PackageGroup], steps: &Steps, slots: &SlotTable) -> Result<(World, SlotTable), MapError>;
 ```
 A `World` is a tree of floors with what stands on them, in units of 100 by 60 (D-122). The names are the builder's to improve.
 

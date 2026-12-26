@@ -25,7 +25,7 @@ acceptance:
   - "Opening a Pull request shows the System; the current Step's pins are filled, and moving the Marker changes only that and where the diff is"
   - "Going into a File or a Function of the current Step brings its lines to the top of the diff, as D-111 says for selecting; Next change and Previous change go to the change's Function on the map"
   - "Going into a changed File or Function of another Step moves neither the Marker nor the diff; the line under the map says which Step it is in and has a button that goes there, and then its lines come to the top"
-  - "Space on a changed Function or File of the current Step, and its checkbox in the diff, hide its change and show it again, as today; its pin is grey meanwhile, and that of its File and Application only if nothing of the Step in there is shown"
+  - "Space on a changed Function of the current Step, and a change's checkbox in the diff, hide the change and show it again, as today; its pin is grey meanwhile, and that of its File and Application only if nothing of the Step in there is shown"
   - "The line under the map says for the selected thing, in words, its kind, its full name and what happened to it, and for an Application or a File what is left out of it"
   - "The empty states, warnings, keys that lead from pane to pane, and the words for a reader that the window has with Strata are there with the zoom"
   - "Opening another Pull request shows the System again, with its Applications in the same places"
@@ -43,6 +43,7 @@ When you open a Pull request, the map is the new one, and it still leads to the 
 `app::shell` holds the zoom where it held `Strata`.
 
 ## Notes
+- It changes three crates, since the layout and the query that only Strata uses go with it. Left behind, they would be dead code.
 - Three pull requests, one for each task. Strata goes last, so each can be merged by itself.
 - Going into a Function shows an empty floor with its name until APP-0021 is there. The code beside it is APP-0018's.
 - It closes FU-0004, FU-0084, FU-0086 and FU-0089. Say in the notes how each is settled.

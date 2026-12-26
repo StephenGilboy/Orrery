@@ -33,7 +33,7 @@ A side is the same colour at 0.72 or 0.56. Shapes and signs differ too, so no co
 | Escape | Goes out one level, and selects what you came from |
 | `+`, `−`, `0` | Zoom in, zoom out, the whole System |
 | `B` | Before or after, also as two buttons |
-| Space | On a changed Function or File of the current Step: leaves its change out, or takes it in again (D-73) |
+| Space | On a changed Function of the current Step: leaves its change out, or takes it in again (D-73). On anything else it does nothing |
 
 Two fingers on a trackpad move and a mouse wheel zooms, if the two can be told apart; if not, both zoom, and dragging moves.
 
@@ -45,7 +45,7 @@ Two fingers on a trackpad move and a mouse wheel zooms, if the two can be told a
 
 **Inside a Function** arrows lead from each step to the next one in the order of the code, and from the last to what comes out. The lines of what is used are drawn for the step that is selected or under the pointer, and not for all.
 
-Takes the place of D-54, D-85, D-86, D-111 and D-116 for the map once Strata goes. What D-111 and D-117 say of the way from the map to the diff stays, but for the click.
+Takes the place of D-54, D-85, D-86, D-111 and D-116 for the map once Strata goes, and of the look that D-73 gives a hidden change on the map. What D-111 and D-117 say of the way from the map to the diff stays, but for the click.
 
 *Why:* It is the trial that Stephen liked. A fixed angle keeps names level and every thing the same way up, and a drag is then free to move the map, which FU-0086 asks for. The pin has the number of the Step, so one sign does what a number, a dot, a fill and four words did.
 

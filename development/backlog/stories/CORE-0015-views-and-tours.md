@@ -10,6 +10,7 @@ model_tier: mid
 paths:
   - "crates/core/src/walk/**"
   - "crates/core/tests/**"
+  - "crates/service/src/api/commands/**"
   - "GLOSSARY.md"
 depends_on: [CORE-0004]
 decisions: [D-20, D-61, D-82, D-130]
@@ -32,7 +33,7 @@ What Claude shows on the map has a form with limits, so that a Tour can be kept 
 Types beside `Narration` in `core::walk`, a command `SetTour` and its event.
 
 ## Notes
-Whether a place exists isn't known here: SVC-0011 checks it against the open Pull request. The id of a step is CORE-0012's, which may come later than this story, so a place in a Function holds the Function's id and a path of numbers. If CORE-0012 is there first, use its id.
+The service names every command in one `match`, so it has to know the new one to compile; it refuses it until SVC-0011. Whether a place exists isn't known here: SVC-0011 checks it against the open Pull request. The id of a step is CORE-0012's, which may come later than this story, so a place in a Function holds the Function's id and a path of numbers. If CORE-0012 is there first, use its id.
 
 ## Out of scope
 Showing it (APP-0019). Storing it (STO-0003).
