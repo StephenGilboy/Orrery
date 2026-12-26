@@ -23,7 +23,7 @@ They are the looks of the zoom, so a function is the same thing everywhere. If a
 
 `All of this file`, for a File of which no Function changed, stays. The rows of a change are set in 24 from those of its File. The number of lines stays at the right of the name.
 
-**On the map** and for a screen reader the same words are used, in small letters: `claims_for_routed, its code changed, in this step`. The last four rows of the table are for the diff alone, and the map keeps its words for a File. `, test` stays after them for what the map counts as a test, also `new function, test`; the diff doesn't say it, since the Step does. The short words on a Block, `comment` and `removed`, stay until the zoom takes the place of this map.
+**On the map** and for a screen reader the same words are used, in small letters: `claims_for_routed, its code changed, in this step`. The last four rows of the table are for the diff alone, and the map keeps its words for a File. `, test` stays after them for what the map counts as a test, also `new function, test`. The diff says no more of it than it did. The short words on a Block, `comment` and `removed`, stay until the zoom takes the place of this map.
 
 The accessibility tree says `file` or `function` before a name in the diff, since the picture isn't there: `function claims_for_routed, its code changed, +3 −8`.
 

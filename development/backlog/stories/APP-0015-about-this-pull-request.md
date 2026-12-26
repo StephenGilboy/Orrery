@@ -22,7 +22,7 @@ acceptance:
   - "The title is whole however long it is, up to the 1,000 characters that git gives. The totals leave out a Kind with no File. The text before the first heading has no heading over it, and a message in no known shape is all there"
   - "Security, Tests and Reviews are folded at first and open and fold by a click, Space and Return; a key that is held down counts once. The accessibility tree says of each whether it is open"
   - "The button About this pull request shows the view and puts it away. Go to step N, Escape, a click on any row of the list of Steps, the current one too, and any move of the Marker, by you or by Claude, put it away and show the map and the diff as they were left. The focus goes to the list of Steps from the button in the view, and stays where it is if it isn't in the view"
-  - "While the view is there the main button below the steps says Go to step N and does that, as Right does, and Back, Understood and Left do nothing. The first press of it from the view of a new Pull request shows Step 1 and not Step 2"
+  - "While the view is there the main button below the steps says Go to step N and does that, as Right does, and Back, Understood and Left do nothing. The first press of it from the view of a new Pull request shows Step 1 and not Step 2, and with the Marker on Step 2 and nothing Understood N is 2"
   - "Lines of a paragraph and of an item are joined by one blank. A break stays in each of the cases that D-127 names, each with a test, and in a block"
   - "A message of more than 100,000 characters shows the first 100,000, and under them how many are missing"
   - "Without a description the view, asked for with the button, says This pull request has no description."

@@ -42,7 +42,7 @@ A number of problems on every pull request made Stephen look for something to do
 A File of a `StepDiff` says whether its code was read in full. The `Summary` says whether names were refused and whether the search for moved Files was cut short. Both are typed, and the list of problems stays for the diagnostics. `LastRun`, which the diagnostics are drawn from, says the latter two as well, since it can outlive the open Pull request.
 
 ## Notes
-- `Problem` has only words, a place and a number, and the lists of the Diff and the Snapshots are joined in `service::open::summary`. What is needed is known where each is made: `snapshot/gathered.rs` for places that could not be parsed and Functions left out, `git/repo/tree.rs` for the names and `git/changes` for the search. Whether a refused File differs is told by the ids of its content in the two trees. The search is cut short in tests by the limits of `diff_within`.
+- `Problem` has only words, a place and a number, and the lists of the Diff and the Snapshots are joined in `service::open::summary`. What is needed is known where each is made: `snapshot/gathered.rs` for places that could not be parsed and Functions left out, `git/repo/tree.rs` for the names and `git/changes` for the search. Whether a refused File differs is told by the ids of its content and its modes in the two trees. The search is cut short in tests by the limits of `diff_within`.
 - The cache of parsed Files must give the same answer as a fresh reading. It holds the number of such places already; see that it is enough.
 - Closing the diagnostics leads to the button `Diagnostics` in the bar, now the only way in.
 - That TypeScript has places we can't read is FU-0038, and is not mended here.
