@@ -22,9 +22,9 @@ acceptance:
 security:
   - "Given each costly text in the tests, such as `;-` over and over, bare or padded, when it is parsed, then it is given up as before, with no Functions and one error"
   - "Given a text that would take the parse without the log over its limit on steps, on pieces of text or on time, when it is parsed, then that parse is stopped there and the guard of D-77 decides"
-  - "Given the costly texts named in the plan, each over a sweep of lengths, when they are parsed without the log, then the most memory taken is no more than today's most for the same text over the same sweep, measured by hand and written in the notes"
-  - "Given a costly text, when it is parsed, then it takes at most 200 ms and the parser's last step more than today; how long it takes today has no limit (FU-0029)"
-  - "Given a File that the first parse doesn't settle, when it is parsed again, then both together take no more memory at once than the dearer of the two alone, measured by hand"
+  - "Given the costly texts named in the plan's table, each over a sweep of lengths, when they are parsed without the log, then the most memory taken is no more than today's most for the same text over the same sweep, measured by hand and written in the notes"
+  - "Given a costly text, when it is parsed, then the parse without the log stops at the parser's first call back after 200 ms, or after its last step if no call comes before that; how long either can take has no limit, as today (FU-0029), and the longest found is in the notes"
+  - "Given a File that the first parse doesn't settle, when it is parsed again, then its first parser and tree are dropped before; for the two dearest texts that the guard of D-77 stops, both parses together take no more memory at once than today's most for the same text over the same sweep, measured by hand"
 tasks:
   - "Measure"
   - "The parse without the log, with a limit of its own"
