@@ -3,6 +3,7 @@ id: APP-0010
 context: app
 epic: APP
 title: The current Step on the map
+status: done
 type: shell
 wave: 13
 branch: story/APP-0010-the-current-step-on-the-map

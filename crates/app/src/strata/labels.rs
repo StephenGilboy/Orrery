@@ -1,13 +1,12 @@
 //! The names on the map.
 
 use std::cell::LazyCell;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use egui::emath::Rot2;
 use egui::epaint::TextShape;
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align, Align2, Galley, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
+use egui::{Align, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
 use service::map::{Block, BlockId, Plate, Scene, Sheet};
 
 use super::camera::{Camera, contains};
@@ -27,6 +26,9 @@ const SMALLEST: f32 = 8.0;
 const LARGEST: f32 = 11.0;
 /// How high a line of a label is, in sizes of its letters.
 const LINE: f32 = 1.1;
+/// No label is smaller. Where this has no room none is laid out, and most Blocks of a large map are
+/// so small.
+const LEAST: Vec2 = vec2(0.0, SMALLEST);
 
 /// At how many points of each edge of the selected Block's top it is asked what is in front.
 const EDGE: usize = 16;
@@ -113,35 +115,34 @@ fn is_on_a_higher_one(front: &Front<'_>, plate: &Plate, place: Rect) -> bool {
 }
 
 /// How wide the outline of each Block is, in the order of the Scene. That of changed code is
-/// narrower where its name fits only then. What stands in front of the Block changes nothing
-/// (D-112).
+/// narrower where its name fits only then, or the word above it does (D-111). What stands in front of
+/// the Block changes nothing (D-112).
 pub(super) fn outlines(
     painter: &Painter,
     scene: &Scene,
     camera: &Camera,
-    hidden: &BTreeSet<BlockId>,
+    looks: &[Look],
 ) -> Vec<f32> {
-    let width = |block: &Block| {
-        let look = Look::of(block, hidden);
+    let width = |(block, look): (&Block, &Look)| {
         let width = look.outline().width;
         let top = Top::new(scene, camera, block);
-        if look != Look::Changed || !top.is_in(painter.clip_rect()) {
+        if !matches!(look, Look::Changed { .. })
+            || !top.is_in(painter.clip_rect())
+            || !top.has_room_for(LEAST, NARROWER)
+        {
             return width;
         }
         // Where any size fits, the smallest does.
-        let smallest = labels(painter, block, look, [SMALLEST]).next();
-        let has_room = |border| {
-            smallest
-                .as_ref()
-                .is_some_and(|label| top.has_room_for(label.size(), border))
-        };
-        if !has_room(width) && has_room(NARROWER) {
-            NARROWER
-        } else {
-            width
-        }
+        let smallest = look
+            .words()
+            .flat_map(|word| labels(painter, block, word, look.text(), [SMALLEST]));
+        let mut fitting = smallest.filter_map(|label| {
+            let mut widths = [width, NARROWER].into_iter();
+            widths.find(|border| top.has_room_for(label.size(), *border))
+        });
+        fitting.next().unwrap_or(width)
     };
-    scene.blocks.iter().map(width).collect()
+    scene.blocks.iter().zip(looks).map(width).collect()
 }
 
 /// The label of each Block in the middle of its top, along its row, as large as it fits there
@@ -152,22 +153,20 @@ pub(super) fn of_blocks(
     scene: &Scene,
     camera: &Camera,
     front: &Front<'_>,
-    hidden: &BTreeSet<BlockId>,
+    looks: &[Look],
     outlines: &[f32],
     zoom: f32,
 ) {
-    for (block, border) in scene.blocks.iter().zip(outlines) {
+    for ((block, look), border) in scene.blocks.iter().zip(looks).zip(outlines) {
         let top = Top::new(scene, camera, block);
-        if !top.is_in(painter.clip_rect()) {
+        if !top.is_in(painter.clip_rect()) || !top.has_room_for(LEAST, *border) {
             continue;
         }
-        let look = Look::of(block, hidden);
-        // Where the smallest letters have no room none have, and most Blocks of a large map are so
-        // small.
-        let smallest = labels(painter, block, look, [SMALLEST]).next();
-        if !smallest.is_some_and(|label| top.has_room_for(label.size(), *border)) {
-            continue;
-        }
+        // Where the smallest letters have no room none have.
+        let has_room = |word: &Option<&str>| {
+            let mut smallest = labels(painter, block, *word, look.text(), [SMALLEST]);
+            smallest.any(|label| top.has_room_for(label.size(), *border))
+        };
         let nearby = LazyCell::new(|| front.within(Rect::from_points(&top.corners)));
         let is_seen = |size: Vec2| {
             // The end of a level name can be beside the top.
@@ -179,7 +178,10 @@ pub(super) fn of_blocks(
             })
         };
         let sizes = SIZES.into_iter().filter(|size| *size <= LARGEST * zoom);
-        let mut labels = labels(painter, block, look, sizes);
+        let mut labels = look
+            .words()
+            .filter(has_room)
+            .flat_map(|word| labels(painter, block, word, look.text(), sizes.clone()));
         let fits =
             |label: &Arc<Galley>| top.has_room_for(label.size(), *border) && is_seen(label.size());
         if let Some(label) = labels.find(fits) {
@@ -189,14 +191,15 @@ pub(super) fn of_blocks(
     }
 }
 
-/// The label of a Block in each of these sizes.
+/// The label of a Block in each of these sizes, with this word above its name.
 fn labels(
     painter: &Painter,
     block: &Block,
-    look: Look,
+    word: Option<&str>,
+    colour: Color32,
     sizes: impl IntoIterator<Item = f32>,
 ) -> impl Iterator<Item = Arc<Galley>> {
-    let word = look.word().map(str::to_owned);
+    let word = word.map(str::to_owned);
     let lines = word
         .into_iter()
         .chain(block.label.lines().map(marks::as_signs));
@@ -204,7 +207,7 @@ fn labels(
     sizes.into_iter().map(move |size| {
         let format = TextFormat {
             line_height: Some(size * LINE),
-            ..TextFormat::simple(look::code(size), look.text())
+            ..TextFormat::simple(look::code(size), colour)
         };
         let mut job = LayoutJob::single_section(text.clone(), format);
         job.halign = Align::Center;
