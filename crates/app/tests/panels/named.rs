@@ -153,6 +153,30 @@ fn a_long_name_loses_its_start_and_what_is_said_of_a_file_is_whole() {
     }
 }
 
+/// egui rounds the width of a text, so two measured by themselves can be wider together.
+#[test]
+fn what_is_said_of_a_file_is_whole_in_a_pane_of_every_width() {
+    let name = format!("{}.rs", "x".repeat(200));
+    let functions = functions("src/a.rs", "one", 1);
+    let whole = Made::new(&name, 3, &[(2, &["+use all;"])]);
+    let making = Making::of(vec![functions, whole]);
+    let mut window = window_with(&making);
+    window.click("Previous change");
+    window.serve_diff(&making);
+    for width in 280..800 {
+        window.harness.state_mut().diff_width = width as f32;
+        window.harness.step();
+        let shapes = window.harness.output().shapes.iter();
+        let mut is_cut = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text().ends_with(".rs, all of this file") => {
+                Some(text.galley.elided)
+            }
+            _ => None,
+        });
+        assert_eq!(is_cut.next(), Some(false), "{width}");
+    }
+}
+
 mod security {
     use super::*;
 

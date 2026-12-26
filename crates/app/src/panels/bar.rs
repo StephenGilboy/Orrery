@@ -103,11 +103,14 @@ pub(super) fn show(
     top + SIDE - GAP
 }
 
+/// What two texts together can be wider than each by itself, since egui rounds both.
+const ROUNDED: f32 = 1.0;
+
 /// The name of the only change that is shown, in the letters and colours of its own row (D-112).
 fn write_name(ui: &mut Ui, letters: &mut Letters, name: &str, said: &str) {
     let width = ui.available_width();
     let said_job = plain(said, look::code(SIZE), look::SECONDARY_TEXT);
-    let left = width - ui.painter().layout_job(said_job).size().x;
+    let left = width - ui.painter().layout_job(said_job).size().x - ROUNDED;
     let mut job = letters.end(ui, name, look::TEXT, left);
     let format = TextFormat::simple(look::code(SIZE), look::SECONDARY_TEXT);
     job.append(said, 0.0, format);
