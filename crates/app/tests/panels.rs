@@ -74,7 +74,8 @@ struct Shown {
     has_a_button_beside: bool,
     /// How much of the left of the pane is covered.
     covered: f32,
-    /// How wide the diff is.
+    /// How wide the steps and the diff are.
+    steps_width: f32,
     diff_width: f32,
     /// How often the button of the problems was pressed.
     problems_pressed: usize,
@@ -119,6 +120,7 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 state,
                 has_a_button_beside: false,
                 covered: 0.0,
+                steps_width: STEPS,
                 diff_width: DIFF,
                 problems_pressed: 0,
                 selected: None,
@@ -141,7 +143,7 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         .rect_filled(all, 0, look::MAP);
     let steps = Rect::from_min_max(
         pos2(0.0, BAR.min(all.height() / 2.0)),
-        pos2(STEPS, all.max.y),
+        pos2(shown.steps_width, all.max.y),
     );
     ui.scope_builder(UiBuilder::new().max_rect(steps), |ui| {
         ui.set_clip_rect(all.with_min_x(shown.covered));
@@ -415,11 +417,10 @@ fn given_pull_request_565_with_a_narration_when_drawn_then_both_panes_match_the_
     let state = after(&making.state(), Command::SetUnderstood(step(1)));
     let narration = Command::SetNarration {
         step: step(1),
-        text: "The claims for a call used to carry every scope of the token that belongs to the \
-            motif. Now they carry only the scope that the called tool requires.\n\nSo claims \
-            taken from a read can't be used for a write.\n\nCheck that no caller still counts \
-            on the other scopes. I guess that none does, since the check before it asks for the \
-            required one alone."
+        text: "**A pass for one call now carries only one permission.**\n\n**Before**\nIt held \
+            **every** permission of the caller.\n\n**After**\n```rust\n\
+            scopes: [required.clone()].into(),\n```\n- `claims_for_routed`: the filter is \
+            gone.\n- Skip the rest.\n\n1. The pass is `claims`."
             .to_owned(),
         by: "Claude".to_owned(),
     };
