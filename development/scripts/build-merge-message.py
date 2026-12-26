@@ -19,6 +19,7 @@ import re
 import sys
 import textwrap
 from dataclasses import dataclass
+from itertools import takewhile
 from pathlib import Path
 
 # With -I, Python does not look in this folder by itself.
@@ -116,7 +117,7 @@ def labelled(label, found):
 def subject_of(kind, story_id, title, number):
     """At most 72 characters: a long title is cut at a word, and nothing else is."""
     head, tail = f"{kind}({story_id}): ", f" (#{number})"
-    return head + textwrap.shorten(title, WIDTH - len(head) - len(tail), placeholder="...") + tail
+    return head + textwrap.shorten(title, WIDTH - len(head) - len(tail), placeholder="...", break_on_hyphens=False) + tail
 
 
 def research_of(found):
@@ -165,6 +166,7 @@ def build(facts):
             refused += [f"{name}: {what} on line {number}" for what, form in PRIVATE.items() if form.search(line)]
 
     fields = refused.read("story.md", front_matter.read, facts["story.md"].encode()) or {}
+    refused += [f"story.md: it has no {key}" for key in ("title", "branch", "decisions") if fields and key not in fields]
     story, plan, notes, before = (
         refused.read(name, verdicts.sections, facts[name]) or {} for name in ("story.md", "plan.md", "notes.md", "notes-before.md")
     )
@@ -181,7 +183,14 @@ def build(facts):
     def new(section):
         """What the notes say in a section and did not say on main, so that a part tells only of itself."""
         there = {block.text for block in blocks(before.get(section, ()))}
-        return [block for block in blocks(notes.get(section, ())) if block.text not in there]
+        now = blocks(notes.get(section, ()))
+        fresh = [block.text not in there for block in now]
+        for place, block in enumerate(now):
+            # "Not tested:" stays above a new item, which would say the opposite without it.
+            below = len(list(takewhile(lambda other: not other.paragraph, now[place + 1 :])))
+            if block.paragraph and block.text.endswith(":"):
+                fresh[place] = fresh[place] or any(fresh[place + 1 : place + 1 + below])
+        return [block for block, told in zip(now, fresh) if told]
 
     def told(section):
         now = blocks(notes.get(section, ()))
@@ -205,7 +214,7 @@ def build(facts):
     elif code_reviews and len(code_reviews) == len(earlier):
         refused.append("notes.md: no code review that main doesn't have, so the notes hold no review of this part")
     trailers = [line for line in facts["trailers"].split("\n") if line]
-    refused += [f"trailers: line {number} is not an attribution" for number, line in enumerate(trailers, 1) if not TRAILER.fullmatch(line)]
+    refused += [f"trailers: line {number} is not an attribution" for number, line in enumerate(trailers, 1) if not (TRAILER.fullmatch(line) and line.isprintable())]
     if refused:
         return None, None, refused
 
@@ -247,7 +256,7 @@ def main():
         facts = {name: (options.dir / name).read_bytes().decode() for name in FACTS}
     except (OSError, UnicodeDecodeError) as problem:
         parser.error(str(problem))
-    if not re.fullmatch(r"[1-9][0-9]*\n?", facts["number"]):
+    if not re.fullmatch(r"[1-9][0-9]{0,8}\n?", facts["number"]):
         parser.error("number holds the number of the pull request")
     if not re.fullmatch(r"(?:D-[0-9]+\n?)*", facts["decisions-added"]):
         parser.error("decisions-added holds one D-nn on each line")

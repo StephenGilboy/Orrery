@@ -56,6 +56,7 @@ class Security(MessageCase):
         for line in (
             ADDRESS, f"Signed-off-by: A <{ADDRESS}>", f"Co-Authored-By: <{ADDRESS}>", "Co-Authored-By: A", f"Co-Authored-By: A <{ADDRESS}> b",
             f"Co-Authored-By: A <{ADDRESS}> <{ADDRESS}>", "Claude-Session: https://example.com/code/session_01", f"Claude-Session: {LINK} b",
+            f"Co-Authored-By: A\u2028b <{ADDRESS}>", f"Co-Authored-By: A\x1b <{ADDRESS}>",
         ):
             with self.subTest(line):
                 self.facts["trailers"] = f"{TRAILERS}{line}\n"
@@ -148,10 +149,17 @@ class Message(MessageCase):
                 self.facts["title"] = title
                 self.assert_refused("title: it is not <type>(<ID>): <title> with the id of the story")
 
+    def test_a_story_without_a_field_that_the_message_needs_is_refused(self):
+        for key in ("title", "branch", "decisions"):
+            with self.subTest(key):
+                self.setUp()
+                self.facts["story.md"] = "\n".join(line for line in self.facts["story.md"].split("\n") if not line.startswith(f"{key}:"))
+                self.assert_refused(f"story.md: it has no {key}")
+
     def test_facts_that_are_missing_or_broken_are_bad_usage(self):
         whole = dict(self.facts)
         broken = [({**whole, name: None}, name) for name in whole]
-        broken += [({**whole, "number": text}, "number") for text in ("", "0", "4a", "#40", "40\n41")]
+        broken += [({**whole, "number": text}, "number") for text in ("", "0", "4a", "#40", "40\n41", "1" * 10)]
         broken += [({**whole, "decisions-added": text}, "decisions-added") for text in ("D-26 D-110", "26", "D-26\n\n")]
         broken.append(({**whole, "notes.md": b"\xff"}, "utf-8"))
         for facts, name in broken:
@@ -182,6 +190,9 @@ class Subject(MessageCase):
         self.assertEqual(len(self.subject(fits)), 72)
         self.assertEqual(self.subject(f"{fits}s"), f"fix(CORE-0002): {'word ' * 8}word... (#40)")
         self.assertEqual(self.subject(fits, "12345"), f"fix(CORE-0002): {'word ' * 8}word... (#12345)")
+
+    def test_a_title_is_not_cut_at_a_hyphen(self):
+        self.assertEqual(self.subject(f"{'word ' * 8}pull-requests and more"), f"fix(CORE-0002): {'word ' * 7}word... (#40)")
 
     def test_a_first_word_that_is_too_long_leaves_the_id_and_the_number(self):
         self.assertEqual(self.subject("w" * 60), "fix(CORE-0002): ... (#40)")
@@ -221,6 +232,15 @@ class Parts(MessageCase):
     def test_a_section_that_only_begins_with_none_is_told(self):
         self.replace("notes.md", "## Surprises\n- A surprise.\n", "## Surprises\nNone of them held.\n")
         self.assertTrue(self.paragraph("Follow-ups").endswith("Surprises: None of them held."))
+
+    def test_a_lead_stays_above_a_new_item_and_goes_when_none_below_it_is_new(self):
+        old = "- The table by eye.\n"
+        for name in ("notes.md", "notes-before.md"):
+            self.replace(name, old, f"Tried:\n{old}\nIt passed.\n\nNot tested:\n- Windows.\n\nLeft:\n- x\n\nThe end.\n")
+        self.replace("notes.md", "- Windows.\n", "- Windows.\n- macOS.\n")
+        self.replace("notes.md", "It passed.\n", "It passed twice.\n")
+        self.replace("notes.md", "- x\n", "- y\n")
+        self.assertIn("\nTests\nIt passed twice.\n\nNot tested:\n- macOS.\n\nLeft:\n- y\n- Each rename.\n\nReviews\n", self.built()[1])
 
     def test_what_is_new_is_compared_under_its_own_heading(self):
         self.replace("notes.md", "- A surprise.\n", "- A surprise.\n- The table.\n")

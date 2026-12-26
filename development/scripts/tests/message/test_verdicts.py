@@ -23,32 +23,32 @@ class Case(unittest.TestCase):
 class Security(Case):
     def test_given_a_verdict_in_a_code_block_or_a_comment_when_read_then_it_does_not_count(self):
         for before, after in (
-            ("```", "```"), ("```text", "`````"), ("~~~ a`b", "~~~"), ("  ```", "  ```"), ("<!--", "-->"), ("<!-- a", "b -->  "),
+            ("```", "```"), ("```text", "`````"), ("~~~ a`b", "~~~"), ("<!--", "-->"), ("<!-- a", "b -->  "),
             ("````\n```", "````"), ("```\n~~~", "```"), ("```\n    ```", "```"), ("```\n``` text", "```"), ("```\n```\u00a0", "```"),
-            ("  ```\n ", "  ```"),
         ):
-            quoted = f"  {CHANGES}" if before.startswith("  ") else CHANGES
             with self.subTest(before):
-                self.assertEqual([verdict.word for verdict in read(OLD, APPROVE, before, quoted, after)], ["CHANGES", "APPROVE"])
+                self.assertEqual([verdict.word for verdict in read(OLD, APPROVE, before, CHANGES, after)], ["CHANGES", "APPROVE"])
         self.assertEqual(read("<!--", APPROVE, "-->"), [])
         self.assertEqual(read(f"<!-- {APPROVE} -->"), [])
 
     def test_given_marks_that_only_look_like_a_comment_or_a_code_block_when_read_then_what_a_reader_sees_counts(self):
         for before, after in (
             ("The mark `<!--` opens one.", "And `-->` closes it."), ("Open <!-- here", "closed --> here"),
-            ("```` ```a``` ````", ""), ("```a```", "```b```"), ("<!-->", "-->"), ("<!--->", "-->"), ("    ```", "    ```"), ("    <pre>", ""),
+            ("```` ```a``` ````", ""), ("```a```", "```b```"), ("<!-->", "-->"), ("<!--->", "-->"), ("    ```", "    ```"),
         ):
             with self.subTest(before):
                 self.assertEqual(read(OLD, APPROVE, before, CHANGES, after)[-1].word, "CHANGES")
 
     def test_given_a_block_that_a_reader_may_see_end_elsewhere_when_read_then_the_file_is_refused(self):
         left = "it stands further left than the code block it is in"
+        control = "a control character or a byte order mark"
         html = "HTML other than a comment at the start of a line"
         for reason, lines in (
             ("a comment is never closed", (APPROVE, "<!-- open", CHANGES)),
             ("a code block is never closed", (APPROVE, "```", CHANGES)),
             ("a code block is never closed", (APPROVE, "````", CHANGES, "```")),
             (f"line 5: {left}", (APPROVE, "- An item", "  ```", CHANGES, "  ```")),
+            (f"line 5: {left}", (APPROVE, "- An item", "  ```", " code", "  ```")),
             ("line 3: text behind a comment", (APPROVE, f"<!-- a --> {CHANGES}")),
             ("line 4: text behind a comment", (APPROVE, "<!--", "--> Round 3: CHANGES")),
             (f"line 2: {html}", ("<pre>", APPROVE, "</pre>")),
@@ -56,11 +56,29 @@ class Security(Case):
             (f"line 2: {html}", ("  <!--", APPROVE, "-->")),
             (f"line 2: {html}", ("</div", APPROVE)),
             (f"line 2: {html}", ("<?x", APPROVE)),
-            ("line 3: a control character", (APPROVE, f"Text\r{CHANGES}")),
-            ("line 3: a control character", (APPROVE, "Text\x1b[2K")),
+            *((f"line 2: {html}", (line, APPROVE, "<!-->")) for line in ("- <!--", "    <pre>", "12) > <pre>", "\t* <details>")),
+            (f"line 3: {control}", (APPROVE, f"Text\r{CHANGES}")),
+            (f"line 3: {control}", (APPROVE, "Text\x1b[2K")),
         ):
             with self.subTest(lines):
                 self.assert_unreadable(reason, *lines)
+
+    def test_given_a_code_block_that_began_behind_a_list_mark_when_read_then_a_verdict_after_it_is_never_passed_over(self):
+        # For the script, the end of each looks like the start of another.
+        for opened, closed in (("- ```", "  ```"), ("1. ~~~", "   ~~~"), ("- a\n  - b\n     ```", "   ```")):
+            for line in (f"   {CHANGES}", "   Round 3: CHANGES", f"   See {CHANGES[4:]}"):
+                with self.subTest(opened, line=line):
+                    with self.assertRaisesRegex(Unreadable, "a verdict in an indented code block, which may not be one$"):
+                        read(APPROVE, opened, closed, line, "  ```")
+
+    def test_given_an_indented_code_block_without_a_verdict_when_read_then_it_is_quoted(self):
+        self.assertEqual(read(APPROVE, "#### Not checked", "- a", "  ```", " " * 3 + "b", " ", "  ```")[0].not_checked[1:], tuple(
+            Line(text, quoted=True) for text in ("  ```", "   b", " ", "  ```")
+        ))
+
+    def test_given_a_byte_order_mark_when_read_then_the_file_is_refused(self):
+        with self.assertRaisesRegex(Unreadable, "^line 1: a control character or a byte order mark$"):
+            verdicts.sections(f"\ufeff<!--\n## Code review\n{APPROVE}\n-->")
 
     def test_given_a_link_in_angle_brackets_when_read_then_it_is_text(self):
         self.assertEqual(read("<https://example.com>", APPROVE)[0].word, "APPROVE")
@@ -69,7 +87,7 @@ class Security(Case):
         for line in (
             "Round 3: CHANGES", "**Round 3: CHANGES**", "__Round 3: CHANGES__", "> ### Round 3: CHANGES", "- Round 3, CHANGES", f"  {CHANGES}", f"\t{CHANGES}",
             "Code review round 3: CHANGES", "Verdict: CHANGES", "CHANGES", "**ESCALATE**", "#### Round 3: CHANGES", "#### The verdict is CHANGES",
-            "### Round 3", "### Round 3: Changes", "### Notes", "### Round 3: CHANGES", "### Round 0: CHANGES (mid tier, 2026-12-26, commit 5555555)",
+            "### Round 3", "### Round 3: Changes", "### Notes", "### Round 3: CHANGES", "### Round 0: CHANGES (mid tier, 2026-12-26, commit 5555555)", "### Round 100: CHANGES (mid tier, 2026-12-26, commit 5555555)",
             "###\u00a0Round 3: CHANGES (mid tier, 2026-12-26, commit 5555555)", "###Round 3: CHANGES (mid tier, 2026-12-26, commit 5555555)",
             "### Round 3: CHANGES (low tier, 2026-12-26, commit 5555555)", "### Round 3: CHANGES (mid tier, today, commit 5555555)",
             "### Round 3: CHANGES (mid tier, 2026-12-26, commit 555555)", "### Round 3: CHANGES (mid tier, 2026-12-26, commit 555555g)",
@@ -86,6 +104,9 @@ class Security(Case):
             with self.subTest(line):
                 self.assert_unreadable(f"a verdict is a ### heading in the section of its review: {line}", APPROVE, line)
         self.assert_unreadable("## Code review is there twice", APPROVE, "## Code review", CHANGES)
+
+    def test_given_a_quoted_verdict_outside_the_section_when_read_then_it_is_no_verdict(self):
+        self.assertEqual(len(read(APPROVE, "## Surprises", "```", CHANGES, "```")), 1)
 
     def test_given_text_that_mentions_a_verdict_when_read_then_it_is_text(self):
         for line in (

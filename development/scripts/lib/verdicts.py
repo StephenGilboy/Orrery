@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 FORM = "### Round <n>: <verdict> (<tier> tier, <YYYY-MM-DD>, commit <sha>)"
 VERDICT = re.compile(
-    r"(Amendment, r|R)ound ([1-9][0-9]*)(?: \(([^()]+)\))?: (APPROVE|CHANGES|ESCALATE)"
+    r"(Amendment, r|R)ound ([1-9][0-9]?)(?: \(([^()]+)\))?: (APPROVE|CHANGES|ESCALATE)"
     r" \((top|mid|cheaper) tier, ([0-9]{4}-[0-9]{2}-[0-9]{2}), commit ([0-9a-f]{7,40})\)"
 )
 WORD = re.compile(r"(?<![A-Za-z])(?:APPROVE|CHANGES|ESCALATE)(?![A-Za-z])")
@@ -22,9 +22,10 @@ STRAY = re.compile(
 # Headings and comments that are indented are text here: in a list they could be code.
 HEADING = re.compile(r"(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*")
 FENCE = re.compile(r"( {0,3})(?:(`{3,})[^`]*|(~{3,}).*)")
-# A line that opens HTML. What follows could be shown as it is written, or not at all.
-HTML = re.compile(r" {0,3}<(?:[!?]|/?[A-Za-z][A-Za-z0-9-]*(?:[ \t/>]|$))")
-CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# A line that opens HTML, also behind the marks of a list or a quotation. What follows could be shown as it is written, or not at all.
+HTML = re.compile(r"[ \t]*(?:(?:[-*+>]|[0-9]+[.)])[ \t]*)*<(?:[!?]|/?[A-Za-z][A-Za-z0-9-]*(?:[ \t/>]|$))")
+# U+FEFF at the start of a file is unseen, and moves the first mark away from the start of its line.
+CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\ufeff]")
 
 
 class Unreadable(Exception):
@@ -63,11 +64,14 @@ def lines_of(text):
         line = line.removesuffix("\r")
         # A carriage return alone ends a line for a reader.
         if CONTROL.search(line):
-            raise Unreadable(f"line {number}: a control character")
+            raise Unreadable(f"line {number}: a control character or a byte order mark")
         if fence:
             # A code block in a list ends with the list, whether or not it was closed.
             if line.strip(" \t") and len(line) - len(line.lstrip(" ")) < margin:
                 raise Unreadable(f"line {number}: it stands further left than the code block it is in")
+            # What looks like its start could be the end of one that began behind a list mark.
+            if margin and (STRAY.match(line) or VERDICT.search(line)):
+                raise Unreadable(f"line {number}: a verdict in an indented code block, which may not be one")
             lines.append(Line(line, quoted=True))
             if re.fullmatch(rf" {{0,3}}{fence[0]}{{{len(fence)},}}[ \t]*", line):
                 fence = None
