@@ -17,10 +17,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 
+sys.path.append(str(Path(__file__).resolve().parent / "lib"))
+import front_matter
+from repo_paths import is_owner_path
+
 ROOT = Path(__file__).resolve().parents[2]
 REPO = ("StephenGilboy", "Orrery")
-# The lint tables of Cargo.toml count too (D-63), but a path does not tell them from a new dependency.
-OWNER_PATHS = ("requirements/", ".github/", "check.sh", "development/scripts/", "development/gate/", "clippy.toml")
 # Not hand-written code or tests, so not counted against the size budget in AGENTS.md.
 UNCOUNTED = (
     "Cargo.lock",
@@ -78,7 +80,7 @@ def waits_on_stephen(pr, has_gate):
     if pr["isDraft"]:
         return False
     listed = pr["files"]["nodes"]
-    touches_owner_path = any(f["path"].startswith(OWNER_PATHS) for f in listed)
+    touches_owner_path = any(is_owner_path(f["path"]) for f in listed)
     cut_short = pr["changedFiles"] > len(listed)
     return not has_gate or not STORY_ID.search(pr["title"]) or touches_owner_path or cut_short
 
@@ -150,13 +152,19 @@ def read_files(root):
             if p.stem not in ("README", "TEMPLATE")
         }
 
+    def fields(path):
+        try:
+            return front_matter.read(path.read_bytes())
+        except front_matter.Unreadable as problem:
+            sys.exit(f"FAILED: {path.relative_to(root)}: {problem}. Fix it and run this again.")
+
     asks = learning / "asks.md"
     rows = table_rows(asks.read_text(encoding="utf-8")) if asks.exists() else []
     if any(len(row) != 4 for row in rows):
         sys.exit("FAILED: a row in development/learning/asks.md does not have four cells. Fix it and run this again.")
     return {
         "has_gate": (root / "check.sh").exists(),
-        "stories": texts(backlog / "stories"),
+        "stories": {path.stem: fields(path) for path in sorted((backlog / "stories").glob("*.md"))},
         "plans": texts(backlog / "plans"),
         "notes": texts(backlog / "pr-notes"),
         "followups": texts(backlog / "followups"),
@@ -178,7 +186,7 @@ def board(files, prs, runs, now, since=None, until=None):
         day = text[:10]  # GitHub's times are UTC. A verdict with no day counts in no period.
         return (since is None or day >= since) and (until is None or day <= until)
 
-    done = sum(bool(re.search(r"^status: done\s*$", s, re.M)) for s in files["stories"].values())
+    done = sum(story.get("status") == "done" for story in files["stories"].values())
     plan_reviews = [r for text in files["plans"].values() for r in rounds(text, "Plan review") if in_window(r[2])]
     code_reviews = [r for text in files["notes"].values() for r in rounds(text, "Code review") if in_window(r[2])]
     builders = sum(number == 1 for number, _, _ in plan_reviews)
