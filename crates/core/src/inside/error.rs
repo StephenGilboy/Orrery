@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use super::{InnerNumber, Source};
+use super::{InnerNumber, Inside, Place, Source};
 use crate::model::LineNumber;
 
 /// Why an inside of a Function can't be right. It names lines and numbers, and holds no text from
@@ -43,5 +43,26 @@ pub enum InsideError {
         line: LineNumber,
         /// What it uses.
         used: Source,
+    },
+    /// A step or a call has a line that is not one of the Function's.
+    #[error("the step or call on line {} lies outside the Function", line.get())]
+    OutsideFunction {
+        /// The line of the call, or the first of the step.
+        line: LineNumber,
+    },
+    /// Each call belongs to one step or is left out.
+    #[error("the call on line {} after {} bytes is there twice", place.line.get(), place.column.get())]
+    CallTwice {
+        /// Where the call stands.
+        place: Place,
+    },
+    /// There are more than [`Inside::MOST_STEPS`].
+    #[error("there are more than {} steps", Inside::MOST_STEPS)]
+    TooManySteps,
+    /// There are steps deeper than [`Inside::DEEPEST`].
+    #[error("the step on line {} is more than {} deep", line.get(), Inside::DEEPEST)]
+    TooDeep {
+        /// The first line of the first step that is too deep.
+        line: LineNumber,
     },
 }
