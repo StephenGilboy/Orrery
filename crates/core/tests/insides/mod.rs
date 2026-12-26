@@ -124,7 +124,6 @@ pub fn claims_for_routed() -> InsideParts {
     };
     let steps = vec![
         InnerStep {
-            name: text("!ctx.token_scopes.allows(required)"),
             text: allows.clone(),
             calls: vec![chain(467, "allows", &allows, "allows ( required )")],
             uses: [ctx, spec].into(),
@@ -145,7 +144,12 @@ pub fn claims_for_routed() -> InsideParts {
                     steps: vec![],
                 },
             ],
-            ..step(1, Symbol::Diamond, "?", 467)
+            ..step(
+                1,
+                Symbol::Diamond,
+                "!ctx.token_scopes.allows(required)",
+                467,
+            )
         },
         InnerStep {
             bound_to: Some(text("scopes")),

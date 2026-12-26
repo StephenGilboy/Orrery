@@ -5,7 +5,7 @@ mod insides;
 
 use core_rules::inside::{
     CodeText, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideError, InsideParts,
-    Source, Symbol, Way,
+    Symbol, Way,
 };
 use core_rules::model::LineNumber;
 use insides::{
@@ -257,6 +257,46 @@ fn an_empty_text_where_there_must_be_one_is_refused_with_the_line_of_its_step() 
 }
 
 #[test]
+fn a_refusal_names_the_first_line_of_a_step_on_many_lines_and_says_what_is_wrong() {
+    let long = |number| InnerStep {
+        lines: lines(20, 29),
+        ..cube(number)
+    };
+    let nameless = InnerStep {
+        name: text(""),
+        ..long(1)
+    };
+    let with_a_way = InnerStep {
+        ways: vec![way("yes", vec![])],
+        ..long(1)
+    };
+    let without_a_way = InnerStep {
+        symbol: Symbol::Diamond,
+        ..long(1)
+    };
+    let using = |used| InnerStep {
+        uses: [used].into(),
+        ..long(1)
+    };
+    for (step, words) in [
+        (nameless, "a name, an answer or a Type on line 20 is empty"),
+        (with_a_way, "the step on line 20 has ways and is no diamond"),
+        (without_a_way, "the diamond on line 20 has no way"),
+        (long(3), "the step on line 20 has the number 3 and not 1"),
+        (
+            using(from_step(4)),
+            "the step on line 20 uses step 4, which is not above it",
+        ),
+        (
+            using(input(5)),
+            "the step on line 20 uses input 5, which is not above it",
+        ),
+    ] {
+        assert_eq!(refused(vec![step]).to_string(), words);
+    }
+}
+
+#[test]
 fn an_empty_text_in_what_goes_in_or_comes_out_is_refused_with_the_functions_first_line() {
     let whole = parts(vec![cube(1)]);
     let taken = |name: &str, written: &str| Input {
@@ -344,7 +384,7 @@ fn a_step_uses_only_what_goes_in_and_steps_above_it() {
         if source != from_step(1) {
             let error = InsideError::UsesWhatIsNotAbove {
                 line: line(20),
-                source,
+                used: source,
             };
             assert_eq!(refused(vec![cube(1), using(2, source), cube(3)]), error);
         }
@@ -352,7 +392,7 @@ fn a_step_uses_only_what_goes_in_and_steps_above_it() {
             let above = at == 20 && source == from_step(1);
             let error = InsideError::UsesWhatIsNotAbove {
                 line: line(at),
-                source,
+                used: source,
             };
             let expected = if above { Ok(()) } else { Err(error) };
             assert_eq!(made(parts(steps)).map(|_| ()), expected);
@@ -379,7 +419,7 @@ fn one_wrong_source_among_right_ones_is_refused() {
     };
     let error = InsideError::UsesWhatIsNotAbove {
         line: line(20),
-        source: from_step(2),
+        used: from_step(2),
     };
     assert_eq!(refused(vec![cube(1), wrong]), error);
 }
