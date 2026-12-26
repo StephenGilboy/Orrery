@@ -1,11 +1,11 @@
 //! Where the names stand, without a window.
 
 use egui::{Context, Pos2, RawInput, Rect, Shape, pos2, vec2};
-use service::map::{Block, PlateName, Scene};
+use service::map::{Block, BlockState, Kind, PlateName, Scene};
 use service::steps::StepNumber;
 
 use super::super::camera::{Angle, overlap};
-use super::super::scenes;
+use super::super::{CurrentStep, scenes};
 use super::*;
 
 const PANE: Rect = Rect {
@@ -497,31 +497,244 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
     assert_eq!(counts, [1833, 37, 106]);
 }
 
-#[test]
-fn a_covered_file_of_the_step_has_its_number_only_when_it_is_the_selected_one() {
-    let scene = scenes::pull_request_565();
-    let files = scene.blocks.iter();
-    let files = files.filter(|block| block.plate == PlateName::Files);
-    let files: Vec<_> = files.map(|block| block.id.clone()).collect();
+/// A Step of #565: the first has its code, the second its tests and the third its paper trail.
+fn step_of_565(scene: &Scene, number: u32) -> InStep {
+    let of = [Kind::Code, Kind::Tests, Kind::PaperTrail][number as usize - 1];
+    let is_of_it =
+        |block: &&Block| matches!(block.state, BlockState::File { kind, .. } if kind == of);
+    let files = scene.blocks.iter().filter(is_of_it);
     let step = CurrentStep {
-        number: StepNumber::FIRST,
-        files: files.clone(),
+        number: StepNumber::new(number).unwrap(),
+        files: files.map(|block| block.id.clone()).collect(),
     };
-    let numbers = |angle, selected: Option<&BlockId>| {
-        let numbers = drawn(&scene, angle, |painter, camera, front| {
-            of_the_step(painter, &scene, camera, front, &step, selected)
-        });
-        numbers.len()
+    InStep::new(scene, &step)
+}
+
+/// The ground of a number of one digit.
+const ONE_DIGIT: Vec2 = Vec2::splat(14.0);
+
+/// The mark of each Block of the Step in this view, with none selected.
+fn marks<'a>(scene: &'a Scene, camera: &Camera, step: &InStep) -> Vec<(&'a Block, Option<Mark>)> {
+    let front = Front::new(scene, camera);
+    let blocks = scene.blocks.iter().filter(|block| step.has(block));
+    let marks = blocks.map(|block| (block, mark(scene, camera, &front, block, ONE_DIGIT, false)));
+    marks.collect()
+}
+
+fn whole(scene: &Scene, angle: Angle, width: f32) -> Camera {
+    let pane = Rect::from_min_max(PANE.min, pos2(width - 12.0, PANE.max.y));
+    Camera::whole(scene, angle, Camera::distance(scene), pane)
+}
+
+#[test]
+fn in_the_first_view_of_pull_request_565_no_block_has_a_dot() {
+    let scene = scenes::pull_request_565();
+    for (width, number, without) in [
+        (580.0, 1, vec![]),
+        (580.0, 2, vec![]),
+        (580.0, 3, vec![]),
+        // The sheet of the Files is in front of it.
+        (280.0, 1, vec!["claims_for_call"]),
+        (280.0, 2, vec![]),
+        (280.0, 3, vec![]),
+    ] {
+        let step = step_of_565(&scene, number);
+        let marks = marks(&scene, &whole(&scene, Angle::FIRST, width), &step);
+        let mut none = vec![];
+        for (block, mark) in marks {
+            match mark {
+                Some(Mark::Number(_)) => {}
+                Some(Mark::Dot(dot)) => panic!("{} has {dot}", block.label.full()),
+                None => none.push(block.label.full()),
+            }
+        }
+        assert_eq!(none, without, "{width}, Step {number}");
+    }
+}
+
+/// Whether another part of the map is in front of this point just inside the far left corner of a
+/// Block's top, by the outlines and by what stands nearer to the eye.
+fn is_covered(scene: &Scene, camera: &Camera, block: &Block, at: Pos2) -> bool {
+    let is_higher = |plate: PlateName| {
+        let elevation = |name| {
+            let mut plates = scene.plates.iter();
+            plates
+                .find(|plate| plate.name == name)
+                .unwrap()
+                .sheet
+                .elevation
+        };
+        elevation(plate) > elevation(block.plate)
     };
-    assert_eq!(numbers(at(5.0, 50.0), None), files.len());
-    let seen = numbers(at(5.0, 80.0), None);
-    let selected = files.iter().map(|id| numbers(at(5.0, 80.0), Some(id)));
-    let more: usize = selected.map(|with| with - seen).sum();
-    // Each covered one gets its number back, and no other one a second.
-    assert_eq!((seen, more), (0, files.len()));
-    // Here a Plate in front would be under a part of some, but not under the corner of the Block.
-    let some = [at(-35.0, 80.0), at(-10.0, 55.0), at(45.0, 45.0)];
-    assert_eq!(some.map(|angle| numbers(angle, None)), [0, 7, 9]);
+    let mut sheets = scene.plates.iter().filter(|plate| is_higher(plate.name));
+    let mut others = scene.blocks.iter().filter(|other| {
+        let is_nearer = other.plate == block.plate && other.y + other.depth > block.y;
+        other.id != block.id && (is_higher(other.plate) || is_nearer)
+    });
+    sheets.any(|plate| contains(&camera.sheet(&plate.sheet), at))
+        || others.any(|other| {
+            let faces = camera.faces(scene, other);
+            faces.iter().any(|face| {
+                contains(face, at) || contains(&[face[3], face[2], face[1], face[0]], at)
+            })
+        })
+}
+
+#[test]
+fn a_block_of_the_step_has_a_mark_wherever_its_corner_is_seen_and_no_higher_plate_is_there() {
+    let scene = scenes::pull_request_565();
+    let mut counts = [0; 3];
+    for (angle, width) in all_angles().flat_map(|angle| [(angle, 580.0), (angle, 280.0)]) {
+        let camera = whole(&scene, angle, width);
+        let front = Front::new(&scene, &camera);
+        for number in 1..=3 {
+            for (block, mark) in marks(&scene, &camera, &step_of_565(&scene, number)) {
+                let name = block.label.full();
+                let [top, ..] = camera.faces(&scene, block);
+                let edges = [top[0].distance(top[1]), top[0].distance(top[3])];
+                let shorter = edges[0].min(edges[1]);
+                let inside = top[0] + 0.02 * (camera.middle_of(&scene, block) - top[0]);
+                let place = match mark {
+                    Some(Mark::Number(place)) => {
+                        assert!(shorter >= 14.0, "{name} at {angle:?}: {shorter}");
+                        assert!((place.min - (top[0] - vec2(3.0, 5.0))).length() < 0.01);
+                        assert!((place.size() - ONE_DIGIT).length() < 0.01);
+                        place
+                    }
+                    Some(Mark::Dot(place)) => {
+                        assert!(shorter < 14.0, "{name} at {angle:?}: {shorter}");
+                        assert!((place.size() - Vec2::splat(shorter)).length() < 0.01);
+                        assert!(contains(&top, place.center()), "{name} at {angle:?}");
+                        place
+                    }
+                    None => {
+                        counts[0] += 1;
+                        let way = (top[1] - top[0]).normalized() + (top[3] - top[0]).normalized();
+                        let place = if shorter < 14.0 {
+                            let middle = top[0] + way * shorter / 2.0;
+                            Rect::from_center_size(middle, Vec2::splat(shorter))
+                        } else {
+                            Rect::from_min_size(top[0] - vec2(3.0, 5.0), ONE_DIGIT)
+                        };
+                        let mut plates = scene.plates.iter();
+                        let plate = plates.find(|plate| plate.name == block.plate).unwrap();
+                        assert!(
+                            is_covered(&scene, &camera, block, inside)
+                                || is_on_a_higher_one(&front, plate, place),
+                            "{name} at {angle:?}"
+                        );
+                        continue;
+                    }
+                };
+                counts[if matches!(mark, Some(Mark::Number(_))) {
+                    1
+                } else {
+                    2
+                }] += 1;
+                assert!(
+                    !is_covered(&scene, &camera, block, inside),
+                    "{name} at {angle:?}"
+                );
+                for corner in [
+                    place.left_top(),
+                    place.right_top(),
+                    place.right_bottom(),
+                    place.left_bottom(),
+                ] {
+                    let mut plates = scene.plates.iter();
+                    let sheet = &plates
+                        .find(|plate| plate.name == block.plate)
+                        .unwrap()
+                        .sheet;
+                    let mut higher = scene.plates.iter();
+                    let is_there = higher.any(|plate| {
+                        plate.sheet.elevation > sheet.elevation
+                            && contains(&camera.sheet(&plate.sheet), corner)
+                    });
+                    assert!(!is_there, "{name} at {angle:?}");
+                }
+            }
+        }
+    }
+    assert!(counts.iter().all(|count| *count > 500), "{counts:?}");
+}
+
+#[test]
+fn the_selected_block_has_its_number_in_full_size_whatever_is_in_front_or_however_small_it_is() {
+    let scene = scenes::pull_request_565();
+    let crowd = scenes::crowd(30, 60, 400);
+    let steep = at(5.0, 80.0);
+    for (scene, angle) in [(&scene, steep), (&crowd, Angle::FIRST)] {
+        let camera = whole(scene, angle, 580.0);
+        let front = Front::new(scene, &camera);
+        for block in &scene.blocks {
+            let [top, ..] = camera.faces(scene, block);
+            let mark = mark(scene, &camera, &front, block, ONE_DIGIT, true);
+            let place = Rect::from_min_size(top[0] - vec2(3.0, 5.0), ONE_DIGIT);
+            assert_eq!(mark, Some(Mark::Number(place)), "{}", block.label.full());
+        }
+    }
+    // Without being the selected one nearly none has it.
+    let marks = marks(
+        &scene,
+        &whole(&scene, steep, 580.0),
+        &step_of_565(&scene, 2),
+    );
+    let there = marks.iter().filter(|(_, mark)| mark.is_some());
+    assert_eq!(there.count(), 3);
+}
+
+#[test]
+fn the_dots_of_a_large_step_stand_on_their_own_blocks_and_become_numbers_when_it_is_enlarged() {
+    for (files, functions) in [(60, 100), (60, 400), (64, 30)] {
+        let scene = scenes::crowd(30, files, functions);
+        let ids = scene.blocks.iter();
+        let ids = ids.filter(|block| block.plate == PlateName::Files);
+        let step = CurrentStep {
+            number: StepNumber::FIRST,
+            files: ids.map(|block| block.id.clone()).collect(),
+        };
+        let step = InStep::new(&scene, &step);
+        let camera = whole(&scene, Angle::FIRST, 580.0);
+        let marks_of = marks(&scene, &camera, &step);
+        let dots: Vec<_> = marks_of
+            .iter()
+            .filter_map(|(block, mark)| match mark {
+                Some(Mark::Dot(place)) => Some((*block, place.center(), place.width() / 2.0)),
+                _ => None,
+            })
+            .collect();
+        assert!(dots.len() > files as usize, "{}", dots.len());
+        for (at, (block, middle, radius)) in dots.iter().enumerate() {
+            let around = (0..32).map(|i| {
+                let way = Vec2::angled(std::f32::consts::TAU * i as f32 / 32.0);
+                *middle + way * *radius
+            });
+            for other in scene
+                .blocks
+                .iter()
+                .filter(|other| other.plate == block.plate)
+            {
+                let [top, ..] = camera.faces(&scene, other);
+                let is_own = other.id == block.id;
+                assert_eq!(contains(&top, *middle), is_own, "{}", block.label.full());
+                assert!(is_own || !around.clone().any(|point| contains(&top, point)));
+            }
+            for (_, other, its) in &dots[at + 1..] {
+                assert!(
+                    middle.distance(*other) >= radius + its,
+                    "{middle} and {other}"
+                );
+            }
+        }
+        let near = camera.larger(10.0, PANE.center(), PANE.center());
+        let is_a_dot = |mark: &Option<Mark>| matches!(mark, Some(Mark::Dot(_)));
+        assert!(
+            !marks(&scene, &near, &step)
+                .iter()
+                .any(|(_, mark)| is_a_dot(mark))
+        );
+    }
 }
 
 /// The Blocks that get a white line once more when they are the selected one.

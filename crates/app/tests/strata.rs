@@ -48,10 +48,13 @@ fn step(number: u32, paths: &[&str]) -> CurrentStep {
 
 /// The first Step of #565 has its code, the second its tests and the third its paper trail.
 fn step_of_565(number: u32) -> CurrentStep {
-    let kind = [Kind::Code, Kind::Tests, Kind::PaperTrail][number as usize - 1];
+    let of = [Kind::Code, Kind::Tests, Kind::PaperTrail][number as usize - 1];
+    let blocks = scenes::pull_request_565().blocks.into_iter();
+    let files =
+        blocks.filter(|block| matches!(block.state, BlockState::File { kind, .. } if kind == of));
     CurrentStep {
         number: StepNumber::new(number).unwrap(),
-        files: scenes::files_of(kind),
+        files: files.map(|block| block.id).collect(),
     }
 }
 
@@ -1232,7 +1235,7 @@ mod the_current_step {
             "counterpoint" => name == "counterpoint",
             end => name.ends_with(end),
         };
-        names.iter().any(|end| is_it(&end))
+        names.iter().any(is_it)
     }
 
     #[test]
@@ -1251,7 +1254,7 @@ mod the_current_step {
                     .unwrap();
                 let is_beside = |at: egui::Rect| {
                     let way = label.center() - at.center();
-                    way.x > 40.0 && way.x < 85.0 && way.y > 2.0 && way.y < 30.0
+                    way.x > 35.0 && way.x < 85.0 && way.y > 2.0 && way.y < 30.0
                 };
                 let has_it = numbers.iter().any(|(_, at)| is_beside(*at));
                 let name = block.label.full();
@@ -1318,7 +1321,10 @@ mod the_current_step {
             assert!(number.contains_rect(numbers[0].1), "drawn over the dots");
             assert!(dots.len() > functions as usize, "{}", dots.len());
             for dot in dots {
-                assert!(dot.width() < 14.0 && dot.width() == dot.height(), "{dot}");
+                assert!(
+                    dot.width() < 14.0 && (dot.width() - dot.height()).abs() < 0.01,
+                    "{dot}"
+                );
             }
         }
     }
@@ -1357,8 +1363,15 @@ mod the_current_step {
         );
         window.press(Key::PageUp);
         window.press(Key::PageUp);
-        let words = below(&window, "Packages: ");
-        assert!(words.ends_with(", in this step"), "{words}");
+        assert_eq!(
+            below(&window, "Packages: "),
+            "Packages: (root), changed: paper trail"
+        );
+        window.press(Key::ArrowDown);
+        assert_eq!(
+            below(&window, "Packages: "),
+            "Packages: counterpoint, changed: code, tests, in this step"
+        );
         window.hide(&[]);
         window.harness.state_mut().strata.go_to(step_of_565(3));
         window.harness.run();
@@ -1410,7 +1423,7 @@ mod the_selection {
             tests("edge/packages/counterpoint/test/policy.test.ts"),
             tests("edge/packages/counterpoint/test/acceptance.test.ts"),
             calls.clone(),
-            "claims_for_call, doc comment changed".to_owned(),
+            "claims_for_call, doc comment changed, in this step".to_owned(),
             calls,
             "(root), changed: paper trail".to_owned(),
         ];
@@ -1666,7 +1679,7 @@ mod the_selection {
     #[test]
     fn a_key_after_a_click_in_one_frame_goes_from_the_block_that_was_clicked() {
         let mut window = at_calls();
-        let pos = window.place_of("claims_for_call, doc comment changed");
+        let pos = window.place_of("claims_for_call, doc comment changed, in this step");
         window.harness.hover_at(pos);
         window.harness.run();
         let events = &mut window.harness.input_mut().events;
@@ -1676,7 +1689,8 @@ mod the_selection {
             key(Key::ArrowRight, Modifiers::NONE),
         ]);
         window.harness.run();
-        assert_eq!(window.selected(), "claims_for_routed, body changed");
+        let words = "claims_for_routed, body changed, in this step";
+        assert_eq!(window.selected(), words);
     }
 
     #[test]
@@ -2078,7 +2092,8 @@ mod turning {
     #[test]
     fn another_step_leaves_the_view_as_it_is() {
         let mut window = turned(&[(Key::ArrowLeft, 8)]);
-        let place = |window: &Window| window.place_of("(root), changed: paper trail");
+        // Its words are the same in both Steps.
+        let place = |window: &Window| window.place_of("antiphon-core, untouched");
         let before = place(&window);
         let other = step(2, &["GLOSSARY.md"]);
         window.harness.state_mut().strata.go_to(other);
@@ -2119,7 +2134,7 @@ mod zooming {
     use super::*;
     use egui::{Event, MouseWheelUnit, TouchPhase, Vec2, vec2};
 
-    const FUNCTION: &str = "claims_for_call, doc comment changed";
+    const FUNCTION: &str = "claims_for_call, doc comment changed, in this step";
 
     fn at_calls() -> Window {
         focused(scenes::pull_request_565(), step(1, &[CALLS]))

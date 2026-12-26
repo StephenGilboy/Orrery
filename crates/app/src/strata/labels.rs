@@ -10,11 +10,11 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Align2, Galley, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
 use service::map::{Block, BlockId, Plate, Scene, Sheet};
 
-use super::CurrentStep;
 use super::camera::{Camera, contains};
 use super::front::Front;
 use super::looks::{Look, NARROWER};
 use super::picture::RING;
+use super::step::InStep;
 use super::{marks, words};
 use crate::look;
 
@@ -162,6 +162,12 @@ pub(super) fn of_blocks(
             continue;
         }
         let look = Look::of(block, hidden);
+        // Where the smallest letters have no room none have, and most Blocks of a large map are so
+        // small.
+        let smallest = labels(painter, block, look, [SMALLEST]).next();
+        if !smallest.is_some_and(|label| top.has_room_for(label.size(), *border)) {
+            continue;
+        }
         let nearby = LazyCell::new(|| front.within(Rect::from_points(&top.corners)));
         let is_seen = |size: Vec2| {
             // The end of a level name can be beside the top.
@@ -289,32 +295,102 @@ pub(super) fn of_the_selected(
     }
 }
 
-/// The number of the current Step on the corner of each of its Files Blocks, as the list of the
-/// Steps has it. It is left out where it would stand on a higher Plate, unless the File is the
-/// selected one.
+/// How high the number of the Step is with its ground, and how wide at least.
+const NUMBER: f32 = 14.0;
+
+/// For how many Blocks at a time it is asked what is near them.
+const TOGETHER: usize = 64;
+
+/// What stands on a Block of the current Step, and where.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Mark {
+    Number(Rect),
+    Dot(Rect),
+}
+
+/// The number of the current Step on the corner of each of its Blocks, as the list of the Steps has
+/// it, or a dot on a small one. That of the selected Block is drawn over the others.
 pub(super) fn of_the_step(
     painter: &Painter,
     scene: &Scene,
     camera: &Camera,
     front: &Front<'_>,
-    step: &CurrentStep,
+    step: &InStep,
     selected: Option<&BlockId>,
 ) {
-    let blocks = scene.blocks.iter();
-    for block in blocks.filter(|block| step.files.contains(&block.id)) {
-        let [top, ..] = camera.faces(scene, block);
-        let number =
-            painter.layout_no_wrap(step.number.get().to_string(), look::text(10.0), look::PANE);
-        let size = vec2(number.size().x + 7.0, 14.0).max(vec2(14.0, 14.0));
-        let chip = Rect::from_min_size(top[0] - vec2(3.0, 5.0), size);
-        let is_selected = selected == Some(&block.id);
-        let plate = scene.plates.iter().find(|plate| plate.name == block.plate);
-        if !is_selected && plate.is_some_and(|plate| is_on_a_higher_one(front, plate, chip)) {
-            continue;
+    let number =
+        painter.layout_no_wrap(step.number.get().to_string(), look::text(10.0), look::PANE);
+    let size = vec2((number.size().x + 7.0).max(NUMBER), NUMBER);
+    let is_selected = |block: &Block| selected == Some(&block.id);
+    let draw = |mark| match mark {
+        Mark::Number(ground) => {
+            painter.rect_filled(ground, NUMBER / 2.0, look::MAIN_BUTTON);
+            let start = ground.center() - number.size() / 2.0;
+            painter.galley(start, number.clone(), look::PANE);
         }
-        painter.rect_filled(chip, 7, look::MAIN_BUTTON);
-        painter.galley(chip.center() - number.size() / 2.0, number, look::PANE);
+        Mark::Dot(ground) => {
+            painter.rect_filled(ground, ground.width() / 2.0, look::MAIN_BUTTON);
+        }
+    };
+    let blocks = scene.blocks.iter().filter(|block| step.has(block));
+    let others: Vec<_> = blocks
+        .clone()
+        .filter(|block| !is_selected(block))
+        .map(|block| (block, camera.outline_of(scene, block).expand(size.x)))
+        .filter(|(_, around)| painter.clip_rect().intersects(*around))
+        .collect();
+    // Blocks that follow each other are near each other, so what can be in front of so many is
+    // looked for once.
+    for some in others.chunks(TOGETHER) {
+        let around = some.iter().map(|(_, around)| *around);
+        let nearby = front.within(around.fold(Rect::NOTHING, Rect::union));
+        let marks = some
+            .iter()
+            .filter_map(|(block, _)| mark(scene, camera, &nearby, block, size, false));
+        marks.for_each(draw);
     }
+    for block in blocks.filter(|block| is_selected(block)) {
+        mark(scene, camera, front, block, size, true).map(draw);
+    }
+}
+
+/// The number of this size on the far left corner of a Block, or a dot on its top where an edge of
+/// that is shorter than the number is high, or else the numbers of small Blocks would hide them.
+/// There is none where that corner is behind something or it would stand on a higher Plate. The
+/// selected Block always has its number (D-116).
+fn mark(
+    scene: &Scene,
+    camera: &Camera,
+    front: &Front<'_>,
+    block: &Block,
+    size: Vec2,
+    is_selected: bool,
+) -> Option<Mark> {
+    let [top, ..] = camera.faces(scene, block);
+    let corner = top[0];
+    let number = Rect::from_min_size(corner - vec2(3.0, 5.0), size);
+    if is_selected {
+        return Some(Mark::Number(number));
+    }
+    let edges = [top[1] - corner, top[3] - corner];
+    let shorter = edges[0].length().min(edges[1].length());
+    let mark = if shorter < NUMBER {
+        // Along the edges, since right and down of the corner can be beside a turned top.
+        let way = (edges[0].normalized() + edges[1].normalized()) * shorter / 2.0;
+        let place = Rect::from_center_size(corner + way, Vec2::splat(shorter));
+        Mark::Dot(place)
+    } else {
+        Mark::Number(number)
+    };
+    let (Mark::Number(place) | Mark::Dot(place)) = mark;
+    let nearby = front.within(place.union(Rect::from_min_max(corner, corner)));
+    // A little inside, since on its edge a top can't be told from what is beside it.
+    let seen = nearby.block_at(corner + 0.02 * (camera.middle_of(scene, block) - corner));
+    let mut plates = scene.plates.iter();
+    let plate = plates.find(|plate| plate.name == block.plate)?;
+    let is_there =
+        seen.is_some_and(|seen| seen.id == block.id) && !is_on_a_higher_one(&nearby, plate, place);
+    is_there.then_some(mark)
 }
 
 #[cfg(test)]

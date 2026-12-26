@@ -165,12 +165,6 @@ pub fn pull_request_565() -> Scene {
     laid_out(&PACKAGES, ROOT_LINES, &files, &FUNCTIONS)
 }
 
-/// The Files Blocks of this Kind of #565, which are those of one of its three Steps.
-pub fn files_of(kind: Kind) -> Vec<BlockId> {
-    let files = FILES.iter().filter(|(_, its, _)| *its == kind);
-    files.map(|(path, ..)| file_id(path)).collect()
-}
-
 /// So many Packages, the root among them, and changed Files and Functions of code.
 pub fn crowd(packages: u32, files: u32, functions: u32) -> Scene {
     let folders: Vec<_> = (1..packages)

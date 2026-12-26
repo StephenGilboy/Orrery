@@ -9,7 +9,8 @@ use service::map::{BlockId, Scene};
 
 use super::camera::Camera;
 use super::looks::is_hidden;
-use super::{CurrentStep, words};
+use super::step::InStep;
+use super::words;
 
 /// Says what the map shows. `map` is the one part of it that takes the focus.
 pub(super) fn tell(
@@ -17,7 +18,7 @@ pub(super) fn tell(
     map: &Response,
     scene: &Scene,
     camera: Option<&Camera>,
-    step: &CurrentStep,
+    step: &InStep,
     selected: Option<&BlockId>,
     hidden: &BTreeSet<BlockId>,
 ) {
@@ -44,11 +45,7 @@ pub(super) fn tell(
         let name = words::plate(plate.name, blocks().next().is_none());
         let group = part(map.id, ("plate", i), Role::Group, &name);
         for (i, block) in blocks() {
-            let words = words::name_and_state(
-                block,
-                step.files.contains(&block.id),
-                is_hidden(block, hidden),
-            );
+            let words = words::name_and_state(block, step.has(block), is_hidden(block, hidden));
             let item = part(group, ("block", i), Role::ListBoxOption, &words);
             let is_selected = selected == Some(&block.id);
             if is_selected {

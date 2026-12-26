@@ -11,6 +11,7 @@ pub(crate) mod marks;
 mod picture;
 mod reader;
 mod selection;
+mod step;
 mod view;
 pub(crate) mod words;
 
@@ -30,6 +31,7 @@ use camera::Camera;
 use front::Front;
 use looks::is_hidden;
 use selection::{Selection, Way};
+use step::InStep;
 use view::{Map, View};
 
 pub use picture::set_up;
@@ -75,7 +77,7 @@ pub struct Pressed {
 /// The map of one Pull request, and which Block of it is selected.
 pub struct Strata {
     scene: Scene,
-    step: CurrentStep,
+    step: InStep,
     selection: Selection,
     /// How far away the camera stands.
     distance: f64,
@@ -94,8 +96,8 @@ impl Strata {
         selection.start(&scene, &step.files);
         Self {
             distance: Camera::distance(&scene),
+            step: InStep::new(&scene, &step),
             scene,
-            step,
             selection,
             view: View::FIRST,
             camera: None,
@@ -107,7 +109,7 @@ impl Strata {
     /// it is on one of that Step's already.
     pub fn go_to(&mut self, step: CurrentStep) {
         self.selection.start(&self.scene, &step.files);
-        self.step = step;
+        self.step = InStep::new(&self.scene, &step);
     }
 
     /// The selected Block.
@@ -363,8 +365,8 @@ impl Strata {
         let mut blocks = self.scene.blocks.iter();
         let block = blocks.find(|block| Some(&block.id) == self.selection.id());
         let [plate, words] = block.map_or([String::new(), words::NOTHING.to_owned()], |block| {
-            let is_of_the_step = self.step.files.contains(&block.id);
-            let words = words::name_and_state(block, is_of_the_step, is_hidden(block, hidden));
+            let words =
+                words::name_and_state(block, self.step.has(block), is_hidden(block, hidden));
             [format!("{}: ", block.plate), words]
         });
         let room = room.shrink2(vec2(16.0, 6.0));
