@@ -294,6 +294,14 @@ mod tests {
         }
     }
 
+    /// With no cost allowed, the parse with the log gives up any text that is longer than a line.
+    #[test]
+    fn given_a_sound_file_when_it_is_parsed_then_the_log_is_not_needed() {
+        let source = "fn f() { g(1); }\n".repeat(100);
+        assert!(parse(source.as_bytes(), &rust(), 0).is_some());
+        assert!(parse_with_log(source.as_bytes(), &rust(), 0).is_none());
+    }
+
     #[test]
     fn given_a_file_with_an_error_when_it_is_parsed_without_the_log_then_it_is_not_settled() {
         for (language, source) in [

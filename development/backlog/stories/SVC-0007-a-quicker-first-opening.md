@@ -3,6 +3,7 @@ id: SVC-0007
 context: service
 epic: SVC
 title: A quicker first opening
+status: done
 type: shell
 wave: 8
 branch: story/SVC-0007-a-quicker-first-opening
