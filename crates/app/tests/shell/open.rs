@@ -483,6 +483,23 @@ fn two_packages_with_a_scope_can_be_told_apart_in_a_window_820_wide() {
     }
 }
 
+/// Below the smallest window, where nothing but the words before the counts can give way.
+#[test]
+fn in_a_pane_too_narrow_for_both_the_counts_stay_whole_and_the_title_before_them_is_cut() {
+    let mut window = with(&state_565());
+    window.resize([560.0, 900.0]);
+    let list = window.part(Role::ListBox, "Steps");
+    let drawn = window.drawn();
+    let place = |wanted: fn(&str) -> bool| {
+        let mut found = drawn.iter().filter(|(text, _, _)| wanted(text));
+        found.next().unwrap_or_else(|| panic!("{drawn:?}")).1
+    };
+    let counts = place(|text| text == "1 file, +10 −14");
+    let title = place(|text| text.starts_with("What"));
+    assert!(list.contains_rect(counts), "{counts} in {list}");
+    assert!(title.max.x <= counts.min.x, "{title} and {counts}");
+}
+
 /// The message can be read and copied without scrolling in the design's window.
 #[test]
 fn the_message_and_its_button_are_in_view_in_pull_request_565() {
