@@ -14,13 +14,16 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 ## Later chunks
 
-A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Open questions are in `requirements/open-questions.md`.
+A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026; what his walk can change is marked in the stories. Open questions are in `requirements/open-questions.md`.
 
 ### Zoom 1: into a function
 
-| Chunk | Epic | Outcome | Known | Decide first |
-| --- | --- | --- | --- | --- |
-| The inside of a Function | IDX | What each part of a body does to the data: decide, filter, map, reduce, call another Function, or anything else | In the Functions of #565 read by hand, the syntax was enough, and the parser of slice 1a gives that | What counts as one step, what is left out, and which code gets which symbol. The gate of Zoom 1 is checked by that rule. The Orchestrator decides |
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [IDX-0004](../stories/IDX-0004-steps-in-rust.md) | The steps inside a Rust Function | CORE-0010, IDX-0001 |
+| [IDX-0005](../stories/IDX-0005-steps-in-typescript.md) | The steps inside a TypeScript Function | IDX-0004, IDX-0003 |
+| [IDX-0006](../stories/IDX-0006-what-a-step-uses-in-rust.md) | What each step uses, in Rust | IDX-0004 |
+| [IDX-0007](../stories/IDX-0007-what-a-step-uses-in-typescript.md) | What each step uses, in TypeScript | IDX-0005, IDX-0006 |
 
 ### Milestone 1b: show what it reaches
 

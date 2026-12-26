@@ -17,3 +17,4 @@ Kind is one of: decision, task, gate, taste, access.
 | 2026-12-24 | The accepted terms for the map's levels, Entry point among them | decision | 2026-12-24 |
 | 2026-12-24 | HUMAN-05: the rule on `main` that asks for a pull request and a green check | task | 2026-12-24 |
 | 2026-12-24 | HUMAN-06: try a stub tool in the Claude app, about five minutes, asked at 18:19 | task | 2026-12-24 |
+| 2026-12-26 | How Polyphony's Packages are grouped on the first level of the zoom (open question 6) | decision |  |

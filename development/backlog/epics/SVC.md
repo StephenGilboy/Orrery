@@ -18,13 +18,13 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 ## Later chunks
 
-A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Open questions are in `requirements/open-questions.md`.
+A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026; what his walk can change is marked in the stories. Open questions are in `requirements/open-questions.md`.
 
 ### Zoom 1: into a function
 
-| Chunk | Epic | Outcome | Known | Decide first |
-| --- | --- | --- | --- | --- |
-| The inside of a Function in the Snapshot | SVC | The Snapshot carries the steps inside a Function, and a query opens one level | SVC-0002 and SVC-0005 are the pattern | Nothing |
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [SVC-0008](../stories/SVC-0008-open-a-function.md) | A query gives the inside of a Function at both Commits | SVC-0005, CORE-0011, IDX-0004, IDX-0005 |
 
 ### Milestone 1b: show what it reaches
 
