@@ -5,7 +5,7 @@ D-119 says what counts as a step inside a Function, and D-125 how it is written 
 **Names**
 1. One space for a run of white space or comments, but none after `(`, `[`, a `.` or the `<` of type arguments, and none before `)`, `]`, the `>` of type arguments, a `.` or a `,`. A comma before a closing bracket goes, also in own texts, but for that of a tuple of one, `(x,)`. String, character and template literals stay as they are, blanks too. So a formatter that breaks lines changes no name.
 2. Rust's `mut` before a name that is bound is no part of the name, in what goes in, a `let`, a `for` or any pattern: `let mut x` binds `x`. It stays in own texts. `&mut` stays everywhere.
-3. A macro keeps its path, `tracing::info!`. A call's name of over 1,000 bytes keeps its type arguments; without them it would need a text of its own, which takes memory by the square of how deep such paths nest.
+3. A macro keeps its path, `tracing::info!`. A call's path that is over 1,000 bytes long as written keeps its type arguments; without them it would need a text of its own, which takes memory by the square of how deep such paths nest.
 4. `&mut self` goes in as `self`, with `&mut self` as its type. `self` alone has none, and so has `mut self`.
 
 **Chains**
@@ -19,7 +19,7 @@ D-119 says what counts as a step inside a Function, and D-125 how it is written 
 **In a condition**, and so in every place where D-119 gives runs of calls to a step: the value and guards of a `match`, `case`, the header of a `while`, `do` or `for (;;)`, and the sides of an operator.
 11. Of a chain with a list call, a run with a working call belongs to the diamond, and so does its text. A run without one goes to a list call as everywhere. What the diamond's part and the list call's part cut off from each other is a `…`. `if load(a).iter().any(f)` is a wedge `any` with the own text `… . any ( f )` and the call `any`, and then a diamond with `load ( a ) . iter ( ) …` and the calls `load` and `iter`. The lines of a step don't count what such a `…` stands for.
 12. The last list call there ends as any other step does, so `if !xs.iter().any(f)` has the own text `! …`.
-13. What a list call there is given is read as if the condition weren't there. `if xs.iter().skip(first(n)).any(f)` is a cube `first`, a funnel, a wedge and then the diamond.
+13. What a list call there is given is read as if the condition weren't there. `if xs.iter().skip(first(n)).any(f)` is a cube `first`, a funnel, a wedge and then the diamond. Which runs work is decided for this by the names alone, before any closure is read.
 14. A block there is read as if its braces weren't there: its statements stand before as steps, and what it ends in belongs to the condition.
 
 **Statements and assignments**

@@ -1,0 +1,173 @@
+//! What the rule for steps has to know of a language.
+
+use tree_sitter::Node;
+
+/// A language: what its nodes are, and its names for what a call does.
+pub(super) trait Grammar {
+    /// What a node is.
+    fn form<'t>(node: Node<'t>) -> Form<'t>;
+
+    /// What a node of a chain adds to it. None if a chain can't go on through it.
+    fn link<'t>(node: Node<'t>) -> Option<Link<'t>>;
+
+    /// Whether a chain that starts with this value is one over many things.
+    fn is_range(root: Node) -> bool;
+
+    /// Whether the value is the object that a method is called on.
+    fn is_self(node: Node) -> bool;
+
+    /// What a call on a value is by its name.
+    fn on_a_value(name: &str) -> OnAValue;
+
+    /// Whether a call on a value of this name makes its chain one over many things.
+    fn is_over_many(name: &str) -> bool;
+
+    /// Whether a free call only wraps what it is given.
+    fn is_wrapper(path: &str) -> bool;
+
+    /// Whether a free call gives many things.
+    fn gives_many(path: &str) -> bool;
+
+    /// Whether a node is a call or a closure.
+    fn is_call_or_closure(kind: &str) -> bool;
+
+    /// Whether a node is one token, whatever is in it, such as a string.
+    fn is_one_token(kind: &str) -> bool;
+
+    /// Whether `?` and `return` in this child of a node leave only the node, as in a closure.
+    fn is_left_alone(parent: &str, child: Node, field: Option<&str>) -> bool;
+
+    /// What a token is for the name of what it stands in.
+    fn token(text: &[u8], parent: &str) -> TokenKind;
+}
+
+/// What a node of the syntax tree is.
+pub(super) enum Form<'t> {
+    /// Nothing that runs: a comment, a literal, a Function of its own.
+    Nothing,
+    /// Only what its parts are.
+    Parts,
+    /// It doesn't run with the Function: a Type, a pattern, an item. Its calls are listed.
+    Apart,
+    /// Its statements, and what it ends in.
+    Block {
+        statements: Vec<Statement<'t>>,
+        end: Option<Node<'t>>,
+    },
+    /// A value that gets a name.
+    Bind {
+        pattern: Node<'t>,
+        written_type: Option<Node<'t>>,
+        value: Option<Node<'t>>,
+    },
+    /// A closure.
+    Closure {
+        apart: Vec<Node<'t>>,
+        body: Option<Node<'t>>,
+    },
+    /// Gives a value back, such as `return`.
+    GiveBack(Option<Node<'t>>),
+    /// A chain, or a value with something around it that doesn't end one.
+    Chain,
+}
+
+/// A statement of a block.
+pub(super) struct Statement<'t> {
+    pub(super) node: Node<'t>,
+    /// Whether it ends in `;`.
+    pub(super) is_ended: bool,
+}
+
+/// One part of a chain, from its end to its start.
+pub(super) enum Link<'t> {
+    Call(CallNode<'t>),
+    /// `a[b]`.
+    Index {
+        on: Node<'t>,
+        index: Node<'t>,
+    },
+    /// `a?`.
+    Try {
+        on: Node<'t>,
+    },
+    /// `a.await`.
+    Await {
+        on: Node<'t>,
+    },
+    /// Anything else around a value, such as brackets, with a Type if it has one.
+    Around {
+        on: Node<'t>,
+        written_type: Option<Node<'t>>,
+    },
+}
+
+/// A call as the grammar has it.
+pub(super) struct CallNode<'t> {
+    pub(super) node: Node<'t>,
+    pub(super) callee: Callee<'t>,
+    pub(super) type_arguments: Option<Node<'t>>,
+    /// In their order, without comments.
+    pub(super) arguments: Vec<Node<'t>>,
+    /// How many it is given, so without attributes.
+    pub(super) given: usize,
+    /// Where they start.
+    pub(super) opening: Node<'t>,
+}
+
+/// What is called.
+#[derive(Clone, Copy)]
+pub(super) enum Callee<'t> {
+    /// A name or a path.
+    Free(Node<'t>),
+    /// A method on a value.
+    OnValue { on: Node<'t>, name: Node<'t> },
+    /// Something that isn't a name.
+    Unnamed(Node<'t>),
+}
+
+/// What a call on a value is by its name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum OnAValue {
+    /// It counts only over many things.
+    List(ListCall),
+    /// It counts over anything.
+    ListAlways(ListCall),
+    /// It only wraps, or says what if there is nothing.
+    Wrapper,
+    Other,
+}
+
+/// The three rows of D-119 for calls over many things.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ListCall {
+    Filter,
+    Each,
+    Reduce,
+}
+
+/// What a token is for the text as written (D-131).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TokenKind {
+    /// No space after it.
+    Opening,
+    /// No space before it, and no comma.
+    Closing,
+    /// The closing brace: no comma before it.
+    ClosingBrace,
+    /// No space on either side.
+    Dot,
+    /// No space before it.
+    Comma,
+    /// The first comma in a tuple. Only it makes one thing in brackets a tuple.
+    CommaOfTuple,
+    /// Not in a name, such as the `mut` before one.
+    Dropped,
+    Other,
+}
+
+/// The children of a node that say something, without comments.
+pub(super) fn parts<'t>(node: Node<'t>) -> Vec<Node<'t>> {
+    let mut cursor = node.walk();
+    let named = node.named_children(&mut cursor);
+    named.filter(|part| !part.is_extra()).collect()
+}
