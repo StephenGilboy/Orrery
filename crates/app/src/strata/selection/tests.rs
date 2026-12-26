@@ -69,6 +69,18 @@ fn an_arrow_goes_to_the_next_block_and_stops_at_the_edge() {
     }
 }
 
+/// So the diff stays where it is (D-117).
+#[test]
+fn a_key_says_whether_it_went_anywhere() {
+    let scene = scene(&[(Packages, &[[0.0, 0.0]]), (Files, &GRID)]);
+    let ways = [Left, Right, Up, Down, PlateAbove, PlateBelow];
+    let goes = |from| ways.map(|way| at(&scene, Files, from).go(&scene, way));
+    assert_eq!(goes(4), [true, true, true, true, true, false]);
+    assert_eq!(goes(0), [false, true, false, true, true, false]);
+    assert_eq!(goes(9), [false, false, true, false, true, false]);
+    assert!(!Selection::default().go(&scene, Right));
+}
+
 #[test]
 fn up_and_down_go_to_the_nearest_block_of_a_short_row() {
     assert_eq!(go(&GRID, 8, &[Down]), id(Files, 9));
