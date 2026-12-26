@@ -18,6 +18,11 @@ pub(super) fn lines(added: LineCount, removed: LineCount) -> String {
     format!("+{} −{}", added.get(), removed.get())
 }
 
+/// On the button that leads to the problems, which are those of the whole Repository (D-112).
+pub(super) fn problems(number: usize) -> String {
+    format!("{} in the repository", count(number as u64, "problem"))
+}
+
 /// Under a line that is the last of its File and doesn't end.
 pub(super) const NO_NEWLINE: &str = "No newline at the end of the file";
 
@@ -103,6 +108,9 @@ pub(super) fn refused(error: &CommandError) -> String {
 
 /// Above the message, in a Step without Narration.
 pub(super) const NO_EXPLANATION: &str = "No explanation yet";
+
+/// Over the message: what to do with it (D-112).
+pub(super) const SEND: &str = "Send this to Claude in the Claude app:";
 
 /// What to say to Claude, word for word as in D-56.
 pub(super) const MESSAGE: &str = "Explain the pull request that is open in Orrery. Take its \

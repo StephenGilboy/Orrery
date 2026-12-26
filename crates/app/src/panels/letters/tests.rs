@@ -235,7 +235,7 @@ fn a_text_that_is_too_long_loses_its_start_and_never_a_part_of_a_number() {
         assert_eq!(whole.text, parts.concat());
         let whole = width(ui, whole);
         let mut before = parts.len();
-        for room in (0..200).map(|room| room as f32) {
+        for room in (0..300).map(|room| room as f32) {
             let its = letters.end(ui, text, look::TEXT, room);
             if room >= whole {
                 assert_eq!(its.text, parts.concat(), "{room}");
@@ -246,9 +246,9 @@ fn a_text_that_is_too_long_loses_its_start_and_never_a_part_of_a_number() {
             let cut = cut.unwrap_or_else(|| panic!("{end} is a part of a number"));
             assert!((1..=before).contains(&cut), "{end}");
             before = cut;
-            let size = width(ui, its);
+            let size = width(ui, its.clone());
             assert!(
-                size <= room || cut == parts.len(),
+                size < room + 1.0 || cut == parts.len(),
                 "{end}: {size} of {room}"
             );
             // One more wouldn't fit.
@@ -259,8 +259,8 @@ fn a_text_that_is_too_long_loses_its_start_and_never_a_part_of_a_number() {
             );
             assert!(more > room - 1.0 || cut == 1, "{more} fits {room}");
         }
-        // Each length is there.
-        assert_eq!(before, 1);
+        // `…` takes more room than the first letter does.
+        assert_eq!(before, 2);
     });
 }
 

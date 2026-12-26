@@ -14,7 +14,7 @@ paths:
   - "crates/app/tests/**"
   - development/design/pull-request-view.md
 depends_on: [APP-0005]
-decisions: [D-54, D-56, D-85, D-86, D-89, D-95, D-102, D-103, D-108, D-112, D-113]
+decisions: [D-54, D-56, D-85, D-86, D-89, D-95, D-102, D-103, D-108, D-112, D-113, D-114]
 blocked_by_oq: []
 acceptance:
   - "With #565 open in the design's window, three presses of Shift+Right and four of Shift+Up leave counterpoint its name. At any camera a Block of changed code has its name, if nothing covers it, wherever an outline 2 wide leaves room for it at 8 points; its outline is 3 wide wherever the name fits beside that, or doesn't fit beside 2 either"

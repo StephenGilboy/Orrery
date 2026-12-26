@@ -53,6 +53,7 @@ pub(super) fn of_plates(
     } else {
         &PLATE_SIZES[..]
     };
+    let mut there: Vec<Rect> = Vec::new();
     for plate in &scene.plates {
         let is_empty = scene.blocks.iter().all(|block| block.plate != plate.name);
         let name = words::plate(plate.name, is_empty).to_uppercase();
@@ -60,8 +61,11 @@ pub(super) fn of_plates(
         let mut names = [is_right_lower, !is_right_lower]
             .into_iter()
             .map(|is_right| of_plate_at(painter, &name, sizes, &plate.sheet, camera, is_right));
-        let free = names.find(|(place, _)| !front.is_taken(plate, *place));
+        let free = names.find(|(place, _)| {
+            !front.is_taken(plate, *place) && !there.iter().any(|other| other.intersects(*place))
+        });
         if let Some((place, name)) = free {
+            there.push(place);
             painter.galley(place.min, name, look::ON_MAP);
         }
     }

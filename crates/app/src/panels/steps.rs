@@ -10,7 +10,7 @@ use service::open::Totals;
 use service::steps::StepNumber;
 
 use super::draw::{self, Look, ROUND, fit, plain, write};
-use super::letters::{told, told_lines};
+use super::letters::{told, told_lines, told_start};
 use super::{Fonts, Panes, is_focus_lost, words};
 use crate::look;
 
@@ -24,11 +24,23 @@ const ROW: f32 = 48.0;
 const ROWS: f32 = 5.0;
 /// Where the title in a row of the list starts.
 const TITLE: f32 = 40.0;
+/// The height of the letters of the title there, or of the Package's name in its place.
+pub(super) const NAME: f32 = 14.5;
+/// What stays free between it and `✓ understood`.
+const BESIDE_NAME: f32 = 8.0;
 /// What stays free inside the frame of a Narration.
 const FRAME: f32 = 12.0;
 
-/// Draws the pane and gives what was asked for with the pointer or a button.
-pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
+/// What was asked for with the pointer or a button.
+#[derive(Default)]
+pub(super) struct Pressed {
+    pub(super) commands: Vec<Command>,
+    /// Whether it was to see the problems of the Repository.
+    pub(super) is_problems: bool,
+}
+
+/// Draws the pane and gives what was asked for.
+pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Pressed {
     let (room, pane) = ui.allocate_exact_size(ui.available_size(), Sense::CLICK);
     ui.painter().rect_filled(room, 0, look::PANE);
     let mut ui = ui.new_child(UiBuilder::new().max_rect(room));
@@ -43,7 +55,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
         panes.steps.is_copied = false;
     }
     let mut stops = Vec::new();
-    let mut commands = Vec::new();
+    let mut pressed = Pressed::default();
 
     let above = room.with_max_y((room.max.y - BELOW).max(room.min.y));
     let mut place = ui.new_child(UiBuilder::new().max_rect(above));
@@ -52,8 +64,9 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
         .content_margin(Margin::symmetric(SIDE as i8, 20))
         .show(&mut place, |ui| {
             write_summary(panes, ui);
+            pressed.is_problems = problems(panes, ui, &mut stops);
             write_progress(panes, ui);
-            let list = list(panes, ui, is_moved, &mut commands);
+            let list = list(panes, ui, is_moved, &mut pressed.commands);
             stops.push(list.id);
             explanation(panes, ui, &mut stops);
             list
@@ -64,7 +77,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
     let below = room.with_min_y(above.max.y).shrink2(vec2(SIDE, 0.0));
     let mut place = ui.new_child(UiBuilder::new().max_rect(below));
     write_refusal(panes, &mut place);
-    buttons(panes, &mut place, &mut stops, &mut commands);
+    buttons(panes, &mut place, &mut stops, &mut pressed.commands);
 
     let is_lost = is_focus_lost(&ui, &panes.steps.stops, &stops);
     let is_focus_due = std::mem::take(&mut panes.steps.is_focus_due);
@@ -74,7 +87,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Command> {
         ui.ctx().request_repaint();
     }
     panes.steps.stops = stops;
-    commands
+    pressed
 }
 
 /// The title, the tiles and the totals.
@@ -105,20 +118,28 @@ fn write_summary(panes: &mut Panes, ui: &mut Ui) {
     let files = all.iter().map(|totals| totals.files.get()).sum();
     let added = all.iter().map(|totals| totals.added).sum();
     let removed = all.iter().map(|totals| totals.removed).sum();
-    let mut told = format!(
+    let told = format!(
         "{}, {}",
         words::count(files, "file"),
         words::lines(added, removed)
     );
-    let mut job = plain(&told, look::text(14.0), look::TEXT);
-    if !summary.problems.is_empty() {
-        let problems = words::count(summary.problems.len() as u64, "problem");
-        let problems = format!(", {problems}");
-        let format = egui::TextFormat::simple(look::text(14.0), look::MAIN_BUTTON);
-        job.append(&problems, 0.0, format);
-        told.push_str(&problems);
-    }
+    let job = plain(&told, look::text(14.0), look::TEXT);
     write(ui, fit(job, width, 2), &told);
+}
+
+/// Says how many problems the Repository has, if any, and leads to them. Most are in Files that the
+/// Diff doesn't touch, so it isn't in the colour of an alarm (D-112).
+fn problems(panes: &Panes, ui: &mut Ui, stops: &mut Vec<Id>) -> bool {
+    let number = panes.state.opened.summary.problems.len();
+    if number == 0 {
+        return false;
+    }
+    let button = draw::small_button(ui, &words::problems(number), Look::Other);
+    stops.push(button.id);
+    if button.gained_focus() {
+        button.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+    }
+    draw::is_pressed(ui, &button)
 }
 
 fn tile(ui: &mut Ui, size: egui::Vec2, name: &str, totals: Totals) {
@@ -265,42 +286,45 @@ impl Row<'_> {
         if self.walk.understood() {
             let mark = plain("✓ understood", look::text(12.0), look::TEXT);
             let mark = lay_out(mark, right - TITLE);
-            title_ends = right - mark.size().x;
-            put(vec2(title_ends, 8.0), mark);
+            let left = right - mark.size().x;
+            put(vec2(left, 8.0), mark);
+            title_ends = left - BESIDE_NAME;
         }
-        let title = plain(self.title, look::text(14.5), look::TEXT);
-        put(vec2(TITLE, 5.0), lay_out(title, title_ends - TITLE));
+        let first = title_ends - TITLE;
+        let first = if let Some(package) = self.package {
+            fonts.name.end(ui, package, look::TEXT, first)
+        } else {
+            plain(self.title, look::text(NAME), look::TEXT)
+        };
+        put(vec2(TITLE, 5.0), lay_out(first, title_ends - TITLE));
 
-        // The counts are always whole. What doesn't fit is cut from the name before them.
-        let holds = plain(&self.holds(), look::text(12.0), look::SECONDARY_TEXT);
-        let holds = lay_out(holds, right - TITLE);
+        // The counts are always whole. What doesn't fit is cut from the words before them.
+        let small = |text: &str| plain(text, look::text(12.0), look::SECONDARY_TEXT);
+        let holds = lay_out(small(&self.holds()), right - TITLE);
         let mut left = TITLE;
-        if let Some(package) = self.package {
-            let color = look::SECONDARY_TEXT;
-            let name = fonts.small.drawn(ui, package, color);
-            let colon = lay_out(plain(": ", look::text(12.0), color), right);
-            let name = lay_out(name, right - left - holds.size().x - colon.size().x);
-            for galley in [name, colon] {
-                let width = galley.size().x;
-                put(vec2(left, 26.0), galley);
-                left += width;
-            }
+        if self.package.is_some() {
+            let title = small(&format!("{}: ", self.title));
+            let title = lay_out(title, right - left - holds.size().x);
+            let width = title.size().x;
+            put(vec2(left, 26.0), title);
+            left += width;
         }
         put(vec2(left, 26.0), holds);
     }
 
     fn tell(&self, ui: &Ui, list: Id, row: &Response) {
-        let package = self.package.map(|name| format!("{}: ", told(name)));
+        let package = self.package.map(|name| format!("{}, ", told_start(name)));
+        let colon = if self.package.is_some() { ": " } else { ", " };
         let understood = if self.walk.understood() {
             ", understood"
         } else {
             ""
         };
         let told = format!(
-            "{}, {}, {}{}{understood}",
+            "{}, {}{}{colon}{}{understood}",
             self.number,
-            self.title,
             package.unwrap_or_default(),
+            self.title,
             self.holds(),
         );
         row.widget_info(|| WidgetInfo::labeled(Role::ListBoxOption, true, &told));
@@ -333,6 +357,7 @@ fn explanation(panes: &mut Panes, ui: &mut Ui, stops: &mut Vec<Id>) {
     let words = |text, size, color| fit(plain(text, look::text(size), color), width, usize::MAX);
     let none = words(words::NO_EXPLANATION, 14.0, look::TEXT);
     write(ui, none, words::NO_EXPLANATION);
+    write(ui, words(words::SEND, 13.0, look::TEXT), words::SEND);
     let message = words(words::MESSAGE, 13.0, look::SECONDARY_TEXT);
     write(ui, message, words::MESSAGE);
     ui.horizontal(|ui| {

@@ -227,7 +227,7 @@ fn no_part_of_the_name_of_a_plate_stands_on_a_block_or_on_a_higher_plate() {
             counts[usize::from(is_right != (angle.turn > 5.0))] += 1;
         }
     }
-    assert_eq!(counts, [[163, 46, 38], [113, 47, 87], [216, 12, 19]]);
+    assert_eq!(counts, [[163, 46, 38], [113, 47, 87], [210, 12, 25]]);
 }
 
 #[test]
