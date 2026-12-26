@@ -4,8 +4,8 @@
 mod insides;
 
 use core_rules::inside::{
-    CodeText, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideError, InsideParts,
-    Symbol, Way,
+    Call, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideError,
+    InsideParts, Place, Symbol, Way,
 };
 use core_rules::model::LineNumber;
 use insides::{
@@ -139,18 +139,21 @@ fn claims_for_routed_before_565_can_be_written_down_and_read_back() {
     let left_out: Vec<_> = inside
         .left_out()
         .iter()
-        .map(|call| (call.place.line.get(), call.text.as_str()))
+        .map(|call| {
+            let (line, column) = (call.place.line.get(), call.place.column.get());
+            (line, column, call.name.as_str(), call.text.as_str())
+        })
         .collect();
     let expected = [
-        (466, "spec . required_scope ( )"),
-        (468, "Err ( … )"),
-        (470, "spec . name ( )"),
-        (470, "spec . name ( ) . motif ( )"),
-        (483, "ctx . issuer . clone ( )"),
-        (484, "audience . clone ( )"),
-        (485, "ctx . subject . clone ( )"),
-        (486, "ctx . grant . clone ( )"),
-        (490, "ctx . request . clone ( )"),
+        (466, 24, "required_scope", "spec . required_scope ( )"),
+        (468, 15, "Err", "Err ( … )"),
+        (470, 24, "name", "spec . name ( )"),
+        (470, 31, "motif", "spec . name ( ) . motif ( )"),
+        (483, 27, "clone", "ctx . issuer . clone ( )"),
+        (484, 27, "clone", "audience . clone ( )"),
+        (485, 29, "clone", "ctx . subject . clone ( )"),
+        (486, 25, "clone", "ctx . grant . clone ( )"),
+        (490, 29, "clone", "ctx . request . clone ( )"),
     ];
     assert_eq!(left_out, expected);
     let in_steps: usize = inside.in_order().map(|step| step.calls.len()).sum();
@@ -412,16 +415,50 @@ fn a_step_uses_only_what_goes_in_and_steps_above_it() {
 }
 
 #[test]
-fn one_wrong_source_among_right_ones_is_refused() {
-    let wrong = InnerStep {
-        uses: [input(1), input(2), from_step(1), from_step(2)].into(),
-        ..cube(2)
+fn one_wrong_source_among_right_ones_is_refused_wherever_it_stands() {
+    for used in [input(3), from_step(2)] {
+        let wrong = InnerStep {
+            uses: [input(1), input(2), from_step(1), used].into(),
+            ..cube(2)
+        };
+        let line = line(20);
+        let error = InsideError::UsesWhatIsNotAbove { line, used };
+        assert_eq!(refused(vec![cube(1), wrong]), error);
+    }
+}
+
+#[test]
+fn what_is_wrong_in_the_last_of_many_steps_is_refused() {
+    let nameless = InnerStep {
+        name: text(""),
+        ..cube(9)
     };
-    let error = InsideError::UsesWhatIsNotAbove {
-        line: line(20),
-        used: from_step(2),
+    let steps = (1..9).map(cube).chain([nameless]).collect();
+    assert_eq!(refused(steps), InsideError::EmptyText { line: line(90) });
+}
+
+#[test]
+fn a_call_without_a_name_is_refused_with_its_line_in_a_step_and_in_the_list() {
+    let call = |name: &str, at: u32| Call {
+        place: Place {
+            line: line(at),
+            column: Column::new(4),
+        },
+        name: text(name),
+        text: text("f ( )"),
     };
-    assert_eq!(refused(vec![cube(1), wrong]), error);
+    let error = InsideError::EmptyText { line: line(12) };
+    for (_, steps) in everywhere(|number| InnerStep {
+        calls: vec![call("f", 11), call("", 12)],
+        ..cube(number)
+    }) {
+        assert_eq!(refused(steps), error);
+    }
+    let left_out = InsideParts {
+        left_out: vec![call("f", 11), call("", 12)],
+        ..parts(vec![cube(1)])
+    };
+    assert_eq!(made(left_out), Err(error));
 }
 
 #[test]
@@ -443,6 +480,7 @@ fn a_part_of_a_text_is_equal_to_the_same_text_on_its_own_and_lies_in_the_same_me
     let inner = chain.part(10..chain.as_str().len() - 2).unwrap();
     assert_eq!(inner, text("x . a ( ) . b ( )"));
     assert_ne!(inner, chain);
+    assert_ne!(inner, text("x . a ( ) . c ( )"));
     let first = inner.part(0..9).unwrap();
     assert_eq!(first.as_str(), "x . a ( )");
     assert_eq!(first.shown(), "x . a ( )");

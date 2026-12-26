@@ -1,13 +1,14 @@
 use super::order::in_order;
-use super::{CodeText, InnerStep, InsideError, InsideParts, Source, Symbol};
+use super::{Call, CodeText, InnerStep, InsideError, InsideParts, Source, Symbol};
 use crate::model::{LineNumber, LineRange};
 
-/// Refuses the first thing that is wrong: in the steps in their order, and then in what goes in
-/// and out.
+/// Refuses the first thing that is wrong: in the steps in their order, then in the calls that
+/// were left out, and then in what goes in and out.
 pub(super) fn check(function: LineRange, parts: &InsideParts) -> Result<(), InsideError> {
     for (step, expected) in in_order(&parts.steps).zip(1..) {
         check_step(step, expected, parts.takes.len())?;
     }
+    check_calls(&parts.left_out)?;
     let inputs = parts.takes.iter();
     let texts = inputs.flat_map(|input| [Some(&input.name), input.written_type.as_ref()]);
     refuse_empty(function.first(), texts.flatten().chain(&parts.gives))
@@ -35,6 +36,7 @@ fn check_step(step: &InnerStep, expected: u32, inputs: usize) -> Result<(), Insi
         (Symbol::Diamond, false) | (_, true) => {}
         (_, false) => return Err(InsideError::WaysWithoutDiamond { line }),
     }
+    check_calls(&step.calls)?;
     let is_above = |source: &Source| match source {
         Source::Input(input) => input.get() as usize <= inputs,
         Source::Step(other) => *other < step.number,
@@ -46,6 +48,12 @@ fn check_step(step: &InnerStep, expected: u32, inputs: usize) -> Result<(), Insi
         }),
         None => Ok(()),
     }
+}
+
+fn check_calls(calls: &[Call]) -> Result<(), InsideError> {
+    calls
+        .iter()
+        .try_for_each(|call| refuse_empty(call.place.line, [&call.name]))
 }
 
 fn refuse_empty<'a>(

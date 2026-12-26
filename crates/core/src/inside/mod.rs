@@ -52,7 +52,7 @@ pub struct Inside(InsideParts);
 
 impl Inside {
     /// Goes through the steps in the order of their numbers and refuses the first thing that is
-    /// wrong, then looks at what goes in and out.
+    /// wrong, then looks at the calls that were left out, and at what goes in and out.
     ///
     /// `function` is the lines from the Function's signature to its end. A refusal is a mistake
     /// of whoever took the Function apart (D-125).

@@ -10,7 +10,8 @@ pub enum InsideError {
     /// A name, an answer or a Type is there and has no text.
     #[error("a name, an answer or a Type on line {} is empty", line.get())]
     EmptyText {
-        /// The line of the step, or the Function's first for what goes in or comes out.
+        /// The line of the step or the call, or the Function's first for what goes in or comes
+        /// out.
         line: LineNumber,
     },
     /// Only a diamond has ways.
