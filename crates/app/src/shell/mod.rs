@@ -64,7 +64,7 @@ pub trait AskShell: Ask {
 
 /// Tells one ask from another. A later one is greater.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Asked(u64);
+pub struct Asked(pub(crate) u64);
 
 /// All that the window shows.
 pub struct Shell {

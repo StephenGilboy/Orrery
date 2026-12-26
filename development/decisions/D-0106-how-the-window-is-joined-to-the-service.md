@@ -4,7 +4,7 @@ What joins the window to the service and the Narrator's socket, where D-92 to D-
 
 **Threads.** The window never waits. Everything it asks for but a diff goes to one thread, in the order asked. That thread starts and calls off openings and runs the commands of the Walkthrough. Everything else, and the work of each opening, gets a thread of its own, since a checkout can block for good. If the system gives none, the thread that takes the asks does the work itself. A second thread reads the diffs, one at a time, and passes over all but the newest ask. A Repository that opens gets a new one. In a checkout that hangs, `Try again` waits behind the diff that hangs.
 
-**Answers** wake the window. Before each frame, and while the window is hidden too, it takes all that have come, and the newest state before them. Whatever the Narrator does shows that way, however much of it comes at once.
+**Answers** wake the window. Before each frame, and while the window is hidden too, it takes all that have come, and then the newest state. Whatever the Narrator does shows that way, however much of it comes at once.
 
 **A press on `Understood`** is about what the button showed when it was drawn last before the press. If the Marker goes to another Step before the press ends, also if it comes back, nothing is marked or cleared, and you press again. A Marker that has moved and is drawn before you press counts as seen. A key held down counts once on the three buttons of the steps.
 

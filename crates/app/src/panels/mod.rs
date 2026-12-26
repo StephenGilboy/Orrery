@@ -246,8 +246,8 @@ impl Panes {
         }
     }
 
-    /// Takes the answer to a command, after [`Self::update`] with the state that it led to. One
-    /// about another Pull request is dropped.
+    /// Takes the answer to a command. [`Self::update`] has to be called with the state that it led
+    /// to before anything is drawn. One about another Pull request is dropped.
     pub fn answered(&mut self, of: &PullRequestId, answer: Result<(), CommandError>) {
         if of == self.state.id() {
             self.is_waiting = false;

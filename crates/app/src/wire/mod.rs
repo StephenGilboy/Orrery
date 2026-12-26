@@ -1,1 +1,433 @@
-//! What joins the window to `service`.
+//! What joins the window to `service` and to the Narrator's socket (D-106).
+//!
+//! The window never waits. What it asks for is done on other threads, and what comes back is
+//! given to the [`Shell`] before the next frame.
+
+mod newest;
+mod running;
+mod threads;
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use service::api::{Command, CommitId, PullRequestId, Service};
+
+use crate::panels::{Ask, DiffAsk};
+use crate::shell::{AskShell, Asked, NoChooser, Shell};
+use newest::Newest;
+use threads::{Job, aside};
+
+pub use running::Running;
+
+/// What the [`Service`] calls after each command.
+pub type Listener = Box<dyn Fn() + Send + Sync>;
+
+/// Lets you choose a folder, and returns once you have.
+pub type Choose = Box<dyn Fn() -> Result<Option<PathBuf>, NoChooser> + Send + Sync>;
+
+/// What came back, given to the Shell.
+type Answer = Box<dyn FnOnce(&mut Shell, &mut dyn AskShell) + Send>;
+
+/// Takes what the window asks for, and has the answers.
+pub struct Wire {
+    /// To the thread that takes the asks in turn.
+    asks: Sender<Job>,
+    diffs: Arc<Newest<DiffAsk>>,
+    choose: Arc<Choose>,
+    service: Service,
+    back: Back,
+    answers: Receiver<Answer>,
+    /// Whether the open Pull request may be another than it was, or its Walkthrough.
+    is_changed: Arc<AtomicBool>,
+}
+
+/// The way back to the window, from any thread.
+#[derive(Clone)]
+struct Back {
+    answers: Sender<Answer>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Back {
+    fn give(&self, answer: impl FnOnce(&mut Shell, &mut dyn AskShell) + Send + 'static) {
+        // If the window is gone, nobody waits for it.
+        let _ = self.answers.send(Box::new(answer));
+        (self.wake)();
+    }
+}
+
+impl Wire {
+    /// Joins the service that is made with this listener. `wake` has the next frame drawn, from
+    /// any thread. It fails if the system gives no threads.
+    pub fn new(
+        service: impl FnOnce(Listener) -> Service,
+        choose: Choose,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        let is_changed = Arc::<AtomicBool>::default();
+        let (changed, woken) = (is_changed.clone(), wake.clone());
+        let service = service(Box::new(move || {
+            changed.store(true, Ordering::SeqCst);
+            woken();
+        }));
+        let (answers, answered) = channel();
+        let wire = Self {
+            asks: threads::in_turn("asks")?,
+            diffs: Arc::default(),
+            choose: Arc::new(choose),
+            service,
+            back: Back { answers, wake },
+            answers: answered,
+            is_changed,
+        };
+        wire.reader().start()?;
+        Ok(wire)
+    }
+
+    /// Opens what was open last, if anything was.
+    pub fn reopen(&self) {
+        let (service, back) = self.both();
+        self.ask_aside(move || {
+            if let Some(last) = service.last_opened() {
+                let head = last.pull_request.map(|id| id.head);
+                back.give(move |shell, ask| shell.reopen(&last.repository, head, ask));
+            }
+        });
+    }
+
+    /// Gives the Shell all that has come, and then the state as it is now, which can be newer than
+    /// that of a Pull request that has opened. This has to be called before each frame, and
+    /// whenever `wake` was.
+    pub fn deliver(&mut self, shell: &mut Shell) {
+        let answers: Vec<_> = self.answers.try_iter().collect();
+        let is_changed = self.is_changed.swap(false, Ordering::SeqCst);
+        if !is_changed && answers.is_empty() {
+            return;
+        }
+        for answer in answers {
+            answer(shell, self);
+        }
+        if let Some(state) = self.service.pull_request() {
+            shell.update(state);
+        }
+    }
+
+    fn both(&self) -> (Service, Back) {
+        (self.service.clone(), self.back.clone())
+    }
+
+    /// Does this in its turn. It has to be over in a few seconds.
+    fn ask(&self, job: impl FnOnce() + Send + 'static) {
+        // The thread is there as long as the wire is, unless something panicked on it.
+        let _ = self.asks.send(Box::new(job));
+    }
+
+    /// Does this on a thread of its own, since a checkout can block for good.
+    fn ask_aside(&self, job: impl FnOnce() + Send + 'static) {
+        self.ask(|| aside(job));
+    }
+
+    fn reader(&self) -> Reader {
+        let (service, back) = self.both();
+        let diffs = self.diffs.clone();
+        Reader {
+            diffs,
+            service,
+            back,
+        }
+    }
+}
+
+impl Drop for Wire {
+    fn drop(&mut self) {
+        self.diffs.close();
+    }
+}
+
+impl Ask for Wire {
+    fn walk(&mut self, of: &PullRequestId, command: Command) {
+        let ((service, back), of) = (self.both(), of.clone());
+        self.ask(move || {
+            let answer = service.walk(&of, command).map(|_| ());
+            back.give(move |shell, _| shell.answered(&of, answer));
+        });
+    }
+
+    fn diff(&mut self, wanted: &DiffAsk) {
+        self.diffs.put(wanted.clone());
+    }
+}
+
+impl AskShell for Wire {
+    fn choose_folder(&mut self) {
+        let (choose, back) = (self.choose.clone(), self.back.clone());
+        self.ask_aside(move || {
+            let folder = choose();
+            back.give(|shell, ask| shell.chosen(folder, ask));
+        });
+    }
+
+    fn open_repository(&mut self, asked: Asked, checkout: &Path) {
+        let ((service, back), reader) = (self.both(), self.reader());
+        let checkout = checkout.to_owned();
+        self.ask(move || {
+            let started = service.start_repository(&checkout);
+            aside(move || {
+                let answer = started.run();
+                if answer.is_ok() {
+                    // The one there is may wait for the checkout before. If the system gives no
+                    // other, it stays.
+                    let _ = reader.start();
+                }
+                back.give(move |shell, ask| shell.repository_opened(asked, &checkout, answer, ask));
+            });
+        });
+    }
+
+    fn history(&mut self, asked: Asked) {
+        let (service, back) = self.both();
+        self.ask_aside(move || {
+            let answer = service.history(None);
+            back.give(move |shell, _| shell.listed(asked, answer));
+        });
+    }
+
+    fn find(&mut self, asked: Asked, text: &str) {
+        let ((service, back), text) = (self.both(), text.to_owned());
+        self.ask_aside(move || {
+            let answer = service.find_commit(&text);
+            back.give(move |shell, ask| shell.found(asked, answer, ask));
+        });
+    }
+
+    fn open_pull_request(&mut self, asked: Asked, head: &CommitId) {
+        let ((service, back), head) = (self.both(), head.clone());
+        self.ask(move || match service.start_pull_request(&head) {
+            Ok(started) => aside(move || {
+                let answer = started.run();
+                back.give(move |shell, ask| shell.pull_request_opened(asked, answer, ask));
+            }),
+            Err(error) => {
+                back.give(move |shell, ask| shell.pull_request_opened(asked, Err(error), ask));
+            }
+        });
+    }
+
+    fn last_run(&mut self, asked: Asked) {
+        let (service, back) = self.both();
+        self.ask_aside(move || {
+            let run = service.last_run();
+            back.give(move |shell, _| shell.last_run(asked, run));
+        });
+    }
+
+    fn call_off(&mut self) {
+        let service = self.service.clone();
+        self.ask(move || service.call_off());
+    }
+}
+
+/// Reads the diffs, one at a time, because one can take hundreds of megabytes (D-94).
+struct Reader {
+    diffs: Arc<Newest<DiffAsk>>,
+    service: Service,
+    back: Back,
+}
+
+impl Reader {
+    /// Reads from now on, in place of the one before.
+    fn start(self) -> io::Result<()> {
+        threads::start("diff", move || {
+            self.diffs.take_each(|wanted| self.read(wanted));
+        })
+    }
+
+    fn read(&self, wanted: DiffAsk) {
+        let DiffAsk {
+            of,
+            step,
+            hidden,
+            extent,
+        } = &wanted;
+        let answer = self.service.diff(*step, hidden, *extent);
+        // If another Pull request is open by now, the window is about to have that one.
+        let is_of_it = match &answer {
+            Ok(diff) => diff.pull_request == *of,
+            Err(_) => self
+                .service
+                .pull_request()
+                .is_some_and(|state| state.id() == of),
+        };
+        if is_of_it {
+            self.back.give(move |shell, _| shell.read(&wanted, answer));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    use std::sync::atomic::AtomicU32;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use service::api::{Extent, StepNumber};
+    use service::fixtures::PullRequestFixture;
+    use service::folder::DataFolder;
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    /// A wire to a service with nothing open, and how often it woke. Unlike in a window, nothing
+    /// else is going on.
+    fn joined(name: &str, check: impl FnOnce(Wire, Service, &PullRequestFixture, &AtomicU32)) {
+        let fixture = PullRequestFixture::new().unwrap();
+        let folder = std::env::temp_dir().canonicalize().unwrap().join(name);
+        // An earlier run that was stopped may have left it.
+        let _ = std::fs::remove_dir_all(&folder);
+        let data = DataFolder::at(&folder).unwrap();
+        let made = RefCell::new(None);
+        let woken = Arc::<AtomicU32>::default();
+        let count = woken.clone();
+        let wire = Wire::new(
+            |listener| {
+                let service = Service::new(data, listener);
+                made.replace(Some(service.clone()));
+                service
+            },
+            Box::new(|| Err(NoChooser)),
+            move || {
+                count.fetch_add(1, Ordering::SeqCst);
+            },
+        );
+        let service = made.take().unwrap();
+        check(wire.unwrap(), service, &fixture, &woken);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The same with the Pull request of the fixture open.
+    fn quiet(name: &str, check: impl FnOnce(Wire, Service, &PullRequestId, &AtomicU32)) {
+        joined(name, |wire, service, fixture, woken| {
+            let folder = fixture.repository.folder();
+            service.open_repository(folder).unwrap();
+            let state = service.open_pull_request(&fixture.head).unwrap();
+            check(wire, service, state.id(), woken);
+        });
+    }
+
+    fn step(number: u32) -> StepNumber {
+        StepNumber::new(number).unwrap()
+    }
+
+    #[test]
+    fn whatever_the_narrator_does_wakes_the_window() {
+        quiet("orrery-wire1", |_wire, service, id, woken| {
+            let before = woken.load(Ordering::SeqCst);
+            service.walk(id, Command::MoveMarker(step(2))).unwrap();
+            assert_eq!(woken.load(Ordering::SeqCst), before + 1);
+        });
+    }
+
+    #[test]
+    fn a_diff_of_a_pull_request_that_is_not_open_any_more_is_dropped() {
+        quiet("orrery-wire2", |wire, _, id, _| {
+            let other = PullRequestId {
+                base: id.head.clone(),
+                head: id.base.clone(),
+            };
+            // One that can be read, and one that can't.
+            for number in [1, 9] {
+                for (of, count) in [(&other, 0), (id, 1)] {
+                    wire.reader().read(DiffAsk {
+                        of: of.clone(),
+                        step: step(number),
+                        hidden: BTreeSet::new(),
+                        extent: Extent::Context,
+                    });
+                    assert_eq!(wire.answers.try_iter().count(), count, "Step {number}");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn openings_and_what_calls_them_off_start_in_the_order_they_are_asked_for() {
+        joined("orrery-wire4", |mut wire, service, fixture, _| {
+            let folder = fixture.repository.folder();
+            service.open_repository(folder).unwrap();
+            let both = |wire: &Wire| {
+                for _ in 0..2 {
+                    // It would go to the Shell, which isn't what this is about.
+                    drop(wire.answers.recv_timeout(LIMIT).unwrap());
+                }
+            };
+            for round in 0..60 {
+                wire.open_repository(Asked(1), folder);
+                if round % 2 == 0 {
+                    wire.call_off();
+                }
+                wire.open_pull_request(Asked(2), &fixture.head);
+                both(&wire);
+                assert!(service.pull_request().is_some(), "round {round}");
+
+                wire.open_pull_request(Asked(3), &fixture.head);
+                wire.call_off();
+                wire.open_repository(Asked(4), folder);
+                both(&wire);
+                assert!(service.pull_request().is_none(), "round {round}");
+            }
+        });
+    }
+
+    #[test]
+    fn nothing_is_done_on_the_thread_that_asks() {
+        quiet("orrery-wire5", |mut wire, _, id, _| {
+            let (tell, told) = channel();
+            let aside = tell.clone();
+            wire.ask(move || tell.send(thread::current().id()).unwrap());
+            wire.ask_aside(move || aside.send(thread::current().id()).unwrap());
+            for _ in 0..2 {
+                assert_ne!(told.recv_timeout(LIMIT).unwrap(), thread::current().id());
+            }
+            // A command waits for what was asked before it, and whoever asks doesn't.
+            let (let_go, held) = channel::<()>();
+            wire.ask(move || held.recv_timeout(LIMIT).unwrap());
+            wire.walk(id, Command::MoveMarker(step(2)));
+            assert_eq!(wire.answers.try_iter().count(), 0);
+            let_go.send(()).unwrap();
+            drop(wire.answers.recv_timeout(LIMIT).unwrap());
+        });
+    }
+
+    #[test]
+    fn a_pull_request_that_cannot_even_start_is_answered() {
+        joined("orrery-wire6", |mut wire, _, fixture, _| {
+            wire.open_pull_request(Asked(1), &fixture.head);
+            drop(wire.answers.recv_timeout(LIMIT).unwrap());
+        });
+    }
+
+    #[test]
+    fn its_threads_end_with_it() {
+        quiet("orrery-wire3", |wire, _, _, _| {
+            // The thread for the diffs has the one, that for the asks the other.
+            let diffs = Arc::downgrade(&wire.diffs);
+            let mark = Arc::<Mutex<()>>::default();
+            let asks = Arc::downgrade(&mark);
+            wire.ask(move || drop(mark));
+            drop(wire);
+            let since = Instant::now();
+            while diffs.upgrade().is_some() || asks.upgrade().is_some() {
+                assert!(since.elapsed() < LIMIT);
+                thread::yield_now();
+            }
+        });
+    }
+}

@@ -1,7 +1,7 @@
 ---
 id: FU-0068
 picked_up_by: "APP-0005"
-status: "open"
+status: "done"
 ---
 
 The window's shell (APP-0004) numbers its asks and goes by these numbers when an answer comes late (D-97). The service has numbers of its own (D-92), which it gives when a call starts. Both agree only if the opening of a Repository, the opening of a Pull request and a call off start in the service in the order the window asked for them. Otherwise the window can show one Repository while the service has another open.
