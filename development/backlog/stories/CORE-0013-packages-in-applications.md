@@ -3,6 +3,7 @@ id: CORE-0013
 context: core
 epic: CORE
 title: Packages in Applications
+status: done
 type: domain
 wave: 16
 branch: story/CORE-0013-packages-in-applications
