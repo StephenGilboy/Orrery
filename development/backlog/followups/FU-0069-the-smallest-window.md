@@ -1,7 +1,7 @@
 ---
 id: FU-0069
 picked_up_by: "APP-0005"
-status: "open"
+status: "done"
 ---
 
 The steps have 40% of a narrow window (D-97). Below about 800 wide their buttons don't fit: at 700, `Understood` ends 18 beyond its pane and is cut there. The keys still work, and nothing fails at any size.

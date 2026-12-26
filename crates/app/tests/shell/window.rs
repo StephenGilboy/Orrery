@@ -430,6 +430,28 @@ impl Window {
             .collect()
     }
 
+    /// Every button is in the window, with none over another. Gives how many there are.
+    pub fn assert_buttons_whole(&self) -> usize {
+        let buttons = self.harness.query_all_by_role(Role::Button);
+        // This one is at the end of what scrolls.
+        let is_fixed = |button: &Node<'_>| {
+            button.accesskit_node().label().as_deref() != Some("Copy the message")
+        };
+        let places = buttons.filter(is_fixed).map(|button| button.rect());
+        let places: Vec<_> = places.collect();
+        let window = self.harness.ctx.content_rect();
+        for (at, place) in places.iter().enumerate() {
+            assert!(
+                window.contains_rect(*place),
+                "{place} of {:?}",
+                self.buttons()
+            );
+            let mut others = places[at + 1..].iter();
+            assert!(!others.any(|other| other.intersects(*place)), "{place}");
+        }
+        places.len()
+    }
+
     /// Clicks a row of the list.
     pub fn click_row(&mut self, name: &str) {
         self.harness
