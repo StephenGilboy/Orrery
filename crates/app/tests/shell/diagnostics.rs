@@ -138,7 +138,7 @@ mod what_it_shows {
 
     #[test]
     fn one_of_each_and_less_than_a_millisecond_have_their_own_words() {
-        let mut one = run(vec![problem("a", "b", 1)]);
+        let mut one = run(vec![problem("a", "b", 2)]);
         one.run.git = GitRun {
             duration: Duration::from_micros(999),
             files: FileCount::new(1),
@@ -158,6 +158,7 @@ mod what_it_shows {
         ] {
             assert!(window.tells(told), "{told}: {:?}", window.told());
         }
+        assert_eq!(window.problems(), ["a: b, 2 times"]);
     }
 
     #[test]
@@ -225,9 +226,13 @@ mod asking {
         window.asked();
         let asked = window.open_diagnostics();
         window.ran(asked, Some(run(two())));
+        window.press(Key::Tab);
+        assert_eq!(window.focused().as_deref(), Some("Problems"));
         window.pull_request(late, Ok(pull_request("Two (#129)", 'c')));
         let asked = window.last_run_asked();
         assert!(window.is_on_diagnostics() && window.tells(READING));
+        assert_eq!(window.focused().as_deref(), Some(CLOSE));
+        assert!(window.has_a_ring());
         window.ran(asked, Some(run(vec![])));
         assert!(window.tells("Nothing was left out."));
         window.click(CLOSE);

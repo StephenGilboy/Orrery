@@ -162,6 +162,8 @@ impl Shell {
         self.update_dismissed();
         if self.diagnostics.is_some() {
             self.diagnostics = Some(self.new_diagnostics(ask));
+            // The problems may have the focus, and they are gone until the answer is there.
+            self.focus_due = Some(Focus::Main);
         }
         if self.take_wanted(asked).is_some() {
             self.typed.clear();
