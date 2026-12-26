@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use service::map::{Block, BlockId, Scene};
+use service::map::{Block, BlockId, BlockState, Kind, Scene};
 use service::steps::StepNumber;
 
 use super::CurrentStep;
@@ -13,24 +13,37 @@ use super::CurrentStep;
 pub(super) struct InStep {
     pub(super) number: StepNumber,
     blocks: BTreeSet<BlockId>,
+    /// Those that you read changed code of. A Package can be in the Step for its tests alone.
+    read: BTreeSet<BlockId>,
 }
 
 impl InStep {
     pub(super) fn new(scene: &Scene, step: &CurrentStep) -> Self {
         let files: BTreeSet<_> = step.files.iter().collect();
-        let mut blocks = BTreeSet::new();
+        let (mut blocks, mut read) = (BTreeSet::new(), BTreeSet::new());
         for block in &scene.blocks {
             let parent = block.parent.as_ref();
             if files.contains(&block.id) {
                 blocks.extend(parent.cloned());
-                blocks.insert(block.id.clone());
-            } else if parent.is_some_and(|parent| files.contains(parent)) {
-                blocks.insert(block.id.clone());
+                if matches!(
+                    block.state,
+                    BlockState::File {
+                        kind: Kind::Code,
+                        ..
+                    }
+                ) {
+                    read.extend(parent.cloned());
+                }
+            } else if !parent.is_some_and(|parent| files.contains(parent)) {
+                continue;
             }
+            blocks.insert(block.id.clone());
+            read.insert(block.id.clone());
         }
         Self {
             number: step.number,
             blocks,
+            read,
         }
     }
 
@@ -38,4 +51,12 @@ impl InStep {
     pub(super) fn has(&self, block: &Block) -> bool {
         self.blocks.contains(&block.id)
     }
+
+    /// Whether you read this File or Function in the Step, or changed code of this Package.
+    pub(super) fn is_read(&self, block: &Block) -> bool {
+        self.read.contains(&block.id)
+    }
 }
+
+#[cfg(test)]
+mod tests;

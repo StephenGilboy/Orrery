@@ -1,5 +1,7 @@
 //! Where the names stand, without a window.
 
+use std::collections::BTreeSet;
+
 use egui::{Context, Pos2, RawInput, Rect, Shape, pos2, vec2};
 use service::map::{Block, BlockState, Kind, PackageState, PlateName, Scene};
 use service::steps::StepNumber;
@@ -8,8 +10,9 @@ use super::super::camera::{Angle, overlap};
 use super::super::{CurrentStep, scenes};
 use super::*;
 
+/// The map in the pane of the design page, 580 by 840, below two rows of legend.
 const PANE: Rect = Rect {
-    min: pos2(12.0, 52.0),
+    min: pos2(12.0, 72.0),
     max: pos2(568.0, 738.0),
 };
 
@@ -65,11 +68,20 @@ fn drawn_by(
     texts.collect()
 }
 
-/// The names of the Blocks beside the outlines that are drawn, with no change hidden.
+/// How each Block of #565 is drawn in this Step, with no change hidden.
+fn looks_of(scene: &Scene, number: u32) -> Vec<Look> {
+    let step = step_of_565(scene, number);
+    let blocks = scene.blocks.iter();
+    blocks
+        .map(|block| Look::of(block, &step, &BTreeSet::new()))
+        .collect()
+}
+
+/// The names of the Blocks of #565 beside the outlines that are drawn, in the first Step.
 fn of_blocks_of(painter: &Painter, scene: &Scene, camera: &Camera, front: &Front<'_>, zoom: f32) {
-    let none = BTreeSet::new();
-    let widths = outlines(painter, scene, camera, &none);
-    of_blocks(painter, scene, camera, front, &none, &widths, zoom);
+    let looks = looks_of(scene, 1);
+    let widths = outlines(painter, scene, camera, &looks);
+    of_blocks(painter, scene, camera, front, &looks, &widths, zoom);
 }
 
 /// Every angle that the camera allows, in the steps of the keys.
@@ -89,7 +101,7 @@ const LIMITS: [[f64; 2]; 4] = [[-45.0, 20.0], [-45.0, 80.0], [45.0, 20.0], [45.0
 fn a_name_on_a_turned_map_runs_along_its_row_and_is_inside_the_top_of_its_block() {
     let scene = scenes::pull_request_565();
     // From level there is hardly room for any, and from steep a sheet covers some.
-    let counts = [4, 33, 3, 33, 36, 51];
+    let counts = [4, 33, 3, 33, 35, 51];
     let angles = LIMITS.into_iter().chain([[45.0, 50.0], [-10.0, 50.0]]);
     for ([turn, steepness], count) in angles.zip(counts) {
         let angle = at(turn, steepness);
@@ -227,7 +239,7 @@ fn no_part_of_the_name_of_a_plate_stands_on_a_block_or_on_a_higher_plate() {
             counts[usize::from(is_right != (angle.turn > 5.0))] += 1;
         }
     }
-    assert_eq!(counts, [[163, 46, 38], [113, 47, 87], [210, 12, 25]]);
+    assert_eq!(counts, [[161, 47, 39], [113, 47, 87], [210, 12, 25]]);
 }
 
 #[test]
@@ -406,9 +418,11 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
     let context = Context::default();
     context.set_fonts(look::fonts());
     at_eight(&context, "a");
-    let is_code = |block: &&Block| Look::of(block, &BTreeSet::new()) == Look::Changed;
-    let code: Vec<_> = scene.blocks.iter().filter(is_code).collect();
-    let mut names: Vec<_> = code.iter().map(|block| block.label.full()).collect();
+    let looks = looks_of(&scene, 1);
+    let is_code = |look: &Look| matches!(look, Look::Changed { .. });
+    let code = scene.blocks.iter().zip(&looks);
+    let code = code.filter(|(_, look)| is_code(look));
+    let mut names: Vec<_> = code.map(|(block, _)| block.label.full()).collect();
     names.sort_unstable();
     assert_eq!(
         names,
@@ -419,7 +433,9 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
             "crates/counterpoint/src/calls.rs"
         ]
     );
-    let mut counts = [0; 3];
+    // Of the names, and of the one with a word above it.
+    let (mut counts, mut with_a_word) = ([0; 5], [0; 5]);
+    let mut alone = 0;
     for (angle, zoom) in all_angles().flat_map(|angle| [(angle, 1.0), (angle, 2.0)]) {
         let whole = Camera::whole(&scene, angle, Camera::distance(&scene), PANE);
         let camera = whole.larger(zoom, PANE.center(), pos2(1000.0, 1000.0));
@@ -429,7 +445,7 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
             // As wide as all of the map, so that no Block is out of it.
             let all = Rect::from_min_size(Pos2::ZERO, vec2(2000.0, 2000.0));
             let painter = ui.painter().with_clip_rect(all);
-            widths = outlines(&painter, &scene, &camera, &BTreeSet::new());
+            widths = outlines(&painter, &scene, &camera, &looks);
             of_blocks_of(&painter, &scene, &camera, &front, zoom);
         });
         output.textures_delta.clear();
@@ -438,19 +454,16 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
                 texts.push(text.galley.text().to_owned());
             }
         }
-        for (block, width) in scene.blocks.iter().zip(&widths) {
-            let look = Look::of(block, &BTreeSet::new());
-            if look != Look::Changed {
+        for ((block, look), width) in scene.blocks.iter().zip(&looks).zip(&widths) {
+            if !is_code(look) {
                 assert_eq!(*width, look.outline().width, "{}", block.label.full());
                 continue;
             }
-            let text = block.label.lines().collect::<Vec<_>>().join("\n");
-            let size = at_eight(&context, &text);
             let [top, ..] = camera.faces(&scene, block);
             let middle = camera.middle_of(&scene, block);
             let half = |i: usize| top[i] + (top[(i + 1) % 4] - top[i]) / 2.0;
-            let has_room = |line: f32| {
-                let size = size + Vec2::splat(2.0 * line);
+            let has_room = |text: &str, line: f32| {
+                let size = at_eight(&context, text) + Vec2::splat(2.0 * line);
                 if angle.turn.abs() <= 5.0 {
                     size.x <= half(1).x - half(3).x && size.y <= half(2).y - half(0).y
                 } else {
@@ -463,18 +476,28 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
                         })
                 }
             };
-            let expected = match (has_room(3.0), has_room(2.0)) {
-                (true, _) => 0,
-                (false, true) => 1,
-                (false, false) => 2,
+            let name = block.label.lines().collect::<Vec<_>>().join("\n");
+            let word = format!("comment\n{name}");
+            let full = block.label.full();
+            let is_comment = full == "claims_for_call";
+            let expected = match () {
+                () if is_comment && has_room(&word, 3.0) => 0,
+                () if is_comment && has_room(&word, 2.0) => 1,
+                () if has_room(&name, 3.0) => 2,
+                () if has_room(&name, 2.0) => 3,
+                () => 4,
             };
-            counts[expected] += 1;
-            let name = block.label.full();
+            if is_comment {
+                with_a_word[expected] += 1;
+            } else {
+                counts[expected] += 1;
+            }
             assert_eq!(
                 *width,
-                [3.0, 2.0, 3.0][expected],
-                "{name} at {angle:?}, {zoom}"
+                [3.0, 2.0, 3.0, 2.0, 3.0][expected],
+                "{full} at {angle:?}, {zoom}"
             );
+            let there = [&word, &name].map(|text| texts.contains(text));
             let nothing_covers_it = (0..=20).all(|x| {
                 (0..=20).all(|y| {
                     let [x, y] = [x, y].map(|i| 0.02 + 0.048 * i as f32);
@@ -484,17 +507,24 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
                     seen.is_some_and(|seen| seen.id == block.id)
                 })
             });
-            if nothing_covers_it || expected == 2 {
-                assert_eq!(
-                    texts.contains(&text),
-                    expected < 2,
-                    "{name} at {angle:?}, {zoom}"
-                );
+            if nothing_covers_it || expected == 4 {
+                let should = [expected < 2, expected == 2 || expected == 3];
+                assert_eq!(there, should, "{full} at {angle:?}, {zoom}");
             }
+            // Something covers a part of the two, but not of the name.
+            alone += usize::from(expected < 2 && there == [false, true]);
+            // Never both, and never the word without room for it.
+            assert!(
+                !(there[0] && (there[1] || expected >= 2)),
+                "{full} at {angle:?}"
+            );
         }
     }
-    // Room beside the full width, only beside the narrower one, and beside neither.
-    assert_eq!(counts, [1833, 37, 106]);
+    // Word and name beside the full width, and beside the narrower one; the name alone beside
+    // each; and neither.
+    assert_eq!(counts, [0, 0, 1326, 42, 114]);
+    assert_eq!(with_a_word, [449, 16, 14, 7, 8]);
+    assert_eq!(alone, 9);
 }
 
 /// A Step of #565: the first has its code, the second its tests and the third its paper trail.
@@ -522,7 +552,9 @@ fn marks<'a>(scene: &'a Scene, camera: &Camera, step: &InStep) -> Vec<(&'a Block
 }
 
 fn whole(scene: &Scene, angle: Angle, width: f32) -> Camera {
-    let pane = Rect::from_min_max(PANE.min, pos2(width - 12.0, PANE.max.y));
+    // At 280 the legend has four rows.
+    let top = if width < 580.0 { 112.0 } else { 72.0 };
+    let pane = Rect::from_min_max(pos2(12.0, top), pos2(width - 12.0, PANE.max.y));
     Camera::whole(scene, angle, Camera::distance(scene), pane)
 }
 

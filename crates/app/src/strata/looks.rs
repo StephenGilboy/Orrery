@@ -5,12 +5,19 @@ use std::collections::BTreeSet;
 use egui::Color32;
 use service::map::{Block, BlockId, BlockState, FunctionEdit, Kind, PackageState};
 
+use super::step::InStep;
 use crate::look;
 
-/// The seven ways a Block is drawn.
+/// The ways a Block is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Look {
-    Changed,
+    /// Code that changed.
+    Changed {
+        /// Whether you are reading it in the current Step. Only then its top is filled (D-111).
+        is_read: bool,
+        /// Whether nothing but the doc comment of a Function changed.
+        is_comment: bool,
+    },
     Tests,
     PaperTrail,
     Removed,
@@ -41,9 +48,11 @@ pub(super) fn is_hidden(block: &Block, hidden: &BTreeSet<BlockId>) -> bool {
 }
 
 impl Look {
-    /// How this Block is drawn while these changes are hidden.
-    pub(super) fn of(block: &Block, hidden: &BTreeSet<BlockId>) -> Self {
-        let look = Self::of_state(block.state);
+    /// How this Block is drawn in this Step while these changes are hidden.
+    pub(super) fn of(block: &Block, step: &InStep, hidden: &BTreeSet<BlockId>) -> Self {
+        // The one place that asks. With `true` here every Block of changed
+        // code is filled in every Step, and the legend needs one entry for them.
+        let look = Self::of_state(block.state, step.is_read(block));
         match (is_hidden(block, hidden), look) {
             (false, _) => look,
             (true, Self::Removed) => Self::RemovedHidden,
@@ -51,10 +60,12 @@ impl Look {
         }
     }
 
-    fn of_state(state: BlockState) -> Self {
+    fn of_state(state: BlockState, is_read: bool) -> Self {
         match state {
             BlockState::Package(PackageState::Untouched) => Self::Untouched,
-            BlockState::Package(PackageState::Changed(kinds)) => Self::of_kind(kinds.first()),
+            BlockState::Package(PackageState::Changed(kinds)) => {
+                Self::of_kind(kinds.first(), is_read)
+            }
             BlockState::Package(PackageState::Removed(_))
             | BlockState::File {
                 is_removed: true, ..
@@ -63,15 +74,21 @@ impl Look {
                 edit: FunctionEdit::Removed,
                 ..
             } => Self::Removed,
-            BlockState::File { kind, .. } => Self::of_kind(kind),
+            BlockState::File { kind, .. } => Self::of_kind(kind, is_read),
             BlockState::Function { is_test: true, .. } => Self::Tests,
-            BlockState::Function { .. } => Self::Changed,
+            BlockState::Function { edit, .. } => Self::Changed {
+                is_read,
+                is_comment: edit == FunctionEdit::DocOnly,
+            },
         }
     }
 
-    fn of_kind(kind: Kind) -> Self {
+    fn of_kind(kind: Kind, is_read: bool) -> Self {
         match kind {
-            Kind::Code => Self::Changed,
+            Kind::Code => Self::Changed {
+                is_read,
+                is_comment: false,
+            },
             Kind::Tests => Self::Tests,
             Kind::PaperTrail => Self::PaperTrail,
         }
@@ -80,8 +97,10 @@ impl Look {
     /// The colour of the top. None is no fill at all.
     pub(super) fn fill(self) -> Option<Color32> {
         match self {
-            Self::Changed => Some(look::CHANGED),
-            Self::Tests | Self::PaperTrail | Self::Untouched => Some(look::UNTOUCHED),
+            Self::Changed { is_read: true, .. } => Some(look::CHANGED),
+            Self::Changed { .. } | Self::Tests | Self::PaperTrail | Self::Untouched => {
+                Some(look::UNTOUCHED)
+            }
             Self::Hidden => Some(look::HIDDEN),
             Self::Removed | Self::RemovedHidden => None,
         }
@@ -90,25 +109,39 @@ impl Look {
     /// The colour of the text on the top.
     pub(super) fn text(self) -> Color32 {
         match self {
-            Self::Changed => look::TEXT,
+            Self::Changed { is_read: true, .. } => look::TEXT,
             Self::Hidden | Self::RemovedHidden => look::HIDDEN_TEXT,
             _ => look::ON_MAP,
         }
     }
 
     /// What stands above its name.
-    pub(super) fn word(self) -> Option<&'static str> {
+    fn word(self) -> Option<&'static str> {
         match self {
             Self::Removed => Some("removed"),
             Self::Hidden => Some("hidden"),
             Self::RemovedHidden => Some("removed, hidden"),
-            Self::Changed | Self::Tests | Self::PaperTrail | Self::Untouched => None,
+            Self::Changed {
+                is_comment: true, ..
+            } => Some("comment"),
+            Self::Changed { .. } | Self::Tests | Self::PaperTrail | Self::Untouched => None,
         }
+    }
+
+    /// The words that can stand above its name, the best first. Without `comment` a name still says
+    /// more than an empty top, and the dashes stay.
+    pub(super) fn words(self) -> impl Iterator<Item = Option<&'static str>> {
+        let can_do_without = matches!(self, Self::Changed { is_comment, .. } if is_comment);
+        [Some(self.word()), can_do_without.then_some(None)]
+            .into_iter()
+            .flatten()
     }
 
     pub(super) fn outline(self) -> Outline {
         let (colour, width, dashes) = match self {
-            Self::Changed => (look::CHANGED_EDGE, 3.0, None),
+            Self::Changed { is_comment, .. } => {
+                (look::CHANGED_EDGE, 3.0, is_comment.then_some([8.0, 3.0]))
+            }
             Self::Tests | Self::Removed => (look::BROKEN_EDGE, 1.5, Some([4.0, 3.0])),
             Self::PaperTrail => (look::BROKEN_EDGE, 1.5, Some([1.5, 3.0])),
             Self::Hidden | Self::RemovedHidden => (look::HIDDEN_EDGE, 1.5, Some([1.5, 3.0])),
