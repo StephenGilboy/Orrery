@@ -211,6 +211,10 @@ class Parts(MessageCase):
         self.replace("notes.md", "- Each rename.\n", "")
         self.assertEqual(self.paragraph("Tests\n"), "- The table by eye.")
 
+    def test_a_section_that_only_begins_with_none_is_told(self):
+        self.replace("notes.md", "## Surprises\n- A surprise.\n", "## Surprises\nNone of them held.\n")
+        self.assertTrue(self.paragraph("Follow-ups").endswith("Surprises: None of them held."))
+
     def test_what_is_new_is_compared_under_its_own_heading(self):
         self.replace("notes.md", "- A surprise.\n", "- A surprise.\n- The table.\n")
         self.assertTrue(self.paragraph("Follow-ups").endswith("Surprises:\n- The table."))
@@ -236,13 +240,14 @@ class Layout(MessageCase):
     def test_code_tables_and_headings_are_kept_as_they_are(self):
         code = "```sh\n" + "a  b " * 20 + "c\n\n  - d\n```"
         table = "| a |\n| --- |\n| " + "b " * 50 + "|"
+        self.assertEqual(self.laid_out(f"One.\n  \nTwo.\n\n- Item  \n  {table[:5]}  \n"), f"One.\n\nTwo.\n\n- Item\n  {table[:5]}")
         self.assertEqual(self.laid_out(f"{code}\n\n#### Head\nText\nmore.\n{table}\n"), f"{code}\n\n#### Head\nText more.\n{table}")
 
     def test_research_names_each_source_with_the_day_it_was_read(self):
         head = "| Source (URL) | Published / updated | Read on | What it changed in this plan |\n| --- | --- | --- | --- |\n"
         for text, told in (
-            (f"Read as data.\n\n{head}| https://example.com/a | v1 | 2026-12-24 | Much |\n| A book | 2020 | 2026-12-25 | Little |\n",
-             "Research:\n- https://example.com/a (read 2026-12-24)\n- A book (read 2026-12-25)"),
+            (f"Read as data.\n\n{head}| https://example.com/a | v1 | 2026-12-24 | Much |\n| A book | 2020 | 2026-12-25 | Little |\n| Short | 2020 |\n",
+             "Research:\n- https://example.com/a (read 2026-12-24)\n- A book (read 2026-12-25)\n- Short"),
             ("Not a security story, but:\n\n| Source | Published |\n| --- | --- |\n| A book | 2020 |\n", "Research:\n- A book"),
             ("Not a security story. No dependency.\n", "Research: not a security story"),
             (f"Nothing was read.\n\n{head}", f"Research:\nNothing was read.\n\n{head.strip()}"),

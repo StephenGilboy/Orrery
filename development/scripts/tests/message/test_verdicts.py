@@ -23,8 +23,9 @@ class Case(unittest.TestCase):
 class Security(Case):
     def test_given_a_verdict_in_a_code_block_or_a_comment_when_read_then_it_does_not_count(self):
         for before, after in (
-            ("```", "```"), ("```text", "`````"), ("~~~ a`b", "~~~"), ("  ```", "  ```"), ("<!--", "-->"), ("<!-- a", "b -->"),
+            ("```", "```"), ("```text", "`````"), ("~~~ a`b", "~~~"), ("  ```", "  ```"), ("<!--", "-->"), ("<!-- a", "b -->  "),
             ("````\n```", "````"), ("```\n~~~", "```"), ("```\n    ```", "```"), ("```\n``` text", "```"), ("```\n```\u00a0", "```"),
+            ("  ```\n ", "  ```"),
         ):
             quoted = f"  {CHANGES}" if before.startswith("  ") else CHANGES
             with self.subTest(before):
@@ -35,7 +36,7 @@ class Security(Case):
     def test_given_marks_that_only_look_like_a_comment_or_a_code_block_when_read_then_what_a_reader_sees_counts(self):
         for before, after in (
             ("The mark `<!--` opens one.", "And `-->` closes it."), ("Open <!-- here", "closed --> here"),
-            ("```` ```a``` ````", ""), ("```a```", "```b```"), ("<!-->", "-->"), ("<!--->", "-->"), ("    ```", "    ```"),
+            ("```` ```a``` ````", ""), ("```a```", "```b```"), ("<!-->", "-->"), ("<!--->", "-->"), ("    ```", "    ```"), ("    <pre>", ""),
         ):
             with self.subTest(before):
                 self.assertEqual(read(OLD, APPROVE, before, CHANGES, after)[-1].word, "CHANGES")
@@ -90,6 +91,7 @@ class Security(Case):
         for line in (
             "Round 1's findings are fixed.", "The code changes nothing.", "After the APPROVE of round 2 nothing came.",
             "#### Round 1's findings, checked", "It took one round and ended with CHANGES.", "UNCHANGES",
+            "I went back over round 2 and its CHANGES.",
         ):
             with self.subTest(line):
                 self.assertEqual([verdict.word for verdict in read(APPROVE, line, "## Surprises", "- Round 3, APPROVE: taken in.")], ["APPROVE"])
@@ -117,7 +119,7 @@ class Verdicts(Case):
             "### Round 3 (after CHANGES): APPROVE (mid tier, 2026-12-26, commit 5555555)",
         ):
             with self.subTest(line):
-                self.assert_unreadable(f"ambiguous, two verdicts on one line: {line}", APPROVE, line)
+                self.assert_unreadable(f"ambiguous, two verdicts on one line: {line}", APPROVE, f" {line}")
 
     def test_given_no_verdict_or_no_section_then_there_is_none(self):
         self.assertEqual(read("Nobody looked yet."), [])

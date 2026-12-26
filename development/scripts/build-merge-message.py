@@ -121,7 +121,7 @@ def subject_of(kind, story_id, title, number):
 
 def research_of(found):
     """The sources in the plan's table with the day each was read, or the plan's own words."""
-    rows = [[cell.strip() for cell in row.strip().strip("|").split("|")] for block in found for row in block.text.split("\n") if row.startswith("|")]
+    rows = [[cell.strip() for cell in row.strip("|").split("|")] for block in found for row in block.text.split("\n") if row.startswith("|")]
     if len(rows) > 2:
         day = rows[0].index("Read on") if "Read on" in rows[0] else None
         sources = [row[0] + (f" (read {row[day]})" if day is not None and len(row) > day else "") for row in rows[2:]]
@@ -214,7 +214,7 @@ def build(facts):
     part = title[3].removeprefix(whole).lstrip(":, ")
     named = f"{whole}: {part}" if part and title[3].startswith(whole) else whole
     done = "status" in fields
-    in_parts = not done or bool(facts["notes-before.md"].strip())
+    in_parts = not done or facts["notes-before.md"] != ""
     place = ("A part of the story, which is now done" if done else "A part of the story, with more to follow") + (f": {part}" if part else "")
     added = facts["decisions-added"].split()
     decisions = [f"{name} (new)" if name in added else name for name in dict.fromkeys([*fields["decisions"], *added])]

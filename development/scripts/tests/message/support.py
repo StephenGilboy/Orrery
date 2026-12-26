@@ -179,7 +179,7 @@ class MessageCase(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
-        self.out = self.folder / "out"
+        self.out = self.folder / "new/out"
         self.facts = {
             "story.md": STORY, "plan.md": PLAN, "notes.md": NOTES, "notes-before.md": "",
             "title": "feat(CORE-0002): Kinds of a File\n", "number": "40\n",

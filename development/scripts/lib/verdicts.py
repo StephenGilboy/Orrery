@@ -24,7 +24,6 @@ HEADING = re.compile(r"(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*")
 FENCE = re.compile(r"( {0,3})(?:(`{3,})[^`]*|(~{3,}).*)")
 # A line that opens HTML. What follows could be shown as it is written, or not at all.
 HTML = re.compile(r" {0,3}<(?:[!?]|/?[A-Za-z][A-Za-z0-9-]*(?:[ \t/>]|$))")
-
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
