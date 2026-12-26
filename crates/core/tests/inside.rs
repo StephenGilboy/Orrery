@@ -7,7 +7,8 @@ use core_rules::inside::{
     Call, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideError,
     InsideParts, Place, Symbol, Way,
 };
-use core_rules::model::LineNumber;
+use core_rules::inside::{NotOpened, Opener};
+use core_rules::model::{LineNumber, QualifiedName, RepoPath};
 use insides::{
     CLAIMS_FOR_ROUTED, FIRST, any_inside, claims_for_routed, from_step, generated_lines, input,
     lines, step, text,
@@ -60,6 +61,17 @@ fn diamond(number: u32, ways: Vec<Way>) -> InnerStep {
     InnerStep {
         ways,
         ..step(number, Symbol::Diamond, "a", number * 10)
+    }
+}
+
+fn call_at(name: &str, at: u32, column: u32) -> Call {
+    Call {
+        place: Place {
+            line: line(at),
+            column: Column::new(column),
+        },
+        name: text(name),
+        text: text("f ( )"),
     }
 }
 
@@ -439,14 +451,7 @@ fn what_is_wrong_in_the_last_of_many_steps_is_refused() {
 
 #[test]
 fn a_call_without_a_name_is_refused_with_its_line_in_a_step_and_in_the_list() {
-    let call = |name: &str, at: u32| Call {
-        place: Place {
-            line: line(at),
-            column: Column::new(4),
-        },
-        name: text(name),
-        text: text("f ( )"),
-    };
+    let call = |name: &str, line: u32| call_at(name, line, 4);
     let error = InsideError::EmptyText { line: line(12) };
     let first = vec![call("", 12), call("f", 13)];
     let last = vec![call("f", 11), call("", 12)];
@@ -521,6 +526,326 @@ fn an_inside_can_go_from_thread_to_thread() {
     can::<Inside>();
 }
 
+#[test]
+fn a_step_with_a_line_outside_the_function_is_refused() {
+    let on = |first, last| {
+        everywhere(move |number| InnerStep {
+            lines: lines(first, last),
+            ..cube(number)
+        })
+    };
+    for (_, steps) in [on(10, 10), on(99, 99), on(10, 99)].into_iter().flatten() {
+        made(parts(steps)).unwrap();
+    }
+    for (first, last) in [(9, 9), (9, 10), (99, 100), (100, 100), (9, 100)] {
+        for (_, steps) in on(first, last) {
+            let error = InsideError::OutsideFunction { line: line(first) };
+            assert_eq!(refused(steps), error, "{first} to {last}");
+        }
+    }
+}
+
+#[test]
+fn a_call_outside_the_function_is_refused_in_a_step_and_in_the_list() {
+    for (at, is_inside) in [(9, false), (10, true), (99, true), (100, false)] {
+        let calls = vec![call_at("f", 50, 0), call_at("f", at, 0)];
+        let error = InsideError::OutsideFunction { line: line(at) };
+        let expected = if is_inside { Ok(()) } else { Err(error) };
+        for (_, steps) in everywhere(|number| InnerStep {
+            calls: calls.clone(),
+            ..cube(number)
+        }) {
+            assert_eq!(made(parts(steps)).map(|_| ()), expected, "line {at}");
+        }
+        let left_out = InsideParts {
+            left_out: calls,
+            ..parts(vec![cube(1)])
+        };
+        assert_eq!(made(left_out).map(|_| ()), expected, "line {at}");
+    }
+}
+
+#[test]
+fn a_call_in_two_places_is_refused() {
+    let with = |number, calls| InnerStep {
+        calls,
+        ..cube(number)
+    };
+    let (one, other) = (call_at("f", 20, 4), call_at("f", 20, 9));
+    let same_place = call_at("g", 20, 4);
+    let below = call_at("f", 21, 4);
+
+    let in_one_step = parts(vec![with(1, vec![one.clone(), same_place.clone()])]);
+    let in_two = parts(vec![with(1, vec![one.clone()]), with(2, vec![one.clone()])]);
+    let outer = InnerStep {
+        inside: vec![with(2, vec![one.clone()])],
+        ..with(1, vec![one.clone()])
+    };
+    let left_out = |steps, left_out| InsideParts {
+        left_out,
+        ..parts(steps)
+    };
+    let in_step_and_list = left_out(vec![with(1, vec![one.clone()])], vec![one.clone()]);
+    let in_list = left_out(vec![], vec![one.clone(), other.clone(), same_place]);
+    for wrong in [
+        in_one_step,
+        in_two,
+        parts(vec![outer]),
+        in_step_and_list,
+        in_list,
+    ] {
+        let error = InsideError::CallTwice { place: one.place };
+        assert_eq!(made(wrong), Err(error));
+    }
+    let apart = left_out(vec![with(1, vec![one])], vec![other, below]);
+    made(apart).unwrap();
+}
+
+#[test]
+fn the_calls_left_out_come_by_their_place_and_those_of_a_step_as_they_run() {
+    let calls = vec![
+        call_at("third", 21, 1),
+        call_at("second", 20, 9),
+        call_at("first", 20, 4),
+    ];
+    let names = |calls: &[Call]| -> Vec<String> {
+        calls.iter().map(|call| call.name.to_string()).collect()
+    };
+    let listed = InsideParts {
+        left_out: calls.clone(),
+        ..parts(vec![])
+    };
+    let listed = made(listed).unwrap();
+    assert_eq!(names(listed.left_out()), ["first", "second", "third"]);
+
+    let step = InnerStep { calls, ..cube(1) };
+    let in_step = made(parts(vec![step])).unwrap();
+    let calls = &in_step.steps()[0].calls;
+    assert_eq!(names(calls), ["third", "second", "first"]);
+}
+
+/// Steps on line 50 with these numbers.
+fn many(numbers: std::ops::RangeInclusive<u32>) -> Vec<InnerStep> {
+    let steps = numbers.map(|number| step(number, Symbol::Cube, "f", 50));
+    steps.collect()
+}
+
+#[test]
+fn two_thousand_steps_are_taken_and_one_more_is_refused() {
+    let spread = |last| {
+        let ways = vec![way("yes", many(701..=1200)), way("no", many(1201..=1500))];
+        let mut steps = vec![InnerStep {
+            inside: many(2..=700),
+            ways,
+            ..step(1, Symbol::Diamond, "a", 50)
+        }];
+        steps.extend(many(1501..=last));
+        steps
+    };
+    for steps in [many(1..=2000), spread(2000)] {
+        let inside = made(parts(steps)).unwrap();
+        assert_eq!(inside.in_order().count(), 2000);
+    }
+    for steps in [many(1..=2001), spread(2001)] {
+        assert_eq!(refused(steps), InsideError::TooManySteps);
+    }
+}
+
+/// One step inside the other, or in a way of the other, down to this level. Each is on the line
+/// of its level, or on 99.
+fn nested(depth: u32, in_ways: bool) -> Vec<InnerStep> {
+    let mut below = vec![];
+    for number in (1..=depth).rev() {
+        let line = (number + 9).min(99);
+        let outer = if in_ways {
+            InnerStep {
+                ways: vec![way("yes", vec![]), way("no", below)],
+                ..step(number, Symbol::Diamond, "a", line)
+            }
+        } else {
+            InnerStep {
+                inside: below,
+                ..step(number, Symbol::Cube, "f", line)
+            }
+        };
+        below = vec![outer];
+    }
+    below
+}
+
+#[test]
+fn steps_32_deep_are_taken_and_33_deep_are_refused() {
+    for in_ways in [false, true] {
+        let inside = made(parts(nested(32, in_ways))).unwrap();
+        assert_eq!(inside.in_order().count(), 32);
+        let error = InsideError::TooDeep { line: line(42) };
+        assert_eq!(refused(nested(33, in_ways)), error);
+    }
+}
+
+#[test]
+fn steps_100_000_deep_are_refused_and_do_not_end_the_app() {
+    for in_ways in [false, true] {
+        let error = InsideError::TooDeep { line: line(42) };
+        assert_eq!(refused(nested(100_000, in_ways)), error);
+    }
+}
+
+#[test]
+fn a_chain_of_100_000_calls_that_were_left_out_is_written_down_once() {
+    const CALL: &str = " . a ( )";
+    let chain = text(&format!("x{}", CALL.repeat(100_000)));
+    let left_out = (1..=100_000_u32).map(|number| Call {
+        text: chain.part(0..1 + CALL.len() * number as usize).unwrap(),
+        ..call_at("a", 50, number)
+    });
+    let whole = InsideParts {
+        left_out: left_out.collect(),
+        ..parts(vec![])
+    };
+    let inside = made(whole).unwrap();
+    assert_eq!(inside.left_out().len(), 100_000);
+    // Not compared as texts: a failure would print gigabytes.
+    let start = chain.as_str().as_ptr();
+    let share = |call: &Call| std::ptr::eq(call.text.as_str().as_ptr(), start);
+    assert!(inside.left_out().iter().all(share));
+    let longest = &inside.left_out()[99_999].text;
+    assert!(longest == &chain);
+}
+
+#[test]
+fn each_refusal_says_where_it_is() {
+    let place = call_at("f", 20, 4).place;
+    for (error, words) in [
+        (
+            InsideError::OutsideFunction { line: line(9) },
+            "the step or call on line 9 lies outside the Function",
+        ),
+        (
+            InsideError::CallTwice { place },
+            "the call on line 20 after 4 bytes is there twice",
+        ),
+        (InsideError::TooManySteps, "there are more than 2000 steps"),
+        (
+            InsideError::TooDeep { line: line(42) },
+            "the step on line 42 is more than 32 deep",
+        ),
+    ] {
+        assert_eq!(error.to_string(), words);
+    }
+}
+
+#[test]
+fn a_function_that_is_too_large_says_so_and_a_mistake_of_an_indexer_is_not_understood() {
+    let line = line(20);
+    let number = InnerNumber::new(1).unwrap();
+    let place = call_at("f", 20, 4).place;
+    for (error, reason) in [
+        (InsideError::TooManySteps, NotOpened::TooManySteps),
+        (InsideError::TooDeep { line }, NotOpened::TooDeep),
+        (InsideError::EmptyText { line }, NotOpened::NotUnderstood),
+        (
+            InsideError::WaysWithoutDiamond { line },
+            NotOpened::NotUnderstood,
+        ),
+        (
+            InsideError::DiamondWithoutWays { line },
+            NotOpened::NotUnderstood,
+        ),
+        (
+            InsideError::NumberOutOfOrder {
+                line,
+                number,
+                expected: 2,
+            },
+            NotOpened::NotUnderstood,
+        ),
+        (
+            InsideError::UsesWhatIsNotAbove {
+                line,
+                used: from_step(1),
+            },
+            NotOpened::NotUnderstood,
+        ),
+        (
+            InsideError::OutsideFunction { line },
+            NotOpened::NotUnderstood,
+        ),
+        (InsideError::CallTwice { place }, NotOpened::NotUnderstood),
+    ] {
+        assert_eq!(NotOpened::from(error), reason);
+    }
+}
+
+/// Knows one File, whose text says for each name what comes of opening it.
+struct Made;
+
+impl Opener for Made {
+    fn open(
+        &self,
+        path: &RepoPath,
+        bytes: &[u8],
+        name: &QualifiedName,
+    ) -> Option<Result<Inside, NotOpened>> {
+        if path.as_str() != "a.rs" {
+            return Some(Err(NotOpened::NotUnderstood));
+        }
+        let text = std::str::from_utf8(bytes).unwrap();
+        let mut rows = text.lines().filter_map(|row| row.split_once(' '));
+        let steps = match rows.find(|(of, _)| *of == name.as_str()) {
+            None => return Some(Err(NotOpened::NoSuchFunction)),
+            Some((_, "declared")) => return Some(Err(NotOpened::NoBody)),
+            Some((_, "no thread")) => return None,
+            Some((_, "deep")) => nested(33, false),
+            Some((_, steps)) => many(1..=steps.parse().unwrap()),
+        };
+        Some(made(parts(steps)).map_err(NotOpened::from))
+    }
+}
+
+#[test]
+fn opening_a_function_gives_its_inside_or_the_reason_there_is_none_or_nothing_without_a_thread() {
+    let opener: &dyn Opener = &Made;
+    let open = |path: &str, name: &str| {
+        let bytes = b"f 3\nlarge 2001\ndeep deep\nT::g declared\nlater no thread\n";
+        let (path, name) = (RepoPath::new(path), QualifiedName::new(name));
+        let answer = opener.open(&path.unwrap(), bytes, &name.unwrap());
+        answer.map(|inside| inside.map(|inside| inside.steps().len()))
+    };
+    assert_eq!(open("a.rs", "f"), Some(Ok(3)));
+    assert_eq!(open("a.rs", "h"), Some(Err(NotOpened::NoSuchFunction)));
+    assert_eq!(open("a.rs", "T::g"), Some(Err(NotOpened::NoBody)));
+    assert_eq!(open("a.txt", "f"), Some(Err(NotOpened::NotUnderstood)));
+    assert_eq!(open("a.rs", "large"), Some(Err(NotOpened::TooManySteps)));
+    assert_eq!(open("a.rs", "deep"), Some(Err(NotOpened::TooDeep)));
+    assert_eq!(open("a.rs", "later"), None);
+}
+
+#[test]
+fn each_reason_has_its_words() {
+    for (reason, words) in [
+        (
+            NotOpened::NoSuchFunction,
+            "there is no such Function in the File",
+        ),
+        (NotOpened::NoBody, "the Function has no body"),
+        (
+            NotOpened::NotUnderstood,
+            "the Function's body can't be understood",
+        ),
+        (
+            NotOpened::TooManySteps,
+            "the Function has more than 2000 steps",
+        ),
+        (
+            NotOpened::TooDeep,
+            "the Function has steps more than 32 deep",
+        ),
+    ] {
+        assert_eq!(reason.to_string(), words);
+    }
+}
+
 /// The numbers in the order D-125 has, worked out the plain way.
 fn plain_order(steps: &[InnerStep], numbers: &mut Vec<u32>) {
     for step in steps {
@@ -558,6 +883,17 @@ proptest! {
             number: second,
             expected: 1,
         };
+        prop_assert_eq!(Inside::new(generated_lines(), parts), Err(error));
+    }
+    #[test]
+    fn a_call_of_a_step_that_is_also_left_out_is_refused(parts in any_inside(), which in any::<prop::sample::Index>()) {
+        let whole = Inside::new(generated_lines(), parts.clone()).unwrap();
+        let calls: Vec<_> = whole.in_order().flat_map(|step| &step.calls).collect();
+        prop_assume!(!calls.is_empty());
+        let twice = which.get(&calls);
+        let mut parts = parts;
+        parts.left_out.push((*twice).clone());
+        let error = InsideError::CallTwice { place: twice.place };
         prop_assert_eq!(Inside::new(generated_lines(), parts), Err(error));
     }
 }
