@@ -1,7 +1,9 @@
 """What the squash message says, and when there is none."""
+import subprocess
+import sys
 import unittest
 
-from support import APPROVE, CHANGES, FIRST, NOTES, PLAN, SECOND_REVIEW, STORED, TRAILERS, MessageCase
+from support import APPROVE, CHANGES, FIRST, NOTES, PLAN, SCRIPT, SECOND_REVIEW, STORED, TRAILERS, MessageCase
 
 ADDRESS = "someone@example.com"
 LINK = "https://claude.ai/code/session_0123456789abcdefghijklmn"
@@ -158,6 +160,11 @@ class Message(MessageCase):
                 code, lines, error = self.run_script()
                 self.assertEqual((code, lines, self.out.exists()), (2, [], False))
                 self.assertIn(name, error)
+
+    def test_a_call_without_both_folders_is_bad_usage(self):
+        for args in (["--dir", str(self.folder)], ["--out", str(self.out)]):
+            with self.subTest(args):
+                self.assertEqual(subprocess.run([sys.executable, "-I", str(SCRIPT), *args], capture_output=True).returncode, 2)
 
 
 class Subject(MessageCase):
