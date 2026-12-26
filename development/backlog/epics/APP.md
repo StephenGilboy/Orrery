@@ -17,7 +17,8 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [APP-0008](../stories/APP-0008-warnings-and-diagnostics.md) | Warnings and diagnostics | APP-0004, APP-0006 |
 | [APP-0005](../stories/APP-0005-running-app.md) | The running app | APP-0006, APP-0008, SVC-0004, SVC-0006 |
 | [APP-0009](../stories/APP-0009-what-the-first-test-found.md) | What the first test of the window found | APP-0005 |
-| [APP-0010](../stories/APP-0010-map-and-diff-together.md) | The map and the diff lead to each other | APP-0009 |
+| [APP-0010](../stories/APP-0010-the-current-step-on-the-map.md) | The current Step on the map | APP-0009 |
+| [APP-0011](../stories/APP-0011-map-and-diff-together.md) | The map and the diff lead to each other | APP-0010 |
 
 ## Later chunks
 
