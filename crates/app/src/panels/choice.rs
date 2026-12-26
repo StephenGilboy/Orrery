@@ -6,11 +6,15 @@ use std::collections::BTreeSet;
 use service::api::{PullRequestState, changes_in};
 use service::map::BlockId;
 
+use super::words;
+
 /// The changes of one Step, and which of them are hidden.
 pub(super) struct Choice {
     /// In the order of the diff.
     changes: Vec<BlockId>,
-    /// Always some of these.
+    /// What each of them is called, and what is said of it.
+    names: Vec<[String; 2]>,
+    /// Always some of the changes.
     hidden: BTreeSet<BlockId>,
 }
 
@@ -21,9 +25,17 @@ impl Choice {
         let mut steps = state.opened.steps.as_slice().iter();
         let step = steps.find(|step| step.number() == marker);
         let files = step.map_or(&[][..], |step| step.files());
-        let changes = files.iter().flat_map(changes_in);
+        let named = files.iter().flat_map(|file| {
+            let changes = changes_in(file);
+            let path = file.change().path();
+            let names = (0..changes.len()).map(|at| words::named(path, &changes, at));
+            let names: Vec<_> = names.collect();
+            changes.into_iter().map(|change| change.id).zip(names)
+        });
+        let (changes, names) = named.unzip();
         Self {
-            changes: changes.map(|change| change.id).collect(),
+            changes,
+            names,
             hidden: BTreeSet::new(),
         }
     }
@@ -83,6 +95,12 @@ impl Choice {
         }
     }
 
+    /// What the only change that is shown is called, and what is said of it. None if another
+    /// number of them is.
+    pub(super) fn only_name(&self) -> Option<&[String; 2]> {
+        self.names.get(self.only_one()?)
+    }
+
     fn only_one(&self) -> Option<usize> {
         let mut changes = self.changes.iter();
         let first = changes.position(|change| !self.hidden.contains(change));
@@ -105,6 +123,9 @@ mod tests {
         let hidden = (0..count).filter(|i| shown >> i & 1 == 0);
         Choice {
             changes: (0..count).map(id).collect(),
+            names: (0..count)
+                .map(|i| [format!("{i}"), String::new()])
+                .collect(),
             hidden: hidden.map(id).collect(),
         }
     }
@@ -130,7 +151,13 @@ mod tests {
                 [at.map_or(0, |at| (at + 1).min(7))],
                 "{shown:b}"
             );
+            let name = its.only_name().map(|[name, _]| name.clone());
+            assert_eq!(
+                name,
+                Some(format!("{}", at.map_or(0, |at| (at + 1).min(7))))
+            );
             let mut its = choice(8, shown);
+            assert_eq!(its.only_name().is_some(), at.is_some());
             let to = its.previous().cloned();
             let expected = at.map_or(7, |at| at.saturating_sub(1));
             assert_eq!(after(&mut its, to), [expected], "{shown:b}");

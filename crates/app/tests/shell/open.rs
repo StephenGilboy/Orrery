@@ -536,6 +536,8 @@ mod one_change {
         let mut window = on_call();
         window.press(Key::Space);
         assert_shown(&window, [false, true]);
+        // The bar names the one that is left, before its lines are there.
+        assert!(window.tells("claims_for_routed") && !window.tells("claims_for_call"));
         let asked = window.panes_asked();
         let [PaneAsk::Part(ask)] = &asked[..] else {
             panic!("one diff is asked for: {asked:?}")

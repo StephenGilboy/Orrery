@@ -2,8 +2,7 @@
 //! the list.
 
 use service::api::commands::CommandError;
-use service::api::queries::FileDiff;
-use service::api::{ChangedPart, FileStatus, LineCount, NoHunks};
+use service::api::{ChangeInFile, ChangedPart, FileStatus, LineCount, NoHunks, RepoPath};
 
 use crate::strata::words::edited;
 
@@ -43,14 +42,27 @@ pub(super) fn showing(shown: usize, of: usize) -> String {
 
 /// The name of a change of a File, if it has one, and what is said of it. The lines outside every
 /// Function have no name.
-pub(super) fn change(file: &FileDiff, change: usize) -> (&str, &'static str) {
-    match file.changes.get(change).map(|change| &change.part) {
+pub(super) fn change(changes: &[ChangeInFile], change: usize) -> (&str, &'static str) {
+    match changes.get(change).map(|change| &change.part) {
         Some(ChangedPart::Function(function)) => {
             (function.id().name.as_str(), edited(function.edit()))
         }
-        Some(ChangedPart::Outside { .. }) if file.changes.len() == 1 => ("", "All of this file"),
+        Some(ChangedPart::Outside { .. }) if changes.len() == 1 => ("", "All of this file"),
         Some(ChangedPart::Outside { .. }) => ("", "Outside any function"),
         None => ("", ""),
+    }
+}
+
+/// What a change is called away from its File's path (D-112): a Function by its name, and any
+/// other by that of its File, with what is said of it after that.
+pub(super) fn named(path: &RepoPath, changes: &[ChangeInFile], at: usize) -> [String; 2] {
+    match change(changes, at) {
+        ("", said) => {
+            let file = path.as_str().rsplit('/').next();
+            let file = file.unwrap_or_default().to_owned();
+            [file, format!(", {}", said.to_lowercase())]
+        }
+        (name, _) => [name.to_owned(), String::new()],
     }
 }
 

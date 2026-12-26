@@ -39,6 +39,8 @@ const WHOLE: &str = "Whole file";
 const BAR: f32 = 60.0;
 const STEPS: f32 = 420.0;
 const DIFF: f32 = 440.0;
+/// The row for the name of the one change that is shown, with what is free above it.
+const NAME: f32 = 26.0;
 
 /// Writes down what the panes ask for. The test answers when it wants.
 #[derive(Default)]
@@ -222,11 +224,18 @@ impl Window {
         groups.find(is_it).unwrap()
     }
 
-    /// Every label in the diff pane.
+    /// Every label in the diff pane but the name of the one change that is shown.
     fn diff(&self) -> Vec<String> {
         let group = self.diff_pane();
-        let nodes = group.children_recursive().filter_map(|node| node.value());
-        nodes.collect()
+        let buttons = self.harness.query_by_label("Next change");
+        let below = buttons.map(|next| next.rect().max.y);
+        let is_name = |node: &Node<'_>| {
+            let middle = node.rect().center().y;
+            below.is_some_and(|below| (below..below + NAME).contains(&middle))
+        };
+        let nodes = group.children_recursive();
+        let nodes = nodes.filter(|node| node.value().is_some() && !is_name(node));
+        nodes.filter_map(|node| node.value()).collect()
     }
 
     fn focus_diff(&mut self) {
@@ -1336,7 +1345,7 @@ mod the_diff_pane {
     /// Where the lines start: below the bar, if there is one.
     fn top(window: &Window) -> f32 {
         let last = window.harness.query_by_label("Next change");
-        last.map_or(BAR, |last| last.rect().max.y + 12.0)
+        last.map_or(BAR, |last| last.rect().max.y + NAME + 12.0)
     }
 
     /// What is drawn of the lines, with its places.
