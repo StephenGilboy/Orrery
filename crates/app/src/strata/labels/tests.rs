@@ -80,7 +80,7 @@ const LIMITS: [[f64; 2]; 4] = [[-45.0, 20.0], [-45.0, 80.0], [45.0, 20.0], [45.0
 fn a_name_on_a_turned_map_runs_along_its_row_and_is_inside_the_top_of_its_block() {
     let scene = scenes::pull_request_565();
     // From level there is hardly room for any, and from steep a sheet covers some.
-    let counts = [3, 33, 2, 33, 36, 51];
+    let counts = [4, 33, 3, 33, 36, 51];
     let angles = LIMITS.into_iter().chain([[45.0, 50.0], [-10.0, 50.0]]);
     for ([turn, steepness], count) in angles.zip(counts) {
         let angle = at(turn, steepness);
@@ -279,7 +279,7 @@ fn the_name_of_a_plate_is_smaller_only_where_all_of_it_is_in_the_pane_then() {
     let camera = Camera::whole(&scene, Angle::FIRST, Camera::distance(&scene), PANE);
     let context = Context::default();
     context.set_fonts(look::fonts());
-    let mut shown = |width: f32, zoom| {
+    let shown = |width: f32, zoom| {
         let mut shown = None;
         // The fonts are there from the second frame on.
         for _ in 0..2 {
@@ -324,7 +324,8 @@ fn at_eight(context: &Context, text: &str) -> Vec2 {
             line_height: Some(8.0 * LINE),
             ..TextFormat::simple(look::code(8.0), look::TEXT)
         };
-        let job = LayoutJob::single_section(text.to_owned(), format);
+        let mut job = LayoutJob::single_section(text.to_owned(), format);
+        job.halign = Align::Center;
         size = ui.painter().layout_job(job).size();
     });
     output.textures_delta.clear();
@@ -353,12 +354,12 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
     let mut counts = [0; 3];
     for (angle, zoom) in all_angles().flat_map(|angle| [(angle, 1.0), (angle, 2.0)]) {
         let whole = Camera::whole(&scene, angle, Camera::distance(&scene), PANE);
-        let camera = whole.larger(zoom, PANE.center(), PANE.center());
+        let camera = whole.larger(zoom, PANE.center(), pos2(1000.0, 1000.0));
         let front = Front::new(&scene, &camera);
         let (mut widths, mut texts) = (vec![], vec![]);
         let mut output = context.run_ui(RawInput::default(), |ui| {
             // As wide as all of the map, so that no Block is out of it.
-            let all = Rect::from_center_size(PANE.center(), vec2(2000.0, 2000.0));
+            let all = Rect::from_min_size(Pos2::ZERO, vec2(2000.0, 2000.0));
             let painter = ui.painter().with_clip_rect(all);
             widths = outlines(&painter, &scene, &camera, &BTreeSet::new(), zoom);
             of_blocks_of(&painter, &scene, &camera, &front, zoom);
@@ -424,8 +425,8 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
             }
         }
     }
-    println!("{counts:?}");
-    assert!(counts.iter().all(|count| *count > 20), "{counts:?}");
+    // Room beside the full width, only beside the narrower one, and beside neither.
+    assert_eq!(counts, [1833, 37, 106]);
 }
 
 #[test]

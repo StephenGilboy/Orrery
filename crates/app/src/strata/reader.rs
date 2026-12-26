@@ -41,10 +41,7 @@ pub(super) fn tell(
             let all = scene.blocks.iter().enumerate();
             all.filter(|(_, block)| block.plate == plate.name)
         };
-        let name = match blocks().next() {
-            Some(_) => plate.name.to_string(),
-            None => format!("{}: none", plate.name),
-        };
+        let name = words::plate(plate.name, blocks().next().is_none());
         let group = part(map.id, ("plate", i), Role::Group, &name);
         for (i, block) in blocks() {
             let words = words::name_and_state(

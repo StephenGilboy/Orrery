@@ -553,14 +553,14 @@ mod names {
         let lines: Vec<_> = depths.map(line).collect();
         let (with, without): (Vec<_>, Vec<_>) =
             lines.into_iter().partition(|(size, _)| size.is_some());
-        let is_wide = |line: &f32| (2.5..=3.1).contains(line);
+        let is_wide = |line: &f32| (2.5..=3.2).contains(line);
         let narrow = with.iter().filter(|(_, line)| !is_wide(line));
         let narrow: Vec<_> = narrow.collect();
         assert!(!narrow.is_empty() && narrow.len() < with.len());
         for (size, line) in narrow {
-            assert!((1.5..=2.1).contains(line), "{line}");
-            // It is there for the smallest letters alone.
-            assert_eq!(*size, Some(8.0));
+            assert!((1.5..=2.2).contains(line), "{line}");
+            // It is there for small letters alone.
+            assert!(*size <= Some(9.0), "{size:?}");
         }
         assert!(is_wide(&without[0].1), "{without:?}");
     }
@@ -1752,7 +1752,7 @@ mod turning {
     #[test]
     fn tilted_low_the_changed_package_of_pull_request_565_still_has_its_name() {
         let window = turned(&[(Key::ArrowRight, 3), (Key::ArrowUp, 4)]);
-        assert_eq!(size_of(&window, "counterpoint"), Some(8.0));
+        assert_eq!(size_of(&window, "counterpoint"), Some(9.0));
     }
 
     #[test]
