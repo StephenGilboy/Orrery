@@ -6,7 +6,7 @@ use egui::{Id, Rect, Ui, UiBuilder, vec2};
 use service::api::PullRequestId;
 use service::open::OpenWarning;
 
-use super::{STATUS_ROWS, write_aloud_as};
+use super::{Asked, STATUS_ROWS, write_aloud_as};
 use crate::look;
 use crate::panels::draw::{self, Look, fit, plain, write};
 use crate::panels::letters::{Letters, told};
@@ -42,17 +42,33 @@ pub(super) struct Dismissed(Vec<Once>);
 struct Once {
     /// Of the Repository. Two checkouts can hold the same Commits, each with its own state file.
     checkout: PathBuf,
+    /// The opening it came with.
+    asked: Asked,
     of: PullRequestId,
     warning: OpenWarning,
 }
 
 impl Dismissed {
-    pub(super) fn add(&mut self, checkout: &Path, of: &PullRequestId, warning: OpenWarning) {
+    pub(super) fn add(
+        &mut self,
+        checkout: &Path,
+        asked: Asked,
+        of: &PullRequestId,
+        warning: OpenWarning,
+    ) {
         self.0.push(Once {
             checkout: checkout.to_owned(),
+            asked,
             of: of.clone(),
             warning,
         });
+    }
+
+    /// Puts what came with this opening down to this Repository, whose answer came after it.
+    pub(super) fn move_to(&mut self, checkout: &Path, asked: Asked) {
+        for once in self.0.iter_mut().filter(|once| once.asked == asked) {
+            checkout.clone_into(&mut once.checkout);
+        }
     }
 
     /// Whether this was dismissed and is no worse now.
@@ -124,6 +140,8 @@ pub(super) fn show(
     };
     let more = (more > 0).then(|| format!("and {more} more"));
     let button = width_of(DISMISS, 14.0) + 28.0;
+    // The button is whole if the window has room for it.
+    let more = more.filter(|more| width_of(more, 13.0) + GAP + button <= inside.width());
     let of_more = more.as_ref().map_or(0.0, |more| width_of(more, 13.0) + GAP);
     let right = button + of_more;
     let left = inside.width() - right - GAP;

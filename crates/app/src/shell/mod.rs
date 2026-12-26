@@ -5,6 +5,7 @@
 mod answers;
 mod bar;
 mod chooser;
+mod diagnostics;
 mod first;
 mod list;
 mod opening;
@@ -54,6 +55,9 @@ pub trait AskShell: Ask {
     /// the answer.
     fn open_pull_request(&mut self, asked: Asked, head: &CommitId);
 
+    /// Reads what the last opening took and what it left out. [`Shell::last_run`] has the answer.
+    fn last_run(&mut self, asked: Asked);
+
     /// Gives up whatever is being opened.
     fn call_off(&mut self);
 }
@@ -82,6 +86,8 @@ pub struct Shell {
     /// Whether the diff has the whole of each File, in this Pull request and the next.
     is_whole_file: bool,
     dismissed: warnings::Dismissed,
+    /// What is shown in place of the screen below, if you want to see it.
+    diagnostics: Option<diagnostics::Diagnostics>,
     fonts: Fonts,
 }
 
@@ -124,6 +130,8 @@ enum Focus {
     Main,
     /// The Commits, on the list.
     Rows,
+    /// The button for the diagnostics, once they are closed.
+    Diagnostics,
 }
 
 /// The Repository that the service has open.
@@ -172,6 +180,8 @@ enum Press {
     Find,
     ToList,
     ToPullRequest,
+    ToDiagnostics,
+    CloseDiagnostics,
 }
 
 impl Default for Shell {
@@ -195,6 +205,7 @@ impl Shell {
             focus_due: Some(Focus::Main),
             is_whole_file: false,
             dismissed: warnings::Dismissed::default(),
+            diagnostics: None,
             fonts: Fonts {
                 small: Letters::new(look::code(12.0)),
                 text: Letters::new(look::text(14.0)),
@@ -213,6 +224,8 @@ impl Shell {
             first::show(self, &mut ui, room)
         } else if self.is_opening() {
             opening::show(self, &mut ui, room)
+        } else if self.diagnostics.is_some() {
+            diagnostics::show(self, &mut ui, room)
         } else if self.pull_request.is_some() && !self.is_on_list {
             window::show(self, &mut ui, room, ask)
         } else {
@@ -242,14 +255,22 @@ impl Shell {
     /// Gives the focus to what a screen is there for, once, or to the Commits if they are there
     /// and it is due to them.
     fn focus(&mut self, main: &Response, rows: Option<&Response>) {
-        let to = match self.focus_due.take() {
-            Some(Focus::Main) => main,
-            Some(Focus::Rows) => rows.unwrap_or(main),
-            None => return,
-        };
-        to.request_focus();
-        // The line around it is drawn in the next frame, which nothing else may ask for.
-        to.ctx.request_repaint();
+        match self.focus_due.take() {
+            Some(Focus::Rows) => take_focus(rows.unwrap_or(main)),
+            Some(_) => take_focus(main),
+            None => {}
+        }
+    }
+
+    /// Gives the focus to the button for the diagnostics if they were just closed.
+    fn focus_after_diagnostics(&mut self, button: &Response) {
+        if self
+            .focus_due
+            .take_if(|due| *due == Focus::Diagnostics)
+            .is_some()
+        {
+            take_focus(button);
+        }
     }
 
     fn next(&mut self) -> Asked {
@@ -267,6 +288,12 @@ impl Wanted {
             Self::PullRequest(picked) => words::opening(&picked.name),
         }
     }
+}
+
+fn take_focus(to: &Response) {
+    to.request_focus();
+    // The line around it is drawn in the next frame, which nothing else may ask for.
+    to.ctx.request_repaint();
 }
 
 /// Writes a text that a screen reader says by itself when it appears.

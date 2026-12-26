@@ -7,8 +7,8 @@ use service::open::OpenWarning;
 use service::steps::StepNumber;
 
 use super::bar::{self, Facts};
-use super::{AskShell, Press, Shell, warnings, words};
-use crate::panels::Panes;
+use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
+use crate::panels::{Panes, draw};
 use crate::strata::{CurrentStep, Strata};
 
 /// How wide the steps are at the most, and how much of a narrow window they take.
@@ -85,10 +85,18 @@ pub(super) fn show(
     let open = shell.pull_request.as_mut()?;
     let window = &mut open.window;
     let top = room.with_max_y(room.min.y + bar::HEIGHT);
-    let buttons = ["Pick another pull request"];
+    let buttons = [diagnostics::NAME, "Pick another pull request"];
     let facts = Some(&window.facts);
-    let [another] = bar::show(ui, top, &mut shell.fonts, &repository.name, facts, buttons);
+    let [diagnostics, another] =
+        bar::show(ui, top, &mut shell.fonts, &repository.name, facts, buttons);
 
+    if shell
+        .focus_due
+        .take_if(|due| *due == Focus::Diagnostics)
+        .is_some()
+    {
+        take_focus(&diagnostics);
+    }
     let mut below = room.with_min_y(top.max.y.min(room.max.y));
     let checkout = &repository.checkout;
     let is_dismissed = |it: &&OpenWarning| shell.dismissed.has(checkout, &window.id, it);
@@ -101,7 +109,9 @@ pub(super) fn show(
         below.min.y = end;
         if is_pressed {
             let warning = warning.clone();
-            shell.dismissed.add(checkout, &window.id, warning);
+            shell
+                .dismissed
+                .add(checkout, open.asked, &window.id, warning);
             if more == 0 {
                 window.panes.take_the_focus();
             }
@@ -123,7 +133,12 @@ pub(super) fn show(
     }
     window.panes.show_diff(&mut pane(ui, diff, "diff"), ask);
     shell.is_whole_file = window.panes.is_whole_file();
-    another.clicked().then_some(Press::ToList)
+    if draw::is_pressed(ui, &diagnostics) {
+        Some(Press::ToDiagnostics)
+    } else {
+        // `Close` was in its place, and the key can still be down.
+        draw::is_pressed(ui, &another).then_some(Press::ToList)
+    }
 }
 
 /// The places of the steps, the map and the diff, from left to right.

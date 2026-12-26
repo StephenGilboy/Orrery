@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use service::api::commands::{CommandError, OpenPullRequestError, OpenRepositoryError};
-use service::api::queries::{CommitsError, ReadError, StepDiff};
+use service::api::queries::{CommitsError, LastRun, ReadError, StepDiff};
 use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
 
 use super::window::Window;
@@ -20,6 +20,7 @@ impl Shell {
         match folder {
             Ok(None) => {}
             Ok(Some(folder)) => {
+                self.close_diagnostics();
                 // Only the list has a place that says what is opening.
                 let is_elsewhere = self.is_opening() || !self.is_on_list;
                 if is_elsewhere && self.repository.is_some() {
@@ -66,6 +67,11 @@ impl Shell {
             list_asked,
             list: List::Reading,
         });
+        self.close_diagnostics();
+        if let (Some(repository), Some(open)) = (&self.repository, &self.pull_request) {
+            // What was dismissed since it is open was dismissed in this Repository.
+            self.dismissed.move_to(&repository.checkout, open.asked);
+        }
         self.update_dismissed();
         if self.pull_request.is_none() {
             self.is_on_list = true;
@@ -154,9 +160,21 @@ impl Shell {
             window: Window::new(state, self.is_whole_file),
         });
         self.update_dismissed();
+        if self.diagnostics.is_some() {
+            self.diagnostics = Some(self.new_diagnostics(ask));
+            // The problems may have the focus, and they are gone until the answer is there.
+            self.focus_due = Some(Focus::Main);
+        }
         if self.take_wanted(asked).is_some() {
             self.typed.clear();
             self.go_to_pull_request();
+        }
+    }
+
+    /// Takes the answer to [`AskShell::last_run`]. Only what was asked for last counts.
+    pub fn last_run(&mut self, asked: Asked, run: Option<LastRun>) {
+        if let Some(diagnostics) = &mut self.diagnostics {
+            diagnostics.ran(asked, run);
         }
     }
 
