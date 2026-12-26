@@ -85,6 +85,31 @@ fn a_pull_request_that_cannot_open_leads_to_the_list_with_the_reason() {
 }
 
 #[test]
+fn of_a_long_path_the_end_is_said() {
+    let folder = format!("/{}/polyphony", "a".repeat(300));
+    let mut window = window();
+    window.answer(|shell, ask| shell.reopen(folder.as_ref(), None, ask));
+    let end = format!("Opening …{}/polyphony", "a".repeat(189));
+    assert_eq!(window.told(), ["Orrery", WHAT_IT_DOES, &end]);
+}
+
+#[test]
+fn while_you_choose_a_folder_it_goes_on_and_the_folder_takes_its_place() {
+    let (mut window, asked) = reopening(Some(head()));
+    window.press(Key::Enter);
+    assert_eq!(window.asked(), [Ask::Folder]);
+    window.repository(asked, FOLDER, Ok(()));
+    let asked = window.asked();
+    let [Ask::History(_), Ask::PullRequest(asked, _)] = &asked[..] else {
+        panic!("{asked:?}");
+    };
+    window.pull_request(*asked, Ok(state_565()));
+    assert!(window.is_on("#565"));
+    window.choose_while_there("/code/other");
+    assert!(window.tells("Opening /code/other"));
+}
+
+#[test]
 fn once_you_have_asked_for_something_nothing_reopens() {
     let mut choosing = window();
     choosing.press(Key::Enter);

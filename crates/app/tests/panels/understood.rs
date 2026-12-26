@@ -5,7 +5,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2};
 use service::api::PullRequestState;
 
 use super::answers::pull_request_565;
-use super::{Command, Window, after, move_to, step, window};
+use super::{Command, Panes, Window, after, move_to, step, window};
 
 const UNDERSTOOD: &str = "Understood";
 
@@ -122,6 +122,24 @@ fn a_press_in_any_way_marks_or_clears_the_step_on_screen_once() {
     }
 }
 
+#[test]
+fn a_narration_that_comes_just_before_the_press_does_not_swallow_it() {
+    for how in ALL {
+        let (mut window, set) = on_step_2(false);
+        window.go_to(UNDERSTOOD, how);
+        let shown = window.harness.state_mut();
+        let narration = Command::SetNarration {
+            step: step(2),
+            text: "The tests of the claims.".to_owned(),
+            by: "Claude".to_owned(),
+        };
+        shown.state = after(&shown.state, narration);
+        shown.panes.update(shown.state.clone());
+        window.press_it(UNDERSTOOD, how);
+        assert_eq!(window.asked(), [set], "{how:?}");
+    }
+}
+
 /// `development/review/abuse-cases.md`, “Marking for you”.
 mod security {
     use super::*;
@@ -169,6 +187,27 @@ mod security {
                 window.press_it(UNDERSTOOD, How::Mouse);
                 assert_eq!(window.asked(), [Command::SetUnderstood(step(last))]);
             }
+        }
+    }
+
+    #[test]
+    fn a_pull_request_that_opens_during_the_press_gets_no_mark_from_it() {
+        for how in ALL {
+            let (mut window, _) = on_step_2(false);
+            window.go_to(UNDERSTOOD, how);
+            let at = window.middle_of(UNDERSTOOD);
+            if how == How::Mouse {
+                window.frame([mouse(at, true)]);
+            }
+            let shown = window.harness.state_mut();
+            shown.panes = Panes::new(shown.state.clone());
+            if how == How::Mouse {
+                window.frame([mouse(at, false)]);
+                window.harness.run();
+            } else {
+                window.press_it(UNDERSTOOD, how);
+            }
+            assert_eq!(window.asked(), [], "{how:?}");
         }
     }
 

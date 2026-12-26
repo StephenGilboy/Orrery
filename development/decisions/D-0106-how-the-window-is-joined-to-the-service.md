@@ -10,7 +10,7 @@ What joins the window to the service and the Narrator's socket, where D-92 to D-
 
 **Return or a double click on the Block of a File** moves the Marker to its Step. On the current Step's Files, on Packages and on Functions nothing happens. The focus stays on the map.
 
-**At the start** what was open last opens again, unless you have asked for something by then. The list isn't shown on the way, and the Pull request is called by the start of its id until it is open. If it can't be opened, the list says why. A checkout that is gone leads to the first screen.
+**At the start** what was open last opens again, unless you have asked for something by then. If you go to choose a folder while it opens, it goes on until you have chosen one, which then takes its place. The list isn't shown on the way, and the Pull request is called by the start of its id until it is open. If it can't be opened, the list says why. A checkout that is gone leads to the first screen.
 
 **If the socket can't be used**, `Claude can't connect: ` and the reason stands above an open Pull request, after what is about your marks. Dismissed, it doesn't come back until the next start.
 
