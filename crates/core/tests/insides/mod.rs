@@ -1,0 +1,360 @@
+//! Insides of Functions for the tests: one written by hand from real code, and generated ones.
+
+use std::collections::BTreeSet;
+
+use core_rules::inside::{
+    Call, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, InsideParts, Place,
+    Source, Symbol, Way,
+};
+use core_rules::model::{LineNumber, LineRange};
+use proptest::collection::vec;
+use proptest::prelude::*;
+use proptest::sample::Index;
+
+pub fn text(text: &str) -> CodeText {
+    CodeText::new(text)
+}
+
+pub fn lines(first: u32, last: u32) -> LineRange {
+    LineRange::new(first, last).unwrap()
+}
+
+pub fn input(number: u32) -> Source {
+    Source::Input(InputNumber::new(number).unwrap())
+}
+
+pub fn from_step(number: u32) -> Source {
+    Source::Step(InnerNumber::new(number).unwrap())
+}
+
+/// A step on one line that is called what its code says and has nothing else.
+pub fn step(number: u32, symbol: Symbol, name: &str, line: u32) -> InnerStep {
+    InnerStep {
+        number: InnerNumber::new(number).unwrap(),
+        symbol,
+        name: text(name),
+        bound_to: None,
+        text: text(name),
+        lines: lines(line, line),
+        may_leave: false,
+        calls: vec![],
+        uses: BTreeSet::new(),
+        ways: vec![],
+        inside: vec![],
+    }
+}
+
+/// The first line of `claims_for_routed` before #565.
+pub const FIRST: u32 = 461;
+
+/// `claims_for_routed` of Polyphony before #565, at ca7b004.
+pub const CLAIMS_FOR_ROUTED: &str = "\
+fn claims_for_routed(
+    ctx: &CallContext,
+    spec: &ToolSpec,
+    now: UnixSeconds,
+) -> Result<ScopeClaims, CounterpointError> {
+    let required = spec.required_scope();
+    if !ctx.token_scopes.allows(required) {
+        return Err(missing_scope(spec));
+    }
+    let audience = spec.name().motif();
+    let scopes: ScopeSet = ctx
+        .token_scopes
+        .iter()
+        .filter(|scope| scope.motif() == audience)
+        .cloned()
+        .collect();
+    let expires_at = now
+        .get()
+        .checked_add(CLAIM_LIFETIME_SECS)
+        .ok_or(CounterpointError::TimeOutOfRange)
+        .and_then(UnixSeconds::try_from)?;
+    ScopeClaims::new(ClaimsFields {
+        issuer: ctx.issuer.clone(),
+        audience: audience.clone(),
+        subject: ctx.subject.clone(),
+        grant: ctx.grant.clone(),
+        scopes,
+        issued_at: now,
+        expires_at,
+        request: ctx.request.clone(),
+    })
+}
+";
+
+/// The call of this name on this line. Its text is the part of `of` that `chain` is.
+fn call(line: u32, name: &str, of: &CodeText, chain: &str) -> Call {
+    let row = CLAIMS_FOR_ROUTED.lines().nth((line - FIRST) as usize);
+    let column = row.unwrap().find(&format!("{name}(")).unwrap();
+    let start = of.as_str().find(chain).unwrap();
+    Call {
+        place: Place {
+            line: LineNumber::new(line).unwrap(),
+            column: Column::new(column as u32),
+        },
+        name: text(name),
+        text: of.part(start..start + chain.len()).unwrap(),
+    }
+}
+
+/// `claims_for_routed` before #565, as D-119 and IDX-0006 have it.
+pub fn claims_for_routed() -> InsideParts {
+    let (ctx, spec, now) = (input(1), input(2), input(3));
+
+    let allows = text("! ctx . token_scopes . allows ( required )");
+    let missing_scope = text("missing_scope ( spec )");
+    let motif = text("scope . motif ( ) == audience");
+    let filter =
+        "ctx . token_scopes . iter ( ) . filter ( | scope | … ) . cloned ( ) . collect ( )";
+    let filter = text(filter);
+    let checked_add = "now . get ( ) . checked_add ( CLAIM_LIFETIME_SECS ) \
+         . ok_or ( CounterpointError :: TimeOutOfRange ) \
+         . and_then ( UnixSeconds :: try_from ) ?";
+    let checked_add = text(checked_add);
+    let new = "ScopeClaims :: new ( ClaimsFields { issuer : ctx . issuer . clone ( ) , \
+         audience : audience . clone ( ) , subject : ctx . subject . clone ( ) , \
+         grant : ctx . grant . clone ( ) , scopes , issued_at : now , expires_at , \
+         request : ctx . request . clone ( ) } )";
+    let new = text(new);
+
+    let chain = |line, name, of: &CodeText, end: &str| {
+        let end = of.as_str().find(end).unwrap() + end.len();
+        call(line, name, of, &of.as_str()[..end])
+    };
+    let steps = vec![
+        InnerStep {
+            name: text("!ctx.token_scopes.allows(required)"),
+            text: allows.clone(),
+            calls: vec![chain(467, "allows", &allows, "allows ( required )")],
+            uses: [ctx, spec].into(),
+            ways: vec![
+                Way {
+                    answer: text("yes"),
+                    leaves: true,
+                    steps: vec![InnerStep {
+                        text: missing_scope.clone(),
+                        calls: vec![chain(468, "missing_scope", &missing_scope, "( spec )")],
+                        uses: [spec].into(),
+                        ..step(2, Symbol::Cube, "missing_scope", 468)
+                    }],
+                },
+                Way {
+                    answer: text("no"),
+                    leaves: false,
+                    steps: vec![],
+                },
+            ],
+            ..step(1, Symbol::Diamond, "?", 467)
+        },
+        InnerStep {
+            bound_to: Some(text("scopes")),
+            text: filter.clone(),
+            lines: lines(471, 476),
+            calls: vec![
+                chain(473, "iter", &filter, "iter ( )"),
+                chain(474, "filter", &filter, "( | scope | … )"),
+                chain(475, "cloned", &filter, "cloned ( )"),
+                chain(476, "collect", &filter, "collect ( )"),
+            ],
+            uses: [ctx, spec].into(),
+            inside: vec![InnerStep {
+                text: motif.clone(),
+                calls: vec![chain(474, "motif", &motif, "motif ( )")],
+                uses: [spec, from_step(3)].into(),
+                ..step(4, Symbol::Cube, "scope.motif() == audience", 474)
+            }],
+            ..step(3, Symbol::Funnel, "filter", 471)
+        },
+        InnerStep {
+            bound_to: Some(text("expires_at")),
+            text: checked_add.clone(),
+            lines: lines(477, 481),
+            may_leave: true,
+            calls: vec![
+                chain(478, "get", &checked_add, "get ( )"),
+                chain(479, "checked_add", &checked_add, "( CLAIM_LIFETIME_SECS )"),
+                chain(480, "ok_or", &checked_add, "TimeOutOfRange )"),
+                chain(481, "and_then", &checked_add, "try_from )"),
+            ],
+            uses: [now].into(),
+            ..step(5, Symbol::Cube, "checked_add · and_then", 477)
+        },
+        InnerStep {
+            text: new.clone(),
+            lines: lines(482, 491),
+            calls: vec![call(482, "ScopeClaims::new", &new, new.as_str())],
+            uses: [ctx, spec, now, from_step(3), from_step(5)].into(),
+            ..step(6, Symbol::Cube, "ScopeClaims::new", 482)
+        },
+    ];
+
+    let required = text("spec . required_scope ( )");
+    let err = text("Err ( … )");
+    let audience = text("spec . name ( ) . motif ( )");
+    let body = format!(
+        "{{ let required = {required} ; \
+         if {allows} {{ return Err ( {missing_scope} ) ; }} \
+         let audience = {audience} ; \
+         let scopes : ScopeSet = {} ; \
+         let expires_at = {checked_add} ; {new} }}",
+        filter.as_str().replace('…', motif.as_str()),
+    );
+    InsideParts {
+        takes: [
+            ("ctx", "&CallContext"),
+            ("spec", "&ToolSpec"),
+            ("now", "UnixSeconds"),
+        ]
+        .map(|(name, written)| Input {
+            name: text(name),
+            written_type: Some(text(written)),
+        })
+        .into(),
+        gives: Some(text("Result<ScopeClaims, CounterpointError>")),
+        steps,
+        left_out: vec![
+            call(466, "required_scope", &required, required.as_str()),
+            call(468, "Err", &err, err.as_str()),
+            call(470, "name", &audience, "spec . name ( )"),
+            call(470, "motif", &audience, audience.as_str()),
+            call(483, "clone", &new, "ctx . issuer . clone ( )"),
+            call(484, "clone", &new, "audience . clone ( )"),
+            call(485, "clone", &new, "ctx . subject . clone ( )"),
+            call(486, "clone", &new, "ctx . grant . clone ( )"),
+            call(490, "clone", &new, "ctx . request . clone ( )"),
+        ],
+        text: text(&body),
+    }
+}
+
+/// A step before it has its number, its calls' places and what it uses.
+#[derive(Debug, Clone)]
+struct Draft {
+    symbol: Symbol,
+    name: &'static str,
+    bound: bool,
+    may_leave: bool,
+    calls: usize,
+    uses: Vec<Index>,
+    ways: Vec<(bool, Vec<Draft>)>,
+    inside: Vec<Draft>,
+}
+
+/// Counts through a Function while its steps are written down, each on a line of its own.
+#[derive(Default)]
+struct Counted {
+    takes: usize,
+    steps: u32,
+    calls: u32,
+}
+
+impl Counted {
+    fn call(&mut self, line: u32) -> Call {
+        self.calls += 1;
+        Call {
+            place: Place {
+                line: LineNumber::new(line).unwrap(),
+                column: Column::new(self.calls),
+            },
+            name: text("f"),
+            text: text("f ( )"),
+        }
+    }
+
+    fn all(&mut self, drafts: Vec<Draft>) -> Vec<InnerStep> {
+        drafts.into_iter().map(|draft| self.step(draft)).collect()
+    }
+
+    fn step(&mut self, draft: Draft) -> InnerStep {
+        self.steps += 1;
+        let number = self.steps;
+        let above = self.takes + number as usize - 1;
+        let source = |index: &Index| {
+            let at = index.index(above);
+            match at.checked_sub(self.takes) {
+                None => input(at as u32 + 1),
+                Some(step) => from_step(step as u32 + 1),
+            }
+        };
+        let uses = match above {
+            0 => BTreeSet::new(),
+            _ => draft.uses.iter().map(source).collect(),
+        };
+        InnerStep {
+            bound_to: draft.bound.then(|| text("x")),
+            may_leave: draft.may_leave,
+            calls: (0..draft.calls).map(|_| self.call(number)).collect(),
+            uses,
+            inside: self.all(draft.inside),
+            ways: (1..)
+                .zip(draft.ways)
+                .map(|(way, (leaves, steps))| Way {
+                    answer: text(&format!("way {way}")),
+                    leaves,
+                    steps: self.all(steps),
+                })
+                .collect(),
+            ..step(number, draft.symbol, draft.name, number)
+        }
+    }
+}
+
+fn draft(steps: BoxedStrategy<Vec<Draft>>) -> impl Strategy<Value = Draft> {
+    let symbols = prop::sample::select(vec![
+        Symbol::Diamond,
+        Symbol::Funnel,
+        Symbol::Hexagon(Each::ListCall),
+        Symbol::Hexagon(Each::Loop),
+        Symbol::Wedge,
+        Symbol::Cube,
+    ]);
+    let names = prop::sample::select(vec!["a", "b", "c"]);
+    let what = (symbols, names, any::<bool>(), any::<bool>());
+    let ways = vec((any::<bool>(), steps.clone()), 1..4);
+    let uses = vec(any::<Index>(), 0..3);
+    (what, 0..3_usize, uses, ways, steps).prop_map(
+        |((symbol, name, bound, may_leave), calls, uses, ways, inside)| Draft {
+            symbol,
+            name,
+            bound,
+            may_leave,
+            calls,
+            uses,
+            ways: match symbol {
+                Symbol::Diamond => ways,
+                _ => vec![],
+            },
+            inside,
+        },
+    )
+}
+
+/// The lines of every generated Function.
+pub fn generated_lines() -> LineRange {
+    lines(1, 10_000)
+}
+
+/// Any inside that is right, up to four levels deep, with names that come up again and again.
+pub fn any_inside() -> impl Strategy<Value = InsideParts> {
+    let none = Just(vec![]).boxed();
+    let steps = (0..3).fold(none, |deeper, _| vec(draft(deeper), 0..4).boxed());
+    let steps = vec(draft(steps), 0..6);
+    (0..4_usize, any::<bool>(), steps, 0..4_usize).prop_map(|(takes, gives, steps, left_out)| {
+        let mut counted = Counted {
+            takes,
+            ..Counted::default()
+        };
+        let taken = Input {
+            name: text("_"),
+            written_type: None,
+        };
+        InsideParts {
+            takes: vec![taken; takes],
+            gives: gives.then(|| text("T")),
+            steps: counted.all(steps),
+            left_out: (0..left_out).map(|_| counted.call(1)).collect(),
+            text: text("{ }"),
+        }
+    })
+}
