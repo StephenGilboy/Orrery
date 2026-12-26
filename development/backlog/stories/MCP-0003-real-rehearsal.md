@@ -17,7 +17,8 @@ acceptance:
   - "On the Mac mini, with the app open at #565, rehearse.py starts the built server, lists its six tools and calls each one; it exits 0 only if every answer holds the values written in it, such as 10 Files, three Steps and the source of claims_for_routed"
   - "It writes a Narration for each of the three Steps and moves the Marker to Step 2, and the state file and the answers of the server have both within a second. The notes say that the window itself was not seen there"
   - "On Linux, on a test screen in a container with the real program at the same commit and #565 open, the same rehearse.py exits 0, and the window shows both within a second with no key pressed; a screenshot of the Orrery window alone is in the notes"
-  - "With the app stopped every tool returns the app is not running, and once it is started again the same server answers and the Narration is still there: on the Mac mini after a kill, and on Linux after the window is closed too"
+  - "With the app stopped every tool says The app is not running, and once it is started again the same server answers and the Narration is still there: on the Mac mini after a kill, and on Linux after the window is closed too"
+  - "With #538 open, the script reads each of its Steps to the last part, and the lines are those of git diff; two calls at once and two servers at once are answered"
   - "The run uses a data folder of its own, and the one Stephen will use is as it was before"
   - "The message in development/connect-claude.md and the one the window shows are D-56's, word for word"
   - "An agent has followed development/connect-claude.md up to the step in the Claude app, and the command it puts in the app's settings starts the server"
@@ -32,7 +33,7 @@ tasks:
 The real server meets the real app before Stephen does. What an agent can find, Stephen should not have to.
 
 ## Interface
-`python3 -I development/rehearsal/rehearse.py --server <path> --data-folder <path>`, with the app already started on the same data folder.
+`python3 -I development/rehearsal/rehearse.py --server <path> --data-folder <path> [--pull-request 565|538] [--restart]`, with the app already started on the same data folder. With `--restart` it asks for the app to be stopped and started again, and goes on with the same server.
 
 ## Notes
 - Until here the server was tested against a socket made by its own test, and the app against messages from its own. This story is the first time the two meet.
