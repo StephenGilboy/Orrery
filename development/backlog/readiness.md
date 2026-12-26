@@ -57,6 +57,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 13 | APP-0010 The current Step on the map | APP-0009 merged | yes |
 | 14 | APP-0011 The map and the diff lead to each other | APP-0010 merged | yes |
 | 15 | APP-0012 The bar above the diff names what is selected on the map | APP-0011 merged | yes |
+| 16 | APP-0014 An explanation you can read | APP-0012 and MCP-0001 merged | no |
 | 16 | CORE-0010 The model of the inside of a Function | CORE-0001 merged | no |
 | 16 | CORE-0013 Packages in Applications | CORE-0001 merged | yes |
 | 17 | CORE-0011 The inside of a Function, before and after | CORE-0010 merged | no |
