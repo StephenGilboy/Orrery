@@ -1,6 +1,6 @@
 ---
 id: FU-0076
-picked_up_by: "none yet"
+picked_up_by: ""
 status: "open"
 ---
 
