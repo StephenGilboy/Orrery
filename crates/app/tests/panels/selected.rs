@@ -235,7 +235,7 @@ mod its_row {
             window.focus_diff();
             window.press(Key::PageUp);
             let name = format!("{name}{SELECTED}");
-            assert_eq!(window.marked(), [name.clone()]);
+            assert_eq!(window.marked(), std::slice::from_ref(&name));
             let at = row(&window, &name);
             assert_eq!(at[1] - at[0], ROW);
             assert_eq!(window.bars(), [at]);
@@ -260,7 +260,7 @@ mod its_row {
         assert_eq!(window.boxes(), []);
         window.select(&ids(&making)[0]);
         let name = format!("one_0, body changed, +1 −1{SELECTED}");
-        assert_eq!(window.marked(), [name.clone()]);
+        assert_eq!(window.marked(), std::slice::from_ref(&name));
         let at = row(&window, &name);
         assert_eq!(window.bars(), [at]);
     }
