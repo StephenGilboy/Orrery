@@ -736,6 +736,34 @@ mod names {
     }
 
     #[test]
+    fn a_name_stands_without_comment_where_both_have_no_room_and_never_without_removed_or_hidden() {
+        let texts = |edit, is_hidden, depth| {
+            let state = BlockState::Function {
+                edit,
+                is_test: false,
+            };
+            let mut window = named_on(Functions, state, "bach", [400.0, depth]);
+            if is_hidden {
+                window.hide(&[scenes::file_id("a.rs")]);
+            }
+            ["bach", "comment\nbach"].map(|text| size_of(&window, text).is_some())
+        };
+        let depths = [15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 60.0];
+        let comment = depths.map(|depth| texts(FunctionEdit::DocOnly, false, depth));
+        for stage in [[false, false], [true, false], [false, true]] {
+            assert!(comment.contains(&stage), "{comment:?}");
+        }
+        for (edit, is_hidden) in [
+            (FunctionEdit::Removed, false),
+            (FunctionEdit::Removed, true),
+            (FunctionEdit::DocOnly, true),
+        ] {
+            let all = depths.map(|depth| texts(edit, is_hidden, depth));
+            assert_eq!(all, [[false; 2]; 7], "{edit:?}, {is_hidden}");
+        }
+    }
+
+    #[test]
     fn a_hidden_function_has_the_word_on_one_line_above_its_name() {
         for (edit, word) in [
             (FunctionEdit::Body, "hidden"),
