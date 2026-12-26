@@ -1,6 +1,6 @@
 ---
 id: FU-0080
-picked_up_by: "MCP-0003"
+picked_up_by: ""
 status: "open"
 ---
 
@@ -15,4 +15,4 @@ Stephen opened #565 in the window on the Mac mini, walked it and marked its Step
 - The icon in the Dock, which should be the system's plain one.
 - A Pull request larger than #565, such as #538.
 
-What would settle it: MCP-0003 runs the app on the Mac mini anyway and checks the first by the log. The others are a few lines in the list for the person at the screen, at HUMAN-03.
+What would settle it: a few lines in the list for the person at the screen, at HUMAN-03. MCP-0003 runs the app on the Mac mini too, but can only start and kill it there; it looks at the window on Linux.
