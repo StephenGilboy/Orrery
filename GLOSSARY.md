@@ -22,6 +22,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Type | The shape of what goes into a Function or comes out of it. Zoom 1 shows it, and in Zoom 2 it opens into its fields (D-80). |
 | Level | How far into the code the map shows. In slice 1a: Package, Directory, File or Function. In Zoom 1: System, Application or Function. Zoom 2 adds Entry point and Type (D-80). |
 | Symbol | The 3D flowchart shape of one step inside a Function, such as a diamond that decides or a funnel that filters. A step inside a Function is not a Step of a Walkthrough. From Zoom 1 (D-80). |
+| Way | One of the answers that a diamond can give, such as `yes`, `no` or a pattern, with the steps that then run. From Zoom 1 (D-119). |
 | Strata | The map of slice 1a, until Zoom 1 replaces it (D-80): Plates stacked one above another. There are three: Packages, Files and Functions. |
 | Plate | One Level drawn as a flat sheet that holds Blocks. Slice 1a only (D-80). |
 | Block | One Package, File or Function on a Plate. From Zoom 1, any cube that opens (D-80). Its height is its Weight. |
