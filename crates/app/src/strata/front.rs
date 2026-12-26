@@ -3,10 +3,11 @@
 use egui::{Pos2, Rect};
 use service::map::{Block, Plate, Scene};
 
-use super::camera::{Camera, Point};
+use super::camera::{Camera, Point, overlap};
 
 /// The sheets and Blocks of a Scene as a camera sees them.
 pub(super) struct Front<'a> {
+    scene: &'a Scene,
     camera: &'a Camera,
     parts: Vec<Part<'a>>,
 }
@@ -48,6 +49,7 @@ impl<'a> Front<'a> {
         });
         let sheets = scene.plates.iter().map(|plate| part(plate, None));
         Self {
+            scene,
             camera,
             parts: blocks.chain(sheets).collect(),
         }
@@ -60,6 +62,7 @@ impl<'a> Front<'a> {
             .iter()
             .filter(|part| part.outline.intersects(area));
         Self {
+            scene: self.scene,
             camera: self.camera,
             parts: parts.copied().collect(),
         }
@@ -74,6 +77,31 @@ impl<'a> Front<'a> {
     pub(super) fn is_a_higher_plate_at(&self, plate: &Plate, at: Pos2) -> bool {
         let seen = self.part_at(at);
         seen.is_some_and(|seen| seen.plate.sheet.elevation > plate.sheet.elevation)
+    }
+
+    /// Whether what is written here for this Plate would lie on a Block or on a higher Plate. That
+    /// goes by their outlines, so also where a sheet hides the Block (D-113).
+    pub(super) fn is_taken(&self, plate: &Plate, place: Rect) -> bool {
+        let text = [
+            place.left_top(),
+            place.right_top(),
+            place.right_bottom(),
+            place.left_bottom(),
+        ];
+        let mut near = self
+            .parts
+            .iter()
+            .filter(|part| part.outline.intersects(place));
+        near.any(|part| match part.block {
+            Some(block) => {
+                let faces = self.camera.faces(self.scene, block);
+                faces.iter().any(|face| overlap(&text, face))
+            }
+            None => {
+                let sheet = &part.plate.sheet;
+                sheet.elevation > plate.sheet.elevation && overlap(&text, &self.camera.sheet(sheet))
+            }
+        })
     }
 
     /// The first part that a line from the eye through this point meets.

@@ -11,7 +11,7 @@ use egui::{Align, Align2, Galley, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2
 use service::map::{Block, BlockId, Plate, Scene, Sheet};
 
 use super::CurrentStep;
-use super::camera::{Camera, contains, overlap};
+use super::camera::{Camera, contains};
 use super::front::Front;
 use super::looks::{Look, NARROWER};
 use super::picture::RING;
@@ -20,7 +20,8 @@ use crate::look;
 
 /// The sizes a label can have. They are few, since egui draws each letter once for every size
 /// and keeps it (D-71).
-const SIZES: [f32; 7] = [22.0, 18.0, 14.0, 11.0, 10.0, 9.0, 8.0];
+const SIZES: [f32; 7] = [22.0, 18.0, 14.0, 11.0, 10.0, 9.0, SMALLEST];
+const SMALLEST: f32 = 8.0;
 /// The largest that a label has while all of the map is in the pane. Zoomed in, it grows with the
 /// map.
 const LARGEST: f32 = 11.0;
@@ -39,7 +40,13 @@ const PLATE_SIZES: [f32; 3] = [10.0, 9.0, 8.0];
 /// The name of each Plate, under the near end of its sheet's left edge, or of the right one if
 /// that is the lower one on screen. Where it would stand on a Block or on a higher Plate it goes
 /// to the other end, and where it would there too it is left out (D-112).
-pub(super) fn of_plates(painter: &Painter, scene: &Scene, camera: &Camera, zoom: f32) {
+pub(super) fn of_plates(
+    painter: &Painter,
+    scene: &Scene,
+    camera: &Camera,
+    front: &Front<'_>,
+    zoom: f32,
+) {
     // Zoomed in, a name that is partly out of the pane would change its size as the map moves.
     let sizes = if zoom > 1.0 {
         &PLATE_SIZES[..1]
@@ -53,7 +60,7 @@ pub(super) fn of_plates(painter: &Painter, scene: &Scene, camera: &Camera, zoom:
         let mut names = [is_right_lower, !is_right_lower]
             .into_iter()
             .map(|is_right| of_plate_at(painter, &name, sizes, &plate.sheet, camera, is_right));
-        let free = names.find(|(place, _)| !is_taken(scene, camera, plate, *place));
+        let free = names.find(|(place, _)| !front.is_taken(plate, *place));
         if let Some((place, name)) = free {
             painter.galley(place.min, name, look::ON_MAP);
         }
@@ -90,32 +97,14 @@ fn of_plate_at(
         .unwrap_or_else(|| of_size(PLATE_SIZES[0]))
 }
 
-/// Whether what is written here for this Plate would stand on a Block or on a higher Plate. A
-/// Block counts also where a sheet hides it.
-fn is_taken(scene: &Scene, camera: &Camera, plate: &Plate, place: Rect) -> bool {
-    let place = corners_of(place);
-    let mut blocks = scene.blocks.iter();
-    let is_higher = |other: &&Plate| other.sheet.elevation > plate.sheet.elevation;
-    let mut higher = scene.plates.iter().filter(is_higher);
-    higher.any(|other| overlap(&place, &camera.sheet(&other.sheet)))
-        || blocks.any(|block| {
-            let faces = camera.faces(scene, block);
-            faces.iter().any(|face| overlap(&place, face))
-        })
-}
-
-fn corners_of(place: Rect) -> [Pos2; 4] {
-    [
+/// Whether any end of what is written for this Plate would stand on a Plate that is in front of it.
+fn is_on_a_higher_one(front: &Front<'_>, plate: &Plate, place: Rect) -> bool {
+    let ends = [
         place.left_top(),
         place.right_top(),
         place.right_bottom(),
         place.left_bottom(),
-    ]
-}
-
-/// Whether any end of what is written for this Plate would stand on a Plate that is in front of it.
-fn is_on_a_higher_one(front: &Front<'_>, plate: &Plate, place: Rect) -> bool {
-    let ends = corners_of(place);
+    ];
     ends.iter().any(|at| front.is_a_higher_plate_at(plate, *at))
 }
 
@@ -127,7 +116,6 @@ pub(super) fn outlines(
     scene: &Scene,
     camera: &Camera,
     hidden: &BTreeSet<BlockId>,
-    zoom: f32,
 ) -> Vec<f32> {
     let width = |block: &Block| {
         let look = Look::of(block, hidden);
@@ -136,9 +124,12 @@ pub(super) fn outlines(
         if look != Look::Changed || !top.is_in(painter.clip_rect()) {
             return width;
         }
+        // Where any size fits, the smallest does.
+        let smallest = labels(painter, block, look, [SMALLEST]).next();
         let has_room = |border| {
-            let mut labels = labels(painter, block, look, zoom);
-            labels.any(|label| top.has_room_for(label.size(), border))
+            smallest
+                .as_ref()
+                .is_some_and(|label| top.has_room_for(label.size(), border))
         };
         if !has_room(width) && has_room(NARROWER) {
             NARROWER
@@ -177,7 +168,8 @@ pub(super) fn of_blocks(
                 seen.is_some_and(|seen| seen.id == block.id)
             })
         };
-        let mut labels = labels(painter, block, look, zoom);
+        let sizes = SIZES.into_iter().filter(|size| *size <= LARGEST * zoom);
+        let mut labels = labels(painter, block, look, sizes);
         let fits =
             |label: &Arc<Galley>| top.has_room_for(label.size(), *border) && is_seen(label.size());
         if let Some(label) = labels.find(fits) {
@@ -187,22 +179,19 @@ pub(super) fn of_blocks(
     }
 }
 
-/// The label of a Block in each size that it can have, the largest first.
+/// The label of a Block in each of these sizes.
 fn labels(
     painter: &Painter,
     block: &Block,
     look: Look,
-    zoom: f32,
+    sizes: impl IntoIterator<Item = f32>,
 ) -> impl Iterator<Item = Arc<Galley>> {
     let word = look.word().map(str::to_owned);
     let lines = word
         .into_iter()
         .chain(block.label.lines().map(marks::as_signs));
     let text = lines.collect::<Vec<_>>().join("\n");
-    let sizes = SIZES
-        .into_iter()
-        .filter(move |size| *size <= LARGEST * zoom);
-    sizes.map(move |size| {
+    sizes.into_iter().map(move |size| {
         let format = TextFormat {
             line_height: Some(size * LINE),
             ..TextFormat::simple(look::code(size), look.text())

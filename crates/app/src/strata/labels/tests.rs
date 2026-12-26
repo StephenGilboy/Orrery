@@ -4,7 +4,7 @@ use egui::{Context, Pos2, RawInput, Rect, Shape, pos2, vec2};
 use service::map::{Block, PlateName, Scene};
 use service::steps::StepNumber;
 
-use super::super::camera::Angle;
+use super::super::camera::{Angle, overlap};
 use super::super::scenes;
 use super::*;
 
@@ -59,7 +59,7 @@ fn drawn(
 /// The names of the Blocks beside the outlines that are drawn, with no change hidden.
 fn of_blocks_of(painter: &Painter, scene: &Scene, camera: &Camera, front: &Front<'_>, zoom: f32) {
     let none = BTreeSet::new();
-    let widths = outlines(painter, scene, camera, &none, zoom);
+    let widths = outlines(painter, scene, camera, &none);
     of_blocks(painter, scene, camera, front, &none, &widths, zoom);
 }
 
@@ -137,8 +137,8 @@ fn the_name_of_a_plate_is_under_the_lower_end_of_its_sheet_and_in_the_pane() {
     {
         let angle = at(turn, steepness);
         let camera = Camera::whole(&scene, angle, Camera::distance(&scene), PANE);
-        let names = drawn(&scene, angle, |painter, camera, _| {
-            of_plates(painter, &scene, camera, 1.0)
+        let names = drawn(&scene, angle, |painter, camera, front| {
+            of_plates(painter, &scene, camera, front, 1.0)
         });
         assert_eq!(names.len(), 3);
         for ((name, corners), plate) in names.iter().zip(&scene.plates) {
@@ -170,8 +170,8 @@ fn the_name_of_a_plate_is_under_the_lower_end_of_its_sheet_and_in_the_pane() {
 
 /// The names of the Plates of #565 at this angle, with their places.
 fn plates_at(scene: &Scene, angle: Angle) -> Vec<(String, Rect)> {
-    let names = drawn(scene, angle, |painter, camera, _| {
-        of_plates(painter, scene, camera, 1.0)
+    let names = drawn(scene, angle, |painter, camera, front| {
+        of_plates(painter, scene, camera, front, 1.0)
     });
     let names = names.into_iter();
     names
@@ -254,7 +254,15 @@ fn a_text_on_any_face_of_a_block_overlaps_it() {
             let faces = camera.faces(&scene, block);
             for face in faces {
                 let middle = face[0] + (face[2] - face[0]) / 2.0;
-                let text = |at: Pos2| corners_of(Rect::from_center_size(at, vec2(2.0, 1.0)));
+                let text = |at: Pos2| {
+                    let text = Rect::from_center_size(at, vec2(2.0, 1.0));
+                    [
+                        text.left_top(),
+                        text.right_top(),
+                        text.right_bottom(),
+                        text.left_bottom(),
+                    ]
+                };
                 assert!(overlap(&text(middle), &face), "{turn}, {face:?}");
                 assert!(overlap(&face, &text(middle)), "{turn}, {face:?}");
                 // Beside it, over it and under it.
@@ -276,44 +284,51 @@ fn a_text_on_any_face_of_a_block_overlaps_it() {
 #[test]
 fn the_name_of_a_plate_is_smaller_only_where_all_of_it_is_in_the_pane_then() {
     let scene = scenes::empty_sheets(&[PlateName::Functions]);
-    let camera = Camera::whole(&scene, Angle::FIRST, Camera::distance(&scene), PANE);
     let context = Context::default();
     context.set_fonts(look::fonts());
-    let shown = |width: f32, zoom| {
+    let shown = |angle, pane: Rect, zoom| {
+        let camera = Camera::whole(&scene, angle, Camera::distance(&scene), PANE);
         let mut shown = None;
         // The fonts are there from the second frame on.
         for _ in 0..2 {
             let mut output = context.run_ui(RawInput::default(), |ui| {
-                let pane = Rect::from_min_size(Pos2::ZERO, vec2(width, 840.0));
-                of_plates(&ui.painter().with_clip_rect(pane), &scene, &camera, zoom);
+                let front = Front::new(&scene, &camera);
+                let painter = ui.painter().with_clip_rect(pane);
+                of_plates(&painter, &scene, &camera, &front, zoom);
             });
             output.textures_delta.clear();
-            shown = output
-                .shapes
-                .iter()
-                .find_map(|clipped| match &clipped.shape {
-                    Shape::Text(text) => {
-                        let size = text.galley.job.sections[0].format.font_id.size;
-                        Some((size, text.visual_bounding_rect().right()))
-                    }
-                    _ => None,
-                });
+            let mut shapes = output.shapes.iter();
+            shown = shapes.find_map(|clipped| match &clipped.shape {
+                Shape::Text(text) => {
+                    let size = text.galley.job.sections[0].format.font_id.size;
+                    Some((size, text.visual_bounding_rect()))
+                }
+                _ => None,
+            });
         }
         shown.unwrap()
     };
-    let widths = || (0..200).map(|i| 400.0 - 2.0 * i as f32);
-    let mut sizes = vec![];
-    for width in widths() {
-        let (size, right) = shown(width, 1.0);
-        if size < 10.0 {
-            assert!(right <= width, "{size} in {width}");
+    // The name begins at the left end of the sheet, or ends at the right one.
+    for (angle, is_cut_at_the_right) in [(Angle::FIRST, true), (at(10.0, 50.0), false)] {
+        let mut sizes = vec![];
+        for cut in (0..220).map(|i| 180.0 + 2.0 * i as f32) {
+            let mut pane = Rect::from_min_size(Pos2::ZERO, vec2(580.0, 840.0));
+            if is_cut_at_the_right {
+                pane.max.x -= cut;
+            } else {
+                pane.min.x += cut;
+            }
+            let (size, name) = shown(angle, pane, 1.0);
+            if size < 10.0 {
+                assert!(pane.contains_rect(name), "{size}: {name} in {pane}");
+            }
+            sizes.push(size);
+            // Zoomed in it doesn't change while the map moves.
+            assert_eq!(shown(angle, pane, 1.25).0, 10.0);
         }
-        sizes.push(size);
-        // Zoomed in it doesn't change while the map moves.
-        assert_eq!(shown(width, 1.25).0, 10.0);
+        sizes.dedup();
+        assert_eq!(sizes, [10.0, 9.0, 8.0, 10.0]);
     }
-    sizes.dedup();
-    assert_eq!(sizes, [10.0, 9.0, 8.0, 10.0]);
 }
 
 /// How wide the text of a Block is, and how high, with letters of 8 points.
@@ -361,7 +376,7 @@ fn a_block_of_changed_code_has_its_name_wherever_an_outline_2_wide_leaves_room_f
             // As wide as all of the map, so that no Block is out of it.
             let all = Rect::from_min_size(Pos2::ZERO, vec2(2000.0, 2000.0));
             let painter = ui.painter().with_clip_rect(all);
-            widths = outlines(&painter, &scene, &camera, &BTreeSet::new(), zoom);
+            widths = outlines(&painter, &scene, &camera, &BTreeSet::new());
             of_blocks_of(&painter, &scene, &camera, &front, zoom);
         });
         output.textures_delta.clear();
