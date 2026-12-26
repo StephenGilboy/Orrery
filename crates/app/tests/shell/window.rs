@@ -355,6 +355,22 @@ impl Window {
         self.harness.run();
     }
 
+    /// Holds this key down for so many frames after the first.
+    pub fn hold(&mut self, key: Key, frames: usize) {
+        for frame in 0..=frames {
+            self.harness.input_mut().events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: frame > 0,
+                modifiers: Modifiers::NONE,
+            });
+            self.harness.step();
+        }
+        self.harness.key_up(key);
+        self.harness.run();
+    }
+
     pub fn press_with(&mut self, modifiers: Modifiers, key: Key) {
         self.harness.key_press_modifiers(modifiers, key);
         self.harness.run();
