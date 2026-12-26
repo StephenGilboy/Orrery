@@ -113,8 +113,11 @@ take_back() {
   if [[ -n $own_folder ]]; then
     # Forced twice, it also removes one that git had not finished, and still held locked. What is in
     # a folder that git has no record of is someone else's.
-    git worktree remove --force --force "$path" 2> /dev/null || rmdir "$path" 2> /dev/null \
-      || echo "new-worktree.sh: $path is left, since it can't be removed or holds files of someone else" >&2
+    git worktree remove --force --force "$path" 2> /dev/null || rmdir "$path" 2> /dev/null || true
+    # When git fails by itself, it has often removed the folder already.
+    if [[ -e $path || -L $path ]]; then
+      echo "new-worktree.sh: $path is left, since it can't be removed or holds files of someone else" >&2
+    fi
   fi
   if [[ -n $own_branch ]]; then
     # Only while it is where it was made. Otherwise it holds someone's Commit.

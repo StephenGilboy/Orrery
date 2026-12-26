@@ -191,12 +191,10 @@ class Refused(WorktreeCase):
         self.git(self.clone, "update-ref", "-d", f"refs/remotes/origin/{BRANCH}")
         self.assert_refused("CORE-0002", why=f"the branch {BRANCH} already exists on origin")
 
-    def test_given_the_branch_is_only_on_origin_when_its_advice_is_followed_from_a_worktree_then_the_folder_is_in_the_main_checkout(self):
+    def test_given_the_branch_is_only_on_origin_when_its_advice_is_followed_from_elsewhere_then_the_folder_is_in_the_main_checkout(self):
         self.git(self.clone, "push", "-q", "origin", f"main:refs/heads/{BRANCH}")
-        self.call("CORE-0002", "--branch", "claude/one")
-        inside = self.clone / ".worktrees/claude/one"
-        advice = self.call("CORE-0002", cwd=inside)[2].split("To carry on with it: ")[1]
-        subprocess.run(["bash", "-c", advice], cwd=inside, env=self.env, check=True, capture_output=True)
+        advice = self.call("CORE-0002")[2].split("To carry on with it: ")[1]
+        subprocess.run(["bash", "-c", advice], cwd=self.top, env=self.env, check=True, capture_output=True)
         self.assert_made((0, f"{self.worktree}\n", ""))
 
     def test_given_something_at_the_folder_when_called_then_it_is_refused(self):
@@ -262,9 +260,21 @@ class TakenBack(WorktreeCase):
 
     def test_given_the_folder_cannot_be_printed_when_called_then_all_is_taken_back(self):
         before = self.state()
-        with open("/dev/full", "w") as full:
-            done = subprocess.run(self.command("CORE-0002"), env=self.env, stdout=full, stderr=subprocess.PIPE)
+        closed = ["bash", "-c", '"$@" >&-', "bash", *self.command("CORE-0002")]
+        done = subprocess.run(closed, env=self.env, capture_output=True)
         self.assertEqual(done.returncode, 1)
+        self.assertEqual(self.state(), before)
+
+    def test_given_git_removes_the_folder_itself_when_it_fails_then_nothing_is_said_to_be_left(self):
+        (self.clone / ".gitattributes").write_text("*.md filter=broken\n")
+        self.push_story("CORE-0003-later")
+        self.git(self.clone, "config", "filter.broken.smudge", "exit 3")
+        self.git(self.clone, "config", "filter.broken.required", "true")
+        before = self.state()
+        code, out, err = self.call("CORE-0002")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("the worktree can't be made", err)
+        self.assertNotIn("is left", err)
         self.assertEqual(self.state(), before)
 
     def test_given_someone_commits_on_the_new_branch_when_git_fails_then_the_commit_is_kept(self):
@@ -308,6 +318,7 @@ class TakenBack(WorktreeCase):
                 stop(call)
                 out, err = call.communicate(timeout=60)
                 self.assertEqual((call.returncode, out), (1, ""), err)
+                self.assertNotIn("is left", err)
                 self.assertEqual(self.state(), before)
                 started.unlink()
 
