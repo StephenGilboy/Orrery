@@ -3,6 +3,7 @@ id: CORE-0010
 context: core
 epic: CORE
 title: The model of the inside of a Function
+status: done
 type: domain
 wave: 16
 branch: story/CORE-0010-inside-a-function
