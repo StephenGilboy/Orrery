@@ -113,12 +113,12 @@ pub fn window_of(size: [f32; 2]) -> Window {
         egui_wgpu::RendererOptions::PREDICTABLE,
     );
     let adapter = render_state.adapter.get_info();
-    app::strata::set_up(&render_state);
+    let graphics = render_state.clone();
     let harness = Harness::builder()
         .with_size(size)
         .with_step_dt(1.0 / 60.0)
         .renderer(WgpuTestRenderer::from_render_state(render_state))
-        .with_context_setup(|ctx| ctx.set_fonts(look::fonts()))
+        .with_context_setup(move |ctx| app::wire::set_up(ctx, &graphics))
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, shown: &mut Shown| {
@@ -428,6 +428,11 @@ impl Window {
         buttons
             .map(|node| node.accesskit_node().label().unwrap())
             .collect()
+    }
+
+    /// How much larger everything is than it would be.
+    pub fn zoom(&self) -> f32 {
+        self.harness.ctx.zoom_factor()
     }
 
     /// Every button is in the window, with none over another. Gives how many there are.

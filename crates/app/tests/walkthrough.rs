@@ -313,7 +313,6 @@ fn what_cannot_be_found_and_what_the_last_run_took_come_back_too() {
     window.until(|window| window.tells(&last));
 }
 
-/// `development/review/abuse-cases.md`, “Flooding” and “Marking for you”.
 /// egui's letters are a little thinner under the light one (FU-0065).
 #[test]
 fn the_theme_is_the_same_whatever_the_system_has() {
@@ -336,6 +335,7 @@ fn the_theme_is_the_same_whatever_the_system_has() {
     assert_eq!(ours, Theme::Dark);
 }
 
+/// `development/review/abuse-cases.md`, “Flooding” and “Marking for you”.
 mod security {
     use super::*;
 

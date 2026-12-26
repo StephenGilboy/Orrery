@@ -35,6 +35,8 @@ pub fn set_up(context: &Context, graphics: &RenderState) {
     context.set_fonts(look::fonts());
     // egui draws letters a little thinner under its other theme, and would follow the system's.
     context.set_theme(Theme::Dark);
+    // Its Cmd and + would make every button larger, and too large for the smallest window.
+    context.options_mut(|options| options.zoom_with_keyboard = false);
     strata::set_up(graphics);
 }
 

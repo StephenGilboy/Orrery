@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use app::look;
-use egui::Key;
 use egui::accesskit::Role;
+use egui::{Key, Modifiers};
 use service::api::commands::CommandError;
 use service::api::{PullRequestState, StateError};
 use service::open::{OpenWarning, OpenedPullRequest};
@@ -544,6 +544,10 @@ fn every_button_is_whole_in_the_smallest_window() {
     let long = "no room is left on this disk, ".repeat(100);
     let mut window = with(&warned_565(vec![unusable(&long), aside_1()]));
     window.resize(app::wire::SMALLEST);
+    for key in [Key::Plus, Key::Equals] {
+        window.press_with(Modifiers::COMMAND, key);
+    }
+    assert_eq!(window.zoom().to_bits(), 1.0_f32.to_bits());
     assert_eq!(window.assert_buttons_whole(), 9);
     let steps = window.part(Role::ListBox, "Map").min.x;
     for name in ["Back", "Next step", "Understood"] {

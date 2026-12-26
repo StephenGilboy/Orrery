@@ -19,8 +19,9 @@ if [[ $(uname -s) != Darwin || $(sysctl -n hw.optional.arm64 2>/dev/null || true
 elif ! xcode-select -p >/dev/null 2>&1; then
   missing+=("Apple's command line tools: xcode-select --install")
 fi
-if ! command -v cargo >/dev/null; then
-  missing+=("cargo, which comes with Rust: https://rustup.rs")
+# rustup's cargo takes the Rust that Orrery is written for. Another one doesn't.
+if ! command -v cargo >/dev/null || ! command -v rustup >/dev/null; then
+  missing+=("Rust, by rustup: https://rustup.rs")
 fi
 # Called through a link, it would take the folder of the link for Orrery's.
 if [[ ! -f $root/crates/app/src/main.rs ]]; then
@@ -34,5 +35,6 @@ fi
 # Cargo reads its settings, and which Rust to use, from the folder it is called in.
 cd "$root"
 echo "Building Orrery. The first time takes some minutes."
-cargo build --release --locked --package app --package mcp
-exec cargo run --release --locked --quiet --package app --bin orrery
+cargo build --release --locked --target-dir "$root/target" --package app --package mcp
+# What was just built. `cargo run` would build much of it again, with fewer features.
+exec "$root/target/release/orrery"

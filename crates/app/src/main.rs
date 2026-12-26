@@ -6,7 +6,7 @@ use std::io::stderr;
 use app::shell::choose_folder;
 use app::wire::{self, Running};
 use eframe::{App, CreationContext, Frame, NativeOptions};
-use egui::{Context, Ui, ViewportBuilder};
+use egui::{Context, IconData, Ui, ViewportBuilder};
 use service::api::Service;
 use service::folder::DataFolder;
 
@@ -30,7 +30,9 @@ fn main() -> Result<(), Failed> {
     let data = DataFolder::find()?;
     let viewport = ViewportBuilder::default()
         .with_inner_size(wire::WINDOW)
-        .with_min_inner_size(wire::SMALLEST);
+        .with_min_inner_size(wire::SMALLEST)
+        // Without this one, which leaves it to the system, it would be egui's.
+        .with_icon(IconData::default());
     let options = NativeOptions {
         viewport,
         ..NativeOptions::default()
