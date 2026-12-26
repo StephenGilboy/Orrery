@@ -20,7 +20,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: kept
         with:
-          lookup-only: false
+          lookup-only: ${{ github.event_name == 'push' }}
           key: gate-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'development/gate/Dockerfile') }}
           # Without the /* the folder would be packed whole, and our own crates with it.
           path: |
@@ -36,7 +36,7 @@ jobs:
             target/gate/cargo/registry/cache
       - run: ./check.sh
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always()
+        if: github.event_name == 'push' && steps.kept.outputs.cache-hit != 'true'
         with:
           key: ${{ steps.kept.outputs.cache-primary-key }}
           path: |
