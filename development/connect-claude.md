@@ -7,7 +7,7 @@ You add one entry to the Claude app's settings file. That file can hold the keys
 - **Never paste the file or its copy into a chat.** What `orrery-mcp check` prints can be pasted anywhere: it holds no name and no value of anything else in the file.
 - Orrery only reads the file. You make a copy first, and it is there until the end.
 
-Lines in a box go into the Terminal app, all in one window. Don't use a terminal inside the Claude app: you quit that app on the way. If you open another window, start it with these three, which change nothing. The first is the folder of your checkout.
+Lines in a box go into the Terminal app, all in one window but for those of step 7, which says so. Don't use a terminal inside the Claude app: you quit that app on the way. Start with these three, which change nothing, and again if you go on in another window. The first is the folder of your checkout.
 
 ```sh
 cd ~/code/Orrery
@@ -20,25 +20,30 @@ copy="$settings.before-orrery"
 This changes nothing. It names all that is missing, and at the end says that it is through.
 
 ```sh
-command -v cargo > /dev/null || echo "Missing: Rust"
+command -v cargo > /dev/null && command -v rustup > /dev/null || echo "Missing: Rust, by rustup"
+xcode-select -p > /dev/null 2>&1 || echo "Missing: Apple's command line tools"
+[ "$(df -Pk . | awk 'NR == 2 { print $4 }')" -gt 3000000 ] || echo "Missing: 3 GB of free space on the disk"
 [ "$(git ls-remote origin refs/heads/main | cut -f 1)" = "$(git rev-parse HEAD)" ] || echo "Missing: the newest main in this folder"
 [ -d /Applications/Claude.app ] || echo "Missing: the Claude app in Applications"
 [ -f "$settings" ] || echo "Missing: the settings file"
 [ ! -e "$copy" ] || echo "In the way: a copy from an earlier try"
 git -C ../polyphony cat-file -e '58111b8b^{commit}' || echo "Missing: Polyphony beside this folder, with pull request 538"
+! pgrep -x orrery > /dev/null || echo "In the way: Orrery is open"
 echo "Looked at everything"
 ```
 
+- **The newest main:** `git switch main && git pull` gets it.
+- **Orrery is open:** close its window. One that was started for a test may keep its data in another folder, and then the Claude app says that Orrery isn't running, with its window in plain sight. Step 7 starts the right one.
 - **The settings file:** the app makes one. In the app open Settings, then Developer, then Edit Config.
 - **A copy from an earlier try:** it may hold servers that the file has lost, or the file may have some that the copy lacks. Open both with `open -e "$settings" "$copy"` and look which servers each has. If only the copy has one that you need, go to “If something goes wrong”. If each has one that the other lacks, quit the Claude app, put the missing entries into the file by hand first, from the copy, and close both windows. Then keep the copy under another name, with `mv "$copy" "$copy.older"`, and delete that one in step 8 too, with `rm "$copy.older"`. If the file has all of them, delete the copy with `rm "$copy"`.
 
 ## 2. Build
 
 ```sh
-cargo build --release --locked -p mcp
+cargo build --release --locked -p app -p mcp
 ```
 
-The first time it takes a few minutes. The program is `target/release/orrery-mcp`. It has to stay there: if the folder moves, or after `cargo clean`, the Claude app no longer finds it, and `check` says so.
+The first time it takes a few minutes. It builds Orrery and the program for the Claude app, which is `target/release/orrery-mcp`. It has to stay there: if the folder moves, or after `cargo clean`, the Claude app no longer finds it, and `check` says so.
 
 ## 3. Quit the Claude app and copy its settings
 
@@ -88,11 +93,26 @@ Open the Claude app. In a new chat click “+” below the text, then Connectors
 
 ## 7. Ask for one full part
 
-Open Orrery, and in it Polyphony's pull request 538. Then paste this into the new chat, and allow the tools when the app asks:
+Open another window of the Terminal app for Orrery, which needs it for itself:
+
+```sh
+cd ~/code/Orrery
+./run.sh
+```
+
+Orrery's window opens. Press **Open a repository** and choose the folder `polyphony`, which is beside Orrery's. Above the list type `#538` and press Return. After a few seconds it is open. If Orrery opens another pull request by itself, press **Pick another pull request** first.
+
+Then paste this into the new chat, and allow the tools when the app asks:
 
 > Use Orrery's tools. Call `steps`, find the step titled “The proof”, and call `step` for it once, with part 1. Then tell me how many parts there are, the first and the last line of `repository_content`, and whether the answer came straight to you or was saved to a file that you had to open. Don't call anything else.
 
-Please tell the agent what Claude said. Nobody has seen yet whether the app takes a part of this size straight into the chat.
+Please tell the agent what Claude said. Nobody has seen yet whether the app takes a part of this size straight into the chat. The part is about 40,000 bytes, and this is what is in it:
+
+- 3 parts;
+- first line: `File "development/scripts/tests/affected/cases.py": modified`;
+- last line: `+ . 173 0 |   const seen = [];`.
+
+Leave Orrery open if you want to go on to “If you have five more minutes”.
 
 ## 8. Check once more, then delete the copy
 
@@ -111,6 +131,18 @@ rm "$copy"
 TextEdit keeps earlier versions of a file, with the keys that were in it. They stay on this Mac.
 
 You can open the app again. That is all.
+
+## If you have five more minutes
+
+Only somebody at the screen can try these on a Mac. None of them is needed for the steps above. A word on each is enough.
+
+- Turn and zoom the map with the trackpad and with the keys that stand below it. Does it feel right? Can #538 be read?
+- On the map press Return, or double-click, on the block of a file. The marker goes to its step.
+- Press **Pick another pull request**, then **Open another repository**, and close the folder chooser without a folder. Nothing changes.
+- Make the window as small as it gets. What can't you read any more?
+- Orrery's icon in the Dock is the system's plain one.
+- If you use VoiceOver: the buttons, the steps, the map and the diff.
+- Close Orrery by its red button. In its Terminal window the last line says that the Narrator's socket is closed. Start it again with `./run.sh`, wait until #538 is back, and close it with Cmd-Q: the same line.
 
 ## What to say to Claude
 
