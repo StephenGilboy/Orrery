@@ -18,8 +18,8 @@ const GAP: f32 = 8.0;
 const WHOLE_FILE: &str = "Whole file";
 
 /// Draws it at the top of the room and gives where it ends. A Step in which nothing can be hidden
-/// has only `Whole file`, and says when its diff is read anew. In any other there is room for the
-/// name of a change, whether or not one stands there, so that nothing below it moves.
+/// has only `Whole file`, and says when its diff is read anew. In any other there is room for a
+/// name, whether or not one stands there, so that nothing below it moves.
 pub(super) fn show(
     ui: &mut Ui,
     room: Rect,
@@ -95,8 +95,14 @@ pub(super) fn show(
     }
     if has_choice {
         let row = Rect::from_min_size(pos2(inside.min.x, top), vec2(inside.width(), ROW));
+        // Each has an id of its own, so that the first is said also where the second stood (D-118).
         if let Some([name, said]) = choice.only_name() {
-            write_name(&mut part(ui, row, "name"), letters, name, said);
+            let id = write_name(&mut part(ui, row, "name"), letters, name, said);
+            ui.ctx().accesskit_node_builder(id, |node| {
+                node.set_live(Live::Polite);
+            });
+        } else if let Some(name) = diff.selected.as_ref().and_then(|id| choice.name_of(id)) {
+            write_name(&mut part(ui, row, "selected"), letters, name, "");
         }
         top += ROW + GAP;
     }
@@ -106,8 +112,9 @@ pub(super) fn show(
 /// What two texts together can be wider than each by itself, since egui rounds both.
 const ROUNDED: f32 = 1.0;
 
-/// The name of the only change that is shown, in the letters and colours of its own row (D-112).
-fn write_name(ui: &mut Ui, letters: &mut Letters, name: &str, said: &str) {
+/// A name in the letters and colours of its own row (D-112), with what is said of it. Gives the
+/// id of its text.
+fn write_name(ui: &mut Ui, letters: &mut Letters, name: &str, said: &str) -> Id {
     let width = ui.available_width();
     let said_job = plain(said, look::code(SIZE), look::SECONDARY_TEXT);
     let left = width - ui.painter().layout_job(said_job).size().x - ROUNDED;
@@ -120,9 +127,7 @@ fn write_name(ui: &mut Ui, letters: &mut Letters, name: &str, said: &str) {
         fit(job, width, 1),
         &format!("{}{said}", told_start(name)),
     );
-    ui.ctx().accesskit_node_builder(line.id, |node| {
-        node.set_live(Live::Polite);
-    });
+    line.id
 }
 
 /// A place in the bar with an id of its own, so that what has the focus in it keeps that.

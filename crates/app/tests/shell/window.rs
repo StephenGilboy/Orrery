@@ -19,6 +19,9 @@ use service::api::{Command, HistoryEntry, Message, PullRequestId, PullRequestSta
 /// The window of the design page.
 pub const WINDOW: [f32; 2] = [1440.0, 900.0];
 
+/// What the words of a row of the diff end with if its Block is selected on the map.
+pub const SELECTED: &str = ", selected on the map";
+
 /// What stands above the field.
 pub const FIELD: &str =
     "Type a commit's id, or # and a pull request's number, or pick one of the newest";
@@ -187,10 +190,12 @@ impl Window {
         self.harness.get_by_role_and_label(role, name).rect()
     }
 
-    /// Whether the diff has this checkbox ticked.
+    /// Whether the diff has this checkbox ticked, be its Block selected on the map or not.
     pub fn is_ticked(&self, name: &str) -> bool {
-        let checkbox = self.harness.get_by_role_and_label(Role::CheckBox, name);
-        checkbox.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+        let mut boxes = self.harness.get_all_by_role(Role::CheckBox);
+        let is_it = |label: String| label.strip_suffix(SELECTED).unwrap_or(&label) == name;
+        let checkbox = boxes.find(|node| node.accesskit_node().label().is_some_and(is_it));
+        checkbox.unwrap().accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
     }
 
     /// Whether the map has a Block with this said of it.
@@ -209,13 +214,17 @@ impl Window {
                 let at = egui::pos2(x as f32, y as f32);
                 self.click_at(at);
                 if self.on_map().is_some_and(|told| told.contains(words)) {
-                    // Long enough for the next not to be a double click.
-                    self.harness.run_steps(40);
+                    self.wait();
                     return at;
                 }
             }
         }
         panic!("no Block says {words}");
+    }
+
+    /// Long enough for the next click not to be the second of a double click.
+    pub fn wait(&mut self) {
+        self.harness.run_steps(40);
     }
 
     /// Clicks here with the mouse, in one frame. Two in a row are a double click.
@@ -229,6 +238,52 @@ impl Window {
         let events = [egui::Event::PointerMoved(at), button(true), button(false)];
         self.harness.input_mut().events.extend(events);
         self.harness.step();
+    }
+
+    /// The rows of the diff whose Block is selected on the map, by their words before that.
+    pub fn marked(&self) -> Vec<String> {
+        let nodes = self.harness.root().children_recursive();
+        let names = nodes.filter_map(|node| node.accesskit_node().label().or(node.value()));
+        let its = names.filter_map(|name| Some(name.strip_suffix(SELECTED)?.to_owned()));
+        let mut its: Vec<_> = its.collect();
+        its.dedup();
+        its
+    }
+
+    /// The text at the top of what is scrolled in the diff, without the number of a line.
+    pub fn at_the_top(&self) -> String {
+        self.rows_at_the_top(1).swap_remove(0)
+    }
+
+    /// What the row under the buttons of the bar above the diff names, as drawn.
+    pub fn named(&self) -> Option<String> {
+        let buttons = self.button("Next change").rect();
+        let left = self.part(Role::ListBox, "Map").max.x;
+        let row = buttons.max.y + 4.0..buttons.max.y + 26.0;
+        let mut drawn = self.drawn().into_iter();
+        let is_it = |at: &Rect| at.min.x >= left && row.contains(&at.center().y);
+        drawn.find(|(_, at, _)| is_it(at)).map(|(text, _, _)| text)
+    }
+
+    /// All the texts of so many rows there. A line of code is in several of them.
+    pub fn rows_at_the_top(&self, count: u8) -> Vec<String> {
+        let whole = self
+            .harness
+            .get_by_role_and_label(Role::CheckBox, "Whole file");
+        let below = whole.rect().max.y + 26.0 + 12.0;
+        let left = self.part(Role::ListBox, "Map").max.x;
+        let row_of = |at: &Rect| ((at.center().y - below) / 18.0).floor();
+        let drawn = self.drawn();
+        let its = drawn.iter().filter(|(text, at, _)| {
+            let is_text = text.parse::<u32>().is_err() && !["", "-", "+"].contains(&text.as_str());
+            is_text && at.min.x >= left && row_of(at) < f32::from(count) && row_of(at) >= 0.0
+        });
+        let mut its: Vec<_> = its.collect();
+        its.sort_by(|(_, a, _), (_, b, _)| {
+            let rows = row_of(a).total_cmp(&row_of(b));
+            rows.then(a.min.x.total_cmp(&b.min.x))
+        });
+        its.into_iter().map(|(text, _, _)| text.clone()).collect()
     }
 
     /// How many frames were drawn.

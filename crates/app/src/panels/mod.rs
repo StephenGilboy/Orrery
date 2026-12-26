@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
-use service::api::{Command, Extent, PullRequestId, PullRequestState};
+use service::api::{Command, Extent, PullRequestId, PullRequestState, changes_in};
 use service::map::BlockId;
 use service::steps::StepNumber;
 
@@ -59,6 +59,8 @@ pub struct Panes {
     state: PullRequestState,
     /// Whether a command isn't answered yet. No other is sent until it is.
     is_waiting: bool,
+    /// Whether that is a move from the map.
+    going: Option<Going>,
     /// Why the last command was refused.
     refusal: Option<String>,
     fonts: Fonts,
@@ -106,8 +108,10 @@ struct DiffPane {
     asked: Option<DiffAsk>,
     /// Whether that isn't answered yet.
     is_reading: bool,
-    /// The change to go to when its lines are there.
-    target: Option<BlockId>,
+    /// Where to go when the lines are there.
+    target: Option<Target>,
+    /// The Block that is selected on the map.
+    selected: Option<BlockId>,
     /// The diff of the last answer. It stays until there is another one for the same Step.
     diff: Read,
     rows: Option<diff::Fitted>,
@@ -117,6 +121,23 @@ struct DiffPane {
     keys: Vec<Key>,
     is_whole_file: bool,
     stops: Vec<Id>,
+}
+
+/// A place in the diff to go to.
+enum Target {
+    /// The first line of a change, as with `Next change`.
+    Change(BlockId),
+    /// What stands for a Block that you selected on the map (D-111).
+    Block(BlockId),
+}
+
+/// A move of the Marker that you asked for on the map, until it is seen or refused.
+struct Going {
+    to: StepNumber,
+    /// The Block of that Step to go to.
+    block: BlockId,
+    /// Whether it was carried out, so that the next state is the one after it.
+    is_done: bool,
 }
 
 /// A diff of the current Step, as far as it is there.
@@ -162,6 +183,7 @@ impl Panes {
             asked: None,
             is_reading: false,
             target: None,
+            selected: None,
             diff: Read::Waiting,
             rows: None,
             kept: None,
@@ -172,6 +194,7 @@ impl Panes {
         Self {
             state,
             is_waiting: false,
+            going: None,
             refusal: None,
             fonts: Fonts {
                 small: Letters::new(look::text(12.0)),
@@ -200,14 +223,19 @@ impl Panes {
     }
 
     /// Shows the state as it is now, whoever changed it. One of another Pull request is dropped.
-    /// On another Step every change is shown (D-73).
-    pub fn update(&mut self, state: PullRequestState) {
+    /// On another Step every change is shown (D-73). If you moved the Marker there from the map,
+    /// this gives the Block that you went to, which has to be selected there again (D-117).
+    #[must_use]
+    pub fn update(&mut self, state: PullRequestState) -> Option<BlockId> {
         if state.id() != self.state.id() {
-            return;
+            return None;
         }
         let before = self.state.walkthrough.marker();
         self.state = state;
-        if self.state.walkthrough.marker() != before {
+        let marker = self.state.walkthrough.marker();
+        let is_moved = marker != before;
+        let going = self.going.take_if(|going| going.is_done || is_moved);
+        if is_moved {
             self.steps.seen = None;
             self.steps.held = self.steps.held.take().map(|_| None);
             self.diff.choice = Choice::all_of(&self.state);
@@ -216,6 +244,9 @@ impl Panes {
             self.diff.scroll.back_to_top();
             self.diff.is_due = true;
         }
+        let going = going.filter(|going| going.to == marker)?;
+        self.select(&going.block);
+        Some(going.block)
     }
 
     /// Whether the whole of each File is shown, and not only the lines near a change.
@@ -228,25 +259,53 @@ impl Panes {
         self.diff.choice.hidden()
     }
 
-    /// Hides this change of the current Step, or shows it again. Nothing happens if it is none of
-    /// the Step, or the only one.
+    /// Hides this change of the current Step, or shows it again. The diff goes on to where it was
+    /// going (D-117). Nothing happens if it is none of the Step, or the only one.
     pub fn switch(&mut self, change: &BlockId) {
-        self.diff.switch(change);
+        self.diff.choice.switch(change);
         self.diff.is_due = true;
     }
 
-    /// Goes to the Step that has the File of this Block. Nothing happens if that is the current
-    /// one, or if it is no File's.
-    pub fn go_to_file(&mut self, block: &BlockId, ask: &mut dyn Ask) {
+    /// Goes to the lines of the Block that you selected on the map, if it is a File or a Function
+    /// of the current Step (D-111), or of the one that the Marker is on its way to.
+    pub fn select(&mut self, block: &BlockId) {
+        let step = self.step_of(block);
+        if step == Some(self.state.walkthrough.marker()) {
+            self.diff.target = Some(Target::Block(block.clone()));
+        }
+        if let Some(going) = self.going.as_mut().filter(|going| step == Some(going.to)) {
+            going.block = block.clone();
+        }
+    }
+
+    /// Goes to the lines of this Block, also if it is in another Step, where the Marker has to go
+    /// first. Nothing happens if it is neither a File nor a Function.
+    pub fn go_to(&mut self, block: &BlockId, ask: &mut dyn Ask) {
+        self.select(block);
+        let to = self.step_of(block);
+        if let Some(to) = to.filter(|to| *to != self.state.walkthrough.marker())
+            && self.send(ask, Command::MoveMarker(to))
+        {
+            self.going = Some(Going {
+                to,
+                block: block.clone(),
+                is_done: false,
+            });
+        }
+    }
+
+    /// The Step that has the File or the Function of this Block.
+    fn step_of(&self, block: &BlockId) -> Option<StepNumber> {
         let mut steps = self.state.opened.steps.as_slice().iter();
         let step = steps.find(|step| {
             let mut files = step.files().iter();
-            files.any(|file| BlockId::file(file.change().path()) == *block)
+            files.any(|file| {
+                let mut changes = changes_in(file).into_iter();
+                BlockId::file(file.change().path()) == *block
+                    || changes.any(|change| change.id == *block)
+            })
         });
-        let to = step.map(|step| step.number());
-        if let Some(to) = to.filter(|to| *to != self.state.walkthrough.marker()) {
-            self.send(ask, Command::MoveMarker(to));
-        }
+        step.map(|step| step.number())
     }
 
     /// Takes the answer to a command. [`Self::update`] has to be called with the state that it led
@@ -254,6 +313,10 @@ impl Panes {
     pub fn answered(&mut self, of: &PullRequestId, answer: Result<(), CommandError>) {
         if of == self.state.id() {
             self.is_waiting = false;
+            self.going.take_if(|_| answer.is_err());
+            if let Some(going) = &mut self.going {
+                going.is_done = true;
+            }
             self.refusal = answer.err().map(|error| words::refused(&error));
         }
     }
@@ -290,7 +353,16 @@ impl Panes {
 
     /// Draws the diff of the current Step in all the room there is, and takes its keys. It asks
     /// for the diff when the Step is another one or another choice of its changes is shown.
-    pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) {
+    ///
+    /// What stands for the Block that is selected on the map is marked. Gives the Block of the
+    /// change that `Next change` or `Previous change` went to.
+    #[must_use]
+    pub fn show_diff(
+        &mut self,
+        ui: &mut Ui,
+        selected: Option<&BlockId>,
+        ask: &mut dyn Ask,
+    ) -> Option<BlockId> {
         self.ask_if_due(ask);
         for key in keys(ui, &self.diff.stops) {
             // Before the diff is there, a key would scroll it when it comes.
@@ -298,10 +370,12 @@ impl Panes {
                 self.diff.keys.push(key);
             }
         }
+        self.diff.selected = selected.cloned();
         let pressed = diff::show(self, ui);
         if pressed.is_empty() {
-            return;
+            return None;
         }
+        let mut went_to = None;
         for press in pressed {
             let pane = &mut self.diff;
             match press {
@@ -313,7 +387,8 @@ impl Panes {
                 }
                 Pressed::Only(id) => {
                     pane.choice.show_only(&id);
-                    pane.target = Some(id);
+                    pane.target = Some(Target::Change(id.clone()));
+                    went_to = Some(id);
                 }
                 Pressed::WholeFile => pane.is_whole_file = !pane.is_whole_file,
             }
@@ -322,6 +397,7 @@ impl Panes {
         // The next frame asks for it. The other parts of the window may have been drawn with what
         // was shown before.
         ui.ctx().request_repaint();
+        went_to
     }
 
     /// Asks for the diff of the current Step as you want to see it, unless that is what was asked
@@ -368,11 +444,13 @@ impl Panes {
         true
     }
 
-    fn send(&mut self, ask: &mut dyn Ask, command: Command) {
-        if !self.is_waiting {
-            self.is_waiting = true;
+    /// Gives whether it was sent. It isn't while another one waits for its answer.
+    fn send(&mut self, ask: &mut dyn Ask, command: Command) -> bool {
+        let is_sent = !std::mem::replace(&mut self.is_waiting, true);
+        if is_sent {
             ask.walk(self.state.id(), command);
         }
+        is_sent
     }
 
     /// To the Step before the current one. None at the first.

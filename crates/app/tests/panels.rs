@@ -27,6 +27,7 @@ use image::RgbaImage;
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
 use service::api::{PullRequestId, PullRequestState, StateError};
+use service::map::BlockId;
 
 use answers::{CALLS, Made, Making, pull_request_565};
 use changes::{after, step, wanted};
@@ -77,6 +78,16 @@ struct Shown {
     diff_width: f32,
     /// How often the button of the problems was pressed.
     problems_pressed: usize,
+    /// The Block that is selected on the map.
+    selected: Option<BlockId>,
+    /// The Blocks that the panes said to select there since the last time.
+    to_select: Vec<BlockId>,
+}
+
+impl Shown {
+    fn update(&mut self, state: PullRequestState) {
+        self.to_select.extend(self.panes.update(state));
+    }
 }
 
 struct Window {
@@ -110,6 +121,8 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 covered: 0.0,
                 diff_width: DIFF,
                 problems_pressed: 0,
+                selected: None,
+                to_select: vec![],
             },
         );
     let mut window = Window {
@@ -140,7 +153,9 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         .with_max_x(all.max.x);
     if all.width() > STEPS {
         ui.scope_builder(UiBuilder::new().max_rect(diff), |ui| {
-            shown.panes.show_diff(ui, &mut shown.asked);
+            let selected = shown.selected.as_ref();
+            let went_to = shown.panes.show_diff(ui, selected, &mut shown.asked);
+            shown.to_select.extend(went_to);
         });
     }
     if shown.has_a_button_beside {
@@ -193,7 +208,7 @@ impl Window {
         for command in self.asked() {
             let shown = self.harness.state_mut();
             shown.state = after(&shown.state, command);
-            shown.panes.update(shown.state.clone());
+            shown.update(shown.state.clone());
             let id = shown.state.id().clone();
             shown.panes.answered(&id, Ok(()));
         }
@@ -247,7 +262,7 @@ impl Window {
     fn someone_else_does(&mut self, command: Command) {
         let shown = self.harness.state_mut();
         shown.state = after(&shown.state, command);
-        shown.panes.update(shown.state.clone());
+        shown.update(shown.state.clone());
         self.harness.run();
     }
 
@@ -929,8 +944,9 @@ mod waiting {
         let mut window = window(pull_request_565().state());
         window.press(Key::ArrowRight);
         assert_eq!(window.asked(), [move_to(2)]);
-        let panes = &mut window.harness.state_mut().panes;
-        panes.update(other.clone());
+        let shown = window.harness.state_mut();
+        shown.update(other.clone());
+        let panes = &mut shown.panes;
         panes.answered(other.id(), Err(CommandError::NotOpen));
         panes.answered(other.id(), Ok(()));
         window.press(Key::ArrowRight);
@@ -1596,9 +1612,9 @@ mod the_diff_pane {
         let mut window = window(making.state());
         let shown = window.harness.state_mut();
         let id = shown.state.id().clone();
-        shown.panes.update(after(&shown.state, move_to(2)));
+        shown.update(after(&shown.state, move_to(2)));
         shown.panes.read(&wanted(&id, 1), Ok(making.diff(1)));
-        shown.panes.update(shown.state.clone());
+        shown.update(shown.state.clone());
         window.harness.run();
         assert_eq!(window.asked_for(), [1]);
         assert!(!window.diff().is_empty());

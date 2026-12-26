@@ -52,7 +52,7 @@ fn lines_of(answer: &StepDiff) -> Vec<Line> {
 
 impl Window {
     /// The top of the rows, also in a Step with one change.
-    fn below_the_bar(&self) -> f32 {
+    pub(super) fn below_the_bar(&self) -> f32 {
         let has_a_name = self.harness.query_by_label("Next change").is_some();
         let name = if has_a_name { NAME } else { 0.0 };
         self.checkbox(WHOLE).rect().max.y + name + 12.0
@@ -83,7 +83,7 @@ impl Window {
     }
 
     /// The line at the top, and how far it is below the bar.
-    fn first(&self) -> (Line, f32) {
+    pub(super) fn first(&self) -> (Line, f32) {
         self.lines()[0]
     }
 

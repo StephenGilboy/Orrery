@@ -2,7 +2,6 @@
 
 use core_rules::model::FileStatus;
 use service::api::queries::FileLines;
-use service::map::BlockId;
 
 use super::answers::{MadeFunction, path};
 use super::*;
@@ -13,6 +12,7 @@ const READING: &str = "Reading the diff";
 
 mod named;
 mod place;
+mod selected;
 
 /// A File of so many changed Functions, `one_0` and so on, each with a line for another. All that
 /// is between them stays.
@@ -738,9 +738,9 @@ mod how_long_it_lasts {
             }
             window.asks();
             let away = after(&making.state(), move_to(2));
-            let panes = &mut window.harness.state_mut().panes;
-            panes.update(away);
-            panes.update(making.state());
+            let shown = window.harness.state_mut();
+            shown.update(away);
+            shown.update(making.state());
             window.harness.run();
             assert_eq!(window.asked_for(), [1]);
             assert_eq!(window.ticks(), [true; 8]);
