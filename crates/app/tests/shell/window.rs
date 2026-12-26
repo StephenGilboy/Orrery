@@ -255,6 +255,16 @@ impl Window {
         self.rows_at_the_top(1).swap_remove(0)
     }
 
+    /// What the row under the buttons of the bar above the diff names, as drawn.
+    pub fn named(&self) -> Option<String> {
+        let buttons = self.button("Next change").rect();
+        let left = self.part(Role::ListBox, "Map").max.x;
+        let row = buttons.max.y + 4.0..buttons.max.y + 26.0;
+        let mut drawn = self.drawn().into_iter();
+        let is_it = |at: &Rect| at.min.x >= left && row.contains(&at.center().y);
+        drawn.find(|(_, at, _)| is_it(at)).map(|(text, _, _)| text)
+    }
+
     /// All the texts of so many rows there. A line of code is in several of them.
     pub fn rows_at_the_top(&self, count: u8) -> Vec<String> {
         let whole = self
