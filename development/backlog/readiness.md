@@ -55,6 +55,6 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 12 | APP-0009 What the first test of the window found | APP-0005 merged | yes |
 | 12 | MCP-0003 The local server against the running app | MCP-0004 and APP-0005 merged | yes |
 | 13 | APP-0010 The current Step on the map | APP-0009 merged | yes |
-| 14 | APP-0011 The map and the diff lead to each other | APP-0010 merged | no |
+| 14 | APP-0011 The map and the diff lead to each other | APP-0010 merged | yes |
 
 <!-- backlog-lint:end -->

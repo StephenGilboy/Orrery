@@ -214,13 +214,17 @@ impl Window {
                 let at = egui::pos2(x as f32, y as f32);
                 self.click_at(at);
                 if self.on_map().is_some_and(|told| told.contains(words)) {
-                    // Long enough for the next not to be a double click.
-                    self.harness.run_steps(40);
+                    self.wait();
                     return at;
                 }
             }
         }
         panic!("no Block says {words}");
+    }
+
+    /// Long enough for the next click not to be the second of a double click.
+    pub fn wait(&mut self) {
+        self.harness.run_steps(40);
     }
 
     /// Clicks here with the mouse, in one frame. Two in a row are a double click.
@@ -248,18 +252,28 @@ impl Window {
 
     /// The text at the top of what is scrolled in the diff, without the number of a line.
     pub fn at_the_top(&self) -> String {
+        self.rows_at_the_top(1).swap_remove(0)
+    }
+
+    /// All the texts of so many rows there. A line of code is in several of them.
+    pub fn rows_at_the_top(&self, count: u8) -> Vec<String> {
         let whole = self
             .harness
             .get_by_role_and_label(Role::CheckBox, "Whole file");
         let below = whole.rect().max.y + 26.0 + 12.0;
         let left = self.part(Role::ListBox, "Map").max.x;
+        let row_of = |at: &Rect| ((at.center().y - below) / 18.0).floor();
         let drawn = self.drawn();
         let its = drawn.iter().filter(|(text, at, _)| {
             let is_text = text.parse::<u32>().is_err() && !["", "-", "+"].contains(&text.as_str());
-            is_text && at.min.x >= left && (at.center().y - below - 9.0).abs() < 4.0
+            is_text && at.min.x >= left && row_of(at) < f32::from(count) && row_of(at) >= 0.0
         });
-        let first = its.min_by(|(_, a, _), (_, b, _)| a.min.x.total_cmp(&b.min.x));
-        first.unwrap().0.clone()
+        let mut its: Vec<_> = its.collect();
+        its.sort_by(|(_, a, _), (_, b, _)| {
+            let rows = row_of(a).total_cmp(&row_of(b));
+            rows.then(a.min.x.total_cmp(&b.min.x))
+        });
+        its.into_iter().map(|(text, _, _)| text.clone()).collect()
     }
 
     /// How many frames were drawn.

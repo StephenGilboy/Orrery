@@ -193,10 +193,42 @@ fn it_starts_on_the_first_file_of_the_step_or_else_the_first_package() {
         selection.start(&scene, &files);
         selection.id().cloned()
     };
-    assert_eq!(start(&[7, 3, 5]), Some(id(Files, 3)));
+    assert_eq!(start(&[7, 3, 5]), Some(id(Files, 7)));
+    // One that is not on the map is passed over.
+    assert_eq!(start(&[99, 5, 3]), Some(id(Files, 5)));
     assert_eq!(start(&[]), Some(id(Packages, 0)));
     // A File that the map does not have.
     assert_eq!(start(&[99]), Some(id(Packages, 0)));
+}
+
+#[test]
+fn it_stays_on_a_file_of_the_step_and_on_a_function_of_one() {
+    let mut scene = scene(&[(Packages, &GRID), (Files, &GRID), (Functions, &GRID)]);
+    for block in &mut scene.blocks {
+        // The first Function is in the first File, and so on.
+        let files = (0..10).map(|number| (id(Functions, number), id(Files, number)));
+        block.parent = files
+            .filter(|(function, _)| *function == block.id)
+            .map(|(_, file)| file)
+            .next();
+    }
+    let step = [id(Files, 7), id(Files, 3)];
+    for (plate, number, is_kept) in [
+        (Files, 3, true),
+        (Functions, 3, true),
+        (Files, 4, false),
+        (Functions, 4, false),
+        (Packages, 3, false),
+    ] {
+        let mut selection = at(&scene, plate, number);
+        selection.start(&scene, &step);
+        let kept = if is_kept {
+            id(plate, number)
+        } else {
+            id(Files, 7)
+        };
+        assert_eq!(selection.id(), Some(&kept), "{plate} {number}");
+    }
 }
 
 #[test]
