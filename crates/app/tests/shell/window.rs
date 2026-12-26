@@ -459,6 +459,18 @@ impl Window {
             .1
     }
 
+    /// Whether the text that starts so is drawn without its end.
+    pub fn is_cut(&self, start: &str) -> bool {
+        let shapes = self.harness.output().shapes.iter();
+        let mut cut = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(drawn) if drawn.galley.text().starts_with(start) => {
+                Some(drawn.galley.elided)
+            }
+            _ => None,
+        });
+        cut.next().unwrap()
+    }
+
     /// The colour it is drawn in.
     pub fn color_of(&self, text: &str) -> Color32 {
         let shapes = self.harness.output().shapes.iter();

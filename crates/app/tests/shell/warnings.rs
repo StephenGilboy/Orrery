@@ -295,6 +295,13 @@ fn one_that_was_gone_or_got_better_is_told_when_it_comes_back() {
                 (vec![unreadable(0, 2)], Some(TWO)),
             ],
         ),
+        (
+            unreadable(2, 0),
+            vec![
+                (vec![unreadable(1, 0)], None),
+                (vec![unreadable(2, 0)], Some(STEPS_BEFORE)),
+            ],
+        ),
         // Nobody has dismissed the five.
         (
             unreadable(0, 3),
@@ -377,6 +384,49 @@ fn a_pull_request_that_is_there_before_its_repository_is_warned_of_as_one_of_it(
     assert_eq!(window.warning(), None);
 }
 
+/// What was dismissed of a Repository is brought up to date by its own opening, also when that
+/// answer comes before the one of the Repository.
+#[test]
+fn a_file_that_was_gone_by_then_is_told_when_it_comes_back() {
+    let mut window = with(&state_565());
+    window.open_repository("/code/copy");
+    window.open_first(warned_565(vec![aside_1()]));
+    window.click(DISMISS);
+    window.open_repository("/code/polyphony");
+    window.open_first(state_565());
+
+    window.click(PICK);
+    let repository = window.choose_while_there("/code/copy");
+    let asked = window.open_row(ROW_128);
+    window.pull_request(asked, Ok(state_565()));
+    window.repository(repository, "/code/copy", Ok(()));
+    let asked = window.list_asked();
+    window.list(asked, Ok(commits(30)));
+    window.open_state(warned_565(vec![aside_1()]));
+    assert!(window.says(ASIDE_1));
+}
+
+#[test]
+fn with_no_room_beside_the_sentence_the_button_stands_below_it() {
+    let mut window = with(&warned_565(vec![unreadable(0, 3), aside_1()]));
+    for (width, is_beside) in [
+        (1440.0, true),
+        (700.0, true),
+        (500.0, false),
+        (380.0, false),
+    ] {
+        window.resize([width, 700.0]);
+        let drawn = window.drawn();
+        let line = drawn.iter().find(|(text, ..)| text.starts_with("3 marks"));
+        let (_, sentence, _) = line.unwrap();
+        assert!(!window.is_cut("3 marks"), "{width}");
+        let button = window.button(DISMISS).rect();
+        assert_eq!(button.min.y < sentence.max.y, is_beside, "{width}");
+        assert!(button.max.x <= width && sentence.max.x <= width);
+        assert!(button.max.y < window.top_of_the_steps());
+    }
+}
+
 #[test]
 fn it_stays_dismissed_on_the_way_to_the_list_and_back_and_is_told_after_the_next_start() {
     let state = warned_565(vec![full(), aside_1()]);
@@ -404,11 +454,17 @@ fn why_a_mark_cannot_be_kept_is_whole_in_a_narrow_window_too() {
         let line = drawn
             .iter()
             .find(|(text, ..)| text.contains("to your marks"));
-        let (text, place, seen) = line.unwrap();
-        assert!(text.ends_with("can help."), "{text}");
+        let (_, place, seen) = line.unwrap();
+        assert!(!window.is_cut("This change to your marks"), "{width}");
         assert!(place.max.x <= window.part(Role::Group, "Diff of Step 1 of 3").min.x);
         assert!(place.max.y <= window.button("Back").rect().min.y, "{place}");
+        assert_eq!(window.button("Back").rect().min.y - place.max.y, 10.0);
         assert!(seen.contains_rect(*place));
+
+        // A reason on one row stands nearer to the buttons than to what is above.
+        window.answer(|shell, _| shell.answered(state.id(), Err(CommandError::NotOpen)));
+        let place = window.place_of("that Pull request is not the open one");
+        assert_eq!(window.button("Back").rect().min.y - place.max.y, 19.0);
     }
 }
 

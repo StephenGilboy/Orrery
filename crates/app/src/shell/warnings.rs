@@ -117,7 +117,6 @@ pub(super) fn show(
 ) -> (f32, bool) {
     let its = UiBuilder::new().scope_id(Id::unique("warning"));
     let mut ui = ui.new_child(its.max_rect(room));
-    ui.shrink_clip_rect(room);
     let inside = room.shrink2(vec2(SIDE.min(room.width() / 2.0), 0.0));
     let width_of = |text: &str, size| {
         let job = plain(text, look::text(size), look::TEXT);
