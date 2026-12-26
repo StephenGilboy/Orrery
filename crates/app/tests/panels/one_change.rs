@@ -2,7 +2,6 @@
 
 use core_rules::model::FileStatus;
 use service::api::queries::FileLines;
-use service::map::BlockId;
 
 use super::answers::{MadeFunction, path};
 use super::*;
@@ -13,6 +12,7 @@ const READING: &str = "Reading the diff";
 
 mod named;
 mod place;
+mod selected;
 
 /// A File of so many changed Functions, `one_0` and so on, each with a line for another. All that
 /// is between them stays.

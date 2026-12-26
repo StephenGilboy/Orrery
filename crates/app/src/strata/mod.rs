@@ -67,10 +67,20 @@ pub struct CurrentStep {
 /// What was pressed on the map.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Pressed {
+    /// The Block that you selected with a key or a click, also if it was selected before.
+    pub selected: Option<BlockId>,
     /// The Block that Return or a double click was on, if there was one.
     pub activated: Option<BlockId>,
     /// The Functions Blocks that Space was on, one for each press.
     pub switched: Vec<BlockId>,
+}
+
+/// What the keys and clicks of one frame did.
+#[derive(Default)]
+struct Did {
+    is_selected: bool,
+    is_activated: bool,
+    switched: Vec<BlockId>,
 }
 
 /// The map of one Pull request, and which Block of it is selected.
@@ -127,9 +137,9 @@ impl Strata {
         );
         let mut inside = pane.shrink2(AROUND);
         inside.max.y -= NAME;
-        let mut switched = Vec::new();
-        let is_activated =
-            self.take_clicks(ui, &map, pane) | self.take_keys(ui, &map, inside, &mut switched);
+        let mut did = Did::default();
+        self.take_clicks(ui, &map, pane, &mut did);
+        self.take_keys(ui, &map, inside, &mut did);
         self.take_drag(&map, inside);
         self.take_wheel(ui, &map, pane, inside);
         self.camera = self.change(inside, |view, map, selected| view.settle(map, selected));
@@ -185,10 +195,11 @@ impl Strata {
         );
         self.write_below(ui, all.with_min_y(pane.max.y), hidden);
 
-        let activated = self.selection.id().filter(|_| is_activated);
+        let selected = self.selection.id();
         Pressed {
-            activated: activated.cloned(),
-            switched,
+            selected: selected.filter(|_| did.is_selected).cloned(),
+            activated: selected.filter(|_| did.is_activated).cloned(),
+            switched: did.switched,
         }
     }
 
@@ -211,17 +222,9 @@ impl Strata {
         has_room.then(|| change(&mut self.view, map, selected))
     }
 
-    /// Whether Return was pressed. Adds the Functions Block that is selected for each press of
-    /// Space.
-    fn take_keys(
-        &mut self,
-        ui: &Ui,
-        map: &Response,
-        inside: Rect,
-        switched: &mut Vec<BlockId>,
-    ) -> bool {
+    fn take_keys(&mut self, ui: &Ui, map: &Response, inside: Rect, did: &mut Did) {
         if !map.has_focus() {
-            return false;
+            return;
         }
         let filter = EventFilter {
             horizontal_arrows: true,
@@ -229,7 +232,6 @@ impl Strata {
             ..EventFilter::default()
         };
         ui.memory_mut(|memory| memory.set_focus_lock_filter(map.id, filter));
-        let mut is_return_pressed = false;
         for event in ui.input(|input| input.events.clone()) {
             let Event::Key {
                 key,
@@ -245,13 +247,14 @@ impl Strata {
             if modifiers.any() {
                 continue;
             }
+            let mut go = |way| did.is_selected |= self.selection.go(&self.scene, way);
             match (key, is_shift_down) {
-                (Key::ArrowLeft, false) => self.selection.go(&self.scene, Way::Left),
-                (Key::ArrowRight, false) => self.selection.go(&self.scene, Way::Right),
-                (Key::ArrowUp, false) => self.selection.go(&self.scene, Way::Up),
-                (Key::ArrowDown, false) => self.selection.go(&self.scene, Way::Down),
-                (Key::PageUp, false) => self.selection.go(&self.scene, Way::PlateAbove),
-                (Key::PageDown, false) => self.selection.go(&self.scene, Way::PlateBelow),
+                (Key::ArrowLeft, false) => go(Way::Left),
+                (Key::ArrowRight, false) => go(Way::Right),
+                (Key::ArrowUp, false) => go(Way::Up),
+                (Key::ArrowDown, false) => go(Way::Down),
+                (Key::PageUp, false) => go(Way::PlateAbove),
+                (Key::PageDown, false) => go(Way::PlateBelow),
                 (Key::ArrowLeft, true) => self.turn(inside, -view::TURN, 0.0),
                 (Key::ArrowRight, true) => self.turn(inside, view::TURN, 0.0),
                 (Key::ArrowUp, true) => self.turn(inside, 0.0, -view::TURN),
@@ -260,12 +263,11 @@ impl Strata {
                 (Key::Plus | Key::Equals, _) => self.zoom(inside, view::ZOOM),
                 (Key::Minus, _) => self.zoom(inside, 1.0 / view::ZOOM),
                 (Key::Num0, _) => self.view = View::FIRST,
-                (Key::Space, false) if !repeat => switched.extend(self.selected_function()),
-                (Key::Enter, false) => is_return_pressed |= !repeat,
+                (Key::Space, false) if !repeat => did.switched.extend(self.selected_function()),
+                (Key::Enter, false) => did.is_activated |= !repeat,
                 _ => {}
             }
         }
-        is_return_pressed
     }
 
     /// The selected Block, if it is a Function.
@@ -329,13 +331,13 @@ impl Strata {
         });
     }
 
-    /// Selects the Block that was clicked. Whether it was a double click on one.
+    /// Selects the Block that was clicked.
     ///
     /// The first click of two can move the map, so the ones after it select nothing.
-    fn take_clicks(&mut self, ui: &Ui, map: &Response, pane: Rect) -> bool {
+    fn take_clicks(&mut self, ui: &Ui, map: &Response, pane: Rect, did: &mut Did) {
         // egui calls Return and Space on what has the focus a click too, but not this.
         if !map.clicked_by(PointerButton::Primary) {
-            return false;
+            return;
         }
         map.request_focus();
         let is_first = !map.double_clicked() && !map.triple_clicked();
@@ -362,9 +364,10 @@ impl Strata {
             self.is_block_clicked = block.is_some();
             if let Some(block) = block {
                 self.selection.select(block);
+                did.is_selected = true;
             }
         }
-        self.is_block_clicked && map.double_clicked()
+        did.is_activated |= self.is_block_clicked && map.double_clicked();
     }
 
     /// The Plate, the full name and the state of the selected Block, and the keys.

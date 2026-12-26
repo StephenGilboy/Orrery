@@ -77,6 +77,8 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 - `No newline at the end of the file` stands under a last line that doesn't end.
 - What happened to a File as a whole stands under its path, in a row of its own and in the colour of secondary text: `added`, `deleted` or `moved from old/path.rs`. A path could have the same words in it, so they aren't beside it.
 - A change (D-73) has a row under that, or more if its name is long: a checkbox, its full name, what happened to it in the words of the map, and at the right its lines, as in `claims_for_routed`, `body changed`, `+3 −8`. All but the name has the colour of secondary text. The lines outside every Function are `Outside any function`, or `All of this file` if no Function of the File changed. A File with no changed line and no changed Function has no such row. The checkbox has the colour of the main button and a tick while the change is shown. A click anywhere on the row switches it.
+- The row of the change whose Function is selected on the map has a bar at its left, 3 wide and in the colour of a done segment, and so has the path of a selected File. It stands over the line around what has the focus. In the accessibility tree the words of that row end with `, selected on the map` (D-111, D-117).
+- A Function of the Step that you select on the map brings its first line to the top of the pane, and a File its path, as near as the pane scrolls. A Function that is hidden, or that has no line here, brings its own row. Nothing is hidden or shown by it. Until the lines are read the last one that you selected counts, and a scroll, a checkbox or `Show all` calls it off (D-117). A Package or a Block of another Step leaves the diff where it is.
 - With every change of a File hidden, its path and its changes stay and nothing stands under them.
 - In a Step with fewer than two changes nothing can be hidden, so a change has no checkbox and its name stands under the path.
 - In place of lines, in the colour of secondary text:
@@ -112,7 +114,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 
 - The name is 17 high. After it come the number on the tile's background, 24 high, and the two short ids, both 12 high in the colour of secondary text. A Pull request without a number has no tag. A name that is too long is cut with `…`, but keeps 120: where that doesn't fit, the ids go first and then the tag. The buttons, `Diagnostics` and `Pick another pull request`, are whole in a window at least 352 wide.
 - Tab goes from the steps to the map, the diff and then the two buttons. The steps have the focus when a Pull request opens and when you come back to it from the list. The rest is as you left it.
-- Return or a double click on the Block of a File moves the Marker to its Step, if that is another one. On any other Block nothing happens. The focus stays on the map (D-106).
+- Return on the selected File or Function of the current Step, or a click on it, brings its lines to the top of the diff again (D-111). Return or a double click on the Block of a File of another Step moves the Marker there. On any other Block nothing happens. The focus stays on the map (D-106).
 - The map goes to the Marker's Step whoever moved it. What you selected on it stays when anything else changes, such as a new Narration.
 
 ## What went wrong beside the Pull request

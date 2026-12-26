@@ -131,9 +131,6 @@ pub(super) fn show(
     let pressed = window
         .map
         .show(&mut pane(ui, map, "map"), window.panes.hidden());
-    if let Some(block) = &pressed.activated {
-        window.panes.go_to_file(block, ask);
-    }
     if !pressed.switched.is_empty() {
         for change in &pressed.switched {
             window.panes.switch(change);
@@ -141,7 +138,16 @@ pub(super) fn show(
         // The map is drawn already.
         ui.ctx().request_repaint();
     }
-    window.panes.show_diff(&mut pane(ui, diff, "diff"), ask);
+    if let Some(block) = &pressed.selected {
+        window.panes.select(block);
+    }
+    if let Some(block) = &pressed.activated {
+        window.panes.go_to(block, ask);
+    }
+    let selected = window.map.selected();
+    window
+        .panes
+        .show_diff(&mut pane(ui, diff, "diff"), selected, ask);
     shell.is_whole_file = window.panes.is_whole_file();
     if draw::is_pressed(ui, &diagnostics) || is_problems {
         Some(Press::ToDiagnostics)

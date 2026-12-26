@@ -50,8 +50,8 @@ impl Selection {
         }
     }
 
-    /// Goes there. It stays where it is if there is no Block that way.
-    pub(super) fn go(&mut self, scene: &Scene, way: Way) {
+    /// Goes there, and gives whether it did. It stays where it is if there is no Block that way.
+    pub(super) fn go(&mut self, scene: &Scene, way: Way) -> bool {
         let from = scene
             .blocks
             .iter()
@@ -63,6 +63,7 @@ impl Selection {
         if let Some(block) = to {
             self.select(block);
         }
+        to.is_some()
     }
 
     /// The Block last selected on the next Plate that has any, else its first Changed Block, else

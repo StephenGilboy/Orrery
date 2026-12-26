@@ -31,6 +31,9 @@ pub(super) fn missing(added: LineCount, removed: LineCount) -> String {
     format!("Lines are missing here: {lines}. This step has more than can be shown at once.")
 }
 
+/// After the words of a change or a path whose Block is selected.
+pub(super) const SELECTED: &str = ", selected on the map";
+
 /// How many changes of a Step are shown.
 pub(super) fn showing(shown: usize, of: usize) -> String {
     if shown == of {
