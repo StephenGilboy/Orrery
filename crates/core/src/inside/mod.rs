@@ -7,6 +7,7 @@ mod call;
 mod check;
 mod error;
 mod number;
+mod opener;
 mod order;
 mod step;
 mod text;
@@ -16,6 +17,7 @@ use crate::model::LineRange;
 pub use call::{Call, Column, Place};
 pub use error::InsideError;
 pub use number::{InnerNumber, InputNumber, Source};
+pub use opener::{NotOpened, Opener};
 pub use step::{Each, InnerStep, Symbol, Way};
 pub use text::CodeText;
 
@@ -46,18 +48,30 @@ pub struct InsideParts {
 /// The inside of a Function: what goes in, its steps, and what comes out.
 ///
 /// Its steps are numbered from 1 through all levels, each uses only what stands above it, and
-/// ways are on diamonds alone.
+/// ways are on diamonds alone. No call is in two places, everything lies in the Function, and
+/// there are not too many steps, nor any too deep.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inside(InsideParts);
 
 impl Inside {
+    /// How many steps there can be on all levels together (D-120).
+    pub const MOST_STEPS: usize = 2_000;
+
+    /// How many levels there can be. The steps of the Function itself are on the first, and those
+    /// inside a step or in one of its ways are one deeper (D-120).
+    pub const DEEPEST: usize = 32;
+
     /// Goes through the steps in the order of their numbers and refuses the first thing that is
     /// wrong, then looks at the calls that were left out, and at what goes in and out.
     ///
     /// `function` is the lines from the Function's signature to its end. A refusal is a mistake
-    /// of whoever took the Function apart (D-125).
-    pub fn new(function: LineRange, parts: InsideParts) -> Result<Self, InsideError> {
-        check::check(function, &parts)?;
+    /// of whoever took the Function apart (D-125), but for the two limits.
+    pub fn new(function: LineRange, mut parts: InsideParts) -> Result<Self, InsideError> {
+        parts.left_out.sort_by_key(|call| call.place);
+        if let Err(error) = check::check(function, &parts) {
+            order::take_apart(parts.steps);
+            return Err(error);
+        }
         Ok(Self(parts))
     }
 
@@ -76,7 +90,7 @@ impl Inside {
         &self.0.steps
     }
 
-    /// The calls that belong to no step.
+    /// The calls that belong to no step, in the order of their places.
     pub fn left_out(&self) -> &[Call] {
         &self.0.left_out
     }
@@ -89,6 +103,6 @@ impl Inside {
     /// All steps of all levels in the order of their numbers: a step, then those inside it, then
     /// those of its ways, way by way.
     pub fn in_order(&self) -> impl Iterator<Item = &InnerStep> {
-        order::in_order(&self.0.steps)
+        order::in_order(&self.0.steps).map(|(_, step)| step)
     }
 }
