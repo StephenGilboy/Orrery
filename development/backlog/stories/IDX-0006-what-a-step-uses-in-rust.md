@@ -16,7 +16,8 @@ blocked_by_oq: []
 acceptance:
   - "In claims_for_routed at the head of #565 the diamond uses ctx and spec, missing_scope uses spec, expires_at uses now, once uses spec, and ScopeClaims::new uses ctx, spec, now, expires_at and once; at the base the filter uses ctx and spec, the cube inside it uses the filter and spec, and ScopeClaims::new uses ctx, spec, now, the filter and expires_at"
   - "A name bound twice in one block means the nearer one above; one bound inside a block, a closure or an arm of a match means nothing outside it"
-  - "Each name in a pattern, such as (motif, spec) or Some(x), leads to the step that gave the value; the variable of a for and the parameter of a closure lead to the step they are inside of, and the loop uses what it goes through"
+  - "Each name in the pattern of a let, such as (motif, spec) or Some(x), leads to the step that gave the value; one in a match arm, an if let or a while let leads to that diamond or loop, and in a list call of a guard to what the value was read from; the variable of a for and the parameter of a closure lead to the step they are inside of, and the loop uses what it goes through"
+  - "In Some(s) if allowed.contains(s) => g(s) the diamond uses allowed and not itself, and g uses the diamond"
   - "A name that is assigned again leads to that step below it; after let mut x = f(); if c { x = g(); } it leads to f and g, and with an else that assigns it too, to g and that one alone"
   - "A value that is left out passes on what it was read from, through any number of them"
   - "A name that isn't bound in the Function, such as a constant or a Function, gives no line, and neither does a name inside a macro"
