@@ -2,7 +2,7 @@
 import re
 import unittest
 
-from support import LAYOUT, LINT, MODEL, OURS, READINESS, ROOT, STEPHENS, STORIES, WINDOW, BacklogCase, story
+from support import BEGIN, END, LAYOUT, LINT, MODEL, OURS, READINESS, ROOT, STEPHENS, STORIES, WINDOW, BacklogCase, story
 
 EPICS = "APP, CORE, GIT, IDX, MCP, PLAT, STO, SVC"
 
@@ -124,7 +124,24 @@ class Fields(BacklogCase):
         self.assert_found(f"{WINDOW}: tasks is missing", f"{WINDOW}: type is one of domain, platform, security, shell, spike")
 
 
+    def test_given_a_title_that_holds_a_marker_of_the_table_then_it_is_refused(self):
+        for marker in (BEGIN, END):
+            with self.subTest(marker):
+                self.story(WINDOW, title=f'"The {marker} window"')
+                self.assert_found(f"{WINDOW}: title holds a marker of the readiness table")
+
+    def test_given_an_entry_of_paths_that_is_no_file_or_folder_then_it_is_named(self):
+        for entry in ("a/*.rs", "a/**/b.rs", "**", "/a.rs", "a/../b.rs"):
+            with self.subTest(entry):
+                self.story(WINDOW, paths=f'\n  - "crates/app/**"\n  - docs/\n  - "{entry}"')
+                self.assert_found(f"{WINDOW}: paths names '{entry}', and an entry is a file or a folder, folder/**")
+
+
 class References(BacklogCase):
+    def test_given_an_id_twice_in_depends_on_then_it_is_named_once(self):
+        self.story(WINDOW, depends_on="[CORE-0001, CORE-0002, CORE-0001, CORE-0001]")
+        self.assert_found(f"{WINDOW}: depends_on names CORE-0001 twice")
+
     def test_given_a_dependency_on_no_story_then_it_is_named(self):
         self.story(WINDOW, depends_on="[CORE-0001, GIT-0009]")
         self.assert_found(f"{WINDOW}: depends_on names GIT-0009, and there is no such story")
