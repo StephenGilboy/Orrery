@@ -386,6 +386,9 @@ mod to_another_step {
             }
             window.answer(|shell, _| shell.update(after(&state, move_to(3))));
             assert_eq!(shown(&window), 3);
+            // Selected is the first File there, and not what you wanted to go to.
+            let first = with_tests().diff(3).files[0].path.as_str().to_owned();
+            assert!(window.on_map().unwrap().starts_with(&first));
             arrive(&mut window, &state, 2, true);
             serve(&mut window, &making);
             assert_at_the_start(&window, &making);

@@ -244,7 +244,7 @@ impl Panes {
             self.diff.scroll.back_to_top();
             self.diff.is_due = true;
         }
-        let going = going.filter(|going| is_moved && going.to == marker)?;
+        let going = going.filter(|going| going.to == marker)?;
         self.select(&going.block);
         Some(going.block)
     }
