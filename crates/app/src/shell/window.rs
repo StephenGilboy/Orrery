@@ -101,17 +101,25 @@ pub(super) fn show(
     let checkout = &repository.checkout;
     let is_dismissed = |it: &&OpenWarning| shell.dismissed.has(checkout, &window.id, it);
     let mut left = window.warnings.iter().filter(|it| !is_dismissed(it));
-    if let Some(warning) = left.next() {
-        let more = left.count();
-        let sentence = words::warning(&open.name, warning);
+    let first = left.next();
+    // What is about Claude comes last.
+    let more = left.count() + usize::from(first.is_some() && shell.claude.is_some());
+    let sentence = match (first, &shell.claude) {
+        (Some(warning), _) => Some(words::warning(&open.name, warning)),
+        (None, claude) => claude.clone(),
+    };
+    if let Some(sentence) = sentence {
         let letters = &mut shell.fonts.text;
         let (end, is_pressed) = warnings::show(ui, below, letters, &sentence, more);
         below.min.y = end;
         if is_pressed {
-            let warning = warning.clone();
-            shell
-                .dismissed
-                .add(checkout, open.asked, &window.id, warning);
+            if let Some(warning) = first.cloned() {
+                shell
+                    .dismissed
+                    .add(checkout, open.asked, &window.id, warning);
+            } else {
+                shell.claude = None;
+            }
             if more == 0 {
                 window.panes.take_the_focus();
             }
@@ -120,10 +128,12 @@ pub(super) fn show(
     }
     let [steps, map, diff] = places(below);
     window.panes.show_steps(&mut pane(ui, steps, "steps"), ask);
-    // What Return on a Block does is for APP-0005.
     let pressed = window
         .map
         .show(&mut pane(ui, map, "map"), window.panes.hidden());
+    if let Some(block) = &pressed.activated {
+        window.panes.go_to_file(block, ask);
+    }
     if !pressed.switched.is_empty() {
         for change in &pressed.switched {
             window.panes.switch(change);

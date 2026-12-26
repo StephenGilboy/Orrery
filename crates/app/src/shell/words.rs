@@ -9,6 +9,7 @@ use service::api::{
     CommitError, CommitId, Problem, PullRequestId, PullRequestNumber, RepoError, StateError,
 };
 use service::open::{OpenError, OpenRun, OpenWarning};
+use service::socket::SocketError;
 
 use crate::panels::words::count;
 
@@ -272,6 +273,11 @@ pub(super) fn warning(name: &str, warning: &OpenWarning) -> String {
             sentences.join(" ")
         }
     }
+}
+
+/// Why Claude can't move the Marker or explain anything.
+pub(super) fn claude_cannot_connect(why: &SocketError) -> String {
+    format!("Claude can't connect: {why}.")
 }
 
 /// The first seven letters of an id.

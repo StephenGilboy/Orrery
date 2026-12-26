@@ -84,6 +84,11 @@ struct StepsPane {
     drawn: Option<StepNumber>,
     /// Whether the message for Claude was copied while on this Step.
     is_copied: bool,
+    /// What a press on `Understood` does, as it was drawn last. None if the Marker went to
+    /// another Step since then: nobody has seen what it does now.
+    seen: Option<Command>,
+    /// The same as it was when the mouse button went down on it, until it is let go.
+    held: Option<Option<Command>>,
     /// All of it that can have the focus.
     stops: Vec<Id>,
 }
@@ -200,6 +205,8 @@ impl Panes {
         let before = self.state.walkthrough.marker();
         self.state = state;
         if self.state.walkthrough.marker() != before {
+            self.steps.seen = None;
+            self.steps.held = self.steps.held.take().map(|_| None);
             self.diff.choice = Choice::all_of(&self.state);
             self.diff.target = None;
             self.diff.kept = None;
@@ -223,6 +230,20 @@ impl Panes {
     pub fn switch(&mut self, change: &BlockId) {
         self.diff.switch(change);
         self.diff.is_due = true;
+    }
+
+    /// Goes to the Step that has the File of this Block. Nothing happens if that is the current
+    /// one, or if it is no File's.
+    pub fn go_to_file(&mut self, block: &BlockId, ask: &mut dyn Ask) {
+        let mut steps = self.state.opened.steps.as_slice().iter();
+        let step = steps.find(|step| {
+            let mut files = step.files().iter();
+            files.any(|file| BlockId::file(file.change().path()) == *block)
+        });
+        let to = step.map(|step| step.number());
+        if let Some(to) = to.filter(|to| *to != self.state.walkthrough.marker()) {
+            self.send(ask, Command::MoveMarker(to));
+        }
     }
 
     /// Takes the answer to a command, after [`Self::update`] with the state that it led to. One
