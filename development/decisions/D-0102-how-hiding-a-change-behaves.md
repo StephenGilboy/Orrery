@@ -10,7 +10,7 @@ What the window does where D-73 and the design page say nothing. Each is the pla
 
 **The focus** goes from the pane to `Show all`, `Previous change`, `Next change`, `Whole file` and then the checkboxes, in the order they stand in. On another Step it stays on the bar if that is still there; a checkbox gives it to the pane.
 
-**Your place in the diff.** What you go to stands at the top of the pane, or as near to it as the pane scrolls. In a diff that fits in the pane nothing moves, so the checkboxes stay in view. The line at the top is remembered until you scroll. So `Whole file` off and on again leads back to it, and hiding a change and showing it again does too, but for a line that isn't at the top when you press its checkbox (D-108). After `Next change` it is the first line of the change, so `Whole file` shows that line with the File around it.
+**Your place in the diff.** What you go to stands at the top of the pane, or as near to it as the pane scrolls. In a diff that fits in the pane nothing moves, so the checkboxes stay in view. The line at the top is remembered until you scroll. So `Whole file` off and on again leads back to it, and hiding a change and showing it again does too. After `Next change` it is the first line of the change, so `Whole file` shows that line with the File around it.
 
 **How long it lasts.** What is hidden stays when you go to the list and come back to the same Pull request. Opening that one again shows everything. `Whole file` stays on for the next Pull request too, also in another Repository.
 

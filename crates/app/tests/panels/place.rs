@@ -334,6 +334,52 @@ fn a_checkbox_that_is_pressed_in_view_stays_where_it_is() {
     }
 }
 
+/// A changed File, and one below it with two changed Functions of a hundred new lines each.
+fn long() -> Making {
+    let mut below = file(&[('+', 100), (' ', 9), ('+', 100)], &[0..1, 2..3]);
+    below.path = "src/b.rs".to_owned();
+    Making::of(vec![Made::counted("src/a.rs", 0, 60), below])
+}
+
+#[test]
+fn a_checkbox_that_is_pressed_in_a_scrolled_diff_stays_where_it_is_too() {
+    let making = long();
+    let mut window = window_with(&making);
+    window.focus_diff();
+    window.press_at_once(Key::ArrowDown, 15);
+    let name = window.boxes()[1].0.clone();
+    let before = window.checkbox(&name).rect();
+    assert!((window.below_the_bar()..800.0).contains(&before.min.y));
+    let first = window.first();
+    for is_shown in [false, true] {
+        window.checkbox(&name).click();
+        window.harness.run();
+        window.serve_diff(&making);
+        assert_eq!(window.ticks(), [true, is_shown, true]);
+        assert_eq!(window.checkbox(&name).rect(), before);
+        assert_eq!(window.first(), first);
+    }
+}
+
+/// It has the focus and was scrolled away. What you press has to be seen.
+#[test]
+fn a_checkbox_that_is_pressed_out_of_view_comes_into_view() {
+    let making = long();
+    for key in [Key::Space, Key::Enter] {
+        let mut window = window_with(&making);
+        let name = window.boxes()[1].0.clone();
+        window.checkbox(&name).focus();
+        window.harness.run();
+        window.press_at_once(Key::ArrowDown, 25);
+        assert!(window.checkbox(&name).rect().max.y < window.below_the_bar());
+        window.press(key);
+        window.serve_diff(&making);
+        assert_eq!(window.ticks(), [true, false, true]);
+        let place = window.checkbox(&name).rect();
+        assert!(place.min.y >= window.below_the_bar() - 0.5, "{place}");
+    }
+}
+
 #[test]
 fn another_width_or_height_keeps_the_line_at_the_top() {
     let long = "word ".repeat(20);

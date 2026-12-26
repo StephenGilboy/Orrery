@@ -277,11 +277,13 @@ fn lines(
             if checkbox.clicked() {
                 checkbox.request_focus();
             }
-            if draw::is_pressed(ui, &checkbox) {
+            let is_pressed = draw::is_pressed(ui, &checkbox);
+            if is_pressed {
                 pressed.push(Pressed::Switch(id.clone()));
                 is_switched = true;
             }
-            if checkbox.gained_focus() {
+            // One can keep the focus and be scrolled away.
+            if is_pressed || checkbox.gained_focus() {
                 in_focus = Some([its.start, its.end].map(|row| row as f32 * ROW));
             }
             if place.intersects(room) {
