@@ -476,7 +476,7 @@ mod without_lines {
             assert_eq!(window.color_of(CALLS), look::TEXT);
             // It is on the colour of the path, like the two changes, and the words for the lines
             // aren't.
-            let top = window.button("Next change").rect().max.y as u32 + 12;
+            let top = (window.button("Next change").rect().max.y + NAME) as u32 + 12;
             let picture = window.picture();
             let behind = |row: u32| picture.get_pixel(1_437, top + 18 * row + 9).0;
             let rows = [0, 1, 2, 3, 4].map(behind);

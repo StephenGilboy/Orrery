@@ -53,7 +53,9 @@ fn lines_of(answer: &StepDiff) -> Vec<Line> {
 impl Window {
     /// The top of the rows, also in a Step with one change.
     fn below_the_bar(&self) -> f32 {
-        self.checkbox(WHOLE).rect().max.y + 12.0
+        let has_a_name = self.harness.query_by_label("Next change").is_some();
+        let name = if has_a_name { NAME } else { 0.0 };
+        self.checkbox(WHOLE).rect().max.y + name + 12.0
     }
 
     /// Each line in view, and how far its first row is below the bar.
@@ -488,7 +490,7 @@ fn a_whole_file_of_20_000_lines_lays_out_those_in_view() {
     // The path and the two changes are above.
     assert_eq!(window.first(), (1, 3.0 * ROW));
     window.focus_diff();
-    window.press_at_once(Key::PageDown, 500);
+    window.press_at_once(Key::PageDown, 520);
     assert_eq!(window.lines().last().map(|(line, _)| *line), Some(20_002));
     // Both checkboxes are far out of view, and there for a screen reader.
     assert_eq!(window.ticks(), [true, true]);
