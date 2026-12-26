@@ -1,7 +1,7 @@
 //! Where the names stand, without a window.
 
 use egui::{Context, Pos2, RawInput, Rect, Shape, pos2, vec2};
-use service::map::{Block, BlockState, Kind, PlateName, Scene};
+use service::map::{Block, BlockState, Kind, PackageState, PlateName, Scene};
 use service::steps::StepNumber;
 
 use super::super::camera::{Angle, overlap};
@@ -657,6 +657,25 @@ fn a_block_of_the_step_has_a_mark_wherever_its_corner_is_seen_and_no_higher_plat
         }
     }
     assert!(counts.iter().all(|count| *count > 500), "{counts:?}");
+}
+
+#[test]
+fn a_dot_is_as_wide_as_the_shorter_edge_of_its_block_whichever_that_is() {
+    for [width, depth] in [[10.0, 60.0], [100.0, 10.0]] {
+        let state = BlockState::Package(PackageState::Untouched);
+        let mut scene = scenes::one_block(state);
+        [scene.blocks[0].width, scene.blocks[0].depth] = [width, depth];
+        let camera = whole(&scene, Angle::FIRST, 580.0);
+        let front = Front::new(&scene, &camera);
+        let [top, ..] = camera.faces(&scene, &scene.blocks[0]);
+        let shorter = top[if width < depth { 1 } else { 3 }].distance(top[0]);
+        let mark = mark(&scene, &camera, &front, &scene.blocks[0], ONE_DIGIT, false);
+        let Some(Mark::Dot(place)) = mark else {
+            panic!("{mark:?}")
+        };
+        assert!((place.width() - shorter).abs() < 0.01, "{place}, {shorter}");
+        assert!(contains(&top, place.center()));
+    }
 }
 
 #[test]
