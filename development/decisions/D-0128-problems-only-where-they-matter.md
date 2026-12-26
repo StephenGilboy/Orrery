@@ -4,10 +4,10 @@ The button `5 problems in the repository` goes away. What Orrery couldn't read i
 
 | What couldn't be read | Where it is said | Words |
 | --- | --- | --- |
-| Part of the code of a File in this Pull request, in the base or the head | In the diff, under the path of that File | `Orrery couldn't read all of this file's code, so a function may be missing on the map. Every changed line is here.` |
-| A File whose name Orrery refuses, so that a change to it isn't in the diff | In the steps pane, under the title | `Some files have names that Orrery can't show. A change to one of them would be missing here.` |
+| Part of the code of a File in this Pull request, in the base or the head | In the diff, under the path of that File | `Orrery couldn't read all of this file's code, so a function may be missing on the map.` And after it, if no line of the File is missing in the diff: `Every changed line is here.` |
+| A File whose name Orrery refuses, and which isn't the same in base and head, so that a change is missing from the diff | In the steps pane, under the title | `Some changed files have names that Orrery can't show, so they are missing here.` |
 | Whether Files were moved, because the search was cut short | The same | `Some moved files may stand here as one deleted and one new.` |
-| Anything else, such as code in a File that this Pull request doesn't touch | Only in the diagnostics | |
+| Anything else, such as code in a File that this Pull request doesn't touch, or a refused name whose File is the same in both | Only in the diagnostics | |
 
 None of them is in the colour of an alarm, and none is a button.
 

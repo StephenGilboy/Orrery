@@ -14,13 +14,13 @@ paths:
   - "crates/app/tests/**"
   - development/design/pull-request-view.md
 depends_on: [APP-0016]
-decisions: [D-73, D-85, D-95, D-112, D-117, D-129]
+decisions: [D-73, D-85, D-95, D-102, D-111, D-112, D-117, D-129]
 blocked_by_oq: []
 acceptance:
   - "Before each path in the diff stands the page and before each name of a Function the green block, with the colours and sizes of D-129; before that of a removed Function the block without a fill. The rows for the lines outside every Function have no picture"
-  - "Every row of the table in D-129 has its words, each with a test, for a Function that is a test and for one that isn't. They stand under the name, in the colour of secondary text"
+  - "Every row of the table in D-129 has its words, each with a test, and the same for a Function in a File of tests as for any other. They stand under the name, in the colour of secondary text"
   - "The rows of a change start 24 further in than those of its File. A name or a path too long for its row goes on below, beside the picture and not under it"
-  - "On the map and in its accessibility tree the state of a Function has the words of D-129 in small letters, with , test after those that don't say it, and hidden and in this step after them as before"
+  - "On the map and in its accessibility tree the state of a Function has the words of D-129 in small letters, with , test after them for each Function that the map counts as a test today, and hidden and in this step after them as before"
   - "In the accessibility tree the row of a File starts with file and that of a Function with function"
   - "The bar above the diff has the picture before the name that it shows, and ends that of a File's own lines with , rest of the file or , all of this file"
 security:

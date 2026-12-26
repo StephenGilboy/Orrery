@@ -11,9 +11,11 @@ The window shows the title and the description of a Pull request by itself, with
 
 `Security`, `Tests` and `Reviews` are folded: a row with an arrow and the heading, which a click, Space or Return opens. All other text is open.
 
-**When it is there.** A Pull request with a description opens with it, as long as no Step is Understood. The button `About this pull request`, under the title in the steps pane, shows it at any time. It goes away with that same button, with `Go to step 1`, with Escape, and whenever the Marker moves, whoever moves it. Nothing about it is stored.
+**When it is there.** A Pull request with a description opens with it, as long as no Step is Understood. The button `About this pull request`, under the title in the steps pane, shows it at any time. It goes away with that same button, with `Go to step 1`, with Escape, with a click on any Step in the list, the current one too, and whenever the Marker moves, whoever moves it. Nothing about it is stored.
 
-**The steps pane** loses the three tiles and the line of totals, which are in the view now. So an explanation starts about 150 points higher.
+**The buttons below the steps** while it is there: `Next step` is `Go to step 1` too, and Right does the same. `Back` and `Understood` are dim, and Left does nothing. So you never pass a Step, or mark it, without having seen its diff (D-106).
+
+**The steps pane** loses the three tiles and the line of totals, which are in the view now. So an explanation starts about 80 points higher, with the row of the new button counted.
 
 **The text** is drawn with the marks of D-126, but for this:
 
@@ -25,7 +27,7 @@ It is text from the Repository. Nothing in it can be pressed, and characters tha
 
 **Without a description** the view says `This pull request has no description.` and is not shown by itself.
 
-Amends D-85 and D-95, where the tiles stand in the steps pane.
+Changes the design page, where the tiles and the totals stand in the steps pane. Adds to D-95 and D-106.
 
 *Why:* “I'd like a way to review the PR title and description without asking Claude.” All of it was read already and only the title was shown. Of 618 merged pull requests of Polyphony none has an empty message, half have more than 64 lines and one in ten more than 241, so it needs a wide column of its own, with the parts that are mostly for the record folded.
 
