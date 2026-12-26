@@ -87,7 +87,8 @@ path=$root/.worktrees/$branch
 if git show-ref --verify --quiet "refs/heads/$branch"; then refuse "the branch $branch already exists"; fi
 if git show-ref --verify --quiet "refs/tags/$branch"; then refuse "$branch is the name of a tag"; fi
 if [[ -e $path || -L $path ]]; then refuse "$path already exists"; fi
-if git worktree list --porcelain | grep -qxF "worktree $path"; then
+records=$(git worktree list --porcelain)
+if grep -qxF "worktree $path" <<< "$records"; then
   refuse "$path is gone, but git has it on record. To clear that: git worktree remove '$path'"
 fi
 # The nearest folder above the new one that is there already.
@@ -102,7 +103,7 @@ while parent=$(dirname "$parent") && [[ $parent != "$root" ]]; do
 done
 pushed=$(on_origin "$branch") || refuse "origin can't be asked for its branches"
 if [[ -n $pushed ]]; then
-  refuse "the branch $branch already exists on origin. To carry on with it: git fetch origin $branch:$branch && git worktree add .worktrees/$branch $branch"
+  refuse "the branch $branch already exists on origin. To carry on with it: git -C '$root' fetch origin $branch:$branch && git -C '$root' worktree add '$path' $branch"
 fi
 
 # The folder and the branch are each claimed in a step that fails if it is there. So of two calls at
@@ -110,10 +111,13 @@ fi
 own_folder='' own_branch='' interrupted=''
 take_back() {
   if [[ -n $own_folder ]]; then
-    # Forced twice, it also removes one that git had not finished, and still held locked.
-    git worktree remove --force --force "$path" 2> /dev/null || rm -rf "$path"
+    # Forced twice, it also removes one that git had not finished, and still held locked. What is in
+    # a folder that git has no record of is someone else's.
+    git worktree remove --force --force "$path" 2> /dev/null || rmdir "$path" 2> /dev/null \
+      || echo "new-worktree.sh: $path is left, since it can't be removed or holds files of someone else" >&2
   fi
   if [[ -n $own_branch ]]; then
+    # Only while it is where it was made. Otherwise it holds someone's Commit.
     git update-ref -d "refs/heads/$branch" "$main" || echo "new-worktree.sh: the branch $branch is left" >&2
   fi
   local parent=$path
@@ -130,5 +134,5 @@ git update-ref "refs/heads/$branch" "$main" '' || refuse "the branch $branch can
 own_branch=yes
 git worktree add --quiet "$path" "$branch" || refuse "the worktree can't be made"
 if [[ -n $interrupted ]]; then refuse "interrupted"; fi
-trap - EXIT
 echo "$path"
+trap - EXIT
