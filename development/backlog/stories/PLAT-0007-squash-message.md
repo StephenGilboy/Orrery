@@ -15,6 +15,7 @@ paths:
   - development/merge-message-template.md
   - development/review/reviewer-brief.md
   - AGENTS.md
+  - development/backlog/plans/SVC-0007.md
 depends_on: [PLAT-0002]
 decisions: [D-29, D-30, D-40, D-93, D-110]
 blocked_by_oq: []
