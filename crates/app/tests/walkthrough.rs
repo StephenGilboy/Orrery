@@ -88,6 +88,33 @@ fn return_on_a_file_of_another_step_moves_the_marker_there() {
 }
 
 #[test]
+fn return_on_a_function_of_another_step_leads_to_its_lines() {
+    let world = World::opened();
+    let mut window = world.start();
+    window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
+    window.tab_to("Map");
+    window.press(Key::PageDown);
+    for _ in 0..5 {
+        window.press(Key::ArrowLeft);
+    }
+    while !window.on_map().contains(", test") {
+        window.press(Key::ArrowRight);
+    }
+    let selected = window.on_map();
+    window.press(Key::Enter);
+    window.until(|window| window.tells("Step 2 of 3") && window.has_diff_of(2));
+    assert_eq!(window.on_map(), format!("{selected}, in this step"));
+    assert_eq!(window.focused().as_deref(), Some("Map"));
+    // Its first line is the first of the diff in view, and not the path of its File.
+    let told = window.told();
+    let bar = told
+        .iter()
+        .position(|told| told == "Showing all 10 changes");
+    let name = selected.split(',').next().unwrap();
+    assert!(told[bar.unwrap() + 1].contains(name), "{told:?}");
+}
+
+#[test]
 fn what_the_narrator_says_and_where_it_moves_shows_without_a_key() {
     let world = World::opened();
     let mut window = world.start();

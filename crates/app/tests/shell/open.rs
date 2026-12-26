@@ -43,7 +43,11 @@ pub fn with_map(state: PullRequestState, scene: Scene) -> PullRequestState {
 impl Window {
     /// Answers the diff of #565 that was asked for last.
     pub fn serve_diff(&mut self) {
-        let making = pull_request_565();
+        self.serve_diff_of(&pull_request_565());
+    }
+
+    /// The same for what this makes.
+    pub fn serve_diff_of(&mut self, making: &Making) {
         let ask = match self.panes_asked().pop() {
             Some(PaneAsk::Diff(of, number)) => wanted(&of, number),
             Some(PaneAsk::Part(ask)) => ask,
@@ -377,11 +381,11 @@ mod walking {
     }
 
     #[test]
-    fn return_on_a_file_of_the_current_step_a_package_or_a_function_asks_for_nothing() {
+    fn return_on_what_is_in_the_current_step_or_on_a_package_asks_for_nothing() {
         for (plate, words) in [
             (None, ", in this step"),
             (Some(Key::PageUp), "changed: tests"),
-            (Some(Key::PageDown), "body changed"),
+            (Some(Key::PageDown), "body changed, in this step"),
         ] {
             let mut window = with(&state_565());
             window.panes_asked();
@@ -645,9 +649,11 @@ mod one_change {
                 let ask = ask.clone();
                 window.answer(move |shell, _| shell.read(&ask, Err(ReadError::NotOpen)));
             }
+            // `Previous change` selected its Block.
+            assert_eq!(window.on_map().as_deref(), Some(ROUTED_ON_MAP));
             if goes_astray {
                 window.press(Key::ArrowDown);
-                assert!(window.on_map().unwrap().ends_with(", test"));
+                assert!(!window.on_map().unwrap().ends_with(", in this step"));
                 window.press(Key::Space);
             }
             if fails {
