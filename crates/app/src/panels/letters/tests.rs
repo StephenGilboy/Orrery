@@ -52,8 +52,9 @@ fn assert_each_is_seen(font: &FontId) {
                 assert_eq!(seen, 3, "{before}{c}b");
             }
         }
-        // So that neither all nor none pass.
-        assert!(drawn > 3_000 && numbers > 200, "{drawn} and {numbers}");
+        // So that neither all nor none pass. The semibold font has 26 pictures of its maker's own
+        // that the text font leaves blank, so it has fewer numbers.
+        assert!(drawn > 3_000 && numbers > 180, "{drawn} and {numbers}");
     });
 }
 
