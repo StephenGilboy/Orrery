@@ -1,0 +1,15 @@
+---
+id: FU-0080
+picked_up_by: "MCP-0003"
+status: "open"
+---
+
+Stephen opened #565 in the window on the Mac mini, walked it and marked its Steps (APP-0005). The rest of that run was made from outside the window, by an agent without the right to see or drive it. So on macOS nobody has tried or judged:
+
+- Cmd-Q and the red button, and that each takes the socket's file away. Every stop there was a `kill`. eframe's source says that both lead to `Running::end`, and closing the window on Linux does.
+- VoiceOver on the buttons, the steps, the map and the diff.
+- The look of the warnings, of a Narration that arrives, and of the window at its smallest. All were seen on Linux.
+- The icon in the Dock, which should be the system's plain one.
+- A Pull request larger than #565, such as #538.
+
+What would settle it: MCP-0003 runs the app on the Mac mini anyway and checks the first by the log. The others are a few lines in the list for the person at the screen, at HUMAN-03.

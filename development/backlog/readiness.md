@@ -50,7 +50,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 9 | APP-0006 Read one change at a time | APP-0004 and APP-0007 merged | yes |
 | 9 | MCP-0004 Add Orrery to the Claude app | MCP-0001 merged | yes |
 | 10 | APP-0008 Warnings and diagnostics | APP-0004 and APP-0006 merged | yes |
-| 11 | APP-0005 The running app | APP-0006, APP-0008, SVC-0004 and SVC-0006 merged | no |
+| 11 | APP-0005 The running app | APP-0006, APP-0008, SVC-0004 and SVC-0006 merged | yes |
 | 12 | MCP-0003 The local server against the running app | MCP-0004 and APP-0005 merged | no |
 
 <!-- backlog-lint:end -->
