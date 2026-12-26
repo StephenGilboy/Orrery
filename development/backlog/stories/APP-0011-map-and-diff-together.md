@@ -3,6 +3,7 @@ id: APP-0011
 context: app
 epic: APP
 title: The map and the diff lead to each other
+status: done
 type: shell
 wave: 14
 branch: story/APP-0011-map-and-diff-together

@@ -114,11 +114,20 @@ impl Strata {
         }
     }
 
-    /// Follows the Marker to another Step. The selection goes to its first Files Block, unless
-    /// it is on one of that Step's already.
+    /// Follows the Marker to another Step. The selection goes to the Block of its first File,
+    /// unless it is on a File or a Function of that Step already.
     pub fn go_to(&mut self, step: CurrentStep) {
         self.selection.start(&self.scene, &step.files);
         self.step = InStep::new(&self.scene, &step);
+    }
+
+    /// Selects this Block, as when the diff goes to its lines. Nothing happens if it isn't on the
+    /// map.
+    pub fn select(&mut self, id: &BlockId) {
+        let mut blocks = self.scene.blocks.iter();
+        if let Some(block) = blocks.find(|block| block.id == *id) {
+            self.selection.select(block);
+        }
     }
 
     /// The selected Block.

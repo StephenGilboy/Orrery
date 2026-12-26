@@ -385,6 +385,32 @@ mod while_the_diff_is_read {
         assert_eq!(window.first(), (first_line(5), 0.0));
     }
 
+    /// The mouse takes hold of the bar at the right and pulls it down.
+    #[test]
+    fn a_drag_of_the_scroll_bar_calls_it_off() {
+        let making = eight();
+        let mut window = selected(&making, 5);
+        let right = WINDOW[0] - 4.0;
+        let top = window.below_the_bar() + 20.0;
+        let button = |at, pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        window.harness.hover_at(pos2(right, top));
+        window.harness.run();
+        window.harness.event(button(pos2(right, top), true));
+        window.harness.run();
+        window.harness.hover_at(pos2(right, top + 30.0));
+        window.harness.run();
+        window.harness.event(button(pos2(right, top + 30.0), false));
+        window.harness.run();
+        assert!(!window.tells(A), "it is scrolled");
+        window.serve_diff(&making);
+        assert_ne!(window.first(), (first_line(5), 0.0));
+    }
+
     #[test]
     fn a_checkbox_or_show_all_calls_it_off_too() {
         let making = eight();
@@ -472,5 +498,84 @@ mod while_the_diff_is_read {
         window.click("Try again");
         window.serve_diff(&making);
         assert_eq!(window.first(), (first_line(4), 0.0));
+    }
+}
+
+/// The window selects what `Next change` goes to on the map, which is no press there.
+mod to_the_map {
+    use super::*;
+
+    impl Window {
+        /// Goes on with this button, and selects the Block that it leads to. Gives that.
+        fn go_on(&mut self, name: &str) -> Vec<BlockId> {
+            self.button(name).focus();
+            self.harness.run();
+            self.press(Key::Enter);
+            let shown = self.harness.state_mut();
+            let went_to = std::mem::take(&mut shown.to_select);
+            shown.selected = went_to.last().cloned();
+            self.harness.run();
+            assert_eq!(self.focused().as_deref(), Some(name));
+            went_to
+        }
+    }
+
+    #[test]
+    fn next_change_and_previous_change_give_the_block_that_they_go_to() {
+        let making = eight();
+        let mut window = window_with(&making);
+        let ids = ids(&making);
+        assert_eq!(ids[7], file(B), "lines outside any function are the File's");
+        for id in &ids {
+            assert_eq!(window.go_on("Next change"), std::slice::from_ref(id));
+        }
+        for id in ids[..7].iter().rev() {
+            assert_eq!(window.go_on("Previous change"), std::slice::from_ref(id));
+        }
+        // Nothing else that is pressed in the diff selects anything.
+        let (name, _) = window.boxes().swap_remove(3);
+        for name in [&name, WHOLE] {
+            window.checkbox(name).click_accesskit();
+            window.harness.run();
+        }
+        window.click("Show all");
+        window.serve_diff(&making);
+        window.focus_diff();
+        window.press(Key::PageDown);
+        assert_eq!(window.harness.state().to_select, []);
+    }
+
+    #[test]
+    fn its_first_line_is_at_the_top_and_stays_there_when_its_block_is_selected() {
+        let making = eight();
+        for is_read_first in [false, true] {
+            let mut window = window_with(&making);
+            window.select(&file(B));
+            window.click("Previous change");
+            if is_read_first {
+                window.serve_diff(&making);
+            }
+            window.harness.state_mut().selected = Some(file(B));
+            window.harness.run();
+            if !is_read_first {
+                window.serve_diff(&making);
+            }
+            assert_eq!(window.first(), (11, 0.0));
+            // The bar is at its path, above that.
+            window.focus_diff();
+            window.press(Key::PageUp);
+            assert_eq!(window.marked(), [format!("{B}{SELECTED}")]);
+        }
+    }
+
+    #[test]
+    fn where_they_go_depends_on_what_is_shown_and_not_on_what_is_selected() {
+        let making = eight();
+        let ids = ids(&making);
+        let mut window = window_with(&making);
+        window.select(&ids[4]);
+        assert_eq!(window.go_on("Next change"), [ids[0].clone()]);
+        window.select(&ids[4]);
+        assert_eq!(window.go_on("Next change"), [ids[1].clone()]);
     }
 }

@@ -59,7 +59,7 @@ impl Window {
     fn marker_moves(&mut self, to: u32) {
         let shown = self.harness.state_mut();
         shown.state = after(&shown.state, move_to(to));
-        shown.panes.update(shown.state.clone());
+        shown.update(shown.state.clone());
     }
 
     fn middle_of(&self, button: &str) -> Pos2 {
@@ -134,7 +134,7 @@ fn a_narration_that_comes_just_before_the_press_does_not_swallow_it() {
             by: "Claude".to_owned(),
         };
         shown.state = after(&shown.state, narration);
-        shown.panes.update(shown.state.clone());
+        shown.update(shown.state.clone());
         window.press_it(UNDERSTOOD, how);
         assert_eq!(window.asked(), [set], "{how:?}");
     }
@@ -219,7 +219,7 @@ mod security {
         window.frame([mouse(at, true)]);
         let shown = window.harness.state_mut();
         shown.state = after(&shown.state, set.clone());
-        shown.panes.update(shown.state.clone());
+        shown.update(shown.state.clone());
         window.harness.run();
         window.frame([mouse(at, false)]);
         window.harness.run();
@@ -292,7 +292,7 @@ mod security {
             assert_eq!(asked, std::slice::from_ref(command));
             let shown = self.harness.state_mut();
             shown.state = after(&shown.state, command.clone());
-            shown.panes.update(shown.state.clone());
+            shown.update(shown.state.clone());
             let id = shown.state.id().clone();
             shown.panes.answered(&id, Ok(()));
             if let Some(to) = to {
