@@ -43,7 +43,7 @@ pub trait Opener { fn open(&self, path: &RepoPath, bytes: &[u8], name: &Qualifie
 `Step` is taken by the Walkthrough, so a step inside a Function has another name in the code. The slanted sheet isn't a step: it is an `Input`, or what comes out.
 
 ## Notes
-`text` is the own text of the whole body without gaps, for D-121's last rule. `uses` may be empty for all steps until IDX-0006 and IDX-0007 fill it. A `Call` is known by its place, line and column, since `clone` can be on a line twice. The steps are a tree, and 32 levels are few enough to let go of it on a usual stack; the test does that. This is not stored, so it needs no form for the cache (D-120). The Glossary's Symbol says what a step inside a Function is; add Way.
+`text` is the own text of the whole body without gaps, for D-121's last rule. `uses` may be empty for all steps until IDX-0006 and IDX-0007 fill it. A `Call` has its place, line and column, since `clone` can be on a line twice, its name by D-119, and its chain up to and with the call as own text, which D-121 matches left-out calls by. The steps are a tree, and 32 levels are few enough to let go of it on a usual stack; the test does that. This is not stored, so it needs no form for the cache (D-120). The Glossary's Symbol says what a step inside a Function is; add Way.
 
 ## Out of scope
 Reading any language (IDX-0004, IDX-0005). Comparing two Commits (CORE-0011).

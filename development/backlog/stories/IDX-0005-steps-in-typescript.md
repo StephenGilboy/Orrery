@@ -18,7 +18,7 @@ blocked_by_oq: []
 acceptance:
   - "refill of Polyphony's safety log, its text written in the test as it is at #538, gives: safetyFacts, a diamond that leaves, new Set, map, new Set, a hexagon for the kinds with a do loop in it that holds a diamond, list, a hexagon with add in it and a diamond bound to cursor, then a diamond for the catch, filter and record"
   - "Each row of D-119's table for TypeScript gives its symbol: every name in it once, else if, switch with a default, a conditional expression as an argument, catch with and without a name, a statement a && f(), and each kind of loop with its steps inside"
-  - "Promise.all(xs.map(f)) is one hexagon; Object.keys(x) and JSON.stringify(x) are cubes; new Map() is a cube, and the new Error() of a throw is left out and listed; the same body with comments, other line breaks and trailing commas gives equal names and own texts"
+  - "Promise.all(xs.map(f)) is one hexagon, awaited or not; Object.keys(x) and JSON.stringify(x) are cubes; new Map() is a cube, and the new Error() of a throw is left out and listed; the same body with comments, other line breaks and trailing commas gives equal names and own texts"
   - "A chain that only reads is left out and listed; one that is awaited, one that is a statement and this.close() are steps"
   - "An arrow function without braces gives the steps of its value, and a const that holds an arrow function is a Function of its own and isn't entered; what goes in keeps its type as written, also for a pattern such as { a, b }: T, and one with no type has none; this goes in if the body names it"
   - "Files ending in .ts, .tsx, .mts and .cts open, and any other gives NotUnderstood"

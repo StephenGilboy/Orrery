@@ -14,21 +14,21 @@ This is the rule that the gate of Zoom 1 is checked by: “Every step drawn is i
 | Wedge: reduce | `fold`, `try_fold`, `reduce`, `sum`, `product`, `count`, `min`, `max`, `min_by`, `max_by`, `min_by_key`, `max_by_key`, `all`, `any`, `find`, `find_map`, `position`, `last` | `reduce`, `reduceRight`, `some`, `every`, `find`, `findIndex`, `findLast`, `findLastIndex`, `join` |
 | Cube: do something to a value | Calls (see Chains), operators, assignments and macros | The same |
 
-*Rust's names in the middle rows count only on many things*, since `Option` and `Result` have some of them too. So the chain must also have one of `iter`, `iter_mut`, `into_iter`, `keys`, `values`, `values_mut`, `into_keys`, `into_values`, `chars`, `char_indices`, `bytes`, `lines`, `drain`, `windows`, `chunks`, `chunks_exact`, `split`, `split_whitespace`, `splitn`, `rsplit`, `split_terminator`, `zip`, `enumerate`, `rev`, `chain`, `cloned`, `copied`, `peekable`, `flatten`, `collect`, `sum`, `product`, `count`, `fold`, `try_fold`, `for_each`, `try_for_each`, `all`, `any`, `unzip`, `partition`, `max_by`, `min_by`, `max_by_key`, `min_by_key`, `position`, or start at a range. Without, they are working calls.
+*Rust's names in the middle rows count only on many things*, since `Option` and `Result` have some of them too; `retain`, `dedup`, `dedup_by` and `dedup_by_key` always count. For the others the chain must also have one of `iter`, `iter_mut`, `into_iter`, `keys`, `values`, `values_mut`, `into_keys`, `into_values`, `chars`, `char_indices`, `bytes`, `lines`, `drain`, `windows`, `chunks`, `chunks_exact`, `split`, `split_whitespace`, `splitn`, `rsplit`, `split_terminator`, `zip`, `enumerate`, `rev`, `chain`, `cloned`, `copied`, `peekable`, `flatten`, `collect`, `sum`, `product`, `count`, `fold`, `try_fold`, `for_each`, `try_for_each`, `all`, `any`, `unzip`, `partition`, `max_by`, `min_by`, `max_by_key`, `min_by_key`, `position`, or start at a range. Without, they are working calls.
 
 **Chains.** A chain is a value and all that is called on it, such as `ctx.token_scopes.iter().filter(…).cloned().collect()`. Fields, indexes, parentheses, `&`, `*`, `!`, `-`, `?`, `await`, `as` and `satisfies` don't end one. It may start with a free call: a call of a name or path, `new X(…)`, or in TypeScript a call on a bare name with a capital, such as `Object.keys(…)`. Each call in it is one of four:
 1. a *list call*: a name from the three middle rows;
-2. a *wrapper*: a free call in Rust whose last name starts with a capital, such as `Some`, `Err` or an enum's variant; `Box::new`, `Rc::new`, `Arc::new`, `Vec::from`, `String::from`, `Promise.all`, `Promise.allSettled`, `Promise.resolve`; and called on a value, `expect`, `unwrap_or`, `unwrap_or_else`, `unwrap_or_default`, `ok_or`, `ok_or_else`, `map_err`, `zip`, `enumerate`, `chain`. One that is given a closure with a step in it is a working call;
+2. a *wrapper*: a free call in Rust whose last name starts with a capital, such as `Some`, `Err` or an enum's variant; `Box::new`, `Rc::new`, `Arc::new`, `Vec::from`, `String::from`, `Promise.all`, `Promise.allSettled`, `Promise.resolve`; and called on a value, `expect`, `unwrap_or`, `unwrap_or_else`, `unwrap_or_default`, `ok_or`, `ok_or_else`, `map_err`, `zip`, `enumerate`, `chain`. One that is given a closure with a step in it is a working call, but for `ok_or` and `ok_or_else` in a chain that ends in `?`;
 3. a *reading call*: one on a value that is given nothing, such as `clone()` or `iter()`;
 4. a *working call*: any other, so every other free call, also one that is given nothing.
 
 The chain is cut before and after each list call. Each list call is a step. Between the cuts, each run with a working call in it is one cube. The calls of a run without one belong to the list call after it, or to the one before if there is none after.
 
-A chain without a list call or a working call is no step, but for three cases:
+A chain without a list call or a working call is no step, but for two cases:
 - it ends in `?` and has `ok_or` or `ok_or_else`: a diamond;
-- it is awaited, it is a statement that ends in `;` (in TypeScript any expression statement), or its first call is on `self` or `this` itself, which is a Function of the same type: a cube.
+- it doesn't start with a wrapper, and it is awaited, or is a statement that ends in `;` (in TypeScript any expression statement), or its first call is on `self` or `this` itself, which is a Function of the same type: a cube.
 
-Otherwise its calls are *left out*: they are listed with their place, so that nothing is missing without a word. The `new` of a `throw` is left out too.
+In any other its calls are *left out*: they are listed with their place, so that nothing is missing without a word. So `await Promise.all(xs.map(f))` is one hexagon, and `Promise.all` is on the list. The `new` of a `throw` is left out too.
 
 **Decisions**
 
@@ -41,14 +41,16 @@ Otherwise its calls are *left out*: they are listed with their place, so that no
 | `catch` | `try` | `catch` |
 | the statements `a && b`, `a \|\| b`, `a ?? b` | `a` | `yes`, `no`, `missing`, in that order for the three |
 
+A `match` or `switch` without arms is no diamond; its value is read like any other. With `let … else`, the pattern is the name that is kept beside the step that gives the value.
+
 A way can have no steps. It says whether it leaves: whether it ends in `return`, `throw`, `break` or `continue`, or in a `?` diamond's case always.
 
-**What belongs to a step that isn't a chain.** The runs of calls in the condition or value of a diamond, in the header of a `while`, `do` or `for (;;)`, and in the two sides of an operator that is a step belong to that step and are no steps of their own. List calls in there stand before it as steps, and so do decisions. What a `for … in` or `for … of` goes through is not such a header: its steps stand before the loop.
+**What belongs to a step that isn't a chain.** The guards of a `match` and what stands behind `case` count as part of the diamond's value. The runs of calls in the condition or value of a diamond, in the header of a `while`, `do` or `for (;;)`, and in the two sides of an operator that is a step belong to that step and are no steps of their own. List calls in there stand before it as steps, and so do decisions. What a `for … in` or `for … of` goes through is not such a header: its steps stand before the loop.
 
 **Operators, assignments and macros**
 - An operator with two sides is a cube if its value is bound, assigned, given back, or all that a closure does, such as `now + 30`. Anywhere else, such as in what a call is given, it is as if it weren't there, and the calls in it are steps like any other.
 - An assignment to something that is there already is a cube, named by its left side and its sign, unless its right side is a step: then that step is bound to the left side. `i += 1` in the header of a loop is part of the header.
-- A macro in Rust is a cube if it is a statement, bound or given back. Otherwise it is part of what it stands in.
+- A macro in Rust is a cube if it is a statement, bound, assigned, given back or all that a closure does. Otherwise it is part of what it stands in.
 
 **Closures and loops.** The steps of a closure lie inside the step that the call it is given to belongs to, also if that is a diamond. A closure given to nothing is a cube called `closure`, if it has steps. What a loop does lies inside its hexagon.
 

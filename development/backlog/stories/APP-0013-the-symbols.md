@@ -11,6 +11,7 @@ paths:
   - "crates/app/src/strata/**"
   - "crates/app/src/symbols/**"
   - crates/app/src/lib.rs
+  - "crates/app/examples/**"
   - "crates/app/tests/**"
 depends_on: [APP-0012, SVC-0009]
 decisions: [D-11, D-28, D-70, D-80, D-85, D-111, D-116, D-119, D-121, D-122]
