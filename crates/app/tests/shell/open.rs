@@ -521,8 +521,8 @@ mod one_change {
 
     const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
     const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
-    const CALL_ON_MAP: &str = "claims_for_call, doc comment changed";
-    const ROUTED_ON_MAP: &str = "claims_for_routed, body changed";
+    const CALL_ON_MAP: &str = "claims_for_call, doc comment changed, in this step";
+    const ROUTED_ON_MAP: &str = "claims_for_routed, body changed, in this step";
 
     /// #565 with its diff, and the focus on `claims_for_call` on the map.
     fn on_call() -> Window {
@@ -538,7 +538,7 @@ mod one_change {
     fn assert_shown(window: &Window, [call, routed]: [bool; 2]) {
         let map = [(CALL_ON_MAP, call), (ROUTED_ON_MAP, routed)];
         for (words, is_shown) in map {
-            let hidden = format!("{words}, hidden");
+            let hidden = words.replace(", in this step", ", hidden, in this step");
             assert_eq!(window.map_tells(words), is_shown, "{words}");
             assert_eq!(window.map_tells(&hidden), !is_shown, "{words}");
         }
