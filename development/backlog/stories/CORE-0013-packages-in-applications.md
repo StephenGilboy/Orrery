@@ -21,8 +21,8 @@ acceptance:
   - "A Package that is in both Commits is in one group, by its name in the head; one that only the base has is there too; a Library that gets a Worker in the head is one Application, with its crates in it"
   - "Without a Worker, a -core or a -wasm among the Packages, each is a group of its own under its name in the manifest, and there are no shared packages; with no Package but the root, there is the root alone"
   - "A folder called workers counts only directly above the Package's own: edge/workers/x does, workers/a/x and edge/my-workers/x don't"
-  - "The id of a group with a short name is the same after a Package is added to it or taken from it and after a Library becomes an Application; such a group, a Package alone and the shared packages never have the same id, whatever the Packages are called"
-  - "Groups come back in one order whatever order the Packages were in: the Applications and Libraries together by their short name, or the Packages alone by their folder, then the shared packages, then the root"
+  - "The id of an Application or a Library is the same after a Package is added to it, after one is taken from it that leaves it an Application or a Library, and after a Library becomes an Application; without its only Worker, -core or -wasm its Packages go by rule 3 of D-124; such a group, a Package alone and the shared packages never have the same id, whatever the Packages are called"
+  - "Groups come back in one order whatever order the Packages were in: the Applications and Libraries together by their short name, or the Packages alone by their folder, then the shared packages, then the root; and the Packages in a group by their folder. If no Package is left for the shared packages, that group isn't there"
 tasks:
   - "The short name"
   - "Groups of two Commits"
