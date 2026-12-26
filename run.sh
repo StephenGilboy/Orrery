@@ -34,7 +34,11 @@ fi
 
 # Cargo reads its settings, and which Rust to use, from the folder it is called in.
 cd "$root"
-echo "Building Orrery. The first time takes some minutes."
+if [[ -x target/release/orrery ]]; then
+  echo "Building what has changed in Orrery."
+else
+  echo "Building Orrery. The first time takes some minutes."
+fi
 cargo build --release --locked --target-dir "$root/target" --package app --package mcp
 # What was just built. `cargo run` would build much of it again, with fewer features.
 exec "$root/target/release/orrery"

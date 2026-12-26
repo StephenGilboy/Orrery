@@ -16,7 +16,7 @@ What joins the window to the service and the Narrator's socket, where D-92 to D-
 
 **The end.** Closing the window and Cmd-Q remove the socket's file. Ctrl-C in the terminal, or a crash, leaves it. Nobody listens on it then, the Claude app is told that Orrery isn't running, and the next start replaces it.
 
-**The window** starts at 1,440 by 900 and has egui's dark theme for good, whose letters the stored images show. egui's own shortcut that makes everything larger, Cmd and `+`, is off, since the buttons wouldn't fit the smallest window any more. No colour depends on it. On Linux the program is built for tests only, without the accessibility tree of the system, whose crates there can start programs.
+**The window** starts at 1,440 by 900, or smaller if the screen is, and has egui's dark theme for good, whose letters the stored images show. egui's own shortcut that makes everything larger, Cmd and `+`, is off, since the buttons wouldn't fit the smallest window any more. No colour depends on it. On Linux the program is built for tests only, without the accessibility tree of the system, whose crates there can start programs.
 
 Adds to D-52, D-54, D-85, D-92, D-95, D-97, D-102 and D-103.
 
