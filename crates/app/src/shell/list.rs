@@ -8,7 +8,9 @@ use egui::{
 };
 use service::api::HistoryEntry;
 
-use super::{Focus, Fonts, List, Picked, Place, Press, Shell, bar, column, words, write_aloud};
+use super::{
+    Focus, Fonts, List, Picked, Place, Press, Shell, bar, column, diagnostics, words, write_aloud,
+};
 use crate::look;
 use crate::panels::draw::{self, Look, fit, plain, write};
 use crate::panels::keys;
@@ -34,18 +36,25 @@ pub(super) fn show(shell: &mut Shell, ui: &mut Ui, room: Rect) -> Option<Press> 
     let name = &shell.repository.as_ref()?.name;
     let top = room.with_max_y(room.min.y + bar::HEIGHT);
     let another = "Open another repository";
-    let (back, another) = match &shell.pull_request {
+    let (back, diagnostics, another) = match &shell.pull_request {
         Some(open) => {
             let back = format!("Back to {}", open.name);
-            let [back, another] =
-                bar::show(ui, top, &mut shell.fonts, name, None, [&back, another]);
-            (Some(back), another)
+            let buttons = [&back, diagnostics::NAME, another];
+            let [back, diagnostics, another] =
+                bar::show(ui, top, &mut shell.fonts, name, None, buttons);
+            (Some(back), diagnostics, another)
         }
         None => {
-            let [another] = bar::show(ui, top, &mut shell.fonts, name, None, [another]);
-            (None, another)
+            let buttons = [diagnostics::NAME, another];
+            let [diagnostics, another] = bar::show(ui, top, &mut shell.fonts, name, None, buttons);
+            (None, diagnostics, another)
         }
     };
+
+    shell.focus_after_diagnostics(&diagnostics);
+    let is_to_diagnostics = draw::is_pressed(ui, &diagnostics);
+    // `Close` was in its place, and the key can still be down.
+    let is_another = draw::is_pressed(ui, &another);
 
     let below = room.with_min_y(top.max.y).shrink2(vec2(0.0, 20.0));
     let mut ui = ui.new_child(UiBuilder::new().max_rect(column(below, WIDTH)));
@@ -88,8 +97,10 @@ pub(super) fn show(shell: &mut Shell, ui: &mut Ui, room: Rect) -> Option<Press> 
         Some(Press::Find)
     } else if back.is_some_and(|back| back.clicked()) {
         Some(Press::ToPullRequest)
+    } else if is_to_diagnostics {
+        Some(Press::ToDiagnostics)
     } else {
-        another.clicked().then_some(Press::ChooseFolder)
+        is_another.then_some(Press::ChooseFolder)
     }
 }
 

@@ -14,6 +14,7 @@ use super::{ANOTHER, not_a_repository};
 use app::look;
 
 const BACK: &str = "Back to the list";
+pub const DIAGNOSTICS: &str = "Diagnostics";
 pub const PICK: &str = "Pick another pull request";
 pub const ROW_129: &str = "#129, Change 129, 0000129";
 pub const ROW_128: &str = "#128, Change 128, 0000128";
@@ -254,13 +255,21 @@ mod choosing {
     #[test]
     fn tab_goes_through_all_of_the_list_with_a_line_around_each() {
         let mut window = with_one_open();
-        let stops = [FIELD, "Open", "Commits", "Back to #128", ANOTHER, FIELD];
+        let stops = [
+            FIELD,
+            "Open",
+            "Commits",
+            "Back to #128",
+            DIAGNOSTICS,
+            ANOTHER,
+            FIELD,
+        ];
         for name in stops {
             assert_eq!(window.focused().as_deref(), Some(name));
             assert!(window.has_a_ring(), "{name}");
             window.press(Key::Tab);
         }
-        for name in [FIELD, ANOTHER, "Back to #128", "Commits"] {
+        for name in [FIELD, ANOTHER, DIAGNOSTICS, "Back to #128", "Commits"] {
             window.press_with(Modifiers::SHIFT, Key::Tab);
             assert_eq!(window.focused().as_deref(), Some(name));
         }
@@ -430,7 +439,10 @@ mod waiting {
         assert_eq!(window.focused().as_deref(), Some("Commits"));
         window.tab_to(ANOTHER);
         window.pull_request(given_up, Ok(pull_request("One (#128)", 'b')));
-        assert_eq!(window.buttons(), ["Back to #128", ANOTHER, "Open"]);
+        assert_eq!(
+            window.buttons(),
+            ["Back to #128", DIAGNOSTICS, ANOTHER, "Open"]
+        );
         assert_eq!(window.focused().as_deref(), Some(ANOTHER));
     }
 
@@ -601,7 +613,7 @@ mod late_answers {
                 window.pull_request(asked, Ok(state));
             }
             assert!(window.tells("other") && is_on_the_list(&window));
-            assert_eq!(window.buttons(), [ANOTHER, "Open"]);
+            assert_eq!(window.buttons(), [DIAGNOSTICS, ANOTHER, "Open"]);
             assert_eq!(window.focused().as_deref(), Some(FIELD));
         }
     }
@@ -660,7 +672,10 @@ mod late_answers {
         assert!(is_on_the_list(&window));
         assert_eq!(window.typed(), "abc");
         assert_eq!(window.focused().as_deref(), Some(FIELD));
-        assert_eq!(window.buttons(), ["Back to #128", ANOTHER, "Open"]);
+        assert_eq!(
+            window.buttons(),
+            ["Back to #128", DIAGNOSTICS, ANOTHER, "Open"]
+        );
     }
 
     /// #129 was being stored when it was called off, so the service has it open.
@@ -697,7 +712,7 @@ mod late_answers {
             if has_opened {
                 window.repository(asked, "/code/other", Ok(()));
                 assert!(is_on_the_list(&window) && window.tells("other"));
-                assert_eq!(window.buttons(), [ANOTHER, "Open"]);
+                assert_eq!(window.buttons(), [DIAGNOSTICS, ANOTHER, "Open"]);
                 assert_eq!(window.focused().as_deref(), Some(FIELD));
             } else {
                 let error = service::api::commands::OpenRepositoryError::CalledOff;

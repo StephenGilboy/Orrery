@@ -6,6 +6,8 @@
 mod answers;
 #[path = "panels/changes.rs"]
 mod changes;
+#[path = "shell/diagnostics.rs"]
+mod diagnostics;
 #[path = "shell/open.rs"]
 mod open;
 #[path = "shell/opening.rs"]
@@ -26,6 +28,7 @@ use service::api::queries::CommitsError;
 use service::api::{CommitError, RepoError};
 use service::folder::FolderError;
 
+use opening::DIAGNOSTICS;
 use window::{Ask, FIELD, Window, commit, commits, window, window_of};
 
 const OPEN: &str = "Open a repository";
@@ -152,7 +155,7 @@ mod the_list {
         let mut window = window();
         let asked = window.choose("/code/polyphony");
         window.repository(asked, "/code/polyphony", Ok(()));
-        assert_eq!(window.buttons(), [ANOTHER, "Open"]);
+        assert_eq!(window.buttons(), [DIAGNOSTICS, ANOTHER, "Open"]);
         let reading = "Reading the commits";
         assert_eq!(
             window.told(),
@@ -505,10 +508,10 @@ fn a_window_of_any_size_draws_every_screen() {
 }
 
 #[test]
-fn in_a_small_window_the_keys_still_reach_every_commit_and_the_button_starts_in_view() {
+fn in_a_small_window_the_keys_still_reach_every_commit_and_the_buttons_start_in_view() {
     let mut window = window_of([150.0, 330.0]);
     window.open_with(commits(3));
-    assert_eq!(window.button(ANOTHER).rect().min.x, 20.0);
+    assert_eq!(window.button(DIAGNOSTICS).rect().min.x, 20.0);
     assert!(window.button("Open").rect().max.x <= 150.0);
     window.tab_to("Commits");
     for number in [101, 100] {

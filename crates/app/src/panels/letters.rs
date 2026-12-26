@@ -14,6 +14,9 @@ use crate::strata::marks;
 /// letter can be dropped though the font has it. The code font drops none for that reason.
 const BEFORE: [char; 2] = ['a', 'ℂ'];
 
+/// How many letters of one line are in the accessibility tree (D-95).
+const TOLD: usize = 10_000;
+
 /// Which characters one font can draw by themselves, and how wide each is.
 pub(crate) struct Letters {
     font: FontId,
@@ -193,6 +196,14 @@ pub(crate) fn told(text: &str) -> String {
         }
     };
     text.chars().map(told).collect()
+}
+
+/// The start of a text for the accessibility tree, or all of it if it isn't too long.
+pub(crate) fn told_start(text: &str) -> String {
+    let mut letters = text.chars();
+    let start: String = letters.by_ref().take(TOLD).collect();
+    let end = if letters.next().is_some() { "…" } else { "" };
+    format!("{}{end}", told(&start.replace('\t', TAB)))
 }
 
 #[cfg(test)]

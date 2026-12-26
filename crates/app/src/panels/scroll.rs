@@ -4,7 +4,7 @@ use egui::containers::scroll_area::ScrollAreaOutput;
 use egui::{Key, ScrollArea, Ui};
 
 /// The height of a row of the diff, by which both panes are scrolled.
-pub(super) const ROW: f32 = 18.0;
+pub(crate) const ROW: f32 = 18.0;
 /// How many rows Up and Down go.
 const ROWS: f32 = 3.0;
 /// How many rows of a page are seen again on the next one.
@@ -12,7 +12,7 @@ const AGAIN: f32 = 2.0;
 
 /// How far a pane is scrolled down, as it was last drawn, and where it goes next.
 #[derive(Default)]
-pub(super) struct Scroll {
+pub(crate) struct Scroll {
     offset: f32,
     /// The offset at the end.
     end: f32,
@@ -22,7 +22,7 @@ pub(super) struct Scroll {
 
 impl Scroll {
     /// Scrolls if it is a key for that.
-    pub(super) fn press(&mut self, key: Key) {
+    pub(crate) fn press(&mut self, key: Key) {
         let page = (self.height - AGAIN * ROW).max(ROW);
         let by = match key {
             Key::ArrowUp => -ROWS * ROW,
@@ -35,7 +35,7 @@ impl Scroll {
     }
 
     /// Goes to where this is in view, from its top to its end, if it isn't.
-    pub(super) fn show(&mut self, top: f32, end: f32) {
+    pub(crate) fn show(&mut self, top: f32, end: f32) {
         if top < self.offset {
             self.next = Some(top);
         } else if end > self.offset + self.height {
@@ -44,26 +44,26 @@ impl Scroll {
     }
 
     /// Goes to where this is at the top, or as near to it as the pane scrolls.
-    pub(super) fn go_to(&mut self, top: f32) {
+    pub(crate) fn go_to(&mut self, top: f32) {
         self.next = Some(top.clamp(0.0, self.end));
     }
 
     /// How far down it is, or goes next.
-    pub(super) fn at(&self) -> f32 {
+    pub(crate) fn at(&self) -> f32 {
         self.next.unwrap_or(self.offset)
     }
 
     /// Takes note of how high all of it is and how high the pane is, before it is drawn.
-    pub(super) fn fit(&mut self, all: f32, height: f32) {
+    pub(crate) fn fit(&mut self, all: f32, height: f32) {
         self.end = (all - height).max(0.0);
     }
 
-    pub(super) fn back_to_top(&mut self) {
+    pub(crate) fn back_to_top(&mut self) {
         self.next = Some(0.0);
     }
 
     /// The area to draw the pane in, in this Ui.
-    pub(super) fn area(&mut self, ui: &mut Ui, name: &str) -> ScrollArea {
+    pub(crate) fn area(&mut self, ui: &mut Ui, name: &str) -> ScrollArea {
         if self.next.is_some() {
             // egui takes the end of the last frame for that of this one, and would spring back to
             // it from further down.
@@ -80,7 +80,7 @@ impl Scroll {
     }
 
     /// Takes note of how it was drawn.
-    pub(super) fn drawn<T>(&mut self, output: &ScrollAreaOutput<T>) {
+    pub(crate) fn drawn<T>(&mut self, output: &ScrollAreaOutput<T>) {
         self.offset = output.state.clamped_offset().y;
         self.height = output.inner_rect.height();
         self.end = (output.content_size.y - self.height).max(0.0);

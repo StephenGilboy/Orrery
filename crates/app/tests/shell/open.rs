@@ -13,7 +13,7 @@ use service::open::OpenedPullRequest;
 
 use super::answers::{CALLS, Made, Making, pull_request_565};
 use super::changes::{after, step, wanted};
-use super::opening::{PICK, ROW_128, ROW_129, pull_request, with_one_open};
+use super::opening::{DIAGNOSTICS, PICK, ROW_128, ROW_129, pull_request, with_one_open};
 use super::scenes;
 use super::window::{PaneAsk, Window, commits, window_of};
 
@@ -83,7 +83,7 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
     ] {
         assert!(window.tells(told), "{told}");
     }
-    assert_eq!(window.buttons()[0], PICK);
+    assert_eq!(window.buttons()[..2], [DIAGNOSTICS, PICK]);
     let id = state.id().clone();
     assert_eq!(window.panes_asked(), [PaneAsk::Diff(id.clone(), 1)]);
     let diff = pull_request_565().diff(1);
@@ -126,13 +126,15 @@ fn the_panes_share_a_window_of_any_width_and_all_its_height_below_the_bar() {
 }
 
 #[test]
-fn the_bar_tells_what_there_is_room_for_and_the_button_stays_whole() {
+fn the_bar_tells_what_there_is_room_for_and_the_buttons_stay_whole() {
     let mut window = with(&state_565());
     let mut told = Vec::new();
-    for width in [1440.0, 500.0, 420.0, 250.0] {
+    for width in [1440.0, 630.0, 550.0, 250.0] {
         window.resize([width, 700.0]);
-        let button = window.button(PICK).rect();
-        assert!(button.min.x >= 20.0 && (button.max.x <= width - 20.0 || width < 300.0));
+        let button = window.button(DIAGNOSTICS).rect();
+        let last = window.button(PICK).rect();
+        assert!(button.min.x >= 20.0 && button.max.x < last.min.x);
+        assert!(last.max.x <= width - 20.0 || width < 300.0);
         let mut end = 0.0;
         let all = ["polyphony", "PR #565", "aaaaaaa → bbbbbbb"];
         let shown = all.into_iter().filter(|text| window.tells(text));
@@ -200,7 +202,7 @@ fn a_long_name_keeps_120_and_the_ids_and_the_tag_make_way() {
             }
         }
         window.resize([whole as f32, 700.0]);
-        let for_the_name = window.button(PICK).rect().min.x - 14.0 - others - 20.0;
+        let for_the_name = window.button(DIAGNOSTICS).rect().min.x - 14.0 - others - 20.0;
         assert!((120.0..121.0).contains(&for_the_name), "{for_the_name}");
     }
 }
@@ -334,7 +336,7 @@ mod walking {
 fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
     let mut window = with(&state_565());
     let mut stops = Vec::new();
-    for _ in 0..13 {
+    for _ in 0..14 {
         stops.push(window.focused().unwrap());
         window.press(Key::Tab);
     }
@@ -350,6 +352,7 @@ fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
         "Previous change",
         "Next change",
         "Whole file",
+        DIAGNOSTICS,
         PICK,
         "Steps",
     ];

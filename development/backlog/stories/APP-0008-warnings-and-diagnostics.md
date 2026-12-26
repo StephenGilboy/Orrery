@@ -3,6 +3,7 @@ id: APP-0008
 context: app
 epic: APP
 title: Warnings and diagnostics
+status: done
 type: shell
 wave: 10
 branch: story/APP-0008-warnings-and-diagnostics

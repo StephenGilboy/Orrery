@@ -406,6 +406,28 @@ fn a_file_that_was_gone_by_then_is_told_when_it_comes_back() {
     assert!(window.says(ASIDE_1));
 }
 
+/// The same sentence can be true of the same Commits in the Repository before, where nobody has
+/// seen it.
+#[test]
+fn one_dismissed_before_the_answer_of_its_repository_is_put_down_to_that_one() {
+    let state = warned_565(vec![unreadable(0, 3)]);
+    let mut window = with(&state_565());
+    window.click(PICK);
+    let repository = window.choose_while_there("/code/copy");
+    let asked = window.open_row(ROW_128);
+    window.pull_request(asked, Ok(state.clone()));
+    window.click(DISMISS);
+    window.repository(repository, "/code/copy", Ok(()));
+    let asked = window.list_asked();
+    window.list(asked, Ok(commits(30)));
+    assert_eq!(window.warning(), None);
+    window.open_state(state.clone());
+    assert_eq!(window.warning(), None);
+    window.open_repository("/code/polyphony");
+    window.open_first(state);
+    assert!(window.says(THREE));
+}
+
 #[test]
 fn with_no_room_beside_the_sentence_the_button_stands_below_it() {
     let mut window = with(&warned_565(vec![unreadable(0, 3), aside_1()]));
@@ -424,6 +446,12 @@ fn with_no_room_beside_the_sentence_the_button_stands_below_it() {
         assert_eq!(button.min.y < sentence.max.y, is_beside, "{width}");
         assert!(button.max.x <= width && sentence.max.x <= width);
         assert!(button.max.y < window.top_of_the_steps());
+    }
+    // The button is whole, and the count makes way for it.
+    for (width, more) in [(380.0, true), (300.0, false), (250.0, false)] {
+        window.resize([width, 700.0]);
+        assert_eq!(window.tells("and 1 more"), more);
+        assert!(window.button(DISMISS).rect().max.x <= width);
     }
 }
 
