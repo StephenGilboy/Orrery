@@ -20,6 +20,7 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [APP-0010](../stories/APP-0010-the-current-step-on-the-map.md) | The current Step on the map | APP-0009 |
 | [APP-0011](../stories/APP-0011-map-and-diff-together.md) | The map and the diff lead to each other | APP-0010 |
 | [APP-0012](../stories/APP-0012-the-bar-names-what-is-selected.md) | The bar above the diff names what is selected on the map | APP-0011 |
+| [APP-0014](../stories/APP-0014-an-explanation-you-can-read.md) | An explanation you can read. From Stephen’s walk of #565 | APP-0012, MCP-0001 |
 
 ## Later chunks
 
