@@ -16,6 +16,9 @@ core-rules = { path = "crates/core" }
 # The window, without its own fonts: look has the three that are used.
 egui = { version = "=0.38.1", default-features = false }
 egui-wgpu = { version = "=0.38.1", default-features = false }
+# The window. Not with `links`, which starts a browser, and nothing is kept by it. On Linux without
+# `accesskit`, whose crates there can start programs (D-106).
+eframe = { version = "=0.38.1", default-features = false, features = ["clipboard", "wgpu_no_default_features"] }
 egui_kittest = { version = "=0.38.1", default-features = false, features = ["wgpu"] }
 git = { path = "crates/git" }
 # Without its default features, so that nothing in it runs a filter or a helper (D-67).

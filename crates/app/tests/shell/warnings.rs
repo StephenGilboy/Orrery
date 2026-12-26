@@ -538,6 +538,24 @@ mod security {
     }
 }
 
+/// The smallest window you can make (FU-0069).
+#[test]
+fn every_button_is_whole_in_the_smallest_window() {
+    let long = "no room is left on this disk, ".repeat(100);
+    let mut window = with(&warned_565(vec![unusable(&long), aside_1()]));
+    window.resize(app::wire::SMALLEST);
+    assert_eq!(window.assert_buttons_whole(), 9);
+    let steps = window.part(Role::ListBox, "Map").min.x;
+    for name in ["Back", "Next step", "Understood"] {
+        let button = window.button(name).rect();
+        assert!(button.min.x >= 0.0 && button.max.x <= steps, "{name}");
+    }
+    window.click(PICK);
+    assert_eq!(window.assert_buttons_whole(), 4);
+    window.click(super::opening::DIAGNOSTICS);
+    assert_eq!(window.assert_buttons_whole(), 1);
+}
+
 #[test]
 fn a_window_of_any_size_draws_the_warning() {
     let all = vec![full(), unreadable(1, 3), aside_1()];

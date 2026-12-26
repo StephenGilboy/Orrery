@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
-use service::api::queries::CommitsError;
+use service::api::queries::{CommitsError, LastRun};
 use service::api::{
     CommitError, CommitId, Problem, PullRequestId, PullRequestNumber, RepoError, StateError,
 };
@@ -176,9 +176,12 @@ pub(super) const READING_RUN: &str = "Reading the last run";
 /// In place of the last run, if there is none.
 pub(super) const NO_RUN: &str = "No pull request was opened since Orrery started.";
 
-/// Which Pull request the last run opened.
-pub(super) fn last_run(id: &PullRequestId) -> String {
-    format!("The last pull request that opened: {}", commits(id))
+/// Which Pull request the last run opened, and in which checkout if that isn't the open one.
+pub(super) fn last_run(run: &LastRun) -> String {
+    let commits = commits(&run.pull_request);
+    let place = run.elsewhere.as_deref().map(path);
+    let place = place.map_or_else(String::new, |place| format!(", in {place}"));
+    format!("The last pull request that opened: {commits}{place}")
 }
 
 /// Each stage of an opening, with its time and what the log says that it counted.

@@ -39,6 +39,7 @@ fn run(problems: Vec<Problem>) -> LastRun {
         cached: FileCount::new(cached),
     };
     LastRun {
+        elsewhere: None,
         pull_request: state_565().id().clone(),
         run: OpenRun {
             git: GitRun {
@@ -134,6 +135,35 @@ mod what_it_shows {
         assert!(what.max.x == times.min.x && what.min.y == times.min.y);
         assert_eq!(window.buttons(), [CLOSE]);
         window.assert_matches_stored("diagnostics");
+    }
+
+    #[test]
+    fn a_run_in_another_checkout_says_in_which() {
+        let mut elsewhere = run(two());
+        elsewhere.elsewhere = Some("/code/\u{202e}notes".into());
+        let window = showing(elsewhere);
+        let which = format!("{WHICH}, in /code/[U+202E]notes");
+        assert!(window.tells(&which), "{:?}", window.told());
+        let drawn = window.drawn();
+        assert!(drawn.iter().any(|(drawn, ..)| *drawn == which));
+        assert!(!drawn.iter().any(|(drawn, ..)| drawn.contains('\u{202e}')));
+    }
+
+    #[test]
+    fn of_a_long_path_the_end_is_said_and_nothing_below_is_covered() {
+        let mut elsewhere = run(two());
+        elsewhere.elsewhere = Some(format!("/{}/notes", "a".repeat(4_000)).into());
+        let mut window = showing(elsewhere);
+        window.resize(app::wire::SMALLEST);
+        let drawn = window.drawn();
+        let which = drawn.iter().find(|(text, ..)| text.starts_with(WHICH));
+        let (text, place, _) = which.unwrap();
+        assert!(text.ends_with("aaa/notes") && !window.is_cut(WHICH));
+        assert!(place.max.x <= app::wire::SMALLEST[0]);
+        let below = drawn.iter().map(|(_, place, _)| place);
+        let below = below.filter(|other| other.max.y > place.max.y);
+        assert!(below.clone().count() > 5);
+        assert!(below.clone().all(|other| other.min.y >= place.max.y));
     }
 
     #[test]

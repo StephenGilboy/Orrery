@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
-use egui::{Event, Key, Modifiers, PointerButton};
+use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Theme};
+use egui_kittest::wgpu::{create_render_state, default_wgpu_setup};
 use service::socket::{Socket, path_in};
 
 use world::{Hold, World};
@@ -313,6 +314,28 @@ fn what_cannot_be_found_and_what_the_last_run_took_come_back_too() {
 }
 
 /// `development/review/abuse-cases.md`, “Flooding” and “Marking for you”.
+/// egui's letters are a little thinner under the light one (FU-0065).
+#[test]
+fn the_theme_is_the_same_whatever_the_system_has() {
+    let graphics = create_render_state(
+        default_wgpu_setup(),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let theme = |set_up: &dyn Fn(&Context)| {
+        let context = Context::default();
+        set_up(&context);
+        let input = RawInput {
+            system_theme: Some(Theme::Light),
+            ..RawInput::default()
+        };
+        context.run_ui(input, |_| ()).textures_delta.clear();
+        context.theme()
+    };
+    assert_eq!(theme(&|_| ()), Theme::Light);
+    let ours = theme(&|context| app::wire::set_up(context, &graphics));
+    assert_eq!(ours, Theme::Dark);
+}
+
 mod security {
     use super::*;
 
@@ -404,7 +427,6 @@ mod world {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use app::look;
     use app::wire::Running;
     use egui::accesskit::Role;
     use egui::{Event, Key, Modifiers, Pos2};
@@ -572,7 +594,7 @@ mod world {
                 default_wgpu_setup(),
                 egui_wgpu::RendererOptions::PREDICTABLE,
             );
-            app::strata::set_up(&render_state);
+            let graphics = render_state.clone();
             let woken = Arc::<Woken>::default();
             let (wake, data) = (woken.clone(), self.data());
             let checkout = self.checkout().to_owned();
@@ -587,10 +609,10 @@ mod world {
                 move || wake.wake(),
             );
             let harness = Harness::builder()
-                .with_size([1440.0, 900.0])
+                .with_size(app::wire::WINDOW)
                 .with_step_dt(1.0 / 60.0)
                 .renderer(WgpuTestRenderer::from_render_state(render_state))
-                .with_context_setup(|ctx| ctx.set_fonts(look::fonts()))
+                .with_context_setup(move |ctx| app::wire::set_up(ctx, &graphics))
                 .allow_missing_glyphs()
                 .build_ui_state(
                     |ui, running: &mut Running| {
