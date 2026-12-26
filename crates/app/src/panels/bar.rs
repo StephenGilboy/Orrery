@@ -18,8 +18,8 @@ const GAP: f32 = 8.0;
 const WHOLE_FILE: &str = "Whole file";
 
 /// Draws it at the top of the room and gives where it ends. A Step in which nothing can be hidden
-/// has only `Whole file`, and says when its diff is read anew. In any other there is room for the
-/// name of a change, whether or not one stands there, so that nothing below it moves.
+/// has only `Whole file`, and says when its diff is read anew. In any other there is room for a
+/// name, whether or not one stands there, so that nothing below it moves.
 pub(super) fn show(
     ui: &mut Ui,
     room: Rect,

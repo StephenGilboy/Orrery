@@ -122,7 +122,10 @@ mod selected {
 
     #[test]
     fn with_none_or_several_shown_it_is_what_is_selected_whether_hidden_or_not() {
-        let making = four();
+        let mut making = four();
+        making.files.push(functions("tests/other.rs", "two", 2));
+        assert_eq!(making.state().walkthrough.steps().len(), 2);
+        let of_step_2 = making.diff(2).files[0].changes[0].id.clone();
         let ids = ids(&making);
         let mut window = window_with(&making);
         let boxes: Vec<_> = window.boxes().into_iter().map(|(name, _)| name).collect();
@@ -141,8 +144,10 @@ mod selected {
                 assert_eq!(window.name().as_deref(), Some(name));
                 assert!(window.tells(name));
             }
-            // A Package is in no Step, as is a File of another one.
-            for none in [None, Some(&file("tests/other.rs"))] {
+            // A File and a Function of Step 2, and what is in no Step, as a Package.
+            let other = file("tests/other.rs");
+            let none = file("no.rs");
+            for none in [None, Some(&other), Some(&of_step_2), Some(&none)] {
                 window.select_on_map(none);
                 assert_eq!(window.name(), None);
             }
