@@ -15,30 +15,27 @@ USAGE = "usage: new-worktree.sh <ID> [--branch NAME]"
 
 class Security(WorktreeCase):
     def test_given_text_that_is_not_a_story_id_when_called_then_nothing_is_run_or_made(self):
-        for text in (
+        ids = (
             "CORE-0002;touch pwned", "$(touch pwned)", "`touch pwned`", "CORE-0002 ", " CORE-0002", "CORE-0002\n", "\nCORE-0002",
             "CORE-0002\nx", "../CORE-0002", "CORE-0002/../x", "core-0002", "CORE-002", "CORE-00022", "CORE", "0002", "-CORE-0002",
             "--help", "*", "CORE-????", "", "ÇORE-0002",
-        ):
-            with self.subTest(text):
-                self.assert_refused(text, why=NO_ID)
+        )
+        self.assert_each_refused([(text,) for text in ids], NO_ID)
 
     def test_given_an_odd_branch_name_when_called_then_nothing_is_run_or_made(self):
-        for name in (
+        names = (
             "a;touch pwned", "$(touch pwned)", "a$b", "a'b", 'a"b', "a b", "a\nb", "a\n", "a\\b", "a*", "a?", "a[b]", "a~1", "a^", "a:b",
             "é", "-x", "--force", "", "/abs", "a/", "a//b", "..", "../out", "a/../../out", "a/..", "a..b", ".a", "a/.b", "a.", "a.lock",
             "a.lock/b", "@", "@{-1}", "a@{1}",
-        ):
-            with self.subTest(name):
-                self.assert_refused("CORE-0002", "--branch", name, why=NO_NAME)
+        )
+        self.assert_each_refused([("CORE-0002", "--branch", name) for name in names], NO_NAME)
 
     def test_given_a_name_that_git_could_take_for_something_else_when_called_then_it_is_refused(self):
-        for name in (
+        names = (
             "origin", "origin/main", "Origin/x", "refs/heads/x", "refs", "heads/x", "tags/x", "remotes/origin/x",
             "HEAD", "head", "FETCH_HEAD", "ORIG_HEAD", "a" * 40, "0123456789ABCDEFabcd" * 2, "b" * 64,
-        ):
-            with self.subTest(name):
-                self.assert_refused("CORE-0002", "--branch", name, why=NO_NAME)
+        )
+        self.assert_each_refused([("CORE-0002", "--branch", name) for name in names], NO_NAME)
         self.git(self.clone, "tag", "v1")
         self.assert_refused("CORE-0002", "--branch", "v1", why="v1 is the name of a tag")
 
@@ -137,9 +134,8 @@ class Where(WorktreeCase):
 
 class Refused(WorktreeCase):
     def test_given_arguments_of_another_form_when_called_then_it_says_how_to_call_it(self):
-        for args in ((), ("--branch", "a"), ("CORE-0002", "CORE-0002"), ("CORE-0002", "--branch"), ("CORE-0002", "--branch", "a", "--branch", "b")):
-            with self.subTest(args):
-                self.assert_refused(*args, why=USAGE)
+        calls = [(), ("--branch", "a"), ("CORE-0002", "CORE-0002"), ("CORE-0002", "--branch"), ("CORE-0002", "--branch", "a", "--branch", "b")]
+        self.assert_each_refused(calls, USAGE)
 
     def test_given_an_id_without_a_story_when_called_then_it_is_refused(self):
         self.assert_refused("CORE-0009", why="main has no story CORE-0009")

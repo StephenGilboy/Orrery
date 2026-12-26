@@ -110,10 +110,16 @@ class WorktreeCase(unittest.TestCase):
 
     def assert_refused(self, *args, why, **how):
         """Refused for this reason, and nothing was made, changed or taken away."""
+        self.assert_each_refused([args], why, **how)
+
+    def assert_each_refused(self, calls, why, **how):
+        """The same for some calls, one after the other."""
         before = self.state()
-        code, out, err = self.call(*args, **how)
-        self.assertEqual((code, out), (1, ""), err)
-        self.assertIn(why, err)
+        for args in calls:
+            with self.subTest(args):
+                code, out, err = self.call(*args, **how)
+                self.assertEqual((code, out), (1, ""), err)
+                self.assertIn(why, err)
         self.assertEqual(self.state(), before)
 
     def assert_made(self, result, branch=BRANCH, at=None, clone=None):
