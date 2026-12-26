@@ -1,7 +1,7 @@
 ---
 id: FU-0061
 picked_up_by: PLAT-0006
-status: "open"
+status: "done: PLAT-0006"
 ---
 
 The code review of PLAT-0002 found three things that the backlog lint lets through. None makes a wrong story look right.

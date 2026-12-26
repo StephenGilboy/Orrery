@@ -8,7 +8,7 @@ wave: <n>
 branch: story/<ID>-<slug>
 model_tier: <mid | top>
 paths:
-  - <globs this story may change; the plan may widen them>
+  - <a file or a folder/** this story may change; the plan may add more>
 depends_on: []
 decisions: []
 blocked_by_oq: []
