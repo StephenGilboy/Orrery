@@ -1,0 +1,41 @@
+Intent
+A File has one Kind, so that the Steps can be put in Reading order.
+
+A part of the story, which is now done: renames
+
+What changed
+- `kind_of`, now for a renamed File too.
+
+The second pull request:
+- The Kind of a removed File.
+
+Why
+One table is easier to read.
+
+Decisions: D-16, D-26 (new), D-110 (new)
+Deviations from the story: none
+
+Security, for the whole story
+- Given a path with a line break in it, when its Kind is asked for, then
+  it is one of the seven and nothing else is read from it
+Research: not a security story
+
+Tests
+- Each rename.
+
+Reviews
+Plan review: APPROVE in round 2, by top tier, at 2222222
+Code review: APPROVE in round 1 (PR 2), by mid tier, at 4444444
+Not checked:
+- nothing
+
+Follow-ups: FU-0012
+Surprises: none new
+
+Story: development/backlog/stories/CORE-0002-kinds.md
+Plan: development/backlog/plans/CORE-0002.md
+Notes: development/backlog/pr-notes/CORE-0002.md
+PR: #40
+
+Co-Authored-By: Some Model 5 <someone@example.com>
+Claude-Session: https://claude.ai/code/session_0123456789abcdefghijklmn
