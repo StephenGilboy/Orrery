@@ -283,9 +283,11 @@ mod tests {
 
     use super::*;
 
-    /// A wire to a service with the Pull request of the fixture open, and how often it woke.
-    /// Unlike in a window, nothing else is going on.
-    fn quiet(name: &str, check: impl FnOnce(Wire, Service, &PullRequestId, &AtomicU32)) {
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    /// A wire to a service with nothing open, and how often it woke. Unlike in a window, nothing
+    /// else is going on.
+    fn joined(name: &str, check: impl FnOnce(Wire, Service, &PullRequestFixture, &AtomicU32)) {
         let fixture = PullRequestFixture::new().unwrap();
         let folder = std::env::temp_dir().canonicalize().unwrap().join(name);
         // An earlier run that was stopped may have left it.
@@ -306,12 +308,18 @@ mod tests {
             },
         );
         let service = made.take().unwrap();
-        service
-            .open_repository(fixture.repository.folder())
-            .unwrap();
-        let state = service.open_pull_request(&fixture.head).unwrap();
-        check(wire.unwrap(), service, state.id(), &woken);
+        check(wire.unwrap(), service, &fixture, &woken);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The same with the Pull request of the fixture open.
+    fn quiet(name: &str, check: impl FnOnce(Wire, Service, &PullRequestId, &AtomicU32)) {
+        joined(name, |wire, service, fixture, woken| {
+            let folder = fixture.repository.folder();
+            service.open_repository(folder).unwrap();
+            let state = service.open_pull_request(&fixture.head).unwrap();
+            check(wire, service, state.id(), woken);
+        });
     }
 
     fn step(number: u32) -> StepNumber {
@@ -350,6 +358,63 @@ mod tests {
     }
 
     #[test]
+    fn openings_and_what_calls_them_off_start_in_the_order_they_are_asked_for() {
+        joined("orrery-wire4", |mut wire, service, fixture, _| {
+            let folder = fixture.repository.folder();
+            service.open_repository(folder).unwrap();
+            let both = |wire: &Wire| {
+                for _ in 0..2 {
+                    // It would go to the Shell, which isn't what this is about.
+                    drop(wire.answers.recv_timeout(LIMIT).unwrap());
+                }
+            };
+            for round in 0..60 {
+                wire.open_repository(Asked(1), folder);
+                if round % 2 == 0 {
+                    wire.call_off();
+                }
+                wire.open_pull_request(Asked(2), &fixture.head);
+                both(&wire);
+                assert!(service.pull_request().is_some(), "round {round}");
+
+                wire.open_pull_request(Asked(3), &fixture.head);
+                wire.call_off();
+                wire.open_repository(Asked(4), folder);
+                both(&wire);
+                assert!(service.pull_request().is_none(), "round {round}");
+            }
+        });
+    }
+
+    #[test]
+    fn nothing_is_done_on_the_thread_that_asks() {
+        quiet("orrery-wire5", |mut wire, _, id, _| {
+            let (tell, told) = channel();
+            let aside = tell.clone();
+            wire.ask(move || tell.send(thread::current().id()).unwrap());
+            wire.ask_aside(move || aside.send(thread::current().id()).unwrap());
+            for _ in 0..2 {
+                assert_ne!(told.recv_timeout(LIMIT).unwrap(), thread::current().id());
+            }
+            // A command waits for what was asked before it, and whoever asks doesn't.
+            let (let_go, held) = channel::<()>();
+            wire.ask(move || held.recv_timeout(LIMIT).unwrap());
+            wire.walk(id, Command::MoveMarker(step(2)));
+            assert_eq!(wire.answers.try_iter().count(), 0);
+            let_go.send(()).unwrap();
+            drop(wire.answers.recv_timeout(LIMIT).unwrap());
+        });
+    }
+
+    #[test]
+    fn a_pull_request_that_cannot_even_start_is_answered() {
+        joined("orrery-wire6", |mut wire, _, fixture, _| {
+            wire.open_pull_request(Asked(1), &fixture.head);
+            drop(wire.answers.recv_timeout(LIMIT).unwrap());
+        });
+    }
+
+    #[test]
     fn its_threads_end_with_it() {
         quiet("orrery-wire3", |wire, _, _, _| {
             // The thread for the diffs has the one, that for the asks the other.
@@ -360,7 +425,7 @@ mod tests {
             drop(wire);
             let since = Instant::now();
             while diffs.upgrade().is_some() || asks.upgrade().is_some() {
-                assert!(since.elapsed() < Duration::from_secs(60));
+                assert!(since.elapsed() < LIMIT);
                 thread::yield_now();
             }
         });

@@ -12,6 +12,9 @@ use service::socket::{Socket, path_in};
 
 use world::{Hold, World};
 
+/// Threads of the wire.
+const ASIDE: &str = "aside";
+const DIFF: &str = "diff";
 const OPEN: &str = "Open a repository";
 const ROW: &str = "#12, Charge for a started week, ";
 const SHOWN: &str = "PR #12";
@@ -141,7 +144,7 @@ fn a_diff_that_hangs_does_not_hold_up_the_next_repository() {
     let mut window = world.start();
     window.until(|window| window.has_diff_of(1));
     let hang = Arc::<Hold>::default();
-    window.hang_on_the_next_diff(hang.clone());
+    window.hang_on_the_next(DIFF, hang.clone());
     window.click("Next step");
     window.until(|window| window.tells("Step 2 of 3"));
     hang.wait_until_reached(1);
@@ -171,6 +174,28 @@ fn a_move_that_comes_before_the_opened_pull_request_is_drawn_shows_with_it() {
     while !claude.tries_to_move(3) {
         thread::yield_now();
     }
+    window.until(|window| window.tells(SHOWN));
+    assert!(window.tells("Step 3 of 3"));
+}
+
+#[test]
+fn a_move_between_the_opening_and_its_answer_is_not_lost_when_a_frame_is_drawn_there() {
+    let (hold, hang) = (Arc::<Hold>::default(), Arc::<Hold>::default());
+    let world = World::with_repository();
+    let mut window = world.start_holding(hold.clone());
+    window.until(|window| window.rows().len() == 2);
+    window.type_in("#12");
+    window.press(Key::Enter);
+    window.until(|window| window.tells("Opening #12"));
+    hold.wait_until_reached(1);
+    // The service has opened it then, and the window doesn't have the answer.
+    window.hang_on_the_next(ASIDE, hang.clone());
+    hold.let_go();
+    hang.wait_until_reached(1);
+    world.claude().moves(3);
+    window.frame([]);
+    assert!(window.tells("Opening #12"));
+    hang.let_go();
     window.until(|window| window.tells(SHOWN));
     assert!(window.tells("Step 3 of 3"));
 }
@@ -298,6 +323,8 @@ mod security {
         window.until(|window| window.tells(SHOWN));
         let is_over = AtomicBool::new(false);
         thread::scope(|scope| {
+            // Also if anything here fails, or the clients would go on for good.
+            let end = OnDrop(&is_over);
             let clients = [(); 4].map(|()| world.claude());
             let clients: Vec<_> = clients
                 .into_iter()
@@ -319,7 +346,7 @@ mod security {
                 window.click("Close");
                 window.until(|window| window.tells(SHOWN));
             }
-            is_over.store(true, Ordering::SeqCst);
+            drop(end);
             for client in clients {
                 client.join().unwrap();
             }
@@ -330,6 +357,14 @@ mod security {
         window.until(|window| window.tells("Step 2 of 3") && window.tells("The last word."));
         window.until(|window| window.has_diff_of(2));
         assert!(window.tells("Understood 0 of 3"));
+    }
+
+    struct OnDrop<'a>(&'a AtomicBool);
+
+    impl Drop for OnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
     }
 
     #[test]
@@ -367,7 +402,7 @@ mod world {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use app::look;
     use app::wire::Running;
@@ -633,18 +668,18 @@ mod world {
     #[derive(Default)]
     struct Woken {
         times: Mutex<u64>,
-        /// What the thread that reads the diffs hangs on, if it is to.
-        hang: Mutex<Option<Arc<Hold>>>,
+        /// What the next wake on the thread of this name hangs on, if any is to.
+        hang: Mutex<Option<(&'static str, Arc<Hold>)>>,
         changed: Condvar,
     }
 
     impl Woken {
         fn wake(&self) {
-            if thread::current().name() == Some("diff") {
-                let hang = self.hang.lock().unwrap().take();
-                if let Some(hang) = hang {
-                    hang.pass(|| ());
-                }
+            let name = thread::current().name().map(ToOwned::to_owned);
+            let is_it = |hang: &mut (&str, _)| Some(hang.0) == name.as_deref();
+            let hang = self.hang.lock().unwrap().take_if(is_it);
+            if let Some((_, hang)) = hang {
+                hang.pass(|| ());
             }
             *self.times.lock().unwrap() += 1;
             self.changed.notify_all();
@@ -654,12 +689,12 @@ mod world {
             *self.times.lock().unwrap()
         }
 
-        /// Whether it was woken since then.
-        fn is_after(&self, before: u64) -> bool {
+        /// Whether it was woken since then, or is before the limit.
+        fn is_after(&self, before: u64, limit: Duration) -> bool {
             let times = self.times.lock().unwrap();
             let waited = self
                 .changed
-                .wait_timeout_while(times, LIMIT, |now| *now == before);
+                .wait_timeout_while(times, limit, |now| *now == before);
             !waited.unwrap().1.timed_out()
         }
     }
@@ -675,21 +710,25 @@ mod world {
             self.harness.state_mut()
         }
 
-        /// The next diff that is read never comes to an end, as in a checkout that hangs, until this
-        /// is let go.
-        pub fn hang_on_the_next_diff(&self, hang: Arc<Hold>) {
-            self.woken.hang.lock().unwrap().replace(hang);
+        /// The next wake on a thread of this name hangs, and what was to follow it there, until
+        /// this is let go.
+        pub fn hang_on_the_next(&self, thread: &'static str, hang: Arc<Hold>) {
+            self.woken.hang.lock().unwrap().replace((thread, hang));
         }
 
         /// Draws a frame each time the window is woken, until this is so.
         pub fn until(&mut self, is_so: impl Fn(&Self) -> bool) {
+            let since = Instant::now();
             loop {
                 let before = self.woken.times();
                 self.draw();
                 if is_so(self) {
                     return;
                 }
-                assert!(self.woken.is_after(before), "{:?}", self.told());
+                // One limit for all of it: in a flood another wake always comes.
+                let left = LIMIT.saturating_sub(since.elapsed());
+                let is_woken = !left.is_zero() && self.woken.is_after(before, left);
+                assert!(is_woken, "{:?}", self.told());
             }
         }
 

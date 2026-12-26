@@ -12,6 +12,7 @@ struct Now<T> {
     wanted: Option<T>,
     /// How many have begun to take them. Only the last of them goes on.
     takers: u64,
+    is_closed: bool,
 }
 
 impl<T> Default for Newest<T> {
@@ -19,6 +20,7 @@ impl<T> Default for Newest<T> {
         let now = Now {
             wanted: None,
             takers: 0,
+            is_closed: false,
         };
         Self {
             now: Mutex::new(now),
@@ -41,7 +43,7 @@ impl<T> Newest<T> {
         let mine = now.takers;
         self.changed.notify_all();
         loop {
-            if now.takers != mine {
+            if now.takers != mine || now.is_closed {
                 return;
             }
             if let Some(wanted) = now.wanted.take() {
@@ -55,9 +57,9 @@ impl<T> Newest<T> {
         }
     }
 
-    /// Nothing is taken any more.
+    /// Nothing is taken any more, also by whoever begins later.
     pub(super) fn close(&self) {
-        self.lock().takers += 1;
+        self.lock().is_closed = true;
         self.changed.notify_all();
     }
 
@@ -82,14 +84,17 @@ mod tests {
         let mut taken = Vec::new();
         newest.take_each(|wanted| {
             taken.push(wanted);
-            if wanted == 3 {
-                newest.put(4);
-            } else {
-                newest.put(5);
-                newest.close();
+            match wanted {
+                3 => newest.put(4),
+                4 => {
+                    newest.put(5);
+                    newest.close();
+                }
+                _ => unreachable!("{wanted} after it was closed"),
             }
         });
         assert_eq!(taken, [3, 4]);
+        newest.take_each(|wanted| unreachable!("{wanted}"));
     }
 
     #[test]
