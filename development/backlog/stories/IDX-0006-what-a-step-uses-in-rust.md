@@ -33,7 +33,7 @@ The map can draw where each value comes from and where it goes, so the flow of d
 Fills `uses` in CORE-0010's step. Nothing else changes.
 
 ## Notes
-In a loop a value can come from the round before. No line is drawn for that: a step only uses what stands above it. A diamond doesn't use what only its ways name.
+In a loop a value can come from the round before. No line is drawn for that: a step only uses what stands above it. A diamond uses what its guards name, but not what only stands in its ways.
 
 ## Out of scope
 Types, and anything that needs them, such as which field of a struct a value ends up in.
