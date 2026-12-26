@@ -39,7 +39,7 @@ The real server meets the real app before Stephen does. What an agent can find, 
 - It is a Python script with no dependency, speaking MCP's JSON over the server's standard input and output. The process ban does not cover it, and it runs by hand, not in the gate.
 - The other data folder is named by the variable `ORRERY_DATA_FOLDER` (D-52), so the rehearsal's Narration never shows up in Stephen's walk.
 - The agent on the Mac mini may start and stop the app, but may neither see its window nor drive it, and doesn't ask for that right. So the window is looked at on Linux, with Xvfb, a window manager and a software Vulkan driver, where the test of a9adaaa was made. That Stephen sees it on the Mac is left to HUMAN-03, and FU-0080 lists what nobody has tried there.
-- On Linux there is no folder chooser (D-106), so the test writes the checkout and #565's two commits into `recent.json` of its data folder, and the program opens them at the start.
+- Neither run can use the folder chooser. Both write the checkout and #565's two commits into `recent.json` of their own data folder, and the program opens them at the start (D-106).
 - A regular quit on the Mac, Cmd-Q or the red button, takes the socket's file away; a kill leaves it, and the next start replaces it (D-106). Only the kill can be tried there; the other two are left to HUMAN-03 as well.
 - Any line that fails is a gap in a fixture. It becomes a fixture first, then a fix, in the story file of the crate at fault.
 - HUMAN-03 comes after this has merged, and HUMAN-04 after that and PLAT-0003.

@@ -4,11 +4,11 @@ Each is the plainest choice, for you to change once you have used it. APP-0010 b
 
 **In the current Step** are its Files, their Functions and the Packages they are in. Each of their Blocks has the Step's number on its corner, on all three Plates.
 
-**Changed code** is filled only where you are reading it. A File or a Function of the Step has the look of a change as before, and so has a Package if the Step has changed code of it. Anywhere else a Block of changed code keeps its solid outline of a change, but has the top and the letters of an untouched Block. Tests, paper trail and removed Blocks look the same in every Step, and have the number or not.
+**Changed code** is filled only where you are reading it. A File or a Function of the Step has the look of a change as before, and so has a Package if the Step has changed code of it. Anywhere else a Block of changed code keeps its outline of a change, but has the top and the letters of an untouched Block. Tests, paper trail and removed Blocks look the same in every Step, and have the number or not.
 
-**Hidden is another thing.** You left a hidden change out yourself, and it is always one of the current Step. It keeps its look of D-73: darker, a dim dotted outline and the word “hidden”. It has the number too. A Block of another Step has neither word nor number.
+**Hidden is another thing.** You left a hidden change out yourself, and it is always one of the current Step. It keeps its look of D-73: darker, a dim dotted outline and the word “hidden”. It has the number too. A Block of another Step has no number, no dots and never that word.
 
-**A Function of code of which only the doc comment changed** has the word “comment” above its name, and an outline of long dashes, 8 and 3, in the colour of a change. Where word and name don't fit together the name stands alone. A test, a removed Function and a hidden one keep their own look; the words below the map say `doc comment changed` of all but the removed.
+**A Function of code of which only the doc comment changed** has the word “comment” above its name, and an outline of long dashes, 8 and 3, in the colour of a change, in every Step. Where word and name don't fit together, even with the narrower outline of D-112, the name stands alone. A test, a removed Function and a hidden one keep their own look; the words below the map say `doc comment changed` of all but the removed.
 
 **In words** a Block of the Step ends with `, in this step` on every Plate, after `, hidden`.
 
@@ -16,7 +16,7 @@ Each is the plainest choice, for you to change once you have used it. APP-0010 b
 
 **From the map to the diff.** When you select a Function of the current Step, its first line goes to the top of the diff, as with `Next change`. For a File it is its path. A hidden change stays hidden, and its row goes to the top. Return, or a click on the selected Block, does it again. That row, or the path, has a bar at its left for as long as its Block is selected, since a short diff doesn't move, and `, selected on the map` after its words in the accessibility tree. Selecting anything else leaves the diff where it is.
 
-**Return or a double click** on a Function of another Step moves the Marker to it, as it does for a File. What you chose stays selected and its lines come to the top. If the Marker doesn't get there, that is forgotten.
+**Return or a double click** on a Function of another Step moves the Marker to it, as it does for a File. What you chose stays selected and its lines come to the top. If the move is refused or dropped, or the Marker goes to another Step first, that is forgotten, and the diff of whatever Step comes starts at its top.
 
 **From the diff to the map.** `Next change` and `Previous change` select the Block of the change they go to, or that of the File for lines outside any function. They go by what is shown, as before, and not by what is selected. Nothing else in the diff changes the selection.
 
