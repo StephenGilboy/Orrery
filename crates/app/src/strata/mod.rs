@@ -11,6 +11,7 @@ pub(crate) mod marks;
 mod picture;
 mod reader;
 mod selection;
+mod step;
 mod view;
 pub(crate) mod words;
 
@@ -28,8 +29,10 @@ use service::steps::StepNumber;
 use crate::look;
 use camera::Camera;
 use front::Front;
-use looks::is_hidden;
+use legend::Legend;
+use looks::{Look, is_hidden};
 use selection::{Selection, Way};
+use step::InStep;
 use view::{Map, View};
 
 pub use picture::set_up;
@@ -38,8 +41,6 @@ pub use picture::set_up;
 #[path = "../../tests/scenes/mod.rs"]
 mod scenes;
 
-/// The height of the legend, above the map.
-const ABOVE: f32 = 44.0;
 /// The height of what is written below the map.
 const BELOW: f32 = 84.0;
 /// What stays free around the map in its pane.
@@ -75,7 +76,7 @@ pub struct Pressed {
 /// The map of one Pull request, and which Block of it is selected.
 pub struct Strata {
     scene: Scene,
-    step: CurrentStep,
+    step: InStep,
     selection: Selection,
     /// How far away the camera stands.
     distance: f64,
@@ -94,8 +95,8 @@ impl Strata {
         selection.start(&scene, &step.files);
         Self {
             distance: Camera::distance(&scene),
+            step: InStep::new(&scene, &step),
             scene,
-            step,
             selection,
             view: View::FIRST,
             camera: None,
@@ -107,7 +108,7 @@ impl Strata {
     /// it is on one of that Step's already.
     pub fn go_to(&mut self, step: CurrentStep) {
         self.selection.start(&self.scene, &step.files);
-        self.step = step;
+        self.step = InStep::new(&self.scene, &step);
     }
 
     /// The selected Block.
@@ -119,7 +120,11 @@ impl Strata {
     /// these changes are drawn as hidden. [`set_up`] has to be called before.
     pub fn show(&mut self, ui: &mut Ui, hidden: &BTreeSet<BlockId>) -> Pressed {
         let (all, map) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        let pane = Rect::from_min_max(all.min + vec2(0.0, ABOVE), all.max - vec2(0.0, BELOW));
+        let legend = Legend::new(ui.painter(), all.width());
+        let pane = Rect::from_min_max(
+            all.min + vec2(0.0, legend.height()),
+            all.max - vec2(0.0, BELOW),
+        );
         let mut inside = pane.shrink2(AROUND);
         inside.max.y -= NAME;
         let mut switched = Vec::new();
@@ -132,16 +137,20 @@ impl Strata {
 
         let painter = ui.painter_at(all);
         painter.rect_filled(all, 0, look::MAP);
-        legend::draw(&painter, all.with_max_y(pane.min.y));
+        legend.draw(&painter, all.min);
         if let Some(camera) = &camera {
             let (scene, selected) = (&self.scene, self.selection.id());
             let (pixels_per_point, zoom) = (ui.pixels_per_point(), self.view.zoom());
             let of_pane = painter.with_clip_rect(pane);
-            let outlines = labels::outlines(&of_pane, scene, camera, hidden);
+            let blocks = scene.blocks.iter();
+            let looks: Vec<_> = blocks
+                .map(|block| Look::of(block, &self.step, hidden))
+                .collect();
+            let outlines = labels::outlines(&of_pane, scene, camera, &looks);
             painter.add(picture::of(
                 scene,
                 selected,
-                hidden,
+                &looks,
                 &outlines,
                 camera,
                 pane,
@@ -150,7 +159,7 @@ impl Strata {
             let front = Front::new(scene, camera);
             let painter = of_pane;
             labels::of_plates(&painter, scene, camera, &front, zoom);
-            labels::of_blocks(&painter, scene, camera, &front, hidden, &outlines, zoom);
+            labels::of_blocks(&painter, scene, camera, &front, &looks, &outlines, zoom);
             if let Some(block) = scene
                 .blocks
                 .iter()
@@ -363,8 +372,8 @@ impl Strata {
         let mut blocks = self.scene.blocks.iter();
         let block = blocks.find(|block| Some(&block.id) == self.selection.id());
         let [plate, words] = block.map_or([String::new(), words::NOTHING.to_owned()], |block| {
-            let is_of_the_step = self.step.files.contains(&block.id);
-            let words = words::name_and_state(block, is_of_the_step, is_hidden(block, hidden));
+            let words =
+                words::name_and_state(block, self.step.has(block), is_hidden(block, hidden));
             [format!("{}: ", block.plate), words]
         });
         let room = room.shrink2(vec2(16.0, 6.0));

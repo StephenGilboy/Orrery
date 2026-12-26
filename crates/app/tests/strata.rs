@@ -46,9 +46,26 @@ fn step(number: u32, paths: &[&str]) -> CurrentStep {
     }
 }
 
+/// The first Step of #565 has its code, the second its tests and the third its paper trail.
+fn step_of_565(number: u32) -> CurrentStep {
+    let of = [Kind::Code, Kind::Tests, Kind::PaperTrail][number as usize - 1];
+    let blocks = scenes::pull_request_565().blocks.into_iter();
+    let files =
+        blocks.filter(|block| matches!(block.state, BlockState::File { kind, .. } if kind == of));
+    CurrentStep {
+        number: StepNumber::new(number).unwrap(),
+        files: files.map(|block| block.id).collect(),
+    }
+}
+
 /// With a Step that holds no File, so that a Scene without Packages has nothing selected.
 fn window(scene: Scene, size: [f32; 2], pixels_per_point: f32) -> Window {
     window_at(scene, step(1, &[]), size, pixels_per_point)
+}
+
+/// While you read the code of the Block of [`scenes::one_block`], which isn't selected.
+fn window_reading(scene: Scene, size: [f32; 2]) -> Window {
+    window_at(scene, step(1, &["b.rs"]), size, 1.0)
 }
 
 fn window_at(scene: Scene, step: CurrentStep, size: [f32; 2], pixels_per_point: f32) -> Window {
@@ -96,10 +113,20 @@ fn drawn(scene: Scene, size: [f32; 2]) -> RgbaImage {
     window(scene, size, 1.0).harness.render().unwrap()
 }
 
+/// How high the legend is at most in a pane so wide, with one to six rows.
+fn legend(width: u32) -> u32 {
+    match width {
+        ..280 => 144,
+        280..560 => 104,
+        560..800 => 64,
+        800.. => 44,
+    }
+}
+
 /// The picture without the legend and what is written below the map.
 fn without_the_texts_around(picture: &RgbaImage, pixels_per_point: u32) -> RgbaImage {
-    let legend = 44 * pixels_per_point;
     let (width, height) = picture.dimensions();
+    let legend = legend(width / pixels_per_point) * pixels_per_point;
     let pane = height.saturating_sub(legend + 84 * pixels_per_point);
     image::imageops::crop_imm(picture, 0, legend, width, pane).to_image()
 }
@@ -251,11 +278,11 @@ mod the_picture {
 
     #[test]
     fn given_two_pixels_a_point_when_drawn_then_the_map_is_twice_as_large() {
-        let small = reach(&drawn(scenes::pull_request_565(), PANE), 44);
+        let small = reach(&drawn(scenes::pull_request_565(), PANE), 64);
         let mut window = window(scenes::pull_request_565(), PANE, 2.0);
         let large = window.harness.render().unwrap();
         assert_eq!(large.dimensions(), (1160, 1680));
-        for (small, large) in small.into_iter().zip(reach(&large, 88)) {
+        for (small, large) in small.into_iter().zip(reach(&large, 128)) {
             assert!(large.abs_diff(2 * small) <= 2, "{small} and {large}");
         }
     }
@@ -275,14 +302,14 @@ mod the_picture {
     #[test]
     fn the_map_is_as_large_as_its_pane_allows_and_in_the_middle_of_it() {
         let [left, top, right, bottom] =
-            reach(&drawn(scenes::pull_request_565(), [500.0, 840.0]), 44);
+            reach(&drawn(scenes::pull_request_565(), [500.0, 840.0]), 64);
         // In a pane this narrow the width decides, with 12 free on both sides.
         assert!(
             left.abs_diff(12) <= 1 && right.abs_diff(487) <= 1,
             "{left} to {right}"
         );
         assert!(
-            top.abs_diff(44) > 9 && top.abs_diff(44).abs_diff(746 - bottom) <= 2,
+            top.abs_diff(64) > 9 && top.abs_diff(64).abs_diff(746 - bottom) <= 2,
             "{top} to {bottom}"
         );
         let [left, top, right, bottom] =
@@ -371,6 +398,18 @@ mod other_panes {
     }
 
     #[test]
+    fn in_a_narrow_pane_the_legend_is_whole_and_the_map_begins_below_it() {
+        let mut window = window(scenes::pull_request_565(), [280.0, 400.0], 1.0);
+        let texts = texts(&window);
+        for (words, place) in &texts[..6] {
+            assert!(place.right() <= 264.0, "{words}: {place}");
+        }
+        assert!(texts[5].1.bottom() < 92.0);
+        let [_, top, ..] = reach(&window.harness.render().unwrap(), 104);
+        assert!((112..150).contains(&top), "{top}");
+    }
+
+    #[test]
     fn given_a_window_too_small_for_a_map_when_drawn_then_there_is_no_map() {
         for size in [[580.0, 140.0], [20.0, 840.0], [10.0, 10.0]] {
             let picture = map(scenes::pull_request_565(), size);
@@ -401,8 +440,8 @@ mod the_sheets {
     fn every_block_of_the_scene_is_drawn() {
         let picture = map(scenes::crowd(30, 30, 30), [1160.0, 1680.0]);
         // Code changed in all Files and Functions, and in the root alone of the Packages.
-        assert_eq!(areas(&picture, look::CHANGED, 100), 61);
-        assert_eq!(areas(&picture, look::UNTOUCHED, 100), 29);
+        assert_eq!(areas(&picture, look::CHANGED_EDGE, 100), 61);
+        assert_eq!(areas(&picture, look::UNTOUCHED, 100), 90);
     }
 }
 
@@ -412,8 +451,9 @@ mod large_maps {
     #[test]
     fn a_scene_of_300_blocks_draws_each_of_them() {
         let picture = map(scenes::crowd(100, 100, 100), [1600.0, 4800.0]);
-        assert_eq!(areas(&picture, look::CHANGED, 100), 201);
-        assert_eq!(areas(&picture, look::UNTOUCHED, 100), 99);
+        // None of the code is in the current Step.
+        assert_eq!(areas(&picture, look::CHANGED_EDGE, 100), 201);
+        assert_eq!(areas(&picture, look::UNTOUCHED, 100), 300);
     }
 
     /// So many rows on each Plate, all of low Blocks, in a picture so tall that each has room.
@@ -423,8 +463,7 @@ mod large_maps {
             block.height = 0.75;
         }
         let picture = map(scene, [800.0, 8000.0]);
-        let tops = [look::CHANGED, look::UNTOUCHED].map(|top| areas(&picture, top, 50));
-        assert_eq!(tops.map(|tops| tops as u32), [6 * rows + 1, 5 * rows - 1]);
+        assert_eq!(areas(&picture, look::UNTOUCHED, 50) as u32, 11 * rows);
     }
 
     #[test]
@@ -546,7 +585,7 @@ mod names {
             let picture = window.harness.render().unwrap();
             let (width, height) = picture.dimensions();
             let edge = |y: &u32| colour(&picture, width / 2, *y) == look::CHANGED_EDGE;
-            let line = (44 * 4..height - 84 * 4).filter(edge).count();
+            let line = (64 * 4..height - 84 * 4).filter(edge).count();
             (size_of(&window, "bach"), line as f32 / 4.0 / 2.0)
         };
         let depths = (0..80).map(|i| 40.0 - 0.4 * f64::from(i));
@@ -573,7 +612,8 @@ mod names {
         for block in &scene.blocks {
             let name = block.label.lines().collect::<Vec<_>>().join("\n");
             let is_there = |(text, _): &&(String, egui::Rect)| {
-                *text == name || *text == format!("removed\n{name}")
+                let words = ["", "removed\n", "comment\n"];
+                words.iter().any(|word| *text == format!("{word}{name}"))
             };
             assert!(texts.iter().any(|text| is_there(&text)), "{name}");
         }
@@ -586,7 +626,7 @@ mod names {
         let (_, place) = texts.iter().find(|(text, _)| text == "git").unwrap();
         let picture = { window }.harness.render().unwrap();
         // The top of the Block, whose colour is nowhere else below the legend.
-        let block = |at: &(u32, u32)| at.1 > 44 && colour(&picture, at.0, at.1) == look::UNTOUCHED;
+        let block = |at: &(u32, u32)| at.1 > 64 && colour(&picture, at.0, at.1) == look::UNTOUCHED;
         let all = (0..840).flat_map(|y| (0..580).map(move |x| (x, y)));
         let points: Vec<_> = all.filter(block).collect();
         let middle = |of: fn(&(u32, u32)) -> u32| {
@@ -642,7 +682,7 @@ mod names {
 
         let (picture, label) = smallest(|size| [200.0, 0.3 * size]);
         let beside = label.left() - 8.0;
-        let deep = (44..750).filter(|y| is_top(&picture, beside, *y as f32));
+        let deep = (64..750).filter(|y| is_top(&picture, beside, *y as f32));
         let to_spare = deep.count() as f32 - label.height();
         assert!((-1.0..3.0).contains(&to_spare), "{to_spare} in depth");
     }
@@ -677,9 +717,57 @@ mod names {
     }
 
     #[test]
+    fn only_a_function_of_code_with_a_changed_comment_has_the_word_comment_above_its_name() {
+        for is_test in [false, true] {
+            for (edit, words) in [
+                (FunctionEdit::Added, "bach"),
+                (FunctionEdit::Body, "bach"),
+                (
+                    FunctionEdit::DocOnly,
+                    if is_test { "bach" } else { "comment\nbach" },
+                ),
+                (FunctionEdit::Removed, "removed\nbach"),
+            ] {
+                let state = BlockState::Function { edit, is_test };
+                let window = named_on(Functions, state, "bach", [400.0, 70.0]);
+                assert!(size_of(&window, words).is_some(), "{edit:?}, {is_test}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_stands_without_comment_where_both_have_no_room_and_never_without_removed_or_hidden() {
+        let texts = |edit, is_hidden, depth| {
+            let state = BlockState::Function {
+                edit,
+                is_test: false,
+            };
+            let mut window = named_on(Functions, state, "bach", [400.0, depth]);
+            if is_hidden {
+                window.hide(&[scenes::file_id("a.rs")]);
+            }
+            ["bach", "comment\nbach"].map(|text| size_of(&window, text).is_some())
+        };
+        let depths = [15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 60.0];
+        let comment = depths.map(|depth| texts(FunctionEdit::DocOnly, false, depth));
+        for stage in [[false, false], [true, false], [false, true]] {
+            assert!(comment.contains(&stage), "{comment:?}");
+        }
+        for (edit, is_hidden) in [
+            (FunctionEdit::Removed, false),
+            (FunctionEdit::Removed, true),
+            (FunctionEdit::DocOnly, true),
+        ] {
+            let all = depths.map(|depth| texts(edit, is_hidden, depth));
+            assert_eq!(all, [[false; 2]; 7], "{edit:?}, {is_hidden}");
+        }
+    }
+
+    #[test]
     fn a_hidden_function_has_the_word_on_one_line_above_its_name() {
         for (edit, word) in [
             (FunctionEdit::Body, "hidden"),
+            (FunctionEdit::DocOnly, "hidden"),
             (FunctionEdit::Removed, "removed, hidden"),
         ] {
             let state = BlockState::Function {
@@ -702,7 +790,8 @@ mod names {
     #[test]
     fn the_legend_has_every_look_in_words() {
         let words = [
-            "code changed",
+            "code changed, in this step",
+            "code changed, in another step",
             "tests changed",
             "paper trail",
             "removed",
@@ -710,11 +799,7 @@ mod names {
         ];
         let texts = texts(&window(scenes::empty_sheets(&[]), PANE, 1.0));
         let legend: Vec<_> = texts.iter().map(|(text, _)| text.as_str()).collect();
-        assert_eq!(legend[..5], words);
-        for pair in texts[..5].windows(2) {
-            assert!(pair[0].1.right() + 20.0 < pair[1].1.left());
-        }
-        assert!(texts[4].1.right() < 580.0);
+        assert_eq!(legend[..6], words);
     }
 }
 
@@ -844,12 +929,13 @@ mod the_look_of_a_block {
     const HIDDEN: [FunctionEdit; 2] = [FunctionEdit::Body, FunctionEdit::Removed];
 
     fn picture(state: BlockState) -> RgbaImage {
-        map(scenes::one_block(state), PANE)
+        let mut window = window_reading(scenes::one_block(state), PANE);
+        without_the_texts_around(&window.harness.render().unwrap(), 1)
     }
 
     /// The same while the change with its id is hidden.
     fn hidden(state: BlockState) -> RgbaImage {
-        let mut window = window(scenes::one_block(state), PANE, 1.0);
+        let mut window = window_reading(scenes::one_block(state), PANE);
         window.hide(&["a.rs"].map(scenes::file_id));
         without_the_texts_around(&window.harness.render().unwrap(), 1)
     }
@@ -891,16 +977,22 @@ mod the_look_of_a_block {
             Color32::from_rgb(r, g, b)
         };
         // The camera stands almost before the map, so that the side is narrow.
-        let picture = map(scenes::one_block(CODE), PANE.map(|size| 4.0 * size));
+        let wide = PANE.map(|size| 4.0 * size);
+        let mut window = window_reading(scenes::one_block(CODE), wide);
+        let picture = without_the_texts_around(&window.harness.render().unwrap(), 1);
         assert_eq!(areas(&picture, darkened(0.74), 100), 1);
         assert_eq!(areas(&picture, darkened(0.58), 20), 1);
     }
 
     #[test]
-    fn the_seven_looks_differ_in_grey_too() {
+    fn the_ten_looks_differ_in_grey_too() {
         let looks = [CODE, TESTS, PAPER_TRAIL, REMOVED, UNTOUCHED].map(picture);
         let hidden = HIDDEN.map(|edit| hidden(function(edit, false)));
-        let looks = looks.into_iter().chain(hidden);
+        // The changed ones in another Step, and those of a comment alone.
+        let elsewhere = |state| map(scenes::one_block(state), PANE);
+        let comment = function(FunctionEdit::DocOnly, false);
+        let more = [elsewhere(CODE), picture(comment), elsewhere(comment)];
+        let looks = looks.into_iter().chain(hidden).chain(more);
         let grey: Vec<_> = looks
             .map(|look| image::imageops::grayscale(&look))
             .collect();
@@ -915,28 +1007,38 @@ mod the_look_of_a_block {
     }
 
     #[test]
-    fn the_seven_looks_side_by_side_in_grey_match_the_stored_image() {
-        // The last two of the lower sheet are hidden.
-        let mut scene = scenes::empty_sheets(&[PlateName::Files, PlateName::Functions]);
+    fn the_looks_side_by_side_in_grey_match_the_stored_image() {
+        // The upper sheet and the first four of the lowest are in the Step, and the last two of
+        // those are hidden. The sheet between has the Functions of another Step.
+        let plates = [PlateName::Packages, PlateName::Files, PlateName::Functions];
+        let mut scene = scenes::empty_sheets(&plates);
         let [body, removed] = HIDDEN.map(|edit| function(edit, false));
+        let comment = function(FunctionEdit::DocOnly, false);
         let rows = [
             (
-                PlateName::Files,
+                PlateName::Packages,
                 vec![CODE, TESTS, PAPER_TRAIL, REMOVED, UNTOUCHED],
             ),
-            (PlateName::Functions, vec![body, removed, body, removed]),
+            (PlateName::Files, vec![body, comment, removed]),
+            (
+                PlateName::Functions,
+                vec![body, comment, body, removed, UNTOUCHED],
+            ),
         ];
         for (plate, looks) in rows {
             for (state, place) in looks.into_iter().zip(0..) {
                 let mut block = scenes::one_block(state).blocks.remove(0);
                 block.id = scenes::file_id(&format!("{plate} {place}"));
                 block.plate = plate;
+                if plate == PlateName::Files {
+                    block.parent = None;
+                }
                 block.x = 5.0 + 158.0 * f64::from(place);
                 block.width = 145.0;
                 scene.blocks.push(block);
             }
         }
-        let mut window = window(scene, PANE, 1.0);
+        let mut window = window_reading(scene, PANE);
         window.hide(&["Functions 2", "Functions 3"].map(scenes::file_id));
         let picture = window.harness.render().unwrap();
         let grey = image::DynamicImage::from(image::imageops::grayscale(&picture)).to_rgba8();
@@ -944,7 +1046,7 @@ mod the_look_of_a_block {
     }
 
     #[test]
-    fn every_state_is_drawn_as_one_of_the_seven_looks() {
+    fn every_state_is_drawn_as_one_of_the_looks() {
         let package = |kinds| BlockState::Package(PackageState::Changed(kinds));
         let [code, tests, paper] = [Kind::Code, Kind::Tests, Kind::PaperTrail].map(Kinds::of);
         let removed_file = |kind| BlockState::File {
@@ -960,7 +1062,6 @@ mod the_look_of_a_block {
                     function(FunctionEdit::Added, false),
                     function(FunctionEdit::Signature, false),
                     function(FunctionEdit::Body, false),
-                    function(FunctionEdit::DocOnly, false),
                 ],
             ),
             (
@@ -990,7 +1091,7 @@ mod the_look_of_a_block {
         // The name of the Plate stands below its sheet and is another for each.
         let block = |state| {
             let picture = picture(state);
-            image::imageops::crop_imm(&picture, 200, 296, 180, 100).to_image()
+            image::imageops::crop_imm(&picture, 200, 306, 180, 100).to_image()
         };
         for (like, states) in &looks {
             let like = block(*like);
@@ -999,7 +1100,7 @@ mod the_look_of_a_block {
             }
         }
         let cut =
-            |picture: RgbaImage| image::imageops::crop_imm(&picture, 200, 296, 180, 100).to_image();
+            |picture: RgbaImage| image::imageops::crop_imm(&picture, 200, 306, 180, 100).to_image();
         let hidden = |edit, is_test| cut(hidden(function(edit, is_test)));
         let [changed, removed] = HIDDEN.map(|edit| hidden(edit, false));
         for edit in [
@@ -1166,6 +1267,435 @@ fn key(key: Key, modifiers: Modifiers) -> egui::Event {
     }
 }
 
+mod the_current_step {
+    use super::*;
+
+    /// The Blocks of #565 that are in each of its Steps, by the ends of their full names.
+    const BLOCKS: [&[&str]; 3] = [
+        &[
+            "counterpoint",
+            "calls.rs",
+            "claims_for_call",
+            "claims_for_routed",
+        ],
+        &[
+            "counterpoint",
+            "counterpoint-wasm",
+            "@polyphony/counterpoint",
+            "calls_behaviour.rs",
+            "entry_points.rs",
+            "acceptance.test.ts",
+            "policy.test.ts",
+            "security.test.ts",
+            "the_scope_is_the_tools",
+            "_scopes_and_times_are_the_routed_motifs",
+            "their_audience_follows_the_tool",
+            "their_audience_and_scope_follow_the_tool",
+            "a_write_tool_refuses_them",
+            "counterpoints_call_rules_apply",
+        ],
+        &[
+            "(root)",
+            "GLOSSARY.md",
+            "FU-0878-claims-carry-only-the-tools-scope.md",
+            "CTR-0011.md",
+            "threat-model.md",
+        ],
+    ];
+
+    fn at_step(number: u32) -> Window {
+        window_at(scenes::pull_request_565(), step_of_565(number), PANE, 1.0)
+    }
+
+    /// The places of the numbers and dots of a Step.
+    fn grounds(window: &Window) -> Vec<egui::Rect> {
+        let shapes = window.harness.output().shapes.iter();
+        let grounds = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.fill == look::MAIN_BUTTON => Some(rect.rect),
+            _ => None,
+        });
+        grounds.collect()
+    }
+
+    /// Whether this Block is among those of the Step.
+    fn is_of(names: &[&str], name: &str) -> bool {
+        // `counterpoint` is the end of other names too.
+        let is_it = |end: &&str| match *end {
+            "counterpoint" => name == "counterpoint",
+            end => name.ends_with(end),
+        };
+        names.iter().any(is_it)
+    }
+
+    #[test]
+    fn every_block_of_the_step_has_its_number_on_its_corner_and_no_other_block() {
+        // One window that the Marker leads from Step to Step.
+        let mut window = at_step(1);
+        for (number, names) in (1..).zip(BLOCKS) {
+            if number > 1 {
+                window.harness.state_mut().strata.go_to(step_of_565(number));
+                window.harness.run();
+            }
+            let texts = texts(&window);
+            let is_number = |(text, _): &&(String, egui::Rect)| *text == number.to_string();
+            let numbers: Vec<_> = texts.iter().filter(is_number).collect();
+            assert_eq!(numbers.len(), names.len(), "{number}");
+            for block in &scenes::pull_request_565().blocks {
+                let label = block.label.lines().collect::<Vec<_>>().join("\n");
+                let (_, label) = texts
+                    .iter()
+                    .find(|(text, _)| text.ends_with(&label))
+                    .unwrap();
+                let is_beside = |at: egui::Rect| {
+                    let way = label.center() - at.center();
+                    way.x > 35.0 && way.x < 85.0 && way.y > 2.0 && way.y < 30.0
+                };
+                let has_it = numbers.iter().any(|(_, at)| is_beside(*at));
+                let name = block.label.full();
+                assert_eq!(has_it, is_of(names, name), "{name} in Step {number}");
+            }
+            let grounds = grounds(&window);
+            assert_eq!(grounds.len(), numbers.len());
+            for (ground, (_, number)) in grounds.iter().zip(numbers) {
+                assert!((ground.height() - 14.0).abs() < 0.001);
+                assert!(ground.shrink2(egui::vec2(3.0, 0.0)).contains_rect(*number));
+            }
+        }
+    }
+
+    /// The labels of the Blocks of changed code.
+    const CODE: [&str; 4] = [
+        "counterpoint",
+        "calls.rs",
+        "comment\nclaims_for_call",
+        "claims_for_routed",
+    ];
+
+    /// The map in this Step with `(root)` selected, so that nothing but the Step differs.
+    fn on_the_root(number: u32) -> Window {
+        let mut window = focused(scenes::pull_request_565(), step_of_565(number));
+        window.press(Key::PageUp);
+        assert!(window.selected().starts_with("(root), "));
+        window
+    }
+
+    #[test]
+    fn code_is_filled_in_its_own_step_and_looks_untouched_but_for_its_outline_in_another() {
+        // One window that the Marker leads from Step to Step and back.
+        let mut window = on_the_root(1);
+        for (number, top, letters) in [
+            (1, look::CHANGED, look::TEXT),
+            (2, look::UNTOUCHED, look::ON_MAP),
+            (3, look::UNTOUCHED, look::ON_MAP),
+            (1, look::CHANGED, look::TEXT),
+        ] {
+            window.harness.state_mut().strata.go_to(step_of_565(number));
+            window.harness.run();
+            let shapes = window.harness.output().shapes.clone();
+            let picture = window.harness.render().unwrap();
+            for name in CODE {
+                let mut shapes = shapes.iter();
+                let (at, colour_of_text) = shapes
+                    .find_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) if text.galley.text() == name => {
+                            let place = text.galley.rect.translate(text.pos.to_vec2());
+                            let colour = text.galley.job.sections[0].format.color;
+                            Some((place.center_bottom(), colour))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{name} in Step {number}"));
+                assert_eq!(colour_of_text, letters, "{name} in Step {number}");
+                let under = colour(&picture, at.x as u32, at.y as u32);
+                assert_eq!(under, top, "{name} in Step {number}");
+            }
+            // At Step 1 that is all of it, as the next test shows.
+            let filled = areas(&without_the_texts_around(&picture, 1), look::CHANGED, 1);
+            assert_eq!(filled > 0, number == 1);
+        }
+    }
+
+    #[test]
+    fn nothing_else_on_the_map_differs_from_step_to_step_but_the_numbers() {
+        let of = |number| {
+            let mut window = on_the_root(number);
+            let code = window.items().into_iter().map(|(words, _)| words);
+            let code = code.filter(|words| {
+                let is_code = |name: &&str| words.contains(name.rsplit('\n').next().unwrap());
+                CODE[1..].iter().any(is_code) || words.starts_with("counterpoint,")
+            });
+            let places = code.map(|words| {
+                let is_it = |node: &egui_kittest::Node<'_>| {
+                    node.accesskit_node().label().as_deref() == Some(&words)
+                };
+                window.node(is_it).rect().expand(1.0)
+            });
+            let places: Vec<_> = places.collect();
+            assert_eq!(places.len(), 4);
+            let numbers = grounds(&window);
+            (window.harness.render().unwrap(), places, numbers)
+        };
+        let (first, code, numbers) = of(1);
+        for number in [2, 3] {
+            let (other, _, others) = of(number);
+            let numbers: Vec<_> = numbers.iter().chain(&others).collect();
+            for (x, y, pixel) in first.enumerate_pixels() {
+                let at = egui::pos2(x as f32 + 0.5, y as f32 + 0.5);
+                let is_a_number = numbers.iter().any(|ground| ground.expand(1.0).contains(at));
+                // Below the map it says what is selected.
+                if !(legend(580)..756).contains(&y) || is_a_number {
+                    continue;
+                }
+                let is = other.get_pixel(x, y);
+                if code.iter().any(|place| place.contains(at)) {
+                    // The outline is the same.
+                    let edge = look::CHANGED_EDGE.to_array();
+                    assert_eq!(pixel.0 == edge, is.0 == edge, "Step {number}, {at}");
+                } else {
+                    let mut parts = pixel.0.iter().zip(is.0);
+                    let is_alike = parts.all(|(one, other)| one.abs_diff(other) <= 2);
+                    assert!(is_alike, "Step {number}, {at}: {pixel:?} and {is:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_change_of_the_comment_alone_is_called_so_unless_it_is_hidden() {
+        for number in 1..=3 {
+            let texts = texts(&at_step(number));
+            let of = |name: &str| -> Vec<String> {
+                let its = texts.iter().filter(|(text, _)| text.ends_with(name));
+                let its = its.map(|(text, _)| text.clone());
+                its.filter(|text| !text.contains(':')).collect()
+            };
+            assert_eq!(of("claims_for_call"), ["comment\nclaims_for_call"]);
+            assert_eq!(of("claims_for_routed"), ["claims_for_routed"]);
+        }
+        let mut window = focused(scenes::pull_request_565(), step_of_565(1));
+        window.press(Key::PageDown);
+        window.hide(&[window.harness.state().strata.selected().cloned().unwrap()]);
+        let texts = texts(&window);
+        assert!(
+            texts
+                .iter()
+                .any(|(text, _)| text == "hidden\nclaims_for_call")
+        );
+        assert!(!texts.iter().any(|(text, _)| text.contains("comment\n")));
+    }
+
+    /// Six Functions of code, told apart by what needs no colour: the number, and how large a
+    /// dash is, three pixels to the point.
+    #[test]
+    fn each_function_is_told_by_its_number_and_the_style_of_its_line_where_it_has_no_name() {
+        let function = |edit| BlockState::Function {
+            edit,
+            is_test: false,
+        };
+        // From a Block with room for word and name to one with room for no letter.
+        for depth in [60.0, 24.0, 12.0] {
+            let told = |edit, number: &[&str], is_hidden| {
+                let mut scene = scenes::one_block(function(edit));
+                [scene.blocks[0].width, scene.blocks[0].depth] = [200.0, depth];
+                let mut window = window_at(scene, step(1, number), PANE, 3.0);
+                if is_hidden {
+                    window.hide(&[scenes::file_id("a.rs")]);
+                }
+                let has_number = !grounds(&window).is_empty();
+                let picture = window.harness.render().unwrap();
+                let picture = without_the_texts_around(&picture, 3);
+                let lines = [look::CHANGED_EDGE, look::BROKEN_EDGE, look::HIDDEN_EDGE];
+                let pixels = |line: &Color32| {
+                    let of_it = |pixel: &&image::Rgba<u8>| pixel.0 == line.to_array();
+                    picture.pixels().filter(of_it).count()
+                };
+                let line = lines.into_iter().max_by_key(pixels).unwrap();
+                (has_number, pixels(&line) / areas(&picture, line, 12))
+            };
+            let (here, elsewhere) = (&["b.rs"][..], &[][..]);
+            let body = told(FunctionEdit::Body, here, false);
+            let comment = told(FunctionEdit::DocOnly, here, false);
+            let hidden = told(FunctionEdit::Body, here, true);
+            let body_elsewhere = told(FunctionEdit::Body, elsewhere, false);
+            let comment_elsewhere = told(FunctionEdit::DocOnly, elsewhere, false);
+            let removed = told(FunctionEdit::Removed, elsewhere, false);
+            let numbers = [
+                body,
+                comment,
+                hidden,
+                body_elsewhere,
+                comment_elsewhere,
+                removed,
+            ];
+            let numbers = numbers.map(|(has_number, _)| has_number);
+            assert_eq!(numbers, [true, true, true, false, false, false], "{depth}");
+            // A line without a gap, and then ever smaller dashes.
+            for (whole, long) in [(body.1, comment.1), (body_elsewhere.1, comment_elsewhere.1)] {
+                assert!(whole > 10 * long, "{depth}: {whole} and {long}");
+                assert!(4 * long > 5 * removed.1, "{depth}: {long} and {removed:?}");
+            }
+            assert!(
+                removed.1 > 2 * hidden.1,
+                "{depth}: {removed:?} and {hidden:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_number_of_two_digits_has_a_wider_ground() {
+        let mut step = step_of_565(3);
+        step.number = StepNumber::new(12).unwrap();
+        let window = window_at(scenes::pull_request_565(), step, PANE, 1.0);
+        let texts = texts(&window);
+        let numbers: Vec<_> = texts.iter().filter(|(text, _)| text == "12").collect();
+        assert_eq!(numbers.len(), 5);
+        for (ground, (_, number)) in grounds(&window).iter().zip(numbers) {
+            assert!(ground.shrink2(egui::vec2(3.0, 0.0)).contains_rect(*number));
+        }
+    }
+
+    /// The words below the map aren't those of a label, so they are left out.
+    #[test]
+    fn a_name_has_the_same_place_and_size_with_and_without_a_number() {
+        let names = |number: u32| -> Vec<_> {
+            let scene = scenes::pull_request_565();
+            let labels = scene.blocks.iter().map(|block| {
+                let lines: Vec<_> = block.label.lines().map(str::to_owned).collect();
+                lines.join("\n")
+            });
+            let labels: Vec<_> = labels.collect();
+            let all = texts(&at_step(number)).into_iter();
+            all.filter(|(text, _)| labels.iter().any(|label| text.ends_with(label)))
+                .collect()
+        };
+        let first = names(1);
+        assert_eq!(first.len(), 51);
+        for number in [2, 3] {
+            assert_eq!(names(number), first, "{number}");
+        }
+    }
+
+    /// The small Blocks of a large Step can still be seen.
+    #[test]
+    fn a_small_block_has_a_dot_and_the_selected_one_its_number() {
+        for functions in [100, 400] {
+            let files = (0..40).map(|i| scenes::file_id(&format!("src/file_{i:03}.rs")));
+            let step = CurrentStep {
+                number: StepNumber::new(2).unwrap(),
+                files: files.collect(),
+            };
+            let window = window_at(scenes::crowd(30, 60, functions), step, PANE, 1.0);
+            let texts = texts(&window);
+            let numbers: Vec<_> = texts.iter().filter(|(text, _)| text == "2").collect();
+            assert_eq!(numbers.len(), 1);
+            let grounds = grounds(&window);
+            let (number, dots) = grounds.split_last().unwrap();
+            assert!(number.contains_rect(numbers[0].1), "drawn over the dots");
+            assert!(dots.len() > functions as usize, "{}", dots.len());
+            for dot in dots {
+                assert!(
+                    dot.width() < 14.0 && (dot.width() - dot.height()).abs() < 0.01,
+                    "{dot}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_words_of_every_block_say_whether_it_is_in_this_step() {
+        for (number, names) in (1..).zip(BLOCKS) {
+            let window = at_step(number);
+            let blocks = scenes::pull_request_565().blocks;
+            assert_eq!(window.items().len(), blocks.len());
+            for ((words, _), block) in window.items().iter().zip(&blocks) {
+                let name = block.label.full();
+                let is_in_it = words.ends_with(", in this step");
+                assert_eq!(is_in_it, is_of(names, name), "{words} in Step {number}");
+            }
+        }
+    }
+
+    #[test]
+    fn below_the_map_it_says_so_of_a_package_and_of_a_function_too() {
+        let mut window = focused(scenes::pull_request_565(), step_of_565(1));
+        let below = |window: &Window, plate: &str| {
+            let mut texts = texts(window).into_iter();
+            texts.find(|(text, _)| text.starts_with(plate)).unwrap().0
+        };
+        window.press(Key::PageDown);
+        assert_eq!(
+            below(&window, "Functions: "),
+            "Functions: claims_for_call, doc comment changed, in this step"
+        );
+        window.press(Key::ArrowRight);
+        window.hide(&[window.harness.state().strata.selected().cloned().unwrap()]);
+        assert_eq!(
+            below(&window, "Functions: "),
+            "Functions: claims_for_routed, body changed, hidden, in this step"
+        );
+        window.press(Key::PageUp);
+        window.press(Key::PageUp);
+        assert_eq!(
+            below(&window, "Packages: "),
+            "Packages: (root), changed: paper trail"
+        );
+        window.press(Key::ArrowDown);
+        assert_eq!(
+            below(&window, "Packages: "),
+            "Packages: counterpoint, changed: code, tests, in this step"
+        );
+        window.hide(&[]);
+        window.harness.state_mut().strata.go_to(step_of_565(3));
+        window.harness.run();
+        window.press(Key::PageDown);
+        assert_eq!(
+            below(&window, "Functions: "),
+            "Functions: claims_for_routed, body changed"
+        );
+    }
+
+    #[test]
+    fn a_removed_file_brings_its_functions_and_its_package_into_the_step() {
+        let mut scene = scenes::pull_request_565();
+        for block in &mut scene.blocks {
+            match &mut block.state {
+                BlockState::File { is_removed, .. } if block.label.full().ends_with(CALLS) => {
+                    *is_removed = true;
+                }
+                BlockState::Function { edit, .. }
+                    if block.parent == Some(scenes::file_id(CALLS)) =>
+                {
+                    *edit = FunctionEdit::Removed;
+                }
+                _ => {}
+            }
+        }
+        let window = window_at(scene, step(1, &[CALLS]), PANE, 1.0);
+        let words = window.items().into_iter().map(|(words, _)| words);
+        let in_it: Vec<_> = words
+            .filter(|words| words.ends_with(", in this step"))
+            .collect();
+        assert_eq!(
+            in_it,
+            [
+                "counterpoint, changed: code, tests, in this step",
+                "crates/counterpoint/src/calls.rs, removed: code, in this step",
+                "claims_for_call, removed, in this step",
+                "claims_for_routed, removed, in this step",
+            ]
+        );
+        assert_eq!(grounds(&window).len(), 4);
+    }
+
+    #[test]
+    fn a_step_without_files_has_no_block() {
+        let window = window_at(scenes::pull_request_565(), step(1, &[]), PANE, 1.0);
+        assert_eq!(grounds(&window), []);
+        let is_in_it = |(words, _): &(String, bool)| words.contains("in this step");
+        assert!(!window.items().iter().any(is_in_it));
+    }
+}
+
 mod the_selection {
     use super::scenes::file_id;
     use super::*;
@@ -1198,7 +1728,7 @@ mod the_selection {
             tests("edge/packages/counterpoint/test/policy.test.ts"),
             tests("edge/packages/counterpoint/test/acceptance.test.ts"),
             calls.clone(),
-            "claims_for_call, doc comment changed".to_owned(),
+            "claims_for_call, doc comment changed, in this step".to_owned(),
             calls,
             "(root), changed: paper trail".to_owned(),
         ];
@@ -1411,7 +1941,7 @@ mod the_selection {
         // The lines outside every Function have the id of the File.
         window.hide(&[call, file_id(CALLS)]);
         assert_eq!(places(&window), before.0);
-        let words = "claims_for_call, doc comment changed, hidden";
+        let words = "claims_for_call, doc comment changed, hidden, in this step";
         assert_eq!(window.selected(), words);
         let texts: Vec<_> = texts(&window).into_iter().map(|(text, _)| text).collect();
         assert!(texts.contains(&format!("Functions: {words}")), "{texts:?}");
@@ -1428,7 +1958,8 @@ mod the_selection {
             .collect();
         assert_eq!(changed.len(), 1, "{changed:?}");
         window.hide(&[]);
-        assert_eq!(window.selected(), "claims_for_call, doc comment changed");
+        let words = "claims_for_call, doc comment changed, in this step";
+        assert_eq!(window.selected(), words);
     }
 
     #[test]
@@ -1453,7 +1984,7 @@ mod the_selection {
     #[test]
     fn a_key_after_a_click_in_one_frame_goes_from_the_block_that_was_clicked() {
         let mut window = at_calls();
-        let pos = window.place_of("claims_for_call, doc comment changed");
+        let pos = window.place_of("claims_for_call, doc comment changed, in this step");
         window.harness.hover_at(pos);
         window.harness.run();
         let events = &mut window.harness.input_mut().events;
@@ -1463,7 +1994,8 @@ mod the_selection {
             key(Key::ArrowRight, Modifiers::NONE),
         ]);
         window.harness.run();
-        assert_eq!(window.selected(), "claims_for_routed, body changed");
+        let words = "claims_for_routed, body changed, in this step";
+        assert_eq!(window.selected(), words);
     }
 
     #[test]
@@ -1585,35 +2117,6 @@ mod the_selection {
     }
 
     #[test]
-    fn each_file_of_the_step_has_its_number_and_no_other_block() {
-        let window = window_at(
-            scenes::pull_request_565(),
-            step(12, &[CALLS, "GLOSSARY.md"]),
-            PANE,
-            1.0,
-        );
-        let texts = texts(&window);
-        let chips: Vec<_> = texts.iter().filter(|(text, _)| text == "12").collect();
-        assert_eq!(chips.len(), 2);
-        for name in ["GLOSSARY.md", "calls.rs"] {
-            let label = texts.iter().find(|(text, _)| text == name).unwrap().1;
-            let is_beside = |chip: egui::Rect| {
-                let way = label.center() - chip.center();
-                way.x > 0.0 && way.x < 80.0 && way.y > 0.0 && way.y < 25.0
-            };
-            assert!(chips.iter().any(|(_, chip)| is_beside(*chip)), "{name}");
-        }
-        let shapes = window.harness.output().shapes.iter();
-        let grounds = shapes.filter_map(|clipped| match &clipped.shape {
-            egui::Shape::Rect(rect) if rect.fill == look::MAIN_BUTTON => Some(rect.rect),
-            _ => None,
-        });
-        for (ground, (_, number)) in grounds.zip(chips) {
-            assert!(ground.shrink2(egui::vec2(3.0, 0.0)).contains_rect(*number));
-        }
-    }
-
-    #[test]
     fn the_selected_block_has_a_white_line_around_it() {
         let white = |files: &[&str], pixels_per_point: u32| {
             let state = BlockState::File {
@@ -1664,7 +2167,7 @@ mod the_selection {
         scene.blocks[0].label = Label::new(PlateName::Files, "x", &name);
         let window = window_at(scene, step(1, &["a.rs"]), [width, 840.0], 1.0);
         let texts = texts(&window);
-        let is_it = |(text, _): &&(String, egui::Rect)| text.contains(", in this step");
+        let is_it = |(text, _): &&(String, egui::Rect)| text.contains("untouched, in this step");
         let (words, place) = texts.iter().find(is_it).unwrap();
         let size = size_of(&window, words).unwrap();
         assert!(place.top() >= 756.0 && place.bottom() <= 818.0, "{place}");
@@ -1894,7 +2397,8 @@ mod turning {
     #[test]
     fn another_step_leaves_the_view_as_it_is() {
         let mut window = turned(&[(Key::ArrowLeft, 8)]);
-        let place = |window: &Window| window.place_of("(root), changed: paper trail");
+        // Its words are the same in both Steps.
+        let place = |window: &Window| window.place_of("antiphon-core, untouched");
         let before = place(&window);
         let other = step(2, &["GLOSSARY.md"]);
         window.harness.state_mut().strata.go_to(other);
@@ -1935,7 +2439,7 @@ mod zooming {
     use super::*;
     use egui::{Event, MouseWheelUnit, TouchPhase, Vec2, vec2};
 
-    const FUNCTION: &str = "claims_for_call, doc comment changed";
+    const FUNCTION: &str = "claims_for_call, doc comment changed, in this step";
 
     fn at_calls() -> Window {
         focused(scenes::pull_request_565(), step(1, &[CALLS]))
@@ -2048,7 +2552,7 @@ mod zooming {
             ),
             (
                 wheel(MouseWheelUnit::Page, vec2(0.0, 0.1), Modifiers::NONE),
-                0.356_f32.exp(),
+                0.346_f32.exp(),
             ),
             (
                 wheel(MouseWheelUnit::Point, vec2(0.0, 100.0), Modifiers::CTRL),
@@ -2084,10 +2588,12 @@ mod zooming {
     fn beside_the_map_the_wheel_does_nothing() {
         let mut window = at_calls();
         let first = picture(&mut window);
-        for at in [egui::pos2(300.0, 20.0), egui::pos2(300.0, 800.0)] {
-            send(&mut window, at, Event::Zoom(1.5));
-            assert!(are_alike(&first, &picture(&mut window)), "{at}");
+        for y in [20.0, 63.0, 757.0, 800.0] {
+            send(&mut window, egui::pos2(300.0, y), Event::Zoom(1.5));
+            assert!(are_alike(&first, &picture(&mut window)), "{y}");
         }
+        send(&mut window, egui::pos2(300.0, 65.0), Event::Zoom(1.5));
+        assert!(!are_alike(&first, &picture(&mut window)));
     }
 
     #[test]
@@ -2188,7 +2694,7 @@ mod zooming {
     fn a_click_on_the_words_around_the_map_selects_nothing() {
         let mut window = near();
         let selected = window.selected();
-        for y in [2.0, 20.0, 43.0, 757.0, 790.0, 830.0] {
+        for y in [2.0, 20.0, 43.0, 63.0, 757.0, 790.0, 830.0] {
             for x in [30.0, 200.0, 400.0] {
                 window.click(egui::pos2(x, y), 1);
                 window.harness.run_steps(40);
@@ -2233,13 +2739,13 @@ mod zooming {
         let shapes = window.harness.output().shapes.iter();
         let texts = shapes.filter(|clipped| matches!(clipped.shape, egui::Shape::Text(_)));
         let clips: Vec<_> = texts.map(|clipped| clipped.clip_rect).collect();
-        let pane = egui::Rect::from_min_max(egui::pos2(0.0, 44.0), egui::pos2(580.0, 756.0));
+        let pane = egui::Rect::from_min_max(egui::pos2(0.0, 64.0), egui::pos2(580.0, 756.0));
         assert!(clips.iter().filter(|clip| **clip == pane).count() > 2);
         // What is around the map is as it is in the first view.
         let near = window.harness.render().unwrap();
         window.press(Key::Num0);
         let first = window.harness.render().unwrap();
-        for (y, height) in [(0, 44), (757, 83)] {
+        for (y, height) in [(0, 64), (757, 83)] {
             let part = |picture| image::imageops::crop_imm(picture, 0, y, 580, height).to_image();
             assert!(part(&near) == part(&first), "from {y}");
         }
@@ -2312,7 +2818,7 @@ mod the_accessibility_tree {
                 "crates/counterpoint/src/calls.rs, changed: code, in this step",
             ),
             (1, "GLOSSARY.md, changed: paper trail"),
-            (2, "claims_for_routed, body changed"),
+            (2, "claims_for_routed, body changed, in this step"),
         ] {
             assert!(items[plate].iter().any(|item| item == words), "{words}");
         }
