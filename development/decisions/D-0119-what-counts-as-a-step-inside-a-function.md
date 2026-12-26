@@ -24,7 +24,7 @@ This is the rule that the gate of Zoom 1 is checked by: “Every step drawn is i
 
 The chain is cut before and after each list call. Each list call is a step. Between the cuts, each run with a working call in it is one cube. The calls of a run without one belong to the list call after it, or to the one before if there is none after.
 
-A chain without a list call or a working call is no step, but for two cases:
+A chain without a list call or a working call is no step, but for two cases, of which the first that fits counts:
 - it ends in `?` and has `ok_or` or `ok_or_else`: a diamond;
 - it doesn't start with a wrapper, and it is awaited, or is a statement that ends in `;` (in TypeScript any expression statement), or its first call is on `self` or `this` itself, which is a Function of the same type: a cube.
 
@@ -45,9 +45,10 @@ A `match` or `switch` without arms is no diamond; its value is read like any oth
 
 A way can have no steps. It says whether it leaves: whether it ends in `return`, `throw`, `break` or `continue`, or in a `?` diamond's case always.
 
-**What belongs to a step that isn't a chain.** The guards of a `match` and what stands behind `case` count as part of the diamond's value. The runs of calls in the condition or value of a diamond, in the header of a `while`, `do` or `for (;;)`, and in the two sides of an operator that is a step belong to that step and are no steps of their own. List calls in there stand before it as steps, and so do decisions. What a `for … in` or `for … of` goes through is not such a header: its steps stand before the loop.
+**What belongs to a step that isn't a chain.** The calls in the guards of a `match` and behind `case` are treated like those in the diamond's value; its name and own text are the value alone. The runs of calls in the condition or value of a diamond, in the header of a `while`, `do` or `for (;;)`, and in the two sides of an operator that is a step belong to that step and are no steps of their own. List calls in there stand before it as steps, and so do decisions. What a `for … in` or `for … of` goes through is not such a header: its steps stand before the loop.
 
 **Operators, assignments and macros**
+- The value of a way or a block counts as bound, assigned or given back when that of the whole `match`, `if` or block is.
 - An operator with two sides is a cube if its value is bound, assigned, given back, or all that a closure does, such as `now + 30`. Anywhere else, such as in what a call is given, it is as if it weren't there, and the calls in it are steps like any other.
 - An assignment to something that is there already is a cube, named by its left side and its sign, unless its right side is a step: then that step is bound to the left side. `i += 1` in the header of a loop is part of the header.
 - A macro in Rust is a cube if it is a statement, bound, assigned, given back or all that a closure does. Otherwise it is part of what it stands in.
