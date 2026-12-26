@@ -71,7 +71,8 @@ struct Limits {
 
 /// With these, what it settles would never have been given up: the parser looks at a character
 /// only in a piece that it asked for, and at most five times a step over the one it has. So it
-/// looks at `PIECE * (pieces + 5 * steps)` characters at most, 19.2 million, and each costs one.
+/// looks at `PIECE * (pieces + 5 * steps)` characters at most, 19.2 million at any call back, and each
+/// costs one.
 /// The five hold for the versions of the parser and the grammars that D-115 names.
 ///
 /// A costly text gets less far than the limit on its errors would let it.
@@ -394,6 +395,23 @@ mod tests {
             assert!(tree.is_none(), "{piece}");
             assert_eq!(work.steps.get(), FIRST.steps + STEPS_A_CALL, "{piece}");
         }
+    }
+
+    /// The dearest known text that the guard stops takes 971 MB at most with the guard alone. With
+    /// 78,000 steps for the first parse it took 1,343 MB (SVC-0007), and this test fails there. It
+    /// holds the usual limits, and the clock's only by its value.
+    #[test]
+    fn given_the_dearest_text_when_it_is_parsed_without_the_log_then_it_stops_before_its_end() {
+        let limits = Limits {
+            time: Duration::MAX,
+            ..FIRST
+        };
+        let mut parser = Parser::new();
+        parser.set_language(&rust()).unwrap();
+        let source = "[;r#\"x \" y \"#".repeat(2_950);
+        let tree = parse_within(&mut parser, source.as_bytes(), limits, &Work::default());
+        assert!(tree.is_none());
+        assert!(FIRST.time <= Duration::from_millis(200));
     }
 
     /// The characters that the parser looked at, and how many D-115 says there can be.
