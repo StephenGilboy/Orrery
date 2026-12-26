@@ -86,6 +86,8 @@ pub struct Shell {
     /// Whether the diff has the whole of each File, in this Pull request and the next.
     is_whole_file: bool,
     dismissed: warnings::Dismissed,
+    /// Why Claude can't connect, until you dismiss it.
+    claude: Option<String>,
     /// What is shown in place of the screen below, if you want to see it.
     diagnostics: Option<diagnostics::Diagnostics>,
     fonts: Fonts,
@@ -105,8 +107,12 @@ struct Waiting {
 }
 
 enum Wanted {
-    /// A Repository to open, and what is said of it.
-    Repository(String),
+    Repository {
+        /// What is said of it.
+        name: String,
+        /// The Pull request to open in it then.
+        then: Option<CommitId>,
+    },
     /// The Commit that this text names.
     Commit(String),
     PullRequest(Picked),
@@ -205,6 +211,7 @@ impl Shell {
             focus_due: Some(Focus::Main),
             is_whole_file: false,
             dismissed: warnings::Dismissed::default(),
+            claude: None,
             diagnostics: None,
             fonts: Fonts {
                 small: Letters::new(look::code(12.0)),
@@ -283,7 +290,7 @@ impl Wanted {
     /// What is said while it is waited for.
     fn told(&self) -> String {
         match self {
-            Self::Repository(what) => words::opening(what),
+            Self::Repository { name, .. } => words::opening(name),
             Self::Commit(text) => words::looking_for(text),
             Self::PullRequest(picked) => words::opening(&picked.name),
         }

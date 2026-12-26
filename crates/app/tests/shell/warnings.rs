@@ -9,6 +9,7 @@ use egui::accesskit::Role;
 use service::api::commands::CommandError;
 use service::api::{PullRequestState, StateError};
 use service::open::{OpenWarning, OpenedPullRequest};
+use service::socket::SocketError;
 
 use super::open::{state_565, with};
 use super::opening::{PICK, ROW_128, pull_request};
@@ -76,6 +77,7 @@ impl Window {
         let starts = [
             "The file that",
             "New marks",
+            "Claude can't connect",
             "Orrery can't",
             "1 mark, ",
             "0 marks, ",
@@ -561,4 +563,68 @@ fn a_warning_matches_the_stored_image() {
     let color = window.color_of("and 1 more");
     assert_eq!(color, look::SECONDARY_TEXT);
     window.assert_matches_stored("warning");
+}
+
+mod claude_cannot_connect {
+    use super::*;
+
+    const ANOTHER_ORRERY: &str = "Claude can't connect: another Orrery is running, and Claude can \
+        only talk to that one.";
+
+    /// The list, in a window that was told so before anything was open.
+    fn told(why: SocketError) -> Window {
+        let mut window = super::super::window::window();
+        window.answer(|shell, _| shell.claude_cannot_connect(&why));
+        window.open_with(commits(30));
+        window
+    }
+
+    #[test]
+    fn it_stands_above_the_open_pull_request_until_it_is_dismissed() {
+        let mut window = told(SocketError::AlreadyListening);
+        assert_eq!(window.warning(), None, "nobody needs it on the list");
+        window.open_first(state_565());
+        assert!(window.says(ANOTHER_ORRERY), "{:?}", window.warning());
+        assert!(window.is_said_aloud(ANOTHER_ORRERY));
+        assert_eq!(window.focused().as_deref(), Some("Steps"));
+        // On the next one too, until you dismiss it. Then in no other Repository either.
+        window.open_state(pull_request("Another (#566)", 'c'));
+        assert!(window.says(ANOTHER_ORRERY));
+        window.click(DISMISS);
+        assert_eq!(window.warning(), None);
+        assert_eq!(window.focused().as_deref(), Some("Steps"));
+        window.open_state(state_565());
+        assert_eq!(window.warning(), None);
+        window.open_repository("/code/orrery");
+        window.open_first(state_565());
+        assert_eq!(window.warning(), None);
+    }
+
+    #[test]
+    fn it_comes_after_what_is_about_your_marks_and_counts_among_the_others() {
+        let mut window = told(SocketError::AlreadyListening);
+        window.open_first(warned_565(vec![aside_1(), full()]));
+        for (sentence, more) in [
+            (FULL, Some("and 2 more")),
+            (ASIDE_1, Some("and 1 more")),
+            (ANOTHER_ORRERY, None),
+        ] {
+            assert!(window.says(sentence), "{:?}", window.warning());
+            let told = window.told();
+            let told = told.iter().find(|told| told.starts_with("and "));
+            assert_eq!(told.map(String::as_str), more);
+            window.click(DISMISS);
+        }
+        assert_eq!(window.warning(), None);
+    }
+
+    #[test]
+    fn the_reason_is_in_the_words_of_the_socket_with_the_numbers_of_its_marks() {
+        let path = SocketError::InTheWay("/data/\u{202E}a/narrator.sock".into());
+        let mut window = told(path);
+        window.open_first(state_565());
+        let sentence = "Claude can't connect: something else is at /data/[U+202E]a/narrator.sock, \
+            and was left as it is.";
+        assert!(window.says(sentence), "{:?}", window.warning());
+    }
 }

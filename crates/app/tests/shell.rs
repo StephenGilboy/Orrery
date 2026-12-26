@@ -12,6 +12,8 @@ mod diagnostics;
 mod open;
 #[path = "shell/opening.rs"]
 mod opening;
+#[path = "shell/reopening.rs"]
+mod reopening;
 #[path = "scenes/mod.rs"]
 mod scenes;
 #[path = "shell/warnings.rs"]
