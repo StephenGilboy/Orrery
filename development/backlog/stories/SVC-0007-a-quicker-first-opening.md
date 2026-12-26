@@ -16,13 +16,15 @@ decisions: [D-12, D-77, D-83, D-88]
 blocked_by_oq: []
 acceptance:
   - "The notes say how long reading, parsing and storing take in a first Snapshot of Polyphony's #565, in a container and on the Mac mini, each more than once and with several numbers of threads, before and after the change"
-  - "A File that the parser reads without an error is parsed without the parser's log, up to a fixed amount of work that is the same on every machine"
+  - "A File that the parser reads without an error is parsed without the parser's log, unless it is too long or takes too long for that; then it is parsed as before, with the same answer"
   - "For any generated text, and for each File of Polyphony, the Functions, the lines and the number of errors are what they were before, so the Indexers' versions stay and no cache starts again"
   - "check-real.sh finds all as written, and a first opening of #565 on the Mac mini takes at most half of the 3.3 s it took"
 security:
   - "Given each costly text in the tests, such as `;-` over and over, bare or padded, when it is parsed, then it is given up as before, with no Functions and one error"
-  - "Given these texts at any length, when they are parsed without the log, then that parse ends by itself or is stopped at its limit, and the most memory it takes is no more than what the guard of D-77 lets through today"
-  - "Given a File with an error that is parsed a second time, when the second parse starts, then nothing of the first is held any more"
+  - "Given a text that would take the parse without the log over its limit on steps, on pieces of text or on time, when it is parsed, then that parse is stopped there and the guard of D-77 decides"
+  - "Given the costly texts named in the plan, each over a sweep of lengths, when they are parsed without the log, then the most memory taken is no more than today's most for the same text over the same sweep, measured by hand and written in the notes"
+  - "Given a costly text, when it is parsed, then it takes at most 200 ms and the parser's last step more than today; how long it takes today has no limit (FU-0029)"
+  - "Given a File that the first parse doesn't settle, when it is parsed again, then both together take no more memory at once than the dearer of the two alone, measured by hand"
 tasks:
   - "Measure"
   - "The parse without the log, with a limit of its own"
