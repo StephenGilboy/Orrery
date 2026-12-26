@@ -220,3 +220,62 @@ fn the_tree_has_the_letters_and_only_marks_and_odd_blanks_as_numbers() {
     let text = "中 😀 e\u{301} \u{202e}\u{a0}\t";
     assert_eq!(told(text), "中 😀 e\u{301} [U+202E][U+00A0][U+0009]");
 }
+
+#[test]
+fn a_text_that_is_too_long_loses_its_start_and_never_a_part_of_a_number() {
+    in_a_window(|ui| {
+        let mut letters = Letters::new(look::text(14.5));
+        let text = "ab\u{202e}c/de\nfgh";
+        // What is left when the first characters are cut.
+        let parts = [
+            "a", "b", "[U+202E]", "c", "/", "d", "e", "[U+000A]", "f", "g", "h",
+        ];
+        let width = |ui: &Ui, job: LayoutJob| ui.painter().layout_job(job).size().x;
+        let whole = letters.drawn(ui, text, look::TEXT);
+        assert_eq!(whole.text, parts.concat());
+        let whole = width(ui, whole);
+        let mut before = parts.len();
+        for room in (0..300).map(|room| room as f32) {
+            let its = letters.end(ui, text, look::TEXT, room);
+            if room >= whole {
+                assert_eq!(its.text, parts.concat(), "{room}");
+                continue;
+            }
+            let end = its.text.strip_prefix('…').unwrap();
+            let cut = (0..=parts.len()).find(|cut| parts[*cut..].concat() == end);
+            let cut = cut.unwrap_or_else(|| panic!("{end} is a part of a number"));
+            assert!((1..=before).contains(&cut), "{end}");
+            before = cut;
+            let size = width(ui, its.clone());
+            assert!(
+                size < room + 1.0 || cut == parts.len(),
+                "{end}: {size} of {room}"
+            );
+            // One more wouldn't fit.
+            let more = format!("…{}", parts[cut - 1..].concat());
+            let more = width(
+                ui,
+                LayoutJob::simple_singleline(more, look::text(14.5), look::TEXT),
+            );
+            assert!(more > room - 1.0 || cut == 1, "{more} fits {room}");
+        }
+        // `…` takes more room than the first letter does.
+        assert_eq!(before, 2);
+    });
+}
+
+/// Working out where to cut a text costs no more than its end does.
+#[test]
+fn of_a_text_of_a_million_letters_only_the_end_is_laid_out() {
+    in_a_window(|ui| {
+        let mut letters = Letters::new(look::text(14.5));
+        let text = format!("{}end", "x".repeat(1_000_000));
+        let its = letters.end(ui, &text, look::TEXT, 100.0).text;
+        assert!(
+            its.starts_with("…x") && its.ends_with("xend") && its.len() < 40,
+            "{its}"
+        );
+        let whole = letters.end(ui, &text, look::TEXT, f32::INFINITY).text;
+        assert_eq!(whole.chars().count(), 1_001);
+    });
+}

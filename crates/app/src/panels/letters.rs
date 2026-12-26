@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, Stroke, Ui, Vec2};
 
+use super::draw::fit;
 use super::rows::TAB;
 use crate::look;
 use crate::strata::marks;
@@ -16,6 +17,9 @@ const BEFORE: [char; 2] = ['a', 'ℂ'];
 
 /// How many letters of one line are in the accessibility tree (D-95).
 const TOLD: usize = 10_000;
+
+/// How many letters at the end of a text are tried on one row. More fit in no pane.
+const TRIED: usize = 1_000;
 
 /// Which characters one font can draw by themselves, and how wide each is.
 pub(crate) struct Letters {
@@ -60,6 +64,26 @@ impl Letters {
         }
         job.append(&piece, 0.0, plain);
         job
+    }
+
+    /// The same, but a text that is wider than this loses its start, with `…` in its place: what
+    /// tells two long names apart is at their end (D-113). A number is there whole or not at all.
+    pub(super) fn end(&mut self, ui: &Ui, text: &str, color: Color32, width: f32) -> LayoutJob {
+        let back: Vec<_> = text.char_indices().rev().take(TRIED + 1).collect();
+        if back.len() <= TRIED {
+            let whole = self.drawn(ui, text, color);
+            if is_whole(ui, &whole, width) {
+                return whole;
+            }
+        }
+        let mut cut = |letters: usize| {
+            let from = letters.checked_sub(1).and_then(|last| back.get(last));
+            let end = from.and_then(|(from, _)| text.get(*from..));
+            self.drawn(ui, &format!("…{}", end.unwrap_or_default()), color)
+        };
+        let counts: Vec<_> = (1..=back.len().min(TRIED)).collect();
+        let fit = counts.partition_point(|letters| is_whole(ui, &cut(*letters), width));
+        cut(fit)
     }
 }
 
@@ -130,6 +154,11 @@ impl Letters {
         pieces.retain(|(_, piece)| !piece.is_empty());
         pieces
     }
+}
+
+/// Whether all of it is on one row of this width.
+fn is_whole(ui: &Ui, job: &LayoutJob, width: f32) -> bool {
+    !ui.painter().layout_job(fit(job.clone(), width, 1)).elided
 }
 
 fn one_piece(text: String, format: TextFormat) -> LayoutJob {

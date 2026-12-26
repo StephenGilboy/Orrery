@@ -4,15 +4,17 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use app::shell::Asked;
-use egui::Key;
 use egui::accesskit::Role;
+use egui::{Key, Modifiers};
 use service::api::queries::{CommitsError, LastRun};
 use service::api::{CommitError, Problem, RepoError};
 use service::open::{CoreRun, GitRun, IndexRun, OpenRun};
 use service::snapshot::{FileCount, SnapshotRun};
 
-use super::open::{state_565, with};
+use super::answers::{Making, pull_request_565};
+use super::open::{state_565, with, with_map};
 use super::opening::{DIAGNOSTICS, PICK, ROW_128, ROW_129, pull_request, with_one_open};
+use super::scenes;
 use super::window::{Ask, Window, commit, commits, window_of};
 
 const CLOSE: &str = "Close";
@@ -292,6 +294,39 @@ mod coming_and_going {
                 assert!(window.has_a_ring());
                 assert_eq!(window.asked(), []);
             }
+        }
+    }
+
+    /// Each of them opens it once, though the key is still down when `Close` has the focus.
+    #[test]
+    fn the_button_of_the_problems_opens_it_too_and_closing_leads_to_the_button_in_the_bar() {
+        const PROBLEMS: &str = "5 problems in the repository";
+        let making = Making {
+            problems: 5,
+            ..pull_request_565()
+        };
+        let state = with_map(making.state(), scenes::pull_request_565());
+        let presses: [fn(&mut Window); 3] = [
+            |window| window.click(PROBLEMS),
+            |window| window.hold(Key::Space, 10),
+            |window| window.hold(Key::Enter, 10),
+        ];
+        for (press, close) in presses
+            .into_iter()
+            .flat_map(|press| [Key::Escape, Key::Enter].map(|close| (press, close)))
+        {
+            let mut window = with(&state);
+            window.asked();
+            window.press_with(Modifiers::SHIFT, Key::Tab);
+            assert_eq!(window.focused().as_deref(), Some(PROBLEMS));
+            press(&mut window);
+            assert!(window.is_on_diagnostics());
+            assert_eq!(window.focused().as_deref(), Some(CLOSE));
+            window.last_run_asked();
+            window.press(close);
+            assert!(window.tells("PR #565") && !window.is_on_diagnostics());
+            assert_eq!(window.focused().as_deref(), Some(DIAGNOSTICS));
+            assert_eq!(window.asked(), []);
         }
     }
 

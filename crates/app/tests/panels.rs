@@ -73,6 +73,8 @@ struct Shown {
     covered: f32,
     /// How wide the diff is.
     diff_width: f32,
+    /// How often the button of the problems was pressed.
+    problems_pressed: usize,
 }
 
 struct Window {
@@ -105,6 +107,7 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 has_a_button_beside: false,
                 covered: 0.0,
                 diff_width: DIFF,
+                problems_pressed: 0,
             },
         );
     let mut window = Window {
@@ -127,7 +130,8 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
     );
     ui.scope_builder(UiBuilder::new().max_rect(steps), |ui| {
         ui.set_clip_rect(all.with_min_x(shown.covered));
-        shown.panes.show_steps(ui, &mut shown.asked);
+        let is_pressed = shown.panes.show_steps(ui, &mut shown.asked);
+        shown.problems_pressed += usize::from(is_pressed);
     });
     let diff = steps
         .with_min_x((all.max.x - shown.diff_width).max(0.0))
@@ -501,23 +505,129 @@ mod the_steps_pane {
             assert!(told.iter().any(|told| told == text), "{text}: {told:?}");
         }
         let rows = [
-            ("1, What changed, counterpoint: 1 file, +10 −14", true),
+            ("1, counterpoint, What changed: 1 file, +10 −14", true),
             ("2, The proof, 5 files, +76 −18", false),
             ("3, The paper trail, 4 files, +98 −3", false),
         ];
         assert_eq!(window.list(), rows.map(|(row, is)| (row.to_owned(), is)));
     }
 
+    /// #565 with so many problems.
+    fn with_problems(problems: usize) -> PullRequestState {
+        let making = Making {
+            problems,
+            ..pull_request_565()
+        };
+        making.state()
+    }
+
+    const TWO_PROBLEMS: &str = "2 problems in the repository";
+
     #[test]
-    fn the_number_of_problems_stands_beside_the_totals_if_there_are_any() {
-        for (problems, end) in [(1, ", 1 problem"), (2, ", 2 problems")] {
-            let making = Making {
-                problems,
-                ..pull_request_565()
-            };
-            let text = format!("10 files, +184 −35{end}");
-            assert!(window(making.state()).tells(&text), "{text}");
+    fn a_button_under_the_totals_says_how_many_problems_the_repository_has() {
+        const TOTALS: &str = "10 files, +184 −35";
+        for (problems, name) in [
+            (1, "1 problem in the repository"),
+            (5, "5 problems in the repository"),
+        ] {
+            let window = window(with_problems(problems));
+            let button = window.button(name).rect();
+            let [totals, progress] = [TOTALS, "Step 1 of 3"].map(|text| window.place_of(text));
+            assert!(totals.max.y < button.min.y && button.max.y < progress.min.y);
+            assert_eq!(button.min.x, totals.min.x);
+            // As a button that isn't the main one.
+            assert_eq!(window.color_of(name), look::TEXT);
+            let shapes = window.harness.output().shapes.iter();
+            let mut fills = shapes.filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Rect(rect) if rect.rect == button => Some((rect.fill, rect.stroke)),
+                _ => None,
+            });
+            let line = Stroke::new(1.0, look::SECONDARY_TEXT);
+            assert_eq!(fills.next(), Some((look::PANE, line)));
         }
+        let window = window(with_problems(0));
+        assert!(window.tells(TOTALS));
+        let buttons = window.harness.get_all_by_role(Role::Button);
+        let names = buttons.map(|button| button.accesskit_node().label().unwrap());
+        assert!(!names.into_iter().any(|name| name.contains("problem")));
+    }
+
+    #[test]
+    fn the_button_of_the_problems_is_pressed_once_by_a_click_and_by_a_key_that_is_held() {
+        let mut window = window(with_problems(2));
+        window.click(TWO_PROBLEMS);
+        assert_eq!(window.harness.state().problems_pressed, 1);
+        assert_eq!(window.focused().as_deref(), Some(TWO_PROBLEMS));
+        for (key, count) in [(Key::Space, 2), (Key::Enter, 3)] {
+            for frame in 0..10 {
+                window.harness.input_mut().events.push(egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: frame > 0,
+                    modifiers: Modifiers::NONE,
+                });
+                window.harness.step();
+            }
+            window.harness.key_up(key);
+            window.harness.run();
+            assert_eq!(window.harness.state().problems_pressed, count, "{key:?}");
+        }
+        assert_eq!(window.asked(), []);
+        // The arrows walk from there as from everything else in the pane.
+        window.press(Key::ArrowRight);
+        assert_eq!(window.asked(), [move_to(2)]);
+    }
+
+    #[test]
+    fn tab_goes_from_the_button_of_the_problems_to_the_list_which_has_the_focus_at_first() {
+        let mut window = window_of(with_problems(2), [1440.0, 420.0]);
+        assert_eq!(window.focused().as_deref(), Some("Steps"));
+        window.press(Key::PageDown);
+        window.press(Key::PageDown);
+        assert!(window.button(TWO_PROBLEMS).rect().max.y < BAR);
+        let back = |window: &mut Window| {
+            window
+                .harness
+                .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+            window.harness.run();
+        };
+        back(&mut window);
+        assert_eq!(window.focused().as_deref(), Some(TWO_PROBLEMS));
+        // It has come into view, with the line around it.
+        let place = window.button(TWO_PROBLEMS).rect();
+        assert_eq!(window.ring(), Some(place.expand(1.0)));
+        assert!(place.min.y >= BAR && place.max.y <= 312.0, "{place}");
+        window.press(Key::Tab);
+        assert_eq!(window.focused().as_deref(), Some("Steps"));
+    }
+
+    #[test]
+    fn the_row_of_a_step_of_code_has_its_package_over_what_changed() {
+        let state = pull_request_565().state();
+        let window = window(after(&state, Command::SetUnderstood(step(1))));
+        assert_eq!(
+            window.list()[0].0,
+            "1, counterpoint, What changed: 1 file, +10 −14, understood"
+        );
+        let [package, what, counts] =
+            ["counterpoint", "What changed: ", "1 file, +10 −14"].map(|text| {
+                let list = window.harness.get_by_role(Role::ListBox).rect();
+                let drawn = window.drawn().into_iter();
+                let mut places =
+                    drawn.filter(|(drawn, at)| drawn == text && list.contains_rect(*at));
+                places.next().unwrap_or_else(|| panic!("{text}")).1
+            });
+        assert!(package.max.y <= what.min.y && package.min.x == what.min.x);
+        assert!(what.max.x == counts.min.x && what.min.y == counts.min.y);
+        // The name is as large as the title of a Step without a Package.
+        let proof = window.place_of("The proof");
+        assert_eq!(
+            (package.min.x, package.height()),
+            (proof.min.x, proof.height())
+        );
+        assert_eq!(window.color_of("counterpoint"), look::TEXT);
+        assert_eq!(state.opened.steps.as_slice()[0].title(), "What changed");
     }
 
     #[test]
@@ -528,21 +638,46 @@ mod the_steps_pane {
     }
 
     #[test]
-    fn what_does_not_fit_in_a_row_is_cut_from_the_name_and_never_from_the_counts() {
+    fn a_package_name_that_is_too_long_loses_its_start_and_everything_else_is_whole() {
         let mut making = with_packages(1);
-        making.packages[0].1 = format!("a {}", "x".repeat(200));
-        let window = window(making.state());
-        let list = window.harness.get_by_role(Role::ListBox).rect();
-        let drawn = window.drawn();
-        let mut counts = drawn.iter().filter(|(text, _)| text == "1 file, +2 −1");
-        let (_, counts) = counts
-            .find(|(_, place)| list.contains_rect(*place))
-            .unwrap();
-        // The name takes all the room that the counts leave.
-        let free = list.max.x - counts.max.x;
-        assert!((9.0..20.0).contains(&free), "{free}");
-        let (row, _) = &window.list()[0];
-        assert!(row.contains(&making.packages[0].1), "{row}");
+        making.packages[0].1 = format!("start{}end", "x".repeat(200));
+        let state = making.state();
+        let understood = after(&state, Command::SetUnderstood(step(1)));
+        for (state, is_understood) in [(state, false), (understood, true)] {
+            let window = window(state);
+            let list = window.harness.get_by_role(Role::ListBox).rect();
+            let drawn = window.drawn();
+            let place = |wanted: &dyn Fn(&str) -> bool| {
+                let mut found = drawn
+                    .iter()
+                    .filter(|(text, at)| wanted(text) && list.contains_rect(*at));
+                found.next().map(|(_, place)| *place)
+            };
+            let name = place(&|text| text.starts_with("…x") && text.ends_with("xend")).unwrap();
+            assert!(place(&|text| text == "1 file, +2 −1").is_some());
+            let mark = place(&|text| text == "✓ understood");
+            assert_eq!(mark.is_some(), is_understood);
+            // It takes the room there is, and no more.
+            let (end, free) = mark.map_or((list.max.x, 10.0), |mark| (mark.min.x, 8.0));
+            let left = end - name.max.x;
+            assert!((free..free + 9.0).contains(&left), "{left}");
+            let (row, _) = &window.list()[0];
+            assert!(row.contains(&making.packages[0].1), "{row}");
+        }
+    }
+
+    #[test]
+    fn of_300_steps_only_the_rows_in_view_are_drawn_and_all_are_told() {
+        let window = window(after(&with_packages(300).state(), move_to(150)));
+        assert_eq!(window.list().len(), 300);
+        let shapes = window.harness.output().shapes.iter();
+        let titles = shapes.filter(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => text.galley.text() == "What changed: ",
+            _ => false,
+        });
+        let count = titles.count();
+        assert!((5..=7).contains(&count), "{count}");
+        window.place_of("150");
     }
 
     #[test]
@@ -1125,7 +1260,7 @@ mod security {
         assert!(window.tells("turn[U+202E]ed \u{4e2d} a[U+00A0]b"));
         let (row, _) = &window.list()[0];
         assert!(
-            row.contains("zero[U+200B]width[U+000A]2, The proof: 1 file"),
+            row.contains("zero[U+200B]width[U+000A]2, The proof, What changed: 1 file"),
             "{row}"
         );
         assert_eq!(window.list().len(), 1);
@@ -1137,6 +1272,50 @@ mod security {
         ] {
             assert!(drawn.iter().any(|drawn| drawn == text), "{text}: {drawn:?}");
         }
+    }
+
+    /// A name of thousands of letters stands on one row, with its numbers whole, and leaves the
+    /// rest of the row as it is.
+    #[test]
+    fn a_package_name_of_100_000_letters_covers_nothing_and_is_told_by_its_start() {
+        let mut making = with_packages(2);
+        making.packages[0].1 = "\u{202e}b\n".repeat(33_334);
+        let window = window(making.state());
+        let list = window.harness.get_by_role(Role::ListBox).rect();
+        let name = window.drawn().into_iter();
+        let mut name = name.filter(|(text, at)| text.starts_with('…') && list.contains(at.min));
+        let (name, place) = name.next().unwrap();
+        assert!(
+            list.contains_rect(place) && place.height() < 24.0,
+            "{place}"
+        );
+        let mut rest = name.trim_start_matches('…');
+        assert!(!rest.is_empty());
+        while !rest.is_empty() {
+            let mut parts = ["[U+202E]", "b", "[U+000A]"].into_iter();
+            let part = parts.find(|part| rest.starts_with(part));
+            rest = &rest[part.unwrap_or_else(|| panic!("{name}")).len()..];
+        }
+        let (row, _) = &window.list()[0];
+        assert!(
+            row.ends_with("…, What changed: 1 file, +2 −1"),
+            "{}",
+            row.len()
+        );
+        assert!(row.len() < 70_000, "{}", row.len());
+    }
+
+    /// Such a Package would look like the Step of the tests, if nothing else were said.
+    #[test]
+    fn a_package_called_as_another_step_still_says_what_changed() {
+        let mut making = with_packages(1);
+        making.packages[0].1 = "The proof".to_owned();
+        let window = window(making.state());
+        assert_eq!(
+            window.list()[0].0,
+            "1, The proof, What changed: 1 file, +2 −1"
+        );
+        window.place_of("What changed: ");
     }
 
     #[test]
