@@ -185,7 +185,7 @@ fn the_files_come_in_order_with_their_paths_runs_and_ends() {
         "(space)",
         "two.png",
         WHOLE,
-        "A binary file, so there are no lines to show.",
+        "Before or after the change it is a binary file, so its lines are not shown.",
         "(space)",
         "three.rs",
         WHOLE,

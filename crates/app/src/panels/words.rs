@@ -1,6 +1,7 @@
 //! What the panes say in words. The design page, `development/design/pull-request-view.md`, has
 //! the list.
 
+use service::api::commands::CommandError;
 use service::api::queries::FileDiff;
 use service::api::{ChangedPart, FileStatus, LineCount, NoHunks};
 
@@ -66,16 +67,37 @@ pub(super) fn happened(status: &FileStatus) -> Option<String> {
     }
 }
 
-/// In place of the lines of a File that has none.
-pub(super) fn no_lines(reason: NoHunks) -> &'static str {
-    match reason {
-        NoHunks::Binary => "A binary file, so there are no lines to show.",
-        NoHunks::TooLarge => "A file over 2 MB, so its lines are not shown.",
-        NoHunks::Link => "A symbolic link, so there are no lines to show.",
-        NoHunks::Submodule => "A commit of another repository, so there are no lines to show.",
-        NoHunks::Renamed => "Moved. Its text is the same.",
-        NoHunks::Mode => "Only its mode changed, such as whether it can be run.",
-        NoHunks::Empty => "An empty file.",
+/// In place of the lines of a File that has none. The first four are so on one side alone if the
+/// File is there on both, and the other can hold code, so they never say only what it is
+/// (FU-0071).
+pub(super) fn no_lines(reason: NoHunks, status: &FileStatus) -> String {
+    let what = match reason {
+        NoHunks::Binary => "a binary file",
+        NoHunks::TooLarge => "over 2 MB",
+        NoHunks::Link => "a symbolic link",
+        NoHunks::Submodule => "a commit of another repository",
+        NoHunks::Renamed => return "Moved. Its text is the same.".to_owned(),
+        NoHunks::Mode => {
+            return "Only its mode changed, such as whether it can be run.".to_owned();
+        }
+        NoHunks::Empty => return "An empty file.".to_owned(),
+    };
+    let side = match status {
+        FileStatus::Added => "After the change it is",
+        FileStatus::Deleted => "Before the change it was",
+        FileStatus::Modified | FileStatus::Renamed { .. } => "Before or after the change it is",
+    };
+    format!("{side} {what}, so its lines are not shown.")
+}
+
+/// Why a command was refused. The reason why a mark can't be kept is in the log.
+pub(super) fn refused(error: &CommandError) -> String {
+    match error {
+        CommandError::NotKept(_) => {
+            "This change to your marks can't be kept. Opening the pull request again can help."
+                .to_owned()
+        }
+        other => other.to_string(),
     }
 }
 

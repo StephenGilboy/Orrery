@@ -355,6 +355,22 @@ impl Window {
         self.harness.run();
     }
 
+    /// Holds this key down for so many frames after the first.
+    pub fn hold(&mut self, key: Key, frames: usize) {
+        for frame in 0..=frames {
+            self.harness.input_mut().events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: frame > 0,
+                modifiers: Modifiers::NONE,
+            });
+            self.harness.step();
+        }
+        self.harness.key_up(key);
+        self.harness.run();
+    }
+
     pub fn press_with(&mut self, modifiers: Modifiers, key: Key) {
         self.harness.key_press_modifiers(modifiers, key);
         self.harness.run();
@@ -441,6 +457,18 @@ impl Window {
         found
             .unwrap_or_else(|| panic!("{text} is not in {drawn:?}"))
             .1
+    }
+
+    /// Whether the text that starts so is drawn without its end.
+    pub fn is_cut(&self, start: &str) -> bool {
+        let shapes = self.harness.output().shapes.iter();
+        let mut cut = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(drawn) if drawn.galley.text().starts_with(start) => {
+                Some(drawn.galley.elided)
+            }
+            _ => None,
+        });
+        cut.next().unwrap()
     }
 
     /// The colour it is drawn in.

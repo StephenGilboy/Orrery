@@ -3,10 +3,11 @@
 use egui::{Id, Rect, Ui, UiBuilder};
 use service::api::{PullRequestId, PullRequestState};
 use service::map::BlockId;
+use service::open::OpenWarning;
 use service::steps::StepNumber;
 
 use super::bar::{self, Facts};
-use super::{AskShell, Press, Shell, words};
+use super::{AskShell, Press, Shell, warnings, words};
 use crate::panels::Panes;
 use crate::strata::{CurrentStep, Strata};
 
@@ -19,7 +20,9 @@ const DIFF: f32 = 440.0;
 
 /// What is shown of the Pull request that is open.
 pub(super) struct Window {
-    id: PullRequestId,
+    pub(super) id: PullRequestId,
+    /// What went wrong beside it, in the order in which it is told.
+    pub(super) warnings: Vec<OpenWarning>,
     facts: Facts,
     pub(super) panes: Panes,
     map: Strata,
@@ -34,6 +37,7 @@ impl Window {
         let map = Strata::new(state.opened.scene.clone(), current_step(&state));
         Self {
             id: summary.id.clone(),
+            warnings: warnings::sorted(&state.opened.warnings),
             facts: Facts {
                 number: number.map(|number| format!("PR #{number}")),
                 commits: words::commits(&summary.id),
@@ -77,14 +81,34 @@ pub(super) fn show(
     room: Rect,
     ask: &mut dyn AskShell,
 ) -> Option<Press> {
-    let name = &shell.repository.as_ref()?.name;
-    let window = &mut shell.pull_request.as_mut()?.window;
+    let repository = shell.repository.as_ref()?;
+    let open = shell.pull_request.as_mut()?;
+    let window = &mut open.window;
     let top = room.with_max_y(room.min.y + bar::HEIGHT);
     let buttons = ["Pick another pull request"];
     let facts = Some(&window.facts);
-    let [another] = bar::show(ui, top, &mut shell.fonts, name, facts, buttons);
+    let [another] = bar::show(ui, top, &mut shell.fonts, &repository.name, facts, buttons);
 
-    let [steps, map, diff] = places(room.with_min_y(top.max.y.min(room.max.y)));
+    let mut below = room.with_min_y(top.max.y.min(room.max.y));
+    let checkout = &repository.checkout;
+    let is_dismissed = |it: &&OpenWarning| shell.dismissed.has(checkout, &window.id, it);
+    let mut left = window.warnings.iter().filter(|it| !is_dismissed(it));
+    if let Some(warning) = left.next() {
+        let more = left.count();
+        let sentence = words::warning(&open.name, warning);
+        let letters = &mut shell.fonts.text;
+        let (end, is_pressed) = warnings::show(ui, below, letters, &sentence, more);
+        below.min.y = end;
+        if is_pressed {
+            let warning = warning.clone();
+            shell.dismissed.add(checkout, &window.id, warning);
+            if more == 0 {
+                window.panes.take_the_focus();
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+    let [steps, map, diff] = places(below);
     window.panes.show_steps(&mut pane(ui, steps, "steps"), ask);
     // What Return on a Block does is for APP-0005.
     let pressed = window
