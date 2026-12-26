@@ -21,6 +21,10 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [APP-0011](../stories/APP-0011-map-and-diff-together.md) | The map and the diff lead to each other | APP-0010 |
 | [APP-0012](../stories/APP-0012-the-bar-names-what-is-selected.md) | The bar above the diff names what is selected on the map | APP-0011 |
 | [APP-0014](../stories/APP-0014-an-explanation-you-can-read.md) | An explanation you can read. From Stephen’s walk of #565 | APP-0012, MCP-0001 |
+| [APP-0015](../stories/APP-0015-about-this-pull-request.md) | About this pull request: its title and description in the window | APP-0014 |
+| [APP-0016](../stories/APP-0016-problems-where-they-matter.md) | Problems only where they matter | APP-0015 |
+| [APP-0017](../stories/APP-0017-files-and-functions-you-can-tell-apart.md) | Files and functions that you can tell apart | APP-0016 |
+| [APP-0018](../stories/APP-0018-fold-the-changes.md) | Fold the changes | APP-0017 |
 
 ## Later chunks
 
