@@ -58,6 +58,11 @@ tree-sitter-typescript = "=0.23.2"
 # egui-wgpu names no graphics API by itself. Metal is for macOS, Vulkan for the gate.
 wgpu = { version = "=30.0.2", default-features = false, features = ["metal", "vulkan", "wgsl"] }
 
+# Our tests spend most of their time in the libraries that draw. Our own code stays as it is.
+# It takes longer to compile, so CI keeps the result (D-105).
+[profile.dev.package."*"]
+opt-level = 1
+
 [workspace.lints.rust]
 missing_docs = "deny"
 unsafe_code = "forbid"

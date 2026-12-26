@@ -1,4 +1,5 @@
-# Runs the gate and nothing else. development/scripts/tests/gate/test_workflow.py holds it to that.
+# Runs the gate, and keeps the compiled dependencies between runs (D-105). It does nothing else:
+# development/scripts/tests/gate/test_workflow.py holds it to that.
 name: check
 on:
   pull_request:
@@ -15,4 +16,37 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # The secret scan reads every commit.
+      # main only looks whether there is one: what it saves is always built from nothing.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: kept
+        with:
+          lookup-only: ${{ github.event_name == 'push' }}
+          key: gate-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'development/gate/Dockerfile') }}
+          # Without the /* the folder would be packed whole, and our own crates with it.
+          path: |
+            target/gate/build/debug/build/*
+            !target/gate/build/debug/build/app
+            !target/gate/build/debug/build/core-rules
+            !target/gate/build/debug/build/git
+            !target/gate/build/debug/build/index
+            !target/gate/build/debug/build/mcp
+            !target/gate/build/debug/build/service
+            !target/gate/build/debug/build/store
+            target/gate/cargo/registry/index
+            target/gate/cargo/registry/cache
       - run: ./check.sh
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' && steps.kept.outputs.cache-hit != 'true'
+        with:
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+          path: |
+            target/gate/build/debug/build/*
+            !target/gate/build/debug/build/app
+            !target/gate/build/debug/build/core-rules
+            !target/gate/build/debug/build/git
+            !target/gate/build/debug/build/index
+            !target/gate/build/debug/build/mcp
+            !target/gate/build/debug/build/service
+            !target/gate/build/debug/build/store
+            target/gate/cargo/registry/index
+            target/gate/cargo/registry/cache

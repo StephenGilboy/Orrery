@@ -1,7 +1,7 @@
 ---
 id: FU-0021
 picked_up_by: "PLAT-0008"
-status: "open"
+status: "done: PLAT-0008, D-105"
 ---
 
 PLAT-0008 adds a job to CI that builds the workspace on macOS. It doesn't run the tests. On Dec 24, 2026, the first run of MCP-0002's spike on a Mac failed one test that passes on Linux: a temporary folder there has two spellings, `/var/...` and `/private/var/...`. A build would not have shown it. The crate `git` works with paths and temporary folders too, and `store` and `service` will.
