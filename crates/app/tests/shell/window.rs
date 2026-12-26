@@ -199,6 +199,38 @@ impl Window {
         items.any(|item| item.accesskit_node().label().as_deref() == Some(words))
     }
 
+    /// Clicks on the map, from place to place, until it is on a Block of which this is said.
+    /// Gives where that was.
+    pub fn click_on_map(&mut self, words: &str) -> egui::Pos2 {
+        let map = self.part(Role::ListBox, "Map");
+        let across = |from: f32, to: f32| (from as u32..to as u32).step_by(20);
+        for y in across(map.min.y, map.max.y) {
+            for x in across(map.min.x, map.max.x) {
+                let at = egui::pos2(x as f32, y as f32);
+                self.click_at(at);
+                if self.on_map().is_some_and(|told| told.contains(words)) {
+                    // Long enough for the next not to be a double click.
+                    self.harness.run_steps(40);
+                    return at;
+                }
+            }
+        }
+        panic!("no Block says {words}");
+    }
+
+    /// Clicks here with the mouse, in one frame. Two in a row are a double click.
+    pub fn click_at(&mut self, at: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let events = [egui::Event::PointerMoved(at), button(true), button(false)];
+        self.harness.input_mut().events.extend(events);
+        self.harness.step();
+    }
+
     /// How many frames were drawn.
     pub fn frames(&self) -> u64 {
         self.harness.ctx.cumulative_frame_nr()

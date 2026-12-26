@@ -1,7 +1,7 @@
 ---
 id: FU-0074
 picked_up_by: "APP-0005"
-status: "open"
+status: "done"
 ---
 
 The Understood button marks the Step that the Marker is on when the click is drawn (`buttons` in `crates/app/src/panels/steps.rs`), and not the one you were looking at when you pressed. The Narrator can move the Marker in between, over the socket. Then a Step you haven't read is marked, or loses its mark. You would see it and could take it back. Claude can't set Understood itself, but a File that steers it could bring this about. It begins to matter with APP-0005, because until then nothing but your own keys and clicks moves the Marker in the window.

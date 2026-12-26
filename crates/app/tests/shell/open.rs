@@ -309,14 +309,101 @@ mod walking {
         assert_eq!((window.told(), window.on_map()), before);
     }
 
-    /// What Return on a Block does is for APP-0005.
-    #[test]
-    fn return_on_a_block_asks_for_nothing_yet() {
-        let mut window = with(&state_565());
-        window.panes_asked();
+    /// Goes with the arrows to the first Block of this Plate that says so.
+    fn select(window: &mut Window, plate: Key, times: usize, words: &str) {
         window.tab_to("Map");
+        for _ in 0..times {
+            window.press(plate);
+        }
+        for _ in 0..8 {
+            for _ in 0..5 {
+                window.press(Key::ArrowLeft);
+            }
+            for _ in 0..5 {
+                if window.on_map().unwrap().contains(words) {
+                    return;
+                }
+                window.press(Key::ArrowRight);
+            }
+            window.press(Key::ArrowDown);
+        }
+        panic!("no Block says {words}");
+    }
+
+    #[test]
+    fn return_on_the_block_of_a_file_moves_the_marker_to_its_step() {
+        let first = state_565();
+        let last = after(&first, Command::MoveMarker(step(3)));
+        for (state, words, to) in [
+            (&first, "changed: tests", 2),
+            (&first, "changed: paper trail", 3),
+            (&last, "changed: tests", 2),
+            (&last, "changed: code", 1),
+        ] {
+            let mut window = with(state);
+            window.panes_asked();
+            select(&mut window, Key::PageDown, 0, words);
+            let selected = window.on_map().unwrap();
+            window.press(Key::Enter);
+            let id = state.id().clone();
+            let command = Command::MoveMarker(step(to));
+            let asked = window.panes_asked();
+            assert_eq!(asked, [PaneAsk::Walk(id.clone(), command.clone())]);
+            assert_eq!(window.asked(), []);
+
+            // The File that you chose stays selected, also if it isn't the first of its Step.
+            window.answer(|shell, _| {
+                shell.update(after(state, command));
+                shell.answered(&id, Ok(()));
+            });
+            assert_eq!(window.on_map(), Some(format!("{selected}, in this step")));
+            assert_eq!(window.focused().as_deref(), Some("Map"));
+            assert!(window.tells(&format!("Step {to} of 3")));
+        }
+    }
+
+    #[test]
+    fn a_double_click_on_the_block_of_a_file_moves_the_marker_too() {
+        let state = state_565();
+        let mut window = with(&state);
+        window.panes_asked();
+        let at = window.click_on_map(".test.ts, changed: tests");
+        window.click_at(at);
+        assert_eq!(window.panes_asked(), []);
+        window.click_at(at);
+        let command = Command::MoveMarker(step(2));
+        let asked = window.panes_asked();
+        assert_eq!(asked, [PaneAsk::Walk(state.id().clone(), command)]);
+    }
+
+    #[test]
+    fn return_on_a_file_of_the_current_step_a_package_or_a_function_asks_for_nothing() {
+        for (plate, words) in [
+            (None, ", in this step"),
+            (Some(Key::PageUp), "changed: tests"),
+            (Some(Key::PageDown), "body changed"),
+        ] {
+            let mut window = with(&state_565());
+            window.panes_asked();
+            let times = usize::from(plate.is_some());
+            select(&mut window, plate.unwrap_or(Key::PageUp), times, words);
+            window.press(Key::Enter);
+            assert_eq!(
+                (window.asked(), window.panes_asked()),
+                (vec![], vec![]),
+                "{words}"
+            );
+        }
+    }
+
+    #[test]
+    fn return_on_a_file_waits_for_the_command_before_it_as_every_other_way_to_walk_does() {
+        let mut window = with(&state_565());
+        window.press(Key::ArrowRight);
+        window.panes_asked();
+        select(&mut window, Key::PageDown, 0, "changed: paper trail");
         window.press(Key::Enter);
-        assert_eq!((window.asked(), window.panes_asked()), (vec![], vec![]));
+        assert_eq!(window.panes_asked(), []);
     }
 
     #[test]

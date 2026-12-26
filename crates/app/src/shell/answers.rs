@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use service::api::commands::{CommandError, OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::{CommitsError, LastRun, ReadError, StepDiff};
 use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
+use service::socket::SocketError;
 
 use super::window::Window;
 use super::{
@@ -14,6 +15,24 @@ use super::{
 use crate::panels::DiffAsk;
 
 impl Shell {
+    /// Opens what was open when Orrery ended last: this Repository, and then the Pull request
+    /// that was merged as this Commit. Nothing happens once you have asked for anything.
+    pub fn reopen(&mut self, checkout: &Path, head: Option<CommitId>, ask: &mut dyn AskShell) {
+        if self.is_choosing || self.last > Asked(0) {
+            return;
+        }
+        let asked = self.wait(Wanted::Repository {
+            name: words::path(checkout),
+            then: head,
+        });
+        ask.open_repository(asked, checkout);
+    }
+
+    /// Says above an open Pull request that Claude can't connect, and why, until you dismiss it.
+    pub fn claude_cannot_connect(&mut self, why: &SocketError) {
+        self.claude = Some(words::claude_cannot_connect(why));
+    }
+
     /// Takes the folder that you chose, or none if you closed the chooser.
     pub fn chosen(&mut self, folder: Result<Option<PathBuf>, NoChooser>, ask: &mut dyn AskShell) {
         self.is_choosing = false;
@@ -26,7 +45,10 @@ impl Shell {
                 if is_elsewhere && self.repository.is_some() {
                     self.go_to_list(Focus::Main, ask);
                 }
-                let asked = self.wait(Wanted::Repository(words::path(&folder)));
+                let asked = self.wait(Wanted::Repository {
+                    name: words::path(&folder),
+                    then: None,
+                });
                 ask.open_repository(asked, &folder);
             }
             Err(error) => self.refusal = Some(error.to_string()),
@@ -52,7 +74,7 @@ impl Shell {
         if before.is_some_and(|before| before > asked) {
             return;
         }
-        self.take_wanted(asked);
+        let wanted = self.take_wanted(asked);
         if self.is_finding() {
             self.waiting = None;
         }
@@ -78,6 +100,12 @@ impl Shell {
             self.focus_due = Some(Focus::Main);
         }
         ask.history(list_asked);
+        if let Some(Wanted::Repository {
+            then: Some(head), ..
+        }) = wanted
+        {
+            self.open(self.picked(head, ""), ask);
+        }
     }
 
     /// Takes the answer to [`AskShell::history`]. Only the list that was asked for last counts.

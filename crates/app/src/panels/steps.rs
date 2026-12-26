@@ -409,7 +409,7 @@ fn write_refusal(panes: &mut Panes, ui: &mut Ui) {
     });
 }
 
-fn buttons(panes: &Panes, ui: &mut Ui, stops: &mut Vec<Id>, commands: &mut Vec<Command>) {
+fn buttons(panes: &mut Panes, ui: &mut Ui, stops: &mut Vec<Id>, commands: &mut Vec<Command>) {
     let walk = &panes.state.walkthrough;
     let marker = walk.marker();
     let is_understood = walk.step(marker).is_some_and(WalkStep::understood);
@@ -431,8 +431,20 @@ fn buttons(panes: &Panes, ui: &mut Ui, stops: &mut Vec<Id>, commands: &mut Vec<C
         for (name, shown, look, command) in buttons {
             let button = draw::button(ui, name, shown, look);
             stops.push(button.id);
-            commands.extend(command.filter(|_| button.clicked()));
-            if name == "Understood" {
+            let is_pressed = draw::is_pressed(ui, &button);
+            if name != "Understood" {
+                commands.extend(command.filter(|_| is_pressed));
+            } else {
+                let steps = &mut panes.steps;
+                if button.is_pointer_button_down_on() {
+                    steps.held.get_or_insert_with(|| steps.seen.clone());
+                } else {
+                    // Down and up can come in one frame, and then it was never held.
+                    let held = steps.held.take();
+                    let meant = held.unwrap_or_else(|| steps.seen.clone());
+                    commands.extend(meant.filter(|_| is_pressed));
+                }
+                steps.seen = command;
                 ui.ctx().accesskit_node_builder(button.id, |node| {
                     node.set_toggled(Toggled::from(is_understood));
                 });

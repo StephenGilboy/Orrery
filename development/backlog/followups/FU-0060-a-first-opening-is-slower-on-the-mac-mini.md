@@ -1,6 +1,6 @@
 ---
 id: FU-0060
-picked_up_by: "APP-0005"
+picked_up_by: ""
 status: "open"
 ---
 
@@ -19,4 +19,4 @@ Nearly all of the difference is in the stage index, which reads, parses and stor
 - *Storing.* Each batch is a transaction of its own, and has to reach the disk. A full flush of the disk's own cache (`fullfsync`) would explain a lot, but the code asks for it only for the state file (`crates/store/src/state/file.rs`), not for the cache. So it would have to be the plain sync that is slow. For the 25 ms of the stage core, which writes the state file, the full flush does fit.
 - *Threads.* A batch is parsed on up to 8 threads (D-88), and this Mac has 4 performance cores. A batch ends with its slowest thread, which may be on an efficiency core.
 
-**How to tell them apart:** time the reading, the parsing and the storing of the batches separately, on the Mac mini, and run it again with 4 threads. `SnapshotRun` could carry these times and the log line show them. That is in `crates/service`, which APP-0005 doesn't have among its paths, so its plan would have to add it.
+**How to tell them apart:** time the reading, the parsing and the storing of the batches separately, on the Mac mini, and run it again with 4 threads. `SnapshotRun` could carry these times and the log line show them. That is in `crates/service`. The plan of APP-0005 left it for a story of its own, since it is measured with `check-real.sh` and needs no window.
