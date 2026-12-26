@@ -135,19 +135,22 @@ impl Strata {
         legend::draw(&painter, all.with_max_y(pane.min.y));
         if let Some(camera) = &camera {
             let (scene, selected) = (&self.scene, self.selection.id());
-            let pixels_per_point = ui.pixels_per_point();
+            let (pixels_per_point, zoom) = (ui.pixels_per_point(), self.view.zoom());
+            let of_pane = painter.with_clip_rect(pane);
+            let outlines = labels::outlines(&of_pane, scene, camera, hidden);
             painter.add(picture::of(
                 scene,
                 selected,
                 hidden,
+                &outlines,
                 camera,
                 pane,
                 pixels_per_point,
             ));
             let front = Front::new(scene, camera);
-            let painter = painter.with_clip_rect(pane);
-            labels::of_plates(&painter, scene, camera, &front);
-            labels::of_blocks(&painter, scene, camera, &front, hidden, self.view.zoom());
+            let painter = of_pane;
+            labels::of_plates(&painter, scene, camera, &front, zoom);
+            labels::of_blocks(&painter, scene, camera, &front, hidden, &outlines, zoom);
             if let Some(block) = scene
                 .blocks
                 .iter()

@@ -30,6 +30,10 @@ pub(super) struct Outline {
     pub(super) dashes: Option<[f32; 2]>,
 }
 
+/// How wide the outline of a Block of changed code is where its name has no room beside one of
+/// full width (D-112).
+pub(super) const NARROWER: f32 = 2.0;
+
 /// Whether the change that this Block stands for is hidden. That is one of a Function: a File has
 /// the id of its lines outside every Function, and is never hidden itself.
 pub(super) fn is_hidden(block: &Block, hidden: &BTreeSet<BlockId>) -> bool {

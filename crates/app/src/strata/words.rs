@@ -1,12 +1,23 @@
 //! What the map says of a Block in words, below the map and in the accessibility tree. They are
 //! listed in `development/design/pull-request-view.md`.
 
-use service::map::{Block, BlockState, FunctionEdit, Kind, Kinds, PackageState};
+use service::map::{Block, BlockState, FunctionEdit, Kind, Kinds, PackageState, PlateName};
 
 use super::marks;
 
 /// Said when no Block is selected.
 pub(super) const NOTHING: &str = "Nothing is selected";
+
+/// The name of a Plate, and that nothing is on it if so. That of the Functions has the languages
+/// that are read, since a function in another one isn't there (D-112).
+pub(super) fn plate(name: PlateName, is_empty: bool) -> String {
+    match (name, is_empty) {
+        (PlateName::Functions, false) => "Functions in Rust and TypeScript".to_owned(),
+        (PlateName::Functions, true) => "Functions in Rust and TypeScript: none changed".to_owned(),
+        (_, false) => name.to_string(),
+        (_, true) => format!("{name}: none"),
+    }
+}
 
 /// The full name of a Block and its state, such as `claims_for_routed, body changed, hidden`.
 pub(super) fn name_and_state(block: &Block, is_of_the_step: bool, is_hidden: bool) -> String {
