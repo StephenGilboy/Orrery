@@ -1,7 +1,7 @@
 ---
 id: FU-0055
 picked_up_by: "APP-0008"
-status: "open"
+status: "done"
 ---
 
 An opened Pull request can come with two warnings (D-89), and APP-0008 has a line for one.

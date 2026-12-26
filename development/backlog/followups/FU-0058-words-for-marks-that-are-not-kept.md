@@ -1,7 +1,7 @@
 ---
 id: FU-0058
 picked_up_by: "APP-0008"
-status: "open"
+status: "done"
 ---
 
 SVC-0003 (D-92) brings two things that the window has no words for. They go with those of FU-0055.
