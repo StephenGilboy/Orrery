@@ -4,8 +4,10 @@ use std::path::Path;
 
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::CommitsError;
-use service::api::{CommitError, CommitId, Problem, PullRequestId, PullRequestNumber, RepoError};
-use service::open::OpenError;
+use service::api::{
+    CommitError, CommitId, Problem, PullRequestId, PullRequestNumber, RepoError, StateError,
+};
+use service::open::{OpenError, OpenWarning};
 
 /// How many letters of a path are shown. A longer one loses its start.
 const PATH: usize = 200;
@@ -161,6 +163,50 @@ fn left_out(problems: &[Problem]) -> String {
     match problems.len() {
         1 => format!(" 1 thing was left out, in {place}: {what}."),
         count => format!(" {count} things were left out, the first in {place}: {what}."),
+    }
+}
+
+/// What went wrong beside the Pull request of this name.
+pub(super) fn warning(name: &str, warning: &OpenWarning) -> String {
+    match warning {
+        OpenWarning::StateSetAside(file) => {
+            let file = path(file);
+            format!(
+                "The file that keeps your marks was damaged, so it was moved to {file} and no \
+                 longer counts."
+            )
+        }
+        // Marks may be kept all the same (D-92). The reason is last because it can be cut.
+        OpenWarning::StateUnusable(error) => {
+            let reason = match error {
+                StateError::Unavailable { reason, .. } => reason.as_str(),
+                StateError::NewerSchema { .. } => "a newer Orrery made it",
+                StateError::SlotsChanged => "another Orrery is changing it",
+            };
+            format!(
+                "New marks and explanations may not be kept, and packages may stand elsewhere on \
+                 the map than before, because the file that keeps them can't be used: {reason}."
+            )
+        }
+        OpenWarning::EventsUnreadable { opened, others } => {
+            let of_others = match others {
+                0 => None,
+                1 => Some("1 mark, explanation or move between steps that was".to_owned()),
+                more => Some(format!(
+                    "{more} marks, explanations or moves between steps that were"
+                )),
+            };
+            let of_others =
+                of_others.map(|which| format!("{which} kept of {name} can't be read any more."));
+            let of_opened = (*opened > 0).then(|| {
+                format!(
+                    "Orrery can't read in full which steps {name} had before, so a mark may be \
+                     shown that you set before its step changed, or be missing."
+                )
+            });
+            let sentences: Vec<_> = of_others.into_iter().chain(of_opened).collect();
+            sentences.join(" ")
+        }
     }
 }
 

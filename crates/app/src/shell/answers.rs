@@ -61,10 +61,12 @@ impl Shell {
         let list_asked = self.next();
         self.repository = Some(OpenRepository {
             asked,
+            checkout: checkout.to_owned(),
             name: words::name_of(checkout),
             list_asked,
             list: List::Reading,
         });
+        self.update_dismissed();
         if self.pull_request.is_none() {
             self.is_on_list = true;
             self.focus_due = Some(Focus::Main);
@@ -151,9 +153,19 @@ impl Shell {
             name,
             window: Window::new(state, self.is_whole_file),
         });
+        self.update_dismissed();
         if self.take_wanted(asked).is_some() {
             self.typed.clear();
             self.go_to_pull_request();
+        }
+    }
+
+    /// Brings what was dismissed up to date with the Pull request that has opened. Its answer can
+    /// come before that of its Repository, so either calls this.
+    fn update_dismissed(&mut self) {
+        if let (Some(repository), Some(open)) = (&self.repository, &self.pull_request) {
+            let Window { id, warnings, .. } = &open.window;
+            self.dismissed.update(&repository.checkout, id, warnings);
         }
     }
 

@@ -25,7 +25,7 @@ fn calls_on_map() -> Option<String> {
 }
 
 /// #565 with its map.
-fn state_565() -> PullRequestState {
+pub fn state_565() -> PullRequestState {
     with_map(pull_request_565().state(), scenes::pull_request_565())
 }
 
@@ -42,7 +42,7 @@ fn with_map(state: PullRequestState, scene: Scene) -> PullRequestState {
 
 impl Window {
     /// Answers the diff of #565 that was asked for last.
-    fn serve_diff(&mut self) {
+    pub fn serve_diff(&mut self) {
         let making = pull_request_565();
         let ask = match self.panes_asked().pop() {
             Some(PaneAsk::Diff(of, number)) => wanted(&of, number),
@@ -55,7 +55,7 @@ impl Window {
 }
 
 /// The window with this open.
-fn with(state: &PullRequestState) -> Window {
+pub fn with(state: &PullRequestState) -> Window {
     let mut window = Window::with(commits(30));
     let asked = window.open_row(ROW_128);
     window.pull_request(asked, Ok(state.clone()));

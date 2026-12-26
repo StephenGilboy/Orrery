@@ -9,10 +9,11 @@ mod first;
 mod list;
 mod opening;
 mod presses;
+mod warnings;
 mod window;
 mod words;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use egui::accesskit::Live;
 use egui::text::LayoutJob;
@@ -80,6 +81,7 @@ pub struct Shell {
     focus_due: Option<Focus>,
     /// Whether the diff has the whole of each File, in this Pull request and the next.
     is_whole_file: bool,
+    dismissed: warnings::Dismissed,
     fonts: Fonts,
 }
 
@@ -127,6 +129,7 @@ enum Focus {
 /// The Repository that the service has open.
 struct OpenRepository {
     asked: Asked,
+    checkout: PathBuf,
     /// The last part of its path.
     name: String,
     /// The list that was asked for last.
@@ -191,6 +194,7 @@ impl Shell {
             typed: String::new(),
             focus_due: Some(Focus::Main),
             is_whole_file: false,
+            dismissed: warnings::Dismissed::default(),
             fonts: Fonts {
                 small: Letters::new(look::code(12.0)),
                 text: Letters::new(look::text(14.0)),

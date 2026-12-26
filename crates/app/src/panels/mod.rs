@@ -230,7 +230,7 @@ impl Panes {
     pub fn answered(&mut self, of: &PullRequestId, answer: Result<(), CommandError>) {
         if of == self.state.id() {
             self.is_waiting = false;
-            self.refusal = answer.err().map(|error| error.to_string());
+            self.refusal = answer.err().map(|error| words::refused(&error));
         }
     }
 

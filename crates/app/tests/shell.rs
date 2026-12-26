@@ -12,6 +12,8 @@ mod open;
 mod opening;
 #[path = "scenes/mod.rs"]
 mod scenes;
+#[path = "shell/warnings.rs"]
+mod warnings;
 #[path = "shell/window.rs"]
 mod window;
 

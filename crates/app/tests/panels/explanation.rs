@@ -372,59 +372,75 @@ mod without_lines {
         assert_eq!(window.focused().as_deref(), Some("Diff of Step 2 of 3"));
     }
 
+    /// The words that are given with it, for the diff of a File with these lines.
+    fn told_of(status: FileStatus, lines: FileLines) -> String {
+        let making = pull_request_565();
+        let mut window = window(making.state());
+        let mut diff = making.diff(1);
+        diff.files[0].status = status.clone();
+        diff.files[0].lines = lines;
+        window.read(diff);
+        let mut told = window.diff();
+        let words = told.pop().unwrap();
+        let has_status = usize::from(status != FileStatus::Modified);
+        assert_eq!(told.len(), 2 + has_status, "{told:?}");
+        words
+    }
+
+    /// Of a changed File the other side can hold code (FU-0071).
     #[test]
-    fn a_file_without_lines_says_why_for_each_of_the_eight_reasons() {
-        let missing =
-            "Lines are missing here: +14 −13. This step has more than can be shown at once.";
+    fn a_file_without_lines_says_on_which_side_it_is_what_it_is() {
+        let design = include_str!("../../../../development/design/pull-request-view.md");
+        let from = path("old/calls.rs");
+        let sides = [
+            (FileStatus::Added, "After the change it is"),
+            (FileStatus::Deleted, "Before the change it was"),
+            (FileStatus::Modified, "Before or after the change it is"),
+            (
+                FileStatus::Renamed { from },
+                "Before or after the change it is",
+            ),
+        ];
         let reasons = [
+            (NoHunks::Binary, "a binary file"),
+            (NoHunks::TooLarge, "over 2 MB"),
+            (NoHunks::Link, "a symbolic link"),
+            (NoHunks::Submodule, "a commit of another repository"),
+        ];
+        for (reason, what) in reasons {
+            for (status, side) in &sides {
+                let told = told_of(status.clone(), FileLines::NoHunks(reason));
+                assert_eq!(told, format!("{side} {what}, so its lines are not shown."));
+                assert!(design.contains(side) && design.contains(what));
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_whose_lines_are_the_same_or_do_not_fit_says_so_whatever_its_side() {
+        let design = include_str!("../../../../development/design/pull-request-view.md");
+        let reasons = [
+            (NoHunks::Renamed, "Moved. Its text is the same."),
             (
-                FileLines::NoHunks(NoHunks::Binary),
-                "A binary file, so there are no lines to show.",
-            ),
-            (
-                FileLines::NoHunks(NoHunks::TooLarge),
-                "A file over 2 MB, so its lines are not shown.",
-            ),
-            (
-                FileLines::NoHunks(NoHunks::Link),
-                "A symbolic link, so there are no lines to show.",
-            ),
-            (
-                FileLines::NoHunks(NoHunks::Submodule),
-                "A commit of another repository, so there are no lines to show.",
-            ),
-            (
-                FileLines::NoHunks(NoHunks::Renamed),
-                "Moved. Its text is the same.",
-            ),
-            (
-                FileLines::NoHunks(NoHunks::Mode),
+                NoHunks::Mode,
                 "Only its mode changed, such as whether it can be run.",
             ),
-            (FileLines::NoHunks(NoHunks::Empty), "An empty file."),
-            (FileLines::TooMuch, missing),
+            (NoHunks::Empty, "An empty file."),
         ];
-        let design = include_str!("../../../../development/design/pull-request-view.md");
-        let making = pull_request_565();
-        for (lines, words) in reasons {
-            let mut window = window(making.state());
-            let mut diff = making.diff(1);
-            let changes = &diff.files[0].changes;
-            let count = |of: fn(&_) -> service::api::LineCount| -> u64 {
-                changes.iter().map(|change| of(change).get()).sum()
-            };
-            let counts = format!(
-                "+{} −{}",
-                count(|c: &service::api::ChangeInFile| c.added()),
-                count(|c| c.removed())
-            );
-            let words = words.replace("+14 −13", &counts);
-            diff.files[0].lines = lines;
-            window.read(diff);
-            assert_eq!(window.diff(), [SHOWING, CALLS, &words]);
-            let in_design = words.replace(&counts, "+12 −3");
-            assert!(design.contains(&in_design), "{in_design}");
+        for (reason, words) in reasons {
+            let told = told_of(FileStatus::Modified, FileLines::NoHunks(reason));
+            assert_eq!(told, words);
+            assert!(design.contains(words));
         }
+        let counts = "+10 −14";
+        let missing = |counts: &str| {
+            format!(
+                "Lines are missing here: {counts}. This step has more than can be shown at once."
+            )
+        };
+        let told = told_of(FileStatus::Modified, FileLines::TooMuch);
+        assert_eq!(told, missing(counts));
+        assert!(design.contains(&missing("+12 −3")));
     }
 
     /// It stands in a row of its own, because a path could have the same words in it.

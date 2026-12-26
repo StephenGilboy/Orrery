@@ -11,7 +11,7 @@ mod explanation;
 #[path = "panels/one_change.rs"]
 mod one_change;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use app::look;
 use app::panels::{Ask, DiffAsk, Panes};
@@ -24,7 +24,7 @@ use egui_kittest::{Harness, Node};
 use image::RgbaImage;
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
-use service::api::{PullRequestId, PullRequestState};
+use service::api::{PullRequestId, PullRequestState, StateError};
 
 use answers::{CALLS, Made, Making, pull_request_565};
 use changes::{after, step, wanted};
@@ -818,45 +818,37 @@ mod waiting {
     }
 
     #[test]
-    fn a_reason_is_read_out_and_its_marks_stand_as_their_numbers() {
-        let mut window = window(pull_request_565().state());
-        window.refuse(CommandError::NotKept(
-            service::api::StateError::Unavailable {
-                folder: "/turn\u{202e}ed".into(),
+    fn a_change_to_your_marks_that_cannot_be_kept_says_so_and_that_opening_again_can_help() {
+        let why = "This change to your marks can't be kept. Opening the pull request again can \
+                   help.";
+        let folder = || PathBuf::from("/data");
+        let reasons = [
+            StateError::Unavailable {
+                folder: folder(),
                 reason: "full".to_owned(),
             },
-        ));
-        let drawn = window.drawn();
-        let is_drawn = drawn
-            .iter()
-            .any(|(text, _)| text.contains("turn[U+202E]ed"));
-        assert!(is_drawn, "{drawn:?}");
-        let mut nodes = window.harness.root().children_recursive();
-        let node = nodes.find(|node| {
-            let told = node.value();
-            told.is_some_and(|told| told.contains("turn[U+202E]ed"))
-        });
-        assert_eq!(node.unwrap().accesskit_node().live(), Live::Polite);
-    }
-
-    #[test]
-    fn a_long_reason_is_cut_to_the_pane_and_whole_in_the_tree() {
-        let mut window = window(pull_request_565().state());
-        let folder = "/a/long/way/down".repeat(20);
-        let error = CommandError::NotKept(service::api::StateError::Unavailable {
-            folder: folder.clone().into(),
-            reason: "no room\nleft".to_owned(),
-        });
-        window.refuse(error);
-        let nodes = window.told();
-        let told = nodes.iter().find(|told| told.contains(&folder)).unwrap();
-        assert!(told.contains("no room[U+000A]left"), "{told}");
-        let drawn = window.drawn();
-        let line = drawn
-            .iter()
-            .find(|(text, _)| text.contains(&folder))
-            .unwrap();
-        assert!(line.1.max.x <= STEPS - 24.0 + 0.5 && line.1.height() < 20.0);
+            StateError::NewerSchema {
+                file: folder(),
+                version: 9,
+            },
+            StateError::SlotsChanged,
+        ];
+        let not_marked = pull_request_565().state();
+        let marked = after(&not_marked, Command::SetUnderstood(step(1)));
+        for (state, is_on) in [(not_marked, false), (marked, true)] {
+            for reason in reasons.clone() {
+                let mut window = window(state.clone());
+                window.click("Understood");
+                assert_eq!(window.asked().len(), 1);
+                window.refuse(CommandError::NotKept(reason));
+                assert!(window.tells(why));
+                let understood = format!("Understood {} of 3", u8::from(is_on));
+                assert!(window.tells(&understood));
+                let mut nodes = window.harness.root().children_recursive();
+                let node = nodes.find(|node| node.value().as_deref() == Some(why));
+                assert_eq!(node.unwrap().accesskit_node().live(), Live::Polite);
+            }
+        }
     }
 
     /// Only you mark a Step Understood.
