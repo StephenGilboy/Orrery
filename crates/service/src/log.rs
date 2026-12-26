@@ -1,4 +1,4 @@
-//! The log lines of the server (FU-0033). Standard output belongs to the protocol.
+//! The log lines of a program, the app or the server for Claude (FU-0033, D-106).
 
 use std::io::Write;
 use std::sync::{Mutex, PoisonError};
@@ -7,7 +7,16 @@ use log::kv::{Error, Key, Value, VisitSource};
 use log::{LevelFilter, Log, Metadata, Record};
 
 /// The crates of the workspace. Others write to the log too, and what they say isn't known.
-const OURS: [&str; 6] = ["core_rules", "git", "index", "mcp", "service", "store"];
+const OURS: [&str; 8] = [
+    "app",
+    "core_rules",
+    "git",
+    "index",
+    "mcp",
+    "orrery",
+    "service",
+    "store",
+];
 
 /// Writes every line of ours to this from now on, one each. Only the first call counts.
 ///
@@ -31,7 +40,7 @@ impl Log for Lines {
     fn log(&self, record: &Record<'_>) {
         if self.enabled(record.metadata()) {
             let mut out = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            // If nobody reads it any more, the server can still answer.
+            // If nobody reads it any more, the program still runs.
             let _ = out.write_all(line(record).as_bytes());
         }
     }

@@ -1,5 +1,5 @@
 //! The panes beside the map, drawn with no display and against answers written in the test. The
-//! first real call is APP-0005.
+//! real service is in walkthrough.rs.
 #![cfg(test)]
 
 #[path = "panels/answers.rs"]

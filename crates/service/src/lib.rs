@@ -4,6 +4,7 @@ pub mod api;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 pub mod folder;
+pub mod log;
 pub mod open;
 pub mod snapshot;
 pub mod socket;

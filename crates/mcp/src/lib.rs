@@ -8,7 +8,8 @@
 
 pub mod app;
 pub mod content;
-pub mod log;
 pub mod server;
 pub mod settings;
 pub mod tools;
+
+pub use service::log;
