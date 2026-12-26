@@ -3,6 +3,7 @@ id: PLAT-0007
 context: Platform
 epic: PLAT
 title: Review verdicts and the squash message
+status: done
 type: platform
 wave: 3
 branch: story/PLAT-0007-squash-message
