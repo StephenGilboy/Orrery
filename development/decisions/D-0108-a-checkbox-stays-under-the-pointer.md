@@ -2,7 +2,7 @@
 
 If you press the checkbox of a change, by mouse, by key or through the accessibility tree, the diff stays scrolled as it is. A line that was remembered from further down or up, such as that of `Next change`, `Previous change` or `Whole file`, isn't remembered any more. What is at the top then is.
 
-The diff moves all the same in three cases. If it has too few lines left to be scrolled that far, it moves by as little as it takes. A checkbox that isn't in view comes into view first. And if the lines of an earlier choice are still on their way, the diff may move when they come.
+The diff moves all the same in three cases. If it has too few lines left to be scrolled that far, it moves by as little as it takes. A checkbox that isn't wholly in view comes into view first. And if the lines of an earlier choice are still on their way, the diff may move when they come.
 
 A press of Space on the map and `Whole file` leave the remembered line as D-102 has it. This changes one sentence of D-102: hiding a change and showing it again leads back to the line that was at the top, and no longer to a remembered one that wasn't.
 
