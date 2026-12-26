@@ -35,7 +35,6 @@ Still chunks:
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
-| Groups of Packages | CORE, then APP | Packages are grouped into Applications under your names | Slice 1a draws 32 Blocks and the root. Packages get a new place once | Open question 6 |
 | The zoom | APP | One camera move from the System into a Function and back, with the way you came in view | It replaces the three Plates of slice 1a. Colours, labels and the accessibility work carry over. A mouse has to be able to move the zoomed map sideways, not only turn it (FU-0086). The names of Plates go with the Plates (FU-0089) | What Stephen’s walk of #565 says about the camera. How a drag turns and how it moves |
 
 ### Milestone 1b: show what it reaches

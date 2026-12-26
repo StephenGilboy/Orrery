@@ -29,13 +29,13 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [CORE-0010](../stories/CORE-0010-inside-a-function.md) | The model of the inside of a Function | CORE-0001 |
 | [CORE-0011](../stories/CORE-0011-the-inside-before-and-after.md) | The inside of a Function, before and after | CORE-0010 |
 | [CORE-0012](../stories/CORE-0012-the-steps-in-place.md) | Where the steps inside a Function stand. Waits for Stephen’s walk of #565 | CORE-0011 |
+| [CORE-0013](../stories/CORE-0013-packages-in-applications.md) | Packages in Applications | CORE-0001 |
 
 Still chunks:
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
-| Groups of Packages | CORE, then APP | Packages are grouped into Applications under your names | Slice 1a draws 32 Blocks and the root. Packages get a new place once | Open question 6 |
-| The Scene of the zoom | CORE | Each level holds the next, and everything in it has one place that it keeps | The Scene is a tree, and the slot table is keyed by parent and child (D-61). The inside of a Function has its places in D-122. #538, with 64 Files, is one of its cases: on the map of slice 1a it can’t be read at its first view (FU-0084) | Open question 6. Which Functions an open Application shows: all of them, or those that changed. How a Function keeps its place when Entry points come between it and its Application in Zoom 2. The Orchestrator decides |
+| The Scene of the zoom | CORE | Each level holds the next, and everything in it has one place that it keeps | The Scene is a tree, and the slot table is keyed by parent and child (D-61). The inside of a Function has its places in D-122. #538, with 64 Files, is one of its cases: on the map of slice 1a it can’t be read at its first view (FU-0084). The first level has the groups of D-123 and D-124; its cubes get a new place once | What Stephen’s walk of #565 says about the map. Which Functions an open Application shows: all of them, or those that changed. How a Function keeps its place when Entry points come between it and its Application in Zoom 2. The Orchestrator decides |
 
 ### Milestone 1b: show what it reaches
 

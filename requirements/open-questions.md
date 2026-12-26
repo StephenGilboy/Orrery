@@ -1,11 +1,10 @@
 # Open questions
 
-Sixteen things are not decided. Only question 17 is needed for slice 1a, and it is yours at hand-over. Questions 1 to 4 were closed on Dec 23, 2026 as D-27 to D-30. The others keep their numbers.
+Fifteen things are not decided. Only question 17 is needed for slice 1a, and it is yours at hand-over. Questions 1 to 4 were closed on Dec 23, 2026 as D-27 to D-30, and question 6 on Dec 26, 2026 as D-123. The others keep their numbers.
 
 | No. | Question | Who decides | Needed before |
 | --- | --- | --- | --- |
 | 5 | Open pull requests. Fetching one needs the network and, for a private repository, a credential. Slice 1a handles merged pull requests and any two local Commits. | You, because it touches credentials | Milestone 1b |
-| 6 | How to group Packages into Applications and Libraries under the names you use. Counterpoint is two crates and a package, and slice 1a draws them as three Blocks among 33. Proposed: the 12 named in Polyphony’s Glossary, one group of shared Packages, and the root. | The Orchestrator proposes, you confirm | Milestone Zoom 1 |
 | 7 | Renamed and moved Functions. Slice 1a shows them as one removed and one added. | The Orchestrator | Milestone 1b |
 | 8 | Where the rules for crossing from TypeScript into Rust and across a Worker binding live: built in, or in the per-Repository settings. | The Orchestrator | Milestone 1b |
 | 9 | Handing the app to anyone else. A signed macOS build needs a paid Apple developer account. Running from source needs nothing. | You, because it costs money | Only if the app is distributed |
