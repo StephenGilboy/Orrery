@@ -304,6 +304,36 @@ fn after_next_change_the_whole_file_shows_its_first_line_with_the_file_around() 
     assert_eq!(window.first(), (201, 0.0));
 }
 
+/// `Next change` remembers its line, though the diff of one change fits in the pane. With more
+/// lines around, going there would take the checkbox from under the pointer (FU-0072).
+#[test]
+fn a_checkbox_that_is_pressed_in_view_stays_where_it_is() {
+    let making = eight();
+    for by_key in [false, true] {
+        let mut window = window_with(&making);
+        window.click("Next change");
+        window.serve_diff(&making);
+        let (last, _) = window.boxes().pop().unwrap();
+        let before = window.checkbox(&last).rect();
+        if by_key {
+            window.checkbox(&last).focus();
+            window.harness.run();
+            window.press(Key::Space);
+        } else {
+            window.checkbox(&last).click();
+            window.harness.run();
+        }
+        window.serve_diff(&making);
+        assert_eq!(shown(&window, &making), [0, 7]);
+        assert_eq!(window.checkbox(&last).rect(), before, "{by_key}");
+        // The same again leads back.
+        window.checkbox(&last).click();
+        window.harness.run();
+        window.serve_diff(&making);
+        assert_eq!(window.checkbox(&last).rect(), before);
+    }
+}
+
 #[test]
 fn another_width_or_height_keeps_the_line_at_the_top() {
     let long = "word ".repeat(20);
