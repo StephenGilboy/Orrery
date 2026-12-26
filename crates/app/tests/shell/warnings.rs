@@ -368,6 +368,8 @@ fn a_pull_request_that_is_there_before_its_repository_is_warned_of_as_one_of_it(
     let asked = window.open_row(ROW_128);
     window.pull_request(asked, Ok(state));
     window.repository(repository, "/code/copy", Ok(()));
+    let asked = window.list_asked();
+    window.list(asked, Ok(commits(30)));
     assert!(window.is_on("#565"));
     assert!(window.says(FULL));
     window.click(DISMISS);

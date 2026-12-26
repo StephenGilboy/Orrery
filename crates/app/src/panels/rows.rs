@@ -258,7 +258,11 @@ impl Rows {
                 let happened = file.and_then(|file| words::happened(&file.status));
                 happened.unwrap_or_default().into()
             }
-            Item::NoLines(_, reason) => words::no_lines(reason).into(),
+            Item::NoLines(file, reason) => {
+                let file = diff.files.get(file);
+                file.map_or_else(String::new, |file| words::no_lines(reason, &file.status))
+                    .into()
+            }
             Item::Change { file, change } => {
                 let Some(file) = diff.files.get(file) else {
                     return "".into();

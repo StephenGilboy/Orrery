@@ -391,16 +391,19 @@ fn write_narration(narration: &Narration, fonts: &mut Fonts, ui: &mut Ui) {
     label.widget_info(|| WidgetInfo::labeled(Role::Label, true, &told));
 }
 
-/// Why the last command was refused, on one line.
+/// Why the last command was refused, on one row or, in a narrow pane, on two.
 fn write_refusal(panes: &mut Panes, ui: &mut Ui) {
     let (room, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     let Some(reason) = &panes.refusal else {
         return;
     };
     let job = panes.fonts.small.drawn(ui, reason, look::REMOVED_TEXT);
+    let job = fit(job, room.width(), 2);
     let mut place = ui.new_child(UiBuilder::new().max_rect(room));
-    place.add_space(6.0);
-    let line = write(&mut place, fit(job, room.width(), 1), &told(reason));
+    if ui.painter().layout_job(job.clone()).rows.len() == 1 {
+        place.add_space(6.0);
+    }
+    let line = write(&mut place, job, &told(reason));
     ui.ctx().accesskit_node_builder(line.id, |node| {
         node.set_live(Live::Polite);
     });

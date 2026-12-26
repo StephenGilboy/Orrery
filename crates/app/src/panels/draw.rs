@@ -137,7 +137,7 @@ pub(super) fn small_checkbox_width(ui: &Ui, name: &str) -> f32 {
 }
 
 /// Whether it was pressed just now. A key that is held down presses it once.
-pub(super) fn is_pressed(ui: &Ui, response: &Response) -> bool {
+pub(crate) fn is_pressed(ui: &Ui, response: &Response) -> bool {
     let is_repeated = |event: &Event| match event {
         Event::Key {
             key: Key::Space | Key::Enter,
