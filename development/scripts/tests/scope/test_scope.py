@@ -108,6 +108,7 @@ class EveryStory(ScopeCase):
             f"{BACKLOG}/followups/README.md", f"{BACKLOG}/followups/FU-79-a.md", f"{BACKLOG}/followups/a/FU-0079-a.md",
             f"{BACKLOG}/plans/TEMPLATE.md", f"{BACKLOG}/epics/CORE.md", "development/learning/lessons/TEMPLATE.md",
             "development/learning/asks.md", "development/decisions/README.md", "development/decisions/D-0107-a.md.py",
+            "development/decisions/D-0107-a/b.md", f"{BACKLOG}/followups/FU-0079-A.md",
             "docs/GLOSSARY.md", "development/plan.md", "AGENTS.md",
         )
         self.assert_outside(*changed, refused=changed)
@@ -131,12 +132,12 @@ class Cargo(ScopeCase):
         return ("--manifest", self.write("before.toml", before), self.write("after.toml", after))
 
     def test_given_a_crates_manifest_inside_the_paths_then_the_two_files_of_the_workspace_pass(self):
-        self.assert_passes(MANIFEST, "Cargo.lock", "Cargo.toml", args=self.both())
+        self.assert_passes(MANIFEST, OWN, "Cargo.lock", "Cargo.toml", args=self.both())
 
     def test_given_no_such_manifest_then_they_are_refused(self):
         workspace = ("Cargo.lock", "Cargo.toml")
         self.story("crates/core/**", "spikes/**")
-        for other in ("crates/core/a.rs", "crates/core/src/Cargo.toml", "spikes/ui/Cargo.toml"):
+        for other in ("crates/core/a.rs", "crates/core/src/Cargo.toml", "crates/core/Cargo.toml.bak", "spikes/ui/Cargo.toml"):
             with self.subTest(other):
                 self.assert_outside(other, *workspace, refused=workspace, args=self.both())
         manifest = "crates/git/Cargo.toml"

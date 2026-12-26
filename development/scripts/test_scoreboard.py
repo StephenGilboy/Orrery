@@ -68,7 +68,7 @@ class Scoreboard(unittest.TestCase):
                 pr(3, "feat(CORE-0001): model", "OPEN"),
                 pr(4, "docs: merged", files=owner),
                 pr(5, "docs: not a story", "OPEN"),
-                pr(6, "feat(PLAT-0002): lint", "OPEN", (("check.sh", 1, 0),)),
+                pr(6, "feat(PLAT-0002): lint", "OPEN", (("a.rs", 1, 0), ("check.sh", 1, 0))),
                 pr(8, "feat(PLAT-0002): rules", "OPEN", (("development/gate/settings.py", 1, 0),)),
                 pr(9, "feat(PLAT-0002): lists", "OPEN", (("clippy.toml", 1, 0),)),
                 pr(10, "feat(PLAT-0002): Rust", "OPEN", (("rust-toolchain.toml", 1, 0),)),
@@ -132,6 +132,7 @@ class Scoreboard(unittest.TestCase):
             for path, text in {
                 "development/backlog/stories/CORE-0001-a.md": "---\ntitle: a\nstatus: done\n---\n",
                 "development/backlog/stories/CORE-0002-b.md": "---\ntitle: b\n---\n\nA story that is done says:\nstatus: done\n",
+                "development/backlog/stories/CORE-0003-c.md": "---\ntitle: c\n---\n",
                 "development/backlog/plans/TEMPLATE.md": "x",
                 "development/backlog/followups/FU-0001-x.md": "x",
                 "development/learning/lessons/TEMPLATE.md": "x",
@@ -146,7 +147,7 @@ class Scoreboard(unittest.TestCase):
             self.assertEqual(found["plans"], {})
             self.assertEqual(found["asks"], [["2027-01-01", "a \\| b", "task", ""]])
             text = scoreboard.board(found, [], [], NOW)
-            self.assertEqual(value(text, "Merged"), "1 of 2")
+            self.assertEqual(value(text, "Merged"), "1 of 3")
             self.assertEqual(value(text, "Follow-ups filed"), "1")
             self.assertEqual(value(text, "Lessons written"), "2")
             (root / "development/learning/asks.md").write_text("| A |\n| --- |\n| 2027-01-01 | short | task |\n", encoding="utf-8")

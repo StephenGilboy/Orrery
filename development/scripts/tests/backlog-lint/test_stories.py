@@ -139,8 +139,10 @@ class Fields(BacklogCase):
 
 class References(BacklogCase):
     def test_given_an_id_twice_in_depends_on_then_it_is_named_once(self):
-        self.story(WINDOW, depends_on="[CORE-0001, CORE-0002, CORE-0001, CORE-0001]")
-        self.assert_found(f"{WINDOW}: depends_on names CORE-0001 twice")
+        for depends_on in ("[CORE-0001, CORE-0001]", "[CORE-0001, CORE-0002, CORE-0001, CORE-0001]"):
+            with self.subTest(depends_on):
+                self.story(WINDOW, depends_on=depends_on)
+                self.assert_found(f"{WINDOW}: depends_on names CORE-0001 twice")
 
     def test_given_a_dependency_on_no_story_then_it_is_named(self):
         self.story(WINDOW, depends_on="[CORE-0001, GIT-0009]")
