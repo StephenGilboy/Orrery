@@ -114,7 +114,7 @@ impl Rows {
             rows.push(diff, Item::Path(file), widths, &mut sizes);
             let happened = words::happened(&its.status);
             let paths = its.path.as_str().len() + happened.as_ref().map_or(0, String::len);
-            let names = (0..its.changes.len()).map(|change| words::change(its, change).0);
+            let names = (0..its.changes.len()).map(|change| words::change(&its.changes, change).0);
             let names: usize = names.map(|name| name.len() + LINE).sum();
             left = left.map(|left| left.saturating_sub(paths + names));
             if happened.is_some() {
@@ -267,7 +267,7 @@ impl Rows {
                 let Some(file) = diff.files.get(file) else {
                     return "".into();
                 };
-                match words::change(file, change) {
+                match words::change(&file.changes, change) {
                     ("", words) => words.into(),
                     (name, words) => format!("{name}{BESIDE}{words}").into(),
                 }

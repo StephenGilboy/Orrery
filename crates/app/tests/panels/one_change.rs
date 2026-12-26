@@ -11,6 +11,7 @@ const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
 const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
 const READING: &str = "Reading the diff";
 
+mod named;
 mod place;
 
 /// A File of so many changed Functions, `one_0` and so on, each with a line for another. All that
@@ -126,7 +127,8 @@ impl Window {
 
     /// The top of what is scrolled.
     fn top(&self) -> f32 {
-        self.button("Next change").rect().max.y + 12.0
+        // Below the row for the name of a change.
+        self.button("Next change").rect().max.y + NAME + 12.0
     }
 
     /// This key goes down and stays there for so many frames, as the system tells it.
@@ -1026,7 +1028,7 @@ mod security {
             .iter()
             .filter(|(text, _)| text.starts_with("xxx"))
             .collect();
-        assert!(its.len() > 40, "{}", its.len());
+        assert!(its.len() > 38, "{}", its.len());
         let lines_drawn = drawn.iter().filter(|(text, _)| text == "+1 −1").count();
         assert_eq!(lines_drawn, 1, "only the first row has them");
         assert!(its.iter().all(|(_, place)| place.max.x < lines.min.x));

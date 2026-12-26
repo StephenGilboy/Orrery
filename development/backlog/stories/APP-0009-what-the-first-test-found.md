@@ -3,6 +3,7 @@ id: APP-0009
 context: app
 epic: APP
 title: What the first test of the window found
+status: done
 type: shell
 wave: 12
 branch: story/APP-0009-what-the-first-test-found

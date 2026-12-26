@@ -103,13 +103,11 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
     draw::set_up(&mut ui);
     ui.painter().rect_filled(room, 0, look::PANE);
     let mut pressed = Vec::new();
-    let is_of_before = diff.is_reading && matches!(diff.diff, Read::Done(..));
     let end = bar::show(
         &mut ui,
         room,
-        &diff.choice,
-        diff.is_whole_file,
-        is_of_before,
+        diff,
+        &mut fonts.code,
         &mut stops,
         &mut pressed,
     );
@@ -366,7 +364,7 @@ impl Shown<'_> {
             && let Some(file) = self.diff.files.get(file)
         {
             left = self.columns.name;
-            name_ends = words::change(file, change).0.len();
+            name_ends = words::change(&file.changes, change).0.len();
             if row.number == row.first {
                 let lines = lines_of(file, change);
                 let end = place.width() - SIDE;
@@ -418,7 +416,7 @@ impl Shown<'_> {
 /// A change in one line, such as `claims_for_routed, body changed, +3 −8`.
 fn told_change(file: &FileDiff, change: usize) -> String {
     let lines = lines_of(file, change);
-    match words::change(file, change) {
+    match words::change(&file.changes, change) {
         ("", words) => format!("{words}, {lines}"),
         (name, words) => format!("{}, {words}, {lines}", told_start(name)),
     }

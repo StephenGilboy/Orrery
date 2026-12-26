@@ -1,12 +1,14 @@
 //! The bar above the diff: how many changes are shown, and the buttons to go through them.
 
 use egui::accesskit::Live;
+use egui::text::TextFormat;
 use egui::{Id, Rect, Ui, UiBuilder, pos2, vec2};
 
-use super::choice::Choice;
-use super::diff::Pressed;
+use super::diff::{Pressed, SIZE};
 use super::draw::{self, Look, fit, plain, write};
-use super::words;
+use super::letters::{Letters, told_start};
+use super::scroll::ROW;
+use super::{DiffPane, Read, words};
 use crate::look;
 
 /// What stays free at the sides, above it and below it.
@@ -16,16 +18,19 @@ const GAP: f32 = 8.0;
 const WHOLE_FILE: &str = "Whole file";
 
 /// Draws it at the top of the room and gives where it ends. A Step in which nothing can be hidden
-/// has only `Whole file`, and says when its diff is read anew.
+/// has only `Whole file`, and says when its diff is read anew. In any other there is room for the
+/// name of a change, whether or not one stands there, so that nothing below it moves.
 pub(super) fn show(
     ui: &mut Ui,
     room: Rect,
-    choice: &Choice,
-    is_whole_file: bool,
-    is_reading: bool,
+    diff: &DiffPane,
+    letters: &mut Letters,
     stops: &mut Vec<Id>,
     pressed: &mut Vec<Pressed>,
 ) -> f32 {
+    let choice = &diff.choice;
+    let is_whole_file = diff.is_whole_file;
+    let is_reading = diff.is_reading && matches!(diff.diff, Read::Done(..));
     let has_choice = choice.is_there();
     let count = if has_choice {
         words::showing(choice.shown(), choice.count())
@@ -88,7 +93,36 @@ pub(super) fn show(
         stops.push(checkbox.id);
         pressed.extend(draw::is_pressed(ui, &checkbox).then_some(Pressed::WholeFile));
     }
+    if has_choice {
+        let row = Rect::from_min_size(pos2(inside.min.x, top), vec2(inside.width(), ROW));
+        if let Some([name, said]) = choice.only_name() {
+            write_name(&mut part(ui, row, "name"), letters, name, said);
+        }
+        top += ROW + GAP;
+    }
     top + SIDE - GAP
+}
+
+/// What two texts together can be wider than each by itself, since egui rounds both.
+const ROUNDED: f32 = 1.0;
+
+/// The name of the only change that is shown, in the letters and colours of its own row (D-112).
+fn write_name(ui: &mut Ui, letters: &mut Letters, name: &str, said: &str) {
+    let width = ui.available_width();
+    let said_job = plain(said, look::code(SIZE), look::SECONDARY_TEXT);
+    let left = width - ui.painter().layout_job(said_job).size().x - ROUNDED;
+    let mut job = letters.end(ui, name, look::TEXT, left);
+    let format = TextFormat::simple(look::code(SIZE), look::SECONDARY_TEXT);
+    job.append(said, 0.0, format);
+    ui.add_space(2.0);
+    let line = write(
+        ui,
+        fit(job, width, 1),
+        &format!("{}{said}", told_start(name)),
+    );
+    ui.ctx().accesskit_node_builder(line.id, |node| {
+        node.set_live(Live::Polite);
+    });
 }
 
 /// A place in the bar with an id of its own, so that what has the focus in it keeps that.
