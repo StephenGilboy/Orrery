@@ -4,7 +4,7 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 
 ## Layout, at 1440 by 900
 
-- A top bar, 60 high: the Repository's name, a tag with the number (`PR #565`), the base and head as short ids (`ca7b004 → bafd109`), and at the right the button “Pick another pull request”.
+- A top bar, 60 high: the Repository's name, a tag with the number (`PR #565`), the base and head as short ids (`ca7b004 → bafd109`), and at the right the buttons “Diagnostics” and “Pick another pull request”.
 - Under it three panes: steps 420 wide on the left, the map 580 in the middle, the diff 440 on the right. A wider window gives its extra width to the map and the diff, as 580 to 440. A narrower one takes it from them the same way, and the steps never have more than 40% of it (D-97).
 
 **Steps pane**, top to bottom: the title. Three tiles, Code, Tests and Paper trail, each with its number of Files and lines, `+10 −14`. One line of totals, with the number of problems if there are any. “Step 1 of 3” and “Understood 0 of 3” over a bar with one segment per Step. The step list, each row with its number, its title and what it holds, the current one tinted. The Narration, under a “generated” label, or the message of D-56 with a button that copies it. At the bottom the buttons “Back”, “Next step” (the main one) and “Understood”.
@@ -105,13 +105,13 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 
 ## The bar
 
-- The name is 17 high. After it come the number on the tile's background, 24 high, and the two short ids, both 12 high in the colour of secondary text. A Pull request without a number has no tag. A name that is too long is cut with `…`, but keeps 120: where that doesn't fit, the ids go first and then the tag. The button is always whole.
-- Tab goes from the steps to the map, the diff and then the button. The steps have the focus when a Pull request opens and when you come back to it from the list. The rest is as you left it.
+- The name is 17 high. After it come the number on the tile's background, 24 high, and the two short ids, both 12 high in the colour of secondary text. A Pull request without a number has no tag. A name that is too long is cut with `…`, but keeps 120: where that doesn't fit, the ids go first and then the tag. The buttons, `Diagnostics` and `Pick another pull request`, are whole in a window at least 352 wide.
+- Tab goes from the steps to the map, the diff and then the two buttons. The steps have the focus when a Pull request opens and when you come back to it from the list. The rest is as you left it.
 - The map goes to the Marker's Step whoever moved it. What you selected on it stays when anything else changes, such as a new Narration.
 
 ## What went wrong beside the Pull request
 
-- Under the bar, on the tile's background, stands one sentence at a time (D-103), with `and 2 more` in the colour of secondary text if there are others, and the button `Dismiss until the next start` at the right. The panes have what is left. With no room for 260 beside the button, it goes below the sentence. The sentence has four rows at most, and the accessibility tree has all of it. A screen reader says it when it appears.
+- Under the bar, on the tile's background, stands one sentence at a time (D-103), with `and 2 more` in the colour of secondary text if there are others, and the button `Dismiss until the next start` at the right. The panes have what is left. With no room for 260 beside the button, it goes below the sentence. Where the window has no room for the count and the whole button, the count is left out. The sentence has four rows at most, and the accessibility tree has all of it. A screen reader says it when it appears.
 - They come in this order. A Pull request without a number has the first letters of its id in place of `#565`.
 
 | What | Words |
@@ -124,12 +124,27 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 - The reason is that of the system or of SQLite, or `a newer Orrery made it` or `another Orrery is changing it`. The second and the third row are one sentence after the other if both are so.
 - Tab goes from the bar's buttons to this one and then to the steps, which have the focus when the Pull request opens. When the last sentence is dismissed the steps get it.
 
+## The diagnostics
+
+- The button `Diagnostics`, in the bar of a Pull request and of the list, shows them in place of what is below the bar (D-103). The bar has the Repository's name and the one button `Close` then, with the focus. `Close` and Escape lead back, and what was below is as you left it. A key that is held down counts once.
+- In a column of 1,200 stand the title `Diagnostics`, `The last pull request that opened: ca7b004 → bafd109`, a row for each stage of that opening, how many problems there were, and the problems. The numbers are those of the log (D-94).
+
+| Stage | Its counts |
+| --- | --- |
+| Comparing the commits | 10 files, 14 hunks |
+| Reading the functions | 12 parsed, 3400 from the cache |
+| Making the steps and the map | 3 steps, 9 changed functions, 60 blocks |
+
+- The time stands between the two, in the code font and aligned at its right, such as `45 ms`, or `under 1 ms`. In the accessibility tree a row is such as `Comparing the commits: 45 ms, 10 files, 14 hunks`.
+- A problem has a row 42 high: where it was, in the code font, and under it what happened, with `, 3 times` if it happened more than once. A text too long for its row is cut at its end with `…`, but how often stays. In the accessibility tree they are a list, `Problems`, with those in view, such as `old/data: its name is not UTF-8, 3 times`, of at most 10,000 letters for each part. Tab goes from `Close` to the list, and there Up, Down, Page Up and Page Down scroll it as they do the diff.
+- With no problem it says `Nothing was left out.`, before any opening `No pull request was opened since Orrery started.`, and until the answer is there `Reading the last run`. A screen reader says the last two when they appear.
+
 ## The first screen, the list and the opening screen
 
 The board has none of them. D-97 has the words and why each is as it is.
 
 - **The first screen** has, in a column of 560 whose top is a third of the way down, the title `Orrery`, the line `Orrery reads a git checkout on this Mac. It never changes it.` and the main button `Open a repository`, which has the focus. Under the button stands what is opening, or why a folder can't be opened. The button works while one opens.
-- **The list** has the bar of the layout above it, with the Repository's name, 17 high, and the button `Open another repository`. A name that is too long is cut with `…`, and the button stays whole. Below, in a column of 880, stand the title `Pick a pull request`, the field with the button `Open` beside it, what goes on or went wrong, and a row for each Commit, 40 high: `#565`, the title and the first seven letters of the id. A Commit without a number has none. A title that is too long is cut before the id. The selected row has the current Step's tint and at its left a bar in the colour of a done segment, 3 wide. If a Pull request is open, the bar at the top has the button `Back to #565` too, left of the other.
+- **The list** has the bar of the layout above it, with the Repository's name, 17 high, and the buttons `Diagnostics` and `Open another repository`. A name that is too long is cut with `…`, and the buttons stay whole. Below, in a column of 880, stand the title `Pick a pull request`, the field with the button `Open` beside it, what goes on or went wrong, and a row for each Commit, 40 high: `#565`, the title and the first seven letters of the id. A Commit without a number has none. A title that is too long is cut before the id. The selected row has the current Step's tint and at its left a bar in the colour of a done segment, 3 wide. If a Pull request is open, the bar at the top has the button `Back to #565` too, left of the others.
 - **The field** is 420 wide at the most and 37 high, and takes 200 letters. Above it stands, in the colour of secondary text, `Type a commit's id, or # and a pull request's number, or pick one of the newest`, which is also its name in the accessibility tree. It has the focus when you come to the list. Return and the button look for what it holds, and what you typed stays until a Pull request opens. With nothing in it the answer is that an id needs at least four characters. What you type is shown as egui draws it; the sentences about it show each odd character's number.
 - What goes on, such as `Opening /path`, has the colour of secondary text, and what went wrong that of a removed line's text. It takes four rows at most, and the accessibility tree has all of it. A screen reader says it when it appears. Of a path with more than 200 letters the last 199 are shown, after `…`.
 - **The opening screen** has, where the first screen has its title, `Opening #565`, the title on three rows at most if it is on the list, and the button `Back to the list`, which has the focus. Escape does the same.

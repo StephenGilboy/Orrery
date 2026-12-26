@@ -71,7 +71,6 @@ pub(super) fn show(shell: &mut Shell, ui: &mut Ui, room: Rect) -> Option<Press> 
 
     let below = room.with_min_y(top.max.y).shrink2(vec2(0.0, 20.0));
     let mut ui = ui.new_child(UiBuilder::new().max_rect(column(below, WIDTH)));
-    ui.shrink_clip_rect(room.with_min_y(top.max.y));
     ui.spacing_mut().item_spacing.y = 12.0;
     let width = ui.available_width();
     let title = plain(NAME, look::title(23.0), look::TEXT);
@@ -145,7 +144,6 @@ fn problems(ui: &mut Ui, fonts: &mut Fonts, scroll: &mut Scroll, problems: &[Pro
     let list = ui.interact(room, Id::unique("the problems"), sense);
     list.widget_info(|| WidgetInfo::labeled(Role::List, true, "Problems"));
     let all = problems.len() as f32 * ROW;
-    scroll.fit(all, room.height());
     for key in keys(ui, &[list.id]) {
         scroll.press(key);
     }

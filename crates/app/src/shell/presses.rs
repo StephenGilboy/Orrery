@@ -55,9 +55,9 @@ impl Shell {
     }
 
     /// Shows what is below the diagnostics again, if they are open. The focus goes to the button
-    /// that opened them, unless it is due to something else there.
+    /// that opened them, unless what called this has another place for it after that.
     pub(super) fn close_diagnostics(&mut self) {
-        if self.diagnostics.take().is_some() && self.focus_due.is_none() {
+        if self.diagnostics.take().is_some() {
             self.focus_due = Some(Focus::Diagnostics);
         }
     }

@@ -11,7 +11,7 @@ use service::map::BlockId;
 use super::draw::{BOX, Look, fit, focus_ring_at, write};
 use super::letters::{Letters, told, told_start};
 use super::place::Kept;
-use super::rows::{self, Item, LETTERS, Row, Rows, TAB, Widths};
+use super::rows::{self, Item, LETTERS, Row, Rows, Widths};
 use super::scroll::ROW;
 use super::{DiffPane, Panes, Read, bar, draw, is_focus_lost, words};
 use crate::look;

@@ -268,8 +268,12 @@ mod coming_and_going {
 
     #[test]
     fn a_key_that_is_held_down_opens_or_closes_it_once() {
-        for key in [Key::Space, Key::Enter] {
-            let mut window = with(&state_565());
+        let screens = [|| with(&state_565()), with_one_open];
+        for (key, screen) in [Key::Space, Key::Enter]
+            .into_iter()
+            .flat_map(|key| screens.map(|screen| (key, screen)))
+        {
+            let mut window = screen();
             window.tab_to(DIAGNOSTICS);
             window.asked();
             window.hold(key, 10);
@@ -430,6 +434,39 @@ mod many_problems {
         let asked = window.open_diagnostics();
         window.ran(asked, Some(run(many(100))));
         assert_eq!(window.problems()[0], "file 1: why 1");
+    }
+
+    #[test]
+    fn the_row_that_is_only_partly_in_view_is_drawn_too() {
+        let mut window = showing(run(many(100)));
+        let list = window.part(Role::List, "Problems");
+        let is_filled = |window: &Window| {
+            let problems = window.problems();
+            let [first, last] = [problems.first(), problems.last()].map(|row| {
+                let row = row.unwrap();
+                window.part(Role::ListItem, row)
+            });
+            first.min.y <= list.min.y && last.max.y > list.max.y
+        };
+        assert!(is_filled(&window));
+        window.press(Key::Tab);
+        window.press(Key::ArrowDown);
+        assert!(is_filled(&window));
+    }
+
+    #[test]
+    fn in_a_narrow_window_the_ids_are_whole_and_the_counts_are_cut() {
+        let mut window = showing(run(two()));
+        window.resize([420.0, 900.0]);
+        for counts in ["10 files", "12 parsed", "3 steps"] {
+            assert!(window.is_cut(counts), "{counts}");
+        }
+        for (text, place, _) in window.drawn() {
+            assert!(place.max.x <= 400.5, "{text} {place}");
+        }
+        window.resize([300.0, 900.0]);
+        assert!(!window.is_cut(WHICH));
+        assert!(window.place_of(WHICH).height() > 30.0);
     }
 
     #[test]

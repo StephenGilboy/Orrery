@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 use egui::accesskit::Live;
 use egui::text::LayoutJob;
 use egui::{Rect, Response, Sense, Ui, UiBuilder};
-use service::api::queries::LastRun;
 use service::api::{CommitId, HistoryEntry};
 
 use crate::look;
@@ -257,10 +256,9 @@ impl Shell {
     /// and it is due to them.
     fn focus(&mut self, main: &Response, rows: Option<&Response>) {
         match self.focus_due.take() {
-            Some(Focus::Main) => take_focus(main),
             Some(Focus::Rows) => take_focus(rows.unwrap_or(main)),
-            // The bar has had its turn.
-            Some(Focus::Diagnostics) | None => {}
+            Some(_) => take_focus(main),
+            None => {}
         }
     }
 
