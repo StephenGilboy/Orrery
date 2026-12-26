@@ -216,6 +216,7 @@ fn lines(
     }
     let choice = pane.choice.is_there().then_some(&pane.choice);
     let mut in_focus = None;
+    let mut is_switched = false;
     let area = pane.scroll.area(&mut ui, "diff pane");
     let output = area.show_viewport(&mut ui, |ui, view| {
         ui.set_width(room.width());
@@ -276,10 +277,13 @@ fn lines(
             if checkbox.clicked() {
                 checkbox.request_focus();
             }
-            if draw::is_pressed(ui, &checkbox) {
+            let is_pressed = draw::is_pressed(ui, &checkbox);
+            if is_pressed {
                 pressed.push(Pressed::Switch(id.clone()));
+                is_switched = true;
             }
-            if checkbox.gained_focus() {
+            // One can keep the focus and be scrolled away.
+            if is_pressed || checkbox.gained_focus() {
                 in_focus = Some([its.start, its.end].map(|row| row as f32 * ROW));
             }
             if place.intersects(room) {
@@ -290,9 +294,10 @@ fn lines(
         }
     });
     pane.scroll.drawn(&output);
-    // It is remembered until you scroll.
+    // It is remembered until you scroll or press a checkbox, which stays where it is then (D-108).
     let offset = pane.scroll.at();
-    pane.kept = pane.kept.take().filter(|kept| kept.offset == offset);
+    let kept = pane.kept.take().filter(|kept| kept.offset == offset);
+    pane.kept = kept.filter(|_| !is_switched);
     if let Some([top, end]) = in_focus {
         pane.scroll.show(top, end);
         ui.ctx().request_repaint();

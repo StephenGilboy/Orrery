@@ -101,7 +101,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 - A button is dim where it does nothing, and keeps the focus. Return does what Space does, and a key that is held down counts once (D-102).
 - Until the lines of a new choice are there, those of the one before stay, and the bar says `Reading the diff`. A screen reader says the sentence when it changes.
 - Another Step shows every change, whoever moved the Marker. `Whole file` stays as it is there, and in the next Pull request.
-- `Whole file` shows every line of the Files and not only those near a change. When it is pressed, a change is hidden or shown, or the pane gets another size, the line at the top stays where it is. If it isn't shown any more, the next line of its File that is stands there, else the last one, else the path. All of it is as near to that as the pane scrolls, and the line is remembered until you scroll (D-102).
+- `Whole file` shows every line of the Files and not only those near a change. When it is pressed, a change is hidden or shown, or the pane gets another size, the line at the top stays where it is. If it isn't shown any more, the next line of its File that is stands there, else the last one, else the path. All of it is as near to that as the pane scrolls, and the line is remembered until you scroll (D-102). A checkbox that you press stays where it is, as far as the pane scrolls (D-108).
 
 ## The bar
 
