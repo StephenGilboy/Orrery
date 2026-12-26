@@ -21,6 +21,10 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [APP-0011](../stories/APP-0011-map-and-diff-together.md) | The map and the diff lead to each other | APP-0010 |
 | [APP-0012](../stories/APP-0012-the-bar-names-what-is-selected.md) | The bar above the diff names what is selected on the map | APP-0011 |
 | [APP-0014](../stories/APP-0014-an-explanation-you-can-read.md) | An explanation you can read. From Stephen’s walk of #565 | APP-0012, MCP-0001 |
+| [APP-0015](../stories/APP-0015-about-this-pull-request.md) | About this pull request: its title and description in the window | APP-0014 |
+| [APP-0016](../stories/APP-0016-problems-where-they-matter.md) | Problems only where they matter | APP-0015 |
+| [APP-0017](../stories/APP-0017-files-and-functions-you-can-tell-apart.md) | Files and functions that you can tell apart | APP-0016 |
+| [APP-0018](../stories/APP-0018-fold-the-changes.md) | Fold the changes | APP-0017 |
 
 ## Later chunks
 
@@ -37,6 +41,12 @@ Still chunks:
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
 | The zoom | APP | One camera move from the System into a Function and back, with the way you came in view | It replaces the three Plates of slice 1a. Colours, labels and the accessibility work carry over. A mouse has to be able to move the zoomed map sideways, not only turn it (FU-0086). The names of Plates go with the Plates (FU-0089) | What Stephen’s walk of #565 says about the camera. How a drag turns and how it moves |
+
+### After the gate of Zoom 1: notes beside the code
+
+| Chunk | Epic | Outcome | Known | Decide first |
+| --- | --- | --- | --- | --- |
+| Notes beside the code | APP | You write a question for Claude or a note for the backlog beside code, and Claude's answer stands there. It needs the state file, the service and two or three tools of the Narrator too | D-135, and `development/design/comments-on-code.md` | How you point at code on the map of Zoom 1, and what the second walk says |
 
 ### Milestone 1b: show what it reaches
 
