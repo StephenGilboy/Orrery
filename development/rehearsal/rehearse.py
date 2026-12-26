@@ -26,6 +26,7 @@ import subprocess
 import sys
 import threading
 import time
+from itertools import zip_longest
 from pathlib import Path
 
 USUAL = "Library/Application Support/Orrery"
@@ -240,19 +241,16 @@ class Checkout:
             return []
         return self.git("cat-file", "blob", f"{self.commits[side]}:{path}").split("\n")
 
-    def changed(self, path):
-        """The removed and the added lines of a File, each as its number and its text."""
-        lines, old, new = {"-": [], "+": []}, 0, 0
-        in_hunk = False
-        for line in self.diff(["-U0"], path).split("\n"):
+    def lines(self, path):
+        """The changed lines of a File with three around them, in order, as `files_of_step` has them."""
+        lines, old, new, in_hunk = [], 0, 0, False
+        for line in self.diff(["-U3"], path).split("\n"):
             if start := re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", line):
                 old, new, in_hunk = int(start[1]), int(start[2]), True
-            elif in_hunk and line.startswith("-"):
-                lines["-"].append((old, line[1:]))
-                old += 1
-            elif in_hunk and line.startswith("+"):
-                lines["+"].append((new, line[1:]))
-                new += 1
+            elif in_hunk and line[:1] in ("-", "+", " "):
+                before, after = (old if line[0] != "+" else None), (new if line[0] != "-" else None)
+                lines.append((line[0], before, after, line[1:]))
+                old, new = old + (before is not None), new + (after is not None)
         return lines
 
 
@@ -311,20 +309,16 @@ def compare_with_git(server, checks, checkout, numbers):
         for path, lines in files.items():
             seen.append(path)
             count += len(lines)
-            got = {
-                "-": [(before, text) for mark, before, after, text in lines if mark == "-" and after is None],
-                "+": [(after, text) for mark, before, after, text in lines if mark == "+" and before is None],
-            }
-            if got != checkout.changed(path):
-                faults.append(f"the changed lines of {path} are not git's")
-            old, new = checkout.text("base", path), checkout.text("head", path)
-            for mark, before, after, text in lines:
-                if mark == " " and not old[before - 1 : before] == new[after - 1 : after] == [text]:
-                    faults.append(f"line {before} of {path} is not the one in the file")
+            wanted = checkout.lines(path)
+            if lines != wanted:
+                pairs = zip_longest(lines, wanted)
+                got, in_git = next(pair for pair in pairs if pair[0] != pair[1])
+                faults.append(f"{path} has {len(lines)} lines, git {len(wanted)}; the first to differ is "
+                              f"{short(got)}, in git {short(in_git)}")
         if not count:
             faults.append("it has no lines")
         what = f"step {number} has the {count} lines that git has, in {len(files)} files"
-        checks.that(what, not faults, "; ".join(faults[:5]))
+        checks.that(what, not faults, "; ".join(faults[:3]))
     checks.same("all steps together have each file that git has, once", sorted(seen), checkout.files())
     return contents, sizes
 
@@ -368,8 +362,8 @@ def check_reading(server, checks, checkout):
 
 def check_two_at_once(server, checks, program, data):
     """The Claude app may call two tools at once, and runs two servers."""
-    alone = [server.call("step", step=1), server.call("function_source", side="head", **FUNCTION)]
-    asked = [server.ask("step", step=1), server.ask("function_source", side="head", **FUNCTION)]
+    alone = [server.call("step", step=1), server.call("steps")]
+    asked = [server.ask("step", step=1), server.ask("steps")]
     checks.same("two calls at once get the answers they get alone", [server.told(id)[0] for id in asked], alone)
     second = Server(program, data)
     asked = [(server, server.ask("step", step=2)), (second, second.ask("step", step=2))]
@@ -538,6 +532,8 @@ def look_first(arguments):
 
 def rehearse(arguments, checks):
     program, data, repository = look_first(arguments)
+    built = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(program)))
+    print(f"trying  {program}, built {built}", flush=True)
     server = Server(program, data)
     check_tools(server, checks)
     wait_for(server, "No pull request was open", lambda answer, error: error != NOTHING_OPEN)
@@ -547,11 +543,11 @@ def rehearse(arguments, checks):
         raise CannotGoOn("nothing else would fit")
     checkout = Checkout(repository, id["base"], id["head"])
     checks.same("its base is the commit before it", id["base"], checkout.git("rev-parse", f"{id['head']}^1").strip())
+    check_two_at_once(server, checks, program, data)
     if arguments.pull_request == 538:
         check_parts(server, checks, checkout)
     else:
         check_reading(server, checks, checkout)
-        check_two_at_once(server, checks, program, data)
         told = check_writing(server, checks, Kept(data, repository, id), id)
         if arguments.restart:
             check_restart(server, checks, id, told)

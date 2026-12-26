@@ -100,7 +100,12 @@ cd ~/code/Orrery
 ./run.sh
 ```
 
-Orrery's window opens. Press **Open a repository** and choose the folder `polyphony`, which is beside Orrery's. Above the list type `#538` and press Return. After a few seconds it is open. If Orrery opens another pull request by itself, press **Pick another pull request** first.
+Orrery's window opens.
+
+- The first time, press **Open a repository** and choose the folder `polyphony`, which is beside Orrery's.
+- Later it opens by itself what was open last. Then press **Pick another pull request**.
+
+Either way you come to a list. In the field above it type `#538` and press Return. After a few seconds it is open.
 
 Then paste this into the new chat, and allow the tools when the app asks:
 
