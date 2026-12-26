@@ -12,6 +12,8 @@ pub const SECONDARY_TEXT: Color32 = Color32::from_rgb(0x4A, 0x55, 0x65);
 pub const PANE: Color32 = Color32::WHITE;
 /// The background of a tile on a pane.
 pub const TILE: Color32 = Color32::from_rgb(0xF3, 0xF5, 0xF7);
+/// Behind the code in an explanation, which stands on a tile.
+pub const CODE: Color32 = Color32::from_rgb(0xE3, 0xE8, 0xEE);
 /// The main button of a pane.
 pub const MAIN_BUTTON: Color32 = Color32::from_rgb(0xB9, 0x3F, 0x0B);
 /// Behind the current Step in the list.
@@ -54,13 +56,18 @@ pub const REMOVED: Color32 = Color32::from_rgb(0xFB, 0xE3, 0xDF);
 pub const REMOVED_TEXT: Color32 = Color32::from_rgb(0x8A, 0x1C, 0x0E);
 
 const TITLES: &str = "titles";
+const SEMIBOLD: &str = "semibold";
 
-/// The three fonts: Inter for text, JetBrains Mono for code and Space Grotesk for titles.
+/// The fonts: Inter for text, in two weights, JetBrains Mono for code and Space Grotesk for titles.
 pub fn fonts() -> FontDefinitions {
-    let files: [(&str, &[u8]); 3] = [
+    let files: [(&str, &[u8]); 4] = [
         (
             "Inter",
             include_bytes!("../../assets/fonts/Inter-Regular.ttf"),
+        ),
+        (
+            "Inter SemiBold",
+            include_bytes!("../../assets/fonts/Inter-SemiBold.ttf"),
         ),
         (
             "JetBrains Mono",
@@ -82,6 +89,10 @@ pub fn fonts() -> FontDefinitions {
             ["Inter", "JetBrains Mono", "Space Grotesk"],
         ),
         (
+            FontFamily::Name(SEMIBOLD.into()),
+            ["Inter SemiBold", "JetBrains Mono", "Space Grotesk"],
+        ),
+        (
             FontFamily::Monospace,
             ["JetBrains Mono", "Inter", "Space Grotesk"],
         ),
@@ -97,9 +108,14 @@ pub fn fonts() -> FontDefinitions {
     fonts
 }
 
-/// Text, 13 to 14.5 points high on a pane.
+/// Text, 12 to 15 points high on a pane.
 pub fn text(size: f32) -> FontId {
     FontId::proportional(size)
+}
+
+/// What stands out in an explanation: its headline, its labels and single words.
+pub fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
 }
 
 /// Code, paths, names and counts.

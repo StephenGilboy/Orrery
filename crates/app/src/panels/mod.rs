@@ -7,7 +7,9 @@ mod bar;
 mod choice;
 mod diff;
 pub(crate) mod draw;
+mod explanation;
 pub(crate) mod letters;
+mod marks;
 mod place;
 mod rows;
 pub(crate) mod scroll;
@@ -26,6 +28,7 @@ use service::steps::StepNumber;
 use crate::look;
 use choice::Choice;
 use diff::Pressed;
+use explanation::Explanation;
 use letters::Letters;
 use place::Kept;
 use scroll::Scroll;
@@ -76,6 +79,8 @@ struct Fonts {
     text: Letters,
     title: Letters,
     code: Letters,
+    /// Those of a Narration, and what was last made of one.
+    explanation: Explanation,
 }
 
 /// What the steps pane keeps from one frame to the next.
@@ -202,6 +207,7 @@ impl Panes {
                 text: Letters::new(look::text(14.0)),
                 title: Letters::new(look::title(23.0)),
                 code: Letters::new(look::code(diff::SIZE)),
+                explanation: Explanation::new(),
             },
             steps: StepsPane {
                 is_focus_due: true,

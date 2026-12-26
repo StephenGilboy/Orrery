@@ -4,7 +4,8 @@ use super::WalkError;
 
 /// The explanation of a Step in plain language. It was always generated, and says so.
 ///
-/// Its text can hold anything, markup too, so it is shown as plain text and never logged.
+/// Its text can hold anything. The window reads a few marks in it, such as `**`, and shows any
+/// other markup and every link as typed (D-126). It is never logged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RawNarration", into = "RawNarration")]
 pub struct Narration {
