@@ -20,6 +20,15 @@ fn drawn(
     draw: impl Fn(&Painter, &Camera, &Front<'_>),
 ) -> Vec<(String, [Pos2; 4])> {
     let camera = Camera::whole(scene, angle, Camera::distance(scene), PANE);
+    drawn_by(scene, &camera, draw)
+}
+
+/// The same as this camera sees it.
+fn drawn_by(
+    scene: &Scene,
+    camera: &Camera,
+    draw: impl Fn(&Painter, &Camera, &Front<'_>),
+) -> Vec<(String, [Pos2; 4])> {
     let context = Context::default();
     context.set_fonts(look::fonts());
     // The fonts are there from the second frame on.
@@ -29,8 +38,8 @@ fn drawn(
             let all = Rect::from_min_size(Pos2::ZERO, vec2(580.0, 840.0));
             draw(
                 &ui.painter().with_clip_rect(all),
-                &camera,
-                &Front::new(scene, &camera),
+                camera,
+                &Front::new(scene, camera),
             );
         });
         output.textures_delta.clear();
@@ -243,6 +252,50 @@ fn the_name_of_a_plate_goes_to_the_other_corner_and_is_left_out_if_both_are_take
     );
     // From steepest the sheets are over each other.
     assert_eq!(ends(at(5.0, 80.0)), [is_right("PACKAGES", false)]);
+}
+
+/// The names are nearest to each other in a narrow pane, and without a Block to stand on nothing
+/// else keeps them apart.
+#[test]
+fn no_two_names_of_plates_lie_on_each_other() {
+    let with = scenes::pull_request_565();
+    let mut without = with.clone();
+    without
+        .blocks
+        .retain(|block| block.plate != PlateName::Functions);
+    let of_plates_in = |scene: &Scene, angle, width| {
+        let pane = Rect::from_min_size(Pos2::ZERO, vec2(width, 695.0));
+        let camera = Camera::whole(scene, angle, Camera::distance(scene), pane);
+        let names = drawn_by(scene, &camera, |painter, camera, front| {
+            of_plates(&painter.with_clip_rect(pane), scene, camera, front, 1.0)
+        });
+        let names = names.into_iter();
+        names
+            .map(|(name, corners)| (name, Rect::from_points(&corners)))
+            .collect::<Vec<_>>()
+    };
+    let mut counts = [0; 4];
+    for angle in all_angles() {
+        for (scene, width) in [
+            (&with, 280.0),
+            (&with, 548.0),
+            (&without, 280.0),
+            (&without, 548.0),
+        ] {
+            let names = of_plates_in(scene, angle, width);
+            counts[names.len()] += 1;
+            for (at, (name, place)) in names.iter().enumerate() {
+                for (other, its) in &names[at + 1..] {
+                    assert!(
+                        !place.intersects(*its),
+                        "{name} and {other} at {angle:?}, {width}"
+                    );
+                }
+            }
+        }
+    }
+    // The highest is never left out for another name.
+    assert!(counts[3] > 400, "{counts:?}");
 }
 
 #[test]

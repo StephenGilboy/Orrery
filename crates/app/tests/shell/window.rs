@@ -438,9 +438,10 @@ impl Window {
     /// Every button is in the window, with none over another. Gives how many there are.
     pub fn assert_buttons_whole(&self) -> usize {
         let buttons = self.harness.query_all_by_role(Role::Button);
-        // This one is at the end of what scrolls.
+        // These two are in what scrolls.
         let is_fixed = |button: &Node<'_>| {
-            button.accesskit_node().label().as_deref() != Some("Copy the message")
+            let name = button.accesskit_node().label().unwrap();
+            name != "Copy the message" && !name.ends_with(" in the repository")
         };
         let places = buttons.filter(is_fixed).map(|button| button.rect());
         let places: Vec<_> = places.collect();
