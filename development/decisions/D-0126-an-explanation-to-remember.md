@@ -32,7 +32,7 @@ Stephen walked #565 and couldn't say afterwards what it changes: the three expla
 
 The words of its argument `text` are `The explanation in the form above, of at most 4,000 characters.` Until now they asked for plain text.
 
-**What the window draws** is a small part of Markdown, and only inside the frame of a Narration. Blanks at the end of a line and the carriage return of Windows count for nothing, except in a block.
+**What the window draws** is a small part of Markdown, and only inside the frame of a Narration. The carriage return of Windows counts for nothing, and so do blanks at the end of a line, but for those in a block.
 
 | In the text | In the window |
 | --- | --- |
@@ -40,9 +40,9 @@ The words of its argument `text` are `The explanation in the form above, of at m
 | Any later line like that | A label: 13 high on rows of 18, semibold |
 | A pair of `**` in a line | Semibold |
 | A pair of single backticks in a line | The code font, 13.5 high, on a grey a little darker than the frame |
-| A line that starts with `- `, `* ` or `• `, after blanks too | An item: `•`, and its text 16 further in, all its rows. The blanks before it don't show |
+| A line that starts with `- `, `* ` or `• `, after blanks too | An item: `•`, and its text 16 further in, all its rows, or as far as a long number needs. The blanks before it don't show |
 | A line that starts with a number, `.` and a blank | The same, with the number as typed in place of `•` |
-| Lines from one that starts with three backticks to the next that is only those | A block in the code font on the same grey, its blanks and breaks as typed. What stands after the first three, such as `rust`, isn't shown. A long line goes on below |
+| Lines from one that starts with three backticks to the next that is only those | A block in the code font, 13.5 high on rows of 20, on the same grey, its blanks and breaks as typed. What stands after the first three, such as `rust`, isn't shown. A long line goes on below |
 | Anything else | Text, 15 high on rows of 23. A line break stays a line break |
 
 - **Free room.** One or more blank lines are 14 of free room, whatever stands on either side. Without one there is none, but an item and a label have 4 above them.
