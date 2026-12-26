@@ -18,14 +18,16 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 ## Later chunks
 
-A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026; what his walk can change is marked in the stories. Open questions are in `requirements/open-questions.md`.
+A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026. Open questions are in `requirements/open-questions.md`.
 
 ### Zoom 1: into a function
 
 | Story | Outcome | Depends on |
 | --- | --- | --- |
 | [SVC-0008](../stories/SVC-0008-open-a-function.md) | A query gives the inside of a Function at both Commits | SVC-0005, CORE-0011, IDX-0004, IDX-0005 |
-| [SVC-0009](../stories/SVC-0009-an-open-function-in-place.md) | The same with its places, for the window. Waits for Stephen’s walk of #565 | SVC-0008, CORE-0012 |
+| [SVC-0009](../stories/SVC-0009-an-open-function-in-place.md) | The same with its places, for the window. | SVC-0008, CORE-0012 |
+| [SVC-0010](../stories/SVC-0010-the-system-for-the-window.md) | The whole System with its places, for the window | CORE-0014, SVC-0005 |
+| [SVC-0011](../stories/SVC-0011-views-tours-and-where-you-are.md) | The Narrator reads where you are, and puts a View or a Tour in the window | CORE-0015, SVC-0009, SVC-0010, SVC-0004 |
 
 ### Milestone 1b: show what it reaches
 

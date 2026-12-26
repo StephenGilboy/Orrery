@@ -23,19 +23,17 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 ## Later chunks
 
-A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026; what his walk can change is marked in the stories. Open questions are in `requirements/open-questions.md`.
+A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026. Open questions are in `requirements/open-questions.md`.
 
 ### Zoom 1: into a function
 
 | Story | Outcome | Depends on |
 | --- | --- | --- |
-| [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols. Waits for Stephen’s walk of #565 | APP-0012, SVC-0009 |
-
-Still chunks:
-
-| Chunk | Epic | Outcome | Known | Decide first |
-| --- | --- | --- | --- | --- |
-| The zoom | APP | One camera move from the System into a Function and back, with the way you came in view | It replaces the three Plates of slice 1a. Colours, labels and the accessibility work carry over. A mouse has to be able to move the zoomed map sideways, not only turn it (FU-0086). The names of Plates go with the Plates (FU-0089) | What Stephen’s walk of #565 says about the camera. How a drag turns and how it moves |
+| [APP-0016](../stories/APP-0016-the-levels-and-the-camera.md) | The System, its Applications, Files and Functions, each with its look, and the camera that goes in and out | APP-0012, SVC-0010 |
+| [APP-0017](../stories/APP-0017-the-zoom-in-the-window.md) | The zoom takes the place of Strata in the window | APP-0016 |
+| [APP-0018](../stories/APP-0018-the-code-of-where-you-are.md) | The code of the Function you are in, changed or not | APP-0017 |
+| [APP-0013](../stories/APP-0013-the-symbols.md) | The steps inside a Function on the map | APP-0017, SVC-0009 |
+| [APP-0019](../stories/APP-0019-the-tour-on-the-map.md) | Claude moves the map, and leaves a Tour | APP-0013, MCP-0005 |
 
 ### Milestone 1b: show what it reaches
 
