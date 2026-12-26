@@ -529,10 +529,13 @@ fn an_inside_can_go_from_thread_to_thread() {
 #[test]
 fn a_step_with_a_line_outside_the_function_is_refused() {
     let on = |first, last| {
-        everywhere(move |number| InnerStep {
+        let in_place = move |outer: InnerStep| InnerStep {
             lines: lines(first, last),
-            ..cube(number)
-        })
+            ..outer
+        };
+        let cubes = everywhere(|number| in_place(cube(number)));
+        let diamonds = everywhere(|number| in_place(diamond(number, vec![way("yes", vec![])])));
+        cubes.into_iter().chain(diamonds)
     };
     for (_, steps) in [on(10, 10), on(99, 99), on(10, 99)].into_iter().flatten() {
         made(parts(steps)).unwrap();
@@ -563,6 +566,13 @@ fn a_call_outside_the_function_is_refused_in_a_step_and_in_the_list() {
         };
         assert_eq!(made(left_out).map(|_| ()), expected, "line {at}");
     }
+    // Of two mistakes in one call, the name comes first.
+    let both = InsideParts {
+        left_out: vec![call_at("", 9, 0)],
+        ..parts(vec![])
+    };
+    let error = InsideError::EmptyText { line: line(9) };
+    assert_eq!(made(both), Err(error));
 }
 
 #[test]
@@ -685,10 +695,24 @@ fn steps_32_deep_are_taken_and_33_deep_are_refused() {
 
 #[test]
 fn steps_100_000_deep_are_refused_and_do_not_end_the_app() {
+    let too_deep = InsideError::TooDeep { line: line(42) };
     for in_ways in [false, true] {
-        let error = InsideError::TooDeep { line: line(42) };
-        assert_eq!(refused(nested(100_000, in_ways)), error);
+        assert_eq!(refused(nested(100_000, in_ways)), too_deep);
     }
+    let mut deep_way_first = vec![];
+    for number in (1..=100_000_u32).rev() {
+        let ways = vec![way("yes", deep_way_first), way("no", vec![])];
+        deep_way_first = vec![InnerStep {
+            ways,
+            ..step(number, Symbol::Diamond, "a", (number + 9).min(99))
+        }];
+    }
+    assert_eq!(refused(deep_way_first), too_deep);
+
+    // Refused for something else, before the depth is known.
+    let mut nameless = nested(100_000, false);
+    nameless[0].name = text("");
+    assert_eq!(refused(nameless), InsideError::EmptyText { line: line(10) });
 }
 
 #[test]
