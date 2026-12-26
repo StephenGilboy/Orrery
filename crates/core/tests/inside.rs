@@ -448,17 +448,29 @@ fn a_call_without_a_name_is_refused_with_its_line_in_a_step_and_in_the_list() {
         text: text("f ( )"),
     };
     let error = InsideError::EmptyText { line: line(12) };
-    for (_, steps) in everywhere(|number| InnerStep {
-        calls: vec![call("f", 11), call("", 12)],
-        ..cube(number)
-    }) {
-        assert_eq!(refused(steps), error);
+    let first = vec![call("", 12), call("f", 13)];
+    let last = vec![call("f", 11), call("", 12)];
+    for calls in [first, last] {
+        let in_a_cube = |number| InnerStep {
+            calls: calls.clone(),
+            ..cube(number)
+        };
+        let in_a_diamond = |number| InnerStep {
+            calls: calls.clone(),
+            ..diamond(number, vec![way("yes", vec![])])
+        };
+        let all = [everywhere(in_a_cube), everywhere(in_a_diamond)];
+        for (_, steps) in all.into_iter().flatten() {
+            assert_eq!(refused(steps), error);
+        }
+        // The calls are looked at before what comes out.
+        let left_out = InsideParts {
+            left_out: calls,
+            gives: Some(text("")),
+            ..parts(vec![cube(1)])
+        };
+        assert_eq!(made(left_out), Err(error.clone()));
     }
-    let left_out = InsideParts {
-        left_out: vec![call("f", 11), call("", 12)],
-        ..parts(vec![cube(1)])
-    };
-    assert_eq!(made(left_out), Err(error));
 }
 
 #[test]
