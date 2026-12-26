@@ -3,6 +3,7 @@ id: PLAT-0005
 context: Platform
 epic: PLAT
 title: The worktree script
+status: done
 type: platform
 wave: 2
 branch: story/PLAT-0005-worktree-script
