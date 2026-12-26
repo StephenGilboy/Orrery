@@ -27,6 +27,7 @@ use image::RgbaImage;
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
 use service::api::{PullRequestId, PullRequestState, StateError};
+use service::map::BlockId;
 
 use answers::{CALLS, Made, Making, pull_request_565};
 use changes::{after, step, wanted};
@@ -77,6 +78,8 @@ struct Shown {
     diff_width: f32,
     /// How often the button of the problems was pressed.
     problems_pressed: usize,
+    /// The Block that is selected on the map.
+    selected: Option<BlockId>,
 }
 
 struct Window {
@@ -110,6 +113,7 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 covered: 0.0,
                 diff_width: DIFF,
                 problems_pressed: 0,
+                selected: None,
             },
         );
     let mut window = Window {
@@ -140,7 +144,8 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         .with_max_x(all.max.x);
     if all.width() > STEPS {
         ui.scope_builder(UiBuilder::new().max_rect(diff), |ui| {
-            shown.panes.show_diff(ui, &mut shown.asked);
+            let selected = shown.selected.as_ref();
+            shown.panes.show_diff(ui, selected, &mut shown.asked);
         });
     }
     if shown.has_a_button_beside {

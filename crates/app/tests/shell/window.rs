@@ -19,6 +19,9 @@ use service::api::{Command, HistoryEntry, Message, PullRequestId, PullRequestSta
 /// The window of the design page.
 pub const WINDOW: [f32; 2] = [1440.0, 900.0];
 
+/// What the words of a row of the diff end with if its Block is selected on the map.
+pub const SELECTED: &str = ", selected on the map";
+
 /// What stands above the field.
 pub const FIELD: &str =
     "Type a commit's id, or # and a pull request's number, or pick one of the newest";
@@ -187,10 +190,12 @@ impl Window {
         self.harness.get_by_role_and_label(role, name).rect()
     }
 
-    /// Whether the diff has this checkbox ticked.
+    /// Whether the diff has this checkbox ticked, be its Block selected on the map or not.
     pub fn is_ticked(&self, name: &str) -> bool {
-        let checkbox = self.harness.get_by_role_and_label(Role::CheckBox, name);
-        checkbox.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+        let mut boxes = self.harness.get_all_by_role(Role::CheckBox);
+        let is_it = |label: String| label.strip_suffix(SELECTED).unwrap_or(&label) == name;
+        let checkbox = boxes.find(|node| node.accesskit_node().label().is_some_and(is_it));
+        checkbox.unwrap().accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
     }
 
     /// Whether the map has a Block with this said of it.
@@ -229,6 +234,32 @@ impl Window {
         let events = [egui::Event::PointerMoved(at), button(true), button(false)];
         self.harness.input_mut().events.extend(events);
         self.harness.step();
+    }
+
+    /// The rows of the diff whose Block is selected on the map, by their words before that.
+    pub fn marked(&self) -> Vec<String> {
+        let nodes = self.harness.root().children_recursive();
+        let names = nodes.filter_map(|node| node.accesskit_node().label().or(node.value()));
+        let its = names.filter_map(|name| Some(name.strip_suffix(SELECTED)?.to_owned()));
+        let mut its: Vec<_> = its.collect();
+        its.dedup();
+        its
+    }
+
+    /// The text at the top of what is scrolled in the diff, without the number of a line.
+    pub fn at_the_top(&self) -> String {
+        let whole = self
+            .harness
+            .get_by_role_and_label(Role::CheckBox, "Whole file");
+        let below = whole.rect().max.y + 26.0 + 12.0;
+        let left = self.part(Role::ListBox, "Map").max.x;
+        let drawn = self.drawn();
+        let its = drawn.iter().filter(|(text, at, _)| {
+            let is_text = text.parse::<u32>().is_err() && !["", "-", "+"].contains(&text.as_str());
+            is_text && at.min.x >= left && (at.center().y - below - 9.0).abs() < 4.0
+        });
+        let first = its.min_by(|(_, a, _), (_, b, _)| a.min.x.total_cmp(&b.min.x));
+        first.unwrap().0.clone()
     }
 
     /// How many frames were drawn.
