@@ -317,12 +317,13 @@ pub fn empty_sheets(names: &[PlateName]) -> Scene {
 }
 
 /// One Block in this state, 100 by 60 and 20 high, in the middle of a sheet. It is on the Files
-/// Plate whatever it is, so that nothing is selected unless the current Step holds `a.rs`.
+/// Plate whatever it is, so that nothing is selected unless the current Step holds `a.rs`. With
+/// `b.rs`, its parent, which is not on the map, the Step holds it and it isn't selected.
 pub fn one_block(state: BlockState) -> Scene {
     let plate = PlateName::Files;
     let block = Block {
         id: BlockId::file(&RepoPath::new("a.rs").unwrap()),
-        parent: None,
+        parent: Some(file_id("b.rs")),
         plate,
         x: 340.0,
         y: 10.0,
