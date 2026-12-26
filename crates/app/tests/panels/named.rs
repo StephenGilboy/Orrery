@@ -136,6 +136,13 @@ fn a_long_name_loses_its_start_and_what_is_said_of_a_file_is_whole() {
         window.click("Next change");
         let name = window.name().unwrap();
         assert!(name.starts_with("…x") && name.ends_with(end), "{name}");
+        // All of these letters are drawn, and none is cut at the end.
+        let shapes = window.harness.output().shapes.iter();
+        let is_cut = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text() == name => Some(text.galley.elided),
+            _ => None,
+        });
+        assert_eq!(is_cut.collect::<Vec<_>>(), [false]);
         let place = window.place_of(&name);
         let room = window.row().shrink2(egui::vec2(12.0, 0.0));
         assert!(room.contains_rect(place), "{place} in {room}");

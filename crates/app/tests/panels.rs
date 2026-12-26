@@ -676,6 +676,20 @@ mod the_steps_pane {
     }
 
     #[test]
+    fn of_300_steps_only_the_rows_in_view_are_drawn_and_all_are_told() {
+        let window = window(after(&with_packages(300).state(), move_to(150)));
+        assert_eq!(window.list().len(), 300);
+        let shapes = window.harness.output().shapes.iter();
+        let titles = shapes.filter(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => text.galley.text() == "What changed: ",
+            _ => false,
+        });
+        let count = titles.count();
+        assert!((5..=7).contains(&count), "{count}");
+        window.place_of("150");
+    }
+
+    #[test]
     fn a_long_title_takes_three_rows_at_most() {
         let height = |title: &str| {
             let making = Making {

@@ -227,7 +227,9 @@ fn list(panes: &mut Panes, ui: &mut Ui, is_moved: bool, commands: &mut Vec<Comma
             };
             let (room, response) =
                 ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::CLICK);
-            row.draw(ui, fonts, room);
+            if ui.is_rect_visible(room) {
+                row.draw(ui, fonts, room);
+            }
             row.tell(ui, list.id, &response);
             if response.clicked() {
                 list.request_focus();
