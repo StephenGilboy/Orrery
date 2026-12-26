@@ -14,6 +14,8 @@ pub(super) struct Choice {
     changes: Vec<BlockId>,
     /// What each of them is called, and what is said of it.
     names: Vec<[String; 2]>,
+    /// The Files of the Step, each with its path.
+    files: Vec<(BlockId, String)>,
     /// Always some of the changes.
     hidden: BTreeSet<BlockId>,
 }
@@ -33,9 +35,12 @@ impl Choice {
             changes.into_iter().map(|change| change.id).zip(names)
         });
         let (changes, names) = named.unzip();
+        let paths = files.iter().map(|file| file.change().path());
+        let paths = paths.map(|path| (BlockId::file(path), path.as_str().to_owned()));
         Self {
             changes,
             names,
+            files: paths.collect(),
             hidden: BTreeSet::new(),
         }
     }
@@ -101,6 +106,17 @@ impl Choice {
         self.names.get(self.only_one()?)
     }
 
+    /// What this Function or File of the Step is called: a File by its path, which its lines
+    /// outside any function are not. None if the Step doesn't have it.
+    pub(super) fn name_of(&self, block: &BlockId) -> Option<&str> {
+        let mut files = self.files.iter();
+        if let Some((_, path)) = files.find(|(id, _)| id == block) {
+            return Some(path);
+        }
+        let at = self.changes.iter().position(|id| id == block)?;
+        self.names.get(at).map(|[name, _]| name.as_str())
+    }
+
     fn only_one(&self) -> Option<usize> {
         let mut changes = self.changes.iter();
         let first = changes.position(|change| !self.hidden.contains(change));
@@ -126,6 +142,7 @@ mod tests {
             names: (0..count)
                 .map(|i| [format!("{i}"), String::new()])
                 .collect(),
+            files: vec![],
             hidden: hidden.map(id).collect(),
         }
     }

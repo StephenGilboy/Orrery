@@ -515,6 +515,59 @@ mod to_another_step {
     }
 }
 
+/// The bar above the diff says whose lines are at the top, as their own row is above that.
+mod named {
+    use super::*;
+
+    #[test]
+    fn it_follows_the_map_in_the_frame_of_the_press() {
+        let mut window = low();
+        assert_eq!(window.named().as_deref(), Some(CALLS));
+        window.press(Key::PageDown);
+        assert_eq!(window.named().as_deref(), Some("claims_for_call"));
+        assert_at(&window, CALL, CALL_LINE);
+        let at = window.click_on_map("claims_for_routed");
+        window.press(Key::PageUp);
+        // This draws one frame.
+        window.click_at(at);
+        assert_eq!(window.named().as_deref(), Some("claims_for_routed"));
+        // A test of Step 2, and a Package.
+        window.press(Key::ArrowDown);
+        assert_eq!(window.named(), None);
+        window.press(Key::PageUp);
+        window.press(Key::PageUp);
+        assert_eq!(window.named(), None);
+    }
+
+    #[test]
+    fn after_return_on_another_step_it_is_there_before_the_diff() {
+        let (making, state, mut window) = at_step_1();
+        window.click_on_map(EDITED);
+        window.press(Key::Enter);
+        assert_eq!(window.named(), None);
+        window.answer(|shell, _| shell.update(after(&state, move_to(2))));
+        let name = window.named().unwrap();
+        assert!(EDITED.ends_with(name.trim_start_matches('…')), "{name}");
+        assert!(window.tells("Reading the diff"));
+        window.serve_diff_of(&making);
+        assert_eq!(window.named(), Some(name));
+    }
+
+    #[test]
+    fn after_next_change_it_is_the_one_that_is_shown() {
+        let mut window = low();
+        window.press(Key::PageDown);
+        window.click("Previous change");
+        window.click("Previous change");
+        assert_eq!(window.named().as_deref(), Some("claims_for_call"));
+        window.tab_to("Map");
+        window.press(Key::PageUp);
+        assert_eq!(window.named().as_deref(), Some("claims_for_call"));
+        window.click("Show all");
+        assert_eq!(window.named().as_deref(), Some(CALLS));
+    }
+}
+
 mod from_the_diff {
     use super::*;
 

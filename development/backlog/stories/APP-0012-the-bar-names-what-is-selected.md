@@ -3,6 +3,7 @@ id: APP-0012
 context: app
 epic: APP
 title: The bar above the diff names what is selected on the map
+status: done
 type: shell
 wave: 15
 branch: story/APP-0012-the-bar-names-what-is-selected
