@@ -30,7 +30,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 3 | CORE-0009 The lines of a diff with some changes hidden | CORE-0003, CORE-0005, CORE-0006 and CORE-0007 merged | yes |
 | 3 | GIT-0001 The Diff between two Commits | GIT-0003 merged | yes |
 | 3 | GIT-0002 A Commit resolved as a Pull request | GIT-0003 merged | yes |
-| 3 | PLAT-0006 The scope check | PLAT-0002 merged | no |
+| 3 | PLAT-0006 The scope check | PLAT-0002 merged | yes |
 | 3 | PLAT-0007 Review verdicts and the squash message | PLAT-0002 merged | no |
 | 3 | PLAT-0008 The macOS build in CI | APP-0001 merged | yes |
 | 3 | STO-0002 Walkthrough events and the slot table | CORE-0004 and CORE-0005 merged | yes |

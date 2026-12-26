@@ -3,6 +3,7 @@ id: PLAT-0006
 context: Platform
 epic: PLAT
 title: The scope check
+status: done
 type: platform
 wave: 3
 branch: story/PLAT-0006-scope-check
