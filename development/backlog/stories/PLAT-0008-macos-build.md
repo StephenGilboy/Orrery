@@ -3,6 +3,7 @@ id: PLAT-0008
 context: Platform
 epic: PLAT
 title: The macOS build in CI
+status: done
 type: platform
 wave: 3
 branch: story/PLAT-0008-macos-build
