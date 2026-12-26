@@ -3,6 +3,7 @@ id: MCP-0003
 context: mcp
 epic: MCP
 title: The local server against the running app
+status: done
 type: shell
 wave: 12
 branch: story/MCP-0003-real-rehearsal

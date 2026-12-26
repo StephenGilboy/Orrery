@@ -15,4 +15,4 @@ Stephen opened #565 in the window on the Mac mini, walked it and marked its Step
 - The icon in the Dock, which should be the system's plain one.
 - A Pull request larger than #565, such as #538.
 
-What would settle it: a few lines in the list for the person at the screen, at HUMAN-03. MCP-0003 runs the app on the Mac mini too, but can only start and kill it there; it looks at the window on Linux.
+What would settle it: the list “If you have five more minutes” in `development/connect-claude.md`, which has most of these, for the person at the screen at HUMAN-03. MCP-0003 runs the app on the Mac mini too, but can only start and kill it there; it looks at the window on Linux.
