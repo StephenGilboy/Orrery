@@ -74,3 +74,28 @@ impl<'a> VisitSource<'a> for Fields {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_has_the_lines_of_each_program_and_crate_of_ours_and_of_no_other() {
+        let lines = Lines(Mutex::new(Box::new(std::io::sink())));
+        let is_shown = |target: &str| lines.enabled(&Metadata::builder().target(target).build());
+        for ours in OURS {
+            assert!(is_shown(ours) && is_shown(&format!("{ours}::inner")));
+        }
+        assert!(is_shown("app::wire::running") && is_shown("orrery"));
+        for other in [
+            "eframe",
+            "egui_wgpu::renderer",
+            "wgpu_core",
+            "winit",
+            "apple",
+            "",
+        ] {
+            assert!(!is_shown(other), "{other}");
+        }
+    }
+}
