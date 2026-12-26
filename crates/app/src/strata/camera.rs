@@ -187,6 +187,11 @@ impl Camera {
         Rect::from_points(&ends.collect::<Vec<_>>())
     }
 
+    /// Where a sheet is on screen.
+    pub(super) fn sheet(&self, sheet: &Sheet) -> [Pos2; 4] {
+        sheet_corners(sheet).map(|corner| self.project(corner))
+    }
+
     /// The middle of a Block's top on screen.
     pub(super) fn middle_of(&self, scene: &Scene, block: &Block) -> Pos2 {
         let z = elevation(scene, block) + block.height;
@@ -320,14 +325,14 @@ fn is_a_block_covered(scene: &Scene, camera: &Camera) -> bool {
 }
 
 /// Whether two outlines without a dent overlap, which they do unless all of one is outside a
-/// side of the other.
-/// Both go round from the far left corner by the far right one.
-fn overlap(one: &[Pos2; 4], other: &[Pos2; 4]) -> bool {
+/// side of the other. Each goes round either way.
+pub(super) fn overlap(one: &[Pos2; 4], other: &[Pos2; 4]) -> bool {
     let is_outside_a_side = |of: &[Pos2; 4], outline: &[Pos2; 4]| {
         (0..4).any(|i| {
-            let outward = (of[(i + 1) % 4] - of[i]).rot90();
-            let is_outside = |corner: &Pos2| outward.dot(*corner - of[i]) >= 0.0;
-            outline.iter().all(is_outside)
+            let across = (of[(i + 1) % 4] - of[i]).rot90();
+            let away = |corner: &Pos2| across.dot(*corner - of[i]);
+            let inward = of.iter().map(away).sum::<f32>().signum();
+            outline.iter().all(|corner| inward * away(corner) <= 0.0)
         })
     };
     !is_outside_a_side(one, other) && !is_outside_a_side(other, one)
