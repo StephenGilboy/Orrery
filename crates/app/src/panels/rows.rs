@@ -175,12 +175,29 @@ impl Rows {
         self.starts.len()
     }
 
+    /// Each item with its first row.
+    pub(super) fn items(&self) -> &[(usize, Item)] {
+        &self.items
+    }
+
+    /// Which item has this row.
+    pub(super) fn item_at(&self, row: usize) -> Option<usize> {
+        let after = self.items.partition_point(|(first, _)| *first <= row);
+        after.checked_sub(1)
+    }
+
+    /// The rows of an item.
+    pub(super) fn rows_of(&self, at: usize) -> Option<Range<usize>> {
+        let (first, _) = self.items.get(at)?;
+        let after = self.items.get(at + 1);
+        Some(*first..after.map_or(self.len(), |(first, _)| *first))
+    }
+
     /// Each change with its rows, in the order of the Step.
     pub(super) fn changes(&self) -> impl Iterator<Item = (Item, Range<usize>)> {
         self.changes.iter().filter_map(|at| {
-            let (first, item) = *self.items.get(*at)?;
-            let after = self.items.get(at + 1);
-            Some((item, first..after.map_or(self.len(), |(first, _)| *first)))
+            let (_, item) = *self.items.get(*at)?;
+            Some((item, self.rows_of(*at)?))
         })
     }
 
@@ -393,4 +410,4 @@ impl<'a> Sizes<'a> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

@@ -94,11 +94,12 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 
 ### The bar above the diff
 
-- It is there in a Step with two changes or more, and stays in view while the diff scrolls. `Showing 1 of 2 changes` or `Showing all 2 changes` stands in it with `Show all` at the right, and under them `Previous change` and `Next change`. The buttons are 24 high. What doesn't fit in a row has one of its own.
+- It stays in view while the diff scrolls. `Showing 1 of 2 changes` or `Showing all 2 changes` stands in it with `Show all` at the right, and under them `Previous change` and `Next change`, with the checkbox `Whole file` at the right. In a Step with fewer than two changes it has only `Whole file`. All of them are 24 high. What doesn't fit in a row has one of its own.
 - `Next change` shows the change after the only one that is shown, and nothing else; if none or several are shown, the first. `Previous change` goes the other way and starts at the last. The first line of the change goes to the top of the pane, or its File's path if it has no line, or as near to it as the pane scrolls.
 - A button is dim where it does nothing, and keeps the focus. Return does what Space does, and a key that is held down counts once (D-102).
 - Until the lines of a new choice are there, those of the one before stay, and the bar says `Reading the diff`. A screen reader says the sentence when it changes.
-- Another Step shows every change, whoever moved the Marker.
+- Another Step shows every change, whoever moved the Marker. `Whole file` stays as it is there, and in the next Pull request.
+- `Whole file` shows every line of the Files and not only those near a change. When it is pressed, a change is hidden or shown, or the pane gets another size, the line at the top stays where it is. If it isn't shown any more, the next line of its File that is stands there, else the last one, else the path. All of it is as near to that as the pane scrolls, and the line is remembered until you scroll (D-102).
 
 ## The bar
 

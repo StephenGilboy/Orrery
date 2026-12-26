@@ -11,6 +11,8 @@ const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
 const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
 const READING: &str = "Reading the diff";
 
+mod place;
+
 /// A File of so many changed Functions, `one_0` and so on, each with a line for another. All that
 /// is between them stays.
 fn functions(path: &str, name: &str, count: usize) -> Made {
@@ -79,14 +81,14 @@ impl Window {
         std::mem::take(&mut self.harness.state_mut().asked.diffs)
     }
 
-    /// Every checkbox, and whether it is ticked.
+    /// Every checkbox of a change, and whether it is ticked.
     fn boxes(&self) -> Vec<(String, bool)> {
         let boxes = self.harness.query_all_by_role(Role::CheckBox);
         let told = boxes.map(|node| {
             let node = node.accesskit_node();
             (node.label().unwrap(), node.toggled() == Some(Toggled::True))
         });
-        told.collect()
+        told.filter(|(name, _)| name != WHOLE).collect()
     }
 
     fn ticks(&self) -> Vec<bool> {
@@ -101,6 +103,11 @@ impl Window {
     fn switch(&mut self, name: &str) {
         self.checkbox(name).click_accesskit();
         self.harness.run();
+    }
+
+    fn is_whole(&self) -> bool {
+        let node = self.checkbox(WHOLE).accesskit_node();
+        node.toggled() == Some(Toggled::True)
     }
 
     /// The sentence of the bar.
@@ -260,7 +267,7 @@ mod what_stands_there {
     }
 
     #[test]
-    fn with_a_single_change_there_is_no_bar_and_no_checkbox_but_what_happened() {
+    fn with_a_single_change_the_bar_has_only_whole_file_and_what_happened_stands_there() {
         let making = Making::of(vec![functions("src/a.rs", "only", 1)]);
         let mut window = window_with(&making);
         assert_eq!(window.boxes(), []);
@@ -270,12 +277,23 @@ mod what_stands_there {
         );
         assert!(window.harness.query_by_label("Next change").is_none());
         assert!(window.harness.query_by_label("Show all").is_none());
+        let whole = window.checkbox(WHOLE).rect();
+        assert_eq!(whole.max.x.round(), WINDOW[0] - 12.0);
         // It begins where a checkbox would.
         let left = window.place_of("only_0").min.x;
         assert_eq!(left, window.place_of("src/a.rs").min.x);
         window.focus_diff();
         window.press(Key::Space);
         assert_eq!(window.asked_for(), [1]);
+        // Beside it stands that the diff is read, until it is there.
+        assert!(!window.diff().contains(&READING.to_owned()));
+        window.checkbox(WHOLE).click();
+        window.harness.run();
+        assert_eq!(window.sentence(), READING);
+        assert!(window.place_of(READING).max.x < whole.min.x);
+        window.serve_diff(&making);
+        assert_eq!(window.diff()[0], "src/a.rs");
+        assert!(window.is_whole());
     }
 
     #[test]
@@ -493,6 +511,8 @@ mod choosing {
 
         window.click("Show all");
         window.serve_diff(&making);
+        // The last checkbox was brought into view, and its place at the top is still remembered.
+        window.press(Key::PageUp);
         assert_eq!(window.diff(), all);
         assert_eq!(window.ticks(), [true; 8]);
         assert_eq!(window.focused().as_deref(), Some("Show all"));
@@ -763,6 +783,8 @@ mod keys {
                 window.serve_diff(&making);
             }
             window.press(Key::Tab);
+            assert_eq!(window.focused().as_deref(), Some(WHOLE));
+            window.press(Key::Tab);
             let first = window.boxes()[0].0.clone();
             assert_eq!(window.focused(), Some(first.clone()));
             window.press(key);
@@ -805,8 +827,11 @@ mod keys {
             assert_eq!(shown(&window, &making), [0]);
             window.press(Key::Tab);
             window.hold(key, 30);
+            assert!(window.is_whole());
+            window.press(Key::Tab);
+            window.hold(key, 30);
             assert_eq!(shown(&window, &making), [] as [usize; 0]);
-            assert_eq!(window.asks().len(), 3);
+            assert_eq!(window.asks().len(), 4);
         }
     }
 
@@ -839,6 +864,7 @@ mod keys {
         ]);
         let mut window = window_with(&making);
         window.focus("Next change");
+        window.press(Key::Tab);
         let boxes = window.boxes();
         assert_eq!(boxes.len(), 5);
         for (told, _) in &boxes {
@@ -890,7 +916,7 @@ mod keys {
         making.files.push(Made::counted("other/c.rs", 1, 1));
         let mut window = window_with(&making);
         let mut names = vec!["Show all".to_owned(), "Previous change".to_owned()];
-        names.push("Next change".to_owned());
+        names.extend(["Next change", WHOLE].map(str::to_owned));
         names.extend(window.boxes().into_iter().take(1).map(|(told, _)| told));
         window.focus_diff();
         for name in names {
@@ -1008,6 +1034,7 @@ mod security {
         // is at the top.
         window.focus("Next change");
         window.press(Key::Tab);
+        window.press(Key::Tab);
         window.press(Key::PageDown);
         window.press(Key::Tab);
         let place = window.checkbox(&boxes[1].0).rect();
@@ -1057,7 +1084,7 @@ mod security {
         ]));
         let boxes = window.harness.query_all_by_role(Role::CheckBox);
         let told: Vec<_> = boxes
-            .map(|node| node.accesskit_node().description())
+            .filter_map(|node| node.accesskit_node().description())
             .collect();
         assert_eq!(
             told,
@@ -1067,7 +1094,7 @@ mod security {
                 "src/b.rs",
                 &format!("{}…", "é".repeat(10_000))
             ]
-            .map(|path| Some(path.to_owned()))
+            .map(str::to_owned)
         );
     }
 
