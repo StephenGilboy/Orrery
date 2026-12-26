@@ -2,6 +2,7 @@
 
 use service::api::CommitId;
 
+use super::diagnostics::Diagnostics;
 use super::{AskShell, Asked, Focus, List, Picked, Press, Shell, Waiting, Wanted, words};
 
 impl Shell {
@@ -25,6 +26,11 @@ impl Shell {
                 self.give_up(ask);
                 self.go_to_list(Focus::Main, ask);
             }
+            Press::ToDiagnostics => {
+                self.focus_due = Some(Focus::Main);
+                self.diagnostics = Some(self.new_diagnostics(ask));
+            }
+            Press::CloseDiagnostics => self.close_diagnostics(),
             Press::ToPullRequest => {
                 self.give_up(ask);
                 self.go_to_pull_request();
@@ -36,8 +42,24 @@ impl Shell {
     pub(super) fn open(&mut self, picked: Picked, ask: &mut dyn AskShell) {
         let head = picked.head.clone();
         let asked = self.wait(Wanted::PullRequest(picked));
+        self.close_diagnostics();
         self.focus_due = Some(Focus::Main);
         ask.open_pull_request(asked, &head);
+    }
+
+    /// Asks for the last run, which is then waited for.
+    pub(super) fn new_diagnostics(&mut self, ask: &mut dyn AskShell) -> Diagnostics {
+        let asked = self.next();
+        ask.last_run(asked);
+        Diagnostics::new(asked)
+    }
+
+    /// Shows what is below the diagnostics again, if they are open. The focus goes to the button
+    /// that opened them, unless it is due to something else there.
+    pub(super) fn close_diagnostics(&mut self) {
+        if self.diagnostics.take().is_some() && self.focus_due.is_none() {
+            self.focus_due = Some(Focus::Diagnostics);
+        }
     }
 
     /// From now on this is what is waited for, in place of what was.

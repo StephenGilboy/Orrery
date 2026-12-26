@@ -10,9 +10,9 @@ pub(crate) mod draw;
 pub(crate) mod letters;
 mod place;
 mod rows;
-mod scroll;
+pub(crate) mod scroll;
 mod steps;
-mod words;
+pub(crate) mod words;
 
 use std::collections::BTreeSet;
 

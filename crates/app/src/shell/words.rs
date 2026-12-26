@@ -1,13 +1,16 @@
 //! What the window says in words. D-97 has the list.
 
 use std::path::Path;
+use std::time::Duration;
 
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::CommitsError;
 use service::api::{
     CommitError, CommitId, Problem, PullRequestId, PullRequestNumber, RepoError, StateError,
 };
-use service::open::{OpenError, OpenWarning};
+use service::open::{OpenError, OpenRun, OpenWarning};
+
+use crate::panels::words::count;
 
 /// How many letters of a path are shown. A longer one loses its start.
 const PATH: usize = 200;
@@ -163,6 +166,67 @@ fn left_out(problems: &[Problem]) -> String {
     match problems.len() {
         1 => format!(" 1 thing was left out, in {place}: {what}."),
         count => format!(" {count} things were left out, the first in {place}: {what}."),
+    }
+}
+
+/// Until the last run is there.
+pub(super) const READING_RUN: &str = "Reading the last run";
+
+/// In place of the last run, if there is none.
+pub(super) const NO_RUN: &str = "No pull request was opened since Orrery started.";
+
+/// Which Pull request the last run opened.
+pub(super) fn last_run(id: &PullRequestId) -> String {
+    format!("The last pull request that opened: {}", commits(id))
+}
+
+/// Each stage of an opening, with its time and what the log says that it counted.
+pub(super) fn stages(run: &OpenRun) -> [(&'static str, Duration, String); 3] {
+    let OpenRun { git, index, core } = run;
+    let of_git = [(git.files.get(), "file"), (git.hunks as u64, "hunk")];
+    let of_core = [
+        (core.steps, "step"),
+        (core.functions, "changed function"),
+        (core.blocks, "block"),
+    ];
+    let of_index = format!(
+        "{} parsed, {} from the cache",
+        index.parsed().get(),
+        index.cached().get()
+    );
+    let of_git = of_git.map(|(number, of)| count(number, of)).join(", ");
+    let of_core = of_core.map(|(number, of)| count(number as u64, of));
+    [
+        ("Comparing the commits", git.duration, of_git),
+        ("Reading the functions", index.duration, of_index),
+        (
+            "Making the steps and the map",
+            core.duration,
+            of_core.join(", "),
+        ),
+    ]
+}
+
+pub(super) fn time(duration: Duration) -> String {
+    match duration.as_millis() {
+        0 => "under 1 ms".to_owned(),
+        ms => format!("{ms} ms"),
+    }
+}
+
+/// Above the problems, or in their place.
+pub(super) fn problems(number: usize) -> String {
+    match number {
+        0 => "Nothing was left out.".to_owned(),
+        number => count(number as u64, "problem"),
+    }
+}
+
+/// After what happened, how often it did if that was more than once.
+pub(super) fn times(problem: &Problem) -> String {
+    match problem.count.get() {
+        1 => String::new(),
+        times => format!(", {times} times"),
     }
 }
 

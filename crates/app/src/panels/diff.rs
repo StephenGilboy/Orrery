@@ -9,7 +9,7 @@ use service::api::queries::{FileDiff, StepDiff};
 use service::map::BlockId;
 
 use super::draw::{BOX, Look, fit, focus_ring_at, write};
-use super::letters::{Letters, told};
+use super::letters::{Letters, told, told_start};
 use super::place::Kept;
 use super::rows::{self, Item, LETTERS, Row, Rows, TAB, Widths};
 use super::scroll::ROW;
@@ -22,8 +22,6 @@ pub(super) const SIZE: f32 = 11.5;
 const NUMBER: f32 = 10.0;
 /// What stays free at the sides, and between a number, its sign and the text.
 const SIDE: f32 = 5.0;
-/// How many letters of one line are in the accessibility tree (D-95).
-const TOLD: usize = 10_000;
 
 /// The rows of a diff for one size of the pane.
 pub(super) struct Fitted {
@@ -410,14 +408,6 @@ impl Shown<'_> {
         let response = ui.interact(place, id, Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, told));
     }
-}
-
-/// The start of a text for the accessibility tree, or all of it if it isn't too long.
-fn told_start(text: &str) -> String {
-    let mut letters = text.chars();
-    let start: String = letters.by_ref().take(TOLD).collect();
-    let end = if letters.next().is_some() { "…" } else { "" };
-    format!("{}{end}", told(&start.replace('\t', TAB)))
 }
 
 /// A change in one line, such as `claims_for_routed, body changed, +3 −8`.

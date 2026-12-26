@@ -8,7 +8,7 @@ use service::api::{ChangedPart, FileStatus, LineCount, NoHunks};
 use crate::strata::words::edited;
 
 /// How many there are of something, such as `1 file` or `4 files`.
-pub(super) fn count(number: u64, of: &str) -> String {
+pub(crate) fn count(number: u64, of: &str) -> String {
     let more = if number == 1 { "" } else { "s" };
     format!("{number} {of}{more}")
 }
