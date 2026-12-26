@@ -56,6 +56,11 @@ class Block:
     apart: bool
     paragraph: bool = False
 
+    def leads(self, other):
+        """Whether another block, further down, can stand below this one: any item, or for an item a deeper one."""
+        depth, other_depth = (len(block.text) - len(block.text.lstrip()) for block in (self, other))
+        return not other.paragraph and (self.paragraph or other_depth > depth)
+
 
 def wrap(text, first="", rest=""):
     return textwrap.fill(
@@ -187,9 +192,9 @@ def build(facts):
         fresh = [block.text not in there for block in now]
         for place, block in enumerate(now):
             # "Not tested:" stays above a new item, which would say the opposite without it.
-            below = len(list(takewhile(lambda other: not other.paragraph, now[place + 1 :])))
-            if block.paragraph and block.text.endswith(":"):
-                fresh[place] = fresh[place] or any(fresh[place + 1 : place + 1 + below])
+            if block.text.endswith(":"):
+                below = takewhile(lambda at: block.leads(now[at]), range(place + 1, len(now)))
+                fresh[place] = fresh[place] or any(fresh[at] for at in below)
         return [block for block, told in zip(now, fresh) if told]
 
     def told(section):

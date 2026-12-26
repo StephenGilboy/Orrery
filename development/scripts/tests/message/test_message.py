@@ -242,6 +242,20 @@ class Parts(MessageCase):
         self.replace("notes.md", "- x\n", "- y\n")
         self.assertIn("\nTests\nIt passed twice.\n\nNot tested:\n- macOS.\n\nLeft:\n- y\n- Each rename.\n\nReviews\n", self.built()[1])
 
+    def test_an_item_that_leads_stays_above_a_new_item_deeper_in_and_not_above_one_beside_it(self):
+        old = "- The table by eye.\n"
+        for name in ("notes.md", "notes-before.md"):
+            self.replace(name, old, f"{old}- Not tested:\n  - Windows.\n- Tried:\n  - Linux.\n")
+        self.replace("notes.md", "  - Windows.\n", "  - Windows.\n  - macOS.\n")
+        self.assertEqual(self.paragraph("Tests\n"), "- Not tested:\n  - macOS.\n- Each rename.")
+
+    def test_a_new_paragraph_that_ends_in_a_colon_is_told_with_nothing_new_below_it(self):
+        for name in ("notes.md", "notes-before.md"):
+            self.replace(name, "- The table by eye.\n", "The first part.\n\n- The table by eye.\n")
+        self.replace("notes.md", "- Each rename.\n", "")
+        self.replace("notes.md", "The first part.\n", "The first part, as before:\n")
+        self.assertIn("\nTests\nThe first part, as before:\n\nReviews\n", self.built()[1])
+
     def test_what_is_new_is_compared_under_its_own_heading(self):
         self.replace("notes.md", "- A surprise.\n", "- A surprise.\n- The table.\n")
         self.assertTrue(self.paragraph("Follow-ups").endswith("Surprises:\n- The table."))

@@ -56,7 +56,7 @@ class Security(Case):
             (f"line 2: {html}", ("  <!--", APPROVE, "-->")),
             (f"line 2: {html}", ("</div", APPROVE)),
             (f"line 2: {html}", ("<?x", APPROVE)),
-            *((f"line 2: {html}", (line, APPROVE, "<!-->")) for line in ("- <!--", "    <pre>", "12) > <pre>", "\t* <details>")),
+            *((f"line 2: {html}", (line, APPROVE, "<!-->")) for line in ("- <!--", "    <pre>", "12) > <pre>", "+ <pre>", "-\t<pre>", "\t* <details>")),
             (f"line 3: {control}", (APPROVE, f"Text\r{CHANGES}")),
             (f"line 3: {control}", (APPROVE, "Text\x1b[2K")),
         ):
@@ -66,7 +66,7 @@ class Security(Case):
     def test_given_a_code_block_that_began_behind_a_list_mark_when_read_then_a_verdict_after_it_is_never_passed_over(self):
         # For the script, the end of each looks like the start of another.
         for opened, closed in (("- ```", "  ```"), ("1. ~~~", "   ~~~"), ("- a\n  - b\n     ```", "   ```")):
-            for line in (f"   {CHANGES}", "   Round 3: CHANGES", f"   See {CHANGES[4:]}"):
+            for line in (f"   {CHANGES}", "   Round 3: CHANGES", "   ### The verdict is CHANGES"):
                 with self.subTest(opened, line=line):
                     with self.assertRaisesRegex(Unreadable, "a verdict in an indented code block, which may not be one$"):
                         read(APPROVE, opened, closed, line, "  ```")
@@ -86,7 +86,7 @@ class Security(Case):
     def test_given_a_verdict_in_another_form_when_read_then_it_is_refused_and_never_passed_over(self):
         for line in (
             "Round 3: CHANGES", "**Round 3: CHANGES**", "__Round 3: CHANGES__", "> ### Round 3: CHANGES", "- Round 3, CHANGES", f"  {CHANGES}", f"\t{CHANGES}",
-            "Code review round 3: CHANGES", "Verdict: CHANGES", "CHANGES", "**ESCALATE**", "#### Round 3: CHANGES", "#### The verdict is CHANGES",
+            "Code review round 3: CHANGES", "Verdict: CHANGES", "CHANGES", "**ESCALATE**", "#### Round 3: CHANGES", "#### The verdict is CHANGES", "  ### The verdict is CHANGES",
             "### Round 3", "### Round 3: Changes", "### Notes", "### Round 3: CHANGES", "### Round 0: CHANGES (mid tier, 2026-12-26, commit 5555555)", "### Round 100: CHANGES (mid tier, 2026-12-26, commit 5555555)",
             "###\u00a0Round 3: CHANGES (mid tier, 2026-12-26, commit 5555555)", "###Round 3: CHANGES (mid tier, 2026-12-26, commit 5555555)",
             "### Round 3: CHANGES (low tier, 2026-12-26, commit 5555555)", "### Round 3: CHANGES (mid tier, today, commit 5555555)",

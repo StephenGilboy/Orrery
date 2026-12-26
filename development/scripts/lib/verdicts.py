@@ -19,6 +19,8 @@ WORD = re.compile(r"(?<![A-Za-z])(?:APPROVE|CHANGES|ESCALATE)(?![A-Za-z])")
 STRAY = re.compile(
     rf"[\W_]*(?:(?i:verdict)[\W_]+)?{WORD.pattern}|[\W_]*(?:\w+\W+){{0,3}}?(?i:round)[\W_]+[0-9]+(?![0-9]).*{WORD.pattern}"
 )
+# A line that a reader may see as a heading with a verdict in it.
+HEADED = re.compile(rf"\s*#.*{WORD.pattern}")
 # Headings and comments that are indented are text here: in a list they could be code.
 HEADING = re.compile(r"(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*")
 FENCE = re.compile(r"( {0,3})(?:(`{3,})[^`]*|(~{3,}).*)")
@@ -70,7 +72,7 @@ def lines_of(text):
             if line.strip(" \t") and len(line) - len(line.lstrip(" ")) < margin:
                 raise Unreadable(f"line {number}: it stands further left than the code block it is in")
             # What looks like its start could be the end of one that began behind a list mark.
-            if margin and (STRAY.match(line) or VERDICT.search(line)):
+            if margin and (STRAY.match(line) or HEADED.match(line)):
                 raise Unreadable(f"line {number}: a verdict in an indented code block, which may not be one")
             lines.append(Line(line, quoted=True))
             if re.fullmatch(rf" {{0,3}}{fence[0]}{{{len(fence)},}}[ \t]*", line):
@@ -113,11 +115,11 @@ def all_verdicts(found, name):
     """Every verdict in the section of this name, in order. A line that only looks like one is refused."""
     for other, lines in found.items():
         for line in lines:
-            if other != name and not line.quoted and (VERDICT.search(line.text) or re.match(r"\s*#.*" + WORD.pattern, line.text)):
+            if other != name and not line.quoted and (VERDICT.search(line.text) or HEADED.match(line.text)):
                 raise Unreadable(f"a verdict outside ## {name}: {line.text.strip()}")
     read, listing = [], None
     for line in found.get(name, ()):
-        if not line.quoted and (line.level == 3 or STRAY.match(line.text) or (line.level and WORD.search(line.text))):
+        if not line.quoted and (line.level == 3 or STRAY.match(line.text) or HEADED.match(line.text)):
             if len(set(WORD.findall(line.text))) > 1:
                 raise Unreadable(f"ambiguous, two verdicts on one line: {line.text.strip()}")
             if line.level != 3 or not (parts := VERDICT.fullmatch(line.title)):
