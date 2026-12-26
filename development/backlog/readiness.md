@@ -58,6 +58,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 14 | APP-0011 The map and the diff lead to each other | APP-0010 merged | yes |
 | 15 | APP-0012 The bar above the diff names what is selected on the map | APP-0011 merged | yes |
 | 16 | CORE-0010 The model of the inside of a Function | CORE-0001 merged | no |
+| 16 | CORE-0013 Packages in Applications | CORE-0001 merged | no |
 | 17 | CORE-0011 The inside of a Function, before and after | CORE-0010 merged | no |
 | 17 | IDX-0004 The steps inside a Rust Function | CORE-0010 and IDX-0001 merged | no |
 | 18 | CORE-0012 Where the steps inside a Function stand (after HUMAN-04) | CORE-0011 merged | no |
