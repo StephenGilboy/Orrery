@@ -1,4 +1,5 @@
-//! The row of the bar that names the one change that is shown (D-112).
+//! The row of the bar that names the one change that is shown (D-112), or else what is selected on
+//! the map (D-118).
 
 use super::*;
 
@@ -20,7 +21,7 @@ const NAMES: [&str; 4] = [
 
 impl Window {
     /// What stands in the row, which is between the last buttons and the diff. A text there is in
-    /// the accessibility tree too, and is read out when it changes.
+    /// the accessibility tree too, and is read out when it changes if it is the one that is shown.
     fn name(&self) -> Option<String> {
         let row = self.row();
         let texts = self.drawn().into_iter();
@@ -35,15 +36,24 @@ impl Window {
         let told = labels.next();
         assert_eq!(told.is_some(), text.is_some());
         if let Some(told) = told {
-            assert_eq!(told.accesskit_node().live(), Live::Polite);
+            let is_one = self.ticks().iter().filter(|is| **is).count() == 1;
+            let expected = if is_one { Live::Polite } else { Live::Off };
+            assert_eq!(told.accesskit_node().live(), expected);
         }
         text
+    }
+
+    /// Selects this on the map, or nothing.
+    fn select_on_map(&mut self, block: Option<&BlockId>) {
+        self.harness.state_mut().selected = block.cloned();
+        // One frame is enough.
+        self.harness.step();
     }
 
     fn row(&self) -> Rect {
         let buttons = self.button("Next change").rect();
         let pane = self.diff_pane().rect();
-        Rect::from_x_y_ranges(pane.x_range(), buttons.max.y..=self.top())
+        Rect::from_x_y_ranges(pane.x_range(), buttons.max.y..=buttons.max.y + NAME)
     }
 }
 
@@ -69,7 +79,7 @@ fn next_change_names_each_in_the_words_of_its_own_row_at_once() {
 }
 
 #[test]
-fn it_is_there_whenever_exactly_one_is_shown_and_not_with_none_or_several() {
+fn with_nothing_selected_it_is_there_whenever_exactly_one_is_shown() {
     let making = four();
     let mut window = window_with(&making);
     let boxes: Vec<_> = window.boxes().into_iter().map(|(name, _)| name).collect();
@@ -99,6 +109,158 @@ fn it_has_the_colours_of_the_row_of_the_change() {
         _ => None,
     });
     assert_eq!(colors.next(), Some(vec![look::TEXT, look::SECONDARY_TEXT]));
+}
+
+mod selected {
+    use super::*;
+
+    const ROUTED: &str = "crates/a/src/routed.rs";
+
+    fn file(at: &str) -> BlockId {
+        BlockId::file(&path(at))
+    }
+
+    #[test]
+    fn with_none_or_several_shown_it_is_what_is_selected_whether_hidden_or_not() {
+        let mut making = four();
+        making.files.push(functions("tests/other.rs", "two", 2));
+        assert_eq!(making.state().walkthrough.steps().len(), 2);
+        let of_step_2 = making.diff(2).files[0].changes[0].id.clone();
+        let ids = ids(&making);
+        let mut window = window_with(&making);
+        let boxes: Vec<_> = window.boxes().into_iter().map(|(name, _)| name).collect();
+        // All four, then three, two and none of them.
+        for hidden in [&[][..], &[0], &[1], &[2, 3]] {
+            for at in hidden {
+                window.switch(&boxes[*at]);
+            }
+            for (block, name) in [
+                (&ids[0], NAMES[0]),
+                (&file(ROUTED), ROUTED),
+                (&ids[1], NAMES[1]),
+                (&file("whole.rs"), "whole.rs"),
+            ] {
+                window.select_on_map(Some(block));
+                assert_eq!(window.name().as_deref(), Some(name));
+                assert!(window.tells(name));
+            }
+            // A File and a Function of Step 2, and what is in no Step, as a Package.
+            let other = file("tests/other.rs");
+            let none = file("no.rs");
+            for none in [None, Some(&other), Some(&of_step_2), Some(&none)] {
+                window.select_on_map(none);
+                assert_eq!(window.name(), None);
+            }
+        }
+    }
+
+    #[test]
+    fn with_one_shown_it_is_that_one_whatever_is_selected() {
+        let making = four();
+        let ids = ids(&making);
+        let mut window = window_with(&making);
+        window.click("Previous change");
+        for block in [&ids[0], &file(ROUTED), &file("whole.rs"), &file("no.rs")] {
+            window.select_on_map(Some(block));
+            assert_eq!(window.name().as_deref(), Some(NAMES[3]));
+        }
+        window.click("Show all");
+        assert_eq!(window.name(), None);
+        window.select_on_map(Some(&ids[1]));
+        assert_eq!(window.name().as_deref(), Some(NAMES[1]));
+    }
+
+    /// Or it might not be said, as nothing in the row has changed.
+    #[test]
+    fn the_same_name_is_another_text_in_the_tree_once_it_is_the_one_shown() {
+        let making = four();
+        let mut window = window_with(&making);
+        let id = |window: &Window| {
+            let mut nodes = window.harness.root().children_recursive();
+            let row = window.row();
+            let is_it = |node: &Node<'_>| {
+                node.value().as_deref() == Some(NAMES[0]) && row.contains(node.rect().center())
+            };
+            nodes.find(is_it).unwrap().accesskit_node().id()
+        };
+        window.select_on_map(Some(&ids(&making)[0]));
+        let selected = id(&window);
+        window.click("Next change");
+        assert_eq!(window.name().as_deref(), Some(NAMES[0]));
+        assert_ne!(id(&window), selected);
+    }
+
+    #[test]
+    fn it_is_there_while_the_diff_is_read_or_can_not_be_and_after_a_scroll() {
+        let making = eight();
+        let ids = ids(&making);
+        let mut window = window(making.state());
+        window.select_on_map(Some(&ids[0]));
+        assert_eq!(window.name().as_deref(), Some("one_0"));
+        let wanted = window.harness.state().asked.last.clone().unwrap();
+        window.fail(&wanted);
+        window.select_on_map(Some(&ids[1]));
+        assert_eq!(window.name().as_deref(), Some("one_1"));
+        window.click("Try again");
+        window.serve_diff(&making);
+        window.focus_diff();
+        window.press(Key::PageDown);
+        assert_eq!(window.name().as_deref(), Some("one_1"));
+    }
+
+    #[test]
+    fn nothing_below_the_row_moves() {
+        let making = four();
+        let mut window = window_with(&making);
+        let places = |window: &Window| {
+            let row = window.row();
+            let drawn = window.drawn().into_iter();
+            let its = drawn.filter(|(_, at)| !row.contains(at.center()));
+            its.collect::<Vec<_>>()
+        };
+        let before = places(&window);
+        for block in [&file(ROUTED), &ids(&making)[0]] {
+            window.select_on_map(Some(block));
+            assert_eq!(places(&window), before);
+        }
+    }
+
+    #[test]
+    fn a_path_has_the_colour_of_its_row_and_loses_its_start_if_it_is_too_long() {
+        let folder = "a_folder/".repeat(20);
+        let at = format!("start/{folder}end.rs");
+        let making = Making::of(vec![functions(&at, "one", 2)]);
+        let mut window = window_with(&making);
+        window.select_on_map(Some(&file(&at)));
+        let name = window.name().unwrap();
+        assert!(name.starts_with('…') && name.ends_with("a_folder/end.rs"));
+        assert_eq!(window.color_of(&name), look::TEXT);
+        let room = window.row().shrink2(egui::vec2(12.0, 0.0));
+        assert!(room.contains_rect(window.place_of(&name)));
+        assert!(window.tells(&at), "the tree has all of it");
+    }
+
+    #[test]
+    fn a_file_that_only_moved_has_its_new_path() {
+        let mut moved = Made::new("src/new.rs", 5, &[]);
+        let from = path("src/old.rs");
+        moved.status = FileStatus::Renamed { from };
+        let making = Making::of(vec![functions("src/a.rs", "one", 2), moved]);
+        let mut window = window_with(&making);
+        window.select_on_map(Some(&file("src/new.rs")));
+        assert_eq!(window.name().as_deref(), Some("src/new.rs"));
+        window.select_on_map(Some(&file("src/old.rs")));
+        assert_eq!(window.name(), None);
+    }
+
+    #[test]
+    fn a_step_with_one_change_has_no_row_for_it() {
+        let making = Making::of(vec![functions("src/a.rs", "one", 1)]);
+        let mut window = window_with(&making);
+        let before = window.drawn();
+        window.select_on_map(Some(&ids(&making)[0]));
+        assert_eq!(window.drawn(), before);
+    }
 }
 
 /// The row fills while the pointer is on the checkbox (D-108).

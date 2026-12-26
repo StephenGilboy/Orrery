@@ -19,6 +19,7 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [APP-0009](../stories/APP-0009-what-the-first-test-found.md) | What the first test of the window found | APP-0005 |
 | [APP-0010](../stories/APP-0010-the-current-step-on-the-map.md) | The current Step on the map | APP-0009 |
 | [APP-0011](../stories/APP-0011-map-and-diff-together.md) | The map and the diff lead to each other | APP-0010 |
+| [APP-0012](../stories/APP-0012-the-bar-names-what-is-selected.md) | The bar above the diff names what is selected on the map | APP-0011 |
 
 ## Later chunks
 
