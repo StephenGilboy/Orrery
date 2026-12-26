@@ -139,7 +139,7 @@ impl StartedPullRequest {
         };
         turn.kept = Some(kept);
         // Let go after the lock too.
-        let last_run = Arc::new(LastRun::of(&state.opened));
+        let last_run = Arc::new(LastRun::of(&state.opened, &repository.checkout));
         let _before = {
             let mut shown = service.shown();
             let run = shown.last_run.replace(last_run);

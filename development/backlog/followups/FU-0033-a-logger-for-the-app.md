@@ -1,7 +1,7 @@
 ---
 id: FU-0033
 picked_up_by: "APP-0005"
-status: "open"
+status: "done"
 ---
 
 The workspace writes its log lines through the crate `log` (D-79), first the one that says a cache was moved aside. `log` hands them to whatever logger the program sets, and no program sets one yet, so they go nowhere.

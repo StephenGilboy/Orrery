@@ -13,14 +13,32 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use egui::{Context, Theme};
+use egui_wgpu::RenderState;
 use service::api::{Command, CommitId, PullRequestId, Service};
 
 use crate::panels::{Ask, DiffAsk};
 use crate::shell::{AskShell, Asked, NoChooser, Shell};
+use crate::{look, strata};
 use newest::Newest;
 use threads::{Job, aside};
 
 pub use running::Running;
+
+/// How large the window is at first.
+pub const WINDOW: [f32; 2] = [1440.0, 900.0];
+/// How small it can be made. Every button is whole then.
+pub const SMALLEST: [f32; 2] = [820.0, 600.0];
+
+/// Makes the window ready, once, before the first frame.
+pub fn set_up(context: &Context, graphics: &RenderState) {
+    context.set_fonts(look::fonts());
+    // egui draws letters a little thinner under its other theme, and would follow the system's.
+    context.set_theme(Theme::Dark);
+    // Its Cmd and + would make every button larger, and too large for the smallest window.
+    context.options_mut(|options| options.zoom_with_keyboard = false);
+    strata::set_up(graphics);
+}
 
 /// What the [`Service`] calls after each command.
 pub type Listener = Box<dyn Fn() + Send + Sync>;
@@ -403,6 +421,34 @@ mod tests {
             assert_eq!(wire.answers.try_iter().count(), 0);
             let_go.send(()).unwrap();
             drop(wire.answers.recv_timeout(LIMIT).unwrap());
+        });
+        joined("orrery-wire7", |mut wire, service, fixture, _| {
+            service
+                .open_repository(fixture.repository.folder())
+                .unwrap();
+            let (let_go, held) = channel::<()>();
+            wire.ask(move || held.recv_timeout(LIMIT).unwrap());
+            // What calls it off waits too, or this would open.
+            wire.open_pull_request(Asked(1), &fixture.head);
+            wire.call_off();
+            let_go.send(()).unwrap();
+            drop(wire.answers.recv_timeout(LIMIT).unwrap());
+            assert!(service.pull_request().is_none());
+        });
+    }
+
+    #[test]
+    fn all_that_has_come_is_given_at_once() {
+        quiet("orrery-wire8", |mut wire, _, _, _| {
+            let given = Arc::<AtomicU32>::default();
+            for _ in 0..3 {
+                let given = given.clone();
+                wire.back.give(move |_, _| {
+                    given.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+            wire.deliver(&mut Shell::new());
+            assert_eq!(given.load(Ordering::SeqCst), 3);
         });
     }
 

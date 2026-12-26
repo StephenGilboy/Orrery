@@ -130,7 +130,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 ## The diagnostics
 
 - The button `Diagnostics`, in the bar of a Pull request and of the list, shows them in place of what is below the bar (D-103). The bar has the Repository's name and the one button `Close` then, with the focus. `Close` and Escape lead back, and what was below is as you left it. When another Pull request opens meanwhile, they show its numbers and `Close` has the focus again. A key that is held down counts once.
-- In a column of 1,200 stand the title `Diagnostics`, `The last pull request that opened: ca7b004 → bafd109`, a row for each stage of that opening, how many problems there were, and the problems. The numbers are those of the log (D-94).
+- In a column of 1,200 stand the title `Diagnostics`, `The last pull request that opened: ca7b004 → bafd109`, with `, in ` and the path of its checkout if that isn't the open one, a row for each stage of that opening, how many problems there were, and the problems. The numbers are those of the log (D-94).
 
 | Stage | Its counts |
 | --- | --- |
