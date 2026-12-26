@@ -7,11 +7,11 @@ use egui::{Id, Key, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::Problem;
 use service::api::queries::LastRun;
 
-use super::{Asked, Fonts, Press, Shell, bar, column, words, write_aloud};
+use super::{Asked, Fonts, Press, STATUS_ROWS, Shell, bar, column, words, write_aloud};
 use crate::look;
 use crate::panels::draw::{self, fit, plain, write};
 use crate::panels::keys;
-use crate::panels::letters::{Letters, told_start};
+use crate::panels::letters::{Letters, told, told_start};
 use crate::panels::scroll::Scroll;
 
 /// What the button that opens them is called, and their title.
@@ -85,9 +85,9 @@ pub(super) fn show(shell: &mut Shell, ui: &mut Ui, room: Rect) -> Option<Press> 
         }
         Run::None => write_aloud(&mut ui, &mut fonts.text, words::NO_RUN, look::TEXT),
         Run::Done(last) => {
-            let which = words::last_run(&last.pull_request);
-            let job = plain(&which, look::text(14.0), look::TEXT);
-            write(&mut ui, fit(job, width, 2), &which);
+            let which = words::last_run(last);
+            let job = fonts.text.drawn(&ui, &which, look::TEXT);
+            write(&mut ui, fit(job, width, STATUS_ROWS), &told(&which));
             stages(&mut ui, words::stages(&last.run));
             let count = words::problems(last.problems.len());
             let job = plain(&count, look::text(14.0), look::TEXT);

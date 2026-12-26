@@ -4,15 +4,17 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use app::shell::Asked;
-use egui::Key;
 use egui::accesskit::Role;
+use egui::{Key, Modifiers};
 use service::api::queries::{CommitsError, LastRun};
 use service::api::{CommitError, Problem, RepoError};
 use service::open::{CoreRun, GitRun, IndexRun, OpenRun};
 use service::snapshot::{FileCount, SnapshotRun};
 
-use super::open::{state_565, with};
+use super::answers::{Making, pull_request_565};
+use super::open::{state_565, with, with_map};
 use super::opening::{DIAGNOSTICS, PICK, ROW_128, ROW_129, pull_request, with_one_open};
+use super::scenes;
 use super::window::{Ask, Window, commit, commits, window_of};
 
 const CLOSE: &str = "Close";
@@ -39,6 +41,7 @@ fn run(problems: Vec<Problem>) -> LastRun {
         cached: FileCount::new(cached),
     };
     LastRun {
+        elsewhere: None,
         pull_request: state_565().id().clone(),
         run: OpenRun {
             git: GitRun {
@@ -134,6 +137,35 @@ mod what_it_shows {
         assert!(what.max.x == times.min.x && what.min.y == times.min.y);
         assert_eq!(window.buttons(), [CLOSE]);
         window.assert_matches_stored("diagnostics");
+    }
+
+    #[test]
+    fn a_run_in_another_checkout_says_in_which() {
+        let mut elsewhere = run(two());
+        elsewhere.elsewhere = Some("/code/\u{202e}notes".into());
+        let window = showing(elsewhere);
+        let which = format!("{WHICH}, in /code/[U+202E]notes");
+        assert!(window.tells(&which), "{:?}", window.told());
+        let drawn = window.drawn();
+        assert!(drawn.iter().any(|(drawn, ..)| *drawn == which));
+        assert!(!drawn.iter().any(|(drawn, ..)| drawn.contains('\u{202e}')));
+    }
+
+    #[test]
+    fn of_a_long_path_the_end_is_said_and_nothing_below_is_covered() {
+        let mut elsewhere = run(two());
+        elsewhere.elsewhere = Some(format!("/{}/notes", "a".repeat(4_000)).into());
+        let mut window = showing(elsewhere);
+        window.resize(app::wire::SMALLEST);
+        let drawn = window.drawn();
+        let which = drawn.iter().find(|(text, ..)| text.starts_with(WHICH));
+        let (text, place, _) = which.unwrap();
+        assert!(text.ends_with("aaa/notes") && !window.is_cut(WHICH));
+        assert!(place.max.x <= app::wire::SMALLEST[0]);
+        let below = drawn.iter().map(|(_, place, _)| place);
+        let below = below.filter(|other| other.max.y > place.max.y);
+        assert!(below.clone().count() > 5);
+        assert!(below.clone().all(|other| other.min.y >= place.max.y));
     }
 
     #[test]
@@ -262,6 +294,39 @@ mod coming_and_going {
                 assert!(window.has_a_ring());
                 assert_eq!(window.asked(), []);
             }
+        }
+    }
+
+    /// Each of them opens it once, though the key is still down when `Close` has the focus.
+    #[test]
+    fn the_button_of_the_problems_opens_it_too_and_closing_leads_to_the_button_in_the_bar() {
+        const PROBLEMS: &str = "5 problems in the repository";
+        let making = Making {
+            problems: 5,
+            ..pull_request_565()
+        };
+        let state = with_map(making.state(), scenes::pull_request_565());
+        let presses: [fn(&mut Window); 3] = [
+            |window| window.click(PROBLEMS),
+            |window| window.hold(Key::Space, 10),
+            |window| window.hold(Key::Enter, 10),
+        ];
+        for (press, close) in presses
+            .into_iter()
+            .flat_map(|press| [Key::Escape, Key::Enter].map(|close| (press, close)))
+        {
+            let mut window = with(&state);
+            window.asked();
+            window.press_with(Modifiers::SHIFT, Key::Tab);
+            assert_eq!(window.focused().as_deref(), Some(PROBLEMS));
+            press(&mut window);
+            assert!(window.is_on_diagnostics());
+            assert_eq!(window.focused().as_deref(), Some(CLOSE));
+            window.last_run_asked();
+            window.press(close);
+            assert!(window.tells("PR #565") && !window.is_on_diagnostics());
+            assert_eq!(window.focused().as_deref(), Some(DIAGNOSTICS));
+            assert_eq!(window.asked(), []);
         }
     }
 

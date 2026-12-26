@@ -53,7 +53,9 @@ fn lines_of(answer: &StepDiff) -> Vec<Line> {
 impl Window {
     /// The top of the rows, also in a Step with one change.
     fn below_the_bar(&self) -> f32 {
-        self.checkbox(WHOLE).rect().max.y + 12.0
+        let has_a_name = self.harness.query_by_label("Next change").is_some();
+        let name = if has_a_name { NAME } else { 0.0 };
+        self.checkbox(WHOLE).rect().max.y + name + 12.0
     }
 
     /// Each line in view, and how far its first row is below the bar.
@@ -304,6 +306,82 @@ fn after_next_change_the_whole_file_shows_its_first_line_with_the_file_around() 
     assert_eq!(window.first(), (201, 0.0));
 }
 
+/// `Next change` remembers its line, though the diff of one change fits in the pane. With more
+/// lines around, going there would take the checkbox from under the pointer (FU-0072).
+#[test]
+fn a_checkbox_that_is_pressed_in_view_stays_where_it_is() {
+    let making = eight();
+    for by_key in [false, true] {
+        let mut window = window_with(&making);
+        window.click("Next change");
+        window.serve_diff(&making);
+        let (last, _) = window.boxes().pop().unwrap();
+        let before = window.checkbox(&last).rect();
+        if by_key {
+            window.checkbox(&last).focus();
+            window.harness.run();
+            window.press(Key::Space);
+        } else {
+            window.checkbox(&last).click();
+            window.harness.run();
+        }
+        window.serve_diff(&making);
+        assert_eq!(shown(&window, &making), [0, 7]);
+        assert_eq!(window.checkbox(&last).rect(), before, "{by_key}");
+        // The same again leads back.
+        window.checkbox(&last).click();
+        window.harness.run();
+        window.serve_diff(&making);
+        assert_eq!(window.checkbox(&last).rect(), before);
+    }
+}
+
+/// A changed File, and one below it with two changed Functions of a hundred new lines each.
+fn long() -> Making {
+    let mut below = file(&[('+', 100), (' ', 9), ('+', 100)], &[0..1, 2..3]);
+    below.path = "src/b.rs".to_owned();
+    Making::of(vec![Made::counted("src/a.rs", 0, 60), below])
+}
+
+#[test]
+fn a_checkbox_that_is_pressed_in_a_scrolled_diff_stays_where_it_is_too() {
+    let making = long();
+    let mut window = window_with(&making);
+    window.focus_diff();
+    window.press_at_once(Key::ArrowDown, 15);
+    let name = window.boxes()[1].0.clone();
+    let before = window.checkbox(&name).rect();
+    assert!((window.below_the_bar()..800.0).contains(&before.min.y));
+    let first = window.first();
+    for is_shown in [false, true] {
+        window.checkbox(&name).click();
+        window.harness.run();
+        window.serve_diff(&making);
+        assert_eq!(window.ticks(), [true, is_shown, true]);
+        assert_eq!(window.checkbox(&name).rect(), before);
+        assert_eq!(window.first(), first);
+    }
+}
+
+/// It has the focus and was scrolled away. What you press has to be seen.
+#[test]
+fn a_checkbox_that_is_pressed_out_of_view_comes_into_view() {
+    let making = long();
+    for key in [Key::Space, Key::Enter] {
+        let mut window = window_with(&making);
+        let name = window.boxes()[1].0.clone();
+        window.checkbox(&name).focus();
+        window.harness.run();
+        window.press_at_once(Key::ArrowDown, 25);
+        assert!(window.checkbox(&name).rect().max.y < window.below_the_bar());
+        window.press(key);
+        window.serve_diff(&making);
+        assert_eq!(window.ticks(), [true, false, true]);
+        let place = window.checkbox(&name).rect();
+        assert!(place.min.y >= window.below_the_bar() - 0.5, "{place}");
+    }
+}
+
 #[test]
 fn another_width_or_height_keeps_the_line_at_the_top() {
     let long = "word ".repeat(20);
@@ -412,7 +490,7 @@ fn a_whole_file_of_20_000_lines_lays_out_those_in_view() {
     // The path and the two changes are above.
     assert_eq!(window.first(), (1, 3.0 * ROW));
     window.focus_diff();
-    window.press_at_once(Key::PageDown, 500);
+    window.press_at_once(Key::PageDown, 520);
     assert_eq!(window.lines().last().map(|(line, _)| *line), Some(20_002));
     // Both checkboxes are far out of view, and there for a screen reader.
     assert_eq!(window.ticks(), [true, true]);

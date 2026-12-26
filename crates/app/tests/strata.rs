@@ -483,11 +483,86 @@ mod names {
         };
         has(
             scenes::pull_request_565(),
-            &["PACKAGES", "FILES", "FUNCTIONS"],
+            &["PACKAGES", "FILES", "FUNCTIONS IN RUST AND TYPESCRIPT"],
         );
         let empty = [Packages, Files, Functions];
-        let none = ["PACKAGES: NONE", "FILES: NONE", "FUNCTIONS: NONE"];
+        let none = [
+            "PACKAGES: NONE",
+            "FILES: NONE",
+            "FUNCTIONS IN RUST AND TYPESCRIPT: NONE CHANGED",
+        ];
         has(scenes::empty_sheets(&empty), &none);
+    }
+
+    #[test]
+    fn in_the_narrowest_window_the_name_of_the_functions_plate_is_whole_in_the_first_view() {
+        let without_functions = || {
+            let mut scene = scenes::pull_request_565();
+            scene.blocks.retain(|block| block.plate != Functions);
+            scene
+        };
+        for (scene, name, size) in [
+            (
+                scenes::pull_request_565(),
+                "FUNCTIONS IN RUST AND TYPESCRIPT",
+                10.0,
+            ),
+            (
+                without_functions(),
+                "FUNCTIONS IN RUST AND TYPESCRIPT: NONE CHANGED",
+                8.0,
+            ),
+        ] {
+            // The map of a window 820 wide.
+            let window = window(scene, [280.0, 840.0], 1.0);
+            let texts = texts(&window);
+            let (_, place) = texts.iter().find(|(text, _)| text == name).unwrap();
+            assert!(place.min.x >= 0.0 && place.max.x <= 280.0, "{place}");
+            assert_eq!(size_of(&window, name), Some(size));
+        }
+    }
+
+    #[test]
+    fn a_plates_name_that_would_be_on_a_block_at_either_end_is_left_out_of_the_first_view() {
+        for (size, is_there) in [(PANE, true), ([280.0, 840.0], false)] {
+            let window = window(scenes::pull_request_565(), size, 1.0);
+            let texts = texts(&window);
+            assert_eq!(texts.iter().any(|(text, _)| text == "FILES"), is_there);
+            let plates = window.map().children().count();
+            assert_eq!(plates, 3);
+        }
+    }
+
+    #[test]
+    fn the_outline_of_changed_code_is_narrower_where_its_name_has_no_room_beside_the_wide_one() {
+        let code = BlockState::Package(PackageState::Changed(Kinds::of(Kind::Code)));
+        // How many points of the outline's colour stand above each other in the middle of it.
+        let line = |depth: f64| {
+            let mut scene = scenes::one_block(code);
+            let block = &mut scene.blocks[0];
+            block.label = Label::new(Files, "bach", "bach");
+            [block.width, block.depth] = [200.0, depth];
+            let mut window = window(scene, PANE, 4.0);
+            let picture = window.harness.render().unwrap();
+            let (width, height) = picture.dimensions();
+            let edge = |y: &u32| colour(&picture, width / 2, *y) == look::CHANGED_EDGE;
+            let line = (44 * 4..height - 84 * 4).filter(edge).count();
+            (size_of(&window, "bach"), line as f32 / 4.0 / 2.0)
+        };
+        let depths = (0..80).map(|i| 40.0 - 0.4 * f64::from(i));
+        let lines: Vec<_> = depths.map(line).collect();
+        let (with, without): (Vec<_>, Vec<_>) =
+            lines.into_iter().partition(|(size, _)| size.is_some());
+        let is_wide = |line: &f32| (2.5..=3.2).contains(line);
+        let narrow = with.iter().filter(|(_, line)| !is_wide(line));
+        let narrow: Vec<_> = narrow.collect();
+        assert!(!narrow.is_empty() && narrow.len() < with.len());
+        for (size, line) in narrow {
+            assert!((1.5..=2.2).contains(line), "{line}");
+            // It is there for small letters alone.
+            assert!(*size <= Some(9.0), "{size:?}");
+        }
+        assert!(is_wide(&without[0].1), "{without:?}");
     }
 
     #[test]
@@ -1675,6 +1750,12 @@ mod turning {
     }
 
     #[test]
+    fn tilted_low_the_changed_package_of_pull_request_565_still_has_its_name() {
+        let window = turned(&[(Key::ArrowRight, 3), (Key::ArrowUp, 4)]);
+        assert_eq!(size_of(&window, "counterpoint"), Some(9.0));
+    }
+
+    #[test]
     fn a_click_selects_the_block_that_is_there_on_the_turned_map() {
         for sideways in [Key::ArrowLeft, Key::ArrowRight] {
             let mut window = turned(&[(sideways, 8)]);
@@ -2204,7 +2285,10 @@ mod the_accessibility_tree {
             .iter()
             .map(|group| group.accesskit_node().label().unwrap())
             .collect();
-        assert_eq!(names, ["Packages", "Files", "Functions"]);
+        assert_eq!(
+            names,
+            ["Packages", "Files", "Functions in Rust and TypeScript"]
+        );
         let items = |group: &egui_kittest::Node<'_>| -> Vec<String> {
             group
                 .children()
@@ -2242,7 +2326,14 @@ mod the_accessibility_tree {
         let names: Vec<_> = groups
             .map(|group| group.accesskit_node().label().unwrap())
             .collect();
-        assert_eq!(names, ["Packages: none", "Files: none", "Functions: none"]);
+        assert_eq!(
+            names,
+            [
+                "Packages: none",
+                "Files: none",
+                "Functions in Rust and TypeScript: none changed"
+            ]
+        );
         assert_eq!(window.items(), []);
     }
 

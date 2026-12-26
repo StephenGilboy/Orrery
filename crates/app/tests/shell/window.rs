@@ -113,12 +113,12 @@ pub fn window_of(size: [f32; 2]) -> Window {
         egui_wgpu::RendererOptions::PREDICTABLE,
     );
     let adapter = render_state.adapter.get_info();
-    app::strata::set_up(&render_state);
+    let graphics = render_state.clone();
     let harness = Harness::builder()
         .with_size(size)
         .with_step_dt(1.0 / 60.0)
         .renderer(WgpuTestRenderer::from_render_state(render_state))
-        .with_context_setup(|ctx| ctx.set_fonts(look::fonts()))
+        .with_context_setup(move |ctx| app::wire::set_up(ctx, &graphics))
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, shown: &mut Shown| {
@@ -428,6 +428,33 @@ impl Window {
         buttons
             .map(|node| node.accesskit_node().label().unwrap())
             .collect()
+    }
+
+    /// How much larger everything is than it would be.
+    pub fn zoom(&self) -> f32 {
+        self.harness.ctx.zoom_factor()
+    }
+
+    /// Every button is in the window, with none over another. Gives how many there are.
+    pub fn assert_buttons_whole(&self) -> usize {
+        let buttons = self.harness.query_all_by_role(Role::Button);
+        // This one is at the end of what scrolls.
+        let is_fixed = |button: &Node<'_>| {
+            button.accesskit_node().label().as_deref() != Some("Copy the message")
+        };
+        let places = buttons.filter(is_fixed).map(|button| button.rect());
+        let places: Vec<_> = places.collect();
+        let window = self.harness.ctx.content_rect();
+        for (at, place) in places.iter().enumerate() {
+            assert!(
+                window.contains_rect(*place),
+                "{place} of {:?}",
+                self.buttons()
+            );
+            let mut others = places[at + 1..].iter();
+            assert!(!others.any(|other| other.intersects(*place)), "{place}");
+        }
+        places.len()
     }
 
     /// Clicks a row of the list.

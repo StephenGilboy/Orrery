@@ -44,6 +44,7 @@ fn solids(
     scene: &Scene,
     selected: Option<&BlockId>,
     hidden: &BTreeSet<BlockId>,
+    outlines: &[f32],
     pixels_per_point: f32,
 ) -> Vec<Solid> {
     let sheets = scene.plates.iter().map(|plate| Solid {
@@ -53,7 +54,7 @@ fn solids(
         line: parts(look::SHEET_EDGE),
         style: [pixels_per_point, 0.0, 0.0, 0.0],
     });
-    let blocks = scene.blocks.iter().map(|block| {
+    let blocks = scene.blocks.iter().zip(outlines).map(|(block, width)| {
         let look = Look::of(block, hidden);
         let outline = look.outline();
         let [dash, gap] = outline.dashes.unwrap_or_default();
@@ -67,7 +68,7 @@ fn solids(
             size: [block.width, block.depth, block.height].map(|size| size as f32),
             fill: look.fill().map_or([0.0; 4], parts),
             line: parts(outline.colour),
-            style: [outline.width, dash, gap, ring].map(|points| points * pixels_per_point),
+            style: [*width, dash, gap, ring].map(|points| points * pixels_per_point),
         }
     });
     sheets.chain(blocks).collect()
@@ -235,11 +236,12 @@ struct Picture {
     solids: Vec<Solid>,
 }
 
-/// The picture of a Scene, to be put in a pane.
+/// The picture of a Scene, to be put in a pane. The outline of each Block is as wide as this says.
 pub(super) fn of(
     scene: &Scene,
     selected: Option<&BlockId>,
     hidden: &BTreeSet<BlockId>,
+    outlines: &[f32],
     camera: &Camera,
     pane: Rect,
     pixels_per_point: f32,
@@ -251,7 +253,7 @@ pub(super) fn of(
             matrix: camera.matrix(scene, pane),
             eye: [eye_x as f32, eye_y as f32, 0.0, 0.0],
         },
-        solids: solids(scene, selected, hidden, pixels_per_point),
+        solids: solids(scene, selected, hidden, outlines, pixels_per_point),
     };
     egui_wgpu::Callback::new_paint_callback(pane, picture).into()
 }

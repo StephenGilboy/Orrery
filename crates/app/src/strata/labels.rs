@@ -2,24 +2,26 @@
 
 use std::cell::LazyCell;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use egui::emath::Rot2;
 use egui::epaint::TextShape;
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align, Align2, Painter, Rect, Shape, Stroke, Vec2, vec2};
-use service::map::{Block, BlockId, Plate, Scene};
+use egui::{Align, Align2, Galley, Painter, Pos2, Rect, Shape, Stroke, Vec2, vec2};
+use service::map::{Block, BlockId, Plate, Scene, Sheet};
 
 use super::CurrentStep;
 use super::camera::{Camera, contains};
 use super::front::Front;
-use super::looks::Look;
-use super::marks;
+use super::looks::{Look, NARROWER};
 use super::picture::RING;
+use super::{marks, words};
 use crate::look;
 
 /// The sizes a label can have. They are few, since egui draws each letter once for every size
 /// and keeps it (D-71).
-const SIZES: [f32; 7] = [22.0, 18.0, 14.0, 11.0, 10.0, 9.0, 8.0];
+const SIZES: [f32; 7] = [22.0, 18.0, 14.0, 11.0, 10.0, 9.0, SMALLEST];
+const SMALLEST: f32 = 8.0;
 /// The largest that a label has while all of the map is in the pane. Zoomed in, it grows with the
 /// map.
 const LARGEST: f32 = 11.0;
@@ -32,30 +34,71 @@ const EDGE: usize = 16;
 /// Up to how many degrees to the side all names stay level. Turned letters are a little rougher.
 const LEVEL: f64 = 5.0;
 
-/// The name of each Plate, under the near end of its sheet's left edge. Under the right one, if
-/// that is the lower one on screen.
-pub(super) fn of_plates(painter: &Painter, scene: &Scene, camera: &Camera, front: &Front<'_>) {
+/// The sizes that the name of a Plate can have.
+const PLATE_SIZES: [f32; 3] = [10.0, 9.0, 8.0];
+
+/// The name of each Plate, under the near end of its sheet's left edge, or of the right one if
+/// that is the lower one on screen. Where it would stand on a Block or on a higher Plate it goes
+/// to the other end, and where it would there too it is left out (D-112).
+pub(super) fn of_plates(
+    painter: &Painter,
+    scene: &Scene,
+    camera: &Camera,
+    front: &Front<'_>,
+    zoom: f32,
+) {
+    // Zoomed in, a name that is partly out of the pane would change its size as the map moves.
+    let sizes = if zoom > 1.0 {
+        &PLATE_SIZES[..1]
+    } else {
+        &PLATE_SIZES[..]
+    };
+    let mut there: Vec<Rect> = Vec::new();
     for plate in &scene.plates {
         let is_empty = scene.blocks.iter().all(|block| block.plate != plate.name);
-        let name = plate.name.to_string().to_uppercase();
-        let sheet = &plate.sheet;
-        let (x, aside, align) = if camera.turn() > LEVEL {
-            (sheet.x + sheet.width, -2.0, Align2::RIGHT_TOP)
-        } else {
-            (sheet.x, 2.0, Align2::LEFT_TOP)
-        };
-        let corner = camera.project([x, sheet.y + sheet.depth, sheet.elevation]);
-        let name = if is_empty {
-            format!("{name}: NONE")
-        } else {
-            name
-        };
-        let name = painter.layout_no_wrap(name, look::text(10.0), look::ON_MAP);
-        let place = align.anchor_size(corner + vec2(aside, 3.0), name.size());
-        if !is_on_a_higher_one(front, plate, place) {
+        let name = words::plate(plate.name, is_empty).to_uppercase();
+        let is_right_lower = camera.turn() > LEVEL;
+        let mut names = [is_right_lower, !is_right_lower]
+            .into_iter()
+            .map(|is_right| of_plate_at(painter, &name, sizes, &plate.sheet, camera, is_right));
+        let free = names.find(|(place, _)| {
+            !front.is_taken(plate, *place) && !there.iter().any(|other| other.intersects(*place))
+        });
+        if let Some((place, name)) = free {
+            there.push(place);
             painter.galley(place.min, name, look::ON_MAP);
         }
     }
+}
+
+/// The name of a Plate at one near corner of its sheet, and its place. The letters are as large as
+/// the pane has room for all of it there, or the first of these sizes (D-113).
+fn of_plate_at(
+    painter: &Painter,
+    name: &str,
+    sizes: &[f32],
+    sheet: &Sheet,
+    camera: &Camera,
+    is_right: bool,
+) -> (Rect, Arc<Galley>) {
+    let (x, aside, align) = if is_right {
+        (sheet.x + sheet.width, -2.0, Align2::RIGHT_TOP)
+    } else {
+        (sheet.x, 2.0, Align2::LEFT_TOP)
+    };
+    let corner = camera.project([x, sheet.y + sheet.depth, sheet.elevation]);
+    let of_size = |size| {
+        let name = painter.layout_no_wrap(name.to_owned(), look::text(size), look::ON_MAP);
+        let place = align.anchor_size(corner + vec2(aside, 3.0), name.size());
+        (place, name)
+    };
+    let pane = painter.clip_rect().x_range();
+    let is_whole =
+        |(place, _): &(Rect, _)| pane.contains(place.min.x) && pane.contains(place.max.x);
+    let mut sizes = sizes.iter().map(|size| of_size(*size));
+    sizes
+        .find(is_whole)
+        .unwrap_or_else(|| of_size(PLATE_SIZES[0]))
 }
 
 /// Whether any end of what is written for this Plate would stand on a Plate that is in front of it.
@@ -69,75 +112,153 @@ fn is_on_a_higher_one(front: &Front<'_>, plate: &Plate, place: Rect) -> bool {
     ends.iter().any(|at| front.is_a_higher_plate_at(plate, *at))
 }
 
-/// The label of each Block in the middle of its top, along its row, as large as it fits there. One
-/// that doesn't fit at the smallest size, or has something in front of it, is left out.
+/// How wide the outline of each Block is, in the order of the Scene. That of changed code is
+/// narrower where its name fits only then. What stands in front of the Block changes nothing
+/// (D-112).
+pub(super) fn outlines(
+    painter: &Painter,
+    scene: &Scene,
+    camera: &Camera,
+    hidden: &BTreeSet<BlockId>,
+) -> Vec<f32> {
+    let width = |block: &Block| {
+        let look = Look::of(block, hidden);
+        let width = look.outline().width;
+        let top = Top::new(scene, camera, block);
+        if look != Look::Changed || !top.is_in(painter.clip_rect()) {
+            return width;
+        }
+        // Where any size fits, the smallest does.
+        let smallest = labels(painter, block, look, [SMALLEST]).next();
+        let has_room = |border| {
+            smallest
+                .as_ref()
+                .is_some_and(|label| top.has_room_for(label.size(), border))
+        };
+        if !has_room(width) && has_room(NARROWER) {
+            NARROWER
+        } else {
+            width
+        }
+    };
+    scene.blocks.iter().map(width).collect()
+}
+
+/// The label of each Block in the middle of its top, along its row, as large as it fits there
+/// beside its outline. One that doesn't fit at the smallest size, or has something in front of
+/// it, is left out.
 pub(super) fn of_blocks(
     painter: &Painter,
     scene: &Scene,
     camera: &Camera,
     front: &Front<'_>,
     hidden: &BTreeSet<BlockId>,
+    outlines: &[f32],
     zoom: f32,
 ) {
-    let sizes = SIZES.into_iter().filter(|size| *size <= LARGEST * zoom);
-    for block in &scene.blocks {
-        let [top, ..] = camera.faces(scene, block);
-        if !painter.clip_rect().intersects(Rect::from_points(&top)) {
+    for (block, border) in scene.blocks.iter().zip(outlines) {
+        let top = Top::new(scene, camera, block);
+        if !top.is_in(painter.clip_rect()) {
             continue;
         }
         let look = Look::of(block, hidden);
-        let word = look.word().map(str::to_owned);
-        let lines = word
-            .into_iter()
-            .chain(block.label.lines().map(marks::as_signs));
-        let text = lines.collect::<Vec<_>>().join("\n");
-        let border = look.outline().width;
-        let [far, right, near, left] =
-            [0, 1, 2, 3].map(|i| top[i] + (top[(i + 1) % 4] - top[i]) / 2.0);
-        let middle = camera.middle_of(scene, block);
-        let is_level = camera.turn().abs() <= LEVEL;
-        let along = if is_level {
-            Rot2::IDENTITY
-        } else {
-            Rot2::from_angle((right - left).angle())
-        };
-        let laid_out = |size| {
-            let format = TextFormat {
-                line_height: Some(size * LINE),
-                ..TextFormat::simple(look::code(size), look.text())
-            };
-            let mut job = LayoutJob::single_section(text.clone(), format);
-            job.halign = Align::Center;
-            painter.layout_job(job)
-        };
-        let corners = |size: Vec2| {
-            [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
-                .map(|[x, y]| middle + along * (size * vec2(x, y)))
-        };
-        let fits = |size: Vec2| {
-            let size = size + Vec2::splat(2.0 * border);
-            if is_level {
-                // On the slanted top the ends of a long name can touch the outline.
-                size.x <= right.x - left.x && size.y <= near.y - far.y
-            } else {
-                corners(size).iter().all(|corner| contains(&top, *corner))
-            }
-        };
-        let nearby = LazyCell::new(|| front.within(Rect::from_points(&top)));
+        let nearby = LazyCell::new(|| front.within(Rect::from_points(&top.corners)));
         let is_seen = |size: Vec2| {
             // The end of a level name can be beside the top.
-            let corners = corners(size)
-                .into_iter()
-                .filter(|corner| contains(&top, *corner));
-            let mut seen = corners.map(|corner| nearby.block_at(corner));
-            seen.all(|seen| seen.is_some_and(|seen| seen.id == block.id))
+            let corners = top.around(size).into_iter();
+            let mut corners = corners.filter(|corner| contains(&top.corners, *corner));
+            corners.all(|corner| {
+                let seen = nearby.block_at(corner);
+                seen.is_some_and(|seen| seen.id == block.id)
+            })
         };
-        let mut sizes = sizes.clone().map(laid_out);
-        if let Some(label) = sizes.find(|label| fits(label.size()) && is_seen(label.size())) {
-            let start = middle - along * vec2(0.0, label.size().y / 2.0);
-            painter.add(TextShape::new(start, label, look.text()).with_angle(along.angle()));
+        let sizes = SIZES.into_iter().filter(|size| *size <= LARGEST * zoom);
+        let mut labels = labels(painter, block, look, sizes);
+        let fits =
+            |label: &Arc<Galley>| top.has_room_for(label.size(), *border) && is_seen(label.size());
+        if let Some(label) = labels.find(fits) {
+            let start = top.middle - top.along * vec2(0.0, label.size().y / 2.0);
+            painter.add(TextShape::new(start, label, look.text()).with_angle(top.along.angle()));
         }
     }
+}
+
+/// The label of a Block in each of these sizes.
+fn labels(
+    painter: &Painter,
+    block: &Block,
+    look: Look,
+    sizes: impl IntoIterator<Item = f32>,
+) -> impl Iterator<Item = Arc<Galley>> {
+    let word = look.word().map(str::to_owned);
+    let lines = word
+        .into_iter()
+        .chain(block.label.lines().map(marks::as_signs));
+    let text = lines.collect::<Vec<_>>().join("\n");
+    sizes.into_iter().map(move |size| {
+        let format = TextFormat {
+            line_height: Some(size * LINE),
+            ..TextFormat::simple(look::code(size), look.text())
+        };
+        let mut job = LayoutJob::single_section(text.clone(), format);
+        job.halign = Align::Center;
+        painter.layout_job(job)
+    })
+}
+
+/// The top of a Block on screen, as the place for its label.
+struct Top {
+    corners: [Pos2; 4],
+    middle: Pos2,
+    /// The way along its row.
+    along: Rot2,
+    is_level: bool,
+}
+
+impl Top {
+    fn new(scene: &Scene, camera: &Camera, block: &Block) -> Self {
+        let [corners, ..] = camera.faces(scene, block);
+        let [_, right, _, left] = middles(&corners);
+        let is_level = camera.turn().abs() <= LEVEL;
+        Self {
+            corners,
+            middle: camera.middle_of(scene, block),
+            along: if is_level {
+                Rot2::IDENTITY
+            } else {
+                Rot2::from_angle((right - left).angle())
+            },
+            is_level,
+        }
+    }
+
+    fn is_in(&self, pane: Rect) -> bool {
+        pane.intersects(Rect::from_points(&self.corners))
+    }
+
+    /// The corners of a label of this size.
+    fn around(&self, size: Vec2) -> [Pos2; 4] {
+        [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
+            .map(|[x, y]| self.middle + self.along * (size * vec2(x, y)))
+    }
+
+    /// Whether a label of this size fits inside an outline so wide.
+    fn has_room_for(&self, size: Vec2, border: f32) -> bool {
+        let size = size + Vec2::splat(2.0 * border);
+        if self.is_level {
+            // On the slanted top the ends of a long name can touch the outline.
+            let [far, right, near, left] = middles(&self.corners);
+            size.x <= right.x - left.x && size.y <= near.y - far.y
+        } else {
+            let mut corners = self.around(size).into_iter();
+            corners.all(|corner| contains(&self.corners, corner))
+        }
+    }
+}
+
+/// The middles of the far, the right, the near and the left edge of a top.
+fn middles(top: &[Pos2; 4]) -> [Pos2; 4] {
+    [0, 1, 2, 3].map(|i| top[i] + (top[(i + 1) % 4] - top[i]) / 2.0)
 }
 
 /// The line around the selected Block once more, where something in front of the Block hides a part

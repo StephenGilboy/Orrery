@@ -562,7 +562,38 @@ mod diagnostics {
         world.service.open_repository(other.folder()).unwrap();
         assert_eq!(world.service.pull_request(), None);
         assert_eq!(world.service.scene(), None);
-        assert_eq!(world.service.last_run(), Some(last));
+        let mut last = last;
+        last.elsewhere = Some(fixture.repository.folder().canonicalize().unwrap());
+        assert_eq!(world.service.last_run().as_ref(), Some(&last));
+    }
+
+    #[test]
+    fn it_says_in_which_checkout_the_last_run_was_only_if_that_is_not_the_open_one() {
+        let fixture = PullRequestFixture::new().unwrap();
+        let other = PullRequestFixture::new().unwrap();
+        let world = World::on(&fixture.repository);
+        world.service.open_pull_request(&fixture.head).unwrap();
+        let elsewhere = || world.service.last_run().unwrap().elsewhere;
+        assert_eq!(elsewhere(), None);
+
+        let first = fixture.repository.folder().canonicalize().unwrap();
+        world
+            .service
+            .open_repository(other.repository.folder())
+            .unwrap();
+        assert_eq!(elsewhere(), Some(first.clone()));
+        // The same checkout by another path is the same one.
+        let link = other.repository.folder().join("link");
+        std::os::unix::fs::symlink(&first, &link).unwrap();
+        world.service.open_repository(&link).unwrap();
+        assert_eq!(elsewhere(), None);
+
+        world
+            .service
+            .open_repository(other.repository.folder())
+            .unwrap();
+        world.service.open_pull_request(&other.head).unwrap();
+        assert_eq!(elsewhere(), None);
     }
 }
 

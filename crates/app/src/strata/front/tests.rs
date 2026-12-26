@@ -166,3 +166,26 @@ fn a_higher_plate_is_in_front_only_of_the_lower_ones() {
         assert!(!front.is_a_higher_plate_at(plate, at));
     }
 }
+
+#[test]
+fn a_place_is_taken_by_any_face_of_a_block_and_not_beside_it() {
+    let scene = scenes::one_block(BlockState::Package(PackageState::Untouched));
+    let (plate, block) = (&scene.plates[0], &scene.blocks[0]);
+    for turn in [-40.0, 40.0] {
+        let angle = Angle {
+            turn,
+            steepness: 30.0,
+        };
+        let camera = Camera::whole(&scene, angle, Camera::distance(&scene), PANE);
+        let front = Front::new(&scene, &camera);
+        let is_taken = |at| front.is_taken(plate, Rect::from_center_size(at, vec2(2.0, 1.0)));
+        for face in camera.faces(&scene, block) {
+            assert!(is_taken(face[0] + (face[2] - face[0]) / 2.0), "{turn}");
+        }
+        // Between the turned Block and the corners of the rectangle around it.
+        let around = camera.outline_of(&scene, block).shrink(1.0);
+        for corner in [around.left_top(), around.right_top()] {
+            assert!(!is_taken(corner), "{turn}, {corner}");
+        }
+    }
+}

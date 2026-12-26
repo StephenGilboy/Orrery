@@ -4,7 +4,7 @@ What joins the window to the service and the Narrator's socket, where D-92 to D-
 
 **Threads.** The window never waits. Everything it asks for but a diff goes to one thread, in the order asked. That thread starts and calls off openings and runs the commands of the Walkthrough. Everything else, and the work of each opening, gets a thread of its own, since a checkout can block for good. If the system gives none, the thread that takes the asks does the work itself. A second thread reads the diffs, one at a time, and passes over all but the newest ask. A Repository that opens gets a new one. In a checkout that hangs, `Try again` waits behind the diff that hangs.
 
-**Answers** wake the window. Before each frame, and while the window is hidden too, it takes all that have come, and the newest state before them. Whatever the Narrator does shows that way, however much of it comes at once.
+**Answers** wake the window. Before each frame, and while the window is hidden too, it takes all that have come, and then the newest state. Whatever the Narrator does shows that way, however much of it comes at once.
 
 **A press on `Understood`** is about what the button showed when it was drawn last before the press. If the Marker goes to another Step before the press ends, also if it comes back, nothing is marked or cleared, and you press again. A Marker that has moved and is drawn before you press counts as seen. A key held down counts once on the three buttons of the steps.
 
@@ -16,7 +16,7 @@ What joins the window to the service and the Narrator's socket, where D-92 to D-
 
 **The end.** Closing the window and Cmd-Q remove the socket's file. Ctrl-C in the terminal, or a crash, leaves it. Nobody listens on it then, the Claude app is told that Orrery isn't running, and the next start replaces it.
 
-**The window** starts at 1,440 by 900 and has egui's dark theme for good, whose letters the stored images show. No colour depends on it. On Linux the program is built for tests only, without the accessibility tree of the system, whose crates there can start programs.
+**The window** starts at 1,440 by 900, or smaller if the screen is, and has egui's dark theme for good, whose letters the stored images show. egui's own shortcut that makes everything larger, Cmd and `+`, is off, since the buttons wouldn't fit the smallest window any more. No colour depends on it. On Linux the program is built for tests only, without the accessibility tree of the system, whose crates there can start programs.
 
 Adds to D-52, D-54, D-85, D-92, D-95, D-97, D-102 and D-103.
 

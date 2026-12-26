@@ -3,6 +3,7 @@ id: APP-0005
 context: app
 epic: APP
 title: The running app
+status: done
 type: shell
 wave: 11
 branch: story/APP-0005-running-app
@@ -32,7 +33,7 @@ paths:
   - README.md
   - development/design/pull-request-view.md
 depends_on: [APP-0006, APP-0008, SVC-0004, SVC-0006]
-decisions: [D-18, D-22, D-32, D-43, D-52, D-54, D-73, D-85, D-92, D-94, D-95, D-97, D-101, D-102, D-103, D-104, D-106]
+decisions: [D-18, D-22, D-32, D-43, D-52, D-54, D-73, D-85, D-92, D-94, D-95, D-97, D-101, D-102, D-103, D-104, D-106, D-108]
 blocked_by_oq: []
 acceptance:
   - "run.sh builds the app and the server for the Narrator and starts the app natively on macOS on Apple Silicon; before it builds, it names everything that is missing, such as the Rust toolchain. The window has one theme for good and a smallest size at which every button is whole. The log goes to standard error, one line for each entry, with the workspace's own lines only"

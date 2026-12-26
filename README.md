@@ -2,7 +2,17 @@
 
 A desktop app for understanding a codebase: a 3D map you can move through, and a walkthrough of one change at a time.
 
-**Status:** planned, and nothing to run yet. The first story is being built.
+**Status:** the first milestone is nearly built. You can open a merged pull request and walk it, one step at a time.
+
+## Start it
+
+On a Mac with Apple silicon, with [Rust](https://rustup.rs) and Apple's command line tools:
+
+```sh
+./run.sh
+```
+
+It builds Orrery and opens its window, where you choose a git checkout. Orrery only reads the checkout. It keeps what it needs in `~/Library/Application Support/Orrery`.
 
 ## The vision
 

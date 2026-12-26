@@ -69,6 +69,8 @@ pub struct Panes {
 /// What each font can draw.
 struct Fonts {
     small: Letters,
+    /// That of the names in the list of the Steps.
+    name: Letters,
     text: Letters,
     title: Letters,
     code: Letters,
@@ -173,6 +175,7 @@ impl Panes {
             refusal: None,
             fonts: Fonts {
                 small: Letters::new(look::text(12.0)),
+                name: Letters::new(look::text(steps::NAME)),
                 text: Letters::new(look::text(14.0)),
                 title: Letters::new(look::title(23.0)),
                 code: Letters::new(look::code(diff::SIZE)),
@@ -246,8 +249,8 @@ impl Panes {
         }
     }
 
-    /// Takes the answer to a command, after [`Self::update`] with the state that it led to. One
-    /// about another Pull request is dropped.
+    /// Takes the answer to a command. [`Self::update`] has to be called with the state that it led
+    /// to before anything is drawn. One about another Pull request is dropped.
     pub fn answered(&mut self, of: &PullRequestId, answer: Result<(), CommandError>) {
         if of == self.state.id() {
             self.is_waiting = false;
@@ -269,16 +272,20 @@ impl Panes {
         }
     }
 
-    /// Draws the steps pane in all the room there is, and takes its keys and clicks.
-    pub fn show_steps(&mut self, ui: &mut Ui, ask: &mut dyn Ask) {
+    /// Draws the steps pane in all the room there is, and takes its keys and clicks. Gives whether
+    /// you want to see the problems of the Repository, which the window has.
+    #[must_use]
+    pub fn show_steps(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> bool {
         for key in keys(ui, &self.steps.stops) {
             if !self.walks(key, ask) {
                 self.steps.scroll.press(key);
             }
         }
-        for command in steps::show(self, ui) {
+        let pressed = steps::show(self, ui);
+        for command in pressed.commands {
             self.send(ask, command);
         }
+        pressed.is_problems
     }
 
     /// Draws the diff of the current Step in all the room there is, and takes its keys. It asks

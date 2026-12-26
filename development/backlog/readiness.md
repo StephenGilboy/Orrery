@@ -47,10 +47,14 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 8 | APP-0004 Opening, empty and error states | APP-0002 and APP-0003 merged | yes |
 | 8 | MCP-0001 The local server for the Claude app | SVC-0004 and MCP-0002 merged | yes |
 | 8 | SVC-0006 Openings in the order they were asked for | SVC-0004 merged | yes |
+| 8 | SVC-0007 A quicker first opening | SVC-0002 and PLAT-0003 merged | yes |
 | 9 | APP-0006 Read one change at a time | APP-0004 and APP-0007 merged | yes |
 | 9 | MCP-0004 Add Orrery to the Claude app | MCP-0001 merged | yes |
 | 10 | APP-0008 Warnings and diagnostics | APP-0004 and APP-0006 merged | yes |
-| 11 | APP-0005 The running app | APP-0006, APP-0008, SVC-0004 and SVC-0006 merged | no |
-| 12 | MCP-0003 The local server against the running app | MCP-0004 and APP-0005 merged | no |
+| 11 | APP-0005 The running app | APP-0006, APP-0008, SVC-0004 and SVC-0006 merged | yes |
+| 12 | APP-0009 What the first test of the window found | APP-0005 merged | yes |
+| 12 | MCP-0003 The local server against the running app | MCP-0004 and APP-0005 merged | yes |
+| 13 | APP-0010 The current Step on the map | APP-0009 merged | no |
+| 14 | APP-0011 The map and the diff lead to each other | APP-0010 merged | no |
 
 <!-- backlog-lint:end -->

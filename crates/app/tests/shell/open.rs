@@ -29,7 +29,7 @@ pub fn state_565() -> PullRequestState {
     with_map(pull_request_565().state(), scenes::pull_request_565())
 }
 
-fn with_map(state: PullRequestState, scene: Scene) -> PullRequestState {
+pub fn with_map(state: PullRequestState, scene: Scene) -> PullRequestState {
     let opened = OpenedPullRequest {
         scene,
         ..OpenedPullRequest::clone(&state.opened)
@@ -446,6 +446,76 @@ fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
     assert_eq!(stops, expected);
 }
 
+/// The narrowest window in which everything has its place.
+#[test]
+fn two_packages_with_a_scope_can_be_told_apart_in_a_window_820_wide() {
+    let packages = ["motif-antiphon", "motif-fugue"];
+    let files = packages.map(|name| Made::counted(&format!("{name}/src/lib.ts"), 14, 10));
+    let making = Making {
+        packages: packages
+            .map(|name| (name.to_owned(), format!("@polyphony/{name}")))
+            .into(),
+        ..Making::of(files.into())
+    };
+    let understood = |state, number| after(&state, Command::SetUnderstood(step(number)));
+    let mut window = with(&understood(understood(making.state(), 1), 2));
+    window.resize([820.0, 900.0]);
+    let list = window.part(Role::ListBox, "Steps");
+    let drawn: Vec<_> = window
+        .drawn()
+        .into_iter()
+        .filter(|(_, place, _)| list.contains_rect(*place))
+        .collect();
+    for name in packages {
+        let is_it = |(text, _, _): &&(String, _, _)| text.starts_with('…') && text.ends_with(name);
+        assert_eq!(drawn.iter().filter(is_it).count(), 1, "{name}: {drawn:?}");
+    }
+    for whole in ["✓ understood", "1 file, +10 −14"] {
+        let count = drawn.iter().filter(|(text, _, _)| text == whole).count();
+        assert_eq!(count, 2, "{whole}: {drawn:?}");
+    }
+    for (at, (text, place, _)) in drawn.iter().enumerate() {
+        let mut others = drawn[at + 1..].iter();
+        assert!(
+            !others.any(|(_, other, _)| other.intersects(place.shrink(0.5))),
+            "{text}"
+        );
+    }
+}
+
+/// Below the smallest window, where nothing but the words before the counts can give way.
+#[test]
+fn in_a_pane_too_narrow_for_both_the_counts_stay_whole_and_the_title_before_them_is_cut() {
+    let mut window = with(&state_565());
+    window.resize([560.0, 900.0]);
+    let list = window.part(Role::ListBox, "Steps");
+    let drawn = window.drawn();
+    let place = |wanted: fn(&str) -> bool| {
+        let mut found = drawn.iter().filter(|(text, _, _)| wanted(text));
+        found.next().unwrap_or_else(|| panic!("{drawn:?}")).1
+    };
+    let counts = place(|text| text == "1 file, +10 −14");
+    let title = place(|text| text.starts_with("What"));
+    assert!(list.contains_rect(counts), "{counts} in {list}");
+    assert!(title.max.x <= counts.min.x, "{title} and {counts}");
+}
+
+/// The message can be read and copied without scrolling in the design's window.
+#[test]
+fn the_message_and_its_button_are_in_view_in_pull_request_565() {
+    let making = Making {
+        problems: 5,
+        ..pull_request_565()
+    };
+    let window = with(&with_map(making.state(), scenes::pull_request_565()));
+    let button = window.part(Role::Button, "Copy the message");
+    let buttons = window.part(Role::Button, "Next step");
+    assert!(
+        button.max.y + 20.0 < buttons.min.y,
+        "{button} and {buttons}"
+    );
+}
+
 mod one_change {
     use super::*;
 
@@ -483,6 +553,8 @@ mod one_change {
         let mut window = on_call();
         window.press(Key::Space);
         assert_shown(&window, [false, true]);
+        // The bar names the one that is left, before its lines are there.
+        assert!(window.tells("claims_for_routed") && !window.tells("claims_for_call"));
         let asked = window.panes_asked();
         let [PaneAsk::Part(ask)] = &asked[..] else {
             panic!("one diff is asked for: {asked:?}")
