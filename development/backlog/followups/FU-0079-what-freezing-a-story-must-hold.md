@@ -11,3 +11,6 @@ status: "open"
 - **A path added later.** Of the 82 pull requests of stories merged up to #111, ten would have been refused: a file the story gained after its plan was approved or never named, a story split while it was built, or a dependency's setting in the workspace `Cargo.toml`. They were sound, so there has to be a way in, for instance the code review's APPROVE naming the file, as Polyphony does.
 - **The facts.** The list comes from `git diff -z --name-only --no-renames`; without the last option a moved file shows only its new path. Both versions of `readiness.md` and of the workspace `Cargo.toml` are handed in when they changed.
 - **Whose script.** It has to run as it is on `main`, since a pull request can change it.
+- **Exit 1 without a line.** A `Cargo.toml` nested thousands of brackets deep stops the script with Python's own error: exit 1, and no line, not even for an owner path. The merge script must take that as a refusal, and any other exit code than 0 and 1 too.
+
+The code review also found two cases that the script refuses and no test holds. They wait for the next change to its tests: an entry `docs**` in a story's `paths:`, and a list of changed files that ends in an empty name.
