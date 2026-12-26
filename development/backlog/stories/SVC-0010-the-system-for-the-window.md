@@ -13,7 +13,7 @@ paths:
   - "crates/service/src/snapshot/**"
   - "crates/service/tests/**"
 depends_on: [CORE-0014, STO-0003, SVC-0005]
-decisions: [D-11, D-53, D-84, D-94, D-127, D-128]
+decisions: [D-11, D-53, D-84, D-94, D-136, D-137]
 blocked_by_oq: []
 acceptance:
   - "With a built Pull request open, the query gives the World that CORE-0014 gives for its two Snapshots, with the id of the Pull request, and the window can name every type in it through the service alone"

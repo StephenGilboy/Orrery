@@ -29,13 +29,13 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Story | Outcome | Depends on |
 | --- | --- | --- |
-| [APP-0016](../stories/APP-0016-the-levels-of-the-zoom.md) | The System, its Applications, Files and Functions, each with its look | APP-0012, SVC-0010 |
-| [APP-0020](../stories/APP-0020-in-and-out.md) | One click goes in, Escape goes out, and you see where you are | APP-0016 |
-| [APP-0017](../stories/APP-0017-the-zoom-in-the-window.md) | The zoom takes the place of Strata in the window | APP-0020 |
-| [APP-0018](../stories/APP-0018-the-code-of-where-you-are.md) | The code of the Function you are in, changed or not | APP-0017 |
-| [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols of the steps inside a Function | APP-0016, SVC-0009 |
-| [APP-0021](../stories/APP-0021-into-a-function.md) | From the map into a Function and its steps | APP-0013, APP-0017 |
-| [APP-0019](../stories/APP-0019-the-tour-on-the-map.md) | Claude moves the map, and leaves a Tour | APP-0018, APP-0021, SVC-0011 |
+| [APP-0019](../stories/APP-0019-the-levels-of-the-zoom.md) | The System, its Applications, Files and Functions, each with its look | APP-0012, SVC-0010 |
+| [APP-0020](../stories/APP-0020-in-and-out.md) | One click goes in, Escape goes out, and you see where you are | APP-0019 |
+| [APP-0021](../stories/APP-0021-the-zoom-in-the-window.md) | The zoom takes the place of Strata in the window | APP-0020 |
+| [APP-0022](../stories/APP-0022-the-code-of-where-you-are.md) | The code of the Function you are in, changed or not | APP-0021 |
+| [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols of the steps inside a Function | APP-0019, SVC-0009 |
+| [APP-0023](../stories/APP-0023-into-a-function.md) | From the map into a Function and its steps | APP-0013, APP-0021 |
+| [APP-0024](../stories/APP-0024-the-tour-on-the-map.md) | Claude moves the map, and leaves a Tour | APP-0022, APP-0023, SVC-0011 |
 
 ### Milestone 1b: show what it reaches
 

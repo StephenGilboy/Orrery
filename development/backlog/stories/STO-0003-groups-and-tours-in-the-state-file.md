@@ -11,7 +11,7 @@ paths:
   - "crates/store/src/state/**"
   - "crates/store/tests/**"
 depends_on: [CORE-0014, CORE-0015, STO-0002]
-decisions: [D-32, D-79, D-84, D-128, D-130]
+decisions: [D-32, D-79, D-84, D-137, D-139]
 blocked_by_oq: []
 acceptance:
   - "A slot of a group under the System, and an event with a Tour, are kept and read back equal, beside the slots of Packages and the events of slice 1a"

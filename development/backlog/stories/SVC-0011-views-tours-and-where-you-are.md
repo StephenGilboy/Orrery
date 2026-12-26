@@ -13,10 +13,10 @@ paths:
   - "development/threat-model.md"
   - "development/review/abuse-cases.md"
 depends_on: [CORE-0015, STO-0003, SVC-0009, SVC-0010, SVC-0004]
-decisions: [D-20, D-50, D-53, D-82, D-92, D-95, D-96, D-130]
+decisions: [D-20, D-50, D-53, D-82, D-92, D-95, D-96, D-139]
 blocked_by_oq: []
 acceptance:
-  - "The three messages map, show_on_map and set_tour answer over the socket as D-130 says, each with the id of the Pull request"
+  - "The three messages map, show_on_map and set_tour answer over the socket as D-139 says, each with the id of the Pull request"
   - "map gives where the window last said the user is, what is selected, before or after and the View that is shown; with a place it lists what stands there, and for a Function its steps with number, symbol, name and what happened to each"
   - "A View goes to the window as the newest one, and an older one that wasn't shown yet is gone; a Tour is kept, and is there after a restart"
   - "With no window that has said where the user is, map says so in place of a guess"
@@ -43,4 +43,4 @@ Three messages in `service::socket`, and in the service a command for the window
 At trust boundaries B4 and B5. Its review is two rounds and security-minded. Where you are is held in memory only. `mcp` lists all messages in one `match`, so it has to know the new ones to compile; its tools are MCP-0005's. Listing a Function's steps opens it, with SVC-0008's limits.
 
 ## Out of scope
-The tools (MCP-0005). Moving the camera (APP-0019).
+The tools (MCP-0005). Moving the camera (APP-0024).

@@ -12,14 +12,14 @@ paths:
   - "development/connect-claude.md"
   - "development/rehearsal/**"
   - "development/threat-model.md"
-depends_on: [APP-0019, MCP-0003]
-decisions: [D-20, D-52, D-53, D-72, D-99, D-130]
+depends_on: [APP-0024, MCP-0003]
+decisions: [D-20, D-52, D-53, D-72, D-99, D-139]
 blocked_by_oq: []
 acceptance:
-  - "Listing tools returns the six of MCP-0001 and map, show_on_map and set_tour, each with an input schema that has D-130's limits; map says that it only reads"
+  - "Listing tools returns the six of MCP-0001 and map, show_on_map and set_tour, each with an input schema that has D-139's limits; map says that it only reads"
   - "Each of the three gives what SVC-0011 answers, and each refusal of it as a fixed sentence of our own"
   - "What map lists is in repository_content, one record a line, in parts of at most 40,000 bytes"
-  - "The descriptions of show_on_map and set_tour have the form of D-130, as pinned in the test, and say when not to use them"
+  - "The descriptions of show_on_map and set_tour have the form of D-139, as pinned in the test, and say when not to use them"
   - "When the app takes a message and gives no answer in time, show_on_map and set_tour say that it may or may not have worked"
   - "The rehearsal sets a Tour of #565, shows a View and reads map, against the running app, and reports each"
 security:
@@ -44,4 +44,4 @@ Three more tools in `crates/mcp/src/tools.rs`.
 - `development/connect-claude.md` gets one line on asking for a Tour. Stephen has to allow the new tools in the Claude app once.
 
 ## Out of scope
-The card and the camera (APP-0019). The gate of Zoom 1, where Stephen walks a Pull request with a Tour that Claude wrote, comes after this story.
+The card and the camera (APP-0024). The gate of Zoom 1, where Stephen walks a Pull request with a Tour that Claude wrote, comes after this story.

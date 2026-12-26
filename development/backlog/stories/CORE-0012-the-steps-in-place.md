@@ -11,10 +11,10 @@ paths:
   - "crates/core/src/inside/**"
   - crates/core/tests/inside_layout.rs
 depends_on: [CORE-0011]
-decisions: [D-11, D-61, D-80, D-119, D-121, D-122, D-128]
+decisions: [D-11, D-61, D-80, D-119, D-121, D-122, D-137]
 blocked_by_oq: []
 acceptance:
-  - "claims_for_routed before and after #565 has three sheets on the left, five steps in one row, and one sheet on the right, each at the position and size that D-122 and D-128 give, as written in the test"
+  - "claims_for_routed before and after #565 has three sheets on the left, five steps in one row, and one sheet on the right, each at the position and size that D-122 and D-137 give, as written in the test"
   - "With 1, 5, 6, 7, 22 and 139 steps on a level there are 3 by 1, 5 by 1, 6 by 1, 3 by 3, 6 by 4 and 13 by 11 columns and rows, and every symbol is 0.6 as deep as it is wide"
   - "A step with steps inside has a floor of its own, 100 wide for its steps, and a diamond's floor has a band for each way, equally deep, with an empty one for a way without a step, and asked before them if its condition has steps inside; nine ways are seven bands and one that says 2 more"
   - "Every step on a floor says whether it is the same, changed, only in the base or only in the head, and has one place whichever of the two is shown; each line of what is used says from which place to which, and in which of the two"
@@ -33,7 +33,7 @@ An open Function is laid out so that you can read what it does from left to righ
 In: CORE-0011's tree. Out: floors with what stands on them, in units of 100 by 60, ready to be scaled into the cube they belong to.
 
 ## Notes
-The numbers are in D-122 with what D-128 changes in it after Stephen's walk of #565. The trial that he liked is at https://claude.ai/artifact/BVBMN8dxUYNt29nmzzRGu2. The floors above, from the System to a Function, are CORE-0014's.
+The numbers are in D-122 with what D-137 changes in it after Stephen's walk of #565. The trial that he liked is at https://claude.ai/artifact/BVBMN8dxUYNt29nmzzRGu2. The floors above, from the System to a Function, are CORE-0014's.
 
 ## Out of scope
 The levels above a Function. Colours and labels (APP-0013).

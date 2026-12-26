@@ -19,6 +19,6 @@ Sixteen things are not decided. Only question 17 is needed for slice 1a, and it 
 | 18 | What counts as a way into an Application, so that Entry points are found by rule. | The Orchestrator proposes, you confirm | Milestone Zoom 2 |
 | 19 | How the map finds what keeps running, such as a daemon or a thread, so that the Entry point that starts it can be marked. | The Orchestrator | Milestone Zoom 2 |
 | 20 | When a Function that only passes a call on is thin enough to be folded away, with a count of what was folded. | The Orchestrator | Milestone Zoom 2 |
-| 21 | Where Entry points stand now that Files are a level (D-127): a mark on the Function that a request or a timer enters by, or a level of their own. The Orchestrator leans to the mark, since then no File moves. | The Orchestrator proposes, you confirm | Milestone Zoom 2 |
+| 21 | Where Entry points stand now that Files are a level (D-136): a mark on the Function that a request or a timer enters by, or a level of their own. The Orchestrator leans to the mark, since then no File moves. | The Orchestrator proposes, you confirm | Milestone Zoom 2 |
 
 “You” is Stephen. An answered question becomes a numbered decision and is marked closed here with that number. A chunk that waits on an open question gets no stories yet.

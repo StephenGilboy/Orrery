@@ -13,13 +13,13 @@ paths:
   - "crates/app/examples/**"
   - "crates/app/tests/**"
   - "development/design/**"
-depends_on: [APP-0016]
-decisions: [D-28, D-80, D-127, D-129]
+depends_on: [APP-0019]
+decisions: [D-28, D-80, D-136, D-138]
 blocked_by_oq: []
 acceptance:
   - "A click on Counterpoint, then calls.rs, then claims_for_routed ends each time with that thing filling the pane, and Escape three times ends at the System"
-  - "On the way from one thing to another a move follows D-129's path and time, and a thing opens between 34% and 74% of its size; a press, a key or the wheel ends the move where it is and does what it always does"
-  - "Dragging, the wheel, a pinch, the arrows, Return, Escape, +, − , 0 and B do what D-129's table says, also with the pointer at a corner of the pane; what is under the pointer stays under it while zooming"
+  - "On the way from one thing to another a move follows D-138's path and time, and a thing opens between 34% and 74% of its size; a press, a key or the wheel ends the move where it is and does what it always does"
+  - "Dragging, the wheel, a pinch, the arrows, Return, Escape, +, − , 0 and B do what D-138's table says, also with the pointer at a corner of the pane; what is under the pointer stays under it while zooming"
   - "The way there is shown above the map with a button for each part, and is that of the deepest open thing under the middle of the view"
   - "A click selects or goes into what is seen at that point, also where a tall cube stands in front of another"
   - "Whatever is pressed in any order, the camera's place and size stay finite and some part of the System is in the pane"
@@ -35,12 +35,12 @@ tasks:
 You go from the whole System into a Function and back with single clicks, and always know where you are.
 
 ## Interface
-The view of APP-0016 gets a camera of its own and gives back what was gone into or selected, as `Strata` does for a press.
+The view of APP-0019 gets a camera of its own and gives back what was gone into or selected, as `Strata` does for a press.
 
 ## Notes
 - The trial is https://claude.ai/artifact/BVBMN8dxUYNt29nmzzRGu2. Its `fly` in `/map.js` has the path of van Wijk and Nuij.
 - How macOS says to reduce motion, and how two fingers differ from a wheel, are for the survey. No process may be started for it. If one can't be found out, it is a follow-up and the rest stands.
-- Hiding a change with Space needs the window's state and is APP-0017's.
+- Hiding a change with Space needs the window's state and is APP-0021's.
 
 ## Out of scope
-Taking Strata's place in the window (APP-0017).
+Taking Strata's place in the window (APP-0021).

@@ -20,15 +20,15 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | File | One source file. |
 | Function | A named function or method, with its doc comment, signature and body. |
 | Type | The shape of what goes into a Function or comes out of it. Zoom 1 shows it, and in Zoom 2 it opens into its fields (D-80). |
-| Level | How far into the code the map shows. In slice 1a: Package, Directory, File or Function. In Zoom 1: System, Application, File or Function (D-127). Zoom 2 adds Type, and Entry points (D-80, open question 21). |
+| Level | How far into the code the map shows. In slice 1a: Package, Directory, File or Function. In Zoom 1: System, Application, File or Function (D-136). Zoom 2 adds Type, and Entry points (D-80, open question 21). |
 | Symbol | The 3D flowchart shape of one step inside a Function, such as a diamond that decides or a funnel that filters. A step inside a Function is not a Step of a Walkthrough. From Zoom 1 (D-80). |
 | Way | One of the answers that a diamond can give, such as `yes`, `no` or a pattern, with the steps that then run. From Zoom 1 (D-119). |
-| Strata | The map of slice 1a, until the zoom can do what it does (D-127): Plates stacked one above another. There are three: Packages, Files and Functions. |
+| Strata | The map of slice 1a, until the zoom can do what it does (D-136): Plates stacked one above another. There are three: Packages, Files and Functions. |
 | Plate | One Level drawn as a flat sheet that holds Blocks. Slice 1a only (D-80). |
 | Block | One Package, File or Function on a Plate. From Zoom 1, any cube that opens (D-80). Its height is its Weight. |
-| Slot | The numbered place on the grid that a Package keeps from one Pull request to the next. On the zoom's map it is an Application, a Library or another cube of the first level that keeps one (D-128). |
-| View | One place shown on the map by the Narrator: where, before or after, what is lit up, and a sentence or two. Always labelled as generated. From Zoom 1 (D-130). |
-| Tour | A list of Views that you go through with Next and Back. A Tour shows where things are, and a Walkthrough is your own way through the Steps. From Zoom 1 (D-130). |
+| Slot | The numbered place on the grid that a Package keeps from one Pull request to the next. On the zoom's map it is an Application, a Library or another cube of the first level that keeps one (D-137). |
+| View | One place shown on the map by the Narrator: where, before or after, what is lit up, and a sentence or two. Always labelled as generated. From Zoom 1 (D-139). |
+| Tour | A list of Views that you go through with Next and Back. A Tour shows where things are, and a Walkthrough is your own way through the Steps. From Zoom 1 (D-139). |
 | Weight | A measure shown as height or tint. In slice 1a: lines of code. |
 | Scene | The finished list of Plates and Blocks, with positions and, for each Block, the one it belongs to if any, that the Core hands the interface to draw. From Zoom 1 it has no Plates (D-80). |
 | Pull request | Two Commits, a base and a head, plus the message that came with the head. |

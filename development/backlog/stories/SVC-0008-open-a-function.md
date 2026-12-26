@@ -38,7 +38,7 @@ The window can ask for the inside of any Function in the open Pull request and g
 `service.inside(&BlockId)`, beside the other queries of SVC-0005.
 
 ## Notes
-D-120 says why nothing of this is in the Snapshot, and amends D-94 for the log line and the answers that are kept. The first real call from the window is APP-0021's; before it, PLAT-0010 is the first that runs it on real code. A Function named twice in a File, such as `T::f#2`, is compared by that name, as the Function changes are.
+D-120 says why nothing of this is in the Snapshot, and amends D-94 for the log line and the answers that are kept. The first real call from the window is APP-0023's; before it, PLAT-0010 is the first that runs it on real code. A Function named twice in a File, such as `T::f#2`, is compared by that name, as the Function changes are.
 
 ## Out of scope
 Giving the steps to Claude. Where the steps stand (SVC-0009).

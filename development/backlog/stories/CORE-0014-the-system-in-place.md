@@ -14,12 +14,12 @@ paths:
   - "crates/core/tests/world.rs"
   - "crates/core/tests/world/**"
 depends_on: [CORE-0013, CORE-0008]
-decisions: [D-11, D-32, D-61, D-84, D-122, D-124, D-127, D-128]
+decisions: [D-11, D-32, D-61, D-84, D-122, D-124, D-136, D-137]
 blocked_by_oq: []
 acceptance:
-  - "A written Pull request like #565, with fourteen groups, two of them opened up in the test, gives each group, area, File and Function the place, size and height that D-128 gives, as written in the test"
+  - "A written Pull request like #565, with fourteen groups, two of them opened up in the test, gives each group, area, File and Function the place, size and height that D-137 gives, as written in the test"
   - "A File of tests or without Functions that didn't change isn't there and is counted, by which of the two it is; one that changed is there; a test in a File of code is there only if it changed, and is counted otherwise"
-  - "1, 5, 6, 20, 78 and 109 things on one floor have the columns, rows and sizes of D-128's rule for rows; so have areas with 40, 16 and 2 Files"
+  - "1, 5, 6, 20, 78 and 109 things on one floor have the columns, rows and sizes of D-137's rule for rows; so have areas with 40, 16 and 2 Files"
   - "Each group has a slot under the System, by an id that can't be mistaken for a Package's, also in a table that holds 34 Packages; a new group takes the lowest free slot and the others keep theirs; slots 15 and 60 make the floor larger, and each group keeps its neighbours"
   - "A File or a Function that only one Commit has says which, and has one place whichever is shown; a renamed File is one thing, at its path in the head"
   - "Every thing says whether its code changed, only something else in it did, or nothing, and which Steps it holds, also for what lies inside it"
@@ -41,11 +41,11 @@ pub fn place_world(change: &Change<'_>, groups: &[PackageGroup], steps: &Steps, 
 A `World` is a tree of floors with what stands on them, in units of 100 by 60 (D-122). The names are the builder's to improve.
 
 ## Notes
-- The Scene of slice 1a and `lay_out` stay until APP-0017 takes them out.
+- The Scene of slice 1a and `lay_out` stay until APP-0021 takes them out.
 - Nothing stores the new slots before STO-0003, which gives the state file a new version.
 - Slots of Packages stay in the file. Nothing reads them any more once Strata goes.
 - The groups come from both Commits (D-124), so do the Files and Functions.
 - #538, with 64 changed Files, is the case that Strata couldn't show (FU-0084). Put its numbers of Files a Package in the test.
 
 ## Out of scope
-The inside of a Function (CORE-0012). Names, colours and pins (APP-0016).
+The inside of a Function (CORE-0012). Names, colours and pins (APP-0019).

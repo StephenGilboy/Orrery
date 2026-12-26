@@ -1,11 +1,11 @@
 ---
-id: APP-0017
+id: APP-0021
 context: app
 epic: APP
 title: The zoom takes the place of Strata
 type: shell
 wave: 22
-branch: story/APP-0017-the-zoom-in-the-window
+branch: story/APP-0021-the-zoom-in-the-window
 model_tier: top
 paths:
   - "crates/app/**"
@@ -19,7 +19,7 @@ paths:
   - "GLOSSARY.md"
   - "development/design/**"
 depends_on: [APP-0020]
-decisions: [D-73, D-97, D-108, D-111, D-117, D-118, D-127, D-129]
+decisions: [D-73, D-97, D-108, D-111, D-117, D-118, D-136, D-138]
 blocked_by_oq: []
 acceptance:
   - "Opening a Pull request shows the System; the current Step's pins are filled, and moving the Marker changes only that and where the diff is"
@@ -45,9 +45,9 @@ When you open a Pull request, the map is the new one, and it still leads to the 
 ## Notes
 - It changes three crates, since the layout and the query that only Strata uses go with it. Left behind, they would be dead code.
 - Three pull requests, one for each task. Strata goes last, so each can be merged by itself.
-- Going into a Function shows an empty floor with its name until APP-0021 is there. The code beside it is APP-0018's.
+- Going into a Function shows an empty floor with its name until APP-0023 is there. The code beside it is APP-0022's.
 - It closes FU-0004, FU-0084, FU-0086 and FU-0089. Say in the notes how each is settled.
 - `rehearse.py` runs against the window; keep it going.
 
 ## Out of scope
-Steps inside a Function (APP-0013, APP-0021). The source of Functions that didn't change (APP-0018).
+Steps inside a Function (APP-0013, APP-0023). The source of Functions that didn't change (APP-0022).

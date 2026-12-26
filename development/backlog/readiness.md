@@ -69,17 +69,17 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 19 | IDX-0006 What each step uses, in Rust | IDX-0005 merged | no |
 | 19 | SVC-0008 Open a Function | SVC-0005, CORE-0011, IDX-0004 and IDX-0005 merged | no |
 | 19 | SVC-0010 The whole System for the window | CORE-0014, STO-0003 and SVC-0005 merged | no |
-| 20 | APP-0016 The System, Applications, Files and Functions drawn | APP-0012 and SVC-0010 merged | no |
+| 20 | APP-0019 The System, Applications, Files and Functions drawn | APP-0012 and SVC-0010 merged | no |
 | 20 | IDX-0007 What each step uses, in TypeScript | IDX-0005 and IDX-0006 merged | no |
 | 20 | PLAT-0010 The inside of real Functions on Polyphony | PLAT-0003 and SVC-0008 merged | no |
 | 20 | SVC-0009 An open Function with its places | SVC-0008 and CORE-0012 merged | no |
-| 21 | APP-0013 The symbols | APP-0016 and SVC-0009 merged | no |
-| 21 | APP-0020 Going in and out on the map | APP-0016 merged | no |
+| 21 | APP-0013 The symbols | APP-0019 and SVC-0009 merged | no |
+| 21 | APP-0020 Going in and out on the map | APP-0019 merged | no |
 | 21 | SVC-0011 Views, Tours and where you are | CORE-0015, STO-0003, SVC-0009, SVC-0010 and SVC-0004 merged | no |
-| 22 | APP-0017 The zoom takes the place of Strata | APP-0020 merged | no |
-| 23 | APP-0018 The code of the Function you are in | APP-0017 merged | no |
-| 23 | APP-0021 Into a Function in the window | APP-0013 and APP-0017 merged | no |
-| 24 | APP-0019 A Tour on the map | APP-0018, APP-0021 and SVC-0011 merged | no |
-| 25 | MCP-0005 Claude moves the map | APP-0019 and MCP-0003 merged | no |
+| 22 | APP-0021 The zoom takes the place of Strata | APP-0020 merged | no |
+| 23 | APP-0022 The code of the Function you are in | APP-0021 merged | no |
+| 23 | APP-0023 Into a Function in the window | APP-0013 and APP-0021 merged | no |
+| 24 | APP-0024 A Tour on the map | APP-0022, APP-0023 and SVC-0011 merged | no |
+| 25 | MCP-0005 Claude moves the map | APP-0024 and MCP-0003 merged | no |
 
 <!-- backlog-lint:end -->

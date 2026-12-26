@@ -1,18 +1,18 @@
 ---
-id: APP-0019
+id: APP-0024
 context: app
 epic: APP
 title: A Tour on the map
 type: shell
 wave: 24
-branch: story/APP-0019-the-tour-on-the-map
+branch: story/APP-0024-the-tour-on-the-map
 model_tier: top
 paths:
   - "crates/app/src/**"
   - "crates/app/tests/**"
   - "development/design/**"
-depends_on: [APP-0018, APP-0021, SVC-0011]
-decisions: [D-20, D-95, D-127, D-129, D-130]
+depends_on: [APP-0022, APP-0023, SVC-0011]
+decisions: [D-20, D-95, D-136, D-138, D-139]
 blocked_by_oq: []
 acceptance:
   - "A Tour like the trial's, of seven Views on #565, is walked with Next and Back: each View ends at its place, before or after as it says, with its things lit up and its words in the card"

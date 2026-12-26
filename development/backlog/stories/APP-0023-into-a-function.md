@@ -1,11 +1,11 @@
 ---
-id: APP-0021
+id: APP-0023
 context: app
 epic: APP
 title: Into a Function in the window
 type: shell
 wave: 23
-branch: story/APP-0021-into-a-function
+branch: story/APP-0023-into-a-function
 model_tier: mid
 paths:
   - "crates/app/src/zoom/**"
@@ -13,8 +13,8 @@ paths:
   - "crates/app/src/wire/**"
   - "crates/app/tests/**"
   - "development/design/**"
-depends_on: [APP-0013, APP-0017]
-decisions: [D-80, D-119, D-120, D-121, D-127, D-129]
+depends_on: [APP-0013, APP-0021]
+decisions: [D-80, D-119, D-120, D-121, D-136, D-138]
 blocked_by_oq: []
 acceptance:
   - "Going into claims_for_routed in the window asks for its steps and shows them; until they are there its floor is empty and says so"

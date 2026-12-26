@@ -1,4 +1,4 @@
-### D-129 How the zoom looks and moves [ENGINEERING 2026-12-26]
+### D-138 How the zoom looks and moves [ENGINEERING 2026-12-26]
 
 **The view** has one angle and doesn't turn. A step to the right on a floor goes right on screen. A step towards you goes down by 0.8 of its length and left by 0.2 of it, and height goes straight up. Nothing gets smaller with distance.
 
@@ -37,7 +37,7 @@ A side is the same colour at 0.72 or 0.56. Shapes and signs differ too, so no co
 
 Two fingers on a trackpad move and a mouse wheel zooms, if the two can be told apart; if not, both zoom, and dragging moves.
 
-**The pane beside the map** follows when you go into something: by a click, Return, Escape, a button of the way there, or a View of Claude's (D-130). It shows the lines of a File or a Function of the current Step in the diff, and the source of any other Function (APP-0018). Dragging and zooming don't change it, and neither does selecting.
+**The pane beside the map** follows when you go into something: by a click, Return, Escape, a button of the way there, or a View of Claude's (D-139). It shows the lines of a File or a Function of the current Step in the diff, and the source of any other Function (APP-0022). Dragging and zooming don't change it, and neither does selecting.
 
 **A move** follows the path of van Wijk and Nuij (2003): out far enough to see both ends, then in. It takes 0.35 to 2.2 seconds by its length. A press, a key or the wheel during it ends it where it is and does what it always does. If macOS says to reduce motion, the map is there at once.
 
@@ -45,10 +45,10 @@ Two fingers on a trackpad move and a mouse wheel zooms, if the two can be told a
 
 **Inside a Function** arrows lead from each step to the next one in the order of the code, and from the last to what comes out. The lines of what is used are drawn for the step that is selected or under the pointer, and not for all.
 
-Takes the place of D-54, D-85, D-86, D-111 and D-116 for the map once Strata goes, and of the look that D-73 gives a hidden change on the map. What D-111 and D-117 say of the way from the map to the diff stays, but for the click.
+Takes the place of D-54, D-85, D-86, D-111 and D-116 for the map once Strata goes, and of the look that D-73 gives a hidden change on the map. What D-111 and D-117 say of the way from the map to the diff stays, but going in takes the place of selecting, and neither a click nor Return moves the Marker.
 
 *Why:* It is the trial that Stephen liked. A fixed angle keeps names level and every thing the same way up, and a drag is then free to move the map, which FU-0086 asks for. The pin has the number of the Step, so one sign does what a number, a dot, a fill and four words did.
 
-**Not seen by Stephen yet:** the number in the pin, the ring, the tick and the `¶`. He gets a picture before they are built (APP-0016).
+**Not seen by Stephen yet:** the number in the pin, the ring, the tick and the `¶`. He gets a picture before they are built (APP-0019).
 
 *Way back:* Constants and one module each in the app. Nothing is stored.
