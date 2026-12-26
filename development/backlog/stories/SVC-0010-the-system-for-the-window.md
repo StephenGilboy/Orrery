@@ -4,7 +4,7 @@ context: service
 epic: SVC
 title: The whole System for the window
 type: shell
-wave: 18
+wave: 19
 branch: story/SVC-0010-the-system-for-the-window
 model_tier: mid
 paths:
@@ -12,7 +12,7 @@ paths:
   - "crates/service/src/api/**"
   - "crates/service/src/snapshot/**"
   - "crates/service/tests/**"
-depends_on: [CORE-0014, SVC-0005]
+depends_on: [CORE-0014, STO-0003, SVC-0005]
 decisions: [D-11, D-53, D-84, D-94, D-127, D-128]
 blocked_by_oq: []
 acceptance:

@@ -15,6 +15,12 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Open questions are in `requirements/open-questions.md`.
 
+### Zoom 1: into a function
+
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [STO-0003](../stories/STO-0003-groups-and-tours-in-the-state-file.md) | The place of each Application and the Tour are kept | CORE-0014, CORE-0015, STO-0002 |
+
 ### Milestone 1b: show what it reaches
 
 | Chunk | Epic | Outcome | Known | Decide first |

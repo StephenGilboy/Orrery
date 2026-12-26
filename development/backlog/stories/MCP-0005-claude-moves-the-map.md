@@ -4,7 +4,7 @@ context: mcp
 epic: MCP
 title: Claude moves the map
 type: security
-wave: 22
+wave: 25
 branch: story/MCP-0005-claude-moves-the-map
 model_tier: top
 paths:
@@ -12,7 +12,7 @@ paths:
   - "development/connect-claude.md"
   - "development/rehearsal/**"
   - "development/threat-model.md"
-depends_on: [SVC-0011, MCP-0003]
+depends_on: [APP-0019, MCP-0003]
 decisions: [D-20, D-52, D-53, D-72, D-99, D-130]
 blocked_by_oq: []
 acceptance:
@@ -44,4 +44,4 @@ Three more tools in `crates/mcp/src/tools.rs`.
 - `development/connect-claude.md` gets one line on asking for a Tour. Stephen has to allow the new tools in the Claude app once.
 
 ## Out of scope
-The card and the camera (APP-0019).
+The card and the camera (APP-0019). The gate of Zoom 1, where Stephen walks a Pull request with a Tour that Claude wrote, comes after this story.

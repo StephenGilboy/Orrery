@@ -1,6 +1,6 @@
 ### D-129 How the zoom looks and moves [ENGINEERING 2026-12-26]
 
-**The view** has one angle and doesn't turn. A step to the right on a floor goes right on screen. A step towards you goes down by 0.8 of its length and left by 0.2 × 0.8 of it, and height goes straight up. Nothing gets smaller with distance.
+**The view** has one angle and doesn't turn. A step to the right on a floor goes right on screen. A step towards you goes down by 0.8 of its length and left by 0.2 of it, and height goes straight up. Nothing gets smaller with distance.
 
 **Colours**
 
@@ -16,7 +16,7 @@
 
 A side is the same colour at 0.72 or 0.56. Shapes and signs differ too, so no colour is needed to tell two things apart. A File of tests has a tick on its sheet and one of the paper trail a `¶`, where one of code has lines.
 
-**What the Pull request changed** has a pin, and so has everything that holds it. In the pin's head stands the number of its Step. If there are several, it is the current Step's, and otherwise the lowest. In the current Step the head is filled, in another it is a ring, and it is grey for a change that you left out. What has changed code also has an orange outline; a change to a doc comment alone, to tests or to paper trail has only the pin. What isn't in the Commit that is shown is a dashed outline at its place.
+**What the Pull request changed** has a pin, and so has everything that holds it. In the pin's head stands the number of its Step. If there are several, it is the current Step's, and otherwise the lowest. In the current Step the head is filled, in another it is a ring, and it is grey if every change of the current Step in there is one that you left out. What has changed code also has an orange outline; a change to a doc comment alone, to tests or to paper trail has only the pin. What isn't in the Commit that is shown is a dashed outline at its place.
 
 **Opening.** A thing opens as it gets larger on screen: its floor begins to show when it has 34% of the size it has when you are in it, and is all there at 74%. You are in the deepest open thing that is under the middle of the view. Above the map stands the way there, such as `Polyphony › Counterpoint › calls.rs`, and each part of it is a button.
 
@@ -33,12 +33,15 @@ A side is the same colour at 0.72 or 0.56. Shapes and signs differ too, so no co
 | Escape | Goes out one level, and selects what you came from |
 | `+`, `−`, `0` | Zoom in, zoom out, the whole System |
 | `B` | Before or after, also as two buttons |
+| Space | On a changed Function or File of the current Step: leaves its change out, or takes it in again (D-73) |
 
 Two fingers on a trackpad move and a mouse wheel zooms, if the two can be told apart; if not, both zoom, and dragging moves.
 
+**The pane beside the map** follows when you go into something: by a click, Return, Escape, a button of the way there, or a View of Claude's (D-130). It shows the lines of a File or a Function of the current Step in the diff, and the source of any other Function (APP-0018). Dragging and zooming don't change it, and neither does selecting.
+
 **A move** follows the path of van Wijk and Nuij (2003): out far enough to see both ends, then in. It takes 0.35 to 2.2 seconds by its length. A press, a key or the wheel during it ends it where it is and does what it always does. If macOS says to reduce motion, the map is there at once.
 
-**Names** are level, under their thing and never on another. The selected thing's name comes first, then the one under the pointer, then what has a pin, then the rest. A name without room is left out. A File's is on one line and may lose its end; others have up to three. The full name is shown when the pointer rests on the thing, and for the selected one always.
+**Names** are level, under their thing and never on another. The selected thing's name comes first, then the one under the pointer, then what has a pin, then the rest. Letters are 13 high, or as low as 10 where a name fits only then. A name that has no room at 10 is left out. A File's is on one line and may lose its end; others have up to three. The full name is shown when the pointer rests on the thing, and for the selected one always.
 
 **Inside a Function** arrows lead from each step to the next one in the order of the code, and from the last to what comes out. The lines of what is used are drawn for the step that is selected or under the pointer, and not for all.
 

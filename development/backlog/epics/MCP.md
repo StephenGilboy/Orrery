@@ -21,7 +21,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Story | Outcome | Depends on |
 | --- | --- | --- |
-| [MCP-0005](../stories/MCP-0005-claude-moves-the-map.md) | Three tools: read the map, show a View, leave a Tour | SVC-0011, MCP-0003 |
+| [MCP-0005](../stories/MCP-0005-claude-moves-the-map.md) | Three tools: read the map, show a View, leave a Tour | APP-0019, MCP-0003 |
 
 ### Milestone 1b: show what it reaches
 

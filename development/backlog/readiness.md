@@ -60,23 +60,26 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 16 | CORE-0010 The model of the inside of a Function | CORE-0001 merged | yes |
 | 16 | CORE-0013 Packages in Applications | CORE-0001 merged | yes |
 | 17 | CORE-0011 The inside of a Function, before and after | CORE-0010 merged | no |
-| 17 | CORE-0014 The whole System in place | CORE-0013, CORE-0008 and STO-0002 merged | no |
+| 17 | CORE-0014 The whole System in place | CORE-0013 and CORE-0008 merged | no |
 | 17 | CORE-0015 Views and Tours | CORE-0004 merged | no |
 | 17 | IDX-0004 The steps inside a Rust Function | CORE-0010 and IDX-0001 merged | no |
 | 18 | CORE-0012 Where the steps inside a Function stand | CORE-0011 merged | no |
 | 18 | IDX-0005 The steps inside a TypeScript Function | IDX-0004 and IDX-0003 merged | no |
-| 18 | SVC-0010 The whole System for the window | CORE-0014 and SVC-0005 merged | no |
-| 19 | APP-0016 The levels of the zoom and the camera | APP-0012 and SVC-0010 merged | no |
+| 18 | STO-0003 Groups and Tours in the state file | CORE-0014, CORE-0015 and STO-0002 merged | no |
 | 19 | IDX-0006 What each step uses, in Rust | IDX-0005 merged | no |
 | 19 | SVC-0008 Open a Function | SVC-0005, CORE-0011, IDX-0004 and IDX-0005 merged | no |
-| 20 | APP-0017 The zoom takes the place of Strata | APP-0016 merged | no |
+| 19 | SVC-0010 The whole System for the window | CORE-0014, STO-0003 and SVC-0005 merged | no |
+| 20 | APP-0016 The System, Applications, Files and Functions drawn | APP-0012 and SVC-0010 merged | no |
 | 20 | IDX-0007 What each step uses, in TypeScript | IDX-0005 and IDX-0006 merged | no |
 | 20 | PLAT-0010 The inside of real Functions on Polyphony | PLAT-0003 and SVC-0008 merged | no |
 | 20 | SVC-0009 An open Function with its places | SVC-0008 and CORE-0012 merged | no |
-| 21 | APP-0018 The code of the Function you are in | APP-0017 merged | no |
-| 21 | SVC-0011 Views, Tours and where you are | CORE-0015, SVC-0009, SVC-0010 and SVC-0004 merged | no |
-| 22 | APP-0013 The steps inside a Function on the map | APP-0017 and SVC-0009 merged | no |
-| 22 | MCP-0005 Claude moves the map | SVC-0011 and MCP-0003 merged | no |
-| 23 | APP-0019 A Tour on the map | APP-0013 and MCP-0005 merged | no |
+| 21 | APP-0013 The symbols | APP-0016 and SVC-0009 merged | no |
+| 21 | APP-0020 Going in and out on the map | APP-0016 merged | no |
+| 21 | SVC-0011 Views, Tours and where you are | CORE-0015, STO-0003, SVC-0009, SVC-0010 and SVC-0004 merged | no |
+| 22 | APP-0017 The zoom takes the place of Strata | APP-0020 merged | no |
+| 23 | APP-0018 The code of the Function you are in | APP-0017 merged | no |
+| 23 | APP-0021 Into a Function in the window | APP-0013 and APP-0017 merged | no |
+| 24 | APP-0019 A Tour on the map | APP-0018, APP-0021 and SVC-0011 merged | no |
+| 25 | MCP-0005 Claude moves the map | APP-0019 and MCP-0003 merged | no |
 
 <!-- backlog-lint:end -->

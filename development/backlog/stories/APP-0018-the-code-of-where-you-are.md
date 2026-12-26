@@ -4,7 +4,7 @@ context: app
 epic: APP
 title: The code of the Function you are in
 type: shell
-wave: 21
+wave: 23
 branch: story/APP-0018-the-code-of-where-you-are
 model_tier: mid
 paths:
@@ -17,7 +17,7 @@ blocked_by_oq: []
 acceptance:
   - "In a Function that didn't change, the pane on the right shows its source with line numbers and the path of its File, and says that it didn't change"
   - "In a changed Function of another Step it shows its source in the Commit that is shown, with a button that goes to its Step"
-  - "Leaving the Function, or going into a File or Function of the current Step, brings back the diff as it was left, at the same line and with the same changes hidden"
+  - "Dragging, zooming and selecting leave the pane as it is; leaving the Function, or going into a File or Function of the current Step, brings back the diff as it was left, at the same line and with the same changes hidden"
   - "With before chosen, the source is the base's; a Function that this Commit doesn't have says so in words"
   - "While the source is read, the pane says so, and an answer that comes after you have left is dropped; a refusal is shown in words, with Try again"
 tasks:

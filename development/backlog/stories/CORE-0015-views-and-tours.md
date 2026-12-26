@@ -35,4 +35,4 @@ Types beside `Narration` in `core::walk`, a command `SetTour` and its event.
 Whether a place exists isn't known here: SVC-0011 checks it against the open Pull request. The id of a step is CORE-0012's, which may come later than this story, so a place in a Function holds the Function's id and a path of numbers. If CORE-0012 is there first, use its id.
 
 ## Out of scope
-Showing it (APP-0019).
+Showing it (APP-0019). Storing it (STO-0003).

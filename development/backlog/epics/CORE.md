@@ -30,7 +30,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [CORE-0011](../stories/CORE-0011-the-inside-before-and-after.md) | The inside of a Function, before and after | CORE-0010 |
 | [CORE-0012](../stories/CORE-0012-the-steps-in-place.md) | Where the steps inside a Function stand | CORE-0011 |
 | [CORE-0013](../stories/CORE-0013-packages-in-applications.md) | Packages in Applications | CORE-0001 |
-| [CORE-0014](../stories/CORE-0014-the-system-in-place.md) | Every Application, File and Function has one place | CORE-0013, CORE-0008, STO-0002 |
+| [CORE-0014](../stories/CORE-0014-the-system-in-place.md) | Every Application, File and Function has one place | CORE-0013, CORE-0008 |
 | [CORE-0015](../stories/CORE-0015-views-and-tours.md) | What Claude may show on the map, and a Tour of it | CORE-0004 |
 
 ### Milestone 1b: show what it reaches
