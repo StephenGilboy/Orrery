@@ -18,6 +18,12 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [PLAT-0004](../stories/PLAT-0004-merge-script.md) | The merge script | PLAT-0006, PLAT-0007 |
 | [PLAT-0003](../stories/PLAT-0003-real-check.md) | The real check on Polyphony | SVC-0001 |
 
+## Zoom 1: into a function
+
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [PLAT-0010](../stories/PLAT-0010-the-inside-of-565-on-polyphony.md) | The inside of real Functions on Polyphony, to check by hand | PLAT-0003, SVC-0008 |
+
 ## Later chunks
 
 None yet.

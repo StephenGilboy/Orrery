@@ -23,15 +23,20 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 ## Later chunks
 
-A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Open questions are in `requirements/open-questions.md`.
+A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026; what his walk can change is marked in the stories. Open questions are in `requirements/open-questions.md`.
 
 ### Zoom 1: into a function
+
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols. Waits for Stephen’s walk of #565 | APP-0012, SVC-0009 |
+
+Still chunks:
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
 | Groups of Packages | CORE, then APP | Packages are grouped into Applications under your names | Slice 1a draws 32 Blocks and the root. Packages get a new place once | Open question 6 |
-| The zoom | APP | One camera move from the System into a Function and back, with the way you came in view | It replaces the three Plates of slice 1a. Colours, labels and the accessibility work carry over | Nothing |
-| Symbols | APP | Each step inside a Function is drawn as its flowchart symbol. A Type is shown and doesn't open yet | D-80 lists the six that Zoom 1 draws | Nothing |
+| The zoom | APP | One camera move from the System into a Function and back, with the way you came in view | It replaces the three Plates of slice 1a. Colours, labels and the accessibility work carry over. A mouse has to be able to move the zoomed map sideways, not only turn it (FU-0086). The names of Plates go with the Plates (FU-0089) | What Stephen’s walk of #565 says about the camera. How a drag turns and how it moves |
 
 ### Milestone 1b: show what it reaches
 
