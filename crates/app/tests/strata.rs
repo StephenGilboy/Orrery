@@ -1379,15 +1379,18 @@ mod the_current_step {
         window
     }
 
-    /// The letters of a Block and what is under them.
     #[test]
     fn code_is_filled_in_its_own_step_and_looks_untouched_but_for_its_outline_in_another() {
+        // One window that the Marker leads from Step to Step and back.
+        let mut window = on_the_root(1);
         for (number, top, letters) in [
             (1, look::CHANGED, look::TEXT),
             (2, look::UNTOUCHED, look::ON_MAP),
             (3, look::UNTOUCHED, look::ON_MAP),
+            (1, look::CHANGED, look::TEXT),
         ] {
-            let mut window = on_the_root(number);
+            window.harness.state_mut().strata.go_to(step_of_565(number));
+            window.harness.run();
             let shapes = window.harness.output().shapes.clone();
             let picture = window.harness.render().unwrap();
             for name in CODE {

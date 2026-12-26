@@ -27,8 +27,8 @@ const CALLS: &str = "crates/counterpoint/src/calls.rs";
 const CALLS_BEHAVIOUR: &str = "crates/counterpoint/tests/calls_behaviour.rs";
 
 #[test]
-fn of_a_package_with_changed_code_and_tests_you_read_code_only_in_the_step_with_the_code() {
-    let scene = scenes::pull_request_565();
+fn of_a_package_with_changed_code_you_read_code_only_in_the_step_with_the_code() {
+    let mut scene = scenes::pull_request_565();
     let mut packages = scene.blocks.iter();
     let package = packages.find(|block| block.label.full() == "counterpoint");
     let BlockState::Package(PackageState::Changed(kinds)) = package.unwrap().state else {
@@ -42,9 +42,18 @@ fn of_a_package_with_changed_code_and_tests_you_read_code_only_in_the_step_with_
         "claims_for_routed",
     ];
     assert_eq!(step(&scene, &[CALLS]), [with_code, with_code]);
-    let [is_in, is_read] = step(&scene, &[CALLS_BEHAVIOUR]);
-    assert_eq!(is_in[..2], ["counterpoint", CALLS_BEHAVIOUR]);
-    assert_eq!(is_read, is_in[1..]);
+    for other in [Kind::PaperTrail, Kind::Tests] {
+        for block in &mut scene.blocks {
+            if let BlockState::File { kind, .. } = &mut block.state
+                && block.label.full() == CALLS_BEHAVIOUR
+            {
+                *kind = other;
+            }
+        }
+        let [is_in, is_read] = step(&scene, &[CALLS_BEHAVIOUR]);
+        assert_eq!(is_in[..2], ["counterpoint", CALLS_BEHAVIOUR]);
+        assert_eq!(is_read, is_in[1..], "{other:?}");
+    }
     // With both in one Step it is as with the code.
     let [is_in, is_read] = step(&scene, &[CALLS_BEHAVIOUR, CALLS]);
     assert!(is_in.contains(&"claims_for_call".to_owned()));
