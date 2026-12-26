@@ -62,7 +62,7 @@ on_origin() {
 }
 
 # The fetch writes no ref, since of two at once that write the same one, one fails.
-main=$(on_origin main) && [[ -n $main ]] \
+main=$(on_origin main) \
   && git fetch --quiet --no-write-fetch-head --refmap= origin refs/heads/main \
   && git cat-file -e "$main^{commit}" || refuse "main can't be fetched"
 

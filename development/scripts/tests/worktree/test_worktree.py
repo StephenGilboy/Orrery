@@ -22,6 +22,14 @@ class Security(WorktreeCase):
         )
         self.assert_each_refused([(text,) for text in ids], NO_ID)
 
+    def test_given_text_that_a_terminal_would_act_on_when_refused_then_it_is_shown_escaped(self):
+        for args in (("\x1b[2Jx",), ("CORE-0002", "--branch", "\x1b[2Jx")):
+            with self.subTest(args):
+                code, _, err = self.call(*args)
+                self.assertEqual(code, 1)
+                self.assertNotIn("\x1b", err)
+                self.assertIn("E[2Jx", err)
+
     def test_given_an_odd_branch_name_when_called_then_nothing_is_run_or_made(self):
         names = (
             "a;touch pwned", "$(touch pwned)", "a$b", "a'b", 'a"b', "a b", "a\nb", "a\n", "a\\b", "a*", "a?", "a[b]", "a~1", "a^", "a:b",
@@ -75,6 +83,7 @@ class Made(WorktreeCase):
         newest = self.move_main()
         self.assert_made(self.call("CORE-0003"), branch="story/CORE-0003-later", at=newest)
         self.assertEqual(self.git(self.clone, "rev-parse", "origin/main"), known)
+        self.assertFalse((self.clone / ".git/FETCH_HEAD").exists())
 
     def test_given_a_branch_name_when_called_then_it_is_used_and_the_storys_is_not(self):
         self.assert_made(self.call("CORE-0002", "--branch", "claude/one"), branch="claude/one")
@@ -92,9 +101,16 @@ class Made(WorktreeCase):
         self.git(self.clone, "push", "-q", "origin", "side:refs/heads/a/refs/heads/main", f"side:refs/heads/a/refs/heads/{BRANCH}")
         self.assert_made(self.call("CORE-0002"))
 
-    def test_given_a_file_named_like_another_story_when_called_then_the_right_one_is_read(self):
+    def test_given_files_named_nearly_like_the_story_when_called_then_the_right_one_is_read(self):
         self.push_story("XCORE-0002-other")
+        (self.clone / STORIES / "CORE-0002-layout.md.txt").write_text("Text.\n")
+        (self.clone / STORIES / "CORE-0002").write_text("Text.\n")
+        self.push_story("CORE-0003-later")
         self.assert_made(self.call("CORE-0002"))
+
+    def test_given_a_worktree_whose_name_goes_on_when_called_then_it_is_not_in_the_way(self):
+        self.call("CORE-0002", "--branch", "claude/one")
+        self.assert_made(self.call("CORE-0002", "--branch", "claude/on"), branch="claude/on")
 
     def test_given_a_new_folder_when_the_main_checkout_is_looked_at_then_git_does_not_list_it(self):
         self.call("CORE-0002")
@@ -128,8 +144,13 @@ class Where(WorktreeCase):
     def test_given_settings_for_git_from_the_caller_when_called_then_git_has_them(self):
         """A container can pass git its proxy or its credentials in this way."""
         self.git(self.clone, "remote", "set-url", "origin", "nowhere:ours.git")
-        settings = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.top}/.insteadOf", "GIT_CONFIG_VALUE_0": "nowhere:"}
-        self.assert_made(self.call("CORE-0002", env=settings))
+        key = f"url.{self.top}/.insteadOf"
+        for name, settings in {
+            "claude/a": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key, "GIT_CONFIG_VALUE_0": "nowhere:"},
+            "claude/b": {"GIT_CONFIG_PARAMETERS": f"'{key}'='nowhere:'"},
+        }.items():
+            with self.subTest(settings):
+                self.assert_made(self.call("CORE-0002", "--branch", name, env=settings), branch=name)
 
 
 class Refused(WorktreeCase):
