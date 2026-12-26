@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use service::api::queries::{FileDiff, FileLines, StepDiff};
-use service::api::{ChangeInFile, DiffLine, LineCount, LineMark, NoHunks};
+use service::api::{ChangeInFile, ChangedPart, DiffLine, LineCount, LineMark, NoHunks};
 use service::map::BlockId;
 
 use super::words;
@@ -214,6 +214,18 @@ impl Rows {
         Some(line.map_or(*path, |(line, _)| *line))
     }
 
+    /// The first row of the path of the File with this Block, or for one of a Function that of its
+    /// first line, or else of its name among the changes. None if no File has it.
+    pub(super) fn of_block(&self, diff: &StepDiff, id: &BlockId) -> Option<usize> {
+        let mut its = self.items.iter();
+        let own = its.find(|(_, item)| is_of(diff, *item, id));
+        let (own, item) = *own?;
+        let mut its = self.items.iter();
+        let line = its.find(|(_, item)| line(diff, *item).and_then(change_of) == Some(id));
+        let is_path = matches!(item, Item::Path(_));
+        Some(line.filter(|_| !is_path).map_or(own, |(line, _)| *line))
+    }
+
     /// Those with these numbers, as far as there are any.
     pub(super) fn get<'a>(
         &'a self,
@@ -294,6 +306,22 @@ fn missing(file: usize, its: &FileDiff, hidden: &BTreeSet<BlockId>) -> Item {
         file,
         added: shown.clone().map(ChangeInFile::added).sum(),
         removed: shown.map(ChangeInFile::removed).sum(),
+    }
+}
+
+/// Whether this is what stands for a Block: the path of its File, or the name of its Function
+/// among the changes. The lines outside every Function have the id of the File too.
+pub(super) fn is_of(diff: &StepDiff, item: Item, id: &BlockId) -> bool {
+    match item {
+        Item::Path(file) => {
+            let file = diff.files.get(file);
+            file.is_some_and(|file| BlockId::file(&file.path) == *id)
+        }
+        Item::Change { file, change } => {
+            let change = diff.files.get(file).and_then(|its| its.changes.get(change));
+            change.is_some_and(|its| matches!(its.part, ChangedPart::Function(_)) && its.id == *id)
+        }
+        _ => false,
     }
 }
 

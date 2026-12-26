@@ -13,7 +13,7 @@ use super::letters::{Letters, told, told_start};
 use super::place::Kept;
 use super::rows::{self, Item, LETTERS, Row, Rows, Widths};
 use super::scroll::ROW;
-use super::{DiffPane, Panes, Read, bar, draw, is_focus_lost, words};
+use super::{DiffPane, Panes, Read, Target, bar, draw, is_focus_lost, words};
 use crate::look;
 
 /// How high the letters of the diff are.
@@ -22,6 +22,8 @@ pub(super) const SIZE: f32 = 11.5;
 const NUMBER: f32 = 10.0;
 /// What stays free at the sides, and between a number, its sign and the text.
 const SIDE: f32 = 5.0;
+/// How wide the bar is at the left of what is selected on the map.
+const BAR: f32 = 3.0;
 
 /// The rows of a diff for one size of the pane.
 pub(super) struct Fitted {
@@ -112,8 +114,9 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
         &mut pressed,
     );
     let below = room.with_min_y(end.min(room.max.y));
+    let mut marked = Vec::new();
     if let Read::Done(..) = diff.diff {
-        lines(
+        marked = lines(
             diff,
             &mut fonts.code,
             &mut ui,
@@ -148,11 +151,18 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
     }
     diff.stops = stops;
     focus_ring_at(&ui, &pane, room.shrink(2.0));
+    // Over the lines around what has the focus, which would leave little of it.
+    let painter = ui.painter_at(below);
+    for place in marked {
+        let bar = place.with_max_x(place.min.x + BAR);
+        painter.rect_filled(bar, 0, look::DONE);
+    }
     pressed
 }
 
-/// Lays out what is in view, and nothing else. But every checkbox is there for Tab and for a
-/// screen reader, whether or not it is in view.
+/// Lays out what is in view, and nothing else, and gives the places of the rows that stand for the
+/// Block selected on the map. But every checkbox is there for Tab and for a screen reader, whether
+/// or not it is in view.
 fn lines(
     pane: &mut DiffPane,
     letters: &mut Letters,
@@ -161,7 +171,7 @@ fn lines(
     pane_id: Id,
     stops: &mut Vec<Id>,
     pressed: &mut Vec<Pressed>,
-) {
+) -> Vec<Rect> {
     let mut ui = ui.new_child(UiBuilder::new().max_rect(room));
     let pixels_per_point = ui.pixels_per_point();
     let is_fitted = pane.rows.as_ref().is_some_and(|fitted| {
@@ -176,8 +186,9 @@ fn lines(
     if is_moved {
         pane.keep_place();
     }
+    let mut marked = Vec::new();
     let Read::Done(diff, hidden) = &pane.diff else {
-        return;
+        return marked;
     };
     let fitted = pane.rows.take().filter(|_| is_fitted);
     let mut fitted = fitted.unwrap_or_else(|| {
@@ -194,14 +205,15 @@ fn lines(
     let rows = &fitted.rows;
     let all = rows.len() as f32 * ROW;
     pane.scroll.fit(all, room.height());
-    // The rows are always new here, since another choice is shown.
-    if !pane.is_reading
-        && let Some(target) = pane.target.take()
-        && let Some(row) = rows.first_of(diff, &target)
-    {
+    let target = pane.target.take_if(|_| !pane.is_reading);
+    let row = target.and_then(|target| match target {
+        Target::Change(id) => rows.first_of(diff, &id),
+        Target::Block(id) => rows.of_block(diff, &id),
+    });
+    if let Some(row) = row {
         pane.kept = Kept::at(rows, diff, row as f32 * ROW);
     }
-    if is_moved {
+    if is_moved || row.is_some() {
         let kept = pane.kept.as_ref();
         let top = kept.map_or(pane.scroll.at(), |kept| kept.top(rows, diff));
         pane.scroll.go_to(top);
@@ -209,9 +221,11 @@ fn lines(
             kept.offset = pane.scroll.at();
         }
     }
+    let before = pane.scroll.at();
     for key in pane.keys.drain(..) {
         pane.scroll.press(key);
     }
+    let selected = pane.selected.as_ref();
     let choice = pane.choice.is_there().then_some(&pane.choice);
     let mut in_focus = None;
     let mut is_switched = false;
@@ -234,8 +248,10 @@ fn lines(
                 rows,
                 row: &row,
                 columns: fitted.columns,
+                is_selected: selected.is_some_and(|id| rows::is_of(diff, row.item, id)),
             };
             shown.draw(ui, letters, place);
+            marked.extend(shown.is_selected.then_some(place));
             if told_of.replace(row.first) != Some(row.first) {
                 shown.tell(ui, place);
             }
@@ -262,7 +278,11 @@ fn lines(
             let is_shown = !choice.hidden().contains(id);
             let checkbox = ui.interact(place, pane_id.with(i), Sense::click());
             checkbox.widget_info(|| {
-                WidgetInfo::selected(Role::CheckBox, true, is_shown, told_change(file, change))
+                let mut told = told_change(file, change);
+                if selected.is_some_and(|id| rows::is_of(diff, item, id)) {
+                    told.push_str(words::SELECTED);
+                }
+                WidgetInfo::selected(Role::CheckBox, true, is_shown, told)
             });
             // Two Files can have changes of the same name.
             ui.ctx().accesskit_node_builder(checkbox.id, |node| {
@@ -294,6 +314,10 @@ fn lines(
     pane.scroll.drawn(&output);
     // It is remembered until you scroll or press a checkbox, which stays where it is then (D-108).
     let offset = pane.scroll.at();
+    if offset != before {
+        // You scrolled while the lines to go to are still being read.
+        pane.target = None;
+    }
     let kept = pane.kept.take().filter(|kept| kept.offset == offset);
     pane.kept = kept.filter(|_| !is_switched);
     if let Some([top, end]) = in_focus {
@@ -301,6 +325,7 @@ fn lines(
         ui.ctx().request_repaint();
     }
     pane.rows = Some(fitted);
+    marked
 }
 
 /// A row that is in view.
@@ -309,6 +334,8 @@ struct Shown<'a> {
     rows: &'a Rows,
     row: &'a Row,
     columns: Columns,
+    /// Whether it stands for the Block that is selected on the map.
+    is_selected: bool,
 }
 
 impl Shown<'_> {
@@ -409,7 +436,12 @@ impl Shown<'_> {
     fn tell_this(&self, ui: &Ui, place: Rect, told: &str) {
         let id = ui.scope_id().with(self.row.first);
         let response = ui.interact(place, id, Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, told));
+        let more = if self.is_selected {
+            words::SELECTED
+        } else {
+            ""
+        };
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{told}{more}")));
     }
 }
 
