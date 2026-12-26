@@ -31,6 +31,7 @@ pub enum Ask {
     History(Asked),
     Find(Asked, String),
     PullRequest(Asked, CommitId),
+    LastRun(Asked),
     CallOff,
 }
 
@@ -81,6 +82,10 @@ impl AskShell for Notes {
 
     fn open_pull_request(&mut self, asked: Asked, head: &CommitId) {
         self.0.push(Ask::PullRequest(asked, head.clone()));
+    }
+
+    fn last_run(&mut self, asked: Asked) {
+        self.0.push(Ask::LastRun(asked));
     }
 
     fn call_off(&mut self) {
@@ -399,6 +404,13 @@ impl Window {
             .get_by_role_and_label(Role::ListBoxOption, name)
             .click();
         self.harness.run();
+    }
+
+    /// The list of the problems, if it is there.
+    pub fn problems(&self) -> Vec<String> {
+        let rows = self.harness.query_all_by_role(Role::ListItem);
+        rows.map(|row| row.accesskit_node().label().unwrap())
+            .collect()
     }
 
     /// The rows of the list, all of them.
