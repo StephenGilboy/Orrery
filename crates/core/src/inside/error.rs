@@ -1,0 +1,47 @@
+use thiserror::Error;
+
+use super::{InnerNumber, Source};
+use crate::model::LineNumber;
+
+/// Why an inside of a Function can't be right. It names lines and numbers, and holds no text from
+/// the File, so it can be logged.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum InsideError {
+    /// A name, an answer or a Type is there and has no text.
+    #[error("a name, an answer or a Type on line {} is empty", line.get())]
+    EmptyText {
+        /// The line of the step or the call, or the Function's first for what goes in or comes
+        /// out.
+        line: LineNumber,
+    },
+    /// Only a diamond has ways.
+    #[error("the step on line {} has ways and is no diamond", line.get())]
+    WaysWithoutDiamond {
+        /// The step's first line.
+        line: LineNumber,
+    },
+    /// A diamond has at least one way.
+    #[error("the diamond on line {} has no way", line.get())]
+    DiamondWithoutWays {
+        /// The step's first line.
+        line: LineNumber,
+    },
+    /// The numbers go from 1 through all levels.
+    #[error("the step on line {} has the number {number} and not {expected}", line.get())]
+    NumberOutOfOrder {
+        /// The step's first line.
+        line: LineNumber,
+        /// The number it was given.
+        number: InnerNumber,
+        /// The number of its place in the order.
+        expected: u32,
+    },
+    /// A step uses what goes in and what the steps above it gave.
+    #[error("the step on line {} uses {used}, which is not above it", line.get())]
+    UsesWhatIsNotAbove {
+        /// The step's first line.
+        line: LineNumber,
+        /// What it uses.
+        used: Source,
+    },
+}
