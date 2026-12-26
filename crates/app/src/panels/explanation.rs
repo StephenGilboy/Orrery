@@ -205,7 +205,7 @@ impl Explanation {
             let above = free.take();
             let room = width - left - if is_block { IN_BLOCK.x } else { 0.0 };
             parts.push(Part {
-                job: fit(job, room.max(0.0), usize::MAX),
+                job: fit(job, room, usize::MAX),
                 left,
                 above: above.unwrap_or(if is_apart { ABOVE } else { 0.0 }),
                 mark,

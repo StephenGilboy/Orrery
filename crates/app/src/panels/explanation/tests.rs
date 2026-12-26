@@ -205,6 +205,7 @@ fn beside_code_in_a_line_is_free_room_for_its_grey() {
             ("`b` c", vec![0.0, 3.0]),
             ("`b``c`", vec![0.0, 6.0]),
             ("a `\u{202e}b`", vec![0.0, 3.0, 0.0]),
+            ("a `b\u{202e}c`", vec![0.0, 3.0, 0.0, 0.0]),
             ("**a** b", vec![0.0, 0.0]),
         ] {
             let all = laid(ui, text);

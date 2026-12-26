@@ -266,6 +266,8 @@ fn a_carriage_return_counts_only_away_from_a_line_break() {
         [headline(&["^a"]), Block::Free, item("•", &["b"])]
     );
     assert_eq!(blocks("a\rb"), [as_typed("a\rb")]);
+    // One belongs to the break.
+    assert_eq!(blocks("a\r\r\nb")[0], as_typed("a\r"));
 }
 
 /// In a block they do count.
