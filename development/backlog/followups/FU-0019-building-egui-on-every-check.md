@@ -1,7 +1,7 @@
 ---
 id: FU-0019
 picked_up_by: "PLAT-0008"
-status: "open"
+status: "done: PLAT-0008, D-105"
 ---
 
 CI keeps nothing between runs, so every check builds each dependency again, and since APP-0002 egui is one of them. This was measured on Dec 25, 2026, so that nobody has to do it again. Nothing is built. It goes with PLAT-0008, which changes the workflows too, so that Stephen reads that area once, or earlier if a check takes more than 8 minutes.
