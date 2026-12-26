@@ -8,10 +8,10 @@ evidence: ["https://github.com/StephenGilboy/Orrery/pull/131", "https://github.c
 ---
 
 ## What happened
-The map shows which Blocks belong to the current Step. The tests asked for that by name in all three Steps of #565, each in a new window. The reviewer let the move to another Step keep the number of the one before: every Block of Step 2 then had a 1, and no test failed. In the next pull request the same gap came back for the fill of a Block, though the notes of the first review had just named it.
+The map shows which Blocks belong to the current Step. The tests asked for that by name in all three Steps of Polyphony's #565, each in a new window. The reviewer let the move to another Step keep the number of the one before: every Block of Step 2 then had a 1, and no test failed. In the next pull request the same gap came back for the fill of a Block, though the notes of the first review had just named it.
 
 ## What we learned
-A new window for each state tests how a state is made, not how one follows another. What is kept from before the move is only seen in a window that has moved, and best one that also goes back. More states tested one by one didn't help.
+A new window for each state tests how a state is made, not how one follows another. What is kept from before the move is only seen in a window that has moved, best in one that also goes back. More states tested one by one didn't help.
 
 ## What changed because of it
-Both tests now lead one window from Step to Step. No rule is changed yet.
+Both tests now lead one window from Step to Step. No rule is changed, since both reviews found it with a mutation as they should.
