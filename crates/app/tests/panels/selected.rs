@@ -329,12 +329,15 @@ mod while_the_diff_is_read {
 
     #[test]
     fn the_last_one_of_the_step_counts() {
-        let making = eight();
+        let mut making = eight();
+        making.files.push(functions("tests/c.rs", "two", 3));
         let mut window = window(making.state());
         let ids = ids(&making);
         window.select(&ids[2]);
         window.select(&ids[5]);
+        // Neither a Package, which no Step has, nor a Block of Step 2.
         window.select(&file("src/none.rs"));
+        window.select(&file("tests/c.rs"));
         window.serve_diff(&making);
         assert_eq!(window.first(), (first_line(5), 0.0));
         // The lines of the choice before are still there while another one is read.

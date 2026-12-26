@@ -15,6 +15,28 @@ const CALL_LINE: &str = "/// They carry every Scope of the token that belongs to
 const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
 const ROUTED_LINE: &str = "/// Crate-private, so no caller can pass a spec routing";
 
+/// Two of the Functions of its tests in Step 2, one added and one whose body changed.
+const TESTS: &str = "crates/counterpoint/tests/calls_behaviour.rs";
+const ADDED: &str = "given_a_token_with_a_read_and_a_write_scope_when_claims_are_built_for_a_read_tool_then_a_write_tool_refuses_them";
+const EDITED: &str =
+    "given_bound_motifs_when_routing_and_issuing_claims_then_counterpoints_call_rules_apply";
+
+/// #565 with these two in it, so that Step 2 has changes with a Block of their own.
+fn with_tests() -> Making {
+    let mut making = pull_request_565();
+    let first = [ADDED, EDITED].map(|name| format!("fn {name}() {{"));
+    let rows = first
+        .each_ref()
+        .map(|first| [format!("+{first}"), format!(" {first}")]);
+    let added = [&rows[0][0], "+    one", "+}"];
+    let edited = [&rows[1][1], "-    old", "+    new", " }"];
+    let file = Made::new(TESTS, 90, &[(20, &added), (60, &edited)]);
+    let file = file.function(ADDED, &first[0]).function(EDITED, &first[1]);
+    let mut files = making.files.iter_mut();
+    *files.find(|file| file.path == TESTS).unwrap() = file;
+    making
+}
+
 /// #565 with its diff, in a window so low that every line can come to the top, and the focus on
 /// the map.
 fn low() -> Window {
@@ -54,6 +76,10 @@ mod from_the_map {
     #[test]
     fn several_keys_in_one_frame_lead_to_the_last_block() {
         let mut window = low();
+        // The second goes nowhere.
+        window.press_at_once(&[Key::PageDown, Key::PageDown]);
+        assert_at(&window, CALL, CALL_LINE);
+        window.press(Key::PageUp);
         window.press_at_once(&[Key::PageDown, Key::ArrowRight]);
         assert_at(&window, ROUTED, ROUTED_LINE);
         // Hidden in the frame in which it is selected, it brings its own row.
@@ -139,6 +165,16 @@ mod from_the_map {
         window.press(Key::PageDown);
         assert_eq!(window.at_the_top(), line);
         assert_eq!(window.marked(), [CALL]);
+    }
+
+    #[test]
+    fn return_on_a_function_of_another_step_does_nothing() {
+        let state = with_map(with_tests().state(), scenes::pull_request_565());
+        let mut window = with(&state);
+        window.click_on_map(EDITED);
+        window.panes_asked();
+        window.press(Key::Enter);
+        assert_eq!(window.panes_asked(), []);
     }
 
     #[test]
