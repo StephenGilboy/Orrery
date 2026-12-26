@@ -2,7 +2,7 @@
 id: CORE-0012
 context: core
 epic: CORE
-title: Where the steps inside a Function stand
+title: Where the steps inside a Function stand (after HUMAN-04)
 type: domain
 wave: 18
 branch: story/CORE-0012-the-steps-in-place
@@ -16,8 +16,8 @@ blocked_by_oq: []
 acceptance:
   - "claims_for_routed before and after #565 has three sheets on the left, five steps in three columns and two rows, and one sheet on the right, each at the position and size that D-122 gives, as written in the test"
   - "With 1, 6, 7, 22 and 139 steps on a level there are 3 by 2, 3 by 2, 3 by 3, 6 by 4 and 13 by 11 columns and rows"
-  - "A step with steps inside has a floor of its own with the same rule, and a diamond's floor has a band for each way, equally deep, with an empty one for a way without a step; nine ways are seven bands and one that says 2 more"
-  - "Every step says whether it is the same, changed, only in the base or only in the head, and has one place whichever of the two is shown"
+  - "A step with steps inside has a floor of its own, 100 wide for its steps, and a diamond's floor has a band for each way, equally deep, with an empty one for a way without a step, and asked before them if its condition has steps inside; nine ways are seven bands and one that says 2 more"
+  - "Every step on a floor says whether it is the same, changed, only in the base or only in the head, and has one place whichever of the two is shown; each line of what is used says from which place to which, and in which of the two"
   - "Each step has an id that is the same whenever the same two Commits are opened, and names the step or the Function it is in"
   - "A Function without steps has its sheets and an empty floor"
   - "For any generated inside, no two things on a floor overlap and none reaches past it"

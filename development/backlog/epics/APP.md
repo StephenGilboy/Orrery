@@ -29,7 +29,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Story | Outcome | Depends on |
 | --- | --- | --- |
-| [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols. Waits for Stephen’s walk of #565 | APP-0012, CORE-0012 |
+| [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols. Waits for Stephen’s walk of #565 | APP-0012, SVC-0009 |
 
 Still chunks:
 

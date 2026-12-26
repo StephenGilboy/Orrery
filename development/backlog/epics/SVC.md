@@ -25,6 +25,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | Story | Outcome | Depends on |
 | --- | --- | --- |
 | [SVC-0008](../stories/SVC-0008-open-a-function.md) | A query gives the inside of a Function at both Commits | SVC-0005, CORE-0011, IDX-0004, IDX-0005 |
+| [SVC-0009](../stories/SVC-0009-an-open-function-in-place.md) | The same with its places, for the window. Waits for Stephen’s walk of #565 | SVC-0008, CORE-0012 |
 
 ### Milestone 1b: show what it reaches
 

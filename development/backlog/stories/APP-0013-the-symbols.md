@@ -2,9 +2,9 @@
 id: APP-0013
 context: app
 epic: APP
-title: The symbols
+title: The symbols (after HUMAN-04)
 type: shell
-wave: 19
+wave: 21
 branch: story/APP-0013-the-symbols
 model_tier: mid
 paths:
@@ -12,7 +12,7 @@ paths:
   - "crates/app/src/symbols/**"
   - crates/app/src/lib.rs
   - "crates/app/tests/**"
-depends_on: [APP-0012, CORE-0012]
+depends_on: [APP-0012, SVC-0009]
 decisions: [D-11, D-28, D-70, D-80, D-85, D-111, D-116, D-119, D-121, D-122]
 blocked_by_oq: []
 acceptance:
@@ -34,7 +34,7 @@ tasks:
 You can read what a Function does before you read a word: that it decides here, filters there and gives this back. And you see at a glance which of it the change touched.
 
 ## Interface
-Draws CORE-0012's floors. The look of states, the names and the words come from the map of slice 1a.
+Draws the floors that SVC-0009 hands out. The look of states, the names and the words come from the map of slice 1a.
 
 ## Notes
 **Open to change by Stephen's walk of #565 (HUMAN-04).** Don't start it before the Orchestrator has gone through his notes, FU-0088 and what he says about D-111. It is taste, so Stephen gets a picture before it is built. The window doesn't show it yet: the zoom, which leads there, is still a chunk. Until then it is seen in stored images and in a small example.
