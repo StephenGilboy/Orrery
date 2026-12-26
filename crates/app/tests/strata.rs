@@ -1240,8 +1240,13 @@ mod the_current_step {
 
     #[test]
     fn every_block_of_the_step_has_its_number_on_its_corner_and_no_other_block() {
+        // One window that the Marker leads from Step to Step.
+        let mut window = at_step(1);
         for (number, names) in (1..).zip(BLOCKS) {
-            let window = at_step(number);
+            if number > 1 {
+                window.harness.state_mut().strata.go_to(step_of_565(number));
+                window.harness.run();
+            }
             let texts = texts(&window);
             let is_number = |(text, _): &&(String, egui::Rect)| *text == number.to_string();
             let numbers: Vec<_> = texts.iter().filter(is_number).collect();
@@ -1380,6 +1385,39 @@ mod the_current_step {
             below(&window, "Functions: "),
             "Functions: claims_for_routed, body changed"
         );
+    }
+
+    #[test]
+    fn a_removed_file_brings_its_functions_and_its_package_into_the_step() {
+        let mut scene = scenes::pull_request_565();
+        for block in &mut scene.blocks {
+            match &mut block.state {
+                BlockState::File { is_removed, .. } if block.label.full().ends_with(CALLS) => {
+                    *is_removed = true;
+                }
+                BlockState::Function { edit, .. }
+                    if block.parent == Some(scenes::file_id(CALLS)) =>
+                {
+                    *edit = FunctionEdit::Removed;
+                }
+                _ => {}
+            }
+        }
+        let window = window_at(scene, step(1, &[CALLS]), PANE, 1.0);
+        let words = window.items().into_iter().map(|(words, _)| words);
+        let in_it: Vec<_> = words
+            .filter(|words| words.ends_with(", in this step"))
+            .collect();
+        assert_eq!(
+            in_it,
+            [
+                "counterpoint, changed: code, tests, in this step",
+                "crates/counterpoint/src/calls.rs, removed: code, in this step",
+                "claims_for_call, removed, in this step",
+                "claims_for_routed, removed, in this step",
+            ]
+        );
+        assert_eq!(grounds(&window).len(), 4);
     }
 
     #[test]

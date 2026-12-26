@@ -552,6 +552,25 @@ fn in_the_first_view_of_pull_request_565_no_block_has_a_dot() {
     }
 }
 
+#[test]
+fn a_number_reaches_into_the_pane_from_a_block_just_outside_of_it() {
+    let scene = scenes::pull_request_565();
+    let step = step_of_565(&scene, 1);
+    let camera = whole(&scene, Angle::FIRST, 580.0);
+    let is_it = |block: &&Block| block.label.full().ends_with("calls.rs");
+    let block = scene.blocks.iter().find(is_it).unwrap();
+    // Its top begins 2 below the lower edge of the pane of `drawn_by`.
+    let outline = camera.outline_of(&scene, block);
+    let camera = camera.larger(1.0, outline.left_top(), pos2(outline.min.x, 842.0));
+    let [top, ..] = camera.faces(&scene, block);
+    let numbers = drawn_by(&scene, &camera, |painter, camera, front| {
+        of_the_step(painter, &scene, camera, front, &step, None);
+    });
+    let ground = Rect::from_min_size(top[0] - vec2(3.0, 5.0), ONE_DIGIT);
+    let is_its = |(_, [corner, ..]): &(String, [Pos2; 4])| ground.contains(*corner);
+    assert!(numbers.iter().any(is_its), "{numbers:?}");
+}
+
 /// Whether another part of the map is in front of this point just inside the far left corner of a
 /// Block's top, by the outlines and by what stands nearer to the eye.
 fn is_covered(scene: &Scene, camera: &Camera, block: &Block, at: Pos2) -> bool {

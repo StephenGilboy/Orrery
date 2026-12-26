@@ -50,7 +50,7 @@ Below the map the letters are 12 points, or 10 or 8 where the words don't fit at
 | Function whose change is hidden | `, hidden` after all of that |
 | Block of the current Step, which is one of its Files, a Function of one, or the Package of one | `, in this step` after all of that, so `body changed, hidden, in this step` |
 
-The selected Block has a white line around its outline, and each Block of the current Step the Step's number on its corner, on all three Plates (D-111). Where an edge of the Block's top is shorter on screen than the 14 points of the number, it has a dot in that corner instead, as wide as the edge is long; the selected Block has its number however small it is (D-116). While the map has the focus, a thin white line runs around it.
+The selected Block has a white line around its outline, and each Block of the current Step the Step's number on its corner, on all three Plates (D-111). Where an edge of the Block's top is shorter on screen than the 14 points of the number, it has a dot in that corner instead, as wide as the shorter of its edges is long; the selected Block has its number however small it is (D-116). While the map has the focus, a thin white line runs around it.
 
 The accessibility tree has one list, `Map`, with a group for each Plate, called `Packages`, `Files` and `Functions in Rust and TypeScript`. With no Block in it one is `Files: none`, or `Functions in Rust and TypeScript: none changed`. With no Block selected the text is `Nothing is selected`.
 
