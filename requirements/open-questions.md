@@ -8,7 +8,7 @@ Sixteen things are not decided. Only question 17 is needed for slice 1a, and it 
 | 7 | Renamed and moved Functions. Slice 1a shows them as one removed and one added. | The Orchestrator | Milestone 1b |
 | 8 | Where the rules for crossing from TypeScript into Rust and across a Worker binding live: built in, or in the per-Repository settings. | The Orchestrator | Milestone 1b |
 | 9 | Handing the app to anyone else. A signed macOS build needs a paid Apple developer account. Running from source needs nothing. | You, because it costs money | Only if the app is distributed |
-| 10 | Whether a pinned analyser, which is not part of the opened Repository, may be started as a process. The gate bans starting any process today. | The Orchestrator, with a two-round security review | Milestone 1b |
+| 10 | Whether a pinned analyser, which is not part of the opened Repository, may be started as a process. The gate bans starting any process today. The Indexer's parser needs a process of its own before Orrery opens Pull requests from people Stephen doesn't know, because a short crafted File can end the app (FU-0029). | The Orchestrator, with a two-round security review | Milestone 1b, or the first Pull request from someone Stephen doesn't know |
 | 11 | Where path files and links written down by hand live, given that Orrery never writes into the opened Repository. | The Orchestrator proposes, you confirm | Milestone Zoom 2 |
 | 12 | How code from a Repository is run safely: the sandbox, and how both Commits are built without trusting their build scripts. | You, after the Orchestrator sets out the options | Milestone 3 |
 | 13 | How deep Reach goes, and what counts as a Guard in Polyphony. | The Orchestrator proposes, you confirm | Milestone 1b |

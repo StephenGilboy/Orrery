@@ -1,26 +1,26 @@
 //! In with a click and out with Escape. Where things are to be clicked is worked out by
 //! `by_hand.rs`.
 
-use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, TouchPhase};
+use egui::{Event, Key, Modifiers, MouseWheelSource, PointerButton};
 
-use super::hand::{FRAME, Hand, button, button_of, pressed, pressed_with};
+use super::hand::{FRAME, Hand, button, button_of, pressed, pressed_with, wheel};
 use super::*;
 
-const COUNTERPOINT: &str = "group:named:counterpoint";
+pub const COUNTERPOINT: &str = "group:named:counterpoint";
 
-fn calls() -> String {
+pub fn calls() -> String {
     format!("file:{}", worlds::CALLS)
 }
 
-fn claims() -> String {
+pub fn claims() -> String {
     format!("function:{}//claims_for_routed", worlds::CALLS)
 }
 
-fn hand(world: &Arc<World>, camera: Camera) -> Hand {
+pub fn hand(world: &Arc<World>, camera: Camera) -> Hand {
     Hand::on(zoom(world, camera, Side::Head), PANE)
 }
 
-fn on_the_system() -> Hand {
+pub fn on_the_system() -> Hand {
     hand(&OF_565, on("system:"))
 }
 
@@ -31,16 +31,6 @@ fn top_of(hand: &Hand, world: &World, thing: &str) -> Pos2 {
     let corners = it.with_all_corners().outline;
     let middle = [0, 1].map(|axis| (corners[0][axis] + corners[2][axis]) / 2.0);
     screen.at(middle, it.height)
-}
-
-fn wheel(source: MouseWheelSource, delta: Vec2) -> Event {
-    Event::MouseWheel {
-        unit: MouseWheelUnit::Point,
-        delta,
-        phase: TouchPhase::Move,
-        source,
-        modifiers: Modifiers::NONE,
-    }
 }
 
 /// Clicks on this and waits until it is there.
@@ -432,6 +422,56 @@ fn the_name_of_the_selected_thing_goes_there_too() {
     assert_eq!(pressed.gone_into, Some(id("group:named:fugue")));
 }
 
+/// Where names and pins are. A name of several rows has all of the room around them, also beside a
+/// short one.
+fn names_and_pins(hand: &Hand) -> Vec<Rect> {
+    let rows = hand.shapes().iter().filter_map(|shape| match shape {
+        Shape::Text(text) => Some(text.visual_bounding_rect().expand(6.0)),
+        _ => None,
+    });
+    let rows: Vec<_> = rows.collect();
+    let both = rows.iter().zip(rows.iter().skip(1));
+    let both = both.filter(|(one, next)| one.intersects(**next));
+    let both = both.map(|(one, next)| one.union(*next));
+    let others = hand.shapes().iter().filter_map(|shape| match shape {
+        Shape::Rect(rect) if rect.rect.size() != PANE => Some(rect.rect.expand(1.0)),
+        Shape::Circle(circle) => Some(circle.visual_bounding_rect()),
+        _ => None,
+    });
+    both.chain(rows.iter().copied()).chain(others).collect()
+}
+
+/// Beside the short second row of a name.
+#[test]
+fn a_name_of_two_rows_has_the_room_beside_the_short_one() {
+    let board = id("file:crates/arpeggio-core/src/board.rs");
+    let camera = Camera {
+        on: board,
+        x: 96.0,
+        y: 42.5,
+        size: 0.96,
+    };
+    let mut hand = hand(&OF_565, camera);
+    let rows: Vec<_> = hand.shapes().iter().filter_map(row_of).collect();
+    let second = rows.iter().position(|(words, _)| words == "22").unwrap();
+    let ((first, above), (_, short)) = (&rows[second - 1], &rows[second]);
+    assert_eq!(first, "function_");
+    let beside = pos2(above.right() - 1.0, short.center().y);
+    assert!(beside.x > short.right() + 5.0);
+    let expected = "function:crates/arpeggio-core/src/board.rs//function_22";
+    assert_eq!(hand.clicks(beside).gone_into, Some(id(expected)));
+}
+
+fn row_of(shape: &Shape) -> Option<(String, Rect)> {
+    match shape {
+        Shape::Text(text) => {
+            let words = text.galley.text().to_owned();
+            Some((words, text.visual_bounding_rect()))
+        }
+        _ => None,
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         failure_persistence: None,
@@ -459,12 +499,7 @@ proptest! {
         };
         let camera = Camera { on, x, y, size };
         let mut hand = hand(&world, camera.clone());
-        let covered: Vec<_> = hand.shapes().iter().filter_map(|shape| match shape {
-            Shape::Text(text) => Some(text.visual_bounding_rect().expand(6.0)),
-            Shape::Rect(rect) if rect.rect.size() != PANE => Some(rect.rect.expand(1.0)),
-            Shape::Circle(circle) => Some(circle.visual_bounding_rect()),
-            _ => None,
-        }).collect();
+        let covered = names_and_pins(&hand);
         let (all, screen) = solids(&world, &camera, PANE);
         let (closed, floors) = by_openness(&world, &all);
         for (x, y) in points {
@@ -556,7 +591,9 @@ fn a_press_or_the_wheel_ends_a_move_where_it_is() {
     assert!(!hand.zoom.is_moving());
     let fingers = wheel(MouseWheelSource::Trackpad, vec2(1.0, 0.0));
     let other = button_of(PointerButton::Secondary, at, true);
-    for event in [fingers, Event::Zoom(1.1), Event::Zoom(0.9), other] {
+    // It zooms nothing.
+    let sideways = wheel(MouseWheelSource::Wheel, vec2(30.0, 0.0));
+    for event in [fingers, sideways, Event::Zoom(1.1), Event::Zoom(0.9), other] {
         let mut hand = under_way();
         hand.time += 0.3;
         hand.frame(vec![over.clone(), event.clone()]);
@@ -587,6 +624,8 @@ fn a_press_or_a_wheel_beside_the_map_ends_nothing() {
     let turned = wheel(MouseWheelSource::Wheel, vec2(0.0, 9.0));
     hand.frame(vec![button(above, true), turned, Event::Zoom(1.1)]);
     hand.frame(vec![button(above, false)]);
+    assert!(hand.zoom.is_moving());
+    hand.frame(vec![Event::Zoom(1.1)]);
     assert!(hand.zoom.is_moving());
     // Nor does a key while something else has the focus.
     hand.types(Key::Escape);
@@ -847,19 +886,60 @@ enum Done {
     Presses(f32, f32),
     LetsGo(f32, f32),
     Types(Key),
+    Drags((f32, f32), (f32, f32)),
+    Turns(MouseWheelSource, f32, f32),
+    Pinches(f32),
     Waits(u8),
     Resizes(f32, f32),
+}
+
+/// The camera's numbers are finite, and some of the System's floor is in the pane.
+fn is_in_view(hand: &Hand, world: &World) -> Result<(), TestCaseError> {
+    let camera = hand.zoom.camera();
+    let numbers = [camera.x, camera.y, camera.size];
+    prop_assert!(numbers.iter().all(|it| it.is_finite()), "{camera:?}");
+    prop_assert!(camera.size > 0.0);
+    // In a pane without room for the map there is nothing to see.
+    if hand.pane.y > 41.0 {
+        let (_, screen) = solids(world, camera, hand.pane);
+        let room = (hand.pane / 4.0).min(Vec2::splat(40.0));
+        let pane = Rect::from_min_size(Pos2::ZERO, hand.pane);
+        prop_assert!(screen.shows_system(pane.shrink2(room)), "{camera:?}");
+    }
+    Ok(())
 }
 
 fn done() -> impl Strategy<Value = Done> {
     let part = || 0.0..1.0_f32;
     let side = || prop_oneof![1.0..60.0_f32, 60.0..1500.0_f32];
-    let key = prop::sample::select(vec![Key::Escape, Key::Enter]);
+    let key = prop::sample::select(vec![
+        Key::Escape,
+        Key::Enter,
+        Key::Plus,
+        Key::Minus,
+        Key::Num0,
+        Key::B,
+        Key::ArrowUp,
+        Key::ArrowDown,
+        Key::ArrowLeft,
+        Key::ArrowRight,
+    ]);
+    let source = prop::sample::select(vec![
+        MouseWheelSource::Unknown,
+        MouseWheelSource::Wheel,
+        MouseWheelSource::Trackpad,
+        MouseWheelSource::Momentum,
+    ]);
+    let far = || prop_oneof![-90.0..90.0_f32, -1e5..1e5_f32];
     prop_oneof![
         4 => (part(), part()).prop_map(|(x, y)| Done::Clicks(x, y)),
         1 => (part(), part()).prop_map(|(x, y)| Done::Presses(x, y)),
         1 => (part(), part()).prop_map(|(x, y)| Done::LetsGo(x, y)),
-        2 => key.prop_map(Done::Types),
+        5 => key.prop_map(Done::Types),
+        2 => ((part(), part()), (part(), part())).prop_map(|(from, to)| Done::Drags(from, to)),
+        3 => (source, far(), far()).prop_map(|(source, x, y)| Done::Turns(source, x, y)),
+        1 => prop_oneof![0.0..3.0_f32, Just(0.0), Just(f32::INFINITY), Just(f32::NAN)]
+            .prop_map(Done::Pinches),
         3 => (0..60_u8).prop_map(Done::Waits),
         1 => (side(), side()).prop_map(|(x, y)| Done::Resizes(x, y)),
     ]
@@ -879,29 +959,35 @@ proptest! {
         let world = world(&packages);
         let mut hand = hand(&world, on("system:"));
         for it in all {
-            let at = |x: f32, y: f32| pos2(x * hand.pane.x, y * hand.pane.y);
+            let pane = hand.pane;
+            let at = |x: f32, y: f32| pos2(x * pane.x, y * pane.y);
             match it {
                 Done::Clicks(x, y) => drop(hand.clicks_alone(at(x, y))),
                 Done::Presses(x, y) => drop(hand.presses(at(x, y))),
                 Done::LetsGo(x, y) => drop(hand.lets_go(at(x, y))),
                 Done::Types(key) => drop(hand.types(key)),
-                Done::Waits(frames) => (0..frames).for_each(|_| hand.waits()),
+                Done::Drags(from, to) => {
+                    hand.presses(at(from.0, from.1));
+                    hand.lets_go(at(to.0, to.1));
+                }
+                Done::Turns(source, x, y) => drop(hand.frame(vec![wheel(source, vec2(x, y))])),
+                Done::Pinches(times) => drop(hand.frame(vec![Event::Zoom(times)])),
+                // Also on the way, but not in each frame, for the time it takes.
+                Done::Waits(frames) => {
+                    for frame in 0..frames {
+                        hand.waits();
+                        if frame % 6 == 0 {
+                            is_in_view(&hand, &world)?;
+                        }
+                    }
+                }
                 Done::Resizes(x, y) => {
-                    hand.pane = vec2(x, y);
+                    // egui gives no parts of points.
+                    hand.pane = vec2(x, y).round();
                     hand.waits();
                 }
             }
-            let camera = hand.zoom.camera();
-            let numbers = [camera.x, camera.y, camera.size];
-            prop_assert!(numbers.iter().all(|it| it.is_finite()), "{camera:?}");
-            prop_assert!(camera.size > 0.0);
-            // In a pane without room for the map there is nothing to see.
-            if hand.pane.y > 41.0 {
-                let (_, screen) = solids(&world, camera, hand.pane);
-                let room = (hand.pane / 4.0).min(Vec2::splat(40.0));
-                let pane = Rect::from_min_size(Pos2::ZERO, hand.pane);
-                prop_assert!(screen.shows_system(pane.shrink2(room)), "{camera:?}");
-            }
+            is_in_view(&hand, &world)?;
         }
     }
 }

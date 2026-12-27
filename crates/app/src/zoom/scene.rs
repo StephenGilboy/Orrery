@@ -24,6 +24,9 @@ const TOP_EDGE: f32 = 0.8;
 const CHANGED_TOP_EDGE: f32 = 2.5;
 /// The dashed line around what the shown Commit lacks.
 const LACKING: f32 = 1.5;
+/// The line around the selected thing, and how far from it that runs: a sheet is as pale as it.
+const SELECTED_EDGE: f32 = 2.0;
+const AROUND_SELECTED: f64 = 3.0;
 /// A top narrower than this has no edge, unless its code changed.
 const EDGE_FROM: f64 = 14.0;
 /// A sheet narrower than this has no fold.
@@ -279,10 +282,30 @@ impl<'a> Drawing<'a> {
                 self.solid(lie, &it, there.things * (1.0 - open) * beside);
                 self.pin_on_top(lie, &it, there.things * (1.0 - 2.0 * open) * beside);
             }
+            if self.id == Some(&it.stands.thing().id) {
+                self.mark(lie, &it, is_solid);
+            }
             if is_solid {
                 self.solids.push(it.silhouette);
             }
         }
+    }
+
+    /// The line around the selected thing: its solid, or its floor once it is open.
+    fn mark(&mut self, lie: Lie, it: &Seen<'_>, is_solid: bool) {
+        let edge = Edge {
+            colour: look::SELECTED,
+            width: SELECTED_EDGE,
+            is_dashed: false,
+        };
+        let floor = corners(0.0, 0.0, 1.0, 1.0);
+        let floor = floor.map(|part| self.on_thing(lie, it.stands.thing().place, part, 0.0));
+        let outline = match (is_solid, it.stands.is_lacking(self.side)) {
+            (true, false) => &it.silhouette,
+            (true, true) => &it.top,
+            (false, _) => &floor.to_vec(),
+        };
+        self.around(&outline::grown(outline, AROUND_SELECTED), &edge, 1.0);
     }
 
     fn hit(&mut self, of: &BlockId, outline: Vec<Point>) {
