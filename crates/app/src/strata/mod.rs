@@ -380,6 +380,7 @@ impl Strata {
             if let Some(block) = block {
                 self.selection.select(block);
                 did.is_selected = true;
+                did.clicked = Some(block.id.clone());
             }
         }
         did.is_activated |= self.is_block_clicked && map.double_clicked();

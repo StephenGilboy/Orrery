@@ -148,9 +148,20 @@ impl Choice {
         true
     }
 
-    /// Opens what this Block of the map stands for, and gives whether it was folded.
+    /// Opens what this Block of the map stands for, and gives whether it was folded. A Function is
+    /// opened with its File. The id of a File can also be that of its lines outside every
+    /// function, but on the map it is the File, and its changes stay as they are.
     pub(super) fn open_from_the_map(&mut self, id: &BlockId) -> bool {
-        self.folded.contains(id)
+        let mut files = self.files.iter();
+        let is_folded = if files.any(|file| file.id == *id) {
+            self.folded_files.remove(id)
+        } else {
+            let is_folded = self.folded.contains(id);
+            self.open(id);
+            is_folded
+        };
+        self.count_folded();
+        is_folded
     }
 
     /// Folds every change, also in a folded File. A File stays as it is, unless it and its only

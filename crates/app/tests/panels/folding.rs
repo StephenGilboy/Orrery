@@ -499,6 +499,14 @@ mod the_map {
         assert_eq!(open(&window, &making), [0]);
     }
 
+    /// With a pane so low that what is above the end can come to the top with all else folded.
+    fn low(making: &Making) -> Window {
+        let mut window = window_with(making);
+        window.harness.set_size([WINDOW[0], 210.0].into());
+        window.harness.run();
+        window
+    }
+
     /// The first line of a Function of [`eight`] is at the top, by its number in the File.
     fn assert_at_its_first_line(window: &Window, function: usize) {
         assert_eq!(window.first(), (selected::first_line(function), 0.0));
@@ -507,7 +515,7 @@ mod the_map {
     #[test]
     fn a_click_on_a_folded_function_opens_it_alone_and_brings_its_first_line() {
         let making = eight();
-        let mut window = window_with(&making);
+        let mut window = low(&making);
         let ids = ids(&making);
         window.click("Fold all");
         window.asks();
@@ -528,7 +536,7 @@ mod the_map {
     #[test]
     fn a_click_on_a_function_opens_its_file_and_the_others_in_it_are_as_they_were() {
         let making = eight();
-        let mut window = window_with(&making);
+        let mut window = low(&making);
         let ids = ids(&making);
         window.space_on_the_map(&ids[1]);
         window.space_on_the_map(&ids[3]);
@@ -543,7 +551,7 @@ mod the_map {
     #[test]
     fn a_click_on_a_folded_file_opens_it_with_its_changes_as_they_were() {
         let making = eight();
-        let mut window = window_with(&making);
+        let mut window = low(&making);
         let [first, second] = ["src/a.rs", "src/b.rs"].map(|at| BlockId::file(&path(at)));
         window.space_on_the_map(&ids(&making)[1]);
         window.switch(FILE);
@@ -556,7 +564,7 @@ mod the_map {
         assert_eq!(open(&window, &making), [0, 2, 3, 4, 5, 6, ALL_OF_B]);
         assert!(window.at_the_top().starts_with("file src/b.rs"));
         window.click_on_the_map(&second);
-        assert!(window.is_open(SECOND));
+        assert!(window.is_open(&format!("{SECOND}{}", selected::SELECTED)));
     }
 
     /// Those lines have the id of the File, and what is on the map is the File.
@@ -582,7 +590,7 @@ mod the_map {
     #[test]
     fn with_whole_file_on_a_click_goes_to_the_first_line_once_it_is_read() {
         let making = eight();
-        let mut window = window_with(&making);
+        let mut window = low(&making);
         window.whole(&making);
         window.click("Fold all");
         window.serve_diff(&making);

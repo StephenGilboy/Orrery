@@ -233,11 +233,16 @@ mod from_the_map {
         window.click_at(file);
         window.wait();
         assert_eq!(folded(&window), [true, true], "the list of its changes");
-        for key in [Key::PageDown, Key::ArrowRight, Key::ArrowLeft] {
+        for key in [
+            Key::PageDown,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::ArrowLeft,
+        ] {
             window.press(key);
             assert_eq!(folded(&window), [true, true], "{key:?}");
         }
-        assert_at(&window, CALL, "claims_for_call");
+        assert_eq!(window.marked(), [CALL]);
         window.press(Key::Enter);
         assert_eq!(folded(&window), [false, true]);
         assert_at(&window, CALL, CALL_LINE);
@@ -252,7 +257,8 @@ mod from_the_map {
         window.wait();
         let path = format!("{CALLS_TOLD}, +10 −14");
         assert_eq!(window.expanded(&path), Some(true));
-        window.click(&path);
+        window.focus(&path);
+        window.press(Key::Space);
         assert_eq!(window.expanded(&format!("{path}{SELECTED}")), Some(false));
         window.click_at(file);
         window.wait();
@@ -263,9 +269,12 @@ mod from_the_map {
 
     #[test]
     fn a_click_on_a_package_or_a_block_of_another_step_opens_nothing() {
-        let mut window = low();
+        let mut window = with(&state_565());
+        window.serve_diff();
         let at = [", test", "counterpoint-wasm, "].map(|name| window.click_on_map(name));
         window.click("Fold all");
+        window.wait();
+        window.panes_asked();
         for at in at {
             window.click_at(at);
             window.wait();
@@ -285,7 +294,7 @@ mod from_the_map {
         window.click_at_with(call, Key::ArrowRight);
         assert_eq!(folded(&window), [false, true]);
         assert!(window.on_map().unwrap().starts_with("claims_for_routed"));
-        assert_at(&window, ROUTED, "claims_for_routed");
+        assert_eq!(window.marked(), [ROUTED]);
     }
 
     #[test]
