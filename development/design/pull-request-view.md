@@ -189,3 +189,16 @@ The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for c
 ## On the board and not in slice 1a
 
 Reached Blocks and the edges between Plates (1b), the strip on a real path (2), “Same input, before and after” (3), “Ask” and “Step in”. The threads that join a Block to what it breaks into are on the board and in no milestone yet (FU-0004).
+
+## The new map in words
+
+The new map (D-136, D-138, D-147) isn't in the window yet. These are its words (D-149).
+
+**On a floor with nothing on it** stands one line, in the middle of what is in view of that floor. It is in Inter, 13 high or as low as 10, on up to three rows, and in the colour of text on the map. It comes and goes with the names inside. It is left out where it has no room.
+
+| Floor | Words |
+| --- | --- |
+| The System without groups | `Nothing to show` |
+| A group without drawn Files | `No files drawn here`, `No files drawn here: 12 files of tests didn't change`, `No files drawn here: 3 files didn't change` or `No files drawn here: 12 files of tests and 3 other files didn't change` |
+| A File without drawn Functions | `No functions drawn here` or `No functions drawn here: 12 tests didn't change` |
+| A Function | `Nothing here yet` |

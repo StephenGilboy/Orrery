@@ -11,7 +11,7 @@ use super::camera::{Camera, Lie, Pane, Point, openness, rounded};
 use super::names::{Named, Of};
 use super::pins::{Pin, Pins};
 use super::things::{Stands, on_the_system, way_to};
-use super::{looks, outline};
+use super::{looks, outline, words};
 use crate::look;
 use crate::look::pictures::Picture;
 
@@ -98,6 +98,17 @@ pub(super) struct Scene<'a> {
     pub(super) selected: Option<Named<'a>>,
     /// The outlines of the solids that a name keeps off: those that are more there than not.
     pub(super) solids: Vec<Vec<Point>>,
+    /// The open floors with nothing on them.
+    pub(super) empty: Vec<Empty>,
+}
+
+/// A floor with nothing on it, which says so.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Empty {
+    pub(super) words: String,
+    pub(super) floor: Vec<Point>,
+    /// How much of the words is there.
+    pub(super) there: f64,
 }
 
 /// Everything there is at this place of the camera. Nothing if the World lacks what it is in.
@@ -122,6 +133,7 @@ pub(super) fn scene<'a>(
         named: vec![],
         selected: None,
         solids: vec![],
+        empty: vec![],
     };
     let lie = drawing.lies[0];
     let all = Place {
@@ -141,13 +153,16 @@ pub(super) fn scene<'a>(
         things: 1.0,
         names: 1.0,
     };
-    drawing.floor(lie, Some(0), on_the_system(world), &[], there);
+    let on = on_the_system(world);
+    drawing.say_if_empty(lie, all, &on, None, there);
+    drawing.floor(lie, Some(0), on, &[], there);
     drawing.pin_at_floor(lie, all, &BlockId::system(), &world.steps, 1.0);
     Some(Scene {
         pieces: drawing.pieces,
         named: drawing.named,
         selected: drawing.selected,
         solids: drawing.solids,
+        empty: drawing.empty,
     })
 }
 
@@ -178,6 +193,7 @@ struct Drawing<'a> {
     named: Vec<Named<'a>>,
     selected: Option<Named<'a>>,
     solids: Vec<Vec<Point>>,
+    empty: Vec<Empty>,
 }
 
 /// A thing with its outlines on screen.
@@ -334,8 +350,29 @@ impl<'a> Drawing<'a> {
             Stands::Group(group) => group.areas.as_slice(),
             Stands::File(_) | Stands::Function(_) => &[],
         };
-        self.floor(inside, next, stands.inside(), areas, there);
+        let on = stands.inside();
+        self.say_if_empty(lie, thing.place, &on, Some(stands), there);
+        self.floor(inside, next, on, areas, there);
         self.pin_at_floor(lie, thing.place, &thing.id, &thing.steps, pin);
+    }
+
+    /// Keeps the floor in this thing, or that of the System, if nothing stands on it.
+    fn say_if_empty(
+        &mut self,
+        lie: Lie,
+        at: Place,
+        on: &[Stands<'_>],
+        of: Option<Stands<'_>>,
+        there: There,
+    ) {
+        if on.is_empty() && there.names > 0.0 {
+            let corners = corners(0.0, 0.0, 1.0, 1.0);
+            self.empty.push(Empty {
+                words: words::on_empty(of),
+                floor: corners.map(|part| self.on_thing(lie, at, part, 0.0)).into(),
+                there: there.names,
+            });
+        }
     }
 
     fn pin_on_top(&mut self, lie: Lie, it: &Seen<'_>, there: f64) {

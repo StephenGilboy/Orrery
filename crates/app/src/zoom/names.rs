@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, Pos2, Rect, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align, Color32, Pos2, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use service::world::{Area, BlockId, File, Group, World};
 
-use super::camera::Point;
+use super::camera::{Point, rounded};
 use super::outline;
-use super::scene::Piece;
+use super::scene::{Empty, Piece};
 use super::things::Stands;
 use crate::look;
 use crate::panels::letters::Letters;
@@ -37,6 +37,8 @@ const BESIDE_AREA: f64 = 14.0;
 const ROWS_OF_SELECTED: usize = 6;
 const BESIDE_SELECTED: f32 = 24.0;
 const GROUND: Vec2 = Vec2::new(6.0, 4.0);
+/// How wide a row on an empty floor may be, as a part of what is in the pane of that floor.
+const ROW_ON_EMPTY: f32 = 0.9;
 /// How much of a name is looked at.
 const LETTERS: usize = 1_000;
 
@@ -115,7 +117,8 @@ impl Names {
         }
     }
 
-    /// The names that find room, given from the back to the front. They keep off these solids.
+    /// The names that find room, given from the back to the front, and what is said on the empty
+    /// floors. They keep off these solids.
     pub(super) fn write(
         &mut self,
         ui: &Ui,
@@ -123,11 +126,13 @@ impl Names {
         mut named: Vec<Named<'_>>,
         solids: &[Vec<Point>],
         selected: Option<Named<'_>>,
+        empty: &[Empty],
     ) -> Vec<Piece> {
         let mut room = Room::new(pane, solids);
         let on_top = selected.and_then(|selected| self.selected(ui, pane, &selected));
         room.taken.extend(on_top.iter().map(|(ground, _)| *ground));
-        let mut pieces = vec![];
+        let lines = empty.iter().filter_map(|it| on_empty(ui, it, &mut room));
+        let mut pieces: Vec<_> = lines.collect();
         named.sort_by_key(|it| match it.of {
             Of::Thing(_) if it.is_changed() => 0,
             Of::Thing(_) => 1,
@@ -239,6 +244,34 @@ impl Names {
             goes_on: name.chars().nth(shown).is_some(),
         }
     }
+}
+
+/// The line on an empty floor, as large as it can be in the middle of what is in the pane of it.
+fn on_empty(ui: &Ui, it: &Empty, room: &mut Room<'_>) -> Option<Piece> {
+    let seen = outline::cut(it.floor.clone(), room.pane);
+    let seen: Vec<_> = seen.into_iter().map(rounded).collect();
+    let around = Rect::from_points(&seen);
+    let colour = look::ON_MAP.gamma_multiply(it.there as f32);
+    SIZES.into_iter().find_map(|size| {
+        let width = ROW_ON_EMPTY * around.width();
+        let mut job = LayoutJob::simple(it.words.clone(), look::text(size), colour, width);
+        job.halign = Align::Center;
+        let galley = ui.painter().layout_job(job.clone());
+        let place = Rect::from_center_size(around.center(), galley.size());
+        let corners = [
+            place.left_top(),
+            place.right_top(),
+            place.right_bottom(),
+            place.left_bottom(),
+        ];
+        let is_on_it = corners.iter().all(|at| outline::holds(&it.floor, *at));
+        if galley.rows.len() > ROWS || !is_on_it || !room.is_free(place) {
+            return None;
+        }
+        room.taken.push(place);
+        let at = place.center_top();
+        Some(Piece::Text { at, job })
+    })
 }
 
 /// The name in letters of this size on at most so many rows, or None if it doesn't fit there. One
