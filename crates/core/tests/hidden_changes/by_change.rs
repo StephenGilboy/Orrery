@@ -173,6 +173,14 @@ fn a_run_has_the_change_of_its_first_changed_line() {
     let runs = near.read(&["f"], Extent::WholeFile).unwrap();
     let changes: Vec<_> = runs.iter().map(|run| BlockId::clone(&run.change)).collect();
     assert_eq!(changes, [id("g")]);
+
+    let far = file(&format!(
+        "+ a | f.body\n{}+ b | g.body",
+        "= k |\n".repeat(7)
+    ));
+    let runs = far.read(&[], Extent::Context).unwrap();
+    let changes: Vec<_> = runs.iter().map(|run| BlockId::clone(&run.change)).collect();
+    assert_eq!(changes, [id("f"), id("g")]);
 }
 
 #[test]

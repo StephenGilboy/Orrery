@@ -336,7 +336,7 @@ mod as_in_polyphony {
             + b | token.body
             {}
             - o | token.revoke.body
-            - o | token.revoke.body
+            - o | token.body
             + c | token.body
             = k | token.body
             {}",
@@ -351,7 +351,7 @@ mod as_in_polyphony {
             let (_, told) = lines.iter().find(|(its, _)| its == name).unwrap();
             told.join("\n")
         };
-        let last = "~\n200 205  k\n~\n. 206 +c [token]\n203 207  k";
+        let last = "~\n200 205  k\n~\n202 . -o [token]\n. 206 +c [token]\n203 207  k";
         assert!(of("token").contains(last), "{}", of("token"));
         for line in ["185", "186", "187", "188"] {
             assert!(of("token").contains(&format!(". {line} +b [token]")));

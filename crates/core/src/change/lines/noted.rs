@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::hide::Marked;
 use crate::map::BlockId;
-use crate::model::{FileChange, FileStatus, Side};
+use crate::model::{FileChange, Side};
 use crate::walk::Lines;
 
 /// Where [`Lines`] stand in a diff by change.
@@ -25,9 +25,10 @@ pub(super) fn place(
     lines: &[Marked<'_>],
     noted: &[Lines],
 ) -> Vec<Option<Noted>> {
+    // A deleted File has this path too, and no line in the head.
     let path_on = |side| match side {
         Side::Base => file.base_path(),
-        Side::Head => Some(file.path()).filter(|_| *file.status() != FileStatus::Deleted),
+        Side::Head => Some(file.path()),
     };
     let is_here = |one: &Lines| path_on(one.side) == Some(&one.path);
     // The same are asked for in each File of a Step, and most Files have none of them.
