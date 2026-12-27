@@ -1,4 +1,4 @@
-use egui::vec2;
+use egui::{Rect, vec2};
 
 use super::*;
 
@@ -87,6 +87,12 @@ fn only_what_is_gone_has_dashes_and_no_fill() {
             points.len() == 2 && points[0].distance(points[1]) < DASH[0] + 0.01
         });
         assert_eq!(short.count() > 5, is_gone, "{picture:?}");
+        // Nothing is behind the letter then, so it can't be white.
+        let is_white = its
+            .iter()
+            .any(|(.., stroke)| stroke.color == Color32::WHITE);
+        let is_block = matches!(picture, Picture::Block { .. });
+        assert_eq!(is_white, is_block && !is_gone, "{picture:?}");
     }
 }
 
@@ -113,6 +119,28 @@ fn each_keeps_to_its_square_also_on_a_slanted_floor() {
                 }
             }
         }
+    }
+}
+
+/// Or the row or the edge of the pane would cut it off.
+#[test]
+fn no_line_of_a_level_one_is_wider_than_its_square() {
+    for picture in all() {
+        for (points, _, stroke) in level(picture) {
+            let room = Rect::from_min_size(Pos2::ZERO, vec2(SIZE, SIZE)).shrink(stroke.width / 2.0);
+            assert!(
+                points.iter().all(|at| room.expand(0.001).contains(*at)),
+                "{picture:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_larger_one_has_no_more_dashes() {
+    for picture in all() {
+        let large = picture.shapes(Pos2::ZERO, vec2(80.0, 0.0), vec2(0.0, 80.0));
+        assert_eq!(large.len(), level(picture).len(), "{picture:?}");
     }
 }
 

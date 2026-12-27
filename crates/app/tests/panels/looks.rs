@@ -127,6 +127,13 @@ mod pictures {
         let picture = window.picture();
         let pixel = picture.get_pixel(at.x as u32, at.y as u32).0;
         assert_eq!(pixel, look::MAIN_BUTTON.to_array());
+        // The block is in the middle of the name's row, with a point free above and below.
+        let x = window.left() + CHANGE[0] + PICTURE / 2.0;
+        let is_block = [0.5, 1.5, 16.5, 17.5].map(|down| {
+            let y = row.min.y + down;
+            picture.get_pixel(x as u32, y as u32).0 == BLOCK.to_array()
+        });
+        assert_eq!(is_block, [false, true, true, false]);
     }
 
     #[test]
@@ -241,8 +248,13 @@ mod rows {
             window.harness.state_mut().diff_width = width;
             window.harness.run();
             window.read(making.diff(1));
-            for (text, left) in [(&path, PATH[1]), (&format!("{name}_0"), CHANGE[1])] {
+            let name = format!("{name}_0");
+            for (text, [picture, left]) in [(&path, PATH), (&name, CHANGE)] {
                 let rows = rows_of(&window, text);
+                // The picture isn't there again.
+                let at = pos2(window.left() + picture, rows[1].min.y + 1.0);
+                let below = window.colors_in(Rect::from_min_size(at, vec2(PICTURE, PICTURE)));
+                assert!(!has(&below, PAGE) && !has(&below, BLOCK), "{width}");
                 assert!(rows.len() > 2, "{width}: {rows:?}");
                 for (i, row) in rows.iter().enumerate() {
                     assert_eq!(row.min.x - window.left(), left, "{width}: {i}");
@@ -343,7 +355,10 @@ mod words {
             (FileStatus::Deleted, "File deleted"),
             (FileStatus::Renamed { from }, "Moved from old/Path.rs"),
         ] {
-            let window = window_with(&Making::of(vec![file_with(status)]));
+            let mut window = window_with(&Making::of(vec![file_with(status)]));
+            let room = window.picture_room(words, PATH[0]).shrink(1.0);
+            let colors = window.colors_in(room);
+            assert_eq!(colors, [look::TILE.to_array()].into(), "{words}");
             let path = window.place_of("src/a.rs");
             let said = window.place_of(words);
             assert_eq!(said.min.x, path.min.x, "{words}");
@@ -397,6 +412,14 @@ mod the_bar {
             window.click("Next change");
             window.serve_diff(&making);
             assert!(has(&picture(&mut window, name), fill), "{name}");
+            // It is in the middle of the row, as the name is. The line of a page is blurred a bit.
+            let mut room = window.picture_room(name, 12.0);
+            room.min.y = room.min.y.floor();
+            room.max.y = room.min.y + 1.0;
+            let above = room.translate(vec2(0.0, -1.0));
+            let is_pane = |colors: BTreeSet<_>| colors == [look::PANE.to_array()].into();
+            assert!(!is_pane(window.colors_in(room)), "{name}");
+            assert!(fill == PAGE || is_pane(window.colors_in(above)), "{name}");
             let kind = if fill == PAGE { "file" } else { "function" };
             assert!(window.tells(&format!("{kind} {name}")));
         }
@@ -428,6 +451,23 @@ mod the_bar {
         let picture = window.crop(Rect::from_min_size(at, vec2(PICTURE, PICTURE)));
         assert_eq!(picture.get_pixel(3, 4).0, look::PANE.to_array());
         assert!(picture.pixels().any(|its| its.0 == BLOCK.to_array()));
+    }
+
+    #[test]
+    fn so_has_a_deleted_file_that_is_selected_on_the_map() {
+        let kept = functions("src/b.rs", "one", 1);
+        let making = Making::of(vec![file_with(FileStatus::Deleted), kept]);
+        let mut window = window_with(&making);
+        for (name, is_gone) in [("src/a.rs", true), ("src/b.rs", false)] {
+            window.harness.state_mut().selected = Some(BlockId::file(&path(name)));
+            window.harness.run();
+            let row = window.button("Next change").rect().max.y + NAME / 2.0;
+            let its = window.row_at(row);
+            assert_eq!(its[0].0, name);
+            let at = pos2(window.left() + 12.0, its[0].1.center().y - PICTURE / 2.0);
+            let room = Rect::from_min_size(at, vec2(PICTURE, PICTURE));
+            assert_eq!(has(&window.colors_in(room), PAGE), !is_gone, "{name}");
+        }
     }
 }
 
