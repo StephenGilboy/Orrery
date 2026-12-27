@@ -35,6 +35,6 @@ A File is called by its file name, with as many folders before it as tell it fro
 
 Amends D-71 for the zoom, and D-138, where the selected thing's name had no limit. Adds to D-95, D-137 and D-138.
 
-*Why:* In front of an application with 60 Files each sheet is about 30 wide, and by one limit for all there would be 60 sheets and no name, just after Stephen said of the old map that everything looks the same. So what changed, and the Packages, have theirs there. The angle is fixed and things on a floor stand beside each other, which Strata's Plates don't. The numbers of the opening and the size are those of the trial that Stephen liked. A pin above a thing hid the name behind it in the sketch of Dec 27, 2026.
+*Why:* In front of an application with 60 Files each sheet is about 30 wide, and by one limit for all there would be 60 sheets and no name, just after Stephen said of the old map that everything looks the same. So what changed, and the Packages, have theirs there too, where there is room between the rows of sheets. The angle is fixed and things on a floor stand beside each other, which Strata's Plates don't. The numbers of the opening and the size are those of the trial that Stephen liked. A pin above a thing hid the name behind it in the sketch of Dec 27, 2026.
 
 *Way back:* What is drawn is a list of our own, in points and in order, and `zoom/paint.rs` alone gives it to egui. A wgpu pipeline replaces that file. The rest are constants. Nothing is stored.

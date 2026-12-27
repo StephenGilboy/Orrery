@@ -335,7 +335,14 @@ fn rows_of(signs: &[Sign], width: f32, at_words: bool, most: usize) -> Vec<Range
         });
         // At least one, so that it has an end.
         let mut count = fit.count().max(1);
-        if at_words && count < left.len() {
+        let follows = left.get(count..).unwrap_or_default();
+        if let [blank, _, ..] = follows
+            && at_words
+            && blank.text == " "
+        {
+            // It ends this row, unseen, and doesn't start the next one.
+            count += 1;
+        } else if at_words && !follows.is_empty() {
             let words = left.iter().take(count).rposition(Sign::ends_a_word);
             count = words.map_or(count, |last| last + 1);
         }
@@ -367,7 +374,7 @@ fn moved_into(place: Rect, pane: Rect) -> Rect {
     Rect::from_min_size(at, place.size())
 }
 
-/// The rows of a name in its place, in the middle or at the left.
+/// The rows of a name in its place, one in the middle under the other.
 fn texts(laid: Laid, place: Rect) -> Vec<Piece> {
     let rows = laid.rows.into_iter().enumerate();
     let row = |(row, (job, width)): (usize, (LayoutJob, f32))| {

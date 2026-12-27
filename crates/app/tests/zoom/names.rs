@@ -496,7 +496,8 @@ fn a_narrow_thing_has_a_name_if_it_changed() {
     );
 }
 
-/// Its 61 sheets are narrower than 40. The names of what changed have room before the Packages'.
+/// Its 63 sheets are narrower than 40. Three of the six changed Files find room for their names,
+/// and they come before the Packages'.
 #[test]
 fn a_large_application_has_the_names_of_what_changed() {
     let rows = written(&OF_565, &on("group:named:counterpoint"), None, PANE);
@@ -511,11 +512,51 @@ fn a_large_application_has_the_names_of_what_changed() {
     assert_eq!(texts, expected);
 }
 
+/// Sixty blocks, each about 35 wide. In the front row, where there is room for all names, only the
+/// changed one has its name.
+#[test]
+fn a_narrow_function_has_a_name_if_it_changed() {
+    let names: Vec<_> = (0..60).map(|at| format!("f{at}")).collect();
+    let edit = |at| if at == 58 { Edit::Changed } else { Edit::Same };
+    let functions = names.iter().enumerate();
+    let functions: Vec<_> = functions
+        .map(|(at, name)| (name.as_str(), edit(at)))
+        .collect();
+    let file = MadeFile::new("app/src/a.rs", Edit::Changed, &functions);
+    let world = Arc::new(world_of(&[("app", "app", 900)], 10, &[file]));
+    let width = world.groups[0].files[0].functions[0].thing.place.width;
+    let camera = Camera {
+        size: 35.0 / (0.94 * 580.0 / 112.0 * width),
+        ..on("file:app/src/a.rs")
+    };
+    let rows = written(&world, &camera, None, PANE);
+    assert_eq!(joined(&rows), "f58");
+}
+
+/// The blank between two words that each fill a row stands on none.
+#[test]
+fn a_name_has_no_empty_row() {
+    let name = format!("{} {}", "a".repeat(9), "b".repeat(9));
+    let names: Vec<_> = (0..19).map(|at| format!("f{at}")).collect();
+    let mut functions: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), Edit::Same))
+        .collect();
+    functions.push((&name, Edit::Changed));
+    let file = MadeFile::new("app/src/a.rs", Edit::Changed, &functions);
+    let world = Arc::new(world_of(&[("app", "app", 900)], 10, &[file]));
+    let mut rows = written(&world, &on("file:app/src/a.rs"), None, PANE);
+    rows.retain(|row| row.text.starts_with(['a', 'b', ' ']) || row.text.is_empty());
+    let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
+    assert_eq!(texts, ["a".repeat(9), "b".repeat(9)]);
+    assert!(rows[1].at.top() - rows[0].at.bottom() < 1.0, "{rows:?}");
+}
+
 /// A row of 120 has room for 19 letters at 10. A narrow sheet has the whole name or none, and a
 /// wide one without room for all of it the start.
 #[test]
 fn a_changed_file_has_a_wide_row_for_a_whole_name() {
-    let of = |letters: usize, size: f64, edit| {
+    let at = |letters: usize, size: f64, edit| {
         let name = format!("{}.rs", "x".repeat(letters - 3));
         let others = (0..40).map(|at| format!("app/f{at}.rs"));
         let others = others.map(|path| MadeFile::new(&path, Edit::Same, &[("f", Edit::Same)]));
@@ -535,8 +576,11 @@ fn a_changed_file_has_a_wide_row_for_a_whole_name() {
         };
         let rows = written(&world, &camera, None, PANE);
         let its = rows.iter().find(|row| row.text.starts_with('x'));
-        its.map(|row| row.text.clone()).unwrap_or_default()
+        its.map(|row| (row.text.clone(), row.size))
+            .unwrap_or_default()
     };
+    let size_of = |letters, size, edit| at(letters, size, edit).1;
+    let of = |letters, size, edit| at(letters, size, edit).0;
     let whole = |letters: usize| format!("{}.rs", "x".repeat(letters - 3));
     assert_eq!(
         [19, 20].map(|letters| of(letters, 30.0, Edit::Changed)),
@@ -548,6 +592,9 @@ fn a_changed_file_has_a_wide_row_for_a_whole_name() {
         [whole(19), cut.clone()]
     );
     assert_eq!(of(19, 60.0, Edit::Same), cut);
+    // On a wide sheet the row is as wide as any other's, so the name isn't smaller for the change.
+    let [changed, same] = [Edit::Changed, Edit::Same].map(|edit| size_of(19, 150.0, edit));
+    assert_eq!([changed, same], [13.0, 13.0]);
 }
 
 /// The full name, wherever the thing is drawn: a File's with its folders, a Function's with what
