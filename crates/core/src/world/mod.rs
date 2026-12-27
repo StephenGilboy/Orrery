@@ -1,0 +1,13 @@
+//! The whole System in place: every floor of the zoom above the inside of a Function (D-137,
+//! D-140).
+//!
+//! Each open thing has a floor of its own, [`FLOOR_WIDTH`] by [`FLOOR_DEPTH`], and what is in it
+//! has its place on that. So a level can be laid out without knowing how deep it is.
+
+mod floor;
+mod system;
+mod thing;
+
+pub use floor::{FLOOR_DEPTH, FLOOR_WIDTH, Floor, Place};
+pub use system::place_world;
+pub use thing::{Group, Presence, Thing, World};

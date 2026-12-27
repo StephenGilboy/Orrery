@@ -1,9 +1,9 @@
 //! Which Packages stand together on the first level of the zoom (D-124).
 
 use std::collections::BTreeMap;
+use std::fmt;
 
-use super::ids::text_of;
-use super::{Package, PackageKind, PackageRoot, Packages, RepoPath};
+use super::{ModelError, Package, PackageKind, PackageRoot, Packages, RepoPath};
 
 /// The folder whose direct folders are Workers.
 const WORKERS: &str = "workers";
@@ -20,9 +20,20 @@ const SHARED: &str = "Shared packages";
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ShortName(String);
 
-text_of!(ShortName);
-
 impl ShortName {
+    /// Reads a short name again from its text, which is taken as it is. Refuses an empty one.
+    pub fn new(text: &str) -> Result<Self, ModelError> {
+        if text.is_empty() {
+            return Err(ModelError::EmptyName);
+        }
+        Ok(Self(text.to_owned()))
+    }
+
+    /// The short name itself, such as `fugue` for the Package `fugue-core`.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
     /// The short name of a Package, and whether `-core` or `-wasm` was left out of it.
     fn of(package: &Package) -> (Self, bool) {
         let name = without_scope(package);
@@ -42,6 +53,12 @@ impl ShortName {
         let mut characters = spaced.chars();
         let first = characters.next().into_iter().flat_map(char::to_uppercase);
         first.chain(characters).collect()
+    }
+}
+
+impl fmt::Display for ShortName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
     }
 }
 

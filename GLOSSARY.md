@@ -31,6 +31,8 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Tour | A list of Views that you go through with Next and Back. A Tour shows where things are, and a Walkthrough is your own way through the Steps. From Zoom 1 (D-139). |
 | Weight | A measure shown as height or tint. In slice 1a: lines of code. |
 | Scene | The finished list of Plates and Blocks, with positions and, for each Block, the one it belongs to if any, that the Core hands the interface to draw. From Zoom 1 it has no Plates (D-80). |
+| World | The whole System with everything in its place, as the zoom shows it: the groups of Packages, their Files and their Functions, each on the Floor of what it is in. The Core makes it once for a Pull request, from both Commits. From Zoom 1 (D-137, D-140). |
+| Floor | What you stand on when you have gone into something on the map: a rectangle of 100 by 60 in units of its own, with what is inside standing on it. From Zoom 1 (D-122, D-137). |
 | Pull request | Two Commits, a base and a head, plus the message that came with the head. |
 | Diff | The Files and Hunks that differ between base and head. |
 | Hunk | One run of removed and added lines in one File. |
