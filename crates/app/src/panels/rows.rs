@@ -465,8 +465,8 @@ impl<'a> Sizes<'a> {
     }
 
     /// Adds the byte at which each row of the text starts, if the text starts at this one of its
-    /// item. A row ends after a blank that follows
-    /// a word, or anywhere if it has none. One letter that is wider than a row has its own.
+    /// item. A row ends after a blank that follows a word, or anywhere if it has none. One letter
+    /// that is wider than a row has its own.
     fn wrap(&mut self, text: &str, begins: usize, width: f32, starts: &mut Vec<usize>) {
         starts.push(begins);
         let mut start = 0;

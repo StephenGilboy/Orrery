@@ -41,6 +41,7 @@ fn it_stands_once_under_the_path_in_the_colour_of_secondary_text_and_wraps() {
         };
         assert_eq!(place.center().y.round(), (below + 18.0).round(), "{text}");
         assert!(place.max.x <= WINDOW[0]);
+        assert_eq!(place.min.x, window.place_of(CALLS).min.x, "{text}");
         assert_eq!(window.color_of(text), look::SECONDARY_TEXT);
         // It belongs to the File and not to its lines, so it has the tile's background.
         let shapes = window.harness.output().shapes.iter();

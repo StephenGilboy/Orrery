@@ -74,6 +74,55 @@ fn no_two_have_the_same_shapes() {
     }
 }
 
+/// The points of the lines on a page of this Kind, without its outline and its corner.
+fn sign(kind: Kind) -> Vec<Vec<Pos2>> {
+    let page = Picture::Page {
+        kind,
+        is_gone: false,
+    };
+    let its = level(page).into_iter().skip(2);
+    its.map(|(points, ..)| points).collect()
+}
+
+#[test]
+fn code_has_level_lines_and_a_test_a_tick() {
+    let lines = sign(Kind::Code);
+    assert_eq!(lines.len(), 3);
+    assert!(lines.iter().all(|its| its[0].y == its[1].y));
+    assert!(lines.is_sorted_by(|one, next| one[0].y < next[0].y));
+
+    let [tick] = &sign(Kind::Tests)[..] else {
+        panic!("it is one line")
+    };
+    // Down a bit to the right, then up again and further than it came.
+    let [start, turn, end] = tick[..] else {
+        panic!("{tick:?}")
+    };
+    assert!(start.x < turn.x && turn.x < end.x, "{tick:?}");
+    assert!(turn.y > start.y + 1.0 && end.y < start.y - 1.0, "{tick:?}");
+}
+
+#[test]
+fn the_paper_trail_has_two_upright_lines_with_a_bowl_at_their_left() {
+    let [bowl, top, one, other] = &sign(Kind::PaperTrail)[..] else {
+        panic!("it has four parts")
+    };
+    for its in [one, other] {
+        assert_eq!(its[0].x, its[1].x);
+        assert!(its[1].y - its[0].y > 5.0, "{its:?}");
+    }
+    assert!(other[0].x > one[0].x + 1.0);
+    assert_eq!([one[0].y, one[1].y], [other[0].y, other[1].y]);
+    assert!(top[0].y == top[1].y && top[0].y < one[0].y + 1.0);
+    // The bowl is on the upper part alone.
+    let left = bowl.iter().map(|at| at.x).fold(f32::MAX, f32::min);
+    assert!(left < one[0].x - 2.0, "{bowl:?}");
+    assert!(
+        bowl.iter()
+            .all(|at| at.x <= one[0].x && at.y < one[1].y - 1.0)
+    );
+}
+
 #[test]
 fn only_what_is_gone_has_dashes_and_no_fill() {
     for picture in all() {

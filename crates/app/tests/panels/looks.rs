@@ -265,6 +265,23 @@ mod rows {
         }
     }
 
+    #[test]
+    fn the_longest_words_go_on_under_the_name_in_the_narrowest_pane() {
+        let [_, _, (words, made), ..] = functions_of_d_129();
+        assert_eq!(words, SIGNATURE);
+        let making = Making::of(vec![made]);
+        let mut window = window(making.state());
+        window.harness.state_mut().diff_width = 212.0;
+        window.harness.run();
+        window.read(making.diff(1));
+        let rows = rows_of(&window, words);
+        assert!(rows.len() > 1, "{rows:?}");
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.min.x - window.left(), CHANGE[1], "{i}");
+            assert!(row.max.x <= WINDOW[0] - 5.0, "{i}: {row}");
+        }
+    }
+
     /// The window is never so narrow that the diff has less than 212.
     #[test]
     fn nothing_stands_on_the_number_of_lines() {
@@ -436,6 +453,53 @@ mod the_bar {
             vec2(PICTURE, PICTURE),
         );
         assert!(has(&window.colors_in(room), PAGE));
+    }
+
+    /// Which pixels are of the page and which of its lines, whatever is behind it.
+    fn page(window: &mut Window, text: &str, left: f32) -> Vec<[bool; 2]> {
+        let mut room = window.picture_room(text, left);
+        room.min.y = room.min.y.floor();
+        let picture = window.crop(Rect::from_min_size(room.min, vec2(PICTURE, PICTURE)));
+        let is = |its: &image::Rgba<u8>, color: Color32| its.0 == color.to_array();
+        let pixels = picture.pixels();
+        let pixels = pixels.map(|its| [is(its, PAGE), is(its, look::SECONDARY_TEXT)]);
+        pixels.collect()
+    }
+
+    /// For the one change that is shown and for a File that is selected on the map.
+    #[test]
+    fn a_file_has_the_page_there_that_stands_before_its_path() {
+        let mut pages = Vec::new();
+        for (at, status) in [
+            ("src/a.rs", FileStatus::Modified),
+            ("src/a.rs", FileStatus::Deleted),
+            ("tests/a.rs", FileStatus::Modified),
+            ("docs/a.md", FileStatus::Modified),
+        ] {
+            let mut made = file_with(status);
+            made.path = at.to_owned();
+            // Another one, so that there is something to choose.
+            let mut other = file_with(FileStatus::Modified);
+            other.path = at.replace("/a.", "/b.");
+            let making = Making::of(vec![made, other]);
+            let mut window = window_with(&making);
+            let expected = page(&mut window, at, PATH[0]);
+            assert!(!pages.contains(&expected), "{at} looks like another one");
+            window.click("Next change");
+            window.serve_diff(&making);
+            let name = at.split('/').next_back().unwrap();
+            let shown = page(&mut window, &format!("{name}, all of this file"), 12.0);
+            assert!(shown == expected, "{at}, shown");
+
+            // In a window of its own its path is in the bar first.
+            let mut window = window_with(&making);
+            window.harness.state_mut().selected = Some(BlockId::file(&path(at)));
+            window.harness.run();
+            let bar = window.button("Next change").rect().max.y;
+            assert!((bar..bar + NAME).contains(&window.place_of(at).center().y));
+            assert!(page(&mut window, at, 12.0) == expected, "{at}, selected");
+            pages.push(expected);
+        }
     }
 
     #[test]
