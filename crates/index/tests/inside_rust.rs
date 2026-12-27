@@ -10,6 +10,8 @@ use core_rules::inside::{CodeText, Each, InnerStep, Inside, NotOpened, Opener, S
 use core_rules::model::{Indexer, QualifiedName, RepoPath};
 use index::functions::rust::RustIndexer;
 use index::inside::rust::RustOpener;
+use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
 
 fn open(source: impl AsRef<[u8]>, name: &str) -> Result<Inside, NotOpened> {
     let path = RepoPath::new("src/lib.rs").unwrap();
@@ -226,6 +228,46 @@ mod chains {
     }
 
     #[test]
+    fn ok_or_before_a_question_mark_is_a_diamond_with_the_way_none() {
+        let none = "  [none] leaves";
+        check(
+            "let a = x.ok_or(E)?;",
+            &["diamond x.ok_or(E) = a ? (ok_or)", none],
+        );
+        check(
+            "let a = &x.get().ok_or(E)?.id;",
+            &["diamond x.get().ok_or(E) = a ? (get, ok_or)", none],
+        );
+        check(
+            "let a = x.ok_or_else(|| make(1))?;",
+            &[
+                "diamond x.ok_or_else(|| make(1)) = a ? (ok_or_else)",
+                none,
+                "    cube make (make)",
+            ],
+        );
+        check(
+            "let a = Some(x).ok_or(E)?;",
+            &["diamond Some(x).ok_or(E) = a ? (Some, ok_or)", none],
+        );
+        check(
+            "let a = x.ok_or(f(1))?;",
+            &["cube f (f)", "diamond x.ok_or(f(1)) = a ? (ok_or)", none],
+        );
+        // It says what a call further on does, or what `load` gave.
+        check("let a = x.ok_or(E)?.id();", &["left out: ok_or, id"]);
+        check(
+            "let a = load(1).ok_or(E)?;",
+            &["cube load = a ? (load, ok_or)"],
+        );
+        check(
+            "let a = load(1).ok_or_else(|| make(1))?;",
+            &["cube load = a ? (load, ok_or_else)", "  cube make (make)"],
+        );
+        check("let a = x.unwrap_or(E)?;", &["left out: unwrap_or"]);
+    }
+
+    #[test]
     fn what_reads_only_is_a_cube_if_it_is_a_statement_or_awaited_or_on_self() {
         check("v.clear();", &["cube clear (clear)"]);
         check("v.a().b();", &["cube b (a, b)"]);
@@ -308,12 +350,15 @@ mod chains {
     #[test]
     fn what_the_grammar_takes_for_a_call_and_is_none_keeps_the_calls_in_it() {
         check("return a..(b(1));", &["cube b (b)"]);
-        check("a = b..(c(1));", &["cube c (c)"]);
+        check("a = b..(c(1));", &["cube a =", "cube c (c)"]);
         check(
             "loop { break (f(1), g(1)); }",
-            &["cube f (f)", "cube g (g)"],
+            &["loop loop", "  cube f (f)", "  cube g (g)"],
         );
-        check("loop { break (f(1)).h(); }", &["cube f (f)", "cube h (h)"]);
+        check(
+            "loop { break (f(1)).h(); }",
+            &["loop loop", "  cube f (f)", "  cube h (h)"],
+        );
     }
 
     #[test]
@@ -660,6 +705,14 @@ mod closures {
             ],
         );
         check(
+            "load(1).iter().max().ok_or_else(|| f())?;",
+            &[
+                "cube load (load, iter)",
+                "wedge max ? (max, ok_or_else)",
+                "  cube f (f)",
+            ],
+        );
+        check(
             "xs.iter().map_err(|e| f(e)).map(g);",
             &[
                 "cube map_err (iter, map_err)",
@@ -685,6 +738,19 @@ mod closures {
             "let s = S { a: |x| g(x) };",
             &["cube closure", "  cube g (g)"],
         );
+        check(
+            "let a = (|x| g(x))[h(1)];",
+            &["cube h (h)", "cube closure = a", "  cube g (g)"],
+        );
+        for on in ["xs", "h(1)"] {
+            let steps = written(&inside(&format!("q({on}[|i| g(i)]);")));
+            let closure = steps
+                .iter()
+                .position(|step| step == "cube closure")
+                .unwrap();
+            assert_eq!(steps[closure + 1], "  cube g (g)");
+            assert_eq!(steps.last().unwrap(), "cube q (q)");
+        }
     }
 
     #[test]
@@ -697,8 +763,246 @@ mod closures {
     }
 }
 
+mod operators_assignments_and_macros {
+    use super::*;
+
+    #[test]
+    fn an_operator_whose_value_is_bound_assigned_given_back_or_all_of_a_closure_is_a_cube() {
+        check("let a = now + 30;", &["cube now + 30 = a"]);
+        check("a = b == c;", &["cube b == c = a"]);
+        check("a && b", &["cube a && b"]);
+        check("return a << b;", &["cube a << b"]);
+        check("f(|x| x + 1);", &["cube f (f)", "  cube x + 1"]);
+        check(
+            "f(|x| { g(); x + 1 });",
+            &["cube f (f)", "  cube g (g)", "  cube x + 1"],
+        );
+        check("let r = a..b;", &["cube a..b = r"]);
+        check("let r = a..;", &[]);
+        // The grammar takes the `a = b..` here for something that is called.
+        check("a = b..(f(1));", &["cube a =", "cube f (f)"]);
+        check("break a + 1;", &["cube a + 1"]);
+    }
+
+    #[test]
+    fn an_operator_anywhere_else_is_as_if_it_were_not_there() {
+        check("f(a + g(b));", &["cube g (g)", "cube f (f)"]);
+        check("(a + g(b)).h(1);", &["cube g (g)", "cube h (h)"]);
+        check("let s = S { a: b + c.len() };", &["left out: len"]);
+        check("a + b;", &[]);
+        check("&s[i + m.len()..]", &["left out: len"]);
+    }
+
+    #[test]
+    fn the_runs_of_calls_in_its_sides_belong_to_an_operator() {
+        check(
+            "let a = f(g(1)) + x.len() * h(2);",
+            &["cube f(g(1)) + x.len() * h(2) = a (g, f, len, h)"],
+        );
+        check(
+            "let a = x.map(|x| f(x)) == b;",
+            &["cube x.map(|x| f(x)) == b = a (map)", "  cube f (f)"],
+        );
+    }
+
+    #[test]
+    fn a_list_call_in_a_side_of_an_operator_stands_before_it() {
+        check(
+            "let a = !xs.iter().any(f) && b;",
+            &["wedge any (iter, any)", "cube !xs.iter().any(f) && b = a"],
+        );
+        check(
+            "let a = load(a).iter().any(f) && b;",
+            &[
+                "wedge any (any)",
+                "cube load(a).iter().any(f) && b = a (load, iter)",
+            ],
+        );
+        check(
+            "let a = xs.iter().skip(first(n)).any(f) && b;",
+            &[
+                "cube first (first)",
+                "funnel skip (iter, skip)",
+                "wedge any (any)",
+                "cube xs.iter().skip(first(n)).any(f) && b = a",
+            ],
+        );
+        check(
+            "let a = xs.iter().max().unwrap_or(f(1)) > 1;",
+            &[
+                "cube f (f)",
+                "wedge max (iter, max, unwrap_or)",
+                "cube xs.iter().max().unwrap_or(f(1)) > 1 = a",
+            ],
+        );
+        check(
+            "let a = xs.iter().map(f).go(g(1)) > 1;",
+            &[
+                "hexagon map (iter, map)",
+                "cube xs.iter().map(f).go(g(1)) > 1 = a (g, go)",
+            ],
+        );
+        check(
+            "let a = xs[f(1)].iter().any(g) && b;",
+            &[
+                "cube f (f)",
+                "wedge any (iter, any)",
+                "cube xs[f(1)].iter().any(g) && b = a",
+            ],
+        );
+        check(
+            "let a = xs.iter().map(f)[g(1)] > 1;",
+            &[
+                "hexagon map (iter, map)",
+                "cube xs.iter().map(f)[g(1)] > 1 = a (g)",
+            ],
+        );
+        let opened = inside("let a = c && xs.iter().max().go(1);");
+        assert_eq!(opened.steps()[1].calls[0].text.as_str(), "… . go ( 1 )");
+    }
+
+    #[test]
+    fn an_ok_or_before_a_question_mark_in_a_side_of_an_operator_stands_before_it() {
+        check(
+            "let a = x.ok_or(f(1))? > 3;",
+            &[
+                "cube f (f)",
+                "diamond x.ok_or(f(1)) ? (ok_or)",
+                "  [none] leaves",
+                "cube x.ok_or(f(1))? > 3 = a",
+            ],
+        );
+        check(
+            "let a = load(y).ok_or(E)? > 3;",
+            &["cube load(y).ok_or(E)? > 3 = a ? (load, ok_or)"],
+        );
+    }
+
+    #[test]
+    fn a_block_in_a_side_of_an_operator_is_read_as_if_its_braces_were_not_there() {
+        check(
+            "let a = { let g = lock(1); g.ok() } && b;",
+            &[
+                "cube lock = g (lock)",
+                "cube { let g = lock(1); g.ok() } && b = a (ok)",
+            ],
+        );
+        check(
+            "let a = b || return f(1);",
+            &["cube b || return f(1) = a (f)"],
+        );
+    }
+
+    #[test]
+    fn what_stands_around_an_operator_a_macro_or_a_closure_is_looked_through() {
+        check(
+            "out[i] = (sum & 0xff) as u8;",
+            &["cube (sum & 0xff) as u8 = out[i]"],
+        );
+        check("let a = !(b && c);", &["cube !(b && c) = a"]);
+        check("let a = (b - c)?;", &["cube (b - c)? = a ?"]);
+        check(
+            "let a = (b + c)[f(1)];",
+            &["cube f (f)", "cube (b + c)[f(1)] = a"],
+        );
+        check("let a = &format!(\"b\");", &["cube format! = a"]);
+        check("let a = (|x| f(x));", &["cube closure = a", "  cube f (f)"]);
+        check("f(!(b && c));", &["cube f (f)"]);
+        check("let a = { m!(x) }[f(1)];", &["cube m! = a", "cube f (f)"]);
+        check("let a = m!(x)[f(1)];", &["cube f (f)", "cube m! = a"]);
+        check(
+            "let a = (b + xs.iter().max())[f(1)];",
+            &[
+                "wedge max (iter, max)",
+                "cube f (f)",
+                "cube (b + xs.iter().max())[f(1)] = a",
+            ],
+        );
+        check(
+            "let a = if b { c(1) } else { d }[f(1)];",
+            &[
+                "diamond b = a",
+                "  [yes]",
+                "    cube c (c)",
+                "  [no]",
+                "cube f (f)",
+            ],
+        );
+    }
+
+    #[test]
+    fn an_assignment_is_a_cube_unless_a_step_gives_its_value() {
+        check("a = b;", &["cube a ="]);
+        check(
+            "self.a[1] = b.clone();",
+            &["cube self.a[1] =", "left out: clone"],
+        );
+        check("a = f(1);", &["cube f = a (f)"]);
+        check("a = b + 1;", &["cube b + 1 = a"]);
+        check("a = vec![1];", &["cube vec! = a"]);
+        check(
+            "a = Some(f(1));",
+            &["cube f (f)", "cube a =", "left out: Some"],
+        );
+        check(
+            "*m.entry(k) = f(1);",
+            &["cube f = *m.entry(k) (f)", "cube entry (entry)"],
+        );
+        check(
+            "*m.entry(k) = 1;",
+            &["cube entry (entry)", "cube *m.entry(k) ="],
+        );
+        check("f(|x| a = x);", &["cube f (f)", "  cube a ="]);
+        check("*(a + b) = c;", &["cube *(a + b) ="]);
+    }
+
+    #[test]
+    fn a_compound_assignment_is_always_a_cube_of_its_own() {
+        for sign in ["+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="] {
+            check(&format!("a {sign} 1;"), &[&format!("cube a {sign}")]);
+        }
+        check("total += f(x);", &["cube f (f)", "cube total +="]);
+        check("at += part.len() + 1;", &["cube at +=", "left out: len"]);
+        check("at += m!(x);", &["cube at +="]);
+        check(
+            "*side.entry(k).or_insert(0) += 1;",
+            &[
+                "cube entry · or_insert (entry, or_insert)",
+                "cube *side.entry(k).or_insert(0) +=",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_macro_is_a_cube_unless_it_is_a_part_of_something() {
+        check("println!(\"{}\", f(1));", &["cube println!"]);
+        check("m! { a }\nlet b = 1;", &["cube m!"]);
+        check("let a = vec![f(1)];", &["cube vec! = a"]);
+        check("tracing::info!(a)", &["cube tracing::info!"]);
+        check("return m!(a);", &["cube m!"]);
+        check("f(|x| m!(x));", &["cube f (f)", "  cube m!"]);
+        check("f(vec![1]);", &["cube f (f)"]);
+        check("let a = vec![1].len();", &["left out: len"]);
+        check("let a = m!(x) && b;", &["cube m!(x) && b = a"]);
+    }
+}
+
 mod names_and_texts {
     use super::*;
+
+    #[test]
+    fn a_name_has_one_space_for_a_gap_and_none_at_brackets_dots_and_commas() {
+        check(
+            "let a = b\n    .c\n    . d ( 1 ,\n 2 ) +\n\n    e [ 0 ] ;",
+            &["cube b.c.d (1, 2) + e [0] = a (d)"],
+        );
+        check(
+            "let a = x.d(\n    1, // one\n    2, /* two */\n) == T::<\n    A,\n    B,\n>::C;",
+            &["cube x.d(1, 2) == T::<A, B>::C = a (d)"],
+        );
+        check("let a = S { b, } == (c,);", &["cube S { b } == (c,) = a"]);
+        check("let a = (b, c,) == d < e;", &["cube (b, c) == d < e = a"]);
+    }
 
     #[test]
     fn a_pattern_a_type_and_what_is_called_are_written_the_same_way() {
@@ -726,6 +1030,15 @@ mod names_and_texts {
     }
 
     #[test]
+    fn a_literal_stays_as_it_is_in_names_and_texts() {
+        let literal = "\"a  b , ) // c\\n\" ";
+        let body = format!("let a = b == {literal} && c == ' ' && d == r#\"x  /* \"y\" */\"#;");
+        let expected = "b == \"a  b , ) // c\\n\" && c == ' ' && d == r#\"x  /* \"y\" */\"#";
+        check(&body, &[&format!("cube {expected} = a")]);
+        check_texts(&body, &[expected]);
+    }
+
+    #[test]
     fn mut_before_a_name_is_not_in_the_name_and_stays_in_the_text() {
         check("let mut a = f(&mut b);", &["cube f = a (f)"]);
         check(
@@ -733,8 +1046,13 @@ mod names_and_texts {
             &["cube f = (a, S { b, ref c }) (f)"],
         );
         check_texts(
-            "let a = f(&mut b, |mut c| d);",
-            &["f ( & mut b , | mut c | d )"],
+            "let a = f(&mut b, |mut c| d + 1);",
+            &["f ( & mut b , | mut c | … )", "d + 1"],
+        );
+        check("let a = &mut b == c;", &["cube &mut b == c = a"]);
+        check(
+            "let a = { let mut b = c; b } && d;",
+            &["cube { let b = c; b } && d = a"],
         );
     }
 
@@ -753,6 +1071,14 @@ mod names_and_texts {
                 "g ( y )",
                 "… . map ( h ) . collect :: < T > ( ) ? as u8",
             ],
+        );
+        check_texts(
+            "*a.b(1) = S { c: d(1), e };",
+            &["d ( 1 )", "* a . b ( 1 )", "… = S { c : … , e }"],
+        );
+        check_texts(
+            "let a = x.ok_or(f(1))?.id;",
+            &["f ( 1 )", "x . ok_or ( … ) ? . id"],
         );
         check_texts(
             "load(a)?.map(f).rev();",
@@ -781,6 +1107,26 @@ mod names_and_texts {
     }
 
     #[test]
+    fn what_a_condition_and_a_list_call_cut_off_from_each_other_is_a_gap() {
+        check_texts(
+            "let a = !load(a).iter().any(f) && b;",
+            &["… . any ( f )", "! load ( a ) . iter ( ) … && b"],
+        );
+        check_texts(
+            "let a = xs.iter().max().copied()?.id > 1;",
+            &["xs . iter ( ) . max ( ) . copied ( ) ?", "… . id > 1"],
+        );
+        check_texts(
+            "let a = (xs.iter().map(f).go(1).skip(2)) == b;",
+            &[
+                "xs . iter ( ) . map ( f )",
+                "… . skip ( 2 )",
+                "( … . go ( 1 ) … ) == b",
+            ],
+        );
+    }
+
+    #[test]
     fn the_lines_of_a_step_are_those_of_its_own_tokens() {
         let opened = inside(
             "let a = load(\n  b,\n)\n.iter()\n.filter(|x| {\n  x > 1\n})\n.map(\n  g(1),\n);",
@@ -789,10 +1135,17 @@ mod names_and_texts {
             texts(&opened),
             [
                 "2-5 load ( b ) . iter ( )",
-                "6-8 … . filter ( | x | { x > 1 } )",
+                "6-8 … . filter ( | x | { … } )",
+                "7-7 x > 1",
                 "10-10 g ( 1 )",
                 "9-11 … . map ( … )",
             ]
+        );
+        // What stands for the condition's part doesn't count.
+        let opened = inside("let a = load(b)\n.iter()\n.any(f)\n&& c;");
+        assert_eq!(
+            texts(&opened),
+            ["4-4 … . any ( f )", "2-5 load ( b ) . iter ( ) … && c"]
         );
     }
 
@@ -806,6 +1159,7 @@ mod names_and_texts {
             "let a = |x| { f(x); x? };",
             &["cube closure = a", "  cube f (f)"],
         );
+        check("a = x?;", &["cube a = ?"]);
         check(
             "f(1)?.iter().map(g);",
             &["cube f ? (f, iter)", "hexagon map (map)"],
@@ -814,7 +1168,14 @@ mod names_and_texts {
             "f(1).iter().map(g)?;",
             &["cube f (f, iter)", "hexagon map ? (map)"],
         );
+        check("m!(x?);", &["cube m!"]);
         check("f({ fn g() { x? } 1 });", &["cube f (f)"]);
+        // What stands around a block or a decision is in no step.
+        check("let a = unsafe { f(1) }?;", &["cube f = a (f)"]);
+        check(
+            "let a = if b { f(1) } else { c }?;",
+            &["diamond b = a", "  [yes]", "    cube f (f)", "  [no]"],
+        );
     }
 
     #[test]
@@ -1047,9 +1408,738 @@ mod finding {
         );
         check("let A::<{ a(1) }>(b) = c;", &["left out: a"]);
         check("let s = S::<{ n(1) }> { a: 1 };", &["left out: n"]);
+        check(
+            "if let A::<{ a(1) }>(b) = c {}",
+            &[
+                "diamond let A::<{ a(1) }>(b) = c",
+                "  [yes]",
+                "  [no]",
+                "left out: a",
+            ],
+        );
     }
 }
 
+/// Which of the calls that were left out stand where: their line, name and text.
+fn left_out(inside: &Inside) -> Vec<String> {
+    let line = |call: &core_rules::inside::Call| {
+        format!("{} {}: {}", call.place.line.get(), call.name, call.text)
+    };
+    inside.left_out().iter().map(line).collect()
+}
+
+mod claims_for_routed {
+    use super::*;
+
+    /// As it was before pull request 565 of Polyphony, at ca7b004.
+    const BASE: &str = r#"fn claims_for_routed(
+    ctx: &CallContext,
+    spec: &ToolSpec,
+    now: UnixSeconds,
+) -> Result<ScopeClaims, CounterpointError> {
+    let required = spec.required_scope();
+    if !ctx.token_scopes.allows(required) {
+        return Err(missing_scope(spec));
+    }
+    let audience = spec.name().motif();
+    let scopes: ScopeSet = ctx
+        .token_scopes
+        .iter()
+        .filter(|scope| scope.motif() == audience)
+        .cloned()
+        .collect();
+    let expires_at = now
+        .get()
+        .checked_add(CLAIM_LIFETIME_SECS)
+        .ok_or(CounterpointError::TimeOutOfRange)
+        .and_then(UnixSeconds::try_from)?;
+    ScopeClaims::new(ClaimsFields {
+        issuer: ctx.issuer.clone(),
+        audience: audience.clone(),
+        subject: ctx.subject.clone(),
+        grant: ctx.grant.clone(),
+        scopes,
+        issued_at: now,
+        expires_at,
+        request: ctx.request.clone(),
+    })
+}
+"#;
+    /// As it was after it, at bafd109.
+    const HEAD: &str = r#"fn claims_for_routed(
+    ctx: &CallContext,
+    spec: &ToolSpec,
+    now: UnixSeconds,
+) -> Result<ScopeClaims, CounterpointError> {
+    let required = spec.required_scope();
+    if !ctx.token_scopes.allows(required) {
+        return Err(missing_scope(spec));
+    }
+    let audience = spec.name().motif();
+    let expires_at = now
+        .get()
+        .checked_add(CLAIM_LIFETIME_SECS)
+        .ok_or(CounterpointError::TimeOutOfRange)
+        .and_then(UnixSeconds::try_from)?;
+    ScopeClaims::new(ClaimsFields {
+        issuer: ctx.issuer.clone(),
+        audience: audience.clone(),
+        subject: ctx.subject.clone(),
+        grant: ctx.grant.clone(),
+        scopes: std::iter::once(required.clone()).collect(),
+        issued_at: now,
+        expires_at,
+        request: ctx.request.clone(),
+    })
+}
+"#;
+
+    #[test]
+    fn before_the_change() {
+        let opened = open(BASE, "claims_for_routed").unwrap();
+        assert_eq!(
+            written(&opened),
+            [
+                "diamond !ctx.token_scopes.allows(required) (allows)",
+                "  [yes] leaves",
+                "    cube missing_scope (missing_scope)",
+                "  [no]",
+                "funnel filter = scopes (iter, filter, cloned, collect)",
+                "  cube scope.motif() == audience (motif)",
+                "cube checked_add · and_then = expires_at ? (get, checked_add, ok_or, and_then)",
+                "cube ScopeClaims::new (ScopeClaims::new)",
+                "left out: required_scope, Err, name, motif, clone, clone, clone, clone, clone",
+            ]
+        );
+        assert_eq!(
+            texts(&opened),
+            [
+                "7-7 ! ctx . token_scopes . allows ( required )",
+                "8-8 missing_scope ( spec )",
+                "11-16 ctx . token_scopes . iter ( ) . filter ( | scope | … ) . cloned ( ) . collect ( )",
+                "14-14 scope . motif ( ) == audience",
+                "17-21 now . get ( ) . checked_add ( CLAIM_LIFETIME_SECS ) . ok_or ( CounterpointError :: TimeOutOfRange ) . and_then ( UnixSeconds :: try_from ) ?",
+                "22-31 ScopeClaims :: new ( ClaimsFields { issuer : ctx . issuer . clone ( ) , audience : audience . clone ( ) , subject : ctx . subject . clone ( ) , grant : ctx . grant . clone ( ) , scopes , issued_at : now , expires_at , request : ctx . request . clone ( ) } )",
+            ]
+        );
+        assert_eq!(
+            left_out(&opened),
+            [
+                "6 required_scope: spec . required_scope ( )",
+                "8 Err: Err ( … )",
+                "10 name: spec . name ( )",
+                "10 motif: spec . name ( ) . motif ( )",
+                "23 clone: ctx . issuer . clone ( )",
+                "24 clone: audience . clone ( )",
+                "25 clone: ctx . subject . clone ( )",
+                "26 clone: ctx . grant . clone ( )",
+                "30 clone: ctx . request . clone ( )",
+            ]
+        );
+    }
+
+    #[test]
+    fn after_the_change() {
+        let opened = open(HEAD, "claims_for_routed").unwrap();
+        assert_eq!(
+            written(&opened),
+            [
+                "diamond !ctx.token_scopes.allows(required) (allows)",
+                "  [yes] leaves",
+                "    cube missing_scope (missing_scope)",
+                "  [no]",
+                "cube checked_add · and_then = expires_at ? (get, checked_add, ok_or, and_then)",
+                "cube std::iter::once (std::iter::once, collect)",
+                "cube ScopeClaims::new (ScopeClaims::new)",
+                "left out: required_scope, Err, name, motif, clone, clone, clone, clone, clone, clone",
+            ]
+        );
+        let last = &opened.steps()[3];
+        assert_eq!(
+            last.text.as_str(),
+            "ScopeClaims :: new ( ClaimsFields { issuer : ctx . issuer . clone ( ) , audience : audience . clone ( ) , subject : ctx . subject . clone ( ) , grant : ctx . grant . clone ( ) , scopes : … , issued_at : now , expires_at , request : ctx . request . clone ( ) } )"
+        );
+        assert_eq!(
+            (last.lines.first().get(), last.lines.last().get()),
+            (16, 25)
+        );
+        assert_eq!(left_out(&opened)[8], "21 clone: required . clone ( )");
+    }
+
+    #[test]
+    fn what_goes_in_and_out() {
+        for source in [BASE, HEAD] {
+            let opened = open(source, "claims_for_routed").unwrap();
+            let takes = opened.takes().iter().map(|input| {
+                (
+                    input.name.as_str(),
+                    input.written_type.as_ref().unwrap().as_str(),
+                )
+            });
+            assert!(takes.eq([
+                ("ctx", "&CallContext"),
+                ("spec", "&ToolSpec"),
+                ("now", "UnixSeconds")
+            ]));
+            assert_eq!(
+                opened.gives().unwrap().as_str(),
+                "Result<ScopeClaims, CounterpointError>"
+            );
+        }
+    }
+
+    #[test]
+    fn another_layout_changes_no_name_and_no_text() {
+        for (source, long, short) in [
+            (
+                HEAD,
+                "    ScopeClaims::new(ClaimsFields {\n",
+                "ScopeClaims::new( // new\nClaimsFields /* { */ {",
+            ),
+            (
+                HEAD,
+                "        request: ctx.request.clone(),\n    })",
+                "request: ctx\n.request\n.clone( )\n}, )",
+            ),
+            (
+                HEAD,
+                "once(required.clone()).collect()",
+                "once(\nrequired.clone(),\n)\n.collect()",
+            ),
+            (
+                BASE,
+                ".filter(|scope| scope.motif() == audience)",
+                ".filter(\n|scope|\nscope.motif()\n==\naudience,)",
+            ),
+            (BASE, "missing_scope(spec)", "missing_scope(\nspec,\n),"),
+        ] {
+            assert!(source.contains(long));
+            let before = open(source, "claims_for_routed").unwrap();
+            let after = open(source.replace(long, short), "claims_for_routed").unwrap();
+            assert_eq!(written(&before), written(&after));
+            let own = |inside: &Inside| {
+                inside
+                    .in_order()
+                    .map(|step| step.text.clone())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(own(&before), own(&after));
+        }
+    }
+}
+
+mod decisions {
+    use super::*;
+
+    #[test]
+    fn an_if_has_both_ways_always_and_else_if_lies_on_its_way_no() {
+        check(
+            "if a { f() }",
+            &["diamond a", "  [yes]", "    cube f (f)", "  [no]"],
+        );
+        check(
+            "if a {} else { f() }",
+            &["diamond a", "  [yes]", "  [no]", "    cube f (f)"],
+        );
+        check(
+            "if a(1) { b() } else if c { d() } else { e() }",
+            &[
+                "diamond a(1) (a)",
+                "  [yes]",
+                "    cube b (b)",
+                "  [no]",
+                "    diamond c",
+                "      [yes]",
+                "        cube d (d)",
+                "      [no]",
+                "        cube e (e)",
+            ],
+        );
+        check(
+            "if let Some(x) = a.get() && b {}",
+            &[
+                "diamond let Some(x) = a.get() && b (get)",
+                "  [yes]",
+                "  [no]",
+            ],
+        );
+        check(
+            "if a + b == c {}",
+            &["diamond a + b == c", "  [yes]", "  [no]"],
+        );
+    }
+
+    #[test]
+    fn a_match_has_a_way_for_each_arm_by_its_pattern_with_its_guard() {
+        check(
+            "match f(1) { A | B => a(), Some(ref mut c) if c > g(2) => { b(); } _ => return, }",
+            &[
+                "diamond f(1) (f, g)",
+                "  [A | B]",
+                "    cube a (a)",
+                "  [Some(ref c) if c > g(2)]",
+                "    cube b (b)",
+                "  [_] leaves",
+            ],
+        );
+        check("match f(1) {}", &["cube f (f)"]);
+        check("match x.len() {}", &["left out: len"]);
+        check("match a { B => c }", &["diamond a", "  [B]"]);
+        check(
+            "match x.ok_or(E)? { A => (), B => () }",
+            &[
+                "diamond x.ok_or(E) ? (ok_or)",
+                "  [none] leaves",
+                "diamond x.ok_or(E)?",
+                "  [A]",
+                "  [B]",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_let_else_is_a_diamond_by_its_pattern_after_what_gives_the_value() {
+        check(
+            "let Some(mut a) = f(1) else { return g(2); };",
+            &[
+                "cube f = Some(a) (f)",
+                "diamond Some(a)",
+                "  [else] leaves",
+                "    cube g (g)",
+            ],
+        );
+        check(
+            "let Some(a) = b.get() else { panic!() };",
+            &[
+                "diamond Some(a)",
+                "  [else]",
+                "    cube panic!",
+                "left out: get",
+            ],
+        );
+        check_texts(
+            "let Some(a) = f(1) else { return };",
+            &["f ( 1 )", "Some ( a )"],
+        );
+    }
+
+    #[test]
+    fn a_way_leaves_if_it_ends_in_one_of_these() {
+        for (way, leaves) in [
+            ("return", true),
+            ("return f(1);", true),
+            ("g(); return", true),
+            ("break", true),
+            ("break 'a 1;", true),
+            ("continue;", true),
+            ("break (1, 2)", true),
+            ("f(break)", false),
+            ("{ return }", true),
+            ("unsafe { return; }", true),
+            ("return; g()", false),
+            ("async { return }", false),
+            ("|| return", false),
+            ("g()?", false),
+            ("if b { return } else { return }", false),
+            ("", false),
+            ("return; // why\n", true),
+        ] {
+            let opened = inside(&format!("if a {{ {way} }}"));
+            assert_eq!(opened.steps()[0].ways[0].leaves, leaves, "{way}");
+            let opened = inside(&format!("match a {{ B => {{ {way} }} C => (), }}"));
+            assert_eq!(opened.steps()[0].ways[0].leaves, leaves, "{way}");
+            assert!(!opened.steps()[0].ways[1].leaves);
+        }
+        assert!(inside("match a { B => return }").steps()[0].ways[0].leaves);
+    }
+
+    #[test]
+    fn the_value_of_a_way_counts_as_that_of_the_whole_does() {
+        let ways = |step: &str| {
+            vec![
+                "diamond a".into(),
+                "  [yes]".into(),
+                format!("    {step}"),
+                "  [no]".into(),
+                "    cube g (g)".into(),
+            ]
+        };
+        let is = |body: &str, expected: Vec<String>| {
+            assert_eq!(written(&inside(body)), expected, "{body}")
+        };
+        for body in [
+            "let x = if a { b + 1 } else { g() };",
+            "if a { b + 1 } else { g() }",
+            "x = if a { b + 1 } else { g() };",
+            "return if a { b + 1 } else { g() };",
+            "let x = { if a { { b + 1 } } else { g() } };",
+        ] {
+            let mut expected = ways("cube b + 1");
+            if body.starts_with("let") {
+                expected[0] += " = x";
+            }
+            if body.starts_with("x") {
+                expected[0] += " = x";
+            }
+            is(body, expected);
+        }
+        check(
+            "let y = if a { b + 1 } else { 2 }.max(1);",
+            &["diamond a", "  [yes]", "  [no]", "cube max = y (max)"],
+        );
+        check(
+            "if a { b + 1 } else { 2 };",
+            &["diamond a", "  [yes]", "  [no]"],
+        );
+        check(
+            "f(if a { b + 1 } else { 2 });",
+            &["diamond a", "  [yes]", "  [no]", "cube f (f)"],
+        );
+        check(
+            "f(|x| match x { A => x + 1 });",
+            &["cube f (f)", "  diamond x", "    [A]", "      cube x + 1"],
+        );
+        check("a = match b { C => 1 };", &["diamond b = a", "  [C]"]);
+    }
+
+    #[test]
+    fn what_only_reads_or_is_a_macro_in_a_way_goes_by_what_the_whole_is() {
+        check(
+            "match a { B => m!(), C => self.x.clear() }\ng();",
+            &[
+                "diamond a",
+                "  [B]",
+                "    cube m!",
+                "  [C]",
+                "cube g (g)",
+                "left out: clear",
+            ],
+        );
+        check(
+            "match a { B => m!(), };",
+            &["diamond a", "  [B]", "    cube m!"],
+        );
+        check(
+            "if a { x.clear(); }",
+            &["diamond a", "  [yes]", "    cube clear (clear)", "  [no]"],
+        );
+        check(
+            "f(match a { B => m!() });",
+            &["diamond a", "  [B]", "cube f (f)"],
+        );
+        check(
+            "for a in b { if a { m!() } }",
+            &[
+                "loop for a in b",
+                "  diamond a",
+                "    [yes]",
+                "      cube m!",
+                "    [no]",
+            ],
+        );
+        check("for a in b { m!() }", &["loop for a in b", "  cube m!"]);
+        check(
+            "match a { B => x.clear(), C => {} };",
+            &["diamond a", "  [B]", "  [C]", "left out: clear"],
+        );
+        check(
+            "for a in b { x.clear() }",
+            &["loop for a in b", "left out: clear"],
+        );
+        check(
+            "(if a { x.clear() } else { b });",
+            &["diamond a", "  [yes]", "  [no]", "left out: clear"],
+        );
+        check(
+            "(if a { m!() } else { b });",
+            &["diamond a", "  [yes]", "    cube m!", "  [no]"],
+        );
+    }
+
+    #[test]
+    fn a_decision_in_something_stands_before_it() {
+        check(
+            "f(if a { b() } else { c() }, d());",
+            &[
+                "diamond a",
+                "  [yes]",
+                "    cube b (b)",
+                "  [no]",
+                "    cube c (c)",
+                "cube d (d)",
+                "cube f (f)",
+            ],
+        );
+        check(
+            "let x = match a { B => b() }.go(1)?;",
+            &["diamond a", "  [B]", "    cube b (b)", "cube go = x ? (go)"],
+        );
+        check_texts("let x = &f(if a { 1 } else { 2 });", &["a", "& f ( … )"]);
+        check(
+            "total += if a { b() } else { 0 };",
+            &[
+                "diamond a",
+                "  [yes]",
+                "    cube b (b)",
+                "  [no]",
+                "cube total +=",
+            ],
+        );
+    }
+}
+
+mod loops {
+    use super::*;
+
+    #[test]
+    fn each_loop_is_a_hexagon_by_its_word_and_header_with_its_steps_inside() {
+        check(
+            "for mut a in b.c { f(a); }",
+            &["loop for a in b.c", "  cube f (f)"],
+        );
+        check(
+            "while a.b > 1 { f() }",
+            &["loop while a.b > 1", "  cube f (f)"],
+        );
+        check(
+            "while let Some(a) = b.pop() { f(a) }",
+            &["loop while let Some(a) = b.pop() (pop)", "  cube f (f)"],
+        );
+        check(
+            "'x: loop { f(1); break 'x; }",
+            &["loop loop", "  cube f (f)"],
+        );
+        check(
+            "let a = loop { break f(1) };",
+            &["loop loop = a", "  cube f (f)"],
+        );
+    }
+
+    #[test]
+    fn a_break_with_a_value_in_brackets_is_no_call() {
+        check("loop { break (a, f(1)); }", &["loop loop", "  cube f (f)"]);
+        check("loop { break (a + 1) }", &["loop loop", "  cube a + 1"]);
+        check("loop { break (); }", &["loop loop"]);
+        check(
+            "'a: loop { break 'a (b + 1) }",
+            &["loop loop", "  cube b + 1"],
+        );
+    }
+
+    #[test]
+    fn what_a_for_goes_through_stands_before_it() {
+        check(
+            "for a in load(b).iter().filter(f) { g(a) }",
+            &[
+                "cube load (load, iter)",
+                "funnel filter (filter)",
+                "loop for a in load(b).iter().filter(f)",
+                "  cube g (g)",
+            ],
+        );
+        check(
+            "for a in b.iter() {}",
+            &["loop for a in b.iter()", "left out: iter"],
+        );
+        check(
+            "for i in 0..n { f(i) }",
+            &["loop for i in 0..n", "  cube f (f)"],
+        );
+        check(
+            "for i in 0..n.len() {}",
+            &["loop for i in 0..n.len()", "left out: len"],
+        );
+        check_texts(
+            "for a in load(b).iter().filter(f) {}",
+            &["load ( b ) . iter ( )", "… . filter ( f )", "a in …"],
+        );
+        check(
+            "for A::<{ n(1) }>(b) in c {}",
+            &["loop for A::<{ n(1) }>(b) in c", "left out: n"],
+        );
+    }
+
+    #[test]
+    fn a_header_has_its_calls_and_a_list_call_in_it_stands_before() {
+        check(
+            "while !xs.iter().any(f) && g(1) { h() }",
+            &[
+                "wedge any (iter, any)",
+                "loop while !xs.iter().any(f) && g(1) (g)",
+                "  cube h (h)",
+            ],
+        );
+        let opened = inside("\nwhile f(a)\n && b {\n g()\n}\nloop {\n h() }");
+        assert_eq!(
+            texts(&opened),
+            ["3-4 f ( a ) && b", "5-5 g ( )", "7-7 ", "8-8 h ( )"]
+        );
+        check("while a + b > c {}", &["loop while a + b > c"]);
+        check_texts("f(loop { break 1 });", &["", "f ( … )"]);
+    }
+}
+
+mod in_a_condition {
+    use super::*;
+
+    const WAYS: [&str; 2] = ["  [yes]", "  [no]"];
+
+    /// The steps before the diamond, and the diamond itself.
+    #[track_caller]
+    fn check_condition(condition: &str, before: &[&str], diamond: &str) {
+        let expected = [before, &[diamond], &WAYS].concat();
+        check(&format!("if {condition} {{}}"), &expected);
+    }
+
+    #[test]
+    fn the_runs_of_calls_belong_to_the_diamond() {
+        check_condition(
+            "a(b(1)).c(2) && x.len() > d(3)",
+            &[],
+            "diamond a(b(1)).c(2) && x.len() > d(3) (b, a, c, len, d)",
+        );
+        check_condition("Some(a(1)) == b", &[], "diamond Some(a(1)) == b (a, Some)");
+        check_condition("m!(a(1))", &[], "diamond m!(a(1))");
+        check_condition("(self.f)(x)", &[], "diamond (self.f)(x) ((self.f))");
+        check_condition(
+            "x.ok_or(f(1)) == b",
+            &[],
+            "diamond x.ok_or(f(1)) == b (f, ok_or)",
+        );
+    }
+
+    #[test]
+    fn a_list_call_stands_before_and_takes_the_reading_calls_beside_it() {
+        check_condition(
+            "xs.iter().any(f)",
+            &["wedge any (iter, any)"],
+            "diamond xs.iter().any(f)",
+        );
+        check_condition(
+            "load(a).iter().any(f)",
+            &["wedge any (any)"],
+            "diamond load(a).iter().any(f) (load, iter)",
+        );
+        check_condition(
+            "xs.iter().max().is_some()",
+            &["wedge max (iter, max, is_some)"],
+            "diamond xs.iter().max().is_some()",
+        );
+        check_condition(
+            "xs.iter().max().go(g(1))",
+            &["wedge max (iter, max)"],
+            "diamond xs.iter().max().go(g(1)) (g, go)",
+        );
+        check_condition(
+            "xs.iter().skip(first(n)).any(f)",
+            &[
+                "cube first (first)",
+                "funnel skip (iter, skip)",
+                "wedge any (any)",
+            ],
+            "diamond xs.iter().skip(first(n)).any(f)",
+        );
+    }
+
+    #[test]
+    fn the_own_text_of_a_condition_on_nothing_but_a_list_call_is_a_gap() {
+        let opened = inside("if xs\n.iter()\n.any(f)\n{ g(1) }");
+        assert_eq!(
+            texts(&opened),
+            ["2-4 xs . iter ( ) . any ( f )", "2-4 …", "5-5 g ( 1 )"]
+        );
+        check_texts(
+            "if !xs.iter().any(f) {}",
+            &["xs . iter ( ) . any ( f )", "! …"],
+        );
+        check_texts(
+            "if load(a).iter().any(f) {}",
+            &["… . any ( f )", "load ( a ) . iter ( ) …"],
+        );
+    }
+
+    #[test]
+    fn a_match_guard_is_a_part_of_the_diamond_but_not_of_its_text() {
+        let body = "match a { B if c.iter().any(f) && g(1) => {} C => {} }";
+        check(
+            body,
+            &[
+                "wedge any (iter, any)",
+                "diamond a (g)",
+                "  [B if c.iter().any(f) && g(1)]",
+                "  [C]",
+            ],
+        );
+        check_texts(body, &["c . iter ( ) . any ( f )", "a"]);
+        check(
+            "match load(a).iter().max() { b if b.iter().all(f) => {} }",
+            &[
+                "wedge max (max)",
+                "wedge all (iter, all)",
+                "diamond load(a).iter().max() (load, iter)",
+                "  [b if b.iter().all(f)]",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_closure_lies_in_the_step_that_has_its_call() {
+        check(
+            "if a.is_some_and(|x| f(x)) { g() }",
+            &[
+                "diamond a.is_some_and(|x| f(x)) (is_some_and)",
+                "  cube f (f)",
+                "  [yes]",
+                "    cube g (g)",
+                "  [no]",
+            ],
+        );
+        check(
+            "if xs.iter().any(|x| f(x)) {}",
+            &[
+                "wedge any (iter, any)",
+                "  cube f (f)",
+                "diamond xs.iter().any(|x| f(x))",
+                "  [yes]",
+                "  [no]",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_decision_stands_before_and_a_block_is_read_as_if_its_braces_were_not_there() {
+        check_condition(
+            "if a { b(1) } else { c }",
+            &["diamond a", "  [yes]", "    cube b (b)", "  [no]"],
+            "diamond if a { b(1) } else { c }",
+        );
+        check_condition(
+            "{ let g = lock(1); g.ok() }",
+            &["cube lock = g (lock)"],
+            "diamond { let g = lock(1); g.ok() } (ok)",
+        );
+        check_condition(
+            "a.ok_or(E)? > 1",
+            &["diamond a.ok_or(E) ? (ok_or)", "  [none] leaves"],
+            "diamond a.ok_or(E)? > 1",
+        );
+        check(
+            "match { f(1); g(2) } { A => {} }",
+            &["cube f (f)", "diamond { f(1); g(2) } (g)", "  [A]"],
+        );
+    }
+
+    #[test]
+    fn a_question_mark_in_it_may_leave() {
+        check_condition("f(1)?", &[], "diamond f(1)? ? (f)");
+        check_condition("a?", &[], "diamond a? ?");
+        check("if a { b? }", &["diamond a", "  [yes]", "  [no]"]);
+        check("while a? { }", &["loop while a? ?"]);
+        check("match a { b if b? => {} }", &["diamond a", "  [b if b?]"]);
+    }
+}
+
+/// Every call is in one place and one only.
 mod nothing_is_missing {
     use super::*;
     use tree_sitter::{Node, Parser};
@@ -1069,6 +2159,172 @@ mod nothing_is_missing {
             .collect();
         calls.sort();
         calls
+    }
+
+    /// What can stand where an expression can. `E` is one more of them, `@` starts a call that
+    /// has to be found, and `$` one that must not be.
+    const EXPRESSIONS: [&str; 52] = [
+        "a",
+        "1",
+        "self.b",
+        "\"$no(1) \"",
+        "@f()",
+        "@f(E, E)",
+        "@A::g(E)",
+        "@Some(E)",
+        "@Vec::from(E)",
+        "a.@len()",
+        "self.@go(E)",
+        "(E).@map(E).@go()",
+        "xs.@iter().@map(E).@go(E).@any(E)",
+        "xs.@iter().@max().@ok_or(E)?",
+        "(E).@ok_or_else(|| E)?",
+        "(E).@map_err(|e| E)?.b.@len()",
+        "@f(E).@iter().@rev().@filter(|x| E).@count()",
+        "(E)?",
+        "(E).await",
+        "&(E)",
+        "!(E)",
+        "(E) as u8",
+        "(E) + (E)",
+        "!(xs.@iter().@any(E) && @f(E))",
+        "(E)..(E)",
+        "a[E]",
+        "(E)[E].@go()",
+        "(a, E)",
+        "[E, E]",
+        "S { a: E, ..E }",
+        "|x| E",
+        "move |x: [u8; @n()]| -> u8 { E }",
+        "async { E }",
+        "unsafe { E; E }",
+        "{ E }",
+        "{ let x = E; x }",
+        "{ E; }",
+        "if (E) { E } else { E }",
+        "if let Some(x) = (E) { E }",
+        "match (E) { A if (E) => E, B => E, _ => E }",
+        "match (E) {}",
+        "loop { E }",
+        "break (E)",
+        "return E",
+        "return",
+        "vec![$f(1)]",
+        "(E)@(E)",
+        "(self.f)@(E)",
+        "@parse::<[u8; @n()]>(E)",
+        "a = E",
+        "a += E",
+        "*(E) = E",
+    ];
+    const STATEMENTS: [&str; 20] = [
+        "E;",
+        "let x = E;",
+        "let mut x: [u8; @n()] = E;",
+        "let Some(x) = (E) else { E };",
+        "a = E;",
+        "a -= E;",
+        "if (E) { E; } else if (E) { E }",
+        "while (E) { E; }",
+        "while let Some(x) = (E) { E }",
+        "for x in (E) { E; E }",
+        "'a: loop { E; }",
+        "m!($f(1), $g());",
+        "fn inner() { $f(1); }",
+        "const C: u8 = @f(1);",
+        "a.@clear();",
+        "match (E) { A => m!($f()), B if (E) => { E; } }",
+        "struct S([u8; @n()]);",
+        "unsafe { E }",
+        "(E).await;",
+        "impl T { const A: u8 = @f(); fn g() { $h() } }",
+    ];
+
+    fn expression() -> impl Strategy<Value = String> {
+        let any = || prop::sample::select(EXPRESSIONS.as_slice());
+        let leaf = prop::sample::select(vec!["a", "1", "@f()", "a.@len()", "@Some(b)", "$no!()"]);
+        let leaf = leaf.prop_map(|leaf| match leaf {
+            "$no!()" => "m!($f())".to_owned(),
+            leaf => leaf.to_owned(),
+        });
+        leaf.prop_recursive(4, 40, 5, move |inner| {
+            (any(), prop::collection::vec(inner, 5)).prop_map(|(form, inner)| fill(form, &inner))
+        })
+    }
+
+    /// The form with what goes in for each `E` that is a word.
+    fn fill(form: &str, inner: &[String]) -> String {
+        let mut inner = inner.iter();
+        let mut filled = String::new();
+        for (at, char) in form.char_indices() {
+            let beside = |other: Option<char>| other.is_some_and(char::is_alphanumeric);
+            let is_word =
+                !beside(form[..at].chars().next_back()) && !beside(form[at + 1..].chars().next());
+            match char {
+                'E' if is_word => filled += inner.next().unwrap(),
+                _ => filled.push(char),
+            }
+        }
+        filled
+    }
+
+    fn body() -> impl Strategy<Value = String> {
+        let statement = (
+            prop::sample::select(STATEMENTS.as_slice()),
+            prop::collection::vec(expression(), 5),
+        );
+        let statement = statement.prop_map(|(form, inner)| fill(form, &inner));
+        let last = prop::option::of(expression());
+        (prop::collection::vec(statement, 0..5), last).prop_map(|(statements, last)| {
+            format!("{}\n{}", statements.join("\n"), last.unwrap_or_default())
+        })
+    }
+
+    #[test]
+    fn each_call_in_a_generated_body_is_in_one_step_or_left_out() {
+        let config = ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::with_cases(2_000)
+        };
+        let opened_all = std::cell::Cell::new(0);
+        let check = |body: String| {
+            let marked = format!("fn f() {{\n{body}\n}}");
+            let mut source = String::new();
+            let mut expected = vec![];
+            for char in marked.chars() {
+                match char {
+                    '@' => {
+                        let line = source.matches('\n').count() + 1;
+                        let column = source.len() - source.rfind('\n').map_or(0, |at| at + 1);
+                        expected.push((line as u32, column as u32));
+                    }
+                    '$' => {}
+                    char => source.push(char),
+                }
+            }
+            let opened = match open(&source, "f") {
+                Err(NotOpened::TooDeep) => return Ok(()),
+                opened => {
+                    opened.map_err(|why| TestCaseError::fail(format!("{why:?}: {source}")))?
+                }
+            };
+            opened_all.set(opened_all.get() + 1);
+            let found = calls(&opened);
+            let places: Vec<_> = found.iter().map(|call| (call.0, call.1)).collect();
+            prop_assert_eq!(places, expected, "{}", source);
+            for (line, column, name) in &found {
+                let row = source.lines().nth(*line as usize - 1).unwrap();
+                let at = &row[*column as usize..];
+                let first = name.split("::").next().unwrap();
+                prop_assert!(
+                    at.starts_with(first) || at.starts_with('('),
+                    "{name}: {source}"
+                );
+            }
+            Ok(())
+        };
+        TestRunner::new(config).run(&body(), check).unwrap();
+        assert!(opened_all.get() > 1_900, "{opened_all:?}");
     }
 
     /// The nodes of this tree from the top down, without what is below those `into` says no to.
