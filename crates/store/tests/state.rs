@@ -1800,6 +1800,24 @@ mod another_version {
         }
     }
 
+    /// A stop between two would leave a file that has the tables of one version and the number of
+    /// another. SQLite counts in the header how often it has changed the file, once for each
+    /// transaction.
+    #[test]
+    fn a_file_of_an_older_version_is_migrated_in_one_transaction() {
+        let changes = |folder: &Folder| {
+            let bytes = fs::read(folder.at(FILE)).unwrap();
+            u32::from_be_bytes(bytes[24..28].try_into().unwrap())
+        };
+        for older in OLDER {
+            let folder = with_file(older.bytes);
+            let before = changes(&folder);
+            drop(folder.open());
+            assert_eq!(version(&folder), 4);
+            assert_eq!(changes(&folder), before + 1, "{}", older.version);
+        }
+    }
+
     #[test]
     fn given_a_migration_that_was_cut_off_when_opened_then_it_is_done_again_and_nothing_is_lost() {
         for older in OLDER {
