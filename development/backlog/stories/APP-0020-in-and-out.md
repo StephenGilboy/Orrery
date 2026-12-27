@@ -13,7 +13,7 @@ paths:
   - "crates/app/examples/**"
   - "crates/app/tests/**"
   - "development/design/**"
-depends_on: [APP-0019]
+depends_on: [APP-0019, APP-0025]
 decisions: [D-28, D-80, D-136, D-138]
 blocked_by_oq: []
 acceptance:
