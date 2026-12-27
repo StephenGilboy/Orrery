@@ -427,7 +427,7 @@ mod walking {
 fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
     let mut window = with(&state_565());
     let mut stops = Vec::new();
-    for _ in 0..14 {
+    for _ in 0..15 {
         stops.push(window.focused().unwrap());
         window.press(Key::Tab);
     }
@@ -445,6 +445,7 @@ fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
         "Whole file",
         DIAGNOSTICS,
         PICK,
+        "About this pull request",
         "Steps",
     ];
     assert_eq!(stops, expected);

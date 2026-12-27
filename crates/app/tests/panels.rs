@@ -34,6 +34,8 @@ use changes::{after, step, wanted};
 
 /// The window of the design page.
 const WINDOW: [f32; 2] = [1440.0, 900.0];
+/// The button under the title.
+const ABOUT: &str = "About this pull request";
 /// The checkbox of the bar above the diff.
 const WHOLE: &str = "Whole file";
 /// The height of the bar above the panes, and how wide the two are.
@@ -514,15 +516,11 @@ mod the_steps_pane {
     }
 
     #[test]
-    fn it_says_what_the_pull_request_is_and_how_much_changed() {
+    fn it_says_what_the_pull_request_is_and_what_its_steps_hold() {
         let window = window(pull_request_565().state());
         let told = window.told();
         let expected = [
             "Signed claims are for one call",
-            "Code: 1 file, +10 −14",
-            "Tests: 5 files, +76 −18",
-            "Paper trail: 4 files, +98 −3",
-            "10 files, +184 −35",
             "Step 1 of 3",
             "Understood 0 of 3",
         ];
@@ -549,17 +547,17 @@ mod the_steps_pane {
     const TWO_PROBLEMS: &str = "2 problems in the repository";
 
     #[test]
-    fn a_button_under_the_totals_says_how_many_problems_the_repository_has() {
-        const TOTALS: &str = "10 files, +184 −35";
+    fn a_button_under_that_of_the_view_says_how_many_problems_the_repository_has() {
         for (problems, name) in [
             (1, "1 problem in the repository"),
             (5, "5 problems in the repository"),
         ] {
             let window = window(with_problems(problems));
             let button = window.button(name).rect();
-            let [totals, progress] = [TOTALS, "Step 1 of 3"].map(|text| window.place_of(text));
-            assert!(totals.max.y < button.min.y && button.max.y < progress.min.y);
-            assert_eq!(button.min.x, totals.min.x);
+            let above = window.button(ABOUT).rect();
+            let progress = window.place_of("Step 1 of 3");
+            assert!(above.max.y < button.min.y && button.max.y < progress.min.y);
+            assert_eq!(button.min.x, above.min.x);
             // As a button that isn't the main one.
             assert_eq!(window.color_of(name), look::TEXT);
             let shapes = window.harness.output().shapes.iter();
@@ -571,7 +569,6 @@ mod the_steps_pane {
             assert_eq!(fills.next(), Some((look::PANE, line)));
         }
         let window = window(with_problems(0));
-        assert!(window.tells(TOTALS));
         let buttons = window.harness.get_all_by_role(Role::Button);
         let names = buttons.map(|button| button.accesskit_node().label().unwrap());
         assert!(!names.into_iter().any(|name| name.contains("problem")));
@@ -656,13 +653,6 @@ mod the_steps_pane {
     }
 
     #[test]
-    fn none_of_something_is_said_in_words_too() {
-        let window = window(with_packages(1).state());
-        assert!(window.tells("Tests: 0 files, +0 −0"));
-        assert!(window.tells("1 file, +2 −1"));
-    }
-
-    #[test]
     fn a_package_name_that_is_too_long_loses_its_start_and_everything_else_is_whole() {
         let mut making = with_packages(1);
         making.packages[0].1 = format!("start{}end", "x".repeat(200));
@@ -713,8 +703,7 @@ mod the_steps_pane {
                 ..pull_request_565()
             };
             let window = window(making.state());
-            let tile = window.place_of("Code");
-            tile.min.y - BAR
+            window.button(ABOUT).rect().min.y - BAR
         };
         let one = height("One");
         let two = height(&"many words ".repeat(4));
@@ -1057,6 +1046,7 @@ mod keys_and_focus {
             "Previous change",
             "Next change",
             WHOLE,
+            ABOUT,
         ];
         for name in names {
             assert_eq!(window.focused().as_deref(), Some(name));
@@ -1089,7 +1079,7 @@ mod keys_and_focus {
             .harness
             .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
         window.harness.run();
-        assert_eq!(window.focused().as_deref(), Some("Whole file"));
+        assert_eq!(window.focused().as_deref(), Some(ABOUT));
     }
 
     #[test]
