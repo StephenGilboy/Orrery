@@ -131,6 +131,7 @@ fn a_narration_that_comes_just_before_the_press_does_not_swallow_it() {
         let narration = Command::SetNarration {
             step: step(2),
             text: "The tests of the claims.".to_owned(),
+            annotations: vec![],
             by: "Claude".to_owned(),
         };
         shown.state = after(&shown.state, narration);

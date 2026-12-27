@@ -9,8 +9,8 @@ use core_rules::model::{
 use core_rules::steps::{StepNumber, steps_of};
 use core_rules::walk::Command::{ClearUnderstood, MoveMarker, SetUnderstood};
 use core_rules::walk::{
-    Command, Event, EventKind, EventTime, MapPlace, Narration, NarratorName, OpenedStep,
-    OpenedSteps, Progress, Tour, View, WalkError, Walkthrough,
+    AnnotationDraft, Command, Event, EventKind, EventTime, MapPlace, Narration, NarratorName,
+    OpenedStep, OpenedSteps, Progress, Tour, View, WalkError, Walkthrough,
 };
 use proptest::prelude::*;
 
@@ -106,7 +106,19 @@ fn narrate(step: u32, text: &str, by: &str) -> Command {
     Command::SetNarration {
         step: number(step),
         text: text.to_owned(),
+        annotations: vec![],
         by: by.to_owned(),
+    }
+}
+
+fn annotation() -> AnnotationDraft {
+    AnnotationDraft {
+        side: Side::Head,
+        path: "x".to_owned(),
+        first: 1,
+        last: 1,
+        part: None,
+        words: "a".to_owned(),
     }
 }
 
@@ -891,8 +903,9 @@ mod any_list {
             2 => at().prop_map(EventKind::MarkerMoved),
             4 => at().prop_map(EventKind::UnderstoodSet),
             1 => at().prop_map(EventKind::UnderstoodCleared),
-            3 => (at(), "[ab]", "[mn]").prop_map(|(key, text, by)| {
-                let narration = Narration::new(text, &by).unwrap();
+            3 => (at(), "[ab]", "[mn]", 0..3_usize).prop_map(|(key, text, by, annotations)| {
+                let annotations = vec![annotation(); annotations];
+                let narration = Narration::with_annotations(text, annotations, &by).unwrap();
                 EventKind::NarrationSet { key, narration }
             }),
             1 => prop::sample::select(vec!["a", "b", "c"])

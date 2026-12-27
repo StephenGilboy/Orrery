@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use super::{LitUp, Narration, Tour, View};
+use super::{AnnotationError, LitUp, Narration, Tour, View};
 use crate::model::StepKey;
 use crate::steps::StepNumber;
 
@@ -19,6 +19,21 @@ pub enum WalkError {
     NarrationTooLong {
         /// How many it has.
         characters: usize,
+    },
+    /// A Narration has at most [`Narration::MOST_ANNOTATIONS`] Annotations.
+    #[error("the Narration has {annotations} Annotations, and {max} is the most", max = Narration::MOST_ANNOTATIONS)]
+    TooManyAnnotations {
+        /// How many it has.
+        annotations: usize,
+    },
+    /// Every Annotation of a Narration is one that [`Annotation::new`](super::Annotation::new)
+    /// takes. This is the first that isn't.
+    #[error("Annotation {number}: {why}")]
+    Annotation {
+        /// Which it is, counted from 1.
+        number: usize,
+        /// What is wrong with it.
+        why: AnnotationError,
     },
     /// Every Narration and every Tour was generated, and its JSON has to say so.
     #[error("it does not say that it was generated")]
