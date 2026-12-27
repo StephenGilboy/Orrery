@@ -71,7 +71,8 @@ impl Numbers {
     }
 
     /// Whether this line stands before that one in its File. By change one can come after the
-    /// other all the same. Never so if no side has both.
+    /// other all the same. Never so if no side has both, as with a removed and an added line: which
+    /// of the two comes first can't be told, so the place can be a line or so further down.
     fn is_before(&self, other: &Self) -> bool {
         let both = self.new.zip(other.new).or(self.old.zip(other.old));
         both.is_some_and(|(its, other)| its < other)
@@ -215,6 +216,9 @@ impl Place {
         };
         let is_it = |(_, (_, item)): &(usize, &(usize, Item))| change_of(*item) == under;
         if let Some((row, _)) = under.and_then(|_| its.clone().find(is_it)) {
+            if let What::Unchanged(_) = self.what {
+                return instead(row);
+            }
             let below = items.iter().enumerate().skip(row + 1);
             let mut own = below
                 .take_while(|(_, (_, item))| is_among_lines(item))
@@ -275,7 +279,7 @@ mod tests {
     use service::api::NoHunks;
     use service::api::queries::FileLines;
 
-    use super::super::rows::tests::{diff, file, rows_of};
+    use super::super::rows::tests::{ALL, BY_CHANGE, diff, file, rows_of, rows_with, three};
     use super::*;
 
     /// Among the same rows every row is found again, whatever it says.
@@ -308,5 +312,61 @@ mod tests {
             let kept = Kept::at(&rows, &diff, offset).unwrap();
             assert_eq!(kept.top(&rows, &diff), offset, "{row}: {kept:?}");
         }
+    }
+
+    /// In both arrangements, though in a whole File lines come after the last change.
+    #[test]
+    fn the_sentence_that_no_line_changed_is_found_again_or_the_row_of_its_change() {
+        let diff = three();
+        let place_of = |rows: &Rows, is: fn(&Item) -> bool| {
+            let (first, _) = rows.items().iter().find(|(_, item)| is(item)).unwrap();
+            *first
+        };
+        for shown in [BY_CHANGE, ALL] {
+            let rows = |hidden: &[&str]| rows_with(&diff, hidden, shown, usize::MAX);
+            let all = rows(&[]);
+            let is_it = |item: &Item| *item == Item::Unchanged { file: 0, change: 2 };
+            let kept = Kept::at(&all, &diff, place_of(&all, is_it) as f32 * ROW).unwrap();
+            // Its row is another one with the first change hidden.
+            for hidden in [&["one"][..], &["three"]] {
+                let some = rows(hidden);
+                let expected = place_of(&some, is_it) as f32 * ROW;
+                assert_eq!(kept.top(&some, &diff), expected, "{hidden:?}");
+            }
+            let without = rows(&["two"]);
+            let is_name = |item: &Item| *item == Item::Change { file: 0, change: 2 };
+            let expected = place_of(&without, is_name) as f32 * ROW;
+            assert_eq!(kept.top(&without, &diff), expected);
+        }
+    }
+
+    /// The line that a removed one ends its change with can be without a newline.
+    #[test]
+    fn a_removed_line_has_the_number_of_the_one_below_also_beyond_a_missing_newline() {
+        let diff = diff(vec![file("a", &[&["-x$", "+y$"]])]);
+        let rows = rows_of(&diff, 10.0, usize::MAX);
+        let is_line = |(_, item): &(usize, Item)| matches!(item, Item::Line { .. });
+        let at = rows.items().iter().position(is_line).unwrap();
+        assert_eq!(rows.items()[at + 1].1, Item::NoNewline);
+        let (place, _) = Place::of(&rows, &diff, at).unwrap();
+        let What::Line { numbers, .. } = place.what else {
+            panic!("{place:?} is no line")
+        };
+        assert_eq!((numbers.old, numbers.new), (Some(7), Some(7)));
+    }
+
+    #[test]
+    fn a_line_is_before_another_by_the_head_or_else_by_the_base() {
+        let line = |old, new: Option<u32>| Numbers {
+            is_removed: new.is_none(),
+            old,
+            new,
+        };
+        let (removed, added) = (line(Some(3), None), line(None, Some(5)));
+        assert!(removed.is_before(&line(Some(4), None)));
+        assert!(!removed.is_before(&line(Some(3), None)));
+        assert!(added.is_before(&line(Some(1), Some(6))), "the head decides");
+        assert!(!added.is_before(&line(Some(9), Some(5))));
+        assert!(!added.is_before(&removed) && !removed.is_before(&added));
     }
 }

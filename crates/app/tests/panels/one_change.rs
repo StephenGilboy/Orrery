@@ -505,10 +505,15 @@ mod choosing {
         let making = pull_request_565();
         let mut window = window_with(&making);
         window.asks();
+        let before = window.diff();
         window.switch(WHOLE);
-        window.switch(CALL);
-        // Those that are there follow at once.
+        // Those that are there stand as the answer has them, each under its change.
         let row = |window: &Window, name| window.checkbox(name).rect();
+        let between = rows_between(row(&window, CALL), row(&window, ROUTED));
+        assert_eq!(between, LINES_OF_CALL);
+        assert_eq!(window.diff()[1..], before[1..]);
+        window.switch(CALL);
+        // They follow at once.
         assert_eq!(row(&window, ROUTED).min.y, row(&window, CALL).max.y);
         let asks = window.asks();
         let [all, one] = &asks[..] else {
@@ -877,6 +882,12 @@ mod how_long_it_lasts {
             assert_eq!(window.ticks(), [true; 8]);
             assert_eq!(window.sentence(), "Showing all 8 changes");
             assert_eq!(window.diff()[1], "file src/a.rs");
+            // And under each change are its lines again.
+            let mut fresh = window_with(&making);
+            if is_whole {
+                fresh.whole(&making);
+            }
+            assert_eq!(window.diff(), fresh.diff());
         }
     }
 

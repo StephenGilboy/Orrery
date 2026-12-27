@@ -479,7 +479,8 @@ impl Panes {
     }
 
     /// Draws the diff of the current Step in all the room there is, and takes its keys. It asks
-    /// for the diff when the Step is another one or another choice of its changes is shown.
+    /// for the diff when the Step is another one, and with the whole File also when another choice
+    /// of its changes is shown.
     ///
     /// What stands for the Block that is selected on the map is marked. Gives the Block of the
     /// change that `Next change` or `Previous change` went to.

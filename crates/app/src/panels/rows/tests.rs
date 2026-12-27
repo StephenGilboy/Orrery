@@ -67,7 +67,7 @@ pub(in crate::panels) fn diff(files: Vec<FileDiff>) -> StepDiff {
 const WHOLE: &str = "All of this file";
 
 /// Every change of whole Files.
-const ALL: Shown<'_> = Shown {
+pub(in crate::panels) const ALL: Shown<'_> = Shown {
     hidden: &BTreeSet::new(),
     is_by_change: false,
 };
@@ -368,6 +368,19 @@ fn every_changed_line_is_said_to_be_here_unless_the_file_says_that_some_are_not(
     }
 }
 
+/// Also after a File that took all the room for letters.
+#[test]
+fn a_file_with_every_change_hidden_has_all_its_lines_wherever_it_stands() {
+    let second = in_part(by_change("b.rs", &[("two", [1, 0], &[&["+b"]])]));
+    let first = by_change("a.rs", &[("one", [1, 0], &[&["+a"]])]);
+    let diff = diff(vec![first, second]);
+    for (hidden, said) in [(&[][..], IN_PART), (&["two"], AND_WHOLE)] {
+        let told = told_of(&diff, hidden, BY_CHANGE, 1);
+        let at = told.iter().position(|row| row == "b.rs").unwrap();
+        assert_eq!(told[at + 1], said, "{hidden:?}");
+    }
+}
+
 /// Both sentences count, whether or not the second is there, or the answer would depend on itself.
 #[test]
 fn the_sentences_of_a_file_read_in_part_count_as_letters() {
@@ -501,7 +514,7 @@ fn only_the_lines_of_the_changes_that_are_shown_are_missing() {
 }
 
 /// Every change with its own lines right under it.
-const BY_CHANGE: Shown<'_> = Shown {
+pub(in crate::panels) const BY_CHANGE: Shown<'_> = Shown {
     is_by_change: true,
     ..ALL
 };
@@ -549,7 +562,12 @@ fn told_of(diff: &StepDiff, hidden: &[&str], shown: Shown<'_>, letters: usize) -
     told
 }
 
-fn rows_with(diff: &StepDiff, hidden: &[&str], shown: Shown<'_>, letters: usize) -> Rows {
+pub(in crate::panels) fn rows_with(
+    diff: &StepDiff,
+    hidden: &[&str],
+    shown: Shown<'_>,
+    letters: usize,
+) -> Rows {
     let hidden = hidden.iter().map(|name| id(name)).collect();
     let shown = Shown {
         hidden: &hidden,
@@ -566,7 +584,7 @@ fn rows_with(diff: &StepDiff, hidden: &[&str], shown: Shown<'_>, letters: usize)
 }
 
 /// `one` has two places, `two` no line, and `three` ends without a newline.
-fn three() -> StepDiff {
+pub(in crate::panels) fn three() -> StepDiff {
     let changes = by_change(
         "a.rs",
         &[
