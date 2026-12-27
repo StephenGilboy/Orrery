@@ -3,6 +3,7 @@ id: APP-0026
 context: app
 epic: APP
 title: A click on the map opens what is folded
+status: done
 type: shell
 wave: 21
 branch: story/APP-0026-a-click-opens-what-is-folded
