@@ -3,6 +3,7 @@ id: APP-0019
 context: app
 epic: APP
 title: The System, Applications, Files and Functions drawn
+status: done
 type: shell
 wave: 20
 branch: story/APP-0019-the-levels-of-the-zoom
@@ -16,7 +17,7 @@ paths:
   - "crates/app/assets/**"
   - "development/design/**"
 depends_on: [APP-0012, SVC-0010]
-decisions: [D-11, D-28, D-71, D-80, D-85, D-95, D-136, D-137, D-138, D-140, D-147]
+decisions: [D-11, D-28, D-71, D-80, D-85, D-95, D-136, D-137, D-138, D-140, D-146, D-147]
 blocked_by_oq: []
 acceptance:
   - "The System, an Application, and a File of a written World like #565 are drawn with the looks of D-136 and D-138, and each image is compared with the stored one"

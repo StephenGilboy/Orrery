@@ -31,6 +31,23 @@ fn level(picture: Picture) -> Vec<(Vec<Pos2>, Color32, Stroke)> {
     drawn(&picture.shapes(Pos2::ZERO, vec2(SIZE, 0.0), vec2(0.0, SIZE)))
 }
 
+/// The sign is what the picture has on its body, and the only part in that colour.
+#[test]
+fn the_sign_alone_is_that_of_the_picture() {
+    let color = Color32::from_rgb(1, 2, 3);
+    let place = (Pos2::new(7.0, 9.0), vec2(30.0, 0.0), vec2(-5.0, 20.0));
+    for picture in all() {
+        let whole = drawn(&picture.shapes(place.0, place.1, place.2));
+        let sign = drawn(&picture.sign(place.0, place.1, place.2, color));
+        assert!((1..5).contains(&sign.len()) && sign.len() < whole.len());
+        for (part, of_whole) in sign.iter().rev().zip(whole.iter().rev()) {
+            assert_eq!(part.0, of_whole.0, "{picture:?}");
+            assert_eq!(part.2.width, of_whole.2.width);
+            assert!([part.1, part.2.color].contains(&color));
+        }
+    }
+}
+
 #[test]
 fn a_file_and_a_function_have_the_picture_of_what_happened_to_them() {
     let from = service::api::RepoPath::new("a").unwrap();

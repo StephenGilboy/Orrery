@@ -5,9 +5,11 @@
 mod by_hand;
 #[path = "zoom/names.rs"]
 mod names;
+#[path = "zoom/pins.rs"]
+mod pins;
 mod worlds;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
@@ -79,13 +81,18 @@ fn zoom(world: &Arc<World>, camera: Camera, side: Side) -> Zoom {
 
 /// What egui is given to draw, without what is behind it all.
 fn shapes(zoom: &mut Zoom, pane: Vec2) -> Vec<Shape> {
+    shapes_without(zoom, pane, &BTreeSet::new())
+}
+
+/// The same with the changes in these things left out.
+fn shapes_without(zoom: &mut Zoom, pane: Vec2, left_out: &BTreeSet<BlockId>) -> Vec<Shape> {
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, pane)),
         ..RawInput::default()
     };
     let context = Context::default();
     context.set_fonts(look::fonts());
-    let mut output = context.run_ui(input, |ui| zoom.show(ui));
+    let mut output = context.run_ui(input, |ui| zoom.show(ui, left_out));
     let shapes = std::mem::take(&mut output.shapes);
     output.drop_without_applying_deltas();
     shapes.into_iter().skip(1).map(|it| it.shape).collect()
@@ -117,10 +124,14 @@ fn covers(mesh: &Mesh, point: Pos2) -> bool {
     })
 }
 
+fn assert_matches_stored(mut zoom: Zoom, name: &str) {
+    assert_draws(move |ui| zoom.show(ui, &BTreeSet::new()), name);
+}
+
 /// Compares every pixel with the stored image, those that smooth an edge too (FU-0020). What was
 /// drawn is left in the folder for that. Another driver than the gate's smooths edges its own way,
 /// so there nothing is compared.
-fn assert_matches_stored(mut zoom: Zoom, name: &str) {
+fn assert_draws(mut show: impl FnMut(&mut egui::Ui), name: &str) {
     let state = create_render_state(
         default_wgpu_setup(),
         egui_wgpu::RendererOptions::PREDICTABLE,
@@ -136,7 +147,7 @@ fn assert_matches_stored(mut zoom: Zoom, name: &str) {
             let all = ui.ctx().content_rect();
             ui.scope_builder(egui::UiBuilder::new().max_rect(all), |ui| {
                 ui.set_clip_rect(all);
-                zoom.show(ui);
+                show(ui);
             });
         });
     let drawn = harness.render().unwrap();
