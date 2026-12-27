@@ -31,6 +31,11 @@ Changed from Polyphony's `requirements/development.md` to fit Orrery (D-38).
 - Before asking for a code review, break your own code one change at a time, with a small script where there are many rules, and see a test fail each time. A change that no test notices is a missing case. The reviewer does the same (`development/review/reviewer-brief.md`, Mutations).
 - When you estimate a pull request, count test cases, not rules. Tests have often come to two to three times the first guess.
 
+**Looking at it in the real program**
+- In a cloud container the program runs on a virtual screen. As root: `apt-get install mesa-vulkan-drivers xdotool libxkbcommon-x11-0 openbox xvfb imagemagick`. Start `Xvfb` and `openbox`, and set `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` and an `ORRERY_DATA_FOLDER` of your own. The first release build takes about four minutes.
+- To open a Pull request without the folder chooser, which only macOS has, put `recent.json` in that data folder: `{"repository":"/path","pull_request":{"base":"<40 hex>","head":"<40 hex>"}}`.
+- `xdotool` moves the mouse and presses keys, and `import -window root` takes a picture.
+
 **Logging**
 - Each command, and each stage of opening a Pull request, writes one structured log line with its duration.
 - Logs carry no text from the opened Repository beyond paths and names, and no Narration.
