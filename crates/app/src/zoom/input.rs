@@ -11,6 +11,7 @@ use service::world::{BlockId, World};
 use super::arrows::{self, Arrow};
 use super::camera::{Camera, Pane, Point};
 use super::here::{Way, around};
+use super::things::{self, Stands};
 use super::{Pressed, Zoom, hand, outline};
 
 /// A press so soon after a click and so near to it is part of a double click. These are egui's own
@@ -275,16 +276,15 @@ impl Zoom {
     fn typed(&mut self, key: Key, pane: Option<&Pane>, pressed: &mut Pressed) {
         match key {
             Key::Enter => {
-                self.moving = None;
                 if let Some(id) = self.selected.take() {
                     self.go_to_as_pressed(&id, pressed);
                     pressed.selected = None;
+                } else {
+                    self.moving = None;
                 }
             }
             Key::Escape => {
-                // During a move it counts from its end, or a quick second one would be lost.
-                let end = self.moving.take().map(|it| it.journey.end().on.clone());
-                let Some(from) = end.or_else(|| self.here()) else {
+                let Some(from) = self.going_or_here() else {
                     return;
                 };
                 let out = around(&self.world, &from);
@@ -313,9 +313,28 @@ impl Zoom {
     }
 
     fn go_to_as_pressed(&mut self, id: &BlockId, pressed: &mut Pressed) {
+        let is_out = self.is_out(id);
         if self.sets_off(id) {
             pressed.gone_into = Some(id.clone());
+            pressed.is_out = is_out;
         }
+    }
+
+    /// Whether you go out if you go there: to the System, to the thing you are in or are going to,
+    /// or to one around it (D-158).
+    fn is_out(&self, to: &BlockId) -> bool {
+        let from = self.going_or_here();
+        let way = from.and_then(|from| things::way_to(&self.world, &from));
+        let is_on_it = |way: Vec<_>| way.iter().any(|it: &Stands<'_>| it.thing().id == *to);
+        *to == BlockId::system() || way.is_some_and(is_on_it)
+    }
+
+    /// What the map is on its way to, or else what you are in. A quick second Escape goes out of
+    /// where the first one goes.
+    pub(super) fn going_or_here(&self) -> Option<BlockId> {
+        let end = self.moving.as_ref();
+        let end = end.map(|moving| moving.journey.end().on.clone());
+        end.or_else(|| self.here())
     }
 
     /// The thing on whose floor you are, or the System.

@@ -8,7 +8,7 @@ use super::*;
 /// The height of a row.
 const ROW: f32 = 18.0;
 /// What the words of a row end with in the tree.
-pub(super) const SELECTED: &str = ", selected on the map";
+pub(super) const SHOWN: &str = ", shown on the map";
 /// The Files of [`eight`]. Before the lines of the first one are its path and seven names.
 const A: &str = "src/a.rs";
 const B: &str = "src/b.rs";
@@ -28,7 +28,6 @@ impl Window {
     fn select(&mut self, block: &BlockId) {
         let shown = self.harness.state_mut();
         shown.panes.select(block);
-        shown.selected = Some(block.clone());
         self.harness.run();
     }
 
@@ -51,7 +50,7 @@ impl Window {
     fn marked(&self) -> Vec<String> {
         let nodes = self.diff_pane().children_recursive();
         let names = nodes.filter_map(|node| node.accesskit_node().label().or(node.value()));
-        let names = names.filter(|name| name.ends_with(SELECTED));
+        let names = names.filter(|name| name.ends_with(SHOWN));
         let mut names: Vec<_> = names.map(|name| without_lines(&name)).collect();
         names.dedup();
         names
@@ -111,9 +110,9 @@ mod its_lines {
             assert_eq!(window.first(), (first_line(at), 0.0));
         }
         window.select(&file(B));
-        assert_eq!(window.at_the_top(), format!("file {B}{SELECTED}"));
+        assert_eq!(window.at_the_top(), format!("file {B}{SHOWN}"));
         window.select(&file(A));
-        assert_eq!(window.at_the_top(), format!("file {A}{SELECTED}"));
+        assert_eq!(window.at_the_top(), format!("file {A}{SHOWN}"));
         // Nothing is read anew, folded or opened.
         assert_eq!(window.asks(), []);
         assert_eq!(window.asked(), []);
@@ -148,7 +147,7 @@ mod its_lines {
         window.select(&ids[6]);
         window.asks();
         window.select(&ids[2]);
-        assert_eq!(window.at_the_top(), format!("{name}{SELECTED}"));
+        assert_eq!(window.at_the_top(), format!("{name}{SHOWN}"));
         assert_eq!(window.asks(), []);
         assert!(!window.are_open()[2]);
     }
@@ -239,7 +238,7 @@ mod its_row {
             // Its first line is at the top, and its row above that.
             window.focus_diff();
             window.press(Key::PageUp);
-            let name = format!("{name}{SELECTED}");
+            let name = format!("{name}{SHOWN}");
             assert_eq!(window.marked(), std::slice::from_ref(&name));
             let at = row(&window, &name);
             let is_path = id == &file(CALLS);
@@ -255,7 +254,7 @@ mod its_row {
         let mut window = window_with(&making);
         assert_eq!(ids(&making)[7], file(B));
         window.select(&file(B));
-        assert_eq!(window.marked(), [format!("file {B}{SELECTED}")]);
+        assert_eq!(window.marked(), [format!("file {B}{SHOWN}")]);
         assert_eq!(window.bars().len(), 1);
     }
 
@@ -264,7 +263,7 @@ mod its_row {
         let making = Making::of(vec![functions(A, "one", 1)]);
         let mut window = window_with(&making);
         window.select(&ids(&making)[0]);
-        let name = format!("function one_0, its code changed, +1 −1{SELECTED}");
+        let name = format!("function one_0, its code changed, +1 −1{SHOWN}");
         assert_eq!(window.marked(), std::slice::from_ref(&name));
         // The bar is beside what happened to it too.
         let at = row(&window, &name);
@@ -277,7 +276,7 @@ mod its_row {
         let making = eight();
         let mut window = window_with(&making);
         window.select(&ids(&making)[6]);
-        assert!(window.arrows()[6].0.ends_with(SELECTED));
+        assert!(window.arrows()[6].0.ends_with(SHOWN));
         assert_eq!(window.bars(), Vec::<[f32; 2]>::new());
         assert_eq!(window.first(), (first_line(6), 0.0));
     }
@@ -452,7 +451,7 @@ mod while_the_diff_is_read {
         window.click("Previous change");
         window.select(&file(A));
         window.serve_diff(&making);
-        assert_eq!(window.at_the_top(), format!("file {A}{SELECTED}"));
+        assert_eq!(window.at_the_top(), format!("file {A}{SHOWN}"));
     }
 
     #[test]
@@ -527,9 +526,7 @@ mod to_the_map {
             self.harness.run();
             self.press(Key::Enter);
             let shown = self.harness.state_mut();
-            let went_to = std::mem::take(&mut shown.to_select);
-            shown.selected = went_to.last().cloned();
-            self.harness.run();
+            let went_to = std::mem::take(&mut shown.went_to);
             assert_eq!(self.focused().as_deref(), Some(name));
             went_to
         }
@@ -555,7 +552,7 @@ mod to_the_map {
         window.serve_diff(&making);
         window.focus_diff();
         window.press(Key::PageDown);
-        assert_eq!(window.harness.state().to_select, []);
+        assert_eq!(window.harness.state().went_to, []);
     }
 
     #[test]
@@ -568,8 +565,6 @@ mod to_the_map {
             if is_read_first {
                 window.serve_diff(&making);
             }
-            window.harness.state_mut().selected = Some(file(B));
-            window.harness.run();
             if !is_read_first {
                 window.serve_diff(&making);
             }
@@ -577,7 +572,7 @@ mod to_the_map {
             // The bar is at its path, above that.
             window.focus_diff();
             window.press(Key::PageUp);
-            assert_eq!(window.marked(), [format!("file {B}{SELECTED}")]);
+            assert_eq!(window.marked(), [format!("file {B}{SHOWN}")]);
         }
     }
 

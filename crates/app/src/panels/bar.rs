@@ -108,8 +108,8 @@ pub(super) fn show(
             ui.ctx().accesskit_node_builder(id, |node| {
                 node.set_live(Live::Polite);
             });
-        } else if let Some(named) = diff.selected.as_ref().and_then(|id| choice.name_of(id)) {
-            write_name(&mut part(ui, row, "selected"), letters, named);
+        } else if let Some(named) = diff.led_to.as_ref().and_then(|id| choice.name_of(id)) {
+            write_name(&mut part(ui, row, "led to"), letters, named);
         }
         top += ROW + GAP;
     }

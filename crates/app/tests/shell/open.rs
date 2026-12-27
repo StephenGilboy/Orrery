@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use app::panels::{AskedLines, DiffAsk};
-use core_rules::map::{BlockState, PackageState, PlateName, Scene};
+use core_rules::world::{Changed, World};
+use egui::Key;
 use egui::accesskit::Role;
-use egui::{Key, Modifiers};
 use service::api::commands::CommandError;
 use service::api::queries::ReadError;
 use service::api::{Command, DiffGaps, PullRequestState};
@@ -15,24 +15,21 @@ use service::open::OpenedPullRequest;
 use super::answers::{CALLS, Made, Making, pull_request_565};
 use super::changes::{after, step, wanted};
 use super::opening::{DIAGNOSTICS, PICK, ROW_128, ROW_129, pull_request, with_one_open};
-use super::scenes;
 use super::window::{PaneAsk, Window, commits, window_of};
+use super::worlds::{self, Edit, MadeFile, world_of};
 
-/// What the map tells when the File of Step 1 is selected on it.
-fn calls_on_map() -> Option<String> {
-    let id = scenes::file_id(CALLS).to_string();
-    let path = id.strip_prefix("file:")?;
-    Some(format!("{path}, changed: code, in this step"))
-}
+/// What the map says in front of all of it.
+const THE_SYSTEM: &str = "You are in polyphony";
 
 /// #565 with its map.
 pub fn state_565() -> PullRequestState {
-    with_map(pull_request_565().state(), scenes::pull_request_565())
+    pull_request_565().state()
 }
 
-pub fn with_map(state: PullRequestState, scene: Scene) -> PullRequestState {
+/// The same with another map.
+fn with_world(state: PullRequestState, world: World) -> PullRequestState {
     let opened = OpenedPullRequest {
-        scene,
+        world: Arc::new(world),
         ..OpenedPullRequest::clone(&state.opened)
     };
     PullRequestState {
@@ -94,14 +91,22 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
     assert_eq!(window.panes_asked(), [PaneAsk::Diff(id.clone(), 1)]);
     let diff = pull_request_565().diff(1);
     window.answer(|shell, _| shell.read(&wanted(&id, 1), Ok(diff)));
-    window.place_of("crates/counterpoint/src/calls.rs");
-    assert_eq!(window.on_map(), calls_on_map());
+    window.place_of(CALLS);
+    // The map has all of the System, with the Repository's name. Nothing is selected on it, and the
+    // diff was led nowhere.
+    assert_eq!(
+        (window.here(), window.on_map()),
+        ("You are in polyphony".to_owned(), None)
+    );
+    assert_eq!(window.below().unwrap(), "polyphony, the whole system");
+    assert_eq!(window.marked(), Vec::<String>::new());
 
     let text = "The claims carry the one scope that the called tool requires.";
     window.answer(|shell, _| shell.update(narrated(&state, text)));
     // As in `development/design/one-change-at-a-time.png`.
-    window.tab_to("Map");
-    window.press(Key::PageDown);
+    window.go_into("library Counterpoint");
+    window.go_into("calls.rs");
+    window.focus("function claims_for_call, only the comment above it changed, +7 −6");
     window.press(Key::Space);
     assert!(window.tells("2 changes, 1 folded"));
     window.assert_matches_stored("window");
@@ -110,19 +115,21 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
 /// The widths of D-97.
 #[test]
 fn the_panes_share_a_window_of_any_width_and_all_its_height_below_the_bar() {
-    for (width, steps, map) in [
-        (1440.0, 420.0, 580.0),
-        (2040.0, 420.0, 921.0),
-        (1050.0, 420.0, 358.0),
-        (1000.0, 400.0, 341.0),
-        (1001.0, 400.0, 342.0),
-        (500.0, 200.0, 171.0),
+    // Where the way to the map has no room beside the two buttons it takes another row.
+    for (width, steps, map, top) in [
+        (1440.0, 420.0, 580.0, 100.0),
+        (2040.0, 420.0, 921.0, 100.0),
+        (1050.0, 420.0, 358.0, 100.0),
+        (1000.0, 400.0, 341.0, 100.0),
+        (1001.0, 400.0, 342.0, 100.0),
+        (500.0, 200.0, 171.0, 132.0),
     ] {
         let mut window = with(&state_565());
         window.resize([width, 700.0]);
         let place = window.part(Role::ListBox, "Map");
         assert_eq!(place.x_range(), egui::Rangef::new(steps, steps + map));
-        assert_eq!(place.y_range(), egui::Rangef::new(60.0, 700.0));
+        // Below the way there and above the words for one thing.
+        assert_eq!(place.y_range(), egui::Rangef::new(top, 616.0));
         let place = window.part(Role::Group, "Diff of Step 1 of 3");
         assert_eq!(place.x_range(), egui::Rangef::new(steps + map, width));
         assert_eq!(place.y_range(), egui::Rangef::new(60.0, 700.0));
@@ -228,11 +235,31 @@ fn what_has_the_focus_keeps_it_when_the_bar_tells_less() {
 mod walking {
     use super::*;
 
+    /// The map says for each thing of the System whether it changed in the Step that you are in.
+    fn assert_on(window: &Window, number: usize) {
+        let expected = [
+            [
+                "library Counterpoint, changed, in this step",
+                "root, changed, in step 3",
+            ],
+            [
+                "library Counterpoint, changed, in this step",
+                "root, changed, in step 3",
+            ],
+            [
+                "library Counterpoint, changed, in steps 1 and 2",
+                "root, changed, in this step",
+            ],
+        ];
+        assert_eq!(window.things(), expected[number - 1]);
+    }
+
     #[test]
     fn the_map_follows_the_marker_whoever_moved_it() {
         let state = state_565();
         let mut window = with(&state);
         window.panes_asked();
+        assert_on(&window, 1);
         window.press(Key::ArrowRight);
         let id = state.id().clone();
         let command = Command::MoveMarker(step(2));
@@ -240,47 +267,96 @@ mod walking {
             window.panes_asked(),
             [PaneAsk::Walk(id.clone(), command.clone())]
         );
-        // Nothing moves before the answer.
-        assert_eq!(window.on_map(), calls_on_map());
+        // Nothing changes before the answer.
+        assert_on(&window, 1);
         let second = after(&state, command);
         window.answer(|shell, _| {
             shell.update(second.clone());
             shell.answered(&id, Ok(()));
         });
-        let on_map = window.on_map().unwrap();
-        assert!(on_map.ends_with("changed: tests, in this step"), "{on_map}");
+        assert_on(&window, 2);
         assert_eq!(window.panes_asked(), [PaneAsk::Diff(id.clone(), 2)]);
 
         // On the list too, so that you come back to where Claude went.
         window.click(PICK);
-        window.answer(|shell, _| shell.update(after(&second, Command::MoveMarker(step(1)))));
+        window.answer(|shell, _| shell.update(after(&second, Command::MoveMarker(step(3)))));
         window.click("Back to #565");
-        assert_eq!(window.on_map(), calls_on_map());
-        assert_eq!(window.panes_asked(), [PaneAsk::Diff(id, 1)]);
+        assert_on(&window, 3);
+        assert_eq!(window.panes_asked(), [PaneAsk::Diff(id, 3)]);
     }
 
     #[test]
     fn one_that_opens_on_another_step_has_the_map_there_too() {
         let second = after(&state_565(), Command::MoveMarker(step(2)));
         let mut window = with(&second);
-        let on_map = window.on_map().unwrap();
-        assert!(on_map.ends_with("changed: tests, in this step"), "{on_map}");
+        assert_on(&window, 2);
+        assert_eq!(
+            (window.here(), window.on_map()),
+            (THE_SYSTEM.to_owned(), None)
+        );
         window.answer(|shell, _| shell.update(after(&second, Command::MoveMarker(step(1)))));
-        assert_eq!(window.on_map(), calls_on_map());
+        assert_on(&window, 1);
     }
 
+    /// Where the map is and what is selected on it are yours, whoever moves the Marker (D-158).
     #[test]
-    fn a_narration_leaves_what_you_selected_on_the_map() {
+    fn where_you_are_on_the_map_and_what_you_selected_stays() {
         let state = state_565();
         let mut window = with(&state);
-        window.tab_to("Map");
-        window.press(Key::PageUp);
-        let selected = window.on_map();
-        assert_ne!(selected, calls_on_map());
+        window.go_into("library Counterpoint");
+        window.select("calls_behaviour.rs");
+        let told = |window: &Window| {
+            let selected = window.on_map().unwrap();
+            let name = selected.split(',').next().unwrap().to_owned();
+            (window.here(), name, window.at_thing("calls.rs"))
+        };
+        let before = told(&window);
+        assert_eq!(before.0, "Counterpoint");
         window.answer(|shell, _| shell.update(narrated(&state, "Here it is.")));
         assert!(window.tells("Here it is."));
-        assert_eq!(window.on_map(), selected);
+        assert_eq!(told(&window), before);
         assert_eq!(window.focused().as_deref(), Some("Map"));
+        for number in [2, 3, 1] {
+            window.answer(|shell, _| {
+                shell.update(after(&state, Command::MoveMarker(step(number))));
+            });
+            assert_eq!(told(&window), before, "{number}");
+        }
+    }
+
+    /// So does a move of the map: it goes on as without the Marker's.
+    #[test]
+    fn a_move_goes_on_while_the_marker_moves() {
+        let state = state_565();
+        let [mut alone, mut window] = [(); 2].map(|()| {
+            let mut window = Window::with(commits(30));
+            window.moves_less(false);
+            let asked = window.open_row(ROW_128);
+            window.pull_request(asked, Ok(state.clone()));
+            let at = window.at_thing("library Counterpoint");
+            window.click_at(at);
+            for _ in 0..12 {
+                window.frame([]);
+            }
+            window
+        });
+        // What is written on the map but the numbers of the Steps, which change their colour only.
+        let names = |window: &Window| {
+            let mut written = window.written_on_map();
+            written.retain(|(text, _)| text.parse::<u32>().is_err());
+            written
+        };
+        let before = names(&window);
+        window.answer_undrawn(|shell, _| {
+            shell.update(after(&state, Command::MoveMarker(step(2))));
+        });
+        for _ in 0..12 {
+            alone.frame([]);
+            window.frame([]);
+            assert_eq!(names(&window), names(&alone));
+        }
+        assert_ne!(names(&window), before, "it is still on its way");
+        assert!(window.tells("Step 2 of 3"));
     }
 
     #[test]
@@ -304,7 +380,7 @@ mod walking {
         let mut other = pull_request_565();
         other.head = 'c';
         other.title = "Another (#566)".to_owned();
-        let other = with_map(other.state(), scenes::pull_request_565());
+        let other = other.state();
         let before = (window.told(), window.on_map());
         window.answer(|shell, _| {
             shell.update(after(&other, Command::MoveMarker(step(2))));
@@ -312,103 +388,6 @@ mod walking {
             shell.answered(other.id(), Err(CommandError::NotOpen));
         });
         assert_eq!((window.told(), window.on_map()), before);
-    }
-
-    /// Goes with the arrows to the first Block of this Plate that says so.
-    fn select(window: &mut Window, plate: Key, times: usize, words: &str) {
-        window.tab_to("Map");
-        for _ in 0..times {
-            window.press(plate);
-        }
-        for _ in 0..8 {
-            for _ in 0..5 {
-                window.press(Key::ArrowLeft);
-            }
-            for _ in 0..5 {
-                if window.on_map().unwrap().contains(words) {
-                    return;
-                }
-                window.press(Key::ArrowRight);
-            }
-            window.press(Key::ArrowDown);
-        }
-        panic!("no Block says {words}");
-    }
-
-    #[test]
-    fn return_on_the_block_of_a_file_moves_the_marker_to_its_step() {
-        let first = state_565();
-        let last = after(&first, Command::MoveMarker(step(3)));
-        for (state, words, to) in [
-            (&first, "changed: tests", 2),
-            (&first, "changed: paper trail", 3),
-            (&last, "changed: tests", 2),
-            (&last, "changed: code", 1),
-        ] {
-            let mut window = with(state);
-            window.panes_asked();
-            select(&mut window, Key::PageDown, 0, words);
-            let selected = window.on_map().unwrap();
-            window.press(Key::Enter);
-            let id = state.id().clone();
-            let command = Command::MoveMarker(step(to));
-            let asked = window.panes_asked();
-            assert_eq!(asked, [PaneAsk::Walk(id.clone(), command.clone())]);
-            assert_eq!(window.asked(), []);
-
-            // The File that you chose stays selected, also if it isn't the first of its Step.
-            window.answer(|shell, _| {
-                shell.update(after(state, command));
-                shell.answered(&id, Ok(()));
-            });
-            assert_eq!(window.on_map(), Some(format!("{selected}, in this step")));
-            assert_eq!(window.focused().as_deref(), Some("Map"));
-            assert!(window.tells(&format!("Step {to} of 3")));
-        }
-    }
-
-    #[test]
-    fn a_double_click_on_the_block_of_a_file_moves_the_marker_too() {
-        let state = state_565();
-        let mut window = with(&state);
-        window.panes_asked();
-        let at = window.click_on_map(".test.ts, changed: tests");
-        window.click_at(at);
-        assert_eq!(window.panes_asked(), []);
-        window.click_at(at);
-        let command = Command::MoveMarker(step(2));
-        let asked = window.panes_asked();
-        assert_eq!(asked, [PaneAsk::Walk(state.id().clone(), command)]);
-    }
-
-    #[test]
-    fn return_on_what_is_in_the_current_step_or_on_a_package_asks_for_nothing() {
-        for (plate, words) in [
-            (None, ", in this step"),
-            (Some(Key::PageUp), "changed: tests"),
-            (Some(Key::PageDown), "its code changed, in this step"),
-        ] {
-            let mut window = with(&state_565());
-            window.panes_asked();
-            let times = usize::from(plate.is_some());
-            select(&mut window, plate.unwrap_or(Key::PageUp), times, words);
-            window.press(Key::Enter);
-            assert_eq!(
-                (window.asked(), window.panes_asked()),
-                (vec![], vec![]),
-                "{words}"
-            );
-        }
-    }
-
-    #[test]
-    fn return_on_a_file_waits_for_the_command_before_it_as_every_other_way_to_walk_does() {
-        let mut window = with(&state_565());
-        window.press(Key::ArrowRight);
-        window.panes_asked();
-        select(&mut window, Key::PageDown, 0, "changed: paper trail");
-        window.press(Key::Enter);
-        assert_eq!(window.panes_asked(), []);
     }
 
     #[test]
@@ -428,7 +407,7 @@ mod walking {
 fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
     let mut window = with(&state_565());
     let mut stops = Vec::new();
-    for _ in 0..16 {
+    for _ in 0..19 {
         stops.push(window.focused().unwrap());
         window.press(Key::Tab);
     }
@@ -438,6 +417,9 @@ fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
         "Back",
         "Next step",
         "Understood",
+        "polyphony",
+        "Before",
+        "After",
         "Map",
         "Diff of Step 1 of 3",
         "Fold all",
@@ -518,7 +500,7 @@ fn the_message_and_its_button_are_in_view_in_pull_request_565() {
         },
         ..pull_request_565()
     };
-    let window = with(&with_map(making.state(), scenes::pull_request_565()));
+    let window = with(&making.state());
     let button = window.part(Role::Button, "Copy the message");
     let buttons = window.part(Role::Button, "Next step");
     assert!(
@@ -527,224 +509,17 @@ fn the_message_and_its_button_are_in_view_in_pull_request_565() {
     );
 }
 
-mod one_change {
-    use super::*;
-
-    const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";
-    const ROUTED: &str = "function claims_for_routed, its code changed, +3 −8";
-    const CALL_ON_MAP: &str = "claims_for_call, only the comment above it changed, in this step";
-    const ROUTED_ON_MAP: &str = "claims_for_routed, its code changed, in this step";
-
-    /// #565 with its diff, and the focus on `claims_for_call` on the map.
-    fn on_call() -> Window {
-        let mut window = with(&state_565());
-        window.serve_diff();
-        window.tab_to("Map");
-        window.press(Key::PageDown);
-        assert_eq!(window.on_map().as_deref(), Some(CALL_ON_MAP));
-        window
-    }
-
-    /// Both panes say the same of the two changes: whether each is open.
-    fn assert_open(window: &Window, [call, routed]: [bool; 2]) {
-        let map = [(CALL_ON_MAP, call), (ROUTED_ON_MAP, routed)];
-        for (words, is_open) in map {
-            let folded = words.replace(", in this step", ", folded, in this step");
-            assert_eq!(window.map_tells(words), is_open, "{words}");
-            assert_eq!(window.map_tells(&folded), !is_open, "{words}");
-        }
-        assert_eq!(
-            [CALL, ROUTED].map(|name| window.is_open(name)),
-            [call, routed]
-        );
-    }
-
-    #[test]
-    fn space_on_a_function_folds_its_change_in_both_panes_and_the_same_again_opens_it() {
-        let mut window = on_call();
-        window.press(Key::Space);
-        assert_open(&window, [false, true]);
-        // The bar names the one that is left, before its lines are there.
-        assert!(
-            window.tells("function claims_for_routed") && !window.tells("function claims_for_call")
-        );
-        // The lines of both are there already.
-        assert_eq!(window.panes_asked(), []);
-        window.press(Key::ArrowRight);
-        window.press(Key::Space);
-        assert_open(&window, [false, false]);
-        window.press(Key::Space);
-        window.press(Key::ArrowLeft);
-        window.press(Key::Space);
-        assert_open(&window, [true, true]);
-        assert_eq!(window.asked(), []);
-    }
-
-    #[test]
-    fn an_arrow_or_a_button_of_the_bar_folds_it_on_the_map_too() {
-        let mut window = on_call();
-        window.click("Next change");
-        assert_open(&window, [true, false]);
-        window.press(Key::Space);
-        assert_open(&window, [false, true]);
-        // Past `Whole file` and the arrow of the File.
-        for _ in 0..3 {
-            window.press(Key::Tab);
-        }
-        window.press(Key::Space);
-        assert_open(&window, [true, true]);
-        // With the File both are.
-        window.press_with(Modifiers::SHIFT, Key::Tab);
-        window.press(Key::Space);
-        for words in [CALL_ON_MAP, ROUTED_ON_MAP] {
-            let folded = words.replace(", in this step", ", folded, in this step");
-            assert!(window.map_tells(&folded) && !window.map_tells(words));
-        }
-        // Space on the map opens one and its File, and the other is open with it.
-        window.tab_to("Map");
-        window.press(Key::Space);
-        assert_open(&window, [true, true]);
-    }
-
-    #[test]
-    fn two_presses_in_one_frame_change_nothing_and_ask_for_nothing() {
-        let mut window = on_call();
-        window.panes_asked();
-        window.press_at_once(&[Key::Space, Key::Space]);
-        assert_open(&window, [true, true]);
-        assert_eq!(window.panes_asked(), []);
-    }
-
-    #[test]
-    fn after_a_press_both_panes_agree_in_the_next_frame_and_then_nothing_more_is_drawn() {
-        let mut window = on_call();
-        let before = window.frames();
-        window.press_at_once(&[Key::Space]);
-        assert_open(&window, [false, true]);
-        assert!(
-            window.frames() - before <= 3,
-            "{}",
-            window.frames() - before
-        );
-    }
-
-    #[test]
-    fn space_on_what_is_no_change_of_this_step_does_nothing() {
-        let mut window = on_call();
-        window.panes_asked();
-        // A test of Step 2, the File of this one and its Package.
-        window.press(Key::ArrowDown);
-        let of_another_step = window.on_map().unwrap();
-        assert!(of_another_step.ends_with(", test"), "{of_another_step}");
-        window.press(Key::Space);
-        for _ in 0..2 {
-            window.press(Key::PageUp);
-            window.press(Key::Space);
-        }
-        assert_open(&window, [true, true]);
-        assert_eq!(window.panes_asked(), []);
-    }
-
-    /// Nor does it change where the diff is about to go.
-    #[test]
-    fn space_on_what_is_no_change_of_this_step_leaves_the_diff_on_its_way_to_a_change() {
-        for (goes_astray, fails) in [(false, false), (true, false), (false, true), (true, true)] {
-            let mut window = on_call();
-            // So low that not all of a change fits.
-            window.resize([1440.0, 420.0]);
-            // With the whole File each choice is read anew.
-            window.tab_to("Whole file");
-            window.press(Key::Space);
-            window.serve_diff();
-            window.click("Previous change");
-            window.tab_to("Map");
-            if fails {
-                let asked = window.panes_asked();
-                let [PaneAsk::Part(ask)] = asked.as_slice() else {
-                    panic!("one diff is asked for: {asked:?}")
-                };
-                let ask = ask.clone();
-                window.answer(move |shell, _| shell.read(&ask, Err(ReadError::NotOpen)));
-            }
-            // `Previous change` selected its Block.
-            assert_eq!(window.on_map().as_deref(), Some(ROUTED_ON_MAP));
-            if goes_astray {
-                window.press(Key::ArrowDown);
-                assert!(!window.on_map().unwrap().ends_with(", in this step"));
-                window.press(Key::Space);
-            }
-            if fails {
-                window.click("Try again");
-            }
-            window.serve_diff();
-            // The diff starts at the change, below the path.
-            assert!(!window.draws(CALLS), "{goes_astray}, {fails}");
-        }
-    }
-
-    #[test]
-    fn the_only_change_of_a_step_is_folded_on_the_map_too() {
-        let rows = ["-    old", "+    new"];
-        let rows = [&[" fn claims_for_call() {"][..], &rows, &[" }"]].concat();
-        let calls = Made::new(CALLS, 20, &[(5, &rows)]);
-        let calls = calls.function("claims_for_call", "fn claims_for_call() {");
-        let state = Making::of(vec![calls]).state();
-        let mut window = with(&with_map(state, scenes::pull_request_565()));
-        window.panes_asked();
-        window.tab_to("Map");
-        window.press(Key::PageDown);
-        assert_eq!(window.on_map().as_deref(), Some(CALL_ON_MAP));
-        window.press(Key::Space);
-        let folded = CALL_ON_MAP.replace(", in this", ", folded, in this");
-        assert!(window.map_tells(&folded) && !window.map_tells(CALL_ON_MAP));
-        assert!(window.tells("1 change, folded"));
-        window.press(Key::Space);
-        assert!(window.map_tells(CALL_ON_MAP));
-        assert_eq!(window.panes_asked(), []);
-    }
-
-    #[test]
-    fn on_another_step_everything_is_open_in_both_panes() {
-        let state = state_565();
-        let mut window = on_call();
-        window.press(Key::Space);
-        window.answer(|shell, _| {
-            shell.update(after(&state, Command::MoveMarker(step(2))));
-        });
-        window.answer(|shell, _| shell.update(state.clone()));
-        window.serve_diff();
-        assert_open(&window, [true, true]);
-    }
-
-    #[test]
-    fn a_narration_and_the_way_to_the_list_and_back_leave_it_as_it_is() {
-        let mut window = on_call();
-        window.press(Key::Space);
-        window.answer(|shell, _| shell.update(narrated(&state_565(), "Here it is.")));
-        assert_open(&window, [false, true]);
-        window.click(PICK);
-        window.click("Back to #565");
-        assert_open(&window, [false, true]);
-        // Opened again it shows everything.
-        window.click(PICK);
-        let asked = window.open_row(ROW_128);
-        window.pull_request(asked, Ok(state_565()));
-        window.serve_diff();
-        assert_open(&window, [true, true]);
-    }
-}
-
 #[test]
 fn you_come_back_to_the_panes_as_you_left_them_with_the_focus_on_the_steps() {
     let mut window = with(&state_565());
     window.panes_asked();
-    window.tab_to("Map");
-    window.press(Key::PageUp);
-    let selected = window.on_map();
+    window.go_into("library Counterpoint");
+    window.select("calls.rs");
+    let map = (window.here(), window.things(), window.on_map());
     window.click(PICK);
     window.click("Back to #565");
     assert!(window.is_on("#565"));
-    assert_eq!(window.on_map(), selected);
+    assert_eq!((window.here(), window.things(), window.on_map()), map);
     // The diff is still there.
     assert_eq!(window.panes_asked(), []);
 }
@@ -768,6 +543,62 @@ fn one_that_took_the_place_of_another_has_its_own_panes() {
         window.panes_asked().last(),
         Some(&PaneAsk::Diff(state.id().clone(), 1))
     );
+}
+
+/// The groups have a place of their own in the Repository, so you find them again.
+#[test]
+fn another_pull_request_shows_all_of_the_system_again_with_its_groups_where_they_were() {
+    let mut window = with(&state_565());
+    let groups = ["library Counterpoint", "root"];
+    let places = groups.map(|group| window.at_thing(group));
+    window.go_into(groups[0]);
+    window.go_into("calls.rs");
+    window.click(PICK);
+    let asked = window.list_asked();
+    window.list(asked, Ok(commits(30)));
+    let asked = window.open_row(ROW_129);
+    let mut other = pull_request_565();
+    other.head = 'c';
+    window.pull_request(asked, Ok(other.state()));
+    assert!(window.tells("aaaaaaa → ccccccc"));
+    assert_eq!(
+        (window.here().as_str(), window.on_map()),
+        (THE_SYSTEM, None)
+    );
+    assert_eq!(groups.map(|group| window.at_thing(group)), places);
+}
+
+/// The map has its room first, and what is written below it only with some left for the map.
+#[test]
+fn in_a_window_too_low_for_both_the_map_has_all_the_room() {
+    for (height, below) in [(260.0, 84.0), (185.0, 84.0), (184.0, 0.0), (150.0, 0.0)] {
+        let mut window = with(&state_565());
+        window.resize([1440.0, height]);
+        let map = window.part(Role::ListBox, "Map");
+        assert_eq!(map.y_range(), egui::Rangef::new(100.0, height - below));
+        let line = "polyphony, the whole system";
+        assert_eq!(window.tells(line), below > 0.0, "{height}");
+    }
+}
+
+#[test]
+fn a_system_without_groups_is_named_and_has_no_button() {
+    let nothing = World {
+        changed: Changed::Nothing,
+        steps: vec![],
+        groups: vec![],
+    };
+    let mut window = with(&with_world(state_565(), nothing));
+    window.serve_diff();
+    assert_eq!(window.here(), THE_SYSTEM);
+    assert!(window.tells("Nothing to show"));
+    assert_eq!(window.below().unwrap(), "polyphony, the whole system");
+    let is_there = |name: &String| name.starts_with("Go to step");
+    assert!(!window.buttons().iter().any(is_there));
+    // The diff goes on without a map.
+    window.click("Next change");
+    assert!(window.tells("2 changes, 1 folded"));
+    assert_eq!(window.here(), THE_SYSTEM);
 }
 
 /// Whole file is about how you read, and not about one Pull request. How far you scrolled is.
@@ -820,15 +651,34 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
 
 #[test]
 fn a_window_of_any_size_draws_whatever_the_map_holds() {
-    let untouched = BlockState::Package(PackageState::Untouched);
+    let edits = [
+        Edit::Same,
+        Edit::Changed,
+        Edit::Comment,
+        Edit::Added,
+        Edit::Removed,
+    ];
+    let functions = edits.map(|edit| ("one", edit));
+    let files = edits.map(|edit| {
+        let its: Vec<_> = functions
+            .iter()
+            .filter(|(_, its)| *its == edit)
+            .copied()
+            .collect();
+        MadeFile::new(&format!("a/{edit:?}.rs"), edit, &its)
+    });
     let maps = [
-        scenes::pull_request_565(),
-        scenes::crowd(40, 60, 90),
-        scenes::one_block(untouched),
-        scenes::empty_sheets(&[PlateName::Files]),
+        worlds::pull_request_565(),
+        worlds::pull_request_538(),
+        world_of(&[("a", "a", 900)], 10, &files),
+        World {
+            changed: Changed::Nothing,
+            steps: vec![],
+            groups: vec![],
+        },
     ];
     for map in maps {
-        let state = with_map(pull_request_565().state(), map);
+        let state = with_world(state_565(), map);
         let mut window = window_of([1440.0, 900.0]);
         window.open_with(commits(30));
         let asked = window.open_row(ROW_128);

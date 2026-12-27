@@ -58,24 +58,17 @@ fn you_open_it_walk_its_steps_mark_each_and_find_all_of_it_again_after_a_restart
 }
 
 #[test]
-fn a_change_folded_on_the_map_has_no_lines_in_the_diff_until_all_are_opened() {
+fn a_folded_change_has_no_lines_in_the_diff_until_you_go_into_its_function() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.draws(WEEKS));
-    window.tab_to("Map");
-    window.press(Key::PageDown);
-    for _ in 0..5 {
-        window.press(Key::ArrowLeft);
-    }
-    while !window.on_map().contains("fee, ") {
-        window.press(Key::ArrowRight);
-    }
-    window.press(Key::Space);
-    window.until(|window| window.tells("2 changes, 1 folded"));
-    window.until(|window| !window.draws(WEEKS));
-    assert!(window.on_map().contains("folded"), "{}", window.on_map());
-    window.click("Unfold all");
-    window.until(|window| window.tells("2 changes, none folded") && window.draws(WEEKS));
+    window.click("Fold all");
+    window.until(|window| window.tells("2 changes, all folded") && !window.draws(WEEKS));
+    window.go_into("library Lending");
+    window.go_into("file of code");
+    window.until(|window| window.tells("2 changes, all folded") && !window.draws(WEEKS));
+    window.go_into("function fee, ");
+    window.until(|window| window.tells("2 changes, 1 folded") && window.draws(WEEKS));
 }
 
 /// What you fold is about what you look at, and no part of what Claude reads (D-130).
@@ -95,44 +88,53 @@ fn whatever_is_folded_the_narrator_reads_the_same() {
     assert_eq!(claude.reads_everything(), before);
 }
 
+/// By the keys alone, with the map in motion.
 #[test]
-fn return_on_a_file_of_another_step_moves_the_marker_there() {
+fn from_a_file_of_another_step_a_button_moves_the_marker_there() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.tells(SHOWN));
     window.tab_to("Map");
-    while !window.on_map().contains("changed: tests") {
-        window.press(Key::ArrowRight);
-    }
+    window.press_until(Key::ArrowLeft, |window| {
+        window
+            .on_map()
+            .is_some_and(|on| on.contains("library Lending"))
+    });
     window.press(Key::Enter);
+    window.press_until(Key::ArrowDown, |window| {
+        window
+            .on_map()
+            .is_some_and(|on| on.contains("file of tests"))
+    });
+    window.tab_to("Go to step 2");
+    window.press(Key::Space);
     window.until(|window| window.tells("Step 2 of 3") && window.has_diff_of(2));
     assert_eq!(window.focused().as_deref(), Some("Map"));
+    assert!(!window.has_a_button("Go to step 2"));
 }
 
 #[test]
-fn return_on_a_function_of_another_step_leads_to_its_lines() {
+fn from_a_function_of_another_step_the_button_leads_to_its_lines() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
-    window.tab_to("Map");
-    window.press(Key::PageDown);
-    for _ in 0..5 {
-        window.press(Key::ArrowLeft);
-    }
-    while !window.on_map().contains(", test") {
-        window.press(Key::ArrowRight);
-    }
-    let selected = window.on_map();
-    window.press(Key::Enter);
+    window.go_into("library Lending");
+    window.go_into("file of tests");
+    // Not the first, whose lines are at the top anyway.
+    let test = window.things().pop().unwrap();
+    window.go_into(&test);
+    assert!(window.tells("Step 1 of 3"));
+    window.click("Go to step 2");
     window.until(|window| window.tells("Step 2 of 3") && window.has_diff_of(2));
-    assert_eq!(window.on_map(), format!("{selected}, in this step"));
     assert_eq!(window.focused().as_deref(), Some("Map"));
+    let now = test.replace("in step 2", "in this step");
+    assert!(now != test && window.tells(&now), "{:?}", window.told());
     // Its first line is the first of the diff in view, and not the path of its File.
     let told = window.told();
     let bar = told
         .iter()
         .position(|told| told == "10 changes, none folded");
-    let name = selected.split(',').next().unwrap();
+    let name = test.split(',').next().unwrap().trim_start_matches("test ");
     assert!(told[bar.unwrap() + 1].contains(name), "{told:?}");
 }
 
@@ -907,7 +909,8 @@ mod world {
         pub fn focused(&self) -> Option<String> {
             let mut nodes = self.harness.root().children_recursive();
             let focused = nodes.find(|node| node.is_focused())?;
-            if focused.accesskit_node().role() == Role::ListBoxOption {
+            let role = focused.accesskit_node().role();
+            if matches!(role, Role::ListBoxOption | Role::Label) {
                 let mut around = std::iter::successors(focused.parent(), NodeT::parent);
                 let list = around.find(|node| node.accesskit_node().role() == Role::ListBox);
                 return list?.accesskit_node().label();
@@ -915,13 +918,63 @@ mod world {
             focused.accesskit_node().label()
         }
 
-        /// The Block that is selected.
-        pub fn on_map(&self) -> String {
+        /// The thing that is selected on the map.
+        pub fn on_map(&self) -> Option<String> {
             let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
             let mut items = map.children_recursive();
             let is_selected = |node: &Node<'_>| node.accesskit_node().is_selected() == Some(true);
-            let selected = items.find(is_selected).unwrap();
-            selected.accesskit_node().label().unwrap()
+            let selected = items.find(is_selected)?;
+            selected.accesskit_node().label()
+        }
+
+        /// What is on the floor that you are on, in words.
+        pub fn things(&self) -> Vec<String> {
+            let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
+            let items = map.children_recursive();
+            items
+                .filter_map(|node| node.accesskit_node().label())
+                .collect()
+        }
+
+        /// Presses the first thing of that floor of which this is said, and waits until the map
+        /// stands in it.
+        pub fn go_into(&mut self, words: &str) {
+            let things = self.things();
+            let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
+            let mut items = map.children_recursive();
+            let has_words = |node: &Node<'_>| {
+                let label = node.accesskit_node().label();
+                label.is_some_and(|label| label.contains(words))
+            };
+            let thing = items.find(has_words);
+            thing
+                .unwrap_or_else(|| panic!("no {words} in {things:?}"))
+                .click_accesskit();
+            drop(items);
+            // The longest move is far shorter.
+            for _ in 0..180 {
+                self.harness.step();
+            }
+            self.draw();
+        }
+
+        /// Presses this key until this is so.
+        pub fn press_until(&mut self, key: Key, is_so: impl Fn(&Self) -> bool) {
+            for _ in 0..20 {
+                if is_so(self) {
+                    return;
+                }
+                self.press(key);
+                for _ in 0..60 {
+                    self.harness.step();
+                }
+            }
+            panic!(
+                "never so: {:?} {:?} {:?}",
+                self.on_map(),
+                self.focused(),
+                self.things()
+            );
         }
 
         /// The Commits of the list, if it is there.

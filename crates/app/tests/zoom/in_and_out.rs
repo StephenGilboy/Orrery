@@ -37,7 +37,10 @@ fn top_of(hand: &Hand, world: &World, thing: &str) -> Pos2 {
 fn goes_into(hand: &mut Hand, thing: &str) {
     let at = top_of(hand, &OF_565, thing);
     let pressed = hand.clicks_alone(at);
-    assert_eq!(pressed.gone_into, Some(id(thing)));
+    assert_eq!(
+        (pressed.gone_into, pressed.is_out),
+        (Some(id(thing)), false)
+    );
     hand.arrives();
     assert_eq!(*hand.zoom.camera(), on(thing));
 }
@@ -68,6 +71,67 @@ fn a_click_goes_in_and_escape_comes_out() {
     hand.arrives();
     assert_eq!(*hand.zoom.camera(), on(COUNTERPOINT));
     assert_eq!(hand.zoom.selected(), None);
+}
+
+/// Going out is going to the System, to what you are in or to what is around that, however it is
+/// done (D-158).
+#[test]
+fn it_says_whether_you_go_out() {
+    let [group, file, function] = [COUNTERPOINT.to_owned(), calls(), claims()];
+    let key = |hand: &mut Hand, key| hand.types(key);
+    for (from, selected, to, is_out) in [
+        ("system:", Some(&*group), &*group, false),
+        ("system:", Some(&*function), &*function, false),
+        (&*group, Some(&*file), &*file, false),
+        (
+            &*group,
+            Some("group:named:fugue"),
+            "group:named:fugue",
+            false,
+        ),
+        (&*group, Some(&*group), &*group, true),
+        (&*function, Some(&*file), &*file, true),
+        (&*function, Some(&*group), &*group, true),
+        (&*function, Some(&*function), &*function, true),
+    ] {
+        let mut hand = on_the_system();
+        hand.clicks_for_focus(pos2(5.0, 5.0));
+        hand.zoom.look_from(on(from));
+        hand.zoom.select(selected.map(id));
+        let pressed = key(&mut hand, Key::Enter);
+        let expected = (Some(id(to)), is_out);
+        assert_eq!((pressed.gone_into, pressed.is_out), expected, "{from} {to}");
+    }
+    for from in ["system:", &group, &file, &function] {
+        for out in [Key::Escape, Key::Num0] {
+            let mut hand = on_the_system();
+            hand.clicks_for_focus(pos2(5.0, 5.0));
+            hand.zoom.look_from(on(from));
+            let pressed = key(&mut hand, out);
+            assert!(pressed.is_out && pressed.gone_into.is_some(), "{from}");
+        }
+    }
+}
+
+/// A key counts from where the map is going, and a click from where its press stopped it.
+#[test]
+fn during_a_move_a_key_counts_from_its_end_and_a_click_from_where_it_stops() {
+    let mut hand = on_the_system();
+    hand.clicks_for_focus(pos2(5.0, 5.0));
+    hand.zoom.select(Some(id(COUNTERPOINT)));
+    assert!(!hand.types(Key::Enter).is_out);
+    // It has hardly begun, and that is where it goes already.
+    hand.waits();
+    hand.zoom.select(Some(id(COUNTERPOINT)));
+    assert!(hand.types(Key::Enter).is_out);
+    hand.waits();
+    // Nearer to the System the press stops it, so that a click on the same thing goes in.
+    let at = top_of(&hand, &OF_565, COUNTERPOINT);
+    let pressed = hand.clicks(at);
+    assert_eq!(
+        (pressed.gone_into, pressed.is_out),
+        (Some(id(COUNTERPOINT)), false)
+    );
 }
 
 /// What is drawn after a move is what would be drawn if the map had always been there.

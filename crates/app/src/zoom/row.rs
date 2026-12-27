@@ -94,7 +94,7 @@ pub(super) fn show(
             ui.painter().galley(corner, sign, look::SECONDARY_TEXT);
             at.x += BETWEEN;
         }
-        let wide = wide.min(most);
+        let wide = wide.min(most).max(0.0);
         let place = Rect::from_min_size(at, vec2(wide + 2.0 * BESIDE, draw::SMALL));
         let mut ui = part_of(ui, place, &part.id);
         if button(&mut ui, draw::fit(job, wide, 1), part).clicked() {

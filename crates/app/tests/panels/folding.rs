@@ -39,9 +39,7 @@ impl Window {
 
     /// A click on the map.
     fn click_on_the_map(&mut self, block: &BlockId) {
-        let shown = self.harness.state_mut();
-        shown.selected = Some(block.clone());
-        shown.panes.open(block);
+        self.harness.state_mut().panes.open(block);
         self.harness.run();
     }
 }
@@ -365,7 +363,8 @@ mod the_bar {
         window.click("Unfold all");
         window.click("Previous change");
         assert_eq!(open(&window, &making), [ALL_OF_B]);
-        assert!(window.is_open(FILE) && window.is_open(SECOND));
+        let second = format!("{SECOND}{}", selected::SHOWN);
+        assert!(window.is_open(FILE) && window.is_open(&second));
     }
 
     #[test]
@@ -564,7 +563,7 @@ mod the_map {
         assert_eq!(open(&window, &making), [0, 2, 3, 4, 5, 6, ALL_OF_B]);
         assert!(window.at_the_top().starts_with("file src/b.rs"));
         window.click_on_the_map(&second);
-        assert!(window.is_open(&format!("{SECOND}{}", selected::SELECTED)));
+        assert!(window.is_open(&format!("{SECOND}{}", selected::SHOWN)));
     }
 
     /// Those lines have the id of the File, and what is on the map is the File.
@@ -581,7 +580,7 @@ mod the_map {
         window.switch("Rest of the file, +1 −0");
         window.click_on_the_map(&file);
         assert_eq!(open(&window, &making), [1]);
-        window.switch(&format!("file src/a.rs, +2 −1{}", selected::SELECTED));
+        window.switch(&format!("file src/a.rs, +2 −1{}", selected::SHOWN));
         assert_eq!(open(&window, &making), [] as [usize; 0]);
         window.click_on_the_map(&file);
         assert_eq!(open(&window, &making), [1]);
@@ -624,13 +623,13 @@ mod the_map {
         window.switch(FILE);
         let marked = |window: &Window| {
             let its = window.all_arrows().into_iter().map(|its| its.0);
-            its.filter(|told| told.ends_with(selected::SELECTED))
+            its.filter(|told| told.ends_with(selected::SHOWN))
                 .collect::<Vec<_>>()
         };
         let function = ids(&making).swap_remove(2);
-        window.harness.state_mut().selected = Some(function);
+        window.harness.state_mut().panes.select(&function);
         window.harness.run();
-        let name = format!("{FILE}{}", selected::SELECTED);
+        let name = format!("{FILE}{}", selected::SHOWN);
         assert_eq!(marked(&window), std::slice::from_ref(&name));
         window.switch(&name);
         assert!(marked(&window)[0].starts_with("function one_2, "));

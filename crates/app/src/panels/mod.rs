@@ -144,8 +144,9 @@ struct DiffPane {
     is_reading: bool,
     /// Where to go when the lines are there.
     target: Option<Target>,
-    /// The Block that is selected on the map.
-    selected: Option<BlockId>,
+    /// The File or the change of the current Step that the diff was last led to, from the map or
+    /// with `Next change` (D-158).
+    led_to: Option<BlockId>,
     /// The diff of the last answer. It stays until there is another one for the same Step.
     diff: Read,
     rows: Option<diff::Fitted>,
@@ -161,7 +162,7 @@ struct DiffPane {
 enum Target {
     /// The first line of a change, as with `Next change`.
     Change(BlockId),
-    /// What stands for a Block that you selected on the map (D-111).
+    /// What stands for a thing that you went into on the map (D-111).
     Block(BlockId),
 }
 
@@ -221,7 +222,7 @@ impl Panes {
             asked: None,
             is_reading: false,
             target: None,
-            selected: None,
+            led_to: None,
             diff: Read::Waiting,
             rows: None,
             kept: None,
@@ -263,12 +264,11 @@ impl Panes {
     }
 
     /// Shows the state as it is now, whoever changed it. One of another Pull request is dropped.
-    /// On another Step everything is open (D-130). If you moved the Marker there from the map,
-    /// this gives the Block that you went to, which has to be selected there again (D-117).
-    #[must_use]
-    pub fn update(&mut self, state: PullRequestState) -> Option<BlockId> {
+    /// On another Step everything is open (D-130), and the diff is at its start, unless
+    /// [`Self::go_to`] moved the Marker there: then it goes on to the lines (D-117).
+    pub fn update(&mut self, state: PullRequestState) {
         if state.id() != self.state.id() {
-            return None;
+            return;
         }
         let before = self.state.walkthrough.marker();
         self.state = state;
@@ -280,15 +280,16 @@ impl Panes {
             self.forget_understood();
             self.diff.choice = Choice::all_of(&self.state);
             self.diff.target = None;
+            self.diff.led_to = None;
             self.diff.kept = None;
             // The Step can be the one that was drawn, if you left it and came back since then.
             self.diff.rows = None;
             self.diff.scroll.back_to_top();
             self.diff.is_due = true;
         }
-        let going = going.filter(|going| going.to == marker)?;
-        self.select(&going.block);
-        Some(going.block)
+        if let Some(going) = going.filter(|going| going.to == marker) {
+            self.select(&going.block);
+        }
     }
 
     /// What was drawn on `Understood` doesn't count any more.
@@ -321,20 +322,27 @@ impl Panes {
         }
     }
 
-    /// Goes to the lines of the Block that you selected on the map, if it is a File or a Function
-    /// of the current Step (D-111), or of the one that the Marker is on its way to. It opens
-    /// nothing, so that you can move over the map with the arrows.
+    /// Goes to the lines of the thing that you went out to on the map, if it is a File or a changed
+    /// Function of the current Step (D-111), or of the one that the Marker is on its way to. It
+    /// opens nothing. What stands for it in the diff is marked, and with anything else nothing is.
     pub fn select(&mut self, block: &BlockId) {
         let step = self.step_of(block);
-        if step == Some(self.state.walkthrough.marker()) {
+        let is_here = step == Some(self.state.walkthrough.marker());
+        self.diff.led_to = is_here.then(|| block.clone());
+        if is_here {
             self.diff.target = Some(Target::Block(block.clone()));
         }
+        self.goes_on_to(step, block);
+    }
+
+    /// Goes to this one instead, if the Marker is on its way to its Step.
+    fn goes_on_to(&mut self, step: Option<StepNumber>, block: &BlockId) {
         if let Some(going) = self.going.as_mut().filter(|going| step == Some(going.to)) {
             going.block = block.clone();
         }
     }
 
-    /// Opens the File or the Function of the current Step that you clicked on the map, if it is
+    /// Opens the File or the Function of the current Step that you went into on the map, if it is
     /// folded, and goes to its lines (D-152). A Function opens with its File. A File has the same
     /// changes folded as before.
     pub fn open(&mut self, block: &BlockId) {
@@ -344,12 +352,16 @@ impl Panes {
         self.select(block);
     }
 
-    /// The same for a Block of any Step. If it is in another one the Marker has to go there first,
-    /// where everything is open. Nothing happens if it is neither a File nor a Function.
+    /// The same for a thing of any Step. If it is in another one the Marker has to go there first,
+    /// where everything is open. Nothing happens if it is neither a File nor a changed Function.
     pub fn go_to(&mut self, block: &BlockId, ask: &mut dyn Ask) {
-        self.open(block);
-        let to = self.step_of(block);
-        if let Some(to) = to.filter(|to| *to != self.state.walkthrough.marker())
+        let step = self.step_of(block);
+        if step == Some(self.state.walkthrough.marker()) {
+            self.open(block);
+            return;
+        }
+        self.goes_on_to(step, block);
+        if let Some(to) = step
             && self.send(ask, Command::MoveMarker(to))
         {
             self.going = Some(Going {
@@ -487,15 +499,9 @@ impl Panes {
     /// for the diff when the Step is another one, and with the whole File also when another choice
     /// of its changes is shown.
     ///
-    /// What stands for the Block that is selected on the map is marked. Gives the Block of the
-    /// change that `Next change` or `Previous change` went to.
+    /// Gives the change that `Next change` or `Previous change` went to, for the map.
     #[must_use]
-    pub fn show_diff(
-        &mut self,
-        ui: &mut Ui,
-        selected: Option<&BlockId>,
-        ask: &mut dyn Ask,
-    ) -> Option<BlockId> {
+    pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> Option<BlockId> {
         self.ask_if_due(ask);
         for key in keys(ui, &self.diff.stops) {
             // Before the diff is there, a key would scroll it when it comes.
@@ -503,7 +509,6 @@ impl Panes {
                 self.diff.keys.push(key);
             }
         }
-        self.diff.selected = selected.cloned();
         let pressed = diff::show(self, ui);
         if pressed.is_empty() {
             return None;
@@ -533,6 +538,7 @@ impl Panes {
                 Pressed::Only(id) => {
                     pane.choice.open_only(&id);
                     pane.target = Some(Target::Change(id.clone()));
+                    pane.led_to = Some(id.clone());
                     pane.follow_choice();
                     went_to = Some(id);
                 }

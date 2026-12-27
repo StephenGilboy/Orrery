@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use core_rules::change::kinds::KindRules;
-use core_rules::map::Scene;
+use core_rules::map::{Scene, SlotTable};
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionId,
     FunctionLines, Hunk, Kind, LineCount, LineRange, Package, PackageKind, Packages, Problem,
@@ -16,7 +16,7 @@ use core_rules::model::{
 };
 use core_rules::steps::steps_of;
 use core_rules::walk::{EventTime, OpenedSteps, Walkthrough};
-use core_rules::world::{Changed, World};
+use core_rules::world::{Opened, place_world};
 use service::api::{DiffGaps, Message, PullRequestState};
 use service::open::{CoreRun, GitRun, IndexRun, OpenRun, OpenedPullRequest, Summary, Totals};
 use service::snapshot::{FileCount, SnapshotRun};
@@ -257,6 +257,14 @@ impl Making {
         };
         let diff = Diff::new(id, changes, vec![]).unwrap();
         let steps = steps_of(&base, &head, &diff, &rules).unwrap();
+        let placing = Opened {
+            base: &base,
+            head: &head,
+            diff: &diff,
+            steps: &steps,
+            rules: &rules,
+        };
+        let (world, _) = place_world(&placing, &SlotTable::default()).unwrap();
         let time = EventTime::from_millis(0);
         let (walkthrough, _) = Walkthrough::open([], &OpenedSteps::from(&steps), time);
         let opened = OpenedPullRequest {
@@ -266,11 +274,7 @@ impl Making {
                 plates: vec![],
                 blocks: vec![],
             },
-            world: Arc::new(World {
-                changed: Changed::Nothing,
-                steps: vec![],
-                groups: vec![],
-            }),
+            world: Arc::new(world),
             base,
             head,
             read_in_part: BTreeSet::new(),

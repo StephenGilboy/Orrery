@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use egui::accesskit::Live;
 use egui::text::LayoutJob;
-use egui::{Rect, Response, Sense, Ui, UiBuilder};
+use egui::{Event, Rect, Response, Sense, Ui, UiBuilder};
 use service::api::{CommitId, HistoryEntry};
 
 use crate::look;
@@ -60,6 +60,9 @@ pub trait AskShell: Ask {
 
     /// Gives up whatever is being opened.
     fn call_off(&mut self);
+
+    /// Whether someone asked their computer for less motion, which is known at once.
+    fn wants_less_motion(&self) -> bool;
 }
 
 /// Tells one ask from another. A later one is greater.
@@ -226,6 +229,7 @@ impl Shell {
         let (room, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let mut ui = ui.new_child(UiBuilder::new().max_rect(room));
         draw::set_up(&mut ui);
+        self.follow_the_setting(&ui, ask);
         ui.painter().rect_filled(room, 0, look::PANE);
         let press = if self.repository.is_none() {
             first::show(self, &mut ui, room)
@@ -240,6 +244,17 @@ impl Shell {
         };
         if let Some(press) = press {
             self.press(press, ask);
+        }
+    }
+
+    /// Asks again whether to show less motion when you come back to the window, since that is
+    /// changed in another program.
+    fn follow_the_setting(&mut self, ui: &Ui, ask: &dyn AskShell) {
+        let is_back = |event: &Event| matches!(event, Event::WindowFocused(true));
+        if let Some(open) = &mut self.pull_request
+            && ui.input(|input| input.events.iter().any(is_back))
+        {
+            open.window.map.reduce_motion(ask.wants_less_motion());
         }
     }
 

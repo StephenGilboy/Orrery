@@ -21,8 +21,8 @@ use super::answers::without_lines;
 /// The window of the design page.
 pub const WINDOW: [f32; 2] = [1440.0, 900.0];
 
-/// What the words of a row of the diff end with if its Block is selected on the map.
-pub const SELECTED: &str = ", selected on the map";
+/// What the words of a row of the diff end with if the diff was last led to it.
+pub const SHOWN: &str = ", shown on the map";
 
 /// What stands above the field.
 pub const FIELD: &str =
@@ -50,17 +50,21 @@ pub enum PaneAsk {
 }
 
 /// Writes down what is asked for.
-#[derive(Default)]
-struct Notes(Vec<Ask>, Vec<PaneAsk>);
+struct Notes {
+    asks: Vec<Ask>,
+    of_panes: Vec<PaneAsk>,
+    /// What the computer says about motion. A map that doesn't move is where it goes at once.
+    is_motion_reduced: bool,
+}
 
 impl app::panels::Ask for Notes {
     fn walk(&mut self, of: &PullRequestId, command: Command) {
-        self.1.push(PaneAsk::Walk(of.clone(), command));
+        self.of_panes.push(PaneAsk::Walk(of.clone(), command));
     }
 
     fn diff(&mut self, wanted: &DiffAsk) {
         let whole = super::changes::wanted(&wanted.of, wanted.step.get());
-        self.1.push(if *wanted == whole {
+        self.of_panes.push(if *wanted == whole {
             PaneAsk::Diff(wanted.of.clone(), wanted.step.get())
         } else {
             PaneAsk::Part(wanted.clone())
@@ -70,31 +74,35 @@ impl app::panels::Ask for Notes {
 
 impl AskShell for Notes {
     fn choose_folder(&mut self) {
-        self.0.push(Ask::Folder);
+        self.asks.push(Ask::Folder);
     }
 
     fn open_repository(&mut self, asked: Asked, checkout: &Path) {
-        self.0.push(Ask::Repository(asked, checkout.to_owned()));
+        self.asks.push(Ask::Repository(asked, checkout.to_owned()));
     }
 
     fn history(&mut self, asked: Asked) {
-        self.0.push(Ask::History(asked));
+        self.asks.push(Ask::History(asked));
     }
 
     fn find(&mut self, asked: Asked, text: &str) {
-        self.0.push(Ask::Find(asked, text.to_owned()));
+        self.asks.push(Ask::Find(asked, text.to_owned()));
     }
 
     fn open_pull_request(&mut self, asked: Asked, head: &CommitId) {
-        self.0.push(Ask::PullRequest(asked, head.clone()));
+        self.asks.push(Ask::PullRequest(asked, head.clone()));
     }
 
     fn last_run(&mut self, asked: Asked) {
-        self.0.push(Ask::LastRun(asked));
+        self.asks.push(Ask::LastRun(asked));
     }
 
     fn call_off(&mut self) {
-        self.0.push(Ask::CallOff);
+        self.asks.push(Ask::CallOff);
+    }
+
+    fn wants_less_motion(&self) -> bool {
+        self.is_motion_reduced
     }
 }
 
@@ -135,7 +143,11 @@ pub fn window_of(size: [f32; 2]) -> Window {
             },
             Shown {
                 shell: Shell::new(),
-                notes: Notes::default(),
+                notes: Notes {
+                    asks: vec![],
+                    of_panes: vec![],
+                    is_motion_reduced: true,
+                },
             },
         );
     let mut window = Window {
@@ -190,12 +202,12 @@ impl Window {
 
     /// What was asked for since the last time.
     pub fn asked(&mut self) -> Vec<Ask> {
-        std::mem::take(&mut self.harness.state_mut().notes.0)
+        std::mem::take(&mut self.harness.state_mut().notes.asks)
     }
 
     /// What the panes asked for since the last time.
     pub fn panes_asked(&mut self) -> Vec<PaneAsk> {
-        std::mem::take(&mut self.harness.state_mut().notes.1)
+        std::mem::take(&mut self.harness.state_mut().notes.of_panes)
     }
 
     /// Whether the Pull request of this name is on screen, with the focus on its Steps.
@@ -208,11 +220,10 @@ impl Window {
         self.harness.get_by_role_and_label(role, name).rect()
     }
 
-    /// Whether what this arrow of the diff stands for is open, be its Block selected on the map or
-    /// not.
+    /// Whether what this arrow of the diff stands for is open, whether or not the diff was led to it.
     pub fn is_open(&self, name: &str) -> bool {
         let mut buttons = self.harness.get_all_by_role(Role::Button);
-        let is_it = |label: String| label.strip_suffix(SELECTED).unwrap_or(&label) == name;
+        let is_it = |label: String| label.strip_suffix(SHOWN).unwrap_or(&label) == name;
         let arrow = buttons.find(|node| node.accesskit_node().label().is_some_and(is_it));
         arrow
             .unwrap()
@@ -233,28 +244,116 @@ impl Window {
         self.drawn().iter().any(|(drawn, ..)| drawn == text)
     }
 
-    /// Whether the map has a Block with this said of it.
-    pub fn map_tells(&self, words: &str) -> bool {
-        let mut items = self.harness.get_all_by_role(Role::ListBoxOption);
-        items.any(|item| item.accesskit_node().label().as_deref() == Some(words))
+    /// What the computer says about motion from now on.
+    pub fn moves_less(&mut self, is_reduced: bool) {
+        self.harness.state_mut().notes.is_motion_reduced = is_reduced;
     }
 
-    /// Clicks on the map, from place to place, until it is on a Block of which this is said.
-    /// Gives where that was.
-    pub fn click_on_map(&mut self, words: &str) -> egui::Pos2 {
+    /// The name of the thing whose floor the map says you are on.
+    pub fn here(&self) -> String {
+        let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
+        let mut its = map.children_recursive();
+        let told = its.find_map(|node| node.value()).unwrap();
+        told.rsplit(" › ").next().unwrap().to_owned()
+    }
+
+    /// What is on that floor, in words.
+    pub fn things(&self) -> Vec<String> {
+        let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
+        let its = map.children_recursive();
+        its.filter_map(|node| node.accesskit_node().label())
+            .collect()
+    }
+
+    /// What is written below the map, but for what the keys do.
+    pub fn below(&self) -> Option<String> {
         let map = self.part(Role::ListBox, "Map");
-        let across = |from: f32, to: f32| (from as u32..to as u32).step_by(20);
-        for y in across(map.min.y, map.max.y) {
-            for x in across(map.min.x, map.max.x) {
-                let at = egui::pos2(x as f32, y as f32);
-                self.click_at(at);
-                if self.on_map().is_some_and(|told| told.contains(words)) {
-                    self.wait();
-                    return at;
-                }
+        let nodes = self.harness.root().children_recursive();
+        let mut labels = nodes.filter(|node| {
+            let is_text = node.accesskit_node().role() == Role::Label;
+            let at = is_text.then(|| node.rect().center());
+            at.is_some_and(|at| map.x_range().contains(at.x) && at.y > map.max.y)
+        });
+        labels.next()?.value()
+    }
+
+    /// The thing on the floor you are on of which this is said.
+    fn thing(&self, words: &str) -> Node<'_> {
+        let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
+        let mut its = map.children_recursive();
+        let is_it = |label: String| label.contains(words);
+        let found = its.find(|node| node.accesskit_node().label().is_some_and(is_it));
+        found.unwrap_or_else(|| panic!("no {words} in {:?}", self.things()))
+    }
+
+    /// The middle of it.
+    pub fn at_thing(&self, words: &str) -> egui::Pos2 {
+        self.thing(words).rect().center()
+    }
+
+    /// Clicks on this thing of the floor you are on. Gives where that was.
+    pub fn go_into(&mut self, words: &str) -> egui::Pos2 {
+        let at = self.at_thing(words);
+        self.click_at(at);
+        self.wait();
+        at
+    }
+
+    /// Goes with the arrows towards this thing of the floor until it is selected.
+    pub fn select(&mut self, words: &str) {
+        self.tab_to("Map");
+        for _ in 0..12 {
+            let Some(selected) = self.on_map() else {
+                self.press(Key::ArrowDown);
+                continue;
+            };
+            if selected.contains(words) {
+                return;
+            }
+            let way = self.at_thing(words) - self.at_thing(&selected);
+            // To the row first, and then along it.
+            let across = [Key::ArrowLeft, Key::ArrowRight][usize::from(way.x > 0.0)];
+            let along = [Key::ArrowUp, Key::ArrowDown][usize::from(way.y > 0.0)];
+            let (first, second) = if way.y.abs() < 40.0 {
+                (across, along)
+            } else {
+                (along, across)
+            };
+            self.press(first);
+            if self.on_map() == Some(selected) {
+                self.press(second);
             }
         }
-        panic!("no Block says {words}");
+        panic!("no arrow leads to {words}: {:?}", self.things());
+    }
+
+    /// What is written on the map, and where.
+    pub fn written_on_map(&self) -> Vec<(String, Rect)> {
+        let map = self.part(Role::ListBox, "Map");
+        let drawn = self.drawn().into_iter();
+        let its = drawn.map(|(text, at, _)| (text, at));
+        its.filter(|(_, at)| map.contains(at.center())).collect()
+    }
+
+    /// Takes hold of the map here and lets go there.
+    pub fn drag(&mut self, from: egui::Pos2, to: egui::Pos2) {
+        for (at, pressed) in [(from, Some(true)), (to, None), (to, Some(false))] {
+            let button = pressed.map(|pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            let moved = egui::Event::PointerMoved(at);
+            self.frame(std::iter::once(moved).chain(button));
+        }
+        self.harness.run();
+    }
+
+    /// What a screen reader does with this thing of the floor you are on.
+    pub fn press_thing(&mut self, words: &str) {
+        self.thing(words).click_accesskit();
+        self.harness.run();
     }
 
     /// Long enough for the next click not to be the second of a double click.
@@ -275,18 +374,11 @@ impl Window {
         self.harness.step();
     }
 
-    /// Clicks here and presses this key, all in one frame.
-    pub fn click_at_with(&mut self, at: egui::Pos2, key: Key) {
-        self.harness.input_mut().events.extend(down_and_up(key));
-        self.click_at(at);
-        self.run();
-    }
-
-    /// The rows of the diff whose Block is selected on the map, by their words before that.
+    /// What the diff was last led to, by the words of its rows before that.
     pub fn marked(&self) -> Vec<String> {
         let nodes = self.harness.root().children_recursive();
         let names = nodes.filter_map(|node| node.accesskit_node().label().or(node.value()));
-        let its = names.filter_map(|name| Some(name.strip_suffix(SELECTED)?.to_owned()));
+        let its = names.filter_map(|name| Some(name.strip_suffix(SHOWN)?.to_owned()));
         let mut its: Vec<_> = its.map(|name| without_lines(&name)).collect();
         its.dedup();
         its
@@ -440,12 +532,7 @@ impl Window {
         answer(&mut shown.shell, &mut shown.notes);
     }
 
-    /// How many frames were drawn.
-    pub fn frames(&self) -> u64 {
-        self.harness.ctx.cumulative_frame_nr()
-    }
-
-    /// The Block that is selected on the map.
+    /// The thing that is selected on the map.
     pub fn on_map(&self) -> Option<String> {
         let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
         let mut items = map.children_recursive();
@@ -482,7 +569,7 @@ impl Window {
 
     /// Presses Tab until this has the focus.
     pub fn tab_to(&mut self, name: &str) {
-        for _ in 0..20 {
+        for _ in 0..30 {
             if self.focused().as_deref() == Some(name) {
                 return;
             }
@@ -790,8 +877,10 @@ impl Window {
     pub fn focused(&self) -> Option<String> {
         let mut nodes = self.harness.root().children_recursive();
         let focused = nodes.find(|node| node.is_focused())?;
-        // In a list that has the focus it is on the current row for whoever can't see it.
-        if focused.accesskit_node().role() == Role::ListBoxOption {
+        // In a list that has the focus it is on the current row for whoever can't see it, or on the text
+        // that says where you are on the map.
+        let role = focused.accesskit_node().role();
+        if matches!(role, Role::ListBoxOption | Role::Label) {
             let mut around = std::iter::successors(focused.parent(), NodeT::parent);
             let list = around.find(|node| node.accesskit_node().role() == Role::ListBox);
             return list?.accesskit_node().label();

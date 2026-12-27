@@ -4,6 +4,7 @@
 //! It draws the World it is given and works out nothing about the change (D-11).
 
 mod arrows;
+mod below;
 mod camera;
 mod hand;
 mod here;
@@ -41,6 +42,7 @@ use pins::Pins;
 use reader::Told;
 use row::{Chosen, Part};
 use scene::Hit;
+use things::Stands;
 
 pub use camera::Camera;
 pub use motion::wants_less_motion;
@@ -50,6 +52,9 @@ pub use motion::wants_less_motion;
 pub struct Pressed {
     /// What the map goes to since a click or a key: a thing, or the System.
     pub gone_into: Option<BlockId>,
+    /// Whether that is going out: to the System, to the thing you were in or were going to, or to
+    /// one around it.
+    pub is_out: bool,
     /// The thing that a key selected.
     pub selected: Option<BlockId>,
 }
@@ -112,6 +117,11 @@ impl Zoom {
             takes_focus: false,
             letters: Letters::new(look::code(row::SIZE)),
         }
+    }
+
+    /// Calls the System this from now on.
+    pub fn name_system(&mut self, name: &str) {
+        name.clone_into(&mut self.system);
     }
 
     /// Where the map is seen from. During a move that is somewhere on the way.
@@ -258,6 +268,35 @@ impl Zoom {
             None => {}
         }
         pressed
+    }
+
+    /// Draws what goes below the map, in all the room there is: the words for the selected thing, or
+    /// else for the one you are in or are going to, and what the keys do. `left_out` is as for
+    /// [`Self::show`], and the window calls this after it.
+    ///
+    /// Beside a File or a Function that changed in another Step stands a button for going to that
+    /// Step. It gives the thing when it is pressed, and the map takes the focus.
+    pub fn show_below(&mut self, ui: &mut Ui, left_out: &BTreeSet<BlockId>) -> Option<BlockId> {
+        let named = self.selected.clone().or_else(|| self.going_or_here())?;
+        let stands = things::way_to(&self.world, &named)?.pop();
+        let pins = Pins {
+            current: self.step,
+            left_out,
+        };
+        let line = stands.map_or_else(
+            || words::system(&self.system),
+            |stands| words::line(stands, self.side, &pins),
+        );
+        let elsewhere = stands
+            .filter(|stands| !matches!(stands, Stands::Group(_)))
+            .and_then(|stands| {
+                let steps = &stands.thing().steps;
+                let is_here = steps.contains(&self.step);
+                steps.first().filter(|_| !is_here)
+            });
+        let is_pressed = below::show(ui, &line, elsewhere.copied());
+        self.takes_focus |= is_pressed;
+        is_pressed.then_some(named)
     }
 
     /// The thing under the pointer. None while anything moves.
