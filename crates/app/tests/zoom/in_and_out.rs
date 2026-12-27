@@ -98,7 +98,7 @@ fn escape_three_times_as_fast_as_you_can() {
         let mut hand = on_the_system();
         hand.zoom.look_from(on(&claims()));
         // A click on the floor that the map is on, for the focus.
-        hand.clicks(pos2(290.0, 300.0));
+        hand.clicks_for_focus(pos2(290.0, 300.0));
         if at_once {
             hand.frame(vec![pressed(Key::Escape); 3]);
         } else {
@@ -119,7 +119,7 @@ fn escape_counts_from_where_you_are() {
         ..on(&calls())
     };
     let mut hand = hand(&OF_565, far);
-    hand.clicks(pos2(290.0, 590.0));
+    hand.clicks_for_focus(pos2(290.0, 590.0));
     hand.zoom.look_from(Camera {
         size: 0.2,
         ..on(&calls())
@@ -134,7 +134,7 @@ fn escape_counts_from_where_you_are() {
 #[test]
 fn escape_on_the_systems_floor_shows_all_of_it() {
     let mut hand = on_the_system();
-    hand.clicks(pos2(5.0, 5.0));
+    hand.clicks_for_focus(pos2(5.0, 5.0));
     hand.zoom.select(Some(id("group:named:fugue")));
     hand.zoom.look_from(Camera {
         x: 12.0,
@@ -154,7 +154,7 @@ fn escape_on_the_systems_floor_shows_all_of_it() {
 #[test]
 fn return_does_nothing_without_a_selection() {
     let mut hand = on_the_system();
-    hand.clicks(pos2(5.0, 5.0));
+    hand.clicks_for_focus(pos2(5.0, 5.0));
     let before = hand.zoom.camera().clone();
     assert_eq!(hand.types(Key::Enter), Pressed::default());
     hand.waits();
@@ -167,7 +167,7 @@ fn keys_with_another_one_held_and_without_the_focus_do_nothing() {
     let mut hand = on_the_system();
     hand.zoom.look_from(on(COUNTERPOINT));
     assert_eq!(hand.types(Key::Escape), Pressed::default());
-    hand.clicks(pos2(290.0, 590.0));
+    hand.clicks_for_focus(pos2(290.0, 590.0));
     hand.zoom.look_from(on(COUNTERPOINT));
     for modifiers in [
         Modifiers::CTRL,
@@ -186,7 +186,7 @@ fn escape_and_the_arrows_keep_the_focus_and_tab_does_not() {
     let mut hand = on_the_system();
     hand.above = 30.0;
     hand.waits();
-    hand.clicks(pos2(5.0, 400.0));
+    hand.clicks_for_focus(pos2(5.0, 400.0));
     let map = hand.focus();
     assert!(map.is_some());
     for key in [
@@ -217,7 +217,7 @@ fn the_focus_can_be_seen() {
         })
     };
     assert!(!has_line(&hand));
-    hand.clicks(pos2(5.0, 5.0));
+    hand.clicks_for_focus(pos2(5.0, 5.0));
     hand.waits();
     assert!(has_line(&hand));
 }
@@ -228,7 +228,7 @@ fn clicked(world: &Arc<World>, camera: Camera, at: Pos2) -> Pressed {
     hand.zoom.select(Some(world.groups[0].thing.id.clone()));
     let pressed = hand.clicks(at);
     let is_kept = hand.zoom.selected().is_some();
-    assert_eq!(is_kept, false, "a click that goes nowhere takes it away");
+    assert!(!is_kept, "a click that goes nowhere takes it away");
     pressed
 }
 
@@ -237,7 +237,7 @@ fn a_click_on_the_floor_you_are_on_leaves_nothing_selected() {
     // The corner of the pane beside the System, its floor between two cubes, and a File's floor.
     let between = {
         let (_, screen) = solids(&OF_565, &on("system:"), PANE);
-        screen.at([50.0, 18.0], 0.0)
+        screen.at([40.0, 20.0], 0.0)
     };
     for (camera, at) in [
         (on("system:"), pos2(3.0, 3.0)),
@@ -263,7 +263,10 @@ fn a_click_on_a_floor_further_out_goes_there() {
     };
     let (file, root) = (of("file:GLOSSARY.md"), of("group:root"));
     // Just to the right of the File, on the floor of what holds it.
-    let beside = screen.at([file[2][0] + (root[2][0] - file[2][0]) * 0.01, file[0][1]], 0.0);
+    let beside = screen.at(
+        [file[2][0] + (root[2][0] - file[2][0]) * 0.01, file[2][1]],
+        0.0,
+    );
     let pressed = clicked(&OF_565, camera.clone(), beside);
     assert_eq!(pressed.gone_into, Some(id("group:root")));
 
@@ -353,9 +356,7 @@ fn the_name_of_the_selected_thing_goes_there_too() {
     hand.zoom.select(Some(id("group:named:fugue")));
     hand.waits();
     let mut grounds = hand.shapes().iter().filter_map(|shape| match shape {
-        Shape::Rect(rect) if rect.fill == look::MAP && rect.rect.size() != PANE => {
-            Some(rect.rect)
-        }
+        Shape::Rect(rect) if rect.fill == look::MAP && rect.rect.size() != PANE => Some(rect.rect),
         _ => None,
     });
     let ground = grounds.next_back().unwrap();
@@ -616,7 +617,11 @@ fn a_move_is_as_long_as_its_path_and_has_no_jumps() {
     assert!((0.35..=2.2 + 2.0 * FRAME).contains(&took), "{took}");
     let lowest = sizes.iter().copied().fold(f64::INFINITY, f64::min);
     assert!(lowest < 0.7 * sizes[0], "it goes out, to {lowest}");
-    assert!(sizes.windows(2).all(|two| (two[1] / two[0]).ln().abs() < 0.35));
+    assert!(
+        sizes
+            .windows(2)
+            .all(|two| (two[1] / two[0]).ln().abs() < 0.35)
+    );
     assert_eq!(*hand.zoom.camera(), on(&calls()));
 }
 

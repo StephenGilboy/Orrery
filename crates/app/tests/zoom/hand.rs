@@ -65,11 +65,8 @@ impl Hand {
         let mut pressed = Pressed::default();
         let mut output = self.context.run_ui(input, |ui| {
             if above > 0.0 {
-                ui.set_height(above);
-                let button = ui.button("Something else");
-                if button.clicked() {
-                    zoom.select(None);
-                }
+                let row = Vec2::new(ui.available_width(), above);
+                ui.allocate_ui(row, |ui| ui.button("Something else"));
             }
             pressed = zoom.show(ui, &BTreeSet::new());
         });
@@ -116,6 +113,13 @@ impl Hand {
     pub fn clicks(&mut self, at: Pos2) -> Pressed {
         self.presses(at);
         self.lets_go(at)
+    }
+
+    /// A click for the focus. A key counts from the frame after the next one on, because egui asks
+    /// only then which keys it is to leave alone.
+    pub fn clicks_for_focus(&mut self, at: Pos2) {
+        self.clicks(at);
+        self.waits();
     }
 
     pub fn types(&mut self, key: Key) -> Pressed {

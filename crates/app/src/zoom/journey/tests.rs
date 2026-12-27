@@ -1,8 +1,6 @@
 //! The expected numbers were worked out with 50 digits by a script, from the formulas as van Wijk
 //! and Nuij write them, which is not how the code has them.
 
-use service::world::{BlockId, FLOOR_DEPTH};
-
 use super::*;
 
 fn camera(x: f64, y: f64, size: f64) -> Camera {
@@ -24,7 +22,10 @@ fn journey(from: [f64; 3], to: [f64; 3]) -> Journey {
 fn assert_at(journey: &Journey, seconds: f64, expected: [f64; 3]) {
     let is = journey.at(seconds);
     for (is, expected) in [is.x, is.y, is.size].into_iter().zip(expected) {
-        assert!((is / expected - 1.0).abs() < 1e-8, "{is} and not {expected}");
+        assert!(
+            (is / expected - 1.0).abs() < 1e-8,
+            "{is} and not {expected}"
+        );
     }
 }
 
@@ -33,16 +34,40 @@ fn it_goes_the_way_of_the_paper() {
     // From one corner to the other, and as far out as it takes to see both.
     let far = journey([10.0, 10.0, 5.0], [90.0, 50.0, 5.0]);
     assert!((far.time() - 1.317_933_150_15).abs() < 1e-9);
-    assert_at(&far, 0.1 * far.time(), [10.345_990_33, 10.172_995_17, 4.479_349_388]);
-    assert_at(&far, 0.25 * far.time(), [13.346_749_31, 11.673_374_65, 2.756_718]);
+    assert_at(
+        &far,
+        0.1 * far.time(),
+        [10.345_990_33, 10.172_995_17, 4.479_349_388],
+    );
+    assert_at(
+        &far,
+        0.25 * far.time(),
+        [13.346_749_31, 11.673_374_65, 2.756_718],
+    );
     assert_at(&far, 0.5 * far.time(), [50.0, 30.0, 1.279_090_348]);
-    assert_at(&far, 0.9 * far.time(), [89.654_009_67, 49.827_004_83, 4.479_349_388]);
+    assert_at(
+        &far,
+        0.9 * far.time(),
+        [89.654_009_67, 49.827_004_83, 4.479_349_388],
+    );
     // In to one side.
     let near = journey([50.0, 30.0, 1.0], [27.5, 12.5, 20.0]);
     assert!((near.time() - 1.035_397_265_4).abs() < 1e-9);
-    assert_at(&near, 0.25 * near.time(), [36.860_530_22, 19.780_412_39, 1.452_694_401]);
-    assert_at(&near, 0.5 * near.time(), [28.571_428_57, 13.333_333_33, 4.064_766_008]);
-    assert_at(&near, 0.75 * near.time(), [27.578_682_57, 12.561_197_55, 12.129_519_05]);
+    assert_at(
+        &near,
+        0.25 * near.time(),
+        [36.860_530_22, 19.780_412_39, 1.452_694_401],
+    );
+    assert_at(
+        &near,
+        0.5 * near.time(),
+        [28.571_428_57, 13.333_333_33, 4.064_766_008],
+    );
+    assert_at(
+        &near,
+        0.75 * near.time(),
+        [27.578_682_57, 12.561_197_55, 12.129_519_05],
+    );
 }
 
 #[test]
@@ -54,7 +79,7 @@ fn it_takes_no_less_than_a_third_of_a_second_and_no_more_than_two() {
     assert_eq!(long.time(), 2.2);
     assert_at(&long, 0.55, [5.000_941_996, 5.000_523_331, 177.336_917_1]);
     assert_at(&long, 1.1, [70.454_545_45, 41.363_636_36, 1.290_468_512]);
-    assert_at(&long, 1.98, [94.999_999_18, 54.999_999_55, 4819.187_858]);
+    assert_at(&long, 1.98, [94.999_999_18, 54.999_999_55, 4_819.187_858]);
 }
 
 #[test]
@@ -96,9 +121,9 @@ fn change(one: [f64; 3], other: [f64; 3]) -> f64 {
 fn outermost(ten: &[Place], camera: &Camera, is_deep: bool) -> [f64; 3] {
     let places = if is_deep { ten } else { &[] };
     let (at, scale) = outwards(places, [camera.x, camera.y]);
-    let width = places.last().map_or(FLOOR_WIDTH, |it| {
-        it.width / it.floor().scale
-    });
+    let width = places
+        .last()
+        .map_or(FLOOR_WIDTH, |it| it.width / it.floor().scale);
     [at[0], at[1], width * scale / camera.size]
 }
 
@@ -112,10 +137,10 @@ fn ten_floors_deep_both_ends_are_exact_and_nothing_jumps() {
     assert_eq!(journey.at(journey.time()), camera(80.0, 40.0, 1.0));
     assert_eq!(journey.at(99.0), camera(80.0, 40.0, 1.0));
     let mut last = start.clone();
-    for i in 1..=400 {
-        let next = journey.at(journey.time() * f64::from(i) / 400.0);
+    for i in 1..=20_000 {
+        let next = journey.at(journey.time() * f64::from(i) / 20_000.0);
         let [one, other] = [&last, &next].map(|it| outermost(&ten, it, it.on == start.on));
-        assert!(change(one, other) < 0.5, "{i}: {one:?} {other:?}");
+        assert!(change(one, other) < 0.01, "{i}: {one:?} {other:?}");
         last = next;
     }
 

@@ -104,7 +104,7 @@ fn nothing_is_told_while_no_reader_asks() {
             context.enable_accesskit();
         }
         let mut zoom = zoom(&OF_565, on("system:"), Side::Head);
-        let output = context.run_ui(input.clone(), |ui| zoom.show(ui, &BTreeSet::new()));
+        let output = context.run_ui(input.clone(), |ui| drop(zoom.show(ui, &BTreeSet::new())));
         let has_tree = output.platform_output.accesskit_update.is_some();
         output.drop_without_applying_deltas();
         assert_eq!(has_tree, is_asked);
