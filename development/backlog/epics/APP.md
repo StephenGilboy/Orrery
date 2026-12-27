@@ -28,19 +28,25 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 ## Later chunks
 
-A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026; what his walk can change is marked in the stories. Open questions are in `requirements/open-questions.md`.
+A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026. Open questions are in `requirements/open-questions.md`.
 
 ### Zoom 1: into a function
 
 | Story | Outcome | Depends on |
 | --- | --- | --- |
-| [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols. Waits for Stephen’s walk of #565 | APP-0012, SVC-0009 |
+| [APP-0019](../stories/APP-0019-the-levels-of-the-zoom.md) | The System, its Applications, Files and Functions, each with its look | APP-0012, SVC-0010 |
+| [APP-0020](../stories/APP-0020-in-and-out.md) | One click goes in, Escape goes out, and you see where you are | APP-0019 |
+| [APP-0021](../stories/APP-0021-the-zoom-in-the-window.md) | The zoom takes the place of Strata in the window | APP-0020 |
+| [APP-0022](../stories/APP-0022-the-code-of-where-you-are.md) | The code of the Function you are in, changed or not | APP-0021 |
+| [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols of the steps inside a Function | APP-0019, SVC-0009 |
+| [APP-0023](../stories/APP-0023-into-a-function.md) | From the map into a Function and its steps | APP-0013, APP-0021 |
+| [APP-0024](../stories/APP-0024-the-tour-on-the-map.md) | Claude moves the map, and leaves a Tour | APP-0022, APP-0023, SVC-0011 |
 
-Still chunks:
+### After the gate of Zoom 1: notes beside the code
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
-| The zoom | APP | One camera move from the System into a Function and back, with the way you came in view | It replaces the three Plates of slice 1a. Colours, labels and the accessibility work carry over. A mouse has to be able to move the zoomed map sideways, not only turn it (FU-0086). The names of Plates go with the Plates (FU-0089) | What Stephen’s walk of #565 says about the camera. How a drag turns and how it moves |
+| Notes beside the code | APP | You write a question for Claude or a note for the backlog beside code, and Claude's answer stands there. It needs the state file, the service and two or three tools of the Narrator too | D-135, and `development/design/comments-on-code.md` | How you point at code on the map of Zoom 1, and what the second walk says |
 
 ### Milestone 1b: show what it reaches
 

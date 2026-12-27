@@ -1,6 +1,6 @@
 # Comments on code: a proposal
 
-Written on Dec 26, 2026, after the walk of #565. Nothing here is decided. The last part has what only Stephen can choose.
+Written on Dec 26, 2026, after the walk of #565. The same day Stephen chose A for the questions. D-135 has that and the defaults for the rest, and counts where this page differs.
 
 ## What it would be
 
@@ -43,7 +43,7 @@ With A the link carries only that one sentence. The question and the place are r
 - The tool that reads the questions must give Claude your words marked as yours and the code marked as content. A comment in the code must not be able to pass for a question of yours.
 - Lines move when a pull request gets another commit. A note is about one pair of commits and stays with it.
 
-## What is Stephen's to choose
+## What was Stephen's to choose
 
 1. How a question reaches Claude: A, B or C.
 2. Where a note for the backlog goes: A or B.
