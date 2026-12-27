@@ -1203,16 +1203,21 @@ mod diff {
     }
 
     /// Which Files of the Step were read in full. The hidden ones and those beyond the limit say so
-    /// too.
+    /// too, and one that was moved says it at its new path, whichever side it is about.
     #[test]
     fn each_file_says_whether_its_code_was_read_in_full() {
+        let long = "// The same in both, so that a moved File is seen as one.\n".repeat(9);
+        let broken = format!("fn c() {{}}\n)\n{long}");
+        let sound = format!("fn c() {{}}\n{long}");
         let base = [
             FixtureFile::file("a.rs", "fn a() {}\n"),
             FixtureFile::file("b.rs", "fn b() {}\n)\n"),
+            FixtureFile::file("old.rs", &broken),
         ];
         let head = [
             FixtureFile::file("a.rs", "fn a2() {}\n"),
             FixtureFile::file("b.rs", "fn b2() {}\n"),
+            FixtureFile::file("moved.rs", &sound),
         ];
         let (fixture, ends) = change(&base, &head);
         let world = World::at(&fixture, &ends.head);
@@ -1224,7 +1229,8 @@ mod diff {
             let files = files.map(|file| (file.path.to_string(), file.is_read_in_full));
             files.collect::<Vec<_>>()
         };
-        let expected = [("a.rs".to_owned(), true), ("b.rs".to_owned(), false)];
+        let expected = [("a.rs", true), ("b.rs", false), ("moved.rs", false)];
+        let expected = expected.map(|(path, is_in_full)| (path.to_owned(), is_in_full));
         assert_eq!(read(&[], u64::MAX), expected);
         assert_eq!(read(&[], 0), expected);
         let diff = world.diff(1, &[], Extent::Context).unwrap();
