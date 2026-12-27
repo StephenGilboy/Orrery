@@ -1,4 +1,6 @@
+use std::collections::BTreeMap;
 use std::ops::Range;
+use std::ptr;
 use std::sync::Arc;
 
 use super::hide::Marked;
@@ -120,6 +122,40 @@ pub(super) fn pick(lines: &[Marked<'_>], extent: Extent) -> Vec<LineRun> {
         }
     }
     let picked = ranges.into_iter().filter_map(|range| lines.get(range));
+    picked.map(run).collect()
+}
+
+/// The same for each change by itself, one change after the other in the order of their first line.
+/// No run goes past a line of another change.
+pub(super) fn pick_by_change(lines: &[Marked<'_>]) -> Vec<LineRun> {
+    let mut changes: Vec<Vec<Range<usize>>> = Vec::new();
+    // By where the id is, which all lines of a change share. To compare two ids can take as long
+    // as a path is.
+    let mut places: BTreeMap<*const BlockId, usize> = BTreeMap::new();
+    for (at, line) in lines.iter().enumerate() {
+        let Some(change) = line.mark.change() else {
+            continue;
+        };
+        let (above, below) = lines.split_at(at);
+        let around = |line: &&Marked<'_>| !line.mark.is_change();
+        let above = above.iter().rev().take(CONTEXT_LINES);
+        let start = at - above.take_while(around).count();
+        let below = below.iter().skip(1).take(CONTEXT_LINES);
+        let end = at + 1 + below.take_while(around).count();
+        let place = *places.entry(ptr::from_ref(change)).or_insert(changes.len());
+        if place == changes.len() {
+            changes.push(Vec::new());
+        }
+        let Some(ranges) = changes.get_mut(place) else {
+            continue;
+        };
+        match ranges.last_mut() {
+            Some(last) if start <= last.end => last.end = end,
+            _ => ranges.push(start..end),
+        }
+    }
+    let ranges = changes.into_iter().flatten();
+    let picked = ranges.filter_map(|range| lines.get(range));
     picked.map(run).collect()
 }
 

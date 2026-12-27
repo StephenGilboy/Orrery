@@ -65,6 +65,10 @@ pub fn diff_lines_by_change(
     base: &[u8],
     head: &[u8],
 ) -> Result<Vec<LineRun>, LinesError> {
-    let _ = (file, base, head);
-    Ok(Vec::new())
+    if file.change().hunks().is_empty() {
+        return Ok(Vec::new());
+    }
+    let lines = order::in_order(file.change(), base, head)?;
+    let lines = hide::hide(lines, file, &BTreeSet::new());
+    Ok(runs::pick_by_change(&lines))
 }
