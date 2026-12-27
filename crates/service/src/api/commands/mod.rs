@@ -56,7 +56,7 @@ impl Service {
     }
 
     /// Moves the Marker, sets or clears Understood, or sets Narration, on the Pull request with
-    /// this id. Gives the new state.
+    /// this id. Gives the new state. A Tour is refused until SVC-0011.
     ///
     /// If it can't be stored it is refused, but for a move of the Marker, whose place is then
     /// forgotten at the end.
@@ -66,6 +66,9 @@ impl Service {
         command: Command,
     ) -> Result<PullRequestState, CommandError> {
         self.run(name_of(&command), |outcome| {
+            if matches!(command, Command::SetTour { .. }) {
+                return Err(CommandError::NoToursYet);
+            }
             let mut turn = self.turn();
             let state = self.pull_request().filter(|state| state.id() == of);
             let mut state = state.ok_or(CommandError::NotOpen)?;
@@ -171,6 +174,7 @@ fn name_of(command: &Command) -> &'static str {
         Command::SetUnderstood(_) => "set_understood",
         Command::ClearUnderstood(_) => "clear_understood",
         Command::SetNarration { .. } => "set_narration",
+        Command::SetTour { .. } => "set_tour",
     }
 }
 
