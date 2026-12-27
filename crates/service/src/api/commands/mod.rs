@@ -58,6 +58,8 @@ impl Service {
     /// Moves the Marker, sets or clears Understood, or sets Narration, on the Pull request with
     /// this id. Gives the new state. A Tour is refused until SVC-0011.
     ///
+    /// The Files that Annotations name are read before anything is locked.
+    ///
     /// If it can't be stored it is refused, but for a move of the Marker, whose place is then
     /// forgotten at the end.
     pub fn walk(
@@ -65,10 +67,21 @@ impl Service {
         of: &PullRequestId,
         command: Command,
     ) -> Result<PullRequestState, CommandError> {
+        self.walk_with(of, command, || ())
+    }
+
+    /// The same with something to do before each File is read, so that a test can hold it back.
+    fn walk_with(
+        &self,
+        of: &PullRequestId,
+        command: Command,
+        reading: impl Fn(),
+    ) -> Result<PullRequestState, CommandError> {
         self.run(name_of(&command), |outcome| {
             if matches!(command, Command::SetTour { .. }) {
                 return Err(CommandError::NoToursYet);
             }
+            self.check_annotations(of, &command, reading)?;
             let mut turn = self.turn();
             let state = self.pull_request().filter(|state| state.id() == of);
             let mut state = state.ok_or(CommandError::NotOpen)?;
@@ -190,6 +203,7 @@ fn now() -> EventTime {
 #[cfg(test)]
 #[cfg(feature = "fixtures")]
 mod tests {
+    use std::cell::Cell;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -198,7 +212,10 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
+    use core_rules::model::Side;
+
     use super::*;
+    use crate::api::{AnnotationDraft, StepNumber};
     use crate::fixtures::PullRequestFixture;
     use crate::folder::DataFolder;
     use crate::open::open_pull_request;
@@ -436,6 +453,61 @@ mod tests {
             assert!(repository.join().unwrap() < end);
             assert!(pull_request.join().unwrap() < end);
         });
+    }
+
+    /// Eight Annotations on both sides of one File, and this before each time it is read.
+    fn annotated(world: &World, reading: impl Fn()) -> Result<PullRequestState, CommandError> {
+        let sides = [Side::Base, Side::Head, Side::Head, Side::Base];
+        let one = |side| AnnotationDraft {
+            side,
+            path: "crates/lending/src/loans.rs".to_owned(),
+            first: 1,
+            last: 1,
+            part: None,
+            words: "Why.".to_owned(),
+        };
+        let command = Command::SetNarration {
+            step: StepNumber::FIRST,
+            text: "What for.".to_owned(),
+            annotations: sides.into_iter().cycle().take(8).map(one).collect(),
+            by: "n".to_owned(),
+        };
+        let id = PullRequestId {
+            base: world.other.base.clone(),
+            head: world.other.head.clone(),
+        };
+        world.service.walk_with(&id, command, reading)
+    }
+
+    #[test]
+    fn each_side_of_a_file_is_read_once_for_its_annotations_and_nothing_is_locked_meanwhile() {
+        let world = World::new();
+        world.open_other();
+        let before = world.service.open_pull_request(&world.other.head).unwrap();
+        let reads = Cell::new(0);
+        let after = annotated(&world, || {
+            reads.set(reads.get() + 1);
+            assert!(world.service.0.turn.try_lock().is_ok());
+            assert!(world.service.0.shown.try_lock().is_ok());
+            assert_eq!(world.service.pull_request().as_ref(), Some(&before));
+        });
+        assert_eq!(reads.get(), 2);
+        let after = after.unwrap();
+        assert_ne!(after, before);
+        assert_eq!(world.service.pull_request(), Some(after));
+    }
+
+    #[test]
+    fn if_something_else_is_opened_while_a_file_is_read_the_narration_is_refused() {
+        let world = World::new();
+        world.open_other();
+        let open = || world.service.open_pull_request(&world.other.head).unwrap();
+        open();
+        let given = annotated(&world, || world.open_one(|| ()).unwrap());
+        assert_eq!(given, Err(CommandError::NotOpen));
+        assert_eq!(world.service.pull_request(), None);
+        world.open_other();
+        assert_eq!(open().walkthrough.steps()[0].narration(), None);
     }
 
     #[test]

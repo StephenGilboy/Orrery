@@ -186,7 +186,9 @@ impl From<CommandError> for Refusal {
             CommandError::Refused(WalkError::NarrationTooLong { .. }) => Reason::NarrationTooLong,
             // The others are about stored events, Annotations and Tours, and no message has either
             // of those yet.
-            CommandError::Refused(_) | CommandError::NoToursYet => Reason::Failed,
+            CommandError::Refused(_) | CommandError::Unread(_) | CommandError::NoToursYet => {
+                Reason::Failed
+            }
         };
         let words = error.to_string();
         Self { reason, words }

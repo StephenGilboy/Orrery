@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::narration::characters_of;
-use crate::model::{LineCount, LineRange, RepoPath, Side};
+use crate::change::lines::line_text;
+use crate::model::{FileChange, LineCount, LineRange, RepoPath, Side};
+use crate::steps::ChangedFile;
 
 /// Lines of a File that follow each other, in one of the two Commits. Whether the File has them
 /// isn't known here.
@@ -14,6 +16,35 @@ pub struct Lines {
     pub path: RepoPath,
     /// Which lines.
     pub range: LineRange,
+}
+
+impl Lines {
+    /// Whether this is the File that they are in, by its path on their side. A deleted File is
+    /// found in the head too, where it has no lines.
+    pub fn is_of(&self, file: &FileChange) -> bool {
+        let path = match self.side {
+            Side::Base => file.base_path(),
+            Side::Head => Some(file.path()),
+        };
+        path == Some(&self.path)
+    }
+
+    /// The place of their File among those of a Step. None if the Step doesn't have it, or if no
+    /// line of it changed (D-159).
+    pub fn file_in(&self, files: &[ChangedFile]) -> Option<usize> {
+        let mut changes = files.iter().map(ChangedFile::change);
+        changes.position(|change| !change.hunks().is_empty() && self.is_of(change))
+    }
+}
+
+/// Which characters of a line are meant, both counted from 1. A character is one Unicode scalar
+/// value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Characters {
+    /// The first of them.
+    pub first: usize,
+    /// The last, which can be the first.
+    pub last: usize,
 }
 
 /// A few lines of a File with a sentence or two on what they do, as part of a
@@ -82,6 +113,41 @@ impl Annotation {
     /// What it says.
     pub fn words(&self) -> &str {
         &self.words
+    }
+
+    /// Where its part is in its line. None if it has no part. Takes the bytes that its File has
+    /// on its side.
+    ///
+    /// Refuses lines that aren't all there, and a part that isn't in the line or is there more
+    /// than once, also if the two share characters. The line is compared as a diff has it: without
+    /// its newline, and with replacement characters for bytes that are not UTF-8 (D-159).
+    pub fn stands_in(&self, file: &[u8]) -> Result<Option<Characters>, AnnotationError> {
+        let range = self.lines.range;
+        let own = file.split_inclusive(|byte| *byte == b'\n');
+        let mut own = own.skip(range.first().get() as usize - 1);
+        let line = own.next().ok_or(AnnotationError::NotInStep)?;
+        let more = (range.last().get() - range.first().get()) as usize;
+        if own.take(more).count() < more {
+            return Err(AnnotationError::NotInStep);
+        }
+        let Some(part) = &self.part else {
+            return Ok(None);
+        };
+        let line = line_text(line);
+        let (before, from) = line
+            .find(part)
+            .and_then(|at| line.split_at_checked(at))
+            .ok_or(AnnotationError::PartNotOnce)?;
+        let mut after = from.chars();
+        after.next();
+        if after.as_str().contains(part) {
+            return Err(AnnotationError::PartNotOnce);
+        }
+        let before = before.chars().count();
+        Ok(Some(Characters {
+            first: before + 1,
+            last: before + part.chars().count(),
+        }))
     }
 }
 
@@ -156,4 +222,10 @@ pub enum AnnotationError {
         /// How many it has.
         characters: usize,
     },
+    /// Its lines are all there, in a File of the Step that has changed lines.
+    #[error("its lines are not all in a File that this Step changes")]
+    NotInStep,
+    /// The part, if there is one, is in its line once.
+    #[error("its part of a line is not there, or more than once")]
+    PartNotOnce,
 }

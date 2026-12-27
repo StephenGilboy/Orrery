@@ -2,6 +2,9 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
 
+#[path = "commands/annotations.rs"]
+mod annotations;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -22,7 +25,7 @@ use service::api::{
     Command, CommitId, Narration, Progress, PullRequestId, PullRequestState, Recent, RepoError,
     Service, StepNumber, WalkError, Walkthrough,
 };
-use service::fixtures::{PullRequestFixture, files_of_head};
+use service::fixtures::{PullRequestFixture, files_of_base, files_of_head};
 use service::folder::DataFolder;
 use service::open::{OpenError, OpenWarning, open_pull_request, open_pull_request_with};
 use service::snapshot::Limits;

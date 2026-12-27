@@ -380,9 +380,8 @@ mod in_a_step {
 
     #[test]
     fn a_file_without_changed_lines_isnt_found() {
-        let without = |at: &str, status, content| {
-            FileChange::new(path(at), status, content, vec![]).unwrap()
-        };
+        let without =
+            |at: &str, status, content| FileChange::new(path(at), status, content, vec![]).unwrap();
         let from = path("src/old.rs");
         let files = files(vec![
             without("src/a.rs", FileStatus::Modified, Content::Binary),
@@ -553,7 +552,10 @@ mod looked_at {
         let expected = (refused(2, gone()), vec!["a".to_owned(), "gone".to_owned()]);
         assert_eq!(check("Text.", drafts, says), expected);
         let drafts = vec![draft("a"), draft(""), draft("gone")];
-        let expected = (refused(2, AnnotationError::EmptyWords), vec!["a".to_owned()]);
+        let expected = (
+            refused(2, AnnotationError::EmptyWords),
+            vec!["a".to_owned()],
+        );
         assert_eq!(check("Text.", drafts, says), expected);
         let drafts = vec![draft("unread"), draft("gone")];
         let expected = (Err(Ended::Unread), vec!["unread".to_owned()]);
@@ -625,7 +627,10 @@ mod security {
             let error = given.stands_in(b"s3cr3t, s3cr3t").unwrap_err();
             assert_eq!(error, why);
             for words in [error.to_string(), format!("{error:?}")] {
-                assert!(!words.contains("s3cr3t") && !words.contains("7777"), "{words}");
+                assert!(
+                    !words.contains("s3cr3t") && !words.contains("7777"),
+                    "{words}"
+                );
             }
         }
     }
