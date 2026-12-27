@@ -3,6 +3,8 @@
 
 use service::api::commands::CommandError;
 use service::api::{ChangeInFile, ChangedPart, FileStatus, LineCount, NoHunks, RepoPath};
+use service::open::Summary;
+use service::steps::StepNumber;
 
 use crate::strata::words::edited;
 
@@ -15,6 +17,48 @@ pub(crate) fn count(number: u64, of: &str) -> String {
 /// How many lines are new and how many are gone, such as `+10 −14`.
 pub(super) fn lines(added: LineCount, removed: LineCount) -> String {
     format!("+{} −{}", added.get(), removed.get())
+}
+
+/// How much changed in all, and how many Files there are of each Kind that has any.
+pub(super) fn totals(summary: &Summary) -> String {
+    let kinds = [
+        ("code", summary.code),
+        ("tests", summary.tests),
+        ("paper trail", summary.paper_trail),
+    ];
+    let all = kinds.map(|(_, totals)| totals);
+    let files = all.iter().map(|totals| totals.files.get()).sum();
+    let added = all.iter().map(|totals| totals.added).sum();
+    let removed = all.iter().map(|totals| totals.removed).sum();
+    let there = kinds.iter().filter(|(_, totals)| totals.files.get() > 0);
+    let there = there.map(|(name, totals)| format!("{} of {name}", totals.files.get()));
+    let there: Vec<_> = there.collect();
+    let files = count(files, "file");
+    format!("{files}, {}: {}", lines(added, removed), there.join(", "))
+}
+
+/// In the view of a Pull request whose message has a title alone.
+pub(super) const NO_DESCRIPTION: &str = "This pull request has no description.";
+
+/// Under a message that is too long.
+pub(super) fn not_shown(missing: usize) -> String {
+    let mut number = missing.to_string();
+    for at in (1..number.len()).rev() {
+        if (number.len() - at) % 4 == 3 {
+            number.insert(at, ',');
+        }
+    }
+    let (more, are) = if missing == 1 {
+        ("", "is")
+    } else {
+        ("s", "are")
+    };
+    format!("{number} more character{more} {are} not shown.")
+}
+
+/// On the buttons that lead from the view to the map and the diff.
+pub(super) fn go_to(step: StepNumber) -> String {
+    format!("Go to step {step}")
 }
 
 /// On the button that leads to the problems, which are those of the whole Repository (D-112).

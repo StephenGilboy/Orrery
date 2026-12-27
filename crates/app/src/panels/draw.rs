@@ -60,6 +60,8 @@ pub(crate) fn focus_ring_at(ui: &Ui, response: &Response, around: Rect) {
 pub(crate) enum Look {
     Main,
     Other,
+    /// What it stands for is shown now.
+    On,
     /// It does nothing, but keeps the focus if it has it.
     Dim,
 }
@@ -69,10 +71,30 @@ pub(super) const SMALL: f32 = 24.0;
 /// The height of the letters of a small button, and what is free beside them.
 const IN_SMALL: (f32, f32) = (13.0, 20.0);
 
+/// What is free beside the letters of a button, on both sides together.
+pub(super) const BESIDE: f32 = 28.0;
+
 /// A button with this name, which can show other words. A press while it is dim is none.
 pub(crate) fn button(ui: &mut Ui, name: &str, shown: &str, look: Look) -> Response {
+    button_beside(ui, name, shown, look, BESIDE)
+}
+
+/// The same with so much free beside its letters.
+pub(super) fn button_beside(
+    ui: &mut Ui,
+    name: &str,
+    shown: &str,
+    look: Look,
+    beside: f32,
+) -> Response {
     let text = |color| plain(shown, look::text(14.0), color);
-    button_with(ui, name, text, look, |text| text + vec2(28.0, 20.0))
+    button_with(ui, name, text, look, |text| text + vec2(beside, 20.0))
+}
+
+/// How wide the letters of a button are.
+pub(super) fn button_letters(ui: &Ui, shown: &str) -> f32 {
+    let text = plain(shown, look::text(14.0), look::TEXT);
+    ui.painter().layout_job(text).size().x
 }
 
 /// A button that is no higher than a row of text needs.
@@ -165,6 +187,7 @@ fn button_with(
     let (fill, line, color) = match look {
         Look::Main => (look::MAIN_BUTTON, look::MAIN_BUTTON, look::PANE),
         Look::Other => (look::PANE, look::SECONDARY_TEXT, look::TEXT),
+        Look::On => (look::TEXT, look::TEXT, look::PANE),
         Look::Dim => (look::TILE, look::TILE, look::SECONDARY_TEXT),
     };
     let galley = ui.painter().layout_job(text(color));

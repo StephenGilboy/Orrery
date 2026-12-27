@@ -3,6 +3,7 @@
 //! They show what they are given and ask for what you want. Neither they nor the window wait for
 //! an answer (D-95).
 
+mod about;
 mod bar;
 mod choice;
 mod diff;
@@ -26,6 +27,7 @@ use service::map::BlockId;
 use service::steps::StepNumber;
 
 use crate::look;
+use about::About;
 use choice::Choice;
 use diff::Pressed;
 use explanation::Explanation;
@@ -69,6 +71,7 @@ pub struct Panes {
     fonts: Fonts,
     steps: StepsPane,
     diff: DiffPane,
+    about: About,
 }
 
 /// What each font can draw.
@@ -100,6 +103,21 @@ struct StepsPane {
     held: Option<Option<Command>>,
     /// All of it that can have the focus.
     stops: Vec<Id>,
+    view: View,
+}
+
+/// Whether the view of the description was there. What depends on it goes by what you saw when
+/// you pressed (D-141).
+#[derive(Default)]
+struct View {
+    /// When the pane was drawn last. None before that.
+    seen: Option<bool>,
+    /// The same as it was when the mouse button went down, until it is let go.
+    held: Option<Option<bool>>,
+    /// Whether Right put it away and is still down.
+    is_right_spent: bool,
+    /// The same for Escape.
+    is_escape_spent: bool,
 }
 
 /// What the diff pane keeps from one frame to the next.
@@ -197,6 +215,7 @@ impl Panes {
             stops: Vec::new(),
         };
         Self {
+            about: About::new(&state),
             state,
             is_waiting: false,
             going: None,
@@ -242,8 +261,8 @@ impl Panes {
         let is_moved = marker != before;
         let going = self.going.take_if(|going| going.is_done || is_moved);
         if is_moved {
-            self.steps.seen = None;
-            self.steps.held = self.steps.held.take().map(|_| None);
+            self.about.is_there = false;
+            self.forget_understood();
             self.diff.choice = Choice::all_of(&self.state);
             self.diff.target = None;
             self.diff.kept = None;
@@ -253,6 +272,18 @@ impl Panes {
         let going = going.filter(|going| going.to == marker)?;
         self.select(&going.block);
         Some(going.block)
+    }
+
+    /// What was drawn on `Understood` doesn't count any more.
+    fn forget_understood(&mut self) {
+        self.steps.seen = None;
+        self.steps.held = self.steps.held.take().map(|_| None);
+    }
+
+    /// Whether the description of the Pull request is shown, which has the room of the map and the
+    /// diff then (D-127).
+    pub fn is_about(&self) -> bool {
+        self.about.is_there
     }
 
     /// Whether the whole of each File is shown, and not only the lines near a change.
@@ -345,16 +376,82 @@ impl Panes {
     /// you want to see the problems of the Repository, which the window has.
     #[must_use]
     pub fn show_steps(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> bool {
+        self.take_escape(ui);
+        let view = &mut self.steps.view;
+        view.is_right_spent &= ui.input(|input| input.key_down(Key::ArrowRight));
         for key in keys(ui, &self.steps.stops) {
             if !self.walks(key, ask) {
                 self.steps.scroll.press(key);
             }
         }
+        self.hold_escape(ui, &self.steps.stops);
         let pressed = steps::show(self, ui);
+        if let Some(is_there) = pressed.about {
+            self.about.is_there = is_there;
+            if is_there {
+                self.forget_understood();
+            }
+        }
         for command in pressed.commands {
             self.send(ask, command);
         }
         pressed.is_problems
+    }
+
+    /// Draws the title and the description of the Pull request in all the room there is, and takes
+    /// its keys. Only while [`Self::is_about`] is so. It asks for the diff of the current Step, so
+    /// that it is there when the view goes.
+    pub fn show_about(&mut self, ui: &mut Ui, ask: &mut dyn Ask) {
+        self.ask_if_due(ask);
+        for key in keys(ui, &self.about.stops) {
+            if !self.walks(key, ask) {
+                self.about.press(key);
+            }
+        }
+        let focused = ui.memory(|memory| memory.focused());
+        if focused.is_some_and(|id| self.about.stops.contains(&id)) {
+            self.hold_escape(ui, &self.about.stops);
+        }
+        if about::show(self, ui) {
+            self.about.is_there = false;
+        }
+    }
+
+    /// Puts the view of the description away at the first press of Escape, wherever the focus is.
+    fn take_escape(&mut self, ui: &Ui) {
+        let is_press = |event: &Event| {
+            matches!(event, Event::Key { key: Key::Escape, pressed: true, repeat: false, modifiers, .. }
+                if !modifiers.any())
+        };
+        let (is_pressed, is_down) = ui.input(|input| {
+            let is_pressed = input.events.iter().any(is_press);
+            (is_pressed, input.key_down(Key::Escape))
+        });
+        let is_away = self.about.is_there && is_pressed;
+        if is_away {
+            self.about.is_there = false;
+        }
+        let view = &mut self.steps.view;
+        view.is_escape_spent = is_down && (view.is_escape_spent || is_away);
+    }
+
+    /// egui takes the focus away with Escape. Not while that is for the view.
+    fn hold_escape(&self, ui: &Ui, stops: &[Id]) {
+        if !self.about.is_there && !self.steps.view.is_escape_spent {
+            return;
+        }
+        let Some(focused) = ui.memory(|memory| memory.focused()) else {
+            return;
+        };
+        // As `keys` has it for what is in the pane.
+        let is_in_pane = stops.contains(&focused);
+        let filter = EventFilter {
+            horizontal_arrows: is_in_pane,
+            vertical_arrows: is_in_pane,
+            escape: true,
+            ..EventFilter::default()
+        };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(focused, filter));
     }
 
     /// Draws the diff of the current Step in all the room there is, and takes its keys. It asks
@@ -439,10 +536,22 @@ impl Panes {
 
     /// Goes to another Step if it is a key for that.
     fn walks(&mut self, key: Key, ask: &mut dyn Ask) -> bool {
+        if !matches!(key, Key::ArrowLeft | Key::ArrowRight) {
+            return false;
+        }
+        let view = &mut self.steps.view;
+        if view.seen == Some(true) || self.about.is_there {
+            // If it came or went since then, the key was meant for what was there.
+            if view.seen == Some(true) && key == Key::ArrowRight {
+                self.about.is_there = false;
+                view.is_right_spent = true;
+            }
+            return true;
+        }
         let to = match key {
-            Key::ArrowLeft => self.back(),
+            Key::ArrowRight if view.is_right_spent => None,
             Key::ArrowRight => self.next(),
-            _ => return false,
+            _ => self.back(),
         };
         if let Some(command) = to {
             self.send(ask, command);

@@ -43,13 +43,10 @@ enum Run {
 
 impl Diagnostics {
     pub(super) fn new(asked: Asked) -> Self {
-        // egui remembers how far down the ones before were.
-        let mut scroll = Scroll::default();
-        scroll.back_to_top();
         Self {
             asked,
             run: Run::Reading,
-            scroll,
+            scroll: Scroll::default(),
         }
     }
 

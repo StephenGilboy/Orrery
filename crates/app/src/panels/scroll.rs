@@ -11,13 +11,25 @@ const ROWS: f32 = 3.0;
 const AGAIN: f32 = 2.0;
 
 /// How far a pane is scrolled down, as it was last drawn, and where it goes next.
-#[derive(Default)]
 pub(crate) struct Scroll {
     offset: f32,
     /// The offset at the end.
     end: f32,
     height: f32,
     next: Option<f32>,
+}
+
+/// At the top. egui knows a pane by its name, and would go on where the last one with it was, such
+/// as that of another Pull request.
+impl Default for Scroll {
+    fn default() -> Self {
+        Self {
+            offset: 0.0,
+            end: 0.0,
+            height: 0.0,
+            next: Some(0.0),
+        }
+    }
 }
 
 impl Scroll {

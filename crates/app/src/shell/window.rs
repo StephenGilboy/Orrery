@@ -130,6 +130,29 @@ pub(super) fn show(
     }
     let [steps, map, diff] = places(below);
     let is_problems = window.panes.show_steps(&mut pane(ui, steps, "steps"), ask);
+    if window.panes.is_about() {
+        let mut place = pane(ui, map.union(diff), "about");
+        window.panes.show_about(&mut place, ask);
+    } else {
+        show_map_and_diff(window, ui, map, diff, ask);
+    }
+    shell.is_whole_file = window.panes.is_whole_file();
+    if draw::is_pressed(ui, &diagnostics) || is_problems {
+        Some(Press::ToDiagnostics)
+    } else {
+        // `Close` was in its place, and the key can still be down.
+        draw::is_pressed(ui, &another).then_some(Press::ToList)
+    }
+}
+
+/// Draws the two, each of which leads to the other (D-111).
+fn show_map_and_diff(
+    window: &mut Window,
+    ui: &mut Ui,
+    map: Rect,
+    diff: Rect,
+    ask: &mut dyn AskShell,
+) {
     let pressed = window
         .map
         .show(&mut pane(ui, map, "map"), window.panes.hidden());
@@ -151,13 +174,6 @@ pub(super) fn show(
     if let Some(change) = window.panes.show_diff(&mut place, selected, ask) {
         // The next frame draws it on the map. It is no press there, so the diff stays.
         window.map.select(&change);
-    }
-    shell.is_whole_file = window.panes.is_whole_file();
-    if draw::is_pressed(ui, &diagnostics) || is_problems {
-        Some(Press::ToDiagnostics)
-    } else {
-        // `Close` was in its place, and the key can still be down.
-        draw::is_pressed(ui, &another).then_some(Press::ToList)
     }
 }
 
