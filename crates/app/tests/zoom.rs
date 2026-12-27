@@ -3,6 +3,8 @@
 
 #[path = "zoom/by_hand.rs"]
 mod by_hand;
+#[path = "zoom/empty.rs"]
+mod empty;
 #[path = "zoom/names.rs"]
 mod names;
 #[path = "zoom/pins.rs"]
@@ -16,6 +18,7 @@ use std::sync::{Arc, LazyLock};
 use app::look;
 use app::zoom::{Camera, Zoom};
 use by_hand::{Solid, solids};
+use core_rules::model::GroupKind;
 use core_rules::world::World;
 use egui::epaint::{ColorMode, PathShape};
 use egui::{Color32, Context, Mesh, Pos2, RawInput, Rect, Shape, Vec2, pos2, vec2};
