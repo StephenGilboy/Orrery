@@ -18,6 +18,9 @@
 //! brackets. `~` stands between two runs.
 #![cfg(test)]
 
+#[path = "hidden_changes/by_change.rs"]
+mod by_change;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -824,11 +827,55 @@ mod any_file {
         given
     }
 
+    /// The runs of one change: its rows, and each kept one from which a row of it is at most three
+    /// steps away over kept ones alone.
+    fn expected_under(ordered: &[(&Owned, u32, u32)], change: &str) -> Vec<String> {
+        let is_own = |row: &Owned| row.mark != '=' && row.change() == change;
+        let mut given = vec![];
+        let mut last_given = None;
+        for (at, (row, old, new)) in ordered.iter().enumerate() {
+            let leads_there = |way: &mut dyn Iterator<Item = &(&Owned, u32, u32)>| {
+                let first = way.take(3).find(|(row, ..)| row.mark != '=');
+                first.is_some_and(|(row, ..)| is_own(row))
+            };
+            let is_near = row.mark == '='
+                && (leads_there(&mut ordered[at + 1..].iter())
+                    || leads_there(&mut ordered[..at].iter().rev()));
+            if !is_own(row) && !is_near {
+                continue;
+            }
+            if last_given.is_some_and(|last| last + 1 < at) {
+                given.push("~".to_owned());
+            }
+            last_given = Some(at);
+            given.push(match row.mark {
+                '=' => format!("{old} {new}  {}", row.text),
+                '-' => format!("{old} . -{} [{change}]", row.text),
+                _ => format!(". {new} +{} [{change}]", row.text),
+            });
+        }
+        given
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig {
             failure_persistence: None,
             ..ProptestConfig::default()
         })]
+
+        #[test]
+        fn by_change_each_changed_line_is_under_its_own_change_and_no_other(rows in files()) {
+            let given: Vec<_> = rows.iter().map(Owned::row).collect();
+            let file = file_of(FileStatus::Modified, &given);
+            let ordered = in_order(&rows);
+            let names = expected_changes(&ordered).into_iter().map(|(name, ..)| name);
+            let expected = names.map(|name| {
+                let lines = expected_under(&ordered, &name);
+                (name, lines)
+            });
+            let expected: Vec<_> = expected.filter(|(_, lines)| !lines.is_empty()).collect();
+            prop_assert_eq!(file.by_change(), expected);
+        }
 
         #[test]
         fn the_lines_are_those_of_the_changes_shown(rows in files(), hide in any::<[bool; 12]>()) {

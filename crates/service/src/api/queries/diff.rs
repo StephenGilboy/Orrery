@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use core_rules::change::lines::{
-    ChangeInFile, DiffLine, Extent, LineRun, NoHunks, changes_in, diff_lines, why_no_hunks,
+    ChangeInFile, DiffLine, Extent, LineRun, NoHunks, changes_in, diff_lines, diff_lines_by_change,
+    why_no_hunks,
 };
 use core_rules::map::BlockId;
 use core_rules::model::{FileStatus, PullRequestId, RepoPath};
@@ -50,7 +51,8 @@ pub struct FileDiff {
 /// The lines of a File, or why they aren't here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileLines {
-    /// Its changed lines with those around them. There is no run if every change is hidden.
+    /// Its changed lines with those around them. There is no run if every change is hidden. By
+    /// change, the runs of one change come after those of another.
     Runs(Vec<LineRun>),
     /// It has no Hunks, and so no lines.
     NoHunks(NoHunks),
@@ -79,6 +81,31 @@ impl Service {
         extent: Extent,
         limit: ByteCount,
     ) -> Result<StepDiff, ReadError> {
+        self.read_diff(step, hidden, By::File(extent), limit)
+    }
+
+    /// The diff of a Step with the lines of each File by its changes: under each its own lines,
+    /// and none of another ([`diff_lines_by_change`]). The window folds them by itself (D-130).
+    pub fn diff_by_change(&self, step: StepNumber) -> Result<StepDiff, ReadError> {
+        self.diff_by_change_within(step, StepDiff::USUAL)
+    }
+
+    /// The same with another limit than the usual one. A line under two changes counts twice.
+    pub fn diff_by_change_within(
+        &self,
+        step: StepNumber,
+        limit: ByteCount,
+    ) -> Result<StepDiff, ReadError> {
+        self.read_diff(step, &BTreeSet::new(), By::Change, limit)
+    }
+
+    fn read_diff(
+        &self,
+        step: StepNumber,
+        hidden: &BTreeSet<BlockId>,
+        by: By,
+        limit: ByteCount,
+    ) -> Result<StepDiff, ReadError> {
         let (checkout, state) = self.open_now()?;
         let mut steps = state.opened.steps.as_slice().iter();
         let found = steps.find(|other| other.number() == step);
@@ -92,7 +119,7 @@ impl Service {
         let mut reading = Reading {
             repository: Repository::open(&checkout)?,
             opened: &state.opened,
-            extent,
+            by,
             left: Some(limit.get()),
         };
         let files = files.into_iter().map(|(file, changes)| {
@@ -114,11 +141,20 @@ impl Service {
     }
 }
 
+/// In which order lines are given.
+#[derive(Clone, Copy)]
+enum By {
+    /// From the top of a File down, and how much of it.
+    File(Extent),
+    /// Change after change.
+    Change,
+}
+
 /// One answer in the making.
 struct Reading<'a> {
     repository: Repository,
     opened: &'a OpenedPullRequest,
-    extent: Extent,
+    by: By,
     /// How many bytes its lines may still take. None once a File didn't fit.
     left: Option<u64>,
 }
@@ -149,7 +185,10 @@ impl Reading<'_> {
         };
         let base = read(&self.opened.base, change.base_path())?;
         let head = read(&self.opened.head, Some(change.path()))?;
-        let runs = diff_lines(file, &base, &head, hidden, self.extent)?;
+        let runs = match self.by {
+            By::File(extent) => diff_lines(file, &base, &head, hidden, extent)?,
+            By::Change => diff_lines_by_change(file, &base, &head)?,
+        };
         self.left = left.checked_sub(cost(&runs));
         Ok(match self.left {
             Some(_) => FileLines::Runs(runs),
