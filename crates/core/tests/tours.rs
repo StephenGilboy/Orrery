@@ -96,7 +96,7 @@ mod places {
     }
 
     #[test]
-    fn a_package_of_strata_is_no_place_and_only_a_function_has_steps() {
+    fn a_package_is_no_place_and_only_a_function_has_steps() {
         let root = PackageRoot::Repository;
         let folder = PackageRoot::Folder(path("crates/a"));
         for package in [root, folder].map(|root| BlockId::package(&root)) {

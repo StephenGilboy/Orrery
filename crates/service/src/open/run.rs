@@ -11,7 +11,7 @@ pub struct OpenRun {
     pub git: GitRun,
     /// Reading the two Snapshots.
     pub index: IndexRun,
-    /// Making the summary, the Steps, the Scene and the World, and reading and storing the slots.
+    /// Making the summary, the Steps and the World, and reading and storing the slots.
     pub core: CoreRun,
 }
 
@@ -46,8 +46,8 @@ pub struct CoreRun {
     pub steps: usize,
     /// The Function changes.
     pub functions: usize,
-    /// The Blocks of the Scene.
-    pub blocks: usize,
+    /// The groups, Files and Functions on the map.
+    pub things: usize,
 }
 
 impl GitRun {
@@ -84,7 +84,7 @@ impl CoreRun {
     pub(super) fn log(&self, commit: &CommitId) {
         log::info!(
             commit:% = commit, stage = "core", ms = ms(self.duration),
-            steps = self.steps, functions = self.functions, blocks = self.blocks;
+            steps = self.steps, functions = self.functions, things = self.things;
             "opening a Pull request"
         );
     }

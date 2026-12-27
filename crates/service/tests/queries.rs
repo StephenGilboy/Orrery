@@ -2,7 +2,7 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::num::NonZeroU64;
 use std::path::PathBuf;
@@ -12,7 +12,7 @@ use std::sync::{Mutex, Once};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
-use core_rules::map::{BlockId, PlateName};
+use core_rules::map::BlockId;
 use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
 use service::api::commands::OpenPullRequestError;
 use service::api::queries::{
@@ -307,7 +307,7 @@ mod security {
         } = PullRequestFixture::new().unwrap();
         let before = repository.contents().unwrap();
         let world = World::at(&repository, &head);
-        world.service.scene().unwrap();
+        world.service.world().unwrap();
         world.service.world().unwrap();
         world.service.last_run().unwrap();
         world.text(Side::Head, LOANS, "fee").unwrap();
@@ -359,7 +359,7 @@ mod security {
         world.service.history(None).unwrap();
         world.service.find_commit(ends.head.as_str()).unwrap();
         world.service.find_commit("#5").unwrap_err();
-        world.service.scene().unwrap();
+        world.service.world().unwrap();
         world.service.world().unwrap();
         world.service.last_run().unwrap();
         assert_eq!(world.text(Side::Head, "one.rs", "one").unwrap(), text);
@@ -464,43 +464,6 @@ mod state {
     }
 }
 
-mod scene {
-    use super::*;
-
-    #[test]
-    fn it_gives_the_scene_and_the_number_of_the_step_that_holds_each_files_block() {
-        let fixture = PullRequestFixture::new().unwrap();
-        let world = World::on(&fixture.repository);
-        assert_eq!(world.service.scene(), None);
-        let state = world.service.open_pull_request(&fixture.head).unwrap();
-        let answer = world.service.scene().unwrap();
-        assert_eq!(&answer.pull_request, state.id());
-        assert_eq!(answer.scene, state.opened.scene);
-        let expected = [
-            ("GLOSSARY.md", 3),
-            ("crates/lending-wasm/tests/entry_points.rs", 2),
-            (LOANS, 1),
-            ("crates/lending/tests/loans_behaviour.rs", 2),
-            ("docs/follow-ups/late-fee.md", 3),
-            ("docs/notes/started-weeks.md", 3),
-            ("docs/risks.md", 3),
-            ("web/packages/lending/test/acceptance.test.ts", 2),
-            ("web/packages/lending/test/policy.test.ts", 2),
-            ("web/packages/lending/test/security.test.ts", 2),
-        ];
-        let expected = expected.map(|(path, number)| {
-            let path = RepoPath::new(path).unwrap();
-            (BlockId::file(&path), step(number))
-        });
-        assert_eq!(answer.step_of, BTreeMap::from(expected));
-        let blocks = answer.scene.blocks.iter();
-        let files = blocks.filter(|block| block.plate == PlateName::Files);
-        let mut files: Vec<_> = files.map(|block| &block.id).collect();
-        files.sort();
-        assert_eq!(files, answer.step_of.keys().collect::<Vec<_>>());
-    }
-}
-
 mod diagnostics {
     use super::*;
 
@@ -539,8 +502,8 @@ mod diagnostics {
                 "core",
                 core.duration,
                 format!(
-                    "steps={} functions={} blocks={}",
-                    core.steps, core.functions, core.blocks
+                    "steps={} functions={} things={}",
+                    core.steps, core.functions, core.things
                 ),
             ),
         ];
@@ -590,7 +553,6 @@ mod diagnostics {
         let other = Fixture::new().unwrap();
         world.service.open_repository(other.folder()).unwrap();
         assert_eq!(world.service.pull_request(), None);
-        assert_eq!(world.service.scene(), None);
         let mut last = last;
         last.elsewhere = Some(fixture.repository.folder().canonicalize().unwrap());
         assert_eq!(world.service.last_run().as_ref(), Some(&last));
@@ -962,7 +924,6 @@ mod at_the_same_time {
             assert_eq!(service.find_commit("#13").as_ref(), Ok(&held));
             let open = &fixture.head;
             assert_eq!(&service.pull_request().unwrap().id().head, open);
-            assert_eq!(&service.scene().unwrap().pull_request.head, open);
             assert_eq!(&service.world().unwrap().pull_request.head, open);
             assert_eq!(&service.last_run().unwrap().pull_request.head, open);
             let fee = service.function_source(Side::Head, &function(LOANS, "fee"));

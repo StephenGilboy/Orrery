@@ -1,6 +1,6 @@
 # The Pull request view
 
-What the window looks like in slice 1a. Taken from the board “Pull request walkthrough” of the Phase 1 design board that Stephen picked Strata from (D-01). The board itself is a file in the Claude project and is not in this repository. Where the plan or a decision differs from the board, this page follows the plan. The APP stories draw what is here, and a reviewer compares each stored snapshot image with it.
+What the window looks like. It began with the board “Pull request walkthrough” of the Phase 1 design board (D-01); the map is that of D-136. The board itself is a file in the Claude project and is not in this repository. Where the plan or a decision differs from the board, this page follows the plan. The APP stories draw what is here, and a reviewer compares each stored snapshot image with it.
 
 ## Layout, at 1440 by 900
 
@@ -9,7 +9,7 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 
 **Steps pane**, top to bottom: the title. Under it what may be missing from the diff, if anything (D-128), and the button “About this pull request”, which shows the description in the room of the map and the diff (D-127). “Step 1 of 3” and “Understood 0 of 3” over a bar with one segment per Step. The step list, each row with its number, its title and what it holds, the current one tinted. The Narration, under a “generated” label, or the message of D-126 with a button that copies it. At the bottom the buttons “Back”, “Next step” (the main one) and “Understood”.
 
-**Map pane**, top to bottom: the row with the way to where you are, 40 high, or 72 where it needs two rows; the map; and 97 for the words for one thing and the keys. All of the System is on the map when a Pull request opens, and nothing is selected. In a low pane the map gets less first, and without room for it the words below go. The map is described from “The new map in words” on (D-136, D-158).
+**Map pane**, top to bottom: the row with the way to where you are, 40 high, or 72 where it needs two rows; the map; and 97 for the words for one thing and the keys. All of the System is on the map when a Pull request opens, and nothing is selected. In a low pane the map gets less first, and without room for it the words below go. The map is described from “The map in words” on (D-136, D-158).
 
 **Diff pane:** for each File of the Step its path, then each of its changes with its own lines right under it, and a gap where lines are left out (D-130). The sign has a column of its own. The pane holds about 58 characters of a line; a longer line wraps in full, and only its first row has the sign and the line numbers. Above it a bar that stays in view says how many changes are folded and has “Fold all”, “Unfold all”, “Previous change”, “Next change” and “Whole file”. An arrow before each File and before each change folds it away and opens it again (D-130). A File has the picture of a page before its path and a Function a green block before its name, and what happened to either stands under it, in the same words here and on the map (D-146). [An older mock-up](one-change-at-a-time.png) has checkboxes that hide a change in place of the arrows (D-73), and the words from before D-146.
 
@@ -21,47 +21,15 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 | Pane; tile background | `#FFFFFF`; `#F3F5F7` |
 | Behind code in an explanation | `#E3E8EE` |
 | Main button; current Step's tint; done segment | `#B93F0B`; `#FDEBDD`; `#D9480F` |
-| Map background; sheet; sheet's edge | `#0E1A2B`; `#16263B`; `#3A5375` |
-| Block of changed code in the current Step: top; outline | `#FFB98A`; `#FF8A3D`, 3 wide |
-| The same in another Step | top and text of an untouched one, with the same outline |
-| Function with only its comment changed | that outline in long dashes, 8 and 3 |
-| Block untouched: top; text | `#4C627F`; `#E8EEF6` |
-| Tests on the map: a dashed light outline | `#DCE5F0`, dash 4 and 3 |
-| Block folded: top; dotted outline; text | `#33445C`; `#7F91A8`; `#C6D0DC` |
+| Map background; the System's floor; its edge | `#0E1A2B`; `#16263B`; `#3A5375` |
+| Text on the map; the keys below it | `#E8EEF6`; `#DCE5F0` |
+| What changed on the map: outline and pin; the number on the pin of another Step | `#FF8A3D`; `#FFB98A` |
 | Added line: background; text | `#DDF0E4`; `#0C5A2A` |
 | Removed line: background; text | `#FBE3DF`; `#8A1C0E` |
 | Picture of a File: page; its corner; its outline and the sign on it | `#D6E0EC`; `#9AA1AA`; `#4A5565` |
 | Picture of a Function: block; the letter on it | `#2A9D8F`; white |
 
-The rows of the table about Blocks, and all from here to “The steps pane”, are of the map before the present one. It isn't in the window any more, and goes from the code with the third part of APP-0021.
-
-A Block's two visible sides are its top colour darkened, to about 74% and 58%. A Paper trail Block has the untouched colours and a dotted outline. A Removed Block has no fill, and its label starts with “removed”. A folded Block (D-130) is darker than an untouched one, with a dim dotted outline and the word “folded” on a line of its own; a Removed one that is folded has no fill, that outline and the words “removed, folded”. That is so for a Function whose change is folded, by itself or with its File; a File is never drawn as folded. None of these is on the board: they are my choice.
-
-Changed code is filled only while you are in its Step, so the map shows where the code you are reading belongs; tests, paper trail and removed Blocks look the same in every Step (D-111). A Package is filled only if a File of code of the Step is in it, not for its tests. A Function of which only the comment changed has the word “comment” on a line of its own above its name, and its outline in long dashes; folded, it looks like any other folded one. Without colours, the number, the word and the style of the line tell these apart.
-
-The legend above the map says code changed, in this step; code changed, in another step; tests changed; paper trail; removed; and untouched, each beside a small Block of that look. What doesn't fit in a row goes on in the next: two rows in a pane 580 wide, four in one 280 wide. The map begins below them. A Plate with no Block has `NONE` after its name, as in `FILES: NONE`. The lowest one is called `FUNCTIONS IN RUST AND TYPESCRIPT`, and with no Block `FUNCTIONS IN RUST AND TYPESCRIPT: NONE CHANGED`, since a function in another language isn't there (D-112). A name that doesn't fit its Block at 8 points is left out. Where that of a changed Block fits only beside a narrower outline, its outline is 2 wide. Where a name and the word “comment” don't fit together even then, or something covers a part of the two, the name stands alone. A mark that can't be seen or that turns text around is `�` in a name on a Block (D-85).
-
-The map turns, by at most 45 degrees to either side and from 20 to 80 degrees up (D-86). Names run along the row of their Block then, and stay level up to 5 degrees to a side. The name of a Plate is under the lower end of its sheet, so it moves to the right end when the map is turned more than 5 degrees to the right. Where it would stand on a Block or on a higher Plate it goes to the other end, as the long one of the Functions does in the first view of #565, and where it would there too it is left out (D-112). No two of these names lie on each other: the lower Plate's gives way (D-114). It is 10 points high, or 9 or 8 where all of it is in the pane only then (D-113). Where a sheet or a Block covers something, a click selects what is seen, and a name is left out where it would stand on what is in front. The number of the Step is left out where the corner it belongs to is covered, or where it would stand on a higher Plate (D-116). The selected Block keeps its number and has its white line drawn over whatever covers it.
-
-It zooms, from the whole map to where the largest Block takes up half the pane's width or height. `+` and `−` go by a quarter around the selected Block, and the wheel, two fingers or a pinch go around the pointer. The selected Block stays in the pane whatever moves. Zoomed in, names have 14, 18 or 22 points, but no more than fits their Block. `0` brings the first view back. The last line below the map has the keys: `Arrows move   Page Up, Page Down plate   Shift+arrows turn   + − zoom   Space fold   0 first view`. Space folds the change of the selected Function if it is of the current Step, and opens it again, with its File if that is folded too; on anything else it does nothing.
-
-## Words for the states
-
-Below the map and in the accessibility tree a Block is its full name and its state, with a comma between, such as `counterpoint, changed: code`. Below the map the name of its Plate comes first, as in `Functions: claims_for_call, only the comment above it changed, folded`. A mark that can't be seen or that turns text around is its number there, such as `[U+202E]`.
-
-Below the map the letters are 12 points, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so the Plate and the end of the name are there in any pane, and the longest state is whole in one at least 160 points wide, with the last 20 letters of the name. The accessibility tree has all of it.
-
-| Block | Its state in words |
-| --- | --- |
-| Package | `untouched`; `changed: code, tests, paper trail`, with those of the three that changed, so `changed: code` if it is code alone; `removed: tests` and so on |
-| File | `changed: code`, `changed: tests` or `changed: paper trail`; `removed: code`, `removed: tests` or `removed: paper trail` |
-| Function | `new function`, `function removed`, `how it is called, or what it gives back, changed`, `its code changed` or `only the comment above it changed`; with `, test` after it for a test, so `new function, test`, `function removed, test` and `its code changed, test` |
-| Function whose change is folded | `, folded` after all of that |
-| Block of the current Step, which is one of its Files, a Function of one, or the Package of one | `, in this step` after all of that, so `its code changed, folded, in this step` |
-
-The selected Block has a white line around its outline, and each Block of the current Step the Step's number on its corner, on all three Plates (D-111). Where an edge of the Block's top is shorter on screen than the 14 points of the number, it has a dot in that corner instead, as wide as the shorter of its edges is long; the selected Block has its number however small it is (D-116). While the map has the focus, a thin white line runs around it.
-
-The accessibility tree has one list, `Map`, with a group for each Plate, called `Packages`, `Files` and `Functions in Rust and TypeScript`. With no Block in it one is `Files: none`, or `Functions in Rust and TypeScript: none changed`. With no Block selected the text is `Nothing is selected`.
+The cubes, pages and blocks of the map, their floors and a grey pin have the colours of D-147.
 
 ## The steps pane
 
@@ -91,7 +59,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 
 ## The diff pane
 
-- Before the path of a File stands the picture of a page, and before the name of a Function a green block with a white `f`, each 16 by 16 (D-146). The page is as on the map to come: lines on it for code, a tick for tests and `¶` for the paper trail. For what isn't there any more, a removed Function or a deleted File, the picture has a dashed outline and no fill. None has the orange of a change. The accessibility tree has the word `file` or `function` in place of the picture.
+- Before the path of a File stands the picture of a page, and before the name of a Function a green block with a white `f`, each 16 by 16 (D-146). The page is as on the map: lines on it for code, a tick for tests and `¶` for the paper trail. For what isn't there any more, a removed Function or a deleted File, the picture has a dashed outline and no fill. None has the orange of a change. The accessibility tree has the word `file` or `function` in place of the picture.
 - For each File its path on the tile's background, then each change with its lines right under it: those it adds and removes, with up to three unchanged ones before and after, up to a line of another change (D-130). An unchanged line near two changes stands under both. Between two places of a change is a thin line, and before the next File a free row. With `Whole file` all lines stand once below the changes of the File. Every row is 18 high.
 - Under a change that adds no line and removes none stands `No line of it changed.`, in the colour of secondary text. Where lines are missing that is said once, below all changes of the File (D-148).
 - A line has its number, 10 high, its sign and its text. The number is that in the head, or in the base for a removed line. With numbers of three digits 58 letters fit. A longer line goes on below, after a blank if the row has one that follows a word, with no number and no sign. A blank at the end of a line can't be seen.
@@ -166,7 +134,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 | --- | --- |
 | Comparing the commits | 10 files, 14 hunks |
 | Reading the functions | 12 parsed, 3400 from the cache |
-| Making the steps and the map | 3 steps, 9 changed functions, 60 blocks |
+| Making the steps and the map | 3 steps, 9 changed functions, 60 things |
 
 - The time stands between the two, in the code font and aligned at its right, such as `45 ms`, or `under 1 ms`. In the accessibility tree a row is such as `Comparing the commits: 45 ms, 10 files, 14 hunks`.
 - What they mean for you is `Orrery couldn't read these. There is nothing for you to do: the pull request is fine, but the map may lack a function.` If something may be missing from the diff, it is `Orrery couldn't read these. There is nothing for you to do.` and after it what the steps pane says (D-128). It is 14 high in the colour of secondary text. Without a problem stands `Nothing was left out.` and no more.
@@ -188,15 +156,15 @@ The board has none of them. D-97 has the words and why each is as it is.
 
 ## Type
 
-The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for code, paths and counts. All three are under the SIL Open Font License. In an explanation Inter SemiBold stands out (D-126). Text is 13 to 14.5, in an explanation 15, titles 23, diff lines 11.5 on an 18 line, labels on the map 11.
+The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for code, paths and counts. All three are under the SIL Open Font License. In an explanation Inter SemiBold stands out (D-126). Text is 13 to 14.5, in an explanation 15, titles 23, diff lines 11.5 on an 18 line, names on the map 13 to 10.
 
-## On the board and not in slice 1a
+## On the board and not in the window
 
-Reached Blocks and the edges between Plates (1b), the strip on a real path (2), “Same input, before and after” (3), “Ask” and “Step in”. The threads that join a Block to what it breaks into are on the board and in no milestone yet (FU-0004).
+What a change reaches (1b), the strip on a real path (2), “Same input, before and after” (3), “Ask” and “Step in”. The threads that join a Block to what it breaks into are on the board too. On the present map a thing stands inside the one it belongs to.
 
-## The new map in words
+## The map in words
 
-The new map is the one in the window (D-136, D-138, D-147). These are its words (D-149).
+How the map looks is in D-138 and D-147. These are its words (D-149).
 
 **On a floor with nothing on it** stands one line, in the middle of what is in view of that floor. It is in Inter, 13 high or as low as 10, on up to three rows, and in the colour of text on the map. It comes and goes with the names inside. It is left out where it has no room.
 
@@ -235,7 +203,7 @@ If the shown Commit doesn't have that thing, `, not in this version` follows. Th
 
 So `test call_rules_apply, removed, in step 2, not in this version`. The reader is on the selected thing if it stands on this floor, and else on where you are. Pressing a thing goes into it.
 
-## Going in and out on the new map
+## Going in and out on the map
 
 The rules and their reasons are in D-150.
 
@@ -255,14 +223,15 @@ The rules and their reasons are in D-150.
 | Arrows | Select the next thing that way |
 | Return | Goes into the selected thing |
 | Escape | Goes out |
+| Space | Folds the change of the Function that the words below the map name, or opens it. It ends no move |
 | `+` and `−` | Zoom around the selected thing, or around the middle |
 | `0` | Shows the whole System |
 | `B` | Before, or after |
 
 The selected thing has a white line around it. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs around the pane, 2 inside its edge.
 
-**Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
+**Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. After them stands what isn't drawn in a group or a File, such as `12 files of tests and 3 other files didn't change and aren't drawn` or `1 test didn't change and isn't drawn`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
 
 At their right stands the button `Go to step 2`, if the thing is a File or a Function that changed in another Step than the one you are in. In a narrow pane it is below them.
 
-At the bottom are the keys, 11 high, on two rows where one is too narrow: `Click or Return in   Esc out   Arrows select   + − zoom   0 all   B before and after`.
+At the bottom are the keys, 11 high, on two rows where one is too narrow: `Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after`.

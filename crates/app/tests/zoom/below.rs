@@ -4,13 +4,13 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::NodeT;
 use service::api::StepNumber;
 
+use super::empty::{with_same_tests, without_files};
 use super::told::PAGE;
 use super::*;
 
 /// How large the window has it.
 const SIZE: Vec2 = Vec2::new(580.0, 97.0);
-const KEYS: &str =
-    "Click or Return in   Esc out   Arrows select   + − zoom   0 all   B before and after";
+const KEYS: &str = "Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after";
 
 /// What is drawn and told there.
 struct Below {
@@ -72,6 +72,29 @@ fn things(world: &World) -> Vec<(BlockId, BlockId, Vec<StepNumber>, bool)> {
     all
 }
 
+/// What the line adds to that, if some of the thing isn't drawn, worked out from the World.
+fn not_drawn(world: &World, thing: &BlockId) -> String {
+    let files = |count: usize| if count == 1 { "file" } else { "files" };
+    for group in &world.groups {
+        let (tests, others) = (group.left_out.tests, group.left_out.without_functions);
+        if group.thing.id == *thing {
+            assert!(tests == 0 && others < 2, "no made-up World here has more");
+            return if others == 1 {
+                format!(", 1 {} didn't change and isn't drawn", files(1))
+            } else {
+                String::new()
+            };
+        }
+    }
+    let mut all = world.groups.iter().flat_map(|group| &group.files);
+    let count = all.find(|file| file.thing.id == *thing);
+    match count.map_or(0, |file| file.tests_left_out) {
+        0 => String::new(),
+        1 => ", 1 test didn't change and isn't drawn".to_owned(),
+        count => format!(", {count} tests didn't change and aren't drawn"),
+    }
+}
+
 /// The same words as a reader hears of the thing, whether it is selected or you are in it. The
 /// button is there for a File or a Function of another Step, and for nothing else.
 #[test]
@@ -87,7 +110,8 @@ fn it_says_what_a_reader_hears_and_leads_to_another_step() {
                     zoom.select(selected.cloned());
                     zoom
                 };
-                let heard = super::told::selected_in(on(&around, Some(&thing)));
+                let mut heard = super::told::selected_in(on(&around, Some(&thing)));
+                heard.push_str(&not_drawn(&EDITED, &thing));
                 let is_elsewhere = !is_group && !steps.is_empty() && !steps.contains(step);
                 let button = is_elsewhere.then(|| format!("Go to step {}", steps[0]));
                 for mut zoom in [on(&around, Some(&thing)), on(&thing, None)] {
@@ -108,8 +132,50 @@ fn of_the_system_it_says_that_it_is_all_of_it() {
         assert_eq!(below.words, "Polyphony, the whole system");
         assert_eq!(below.button, None);
     }
-    for words in ["polyphony, the whole system", "Go to step 2", KEYS] {
+    for words in [
+        "polyphony, the whole system",
+        "12 files of tests and 3 other files didn't change and aren't drawn",
+        "1 test didn't change and isn't drawn",
+        "Go to step 2",
+        KEYS,
+    ] {
         assert!(PAGE.contains(&format!("`{words}`")), "the page has {words}");
+    }
+}
+
+#[test]
+fn it_says_what_is_not_drawn_in_a_group_or_a_file() {
+    let of_group = |tests, others| (without_files(tests, others), "group:alone:app");
+    let of_file = |count| (with_same_tests(count), "file:app/tests/all.rs");
+    for ((world, thing), words) in [
+        (of_group(0, 0), ""),
+        (
+            of_group(1, 0),
+            ", 1 file of tests didn't change and isn't drawn",
+        ),
+        (
+            of_group(2, 0),
+            ", 2 files of tests didn't change and aren't drawn",
+        ),
+        (of_group(0, 1), ", 1 file didn't change and isn't drawn"),
+        (of_group(0, 3), ", 3 files didn't change and aren't drawn"),
+        (
+            of_group(1, 1),
+            ", 1 file of tests and 1 other file didn't change and aren't drawn",
+        ),
+        (
+            of_group(12, 3),
+            ", 12 files of tests and 3 other files didn't change and aren't drawn",
+        ),
+        (of_file(0), ""),
+        (of_file(1), ", 1 test didn't change and isn't drawn"),
+        (of_file(2), ", 2 tests didn't change and aren't drawn"),
+    ] {
+        let mut its = zoom(&world, on(thing), Side::Head);
+        let heard = below(&mut its, SIZE).words;
+        let (before, after) = heard.split_at(heard.len() - words.len());
+        assert_eq!(after, words);
+        assert!(!before.contains("drawn"), "{heard}");
     }
 }
 
@@ -166,9 +232,11 @@ fn the_words_are_as_large_as_there_is_room_and_end_with_what_happened() {
                 );
                 assert!(!places[at + 1..].iter().any(|other| other.intersects(*one)));
             }
-            // Of our own words only the last keys can be cut, and no name has lost its end.
-            let mut others = below.texts.iter().filter(|text| text.0 != KEYS);
-            assert!(others.all(|(.., is_cut)| !is_cut));
+            // The keys are whole on two rows, unless those are too narrow. No name has lost its end.
+            let cut = below.texts.iter().filter(|text| text.3);
+            let cut: Vec<_> = cut.map(|text| text.0.as_str()).collect();
+            let expected = if width < 300.0 { vec![KEYS] } else { vec![] };
+            assert_eq!(cut, expected, "in {width}");
         }
     }
 }

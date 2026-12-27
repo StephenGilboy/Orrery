@@ -30,8 +30,7 @@ pub struct FoundFunction<'a> {
 }
 
 impl WorldAnswer {
-    /// The Function with this id, which is the same as that of its Block in the Scene, if it has
-    /// one there. None for any other id, and for a Function that isn't drawn.
+    /// The Function with this id. None for any other id, and for a Function that isn't drawn.
     pub fn function(&self, id: &BlockId) -> Option<FoundFunction<'_>> {
         let files = self.world.groups.iter().flat_map(|group| {
             let files = group.files.iter();

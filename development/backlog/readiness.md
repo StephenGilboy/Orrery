@@ -86,7 +86,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 21 | STO-0004 Annotations in the state file | CORE-0016 and STO-0003 merged | yes |
 | 21 | SVC-0011 Views, Tours and where you are | CORE-0015, STO-0003, SVC-0009, SVC-0010 and SVC-0004 merged | no |
 | 22 | APP-0013 The symbols | APP-0025 and SVC-0009 merged | no |
-| 22 | APP-0021 The zoom takes the place of Strata | APP-0020 merged | no |
+| 22 | APP-0021 The zoom takes the place of Strata | APP-0020 merged | yes |
 | 22 | SVC-0012 Annotations over the socket, checked against the Step | STO-0004 and SVC-0004 merged | no |
 | 23 | APP-0022 The code of the Function you are in | APP-0021 merged | no |
 | 23 | APP-0023 Into a Function in the window | APP-0013 and APP-0021 merged | no |

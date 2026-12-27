@@ -107,12 +107,12 @@ fn print(number: u64, cold: &OpenedPullRequest, warm: &OpenedPullRequest) {
     let run = &cold.run;
     println!();
     println!(
-        "#{number}: {} Files, {} Hunks, {} Steps, {} Function changes, {} Blocks, {} problems",
+        "#{number}: {} Files, {} Hunks, {} Steps, {} Function changes, {} things on the map, {} problems",
         run.git.files.get(),
         run.git.hunks,
         run.core.steps,
         run.core.functions,
-        run.core.blocks,
+        run.core.things,
         cold.summary.problems.len(),
     );
     for (name, run) in [("cold", run), ("warm", &warm.run)] {

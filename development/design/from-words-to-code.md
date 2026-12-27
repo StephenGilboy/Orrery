@@ -71,7 +71,7 @@ So the most that can be had now is one switch at the beginning. **With no Claude
 
 **Notes come before questions.** Both name lines the same way, and an answer is drawn as a note is. In each set the tool and the window can be built at the same time.
 
-**Neither needs the new map.** The diff pane stays when Strata goes, and only APP-0028 waits for it. What they cost is a builder's place, of which there are two:
+**Neither needs the new map.** The diff pane stays as it is with that map, and only APP-0028 waits for the map. What they cost is a builder's place, of which there are two:
 
 Stephen chose on Dec 27, 2026: **the questions come after all of Zoom 1.** The notes go on as planned. What he chose from:
 

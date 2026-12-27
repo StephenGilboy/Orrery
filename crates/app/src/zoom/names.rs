@@ -12,8 +12,8 @@ use super::outline;
 use super::scene::{Empty, Hit, Piece, Scene, corners_of};
 use super::things::Stands;
 use crate::look;
+use crate::look::marks;
 use crate::panels::letters::Letters;
-use crate::strata::marks;
 
 /// How high letters are, and how low where a name finds room only then.
 const SIZES: [f32; 4] = [13.0, 12.0, 11.0, 10.0];

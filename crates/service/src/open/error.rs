@@ -1,4 +1,3 @@
-use core_rules::map::MapError;
 use core_rules::model::{CommitId, ModelError, Problem};
 use core_rules::steps::StepsError;
 use core_rules::world::WorldError;
@@ -37,9 +36,6 @@ pub enum OpenError {
     /// The Core refuses the Steps. No Commit is known that brings it.
     #[error(transparent)]
     Steps(StepsError),
-    /// The Core refuses the map. No Commit is known that brings it.
-    #[error(transparent)]
-    Map(#[from] MapError),
     /// The Core refuses the World. No Commit is known that brings it.
     #[error(transparent)]
     World(#[from] WorldError),

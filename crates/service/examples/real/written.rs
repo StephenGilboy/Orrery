@@ -32,16 +32,8 @@ pub const PULL_REQUEST_565: Written = Written {
         ),
         (Name::Steps, &["3"]),
         (Name::FunctionChanges, FUNCTIONS_OF_565),
-        (Name::FunctionBlocks, FUNCTIONS_OF_565),
-        (
-            Name::ChangedPackages,
-            &[
-                "(root)",
-                "counterpoint",
-                "counterpoint-wasm",
-                "@polyphony/counterpoint",
-            ],
-        ),
+        (Name::FunctionsOnMap, FUNCTIONS_OF_565),
+        (Name::ChangedGroups, &["(root)", "Counterpoint"]),
         (
             Name::Packages,
             &[

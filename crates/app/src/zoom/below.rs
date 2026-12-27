@@ -13,8 +13,7 @@ use crate::panels::draw::{self, Look};
 use crate::panels::words::go_to;
 
 /// What the keys do.
-const KEYS: &str =
-    "Click or Return in   Esc out   Arrows select   + − zoom   0 all   B before and after";
+const KEYS: &str = "Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after";
 /// On how many rows they go at the most, how much is free above them, and how large their letters
 /// are.
 const KEYS_ROWS: usize = 2;
@@ -44,7 +43,7 @@ pub(super) fn show(ui: &mut Ui, line: &Line, elsewhere: Option<StepNumber>) -> O
     ui.set_clip_rect(clip);
     ui.painter().rect_filled(all, 0, look::MAP);
     let room = all.shrink2(AROUND);
-    let keys = draw::plain(KEYS, look::text(KEYS_SIZE), look::BROKEN_EDGE);
+    let keys = draw::plain(KEYS, look::text(KEYS_SIZE), look::KEYS);
     let keys = draw::fit(keys, room.width().max(0.0), KEYS_ROWS);
     let keys = ui.painter().layout_job(keys);
     let at = pos2(room.min.x, room.max.y - keys.size().y);
@@ -52,7 +51,7 @@ pub(super) fn show(ui: &mut Ui, line: &Line, elsewhere: Option<StepNumber>) -> O
     if !above.is_positive() {
         return None;
     }
-    ui.painter().galley(at, keys, look::BROKEN_EDGE);
+    ui.painter().galley(at, keys, look::KEYS);
 
     let name = elsewhere.map(go_to);
     let mut words = above;

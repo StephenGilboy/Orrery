@@ -75,7 +75,7 @@ mod tests {
     use std::fs;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use core_rules::map::{BlockId, MapError, Plate, PlateName, Scene, Sheet};
+    use core_rules::map::{BlockId, MapError};
 
     use super::*;
 
@@ -134,38 +134,22 @@ mod tests {
         names.collect()
     }
 
-    /// Lays out a Scene of the Package `own`, after something else has happened. Gives the
-    /// warnings and each table that it was laid out with.
+    /// Lays out a map of the Package `own` after something else has happened. The map here is only
+    /// how often that was done. Gives the warnings and each table that it was laid out with.
     fn run(folder: &Folder, meanwhile: impl Fn(usize)) -> (Vec<OpenWarning>, Vec<Vec<String>>) {
-        let sheet = Sheet {
-            x: 0.0,
-            y: 0.0,
-            width: 0.0,
-            depth: 0.0,
-            elevation: 0.0,
-        };
-        let plate = Plate {
-            name: PlateName::Packages,
-            sheet,
-        };
         let tables = RefCell::new(Vec::new());
         let given = with_slots(&folder.0, Path::new("the checkout"), |slots| {
             tables.borrow_mut().push(names(slots));
             meanwhile(tables.borrow().len());
-            let scene = Scene {
-                plates: vec![plate.clone(); tables.borrow().len()],
-                blocks: vec![],
-            };
-            Ok::<_, MapError>((scene, slots.with(None, [package("own")])))
+            Ok::<_, MapError>((tables.borrow().len(), slots.with(None, [package("own")])))
         });
-        let ((scene, warnings), tables) = (given.unwrap(), tables.into_inner());
-        // The Scene that comes back is the last one, which has a Plate for each time.
-        assert_eq!(scene.plates.len(), tables.len());
+        let ((map, warnings), tables) = (given.unwrap(), tables.into_inner());
+        assert_eq!(map, tables.len(), "the last one comes back");
         (warnings, tables)
     }
 
     #[test]
-    fn given_a_slot_from_another_orrery_then_the_scene_is_laid_out_again_with_it() {
+    fn given_a_slot_from_another_orrery_then_the_map_is_laid_out_again_with_it() {
         let folder = Folder::new();
         let (warnings, tables) = run(&folder, |time| {
             if time == 1 {
@@ -233,7 +217,7 @@ mod tests {
         let folder = Folder::new();
         let refused = || MapError::ChildTwice(package("own"));
         let given = with_slots(&folder.0, Path::new("the checkout"), |_| {
-            Err::<(Scene, _), _>(refused())
+            Err::<((), _), _>(refused())
         });
         assert_eq!(given.unwrap_err(), refused());
         assert_eq!(folder.slots(), [""; 0]);
