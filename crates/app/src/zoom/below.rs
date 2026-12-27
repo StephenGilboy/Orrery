@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
-use egui::{Galley, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
+use egui::{Galley, Id, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 use service::api::StepNumber;
 
 use super::words::Line;
@@ -15,8 +15,10 @@ use crate::panels::words::go_to;
 /// What the keys do.
 const KEYS: &str =
     "Click or Return in   Esc out   Arrows select   + − zoom   0 all   B before and after";
-/// How high their line is, and how large its letters are.
-const KEYS_HIGH: f32 = 16.0;
+/// On how many rows they go at the most, how much is free above them, and how large their letters
+/// are.
+const KEYS_ROWS: usize = 2;
+const KEYS_GAP: f32 = 3.0;
 const KEYS_SIZE: f32 = 11.0;
 
 /// The sizes of the letters that name the thing.
@@ -28,22 +30,28 @@ const GAP: f32 = 8.0;
 /// With less room than this for the words beside it, the button stands below them.
 const NARROW: f32 = 160.0;
 
-/// Writes the words of a thing and the keys, and gives whether the button was pressed. It is there
-/// if the thing is in another Step.
-pub(super) fn show(ui: &mut Ui, line: &Line, elsewhere: Option<StepNumber>) -> bool {
+/// The button that goes to another Step.
+pub(super) struct Button {
+    pub(super) id: Id,
+    pub(super) is_pressed: bool,
+}
+
+/// Writes the words of a thing and the keys, and gives the button. It is there if the thing is in
+/// another Step.
+pub(super) fn show(ui: &mut Ui, line: &Line, elsewhere: Option<StepNumber>) -> Option<Button> {
     let all = ui.max_rect();
     let clip = all.intersect(ui.clip_rect());
     ui.set_clip_rect(clip);
     ui.painter().rect_filled(all, 0, look::MAP);
     let room = all.shrink2(AROUND);
-    let above = room.with_max_y(room.max.y - KEYS_HIGH);
-    if !above.is_positive() {
-        return false;
-    }
-    let mut keys = draw::plain(KEYS, look::text(KEYS_SIZE), look::BROKEN_EDGE);
-    keys = draw::fit(keys, room.width(), 1);
+    let keys = draw::plain(KEYS, look::text(KEYS_SIZE), look::BROKEN_EDGE);
+    let keys = draw::fit(keys, room.width().max(0.0), KEYS_ROWS);
     let keys = ui.painter().layout_job(keys);
-    let at = pos2(room.min.x, above.max.y);
+    let at = pos2(room.min.x, room.max.y - keys.size().y);
+    let above = room.with_max_y(at.y - KEYS_GAP);
+    if !above.is_positive() {
+        return None;
+    }
     ui.painter().galley(at, keys, look::BROKEN_EDGE);
 
     let name = elsewhere.map(go_to);
@@ -68,13 +76,14 @@ pub(super) fn show(ui: &mut Ui, line: &Line, elsewhere: Option<StepNumber>) -> b
     ui.painter().galley(words.min, galley, look::ON_MAP);
     text.widget_info(|| WidgetInfo::labeled(Role::Label, true, &told));
 
-    let Some(name) = name else {
-        return false;
-    };
+    let name = name?;
     let id = ui.unique_id().with("button");
     let mut place = ui.new_child(UiBuilder::new().scope_id(id).max_rect(place));
     let button = draw::small_button(&mut place, &name, Look::Other);
-    draw::is_pressed(ui, &button)
+    Some(Button {
+        id: button.id,
+        is_pressed: draw::is_pressed(ui, &button),
+    })
 }
 
 /// The words in the largest letters that fit this room. What fits in none loses its start, since

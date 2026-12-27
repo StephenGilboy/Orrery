@@ -18,7 +18,7 @@ const OF_ALL: f32 = 0.4;
 const MAP: f32 = 580.0;
 const DIFF: f32 = 440.0;
 /// How high what is written below the map is. Without room for the map it goes.
-const BELOW: f32 = 84.0;
+const BELOW: f32 = 97.0;
 
 /// What is shown of the Pull request that is open.
 pub(super) struct Window {

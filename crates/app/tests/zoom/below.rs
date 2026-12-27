@@ -8,7 +8,7 @@ use super::told::PAGE;
 use super::*;
 
 /// How large the window has it.
-const SIZE: Vec2 = Vec2::new(580.0, 84.0);
+const SIZE: Vec2 = Vec2::new(580.0, 97.0);
 const KEYS: &str =
     "Click or Return in   Esc out   Arrows select   + − zoom   0 all   B before and after";
 
@@ -213,7 +213,7 @@ fn odd_names_are_written_with_numbers_and_an_end() {
 fn a_place_of_any_size_is_drawn_in() {
     for size in [
         [1.0, 1.0],
-        [40.0, 84.0],
+        [40.0, 97.0],
         [580.0, 20.0],
         [100.0, 40.0],
         [30.0, 300.0],
@@ -222,6 +222,7 @@ fn a_place_of_any_size_is_drawn_in() {
             let mut zoom = zoom(&OF_565, on(thing), Side::Head);
             let mut harness = Harness::builder()
                 .with_size(size)
+                .with_context_setup(|context| context.set_fonts(look::fonts()))
                 .build_ui(|ui| drop(zoom.show_below(ui, &BTreeSet::new())));
             harness.run();
         }

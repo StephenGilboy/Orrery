@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use egui::accesskit::NodeId;
-use egui::{Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
+use egui::{Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
 use service::api::queries::Side;
 use service::world::{BlockId, World};
@@ -46,6 +46,9 @@ use things::Stands;
 
 pub use camera::Camera;
 pub use motion::wants_less_motion;
+
+/// How far inside the edge of the pane the line around the map with the focus is.
+const FOCUS_IN: f32 = 2.0;
 
 /// Where the reader's own hand went.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -90,6 +93,8 @@ pub struct Zoom {
     items: Vec<(NodeId, BlockId)>,
     /// Whether the map takes the focus once it is drawn, since a part of the way was pressed.
     takes_focus: bool,
+    /// The button below the map, if it was there in the last frame.
+    button: Option<Id>,
     /// For the row above the map.
     letters: Letters,
 }
@@ -115,6 +120,7 @@ impl Zoom {
             size: None,
             items: vec![],
             takes_focus: false,
+            button: None,
             letters: Letters::new(look::code(row::SIZE)),
         }
     }
@@ -230,8 +236,10 @@ impl Zoom {
             map.request_focus();
         }
         if map.has_focus() {
+            // Not on the edge itself, since the panes beside it are white too.
             let line = Stroke::new(1.0, look::SELECTED);
-            painter.rect_stroke(rect, 0, line, StrokeKind::Inside);
+            let around = rect.shrink(FOCUS_IN);
+            painter.rect_stroke(around, 0, line, StrokeKind::Inside);
         }
         pressed
     }
@@ -275,7 +283,8 @@ impl Zoom {
     /// [`Self::show`], and the window calls this after it.
     ///
     /// Beside a File or a Function that changed in another Step stands a button for going to that
-    /// Step. It gives the thing when it is pressed, and the map takes the focus.
+    /// Step. It gives the thing when it is pressed. The map takes the focus then, and when the
+    /// button goes while it has it.
     pub fn show_below(&mut self, ui: &mut Ui, left_out: &BTreeSet<BlockId>) -> Option<BlockId> {
         let named = self.selected.clone().or_else(|| self.going_or_here())?;
         let stands = things::way_to(&self.world, &named)?.pop();
@@ -294,8 +303,17 @@ impl Zoom {
                 let is_here = steps.contains(&self.step);
                 steps.first().filter(|_| !is_here)
             });
-        let is_pressed = below::show(ui, &line, elsewhere.copied());
-        self.takes_focus |= is_pressed;
+        let button = below::show(ui, &line, elsewhere.copied());
+        let is_pressed = button.as_ref().is_some_and(|button| button.is_pressed);
+        let before = std::mem::replace(&mut self.button, button.map(|button| button.id));
+        // When the Marker comes to its Step by itself, the button goes with the focus on it.
+        let is_gone = self.button.is_none()
+            && before.is_some_and(|id| ui.memory(|memory| memory.has_focus(id)));
+        if is_gone {
+            // Nobody pressed anything, so egui wouldn't draw another frame, in which it gets it.
+            ui.ctx().request_repaint();
+        }
+        self.takes_focus |= is_pressed || is_gone;
         is_pressed.then_some(named)
     }
 

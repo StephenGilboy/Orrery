@@ -129,7 +129,7 @@ fn the_panes_share_a_window_of_any_width_and_all_its_height_below_the_bar() {
         let place = window.part(Role::ListBox, "Map");
         assert_eq!(place.x_range(), egui::Rangef::new(steps, steps + map));
         // Below the way there and above the words for one thing.
-        assert_eq!(place.y_range(), egui::Rangef::new(top, 616.0));
+        assert_eq!(place.y_range(), egui::Rangef::new(top, 603.0));
         let place = window.part(Role::Group, "Diff of Step 1 of 3");
         assert_eq!(place.x_range(), egui::Rangef::new(steps + map, width));
         assert_eq!(place.y_range(), egui::Rangef::new(60.0, 700.0));
@@ -571,7 +571,7 @@ fn another_pull_request_shows_all_of_the_system_again_with_its_groups_where_they
 /// The map has its room first, and what is written below it only with some left for the map.
 #[test]
 fn in_a_window_too_low_for_both_the_map_has_all_the_room() {
-    for (height, below) in [(260.0, 84.0), (185.0, 84.0), (184.0, 0.0), (150.0, 0.0)] {
+    for (height, below) in [(260.0, 97.0), (198.0, 97.0), (197.0, 0.0), (150.0, 0.0)] {
         let mut window = with(&state_565());
         window.resize([1440.0, height]);
         let map = window.part(Role::ListBox, "Map");

@@ -8,7 +8,7 @@
 
 **The line under the map** names the selected thing, or else the one you are in, or during a move the one it goes to. It has the words of D-149, and for a group or a File what isn't drawn in it.
 
-**`Go to step N`** stands beside the line if that thing is a File or a Function changed in another Step. It does what Return did on Strata (D-117): the Marker moves, and then the lines come to the top. The map stays where it is and gets the focus.
+**`Go to step N`** stands beside the line if that thing is a File or a Function changed in another Step. It does what Return did on Strata (D-117): the Marker moves, and then the lines come to the top. The map stays where it is and gets the focus. It gets it too if the button has it and goes because the Marker came there otherwise. Return that is still down then goes into nothing.
 
 **When the Marker moves**, the map changes its pins and nothing else. What you selected stays, and nothing is selected for you, then or when a Pull request is opened.
 

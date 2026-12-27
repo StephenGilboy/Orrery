@@ -267,14 +267,14 @@ fn escape_and_the_arrows_keep_the_focus_and_tab_does_not() {
     assert_ne!(hand.focus(), map);
 }
 
-/// A white line around the pane, as on the old map.
+/// A white line around the pane, a little inside, since what is beside the map is white as well.
 #[test]
 fn the_focus_can_be_seen() {
     let mut hand = on_the_system();
     let has_line = |hand: &Hand| {
         hand.shapes().iter().any(|shape| {
             matches!(shape, Shape::Rect(rect)
-                if rect.stroke.color == look::SELECTED && rect.rect.size() == PANE)
+                if rect.stroke.color == look::SELECTED && rect.rect.size() == PANE - vec2(4.0, 4.0))
         })
     };
     assert!(!has_line(&hand));
