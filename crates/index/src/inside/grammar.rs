@@ -1,5 +1,7 @@
 //! What the rule for steps has to know of a language.
 
+use std::ops::Range;
+
 use tree_sitter::Node;
 
 /// A language: what its nodes are, and its names for what a call does.
@@ -60,7 +62,22 @@ pub(super) enum Form<'t> {
         pattern: Node<'t>,
         written_type: Option<Node<'t>>,
         value: Option<Node<'t>>,
+        /// What runs if the pattern doesn't fit.
+        otherwise: Option<WayNode<'t>>,
     },
+    /// Something that is there already gets a value.
+    Assign {
+        left: Node<'t>,
+        /// Where the sign ends.
+        sign: usize,
+        right: Node<'t>,
+        /// Whether what is on the right is all of the new value, as with `=`.
+        binds: bool,
+    },
+    /// An operator with two sides.
+    Operator,
+    /// The call of a macro, and where its name ends.
+    Macro { name: usize },
     /// A closure.
     Closure {
         apart: Vec<Node<'t>>,
@@ -68,6 +85,28 @@ pub(super) enum Form<'t> {
     },
     /// Gives a value back, such as `return`.
     GiveBack(Option<Node<'t>>),
+    /// A diamond with its ways.
+    Decide {
+        /// The condition or the value.
+        asks: Node<'t>,
+        /// What belongs to it besides, such as the guards.
+        also: Vec<Node<'t>>,
+        /// What is there and doesn't run, such as the patterns.
+        apart: Vec<Node<'t>>,
+        ways: Vec<WayNode<'t>>,
+    },
+    /// Only this part of it, read as if the rest weren't there.
+    Only(Node<'t>),
+    /// A loop.
+    Loop {
+        word: Node<'t>,
+        /// What stands between the word and the body, in bytes.
+        header: Range<usize>,
+        /// The pattern and the value of a loop over something.
+        goes_through: Option<(Node<'t>, Node<'t>)>,
+        condition: Option<Node<'t>>,
+        body: Option<Node<'t>>,
+    },
     /// A chain, or a value with something around it that doesn't end one.
     Chain,
 }
@@ -77,6 +116,20 @@ pub(super) struct Statement<'t> {
     pub(super) node: Node<'t>,
     /// Whether it ends in `;`.
     pub(super) is_ended: bool,
+}
+
+/// One way of a diamond.
+pub(super) struct WayNode<'t> {
+    pub(super) answer: Answer<'t>,
+    pub(super) leaves: bool,
+    pub(super) body: Option<Node<'t>>,
+}
+
+/// What a way is called.
+#[derive(Clone, Copy)]
+pub(super) enum Answer<'t> {
+    Word(&'static str),
+    Written(Node<'t>),
 }
 
 /// One part of a chain, from its end to its start.
@@ -135,6 +188,8 @@ pub(super) enum OnAValue {
     ListAlways(ListCall),
     /// It only wraps, or says what if there is nothing.
     Wrapper,
+    /// `ok_or`: a wrapper that decides before a `?`.
+    OkOr,
     Other,
 }
 

@@ -5,7 +5,8 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    CallNode, Callee, Form, Grammar, Link, ListCall, OnAValue, Statement, TokenKind, parts,
+    Answer, CallNode, Callee, Form, Grammar, Link, ListCall, OnAValue, Statement, TokenKind,
+    WayNode, parts,
 };
 use super::hand_over::{Signature, open};
 use crate::functions::rust::with_function;
@@ -132,20 +133,45 @@ impl Grammar for Rust {
             | "label"
             | "string_literal"
             | "raw_string_literal"
-            | "macro_definition"
-            | "macro_invocation" => Form::Nothing,
+            | "macro_definition" => Form::Nothing,
             "block" => block(node),
             "unsafe_block" | "async_block" | "gen_block" | "try_block" | "const_block" => {
                 let inner = parts(node).into_iter().find(|part| part.kind() == "block");
                 inner.map_or(Form::Nothing, block)
             }
-            "let_declaration" if field("alternative").is_none() => match field("pattern") {
+            "let_declaration" => match field("pattern") {
                 Some(pattern) => Form::Bind {
                     pattern,
+                    otherwise: field("alternative").map(|body| WayNode {
+                        answer: Answer::Word("else"),
+                        leaves: leaves(body),
+                        body: Some(body),
+                    }),
                     written_type: field("type"),
                     value: field("value"),
                 },
                 None => Form::Parts,
+            },
+            "assignment_expression" | "compound_assignment_expr" => {
+                let mut cursor = node.walk();
+                let mut signs = node.children(&mut cursor).filter(|part| !part.is_named());
+                match (field("left"), signs.next(), field("right")) {
+                    (Some(left), Some(sign), Some(right)) => Form::Assign {
+                        left,
+                        sign: sign.end_byte(),
+                        right,
+                        binds: sign.kind() == "=",
+                    },
+                    _ => Form::Parts,
+                }
+            }
+            "binary_expression" => Form::Operator,
+            "range_expression" if parts(node).len() == 2 => Form::Operator,
+            "macro_invocation" => match field("macro").and_then(|name| name.next_sibling()) {
+                Some(mark) => Form::Macro {
+                    name: mark.end_byte(),
+                },
+                None => Form::Nothing,
             },
             "closure_expression" => Form::Closure {
                 apart: ["parameters", "return_type"]
@@ -174,6 +200,52 @@ impl Grammar for Rust {
             | "reference_expression"
             | "unary_expression"
             | "type_cast_expression" => Form::Chain,
+            "if_expression" => match field("condition") {
+                Some(asks) => Form::Decide {
+                    asks,
+                    also: vec![],
+                    apart: vec![],
+                    ways: vec![
+                        way("yes", field("consequence")),
+                        way("no", field("alternative").and_then(|no| parts(no).pop())),
+                    ],
+                },
+                None => Form::Parts,
+            },
+            "match_expression" => match (field("value"), field("body")) {
+                (Some(asks), Some(body)) => decide_by_pattern(asks, body),
+                _ => Form::Parts,
+            },
+            "for_expression" => match (field("pattern"), field("value")) {
+                (Some(pattern), Some(value)) => Form::Loop {
+                    word: word(node, "for"),
+                    header: pattern.start_byte()..value.end_byte(),
+                    goes_through: Some((pattern, value)),
+                    condition: None,
+                    body: field("body"),
+                },
+                _ => Form::Parts,
+            },
+            "while_expression" => match field("condition") {
+                Some(condition) => Form::Loop {
+                    word: word(node, "while"),
+                    header: condition.byte_range(),
+                    goes_through: None,
+                    condition: Some(condition),
+                    body: field("body"),
+                },
+                None => Form::Parts,
+            },
+            "loop_expression" => {
+                let word = word(node, "loop");
+                Form::Loop {
+                    word,
+                    header: word.end_byte()..word.end_byte(),
+                    goes_through: None,
+                    condition: None,
+                    body: field("body"),
+                }
+            }
             kind if is_apart(kind) => Form::Apart,
             _ => Form::Parts,
         }
@@ -222,7 +294,8 @@ impl Grammar for Rust {
             | "min_by" | "max_by" | "min_by_key" | "max_by_key" | "all" | "any" | "find"
             | "find_map" | "position" | "last" => OnAValue::List(ListCall::Reduce),
             "expect" | "unwrap_or" | "unwrap_or_else" | "unwrap_or_default" | "map_err" | "zip"
-            | "enumerate" | "chain" | "ok_or" | "ok_or_else" => OnAValue::Wrapper,
+            | "enumerate" | "chain" => OnAValue::Wrapper,
+            "ok_or" | "ok_or_else" => OnAValue::OkOr,
             _ => OnAValue::Other,
         }
     }
@@ -305,6 +378,77 @@ fn is_apart(kind: &str) -> bool {
                 | "closure_parameters"
                 | "use_declaration"
         )
+}
+
+fn way<'t>(answer: &'static str, body: Option<Node<'t>>) -> WayNode<'t> {
+    WayNode {
+        answer: Answer::Word(answer),
+        leaves: body.is_some_and(leaves),
+        body,
+    }
+}
+
+/// A `match`. Without arms it is only its value.
+fn decide_by_pattern<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
+    let (mut also, mut apart, mut ways) = (vec![], vec![], vec![]);
+    for arm in parts(body) {
+        let Some(pattern) = arm.child_by_field_name("pattern") else {
+            continue;
+        };
+        let guard = pattern.child_by_field_name("condition");
+        also.extend(guard);
+        apart.extend(
+            parts(pattern)
+                .into_iter()
+                .filter(|part| Some(*part) != guard),
+        );
+        let value = arm.child_by_field_name("value");
+        ways.push(WayNode {
+            answer: Answer::Written(pattern),
+            leaves: value.is_some_and(leaves),
+            body: value,
+        });
+    }
+    if ways.is_empty() {
+        return Form::Only(asks);
+    }
+    Form::Decide {
+        asks,
+        also,
+        apart,
+        ways,
+    }
+}
+
+/// The word that a loop starts with, behind its label.
+fn word<'t>(node: Node<'t>, word: &str) -> Node<'t> {
+    let mut cursor = node.walk();
+    let mut children = node.children(&mut cursor);
+    children.find(|child| child.kind() == word).unwrap_or(node)
+}
+
+/// Whether a way ends by leaving. What a block ends in is looked at, but no way of a decision,
+/// and no `async` block, which `return` leaves alone.
+fn leaves(mut body: Node) -> bool {
+    loop {
+        let last = match body.kind() {
+            "return_expression" | "break_expression" | "continue_expression" => return true,
+            "call_expression" => return is_break(body),
+            "block" | "unsafe_block" | "try_block" | "expression_statement" => {
+                let mut inner = parts(body);
+                while inner
+                    .pop_if(|last| last.kind() == "empty_statement")
+                    .is_some()
+                {}
+                inner.pop()
+            }
+            _ => None,
+        };
+        match last {
+            Some(last) => body = last,
+            None => return false,
+        }
+    }
 }
 
 fn block(node: Node<'_>) -> Form<'_> {
