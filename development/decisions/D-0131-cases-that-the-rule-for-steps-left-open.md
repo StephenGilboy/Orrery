@@ -44,3 +44,5 @@ It changes these sentences of D-119, which has a note that says so:
 *Why:* Two Indexers follow this rule, and where it left a choice each would have made its own. The cases come from reading Polyphony and the grammar before the first of them was built. Where there was more than one good answer, the one was taken by which a changed text shows in the step that has the changed call, and by which nothing is said of a value that isn't so.
 
 *Way back:* Nothing of it is stored (D-120).
+
+**Amended by D-151** (2026-12-27), for TypeScript only: the comma that stays in an array (1), `??=`, `||=` and `&&=` and the order of an assignment (15), which statements count as ended (16), the header of a `do` (20), and that a Type has no calls (22).

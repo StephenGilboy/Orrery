@@ -9,4 +9,6 @@ IDX-0005 puts right what the TypeScript grammar misreads around `!`, type argume
 - a row of comparisons before an `&&` or `||`: `b < b.c < (c) || a > (d)`;
 - a list with a comparison to `typeof b` or to a negative number beside one that starts with a call: `f(a < typeof b, g(1)!(c) > (d))`.
 
+The last plan review found one more kind, `f(i < super.size, j > (m))`, in 70 of 20,000 lines of its own.
+
 What settles it: a real File that has one. Until then more code would cost more than it gives.
