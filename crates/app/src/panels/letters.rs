@@ -52,18 +52,40 @@ impl Letters {
     /// The text on one line, with the number of each character that can't be drawn.
     pub(crate) fn drawn(&mut self, ui: &Ui, text: &str, color: Color32) -> LayoutJob {
         let mut job = LayoutJob::default();
-        let plain = TextFormat::simple(self.font.clone(), color);
+        let format = self.format(color);
+        self.add(ui, &mut job, text, 0.0, &format);
+        job
+    }
+
+    /// How text in this colour looks in the font.
+    pub(super) fn format(&self, color: Color32) -> TextFormat {
+        TextFormat::simple(self.font.clone(), color)
+    }
+
+    /// Adds the text to a line in this format, which is one of [`Self::format`] with more to it,
+    /// and with so much free before it.
+    pub(super) fn add(
+        &mut self,
+        ui: &Ui,
+        job: &mut LayoutJob,
+        text: &str,
+        mut free: f32,
+        format: &TextFormat,
+    ) {
         let mut piece = String::new();
         for c in text.chars() {
             if self.width(ui, c).is_some() {
                 piece.push(c);
-            } else {
-                job.append(&std::mem::take(&mut piece), 0.0, plain.clone());
-                job.append(&marks::number(c), 0.0, number(self.font.clone()));
+                continue;
             }
+            if !piece.is_empty() {
+                job.append(&std::mem::take(&mut piece), free, format.clone());
+                free = 0.0;
+            }
+            job.append(&marks::number(c), free, number(format.clone()));
+            free = 0.0;
         }
-        job.append(&piece, 0.0, plain);
-        job
+        job.append(&piece, free, format.clone());
     }
 
     /// The same, but a text that is wider than this loses its start, with `…` in its place: what
@@ -88,25 +110,6 @@ impl Letters {
 }
 
 impl Letters {
-    /// A text of several lines, whose breaks stay. A tab is four spaces.
-    pub(super) fn text(&mut self, ui: &Ui, text: &str, color: Color32) -> LayoutJob {
-        let mut job = LayoutJob::default();
-        for (i, line) in text.split('\n').enumerate() {
-            let line = whole_line(line);
-            let line = self.drawn(ui, &line, color);
-            if i > 0 {
-                let plain = TextFormat::simple(self.font.clone(), color);
-                job.append("\n", 0.0, plain);
-            }
-            for part in &line.sections {
-                let bytes = part.byte_range.start.0..part.byte_range.end.0;
-                let text = line.text.get(bytes).unwrap_or_default();
-                job.append(text, part.leading_space, part.format.clone());
-            }
-        }
-        job
-    }
-
     /// How long a text is as [`Self::row`] writes it.
     pub(super) fn length(&mut self, ui: &Ui, text: &str) -> f32 {
         let cell = self.width(ui, '0').unwrap_or_default();
@@ -141,7 +144,7 @@ impl Letters {
             }
             let (text, format) = match width {
                 Some(_) => (c.to_string(), plain.clone()),
-                None => (marks::number(c), number(self.font.clone())),
+                None => (marks::number(c), number(plain.clone())),
             };
             let before = std::mem::take(&mut letters);
             pieces.push((at, one_piece(before, plain.clone())));
@@ -168,10 +171,11 @@ fn one_piece(text: String, format: TextFormat) -> LayoutJob {
 }
 
 /// How the number of a character looks, so that it isn't taken for the same letters in the text.
-fn number(font: FontId) -> TextFormat {
+fn number(of: TextFormat) -> TextFormat {
     TextFormat {
+        color: look::MAIN_BUTTON,
         underline: Stroke::new(1.0, look::MAIN_BUTTON),
-        ..TextFormat::simple(font, look::MAIN_BUTTON)
+        ..of
     }
 }
 
@@ -197,21 +201,6 @@ fn tried(ui: &Ui, font: &FontId, c: char) -> Option<f32> {
         .all(Option::is_some)
         .then_some(width)
         .flatten()
-}
-
-/// A line of a text without the carriage return at its end, which belongs to the line break of
-/// Windows, and with spaces for its tabs.
-fn whole_line(line: &str) -> String {
-    line.strip_suffix('\r').unwrap_or(line).replace('\t', TAB)
-}
-
-/// The same for a text of several lines, whose breaks stay.
-pub(super) fn told_lines(text: &str) -> String {
-    let lines: Vec<_> = text
-        .split('\n')
-        .map(|line| told(&whole_line(line)))
-        .collect();
-    lines.join("\n")
 }
 
 /// The text for the accessibility tree: with the number of each mark and of each blank that isn't
