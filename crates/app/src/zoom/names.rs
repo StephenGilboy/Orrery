@@ -17,16 +17,19 @@ use crate::strata::marks;
 
 /// How high letters are, and how low where a name finds room only then.
 const SIZES: [f32; 4] = [13.0, 12.0, 11.0, 10.0];
-/// The name of a thing narrower than this isn't drawn.
+/// The name of a thing narrower than this isn't drawn. What changed has it from the second on.
 const NAMED_FROM: f64 = 40.0;
+const CHANGED_NAMED_FROM: f64 = 16.0;
 /// How wide a row may be, as a part of the thing's width, and at least. A File has one row.
 const ROW: f64 = 1.25;
 const LEAST_ROW: f64 = 72.0;
 const ROW_OF_FILE: f64 = 1.13;
+/// The row of a changed File is at least this wide, if its whole name has room there.
+const ROW_OF_CHANGED: f64 = 120.0;
 const ROWS: usize = 3;
 /// Between a thing and its name.
 const BELOW: f32 = 3.0;
-/// From the corner of an area to its name, and what stays free on both sides together.
+/// From the front right corner of an area to its name, and what stays free on both sides together.
 const IN_AREA: Vec2 = Vec2::new(6.0, 3.0);
 const BESIDE_AREA: f64 = 14.0;
 /// The most rows of the selected thing's name, what stays free of the pane's width, and how much
@@ -48,12 +51,19 @@ pub(super) enum Of<'a> {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Named<'a> {
     pub(super) of: Of<'a>,
-    /// The middle of the thing's front edge, or the back left corner of an area.
+    /// The middle of the thing's front edge, or the front right corner of an area.
     pub(super) at: Point,
     /// How wide it is on screen.
     pub(super) width: f64,
     /// How much of the name is there.
     pub(super) there: f64,
+}
+
+impl Named<'_> {
+    /// Whether the Pull request changed it, or something in it.
+    fn is_changed(&self) -> bool {
+        matches!(self.of, Of::Thing(stands) if !stands.thing().steps.is_empty())
+    }
 }
 
 /// Writes the names of one World.
@@ -99,13 +109,9 @@ impl Laid {
 
 impl Names {
     pub(super) fn new(world: &World) -> Self {
-        let files = world.groups.iter().flat_map(|group| {
-            let named = |file: &File| (file.thing.id.clone(), called(group, file));
-            group.files.iter().map(named).collect::<Vec<_>>()
-        });
         Self {
             letters: Letters::new(look::code(SIZES[0])),
-            files: files.collect(),
+            files: world.groups.iter().flat_map(called).collect(),
         }
     }
 
@@ -123,7 +129,7 @@ impl Names {
         room.taken.extend(on_top.iter().map(|(ground, _)| *ground));
         let mut pieces = vec![];
         named.sort_by_key(|it| match it.of {
-            Of::Thing(stands) if !stands.thing().steps.is_empty() => 0,
+            Of::Thing(_) if it.is_changed() => 0,
             Of::Thing(_) => 1,
             Of::Area(_) => 2,
         });
@@ -139,7 +145,8 @@ impl Names {
 
     /// The name of one thing where it has room, as large as it can be there.
     fn one(&mut self, ui: &Ui, it: &Named<'_>, room: &mut Room<'_>) -> Vec<Piece> {
-        if it.width < NAMED_FROM {
+        let is_wide = it.width >= NAMED_FROM;
+        if !is_wide && !(it.is_changed() && it.width >= CHANGED_NAMED_FROM) {
             return vec![];
         }
         let (width, rows) = match it.of {
@@ -147,22 +154,29 @@ impl Names {
             Of::Thing(Stands::File(_)) => (it.width * ROW_OF_FILE, 1),
             Of::Thing(_) => ((it.width * ROW).max(LEAST_ROW), ROWS),
         };
+        let wide = match it.of {
+            Of::Thing(Stands::File(_)) if it.is_changed() => width.max(ROW_OF_CHANGED),
+            _ => width,
+        };
         let signs = self.signs(ui, &self.text(it.of));
-        let width = width as f32;
         let colour = look::ON_MAP.gamma_multiply(it.there as f32);
         let at = pos2(it.at[0] as f32, it.at[1] as f32);
-        let whole = SIZES.into_iter().map(|size| (size, rows, false));
-        for (size, rows, is_cut) in whole.chain([(SIZES[SIZES.len() - 1], 1, true)]) {
-            let Some(laid) = laid(ui, &signs, size, width, rows, is_cut, colour) else {
+        let whole = SIZES.map(|size| (size, wide, rows, false));
+        let cut = is_wide.then_some((SIZES[SIZES.len() - 1], width, 1, true));
+        for (size, width, rows, is_cut) in whole.into_iter().chain(cut) {
+            let Some(laid) = laid(ui, &signs, size, width as f32, rows, is_cut, colour) else {
                 continue;
             };
             let place = match it.of {
-                Of::Area(_) => Rect::from_min_size(at + IN_AREA, laid.size()),
+                Of::Area(_) => {
+                    let end = at - IN_AREA;
+                    Rect::from_min_max(end - laid.size(), end)
+                }
                 Of::Thing(_) => under(at + vec2(0.0, BELOW), laid.size()),
             };
             if room.is_free(place) {
                 room.taken.push(place);
-                return texts(laid, place, matches!(it.of, Of::Area(_)));
+                return texts(laid, place);
             }
         }
         vec![]
@@ -187,7 +201,7 @@ impl Names {
         let at = pos2(it.at[0] as f32, it.at[1] as f32 + BELOW + GROUND.y);
         let ground = under(at, laid.size()).expand2(GROUND);
         let ground = moved_into(ground, pane);
-        Some((ground, texts(laid, ground.shrink2(GROUND), false)))
+        Some((ground, texts(laid, ground.shrink2(GROUND))))
     }
 
     /// What a thing is called on the map.
@@ -253,7 +267,7 @@ fn laid(
     if rows.is_none() && is_cut {
         let mut cut = rows_of(all, width, false, most);
         let last = cut.last_mut()?;
-        while length(all.get(last.clone())?) + end > width {
+        while last.end > last.start && length(all.get(last.clone())?) + end > width {
             last.end -= 1;
         }
         if last.end == last.start {
@@ -265,7 +279,14 @@ fn laid(
     let count = rows.len();
     let format = TextFormat::simple(look::code(size), colour);
     let drawn = |(at, row): (usize, Range<usize>)| {
-        let row = all.get(row).unwrap_or_default();
+        let mut row = all.get(row).unwrap_or_default();
+        // The blank at which a row was broken counts for nothing.
+        if let [start @ .., last] = row
+            && at + 1 < count
+            && last.text == " "
+        {
+            row = start;
+        }
         let mut job = LayoutJob::default();
         for part in row.chunk_by(|one, next| !one.is_number && !next.is_number) {
             let is_number = part.iter().any(|sign| sign.is_number);
@@ -326,7 +347,7 @@ fn rows_of(signs: &[Sign], width: f32, at_words: bool, most: usize) -> Vec<Range
 
 impl Sign {
     fn ends_a_word(&self) -> bool {
-        !self.is_number && matches!(self.text.as_str(), " " | "-" | "_" | "/" | "." | ":")
+        matches!(self.text.as_str(), " " | "-" | "_" | "/" | "." | ":")
     }
 }
 
@@ -347,14 +368,10 @@ fn moved_into(place: Rect, pane: Rect) -> Rect {
 }
 
 /// The rows of a name in its place, in the middle or at the left.
-fn texts(laid: Laid, place: Rect, is_left: bool) -> Vec<Piece> {
+fn texts(laid: Laid, place: Rect) -> Vec<Piece> {
     let rows = laid.rows.into_iter().enumerate();
     let row = |(row, (job, width)): (usize, (LayoutJob, f32))| {
-        let free = if is_left {
-            0.0
-        } else {
-            (place.width() - width) / 2.0
-        };
+        let free = (place.width() - width) / 2.0;
         let at = place.min + vec2(free, row as f32 * laid.row);
         Piece::Text { at, job }
     };
@@ -395,37 +412,57 @@ impl<'a> Room<'a> {
     }
 }
 
-/// The name of a File with as many folders before it as tell it from the other drawn Files of its
+/// Each File's name, with as many folders before it as tell it from the other drawn Files of its
 /// Package.
-fn called(group: &Group, file: &File) -> String {
+fn called(group: &Group) -> Vec<(BlockId, String)> {
+    let folders: Vec<_> = group
+        .areas
+        .iter()
+        .map(|area| area.package.to_string())
+        .collect();
     let package = |path: &str| {
-        let folders = group.areas.iter().map(|area| area.package.to_string());
-        let its = folders.filter(|folder| {
+        let its = folders.iter().filter(|folder| {
             let rest = path.strip_prefix(folder.as_str());
             rest.is_some_and(|rest| folder.is_empty() || rest.starts_with('/'))
         });
-        its.max_by_key(String::len)
+        its.max_by_key(|folder| folder.len())
     };
-    let path = file.path.to_string();
-    let its = package(&path);
-    let others = group.files.iter().map(|other| other.path.to_string());
-    let others: Vec<_> = others
-        .filter(|other| *other != path && package(other) == its)
-        .collect();
+    // The paths of one Package that end with the same name.
+    let mut alike: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let files = group.files.iter();
+    let files: Vec<_> = files.map(|file| (file, file.path.to_string())).collect();
+    let key = |path: &str| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        (package(path), name.to_owned())
+    };
+    for (_, path) in &files {
+        alike.entry(key(path)).or_default().push(path.as_str());
+    }
+    let named = |(file, path): &(&File, String)| {
+        let others = alike.get(&key(path)).map(Vec::as_slice).unwrap_or_default();
+        (file.thing.id.clone(), told_apart(path, others).to_owned())
+    };
+    files.iter().map(named).collect()
+}
+
+/// The end of this path that none of the others has, from a folder or the name on.
+fn told_apart<'a>(path: &'a str, others: &[&str]) -> &'a str {
     let starts = path.rmatch_indices('/').map(|(at, _)| at + 1);
     let mut ends = starts.filter_map(|at| path.get(at..));
     let is_alone = |end: &&str| {
-        let is_same = |other: &String| {
+        let has_it = |other: &&str| {
             let before = other.strip_suffix(*end);
             before.is_some_and(|before| before.is_empty() || before.ends_with('/'))
         };
-        !others.iter().any(is_same)
+        !others.iter().filter(|other| **other != path).any(has_it)
     };
-    ends.find(is_alone).unwrap_or(&path).to_owned()
+    ends.find(is_alone).unwrap_or(path)
 }
 
-/// What is behind the last `.` or `::` of a Function's name, if there is something.
+/// What is behind the last `::`, and then behind the last `.`, if there is something. The Core puts
+/// Functions in order by the same rule (`last_part` in `crates/core/src/map/layout.rs`).
 fn last_part(name: &str) -> &str {
-    let last = name.rsplit(['.', ':']).next();
+    let rest = name.rsplit("::").next().unwrap_or(name);
+    let last = rest.rsplit('.').next();
     last.filter(|last| !last.is_empty()).unwrap_or(name)
 }

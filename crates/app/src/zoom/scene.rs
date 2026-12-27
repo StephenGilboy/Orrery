@@ -192,7 +192,7 @@ impl<'a> Drawing<'a> {
             self.flat(outline.into(), looks::AREA, there.things * calm);
             self.name(Named {
                 of: Of::Area(area),
-                at: outline[0],
+                at: outline[2],
                 width: at.width * lie.scale,
                 there: there.names * calm,
             });

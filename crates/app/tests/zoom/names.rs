@@ -87,8 +87,10 @@ fn of_selected(
             "{ground}"
         );
         for other in &others {
+            // egui moves letters to whole pixels.
+            let shared = other.at.intersect(ground);
             assert!(
-                !other.at.intersects(ground),
+                shared.width() < 0.5 || shared.height() < 0.5,
                 "{other:?} on the ground of {selected}"
             );
         }
@@ -259,7 +261,8 @@ fn a_long_name_has_three_rows_or_an_end() {
     assert_eq!(of(34), [(11, 10.0)]);
 }
 
-/// The name of a Package lies on its ground, with 6 points free on the left and 8 on the right.
+/// The name of a Package lies on its ground, at its front right corner, with 6 points
+/// free on the right and 8 on the left.
 #[test]
 fn the_name_of_a_package_stays_on_its_ground() {
     let long = format!("@{}/shop", "x".repeat(200));
@@ -285,14 +288,14 @@ fn the_name_of_a_package_stays_on_its_ground() {
     let row = rows.iter().find(|row| row.text.contains("xxx")).unwrap();
     assert!(row.text.ends_with('…') && row.size == 10.0);
     let unit = 0.94 * 1160.0 / 112.0 * 1.5 * 0.97;
-    let left = 580.0 - (place.width / 2.0 - 0.2 * place.depth / 2.0) * unit;
-    let right = left + place.width * unit;
+    let right = 580.0 + (place.width / 2.0 - 0.2 * place.depth / 2.0) * unit;
+    let left = right - place.width * unit;
     let free = [
         f64::from(row.at.left()) - left,
         right - f64::from(row.at.right()),
     ];
-    assert!((free[0] - 6.0).abs() < 0.6, "{free:?}");
-    assert!((7.5..14.5).contains(&free[1]), "{free:?}");
+    assert!((free[1] - 6.0).abs() < 0.6, "{free:?}");
+    assert!((7.5..14.5).contains(&free[0]), "{free:?}");
 }
 
 /// Never do the names of a thing and of what is in it stand there together.
@@ -317,15 +320,18 @@ fn the_names_inside_come_when_that_of_the_thing_is_gone() {
 /// gone, and that of one beside it which is too small to open is at 1 less 0.7 of the quarter.
 #[test]
 fn the_names_come_and_go_bit_by_bit() {
-    let of = |world: &Arc<World>, on: &str, text: &str, way: f64| {
+    let from = |world: &Arc<World>, on: &str, y: f64, text: &str, way: f64| {
         let camera = Camera {
+            y,
             size: 0.34 + 0.4 * way,
             ..Camera::in_front_of(id(on))
         };
         let rows = written(world, &camera, None, vec2(6000.0, 1800.0));
-        let row = rows.iter().find(|row| row.text == text).unwrap();
+        let row = rows.iter().find(|row| row.text == text);
+        let row = row.unwrap_or_else(|| panic!("{text} in {rows:?}"));
         f32::from(row.alpha) / 255.0
     };
+    let of = |world: &_, on: &_, text: &_, way| from(world, on, 30.0, text, way);
     let is_near = |found: f32, wanted: f32| (found - wanted).abs() < 0.01;
     let group = "group:named:counterpoint";
     assert!(is_near(of(&OF_565, group, "calls.rs", 1.5), 1.0));
@@ -347,6 +353,12 @@ fn the_names_come_and_go_bit_by_bit() {
     let file = "file:shop-wasm/src/large0.rs";
     assert!(is_near(of(&world, file, "large0.rs", 0.32635), 0.5));
     assert!(is_near(of(&world, file, "small0.rs", 0.32635), 0.825));
+    // It stands in the corner of the Package's name.
+    let file = "file:shop-wasm/src/large9.rs";
+    assert!(is_near(
+        from(&world, file, 110.0, "shop-wasm", 0.32635),
+        0.825
+    ));
 }
 
 /// Two names of nine letters don't fit beside each other here at one size. The changed one gets the
@@ -415,6 +427,127 @@ fn a_file_has_as_many_folders_as_it_takes() {
             "src/pay/mod.rs"
         ]
     );
+}
+
+/// What the Files are called that are changed at these paths, in the group that has them.
+fn called(packages: &[(&str, &str, u64)], paths: &[&str]) -> Vec<String> {
+    let files: Vec<_> = paths
+        .iter()
+        .map(|path| MadeFile::new(path, Edit::Changed, &[]))
+        .collect();
+    let world = Arc::new(world_of(packages, 10, &files));
+    let group = world.groups.iter().find(|group| !group.files.is_empty());
+    let camera = Camera::in_front_of(group.unwrap().thing.id.clone());
+    let rows = written(&world, &camera, None, vec2(3000.0, 2400.0));
+    let mut texts: Vec<_> = rows.into_iter().map(|row| row.text).collect();
+    texts.sort_unstable();
+    texts
+}
+
+#[test]
+fn a_file_with_another_of_its_name_at_the_root_has_its_folder() {
+    let packages = [("app", "app", 900)];
+    assert_eq!(
+        called(&packages, &["README.md", "docs/README.md"]),
+        ["README.md", "docs/README.md"]
+    );
+}
+
+#[test]
+fn a_file_whose_end_is_part_of_a_word_needs_no_folder() {
+    let packages = [("app", "app", 900)];
+    let paths = ["app/pay/mod.rs", "app/src/xmod.rs", "app/src/xpay/mod.rs"];
+    assert_eq!(
+        called(&packages, &paths),
+        ["pay/mod.rs", "xmod.rs", "xpay/mod.rs"]
+    );
+}
+
+/// The File belongs to the inner Package, and has no other of its name there.
+#[test]
+fn a_file_of_a_package_in_another_needs_no_folder() {
+    let packages = [("shop", "shop", 900), ("shop/wasm", "shop-wasm", 900)];
+    assert_eq!(
+        called(&packages, &["shop/src/lib.rs", "shop/wasm/src/lib.rs"]),
+        ["lib.rs", "lib.rs", "shop", "shop-wasm"]
+    );
+}
+
+/// A cube is 15 wide on the System's floor, and one of that floor is 0.94 of the pane's 580 by 112.
+#[test]
+fn a_narrow_thing_has_a_name_if_it_changed() {
+    let of = |world: &Arc<World>, width: f64| {
+        let size = width / (15.0 * 0.94 * 580.0 / 112.0);
+        let camera = Camera {
+            size,
+            ..Camera::in_front_of(BlockId::system())
+        };
+        joined(&written(world, &camera, None, PANE))
+    };
+    let file = MadeFile::new("app/a.rs", Edit::Changed, &[]);
+    let small = Arc::new(world_of(&[("app", "app", 900)], 10, &[file]));
+    assert_eq!([15.5, 16.5].map(|width| of(&small, width)), ["", "app"]);
+    let [narrow, wide] = [39.5, 40.5].map(|width| of(&OF_565, width));
+    // Only the root and Counterpoint are changed, and the longer name has no room.
+    assert_eq!(narrow, "(root)");
+    assert!(
+        wide.contains("(root)") && wide.contains("Fermata"),
+        "{wide}"
+    );
+}
+
+/// Its 61 sheets are narrower than 40. The names of what changed have room before the Packages'.
+#[test]
+fn a_large_application_has_the_names_of_what_changed() {
+    let rows = written(&OF_565, &on("group:named:counterpoint"), None, PANE);
+    let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
+    let expected = [
+        "calls.rs",
+        "acceptance.test.ts",
+        "calls_behaviour.rs",
+        "counterpoint-wasm",
+        "@polyphony/counterpoint",
+    ];
+    assert_eq!(texts, expected);
+}
+
+/// A row of 120 has room for 19 letters at 10. A narrow sheet has the whole name or none, and a
+/// wide one without room for all of it the start.
+#[test]
+fn a_changed_file_has_a_wide_row_for_a_whole_name() {
+    let of = |letters: usize, size: f64, edit| {
+        let name = format!("{}.rs", "x".repeat(letters - 3));
+        let others = (0..40).map(|at| format!("app/f{at}.rs"));
+        let others = others.map(|path| MadeFile::new(&path, Edit::Same, &[("f", Edit::Same)]));
+        let mut files: Vec<_> = others.collect();
+        files.push(MadeFile::new("README.md", Edit::Changed, &[]));
+        files.push(MadeFile::new(&format!("app/{name}"), edit, &[("f", edit)]));
+        let world = Arc::new(world_of(&[("app", "app", 900)], 10, &files));
+        let mut files = world.groups[0].files.iter();
+        let file = files.find(|file| file.path.to_string().ends_with(&name));
+        let place = file.unwrap().thing.place;
+        // As wide on screen as asked, in the middle of the pane.
+        let camera = Camera {
+            size: size / (0.94 * 580.0 / 112.0 * 0.97 * place.width),
+            x: place.x + place.width / 2.0,
+            y: place.y + place.depth,
+            ..Camera::in_front_of(world.groups[0].thing.id.clone())
+        };
+        let rows = written(&world, &camera, None, PANE);
+        let its = rows.iter().find(|row| row.text.starts_with('x'));
+        its.map(|row| row.text.clone()).unwrap_or_default()
+    };
+    let whole = |letters: usize| format!("{}.rs", "x".repeat(letters - 3));
+    assert_eq!(
+        [19, 20].map(|letters| of(letters, 30.0, Edit::Changed)),
+        [whole(19), String::new()]
+    );
+    let cut = format!("{}…", "x".repeat(10));
+    assert_eq!(
+        [19, 20].map(|letters| of(letters, 60.0, Edit::Changed)),
+        [whole(19), cut.clone()]
+    );
+    assert_eq!(of(19, 60.0, Edit::Same), cut);
 }
 
 /// The full name, wherever the thing is drawn: a File's with its folders, a Function's with what
@@ -488,6 +621,15 @@ fn a_selected_name_has_an_end() {
     assert!(rows.iter().all(|row| row.at.width() <= 556.0));
     assert!(rows[0].at.width() > 540.0);
 
+    // A pane without room for a letter and an end has none.
+    let world = of("x");
+    let function = &world.groups[0].files[0].functions[0].thing.id;
+    for width in [20.0, 28.0, 31.0] {
+        let pane = vec2(width, 600.0);
+        let (rows, _) = of_selected(&world, &on("file:app/src/a.rs"), function, pane);
+        assert!(rows.is_empty(), "{width} {rows:?}");
+    }
+
     // Whole on three rows.
     let long = "x".repeat(180);
     let world = of(&long);
@@ -555,8 +697,16 @@ fn an_odd_name_is_written_with_numbers() {
 /// A function's name is the last part of it.
 #[test]
 fn a_function_has_the_last_part_of_its_name() {
-    let functions =
-        ["Cart.pay", "Cart.#total", "Cart::empty", "plain", "odd."].map(|name| (name, Edit::Same));
+    let functions = [
+        "Cart.pay",
+        "Cart.#total",
+        "Cart::empty",
+        "Cart.on:click",
+        "/a/:id",
+        "plain",
+        "odd.",
+    ]
+    .map(|name| (name, Edit::Same));
     let files = [
         MadeFile::new("app/src/a.rs", Edit::Same, &functions),
         MadeFile::new("app/src/b.rs", Edit::Changed, &[]),
@@ -564,7 +714,12 @@ fn a_function_has_the_last_part_of_its_name() {
     let world = Arc::new(world_of(&[("app", "app", 900)], 10, &files));
     let rows = written(&world, &on("file:app/src/a.rs"), None, PANE);
     let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
-    assert_eq!(texts, ["pay", "#total", "empty", "plain", "odd."]);
+    assert_eq!(
+        texts,
+        [
+            "pay", "#total", "empty", "on:click", "/a/:id", "plain", "odd."
+        ]
+    );
 }
 
 /// The names of Files and Functions come first: that of a Package gives way to them.
@@ -581,5 +736,18 @@ fn the_name_of_a_package_comes_last() {
         .iter()
         .position(|row| row.text == "counterpoint-wasm")
         .unwrap();
-    assert_eq!(at, rows.len() - 1);
+    let files = rows.iter().rposition(|row| row.text.contains(['.', '…']));
+    assert!(files.unwrap() < at, "{rows:?}");
+}
+
+/// The blank at the end of a row counts for nothing: both rows have their middles under each other.
+#[test]
+fn a_name_on_two_rows_is_in_the_middle() {
+    let rows = written(&OF_565, &Camera::in_front_of(BlockId::system()), None, PANE);
+    let of = |text: &str| rows.iter().find(|row| row.text == text).unwrap();
+    let [upper, lower] = [of("Shared").at, of("packages").at];
+    assert!(
+        (upper.center().x - lower.center().x).abs() < 0.6,
+        "{upper} {lower}"
+    );
 }

@@ -390,7 +390,8 @@ fn a_changed_document_is_not_orange() {
 /// A place that can't be gone to leaves everything as it was.
 #[test]
 fn what_the_world_lacks_changes_nothing() {
-    let start = on("group:named:counterpoint");
+    // Nothing in it is changed or wide enough for a name, and egui's own text differs each time.
+    let start = on("group:named:fermata");
     let mut zoom = zoom(&OF_565, start.clone(), Side::Head);
     let before = shapes(&mut zoom, PANE);
     let with = |change: fn(&mut Camera)| {

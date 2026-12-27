@@ -2,13 +2,14 @@
 //! takes.
 //!
 //! ```text
-//! zoom CHECKOUT COMMIT EMPTY_FOLDER frames|window [THING]
+//! zoom CHECKOUT COMMIT EMPTY_FOLDER frames|window [THING [SIZE]]
 //! ```
 //!
 //! `frames` draws without a window and leaves out what the graphics card and its driver do.
 //! `window` opens one, draws without a rest for as long as it is open, and measures all of a frame
 //! but the wait for the screen. What is kept of the checkout goes into the folder, and not where
-//! the app keeps it. THING is an id such as `group:named:fermata`, and the System without one.
+//! the app keeps it. THING is an id such as `group:named:fermata`, and the System without one. It
+//! is selected. SIZE is how large it is, and 1 without one: then it fills the pane.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -17,7 +18,8 @@ use std::{env, fs};
 use app::look;
 use app::zoom::{Camera, Zoom};
 use eframe::{App, Frame, NativeOptions};
-use egui::{Context, RawInput, Rect, Ui, Vec2, ViewportBuilder};
+use egui::epaint::ClippedShape;
+use egui::{Context, RawInput, Rect, Shape, Ui, Vec2, ViewportBuilder};
 use service::api::{CommitId, Service};
 use service::folder::DataFolder;
 use service::world::{BlockId, World};
@@ -32,15 +34,19 @@ const FIRST: usize = 20;
 fn main() -> Result<(), String> {
     let arguments: Vec<_> = env::args().skip(1).collect();
     let arguments: Vec<_> = arguments.iter().map(String::as_str).collect();
-    let (checkout, commit, data, how, thing) = match arguments[..] {
-        [checkout, commit, data, how] => (checkout, commit, data, how, BlockId::system()),
-        [checkout, commit, data, how, thing] => {
-            let thing = BlockId::parse(thing).map_err(text)?;
-            (checkout, commit, data, how, thing)
-        }
-        _ => return Err(missing(&["what to open"])),
+    let [checkout, commit, data, how, ref more @ ..] = arguments[..] else {
+        return Err(missing(&["what to open"]));
     };
-    let zoom = open(checkout, commit, data, thing)?;
+    let (thing, size) = match more {
+        [] => (BlockId::system(), 1.0),
+        [thing] => (BlockId::parse(thing).map_err(text)?, 1.0),
+        [thing, size] => (
+            BlockId::parse(thing).map_err(text)?,
+            size.parse().map_err(text)?,
+        ),
+        _ => return Err(missing(&["no more than a THING and a SIZE"])),
+    };
+    let zoom = open(checkout, commit, data, thing, size)?;
     match how {
         "frames" => frames(zoom),
         "window" => window(zoom)?,
@@ -52,14 +58,20 @@ fn main() -> Result<(), String> {
 /// All that is missing in one text, so that nobody finds it out one by one.
 fn missing(what: &[&str]) -> String {
     let what = what.join(", ");
-    format!("missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER frames|window [THING]")
+    format!("missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER frames|window [THING [SIZE]]")
 }
 
 fn text(error: impl ToString) -> String {
     error.to_string()
 }
 
-fn open(checkout: &str, commit: &str, data: &str, thing: BlockId) -> Result<Zoom, String> {
+fn open(
+    checkout: &str,
+    commit: &str,
+    data: &str,
+    thing: BlockId,
+    size: f64,
+) -> Result<Zoom, String> {
     let head = CommitId::new(commit);
     let mut gaps = vec![];
     if !Path::new(checkout).join(".git").exists() {
@@ -83,7 +95,11 @@ fn open(checkout: &str, commit: &str, data: &str, thing: BlockId) -> Result<Zoom
     let world = service.world().map_err(text)?.world;
     println!("{}", count(&world));
     let mut zoom = Zoom::new(world);
-    zoom.look_from(Camera::in_front_of(thing));
+    zoom.select(Some(thing.clone()));
+    zoom.look_from(Camera {
+        size,
+        ..Camera::in_front_of(thing)
+    });
     Ok(zoom)
 }
 
@@ -108,12 +124,14 @@ fn frames(mut zoom: Zoom) {
     let viewport = input.viewports.entry(input.viewport_id).or_default();
     viewport.native_pixels_per_point = Some(PIXELS_PER_POINT);
     let mut times = [vec![], vec![], vec![]];
-    let mut corners = 0;
+    let (mut corners, mut rows) = (0, 0);
     for _ in 0..FIRST + FRAMES {
         let start = Instant::now();
         let mut output = context.run_ui(input.clone(), |ui| zoom.show(ui));
         let shown = start.elapsed();
         let shapes = std::mem::take(&mut output.shapes);
+        let is_text = |it: &&ClippedShape| matches!(it.shape, Shape::Text(_));
+        rows = shapes.iter().filter(is_text).count();
         let drawn = context.tessellate(shapes, output.pixels_per_point);
         let all = start.elapsed();
         output.drop_without_applying_deltas();
@@ -122,7 +140,7 @@ fn frames(mut zoom: Zoom) {
             times.push(took);
         }
     }
-    println!("{corners} corners of triangles");
+    println!("{corners} corners of triangles, {rows} rows of names");
     for (what, times) in ["shapes", "triangles", "both"].iter().zip(times) {
         println!("{what}: {}", summary(times));
     }
