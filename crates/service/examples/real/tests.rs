@@ -170,10 +170,7 @@ mod what_is_not_as_written {
             &["code +3 -6", "tests +17 -6", "paper trail +9 -3"],
         ),
         (Name::Steps, &["3"]),
-        (
-            Name::ChangedGroups,
-            &["(root)", "Lending"],
-        ),
+        (Name::ChangedGroups, &["(root)", "Lending"]),
         (
             Name::Packages,
             &["the root 1", "crates: Crate 3", "web/packages: Npm 1"],
