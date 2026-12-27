@@ -3,6 +3,7 @@ id: APP-0025
 context: app
 epic: APP
 title: The zoom in words, and floors with nothing on them
+status: done
 type: shell
 wave: 21
 branch: story/APP-0025-the-zoom-in-words
