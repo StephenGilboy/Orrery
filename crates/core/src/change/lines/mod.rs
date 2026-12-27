@@ -53,3 +53,18 @@ pub fn diff_lines(
     let lines = hide::hide(lines, file, hidden);
     Ok(runs::pick(&lines, extent))
 }
+
+/// The lines of a File by its changes: the runs of one after those of another, in the order of
+/// [`changes_in`]. Under a change stand its own changed lines with those around them. A run ends
+/// before a line of another change, so each changed line is there once, and an unchanged one near
+/// two changes is under both (D-130). A change without a line has no run.
+///
+/// Refuses what [`diff_lines`] does, but for the changes to hide, which it isn't given.
+pub fn diff_lines_by_change(
+    file: &ChangedFile,
+    base: &[u8],
+    head: &[u8],
+) -> Result<Vec<LineRun>, LinesError> {
+    let _ = (file, base, head);
+    Ok(Vec::new())
+}

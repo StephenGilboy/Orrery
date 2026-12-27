@@ -62,8 +62,16 @@ impl LineMark {
         }
     }
 
+    /// The change that adds or removes it. None if it is context.
+    pub fn change(&self) -> Option<&BlockId> {
+        match self {
+            Self::Added { change, .. } | Self::Removed { change, .. } => Some(change),
+            Self::Context { .. } => None,
+        }
+    }
+
     fn is_change(&self) -> bool {
-        !matches!(self, Self::Context { .. })
+        self.change().is_some()
     }
 }
 
@@ -80,11 +88,19 @@ pub struct DiffLine {
 }
 
 /// Diff lines that follow each other, with none left out but the removed lines of a hidden change.
-/// It has at least one changed line, and between two runs of a File at least one line is left out.
+/// It has at least one changed line. Between two runs of a File at least one line is left out,
+/// unless they are of two changes ([`diff_lines_by_change`](super::diff_lines_by_change)).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineRun {
     /// Its lines, from the top down.
     pub lines: Vec<DiffLine>,
+}
+
+impl LineRun {
+    /// The change of its first changed line. In the lines by change it is that of all of them.
+    pub fn change(&self) -> Option<&BlockId> {
+        self.lines.iter().find_map(|line| line.mark.change())
+    }
 }
 
 /// The changed lines with those around them. Stretches that touch or overlap are one run.
