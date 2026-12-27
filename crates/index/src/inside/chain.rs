@@ -511,7 +511,7 @@ impl Chain<'_> {
             let run = &mut self.pieces[end..end + length];
             let works = run.iter().any(|piece| piece.sort() == Some(Sort::Working));
             let has_calls = run.iter().any(|piece| piece.sort().is_some());
-            let is_held = works || (is_last && !decides && !(has_list && has_calls));
+            let is_held = works || (!decides && !(has_list && has_calls));
             run.iter_mut().for_each(|piece| piece.is_held = is_held);
             if !is_last {
                 // An index behind the last call of the run is a part of the list call behind it.
