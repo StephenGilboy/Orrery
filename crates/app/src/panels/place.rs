@@ -1,5 +1,5 @@
 //! Your place in a diff: what stands at the top of the pane, told by what it is and not by its
-//! row. So it is found again among other rows, when a change is hidden, the whole File is shown or
+//! row. So it is found again among other rows, when a change is folded, the whole File is shown or
 //! the pane has another width (D-102).
 
 use std::ops::Range;
@@ -279,7 +279,9 @@ mod tests {
     use service::api::NoHunks;
     use service::api::queries::FileLines;
 
-    use super::super::rows::tests::{ALL, BY_CHANGE, diff, file, rows_of, rows_with, three};
+    use super::super::rows::tests::{
+        ALL, BY_CHANGE, by_change, diff, file, rows_of, rows_with, three,
+    };
     use super::*;
 
     /// Among the same rows every row is found again, whatever it says.
@@ -317,26 +319,31 @@ mod tests {
     /// In both arrangements, though in a whole File lines come after the last change.
     #[test]
     fn the_sentence_that_no_line_changed_is_found_again_or_the_row_of_its_change() {
-        let diff = three();
-        let place_of = |rows: &Rows, is: fn(&Item) -> bool| {
-            let (first, _) = rows.items().iter().find(|(_, item)| is(item)).unwrap();
-            *first
+        let mut diff = three();
+        // Another change without a line, before that one.
+        let other = by_change("a.rs", &[("none", [0, 0], &[])]);
+        diff.files[0].changes.splice(0..0, other.changes);
+        let place_of = |rows: &Rows, item: Item| {
+            let (first, _) = rows.items().iter().find(|(_, its)| *its == item).unwrap();
+            *first as f32 * ROW
         };
+        let sentence = Item::Unchanged { file: 0, change: 3 };
         for shown in [BY_CHANGE, ALL] {
-            let rows = |hidden: &[&str]| rows_with(&diff, hidden, shown, usize::MAX);
+            let rows = |folded: &[&str]| rows_with(&diff, folded, shown, usize::MAX);
             let all = rows(&[]);
-            let is_it = |item: &Item| *item == Item::Unchanged { file: 0, change: 2 };
-            let kept = Kept::at(&all, &diff, place_of(&all, is_it) as f32 * ROW).unwrap();
-            // Its row is another one with the first change hidden.
-            for hidden in [&["one"][..], &["three"]] {
-                let some = rows(hidden);
-                let expected = place_of(&some, is_it) as f32 * ROW;
-                assert_eq!(kept.top(&some, &diff), expected, "{hidden:?}");
+            for offset in [0.0, 7.0] {
+                let kept = Kept::at(&all, &diff, place_of(&all, sentence) + offset).unwrap();
+                // Its row is another one with the first change folded.
+                for folded in [&["one"][..], &["three"]] {
+                    let some = rows(folded);
+                    let expected = place_of(&some, sentence) + offset;
+                    assert_eq!(kept.top(&some, &diff), expected, "{folded:?}");
+                }
+                // What stands in for it is there from its top.
+                let without = rows(&["two"]);
+                let expected = place_of(&without, Item::Change { file: 0, change: 3 });
+                assert_eq!(kept.top(&without, &diff), expected);
             }
-            let without = rows(&["two"]);
-            let is_name = |item: &Item| *item == Item::Change { file: 0, change: 2 };
-            let expected = place_of(&without, is_name) as f32 * ROW;
-            assert_eq!(kept.top(&without, &diff), expected);
         }
     }
 

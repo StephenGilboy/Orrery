@@ -623,7 +623,7 @@ mod going_away {
         window.click(ABOUT);
         window.press(Key::Escape);
         let left = drawn(&window);
-        assert!(window.tells("Showing 1 of 2 changes"));
+        assert!(window.tells("2 changes, 1 folded"));
         let selected = window.on_map();
         window.click(ABOUT);
         window.press(Key::PageDown);

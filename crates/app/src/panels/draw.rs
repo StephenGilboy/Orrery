@@ -123,6 +123,21 @@ pub(super) fn picture(ui: &Ui, picture: Picture, at: Pos2) {
     ui.painter().extend(picture.shapes(at, right, down));
 }
 
+/// How wide an arrow is.
+pub(super) const ARROW: f32 = 8.0;
+
+/// The arrow before what folds, with its middle here. It points down while that is open.
+pub(super) fn arrow(ui: &Ui, middle: Pos2, is_open: bool) {
+    let arrow = if is_open {
+        [vec2(-4.0, -3.0), vec2(4.0, -3.0), vec2(0.0, 4.0)]
+    } else {
+        [vec2(-3.0, -4.0), vec2(4.0, 0.0), vec2(-3.0, 4.0)]
+    };
+    let arrow = arrow.map(|at| middle + at).to_vec();
+    let arrow = Shape::convex_polygon(arrow, look::SECONDARY_TEXT, Stroke::NONE);
+    ui.painter().add(arrow);
+}
+
 /// How large a checkbox is.
 pub(super) const BOX: f32 = 14.0;
 

@@ -94,13 +94,19 @@ pub(super) const NO_LINE: &str = "No line of it changed.";
 /// After the words of a change or a path whose Block is selected.
 pub(super) const SELECTED: &str = ", selected on the map";
 
-/// How many changes of a Step are shown.
-pub(super) fn showing(shown: usize, of: usize) -> String {
-    if shown == of {
-        format!("Showing all {of} changes")
-    } else {
-        format!("Showing {shown} of {of} changes")
+/// How many changes of a Step are folded.
+pub(super) fn folded(folded: usize, of: usize) -> String {
+    match folded {
+        0 => some_folded("none", of),
+        _ if of == 1 => format!("{}, folded", count(1, "change")),
+        _ if folded == of => some_folded("all", of),
+        _ => some_folded(&folded.to_string(), of),
     }
+}
+
+/// The same with this word for how many are.
+pub(super) fn some_folded(folded: &str, of: usize) -> String {
+    format!("{}, {folded} folded", count(of as u64, "change"))
 }
 
 /// The name of a change of a File, if it has one, and what is said of it. The lines outside every

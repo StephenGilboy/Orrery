@@ -29,14 +29,14 @@ use service::api::queries::{ReadError, StepDiff};
 use service::api::{DiffGaps, PullRequestId, PullRequestState, StateError};
 use service::map::BlockId;
 
-use answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565};
+use answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565, without_lines};
 use changes::{after, step, wanted};
 
 /// The window of the design page.
 const WINDOW: [f32; 2] = [1440.0, 900.0];
 /// The button under the title.
 const ABOUT: &str = "About this pull request";
-/// The checkbox of the bar above the diff.
+/// The checkbox of the bar above the diff, the only one there.
 const WHOLE: &str = "Whole file";
 /// The height of the bar above the panes, and how wide the two are.
 const BAR: f32 = 60.0;
@@ -215,7 +215,7 @@ impl Window {
         self.harness.run();
     }
 
-    /// Of which Steps the diff was asked for since the last time, with nothing hidden.
+    /// Of which Steps the diff was asked for since the last time, with nothing folded.
     fn asked_for(&mut self) -> Vec<u32> {
         let asked = std::mem::take(&mut self.harness.state_mut().asked.diffs);
         let steps = asked.into_iter().map(|ask| {
@@ -239,18 +239,35 @@ impl Window {
         groups.find(is_it).unwrap()
     }
 
-    /// Every label in the diff pane but the name of the one change that is shown.
+    /// What the diff pane says from top to bottom: every label but the name of the one change that
+    /// is open, and the arrow of each File in view without its number of lines.
     fn diff(&self) -> Vec<String> {
-        let group = self.diff_pane();
+        let pane = self.diff_pane();
         let buttons = self.harness.query_by_label("Next change");
         let below = buttons.map(|next| next.rect().max.y);
-        let is_name = |node: &Node<'_>| {
-            let middle = node.rect().center().y;
+        let is_name = |at: Rect| {
+            let middle = at.center().y;
             below.is_some_and(|below| (below..below + NAME).contains(&middle))
         };
-        let nodes = group.children_recursive();
-        let nodes = nodes.filter(|node| node.value().is_some() && !is_name(node));
-        nodes.filter_map(|node| node.value()).collect()
+        let whole = self.harness.query_by_role_and_label(Role::CheckBox, WHOLE);
+        let bar = whole.map_or(0.0, |whole| whole.rect().max.y);
+        let lines = below.map_or(bar, |below| below + NAME) + 12.5;
+        let mut said = Vec::new();
+        for node in pane.children_recursive() {
+            let label = node.accesskit_node().label();
+            if let Some(label) = node.value() {
+                let at = node.rect();
+                said.extend((!is_name(at)).then_some((at.min.y, label)));
+            } else if let Some(told) = label.filter(|told| told.starts_with("file ")) {
+                let at = node.rect();
+                let is_in_view = at.max.y > lines && at.min.y < pane.rect().max.y;
+                if is_in_view {
+                    said.push((at.min.y, without_lines(&told)));
+                }
+            }
+        }
+        said.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+        said.into_iter().map(|(_, told)| told).collect()
     }
 
     fn focus_diff(&mut self) {
@@ -1029,7 +1046,8 @@ mod keys_and_focus {
             "Next step",
             "Understood",
             diff,
-            "Show all",
+            "Fold all",
+            "Unfold all",
             "Previous change",
             "Next change",
             WHOLE,
@@ -1379,8 +1397,9 @@ mod the_diff_pane {
         ]);
         let window = window_with(&making);
         let expected = [
-            "Showing all 2 changes",
+            "2 changes, none folded",
             "file src/a.rs",
+            "All of this file, +2 −2",
             " // 2",
             " // 3",
             " // 4",
@@ -1398,6 +1417,7 @@ mod the_diff_pane {
             " // 15",
             " // 16",
             "file src/b.rs",
+            "All of this file, +1 −0",
             " // 1",
             "+more",
         ];
@@ -1457,7 +1477,7 @@ mod the_diff_pane {
         // The name of a Function counts too, 3 here, and the 16 of what happened to it, and 16
         // more. So do the lines around it, of which the last is below the pane.
         let line = &line[..10_000_000 - 10 - (3 + 16 + 16) - (10 + 16) - 16 - (1 + 16)];
-        for (more, count) in [("", 4), ("x", 3)] {
+        for (more, count) in [("", 3), ("x", 2)] {
             let rows = [" fn one() {", &format!("+{line}{more}"), " }"];
             let made = Made::new("src/lib.rs", 2, &[(1, &rows)]).function("one", "fn one() {");
             let shown = window_with(&Making::of(vec![made])).diff();
@@ -1491,7 +1511,10 @@ mod the_diff_pane {
 
         window.someone_else_does(move_to(2));
         assert_eq!(window.asked_for(), [2]);
-        assert_eq!(window.diff(), ["Showing all 5 changes", "Reading the diff"]);
+        assert_eq!(
+            window.diff(),
+            ["5 changes, none folded", "Reading the diff"]
+        );
         window.read(pull_request_565().diff(2));
         assert!(window.diff()[1].ends_with(".rs") && window.diff() != first);
         window.someone_else_does(move_to(1));

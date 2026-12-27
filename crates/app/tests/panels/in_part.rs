@@ -80,7 +80,7 @@ fn a_file_read_in_full_and_the_other_steps_say_nothing_of_it() {
 
 /// Hiding a change takes nothing away that is said of the File, and Tab passes it by.
 #[test]
-fn it_stays_with_changes_hidden_and_is_no_stop_for_the_focus() {
+fn it_stays_with_changes_folded_and_is_no_stop_for_the_focus() {
     let making = in_part();
     let mut window = window_with(&making);
     for name in [CALL, ROUTED] {

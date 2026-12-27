@@ -1,4 +1,5 @@
-//! The bar above the diff: how many changes are shown, and the buttons to go through them.
+//! The bar above the diff: how many changes are folded, and the buttons to fold them and to go
+//! through them.
 
 use egui::accesskit::Live;
 use egui::text::TextFormat;
@@ -18,9 +19,9 @@ const SIDE: f32 = 12.0;
 const GAP: f32 = 8.0;
 const WHOLE_FILE: &str = "Whole file";
 
-/// Draws it at the top of the room and gives where it ends. A Step in which nothing can be hidden
-/// has only `Whole file`, and says when its diff is read anew. In any other there is room for a
-/// name, whether or not one stands there, so that nothing below it moves.
+/// Draws it at the top of the room and gives where it ends. In a Step with fewer than two changes
+/// it has only `Whole file`, and says when its diff is read anew or its change is folded. In any
+/// other there is room for a name, whether or not one stands there, so that nothing below it moves.
 pub(super) fn show(
     ui: &mut Ui,
     room: Rect,
@@ -33,8 +34,9 @@ pub(super) fn show(
     let is_whole_file = diff.is_whole_file;
     let is_reading = diff.is_reading && matches!(diff.diff, Read::Done { .. });
     let has_choice = choice.is_there();
-    let count = if has_choice {
-        words::showing(choice.shown(), choice.count())
+    let (folded, all) = (choice.folded().len(), choice.count());
+    let count = if has_choice || folded > 0 {
+        words::folded(folded, all)
     } else {
         String::new()
     };
@@ -43,12 +45,15 @@ pub(super) fn show(
         let text = plain(text, look::text(13.0), look::TEXT);
         ui.painter().layout_job(text).size().x
     };
-    // As wide as either, so that nothing moves while it says the other.
-    let sentence_width = wide(&count).max(wide(words::READING)).ceil();
+    // As wide as any that it can say, so that nothing moves when it says another.
+    let sentence_width = sentences(all).into_iter().map(|text| wide(&text));
+    let sentence_width = sentence_width.fold(0.0, f32::max).ceil();
 
     let only = |id: Option<&_>| id.cloned().map(Pressed::Only);
-    let all = (choice.shown() < choice.count()).then_some(Pressed::All);
-    let above = ("Show all", all);
+    let above = [
+        ("Fold all", (folded < all).then_some(Pressed::FoldAll)),
+        ("Unfold all", (folded > 0).then_some(Pressed::UnfoldAll)),
+    ];
     let below = [
         ("Previous change", only(choice.previous())),
         ("Next change", only(choice.next())),
@@ -58,12 +63,13 @@ pub(super) fn show(
     let mut top = room.min.y + SIDE;
     let inside = room.shrink2(vec2(SIDE, 0.0));
     let places = if has_choice {
-        let mut places = in_rows(&[sentence_width, width_of(above.0)], inside, &mut top);
+        let [fold, unfold] = above.each_ref().map(|(name, _)| width_of(name));
+        let mut places = in_rows(&[sentence_width, fold, unfold], 2, inside, &mut top);
         let [previous, next] = below.each_ref().map(|(name, _)| width_of(name));
-        places.extend(in_rows(&[previous, next, whole_width], inside, &mut top));
+        places.extend(in_rows(&[previous, next, whole_width], 1, inside, &mut top));
         places
     } else {
-        in_rows(&[sentence_width, whole_width], inside, &mut top)
+        in_rows(&[sentence_width, whole_width], 1, inside, &mut top)
     };
 
     let mut places = places.into_iter();
@@ -77,7 +83,7 @@ pub(super) fn show(
             node.set_live(Live::Polite);
         });
     }
-    let buttons = [above].into_iter().chain(below).filter(|_| has_choice);
+    let buttons = above.into_iter().chain(below).filter(|_| has_choice);
     for ((name, press), place) in buttons.zip(places.by_ref()) {
         let look = if press.is_some() {
             Look::Other
@@ -108,6 +114,17 @@ pub(super) fn show(
         top += ROW + GAP;
     }
     top + SIDE - GAP
+}
+
+/// All that the bar of a Step with so many changes can say. For how many are folded it has numbers
+/// that are at least as wide as any.
+fn sentences(changes: usize) -> Vec<String> {
+    let digits = changes.to_string().len();
+    let numbers = ('0'..='9').map(|digit| digit.to_string().repeat(digits));
+    let some = numbers.map(|number| words::some_folded(&number, changes));
+    let ends = [0, changes].map(|folded| words::folded(folded, changes));
+    let all = some.chain(ends).filter(|_| changes > 0);
+    all.chain([words::READING.to_owned()]).collect()
 }
 
 /// What two texts together can be wider than each by itself, since egui rounds both.
@@ -151,15 +168,16 @@ fn part(ui: &mut Ui, place: Rect, name: &str) -> Ui {
 }
 
 /// Places for things of these widths beside each other. What doesn't fit in a row begins another
-/// one. If all fit in one, the last stands at its right end.
-fn in_rows(widths: &[f32], room: Rect, top: &mut f32) -> Vec<Rect> {
+/// one. If all fit in one, so many of the last stand at its right end.
+fn in_rows(widths: &[f32], last: usize, room: Rect, top: &mut f32) -> Vec<Rect> {
     let mut left = room.min.x;
-    let all = widths.iter().sum::<f32>() + GAP * (widths.len() as f32 - 1.0);
-    let at_the_end = (all <= room.width()).then_some(widths.len() - 1);
+    let width_of = |widths: &[f32]| widths.iter().sum::<f32>() + GAP * (widths.len() as f32 - 1.0);
+    let (_, at_the_end) = widths.split_at(widths.len().saturating_sub(last));
+    let is_one_row = width_of(widths) <= room.width();
     let mut places = Vec::new();
     for (i, width) in widths.iter().enumerate() {
-        if at_the_end == Some(i) {
-            left = room.max.x - width;
+        if is_one_row && i + last == widths.len() {
+            left = room.max.x - width_of(at_the_end);
         }
         if left > room.min.x && left + width > room.max.x {
             left = room.min.x;

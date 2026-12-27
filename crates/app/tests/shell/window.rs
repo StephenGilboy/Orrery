@@ -16,6 +16,8 @@ use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::CommitsError;
 use service::api::{Command, HistoryEntry, Message, PullRequestId, PullRequestState};
 
+use super::answers::without_lines;
+
 /// The window of the design page.
 pub const WINDOW: [f32; 2] = [1440.0, 900.0];
 
@@ -43,7 +45,7 @@ pub enum Ask {
 pub enum PaneAsk {
     Walk(PullRequestId, Command),
     Diff(PullRequestId, u32),
-    /// With some changes hidden.
+    /// With some changes folded.
     Part(DiffAsk),
 }
 
@@ -195,12 +197,29 @@ impl Window {
         self.harness.get_by_role_and_label(role, name).rect()
     }
 
-    /// Whether the diff has this checkbox ticked, be its Block selected on the map or not.
-    pub fn is_ticked(&self, name: &str) -> bool {
-        let mut boxes = self.harness.get_all_by_role(Role::CheckBox);
+    /// Whether what this arrow of the diff stands for is open, be its Block selected on the map or
+    /// not.
+    pub fn is_open(&self, name: &str) -> bool {
+        let mut buttons = self.harness.get_all_by_role(Role::Button);
         let is_it = |label: String| label.strip_suffix(SELECTED).unwrap_or(&label) == name;
-        let checkbox = boxes.find(|node| node.accesskit_node().label().is_some_and(is_it));
-        checkbox.unwrap().accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+        let arrow = buttons.find(|node| node.accesskit_node().label().is_some_and(is_it));
+        arrow
+            .unwrap()
+            .accesskit_node()
+            .data()
+            .is_expanded()
+            .unwrap()
+    }
+
+    pub fn is_whole_file(&self) -> bool {
+        let name = "Whole file";
+        let whole = self.harness.get_by_role_and_label(Role::CheckBox, name);
+        whole.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    }
+
+    /// Whether this is written anywhere in view.
+    pub fn draws(&self, text: &str) -> bool {
+        self.drawn().iter().any(|(drawn, ..)| drawn == text)
     }
 
     /// Whether the map has a Block with this said of it.
@@ -250,7 +269,7 @@ impl Window {
         let nodes = self.harness.root().children_recursive();
         let names = nodes.filter_map(|node| node.accesskit_node().label().or(node.value()));
         let its = names.filter_map(|name| Some(name.strip_suffix(SELECTED)?.to_owned()));
-        let mut its: Vec<_> = its.collect();
+        let mut its: Vec<_> = its.map(|name| without_lines(&name)).collect();
         its.dedup();
         its
     }

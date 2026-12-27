@@ -11,10 +11,9 @@ use super::*;
 const ROW: f32 = 18.0;
 const PICTURE: f32 = 16.0;
 /// Where a path has its picture and its text, from the left edge of the pane.
-const PATH: [f32; 2] = [5.0, 26.0];
-/// The same for a Function beside its checkbox, and without one.
-const CHANGE: [f32; 2] = [48.0, 69.0];
-const ALONE: [f32; 2] = [29.0, 50.0];
+const PATH: [f32; 2] = [18.0, 39.0];
+/// The same for a Function.
+const CHANGE: [f32; 2] = [39.0, 60.0];
 const PAGE: Color32 = Color32::from_rgb(0xD6, 0xE0, 0xEC);
 const BLOCK: Color32 = Color32::from_rgb(0x2A, 0x9D, 0x8F);
 /// The longest of the words.
@@ -121,12 +120,10 @@ mod pictures {
         assert!(has(&window.colors_in(page), look::SECONDARY_TEXT));
         let block = window.picture_room("claims_for_call", CHANGE[0]);
         assert!(has(&window.colors_in(block), Color32::WHITE));
-        // The checkbox stands left of it, 24 further in than the picture of the File.
-        let row = window.checkbox(CALL).rect();
-        let at = row.left_top() + vec2(5.0 + 24.0 + 7.0, 4.0);
+        // The arrow stands left of it, under the picture of the File.
+        assert!(window.points_down(CALL, PATH[0] as u32 + 8));
+        let row = window.arrow(CALL).rect();
         let picture = window.picture();
-        let pixel = picture.get_pixel(at.x as u32, at.y as u32).0;
-        assert_eq!(pixel, look::MAIN_BUTTON.to_array());
         // The block is in the middle of the name's row, with a point free above and below.
         let x = window.left() + CHANGE[0] + PICTURE / 2.0;
         let is_block = [0.5, 1.5, 16.5, 17.5].map(|down| {
@@ -137,12 +134,11 @@ mod pictures {
     }
 
     #[test]
-    fn a_function_without_a_checkbox_has_its_picture_24_further_in_than_its_file() {
+    fn the_only_function_of_a_step_has_its_picture_where_any_other_has() {
         let making = Making::of(vec![functions("src/a.rs", "only", 1)]);
         let mut window = window_with(&making);
-        assert_eq!(window.place_of("only_0").min.x - window.left(), ALONE[1]);
-        assert_eq!(ALONE[0] - PATH[0], 24.0);
-        let room = window.picture_room("only_0", ALONE[0]);
+        assert_eq!(window.place_of("only_0").min.x - window.left(), CHANGE[1]);
+        let room = window.picture_room("only_0", CHANGE[0]);
         assert!(has(&window.colors_in(room), BLOCK));
     }
 
@@ -157,7 +153,7 @@ mod pictures {
         let whole = Made::new("src/b.rs", 3, &[(2, &["+use all;"])]);
         let mut window = window_with(&Making::of(vec![whole]));
         let place = window.place_of("All of this file");
-        assert_eq!(place.min.x - window.left(), ALONE[0]);
+        assert_eq!(place.min.x - window.left(), CHANGE[0]);
         let before = Rect::from_min_max(pos2(window.left(), place.min.y), place.left_bottom());
         assert_eq!(window.colors_in(before), [look::TILE.to_array()].into());
     }
@@ -299,7 +295,7 @@ mod rows {
             window.harness.run();
             window.read(making.diff(1));
             // Without the lines of the first the rows of both are in view.
-            let (first, _) = window.boxes().swap_remove(0);
+            let (first, _) = window.arrows().swap_remove(0);
             window.switch(&first);
             let drawn = window.drawn();
             let counts = drawn.iter().filter(|(text, _)| text == "+123 −123");
@@ -333,9 +329,9 @@ mod rows {
             window.harness.step();
         }
         window.harness.run();
-        assert_eq!(shown(&window, &making), [0]);
+        assert_eq!(open(&window, &making), [0]);
         assert_eq!(window.focused().as_deref(), Some(ROUTED));
-        let row = window.checkbox(ROUTED).rect();
+        let row = window.arrow(ROUTED).rect();
         assert_eq!(row.height(), 2.0 * ROW);
     }
 }
@@ -359,7 +355,7 @@ mod words {
                 assert_eq!(window.row_at(said.center().y).len(), 1, "{words}");
                 assert_eq!(window.color_of("it"), look::TEXT);
                 assert_eq!(window.color_of(words), look::SECONDARY_TEXT);
-                let (told, _) = &window.boxes()[0];
+                let (told, _) = &window.arrows()[0];
                 let start = format!("function it, {}, +", small(words));
                 assert!(told.starts_with(&start), "{told}");
                 assert!(DESIGN.contains(&format!("`{words}`")), "{words}");
@@ -405,9 +401,8 @@ mod words {
     fn a_step_with_one_change_tells_it_with_its_kind_too() {
         let making = Making::of(vec![functions("src/a.rs", "only", 1)]);
         let window = window_with(&making);
-        assert_eq!(window.boxes(), []);
         let told = "function only_0, its code changed, +1 −1";
-        assert_eq!(window.diff()[..2], ["file src/a.rs", told]);
+        assert_eq!(window.arrows(), [(told.to_owned(), true)]);
     }
 }
 
@@ -443,7 +438,7 @@ mod the_bar {
             let kind = if fill == PAGE { "file" } else { "function" };
             assert!(window.tells(&format!("{kind} {name}")));
         }
-        window.click("Show all");
+        window.click("Unfold all");
         window.serve_diff(&making);
         window.harness.state_mut().selected = Some(BlockId::file(&path("src/a.rs")));
         window.harness.run();
@@ -469,7 +464,7 @@ mod the_bar {
         pixels.collect()
     }
 
-    /// For the one change that is shown and for a File that is selected on the map.
+    /// For the only change that is open and for a File that is selected on the map.
     #[test]
     fn a_file_has_the_page_there_that_stands_before_its_path() {
         let mut pages = Vec::new();
@@ -555,7 +550,7 @@ mod security {
             let mut made = functions("src/a.rs", "x", 2);
             made.functions[0].name = name.to_owned();
             let window = window_with(&Making::of(vec![made]));
-            let first = window.checkbox(&window.boxes()[0].0.clone()).rect();
+            let first = window.arrow(&window.arrows()[0].0.clone()).rect();
             assert_eq!(first.height(), 2.0 * ROW, "{name:?}");
             let row = window.row_at(first.min.y + ROW / 2.0);
             let pieces = row.iter().map(|(text, _)| text.as_str());
@@ -565,7 +560,7 @@ mod security {
                 .replace('\u{202e}', "[U+202E]")
                 .replace('\u{200b}', "[U+200B]");
             assert_eq!(pieces.collect::<String>(), shown, "{name:?}");
-            let told = &window.boxes()[0].0;
+            let told = &window.arrows()[0].0;
             let expected = format!("function {shown}, its code changed, +1 −1");
             assert_eq!(told, &expected);
             // Below it stands what happened, and nothing else.

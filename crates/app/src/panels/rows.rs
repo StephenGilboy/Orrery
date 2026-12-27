@@ -12,7 +12,7 @@ use service::api::queries::{FileDiff, FileLines, StepDiff};
 use service::api::{ChangeInFile, ChangedPart, DiffLine, LineCount, LineRun, NoHunks};
 use service::map::BlockId;
 
-use super::words;
+use super::{choice, words};
 use crate::look::words as happened;
 
 /// How many letters of a Step are shown at most, each beyond ASCII counted by its bytes (D-95).
@@ -81,8 +81,10 @@ pub(super) struct Widths {
     pub change: f32,
     /// That of the words under a name.
     pub words: f32,
-    /// That of a path and of what is said of its File, beside its picture.
+    /// That of a path, beside its picture and the number of lines of its File.
     pub path: f32,
+    /// That of what is said of a File under its path.
+    pub under_path: f32,
     /// That of all else.
     pub other: f32,
 }
@@ -90,8 +92,11 @@ pub(super) struct Widths {
 /// What is shown of a diff.
 #[derive(Clone, Copy)]
 pub(super) struct Shown<'a> {
-    /// The changes without lines.
-    pub hidden: &'a BTreeSet<BlockId>,
+    /// The changes that count as folded, which have no lines.
+    pub folded: &'a BTreeSet<BlockId>,
+    /// The Files of which only the path is shown, and what is said of them. Each of their changes
+    /// counts as folded.
+    pub folded_files: &'a BTreeSet<BlockId>,
     /// Whether the diff has its lines by change, so that they stand right under each. Otherwise
     /// those of a File stand once below all its changes.
     pub is_by_change: bool,
@@ -103,18 +108,20 @@ pub(super) struct Rows {
     items: Vec<(usize, Item)>,
     /// At which byte of its item's text each row starts.
     starts: Vec<usize>,
-    /// Which of the items are changes.
-    changes: Vec<usize>,
+    /// Which of the items have an arrow.
+    arrows: Vec<usize>,
     /// For each File whether the carriage returns at the ends of its lines are left out.
     is_windows: Vec<bool>,
     /// Whether each line stands under its change.
     pub is_by_change: bool,
+    /// For each File whether it is folded.
+    is_folded: Vec<bool>,
 }
 
 impl Rows {
     /// Takes how wide each character is by itself, and None for one that stands as its number.
     /// The Files beyond so many letters are without their lines, and say how many changed ones
-    /// are missing, but for those of the hidden changes.
+    /// are missing, but for those of the folded changes.
     pub(super) fn new(
         diff: &StepDiff,
         shown: Shown<'_>,
@@ -125,15 +132,21 @@ impl Rows {
         let mut rows = Self {
             items: Vec::new(),
             starts: Vec::new(),
-            changes: Vec::new(),
+            arrows: Vec::new(),
             is_windows: diff.files.iter().map(is_windows).collect(),
             is_by_change: shown.is_by_change,
+            is_folded: Vec::new(),
         };
         let mut sizes = Sizes::new(measure);
         let mut left = Some(letters);
         for (file, its) in diff.files.iter().enumerate() {
             if file > 0 {
                 rows.push(diff, Item::Space, widths, &mut sizes);
+            }
+            let is_folded = shown.folded_files.contains(&BlockId::file(&its.path));
+            rows.is_folded.push(is_folded);
+            if !its.changes.is_empty() {
+                rows.arrows.push(rows.items.len());
             }
             rows.push(diff, Item::Path(file), widths, &mut sizes);
             let happened = happened::file(&its.status);
@@ -144,7 +157,7 @@ impl Rows {
                 "" => LINE,
                 _ => name.len() + words.len() + LINE,
             });
-            let names: usize = names.sum();
+            let names: usize = if is_folded { 0 } else { names.sum() };
             // Both sentences count, also where one is left out: which it is goes by what is left.
             let in_part = if its.is_read_in_full {
                 0
@@ -152,7 +165,7 @@ impl Rows {
                 words::read_in_part(true).len()
             };
             left = left.map(|left| left.saturating_sub(paths + names + in_part));
-            let is_shown = |change: &ChangeInFile| !shown.hidden.contains(&change.id);
+            let is_shown = |change: &ChangeInFile| !shown.folded.contains(&change.id);
             // Which runs stand under each change.
             let under = if shown.is_by_change {
                 runs_by_change(its)
@@ -162,6 +175,8 @@ impl Rows {
             let is_missing = match &its.lines {
                 FileLines::NoHunks(_) => false,
                 FileLines::TooMuch => true,
+                // Folded lines count as being there (D-148).
+                FileLines::Runs(_) if is_folded => false,
                 FileLines::Runs(runs) => {
                     let given: Vec<&LineRun> = if shown.is_by_change {
                         let own = its.changes.iter().zip(&under);
@@ -193,8 +208,15 @@ impl Rows {
                 };
                 rows.push(diff, item, widths, &mut sizes);
             }
+            if is_folded {
+                continue;
+            }
+            // One arrow is enough for a File and its only change.
+            let is_one = choice::is_one(its.changes.iter().map(|change| &change.part));
             for (change, that) in its.changes.iter().enumerate() {
-                rows.changes.push(rows.items.len());
+                if !is_one {
+                    rows.arrows.push(rows.items.len());
+                }
                 rows.push(diff, Item::Change { file, change }, widths, &mut sizes);
                 if !is_shown(that) {
                     continue;
@@ -207,13 +229,13 @@ impl Rows {
                 }
             }
             if is_missing {
-                // A hidden change misses nothing.
+                // A folded change misses nothing.
                 if its
                     .changes
                     .iter()
                     .any(|its| is_shown(its) && has_lines(its))
                 {
-                    let item = missing(file, its, shown.hidden);
+                    let item = missing(file, its, shown.folded);
                     rows.push(diff, item, widths, &mut sizes);
                 }
                 continue;
@@ -272,7 +294,8 @@ impl Rows {
         let width = match item {
             Item::Line { .. } => widths.line,
             Item::Change { .. } => widths.change,
-            Item::Path(_) | Item::Happened(_) | Item::InPart { .. } => widths.path,
+            Item::Path(_) => widths.path,
+            Item::Happened(_) | Item::InPart { .. } => widths.under_path,
             _ => widths.other,
         };
         let text = self.text(diff, item);
@@ -302,19 +325,36 @@ impl Rows {
         Some(*first..after.map_or(self.len(), |(first, _)| *first))
     }
 
-    /// Each change with its rows, in the order of the Step.
-    pub(super) fn changes(&self) -> impl Iterator<Item = (Item, Range<usize>)> {
-        self.changes.iter().filter_map(|at| {
+    /// Each File and each change that has an arrow, with its rows, in the order of the Step.
+    pub(super) fn arrows(&self) -> impl Iterator<Item = (Item, Range<usize>)> {
+        self.arrows.iter().filter_map(|at| {
             let (_, item) = *self.items.get(*at)?;
             Some((item, self.rows_of(*at)?))
         })
     }
 
+    /// Whether this is what stands for a Block: the path of its File, or the name of its Function
+    /// among the changes. If the File is folded its path stands for its Functions too.
+    pub(super) fn is_of(&self, diff: &StepDiff, item: Item, id: &BlockId) -> bool {
+        is_of(diff, item, id) || self.is_folded_with(diff, item, id)
+    }
+
+    /// Whether this is the path of a folded File with this change.
+    fn is_folded_with(&self, diff: &StepDiff, item: Item, id: &BlockId) -> bool {
+        let Item::Path(file) = item else {
+            return false;
+        };
+        let its = diff.files.get(file).map_or(&[][..], |file| &file.changes);
+        self.is_folded.get(file) == Some(&true) && its.iter().any(|change| change.id == *id)
+    }
+
     /// The first row of the first changed line of this change, or its own first row if none is
-    /// shown. None if no File has it.
+    /// shown, or that of the path of its File if it is folded. None if no File has it.
     pub(super) fn first_of(&self, diff: &StepDiff, id: &BlockId) -> Option<usize> {
         let mut its = self.items.iter();
-        let own = its.find(|(_, item)| change_at(diff, *item) == Some(id));
+        let is_own = |item| change_at(diff, item) == Some(id);
+        let is_it = |item| is_own(item) || self.is_folded_with(diff, item, id);
+        let own = its.find(|(_, item)| is_it(*item));
         let (own, _) = *own?;
         let line =
             its.find(|(_, item)| line(diff, *item).and_then(|line| line.mark.change()) == Some(id));
@@ -322,10 +362,11 @@ impl Rows {
     }
 
     /// The first row of the path of the File with this Block, or for one of a Function that of its
-    /// first line, or else of its name among the changes. None if no File has it.
+    /// first line, or else of its name among the changes, or else of the path of its folded File.
+    /// None if no File has it.
     pub(super) fn of_block(&self, diff: &StepDiff, id: &BlockId) -> Option<usize> {
         let mut its = self.items.iter();
-        let own = its.find(|(_, item)| is_of(diff, *item, id));
+        let own = its.find(|(_, item)| self.is_of(diff, *item, id));
         let (own, item) = *own?;
         let mut its = self.items.iter();
         let line =
@@ -444,9 +485,9 @@ fn change_at(diff: &StepDiff, item: Item) -> Option<&BlockId> {
 }
 
 /// That the lines of a File are missing which its shown changes have.
-fn missing(file: usize, its: &FileDiff, hidden: &BTreeSet<BlockId>) -> Item {
+fn missing(file: usize, its: &FileDiff, folded: &BTreeSet<BlockId>) -> Item {
     let changes = its.changes.iter();
-    let shown = changes.filter(|change| !hidden.contains(&change.id));
+    let shown = changes.filter(|change| !folded.contains(&change.id));
     Item::Missing {
         file,
         added: shown.clone().map(ChangeInFile::added).sum(),
@@ -467,7 +508,7 @@ fn is_unshown(lines: &FileLines) -> bool {
 
 /// Whether this is what stands for a Block: the path of its File, or the name of its Function
 /// among the changes. The lines outside every Function have the id of the File too.
-pub(super) fn is_of(diff: &StepDiff, item: Item, id: &BlockId) -> bool {
+fn is_of(diff: &StepDiff, item: Item, id: &BlockId) -> bool {
     match item {
         Item::Path(file) => {
             let file = diff.files.get(file);

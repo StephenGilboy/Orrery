@@ -55,7 +55,7 @@ impl Window {
     pub(super) fn below_the_bar(&self) -> f32 {
         let has_a_name = self.harness.query_by_label("Next change").is_some();
         let name = if has_a_name { NAME } else { 0.0 };
-        self.checkbox(WHOLE).rect().max.y + name + 12.0
+        self.whole_box().rect().max.y + name + 12.0
     }
 
     /// Each line in view, and how far its first row is below the bar.
@@ -89,22 +89,22 @@ impl Window {
 
     /// The row of a change is at the top.
     fn is_at_top(&self, change: usize) -> bool {
-        let name = self.boxes().swap_remove(change).0;
-        let top = self.checkbox(&name).rect().min.y;
+        let name = self.arrows().swap_remove(change).0;
+        let top = self.arrow(&name).rect().min.y;
         (top - self.below_the_bar()).abs() < 0.5
     }
 
     /// Under which change what is at the top stands, if it stands under one.
     fn change_at_top(&self) -> Option<usize> {
         let top = self.below_the_bar() + 0.5;
-        let boxes = self.boxes().into_iter();
-        let rows = boxes.map(|(name, _)| self.checkbox(&name).rect().min.y);
+        let boxes = self.arrows().into_iter();
+        let rows = boxes.map(|(name, _)| self.arrow(&name).rect().min.y);
         rows.collect::<Vec<_>>().iter().rposition(|y| *y <= top)
     }
 
-    /// Hides this one, or shows it again.
-    fn hide(&mut self, name: &str, making: &Making) {
-        let boxes = self.boxes();
+    /// Folds this one, or opens it again.
+    fn fold(&mut self, name: &str, making: &Making) {
+        let boxes = self.arrows();
         let (told, _) = boxes
             .iter()
             .find(|(told, _)| told.starts_with(&format!("function {name}")))
@@ -144,13 +144,13 @@ fn scrolled(mut window: Window, times: usize) -> Window {
     window
 }
 
-/// A new Function on lines 41 to 48 is hidden, and the one below it is changed.
+/// A new Function on lines 41 to 48 is folded, and the one below it is changed.
 #[test]
 fn a_line_that_only_the_head_has_stays_when_the_whole_file_comes() {
     let parts = [(' ', 40), ('+', 8), ('+', 100), (' ', 1), (' ', 20)];
     let making = Making::of(vec![file(&parts, &[1..2, 2..4])]);
     let mut window = at(&making, 0);
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     // The path and two changes of two rows each are above line 49.
     window.press_at_once(Key::ArrowDown, 2);
     assert_eq!(window.first(), (50, 0.0));
@@ -161,17 +161,17 @@ fn a_line_that_only_the_head_has_stays_when_the_whole_file_comes() {
     assert_eq!(window.first(), (47, 0.0));
 }
 
-/// A hidden change replaced lines 6 to 8, and its new line 8 is at the top of the whole File.
+/// A folded change replaced lines 6 to 8, and its new line 8 is at the top of the whole File.
 #[test]
-fn a_new_line_of_a_hidden_change_stays_when_the_change_is_shown() {
+fn a_new_line_of_a_folded_change_stays_when_the_change_is_opened() {
     let parts = [(' ', 5), ('-', 3), ('+', 3), (' ', 1), ('+', 100), (' ', 1)];
     let making = Making::of(vec![file(&parts, &[1..4, 4..6])]);
     let mut window = at_in_whole(&making, 0);
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     // The path, two changes of two rows each and seven lines are above.
     window.press_at_once(Key::ArrowDown, 4);
     assert_eq!(window.first(), (8, 0.0));
-    window.click("Show all");
+    window.click("Unfold all");
     window.serve_diff(&making);
     assert_eq!(window.first(), (8, 0.0));
 }
@@ -183,16 +183,16 @@ fn in_a_whole_file_the_next_line_stands_there_for_one_that_goes_away() {
     let making = Making::of(vec![file(&parts, &[0..3, 3..5])]);
     let mut window = at_in_whole(&making, 6);
     assert_eq!(window.first(), (-14, 0.0));
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert_eq!(window.first(), (11, 0.0));
     // It is still remembered.
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert_eq!(window.first(), (-14, 0.0));
     // But not once you scroll.
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     window.press(Key::ArrowDown);
     window.press(Key::ArrowUp);
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert_eq!(window.first(), (11, 0.0));
 }
 
@@ -204,14 +204,14 @@ fn by_change_the_row_of_a_change_stands_there_for_a_line_of_it_that_goes_away() 
     // The path, the change in two rows, lines 8 to 10 and three removed ones are above.
     let mut window = at(&making, 3);
     assert_eq!(window.first(), (-14, 0.0));
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert!(window.is_at_top(0));
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert_eq!(window.first(), (-14, 0.0));
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     window.press(Key::ArrowDown);
     window.press(Key::ArrowUp);
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert!(window.is_at_top(0));
 }
 
@@ -224,12 +224,12 @@ fn an_unchanged_line_under_two_changes_goes_by_the_one_it_stood_under() {
     let mut window = at(&making, 3);
     assert_eq!(window.first(), (15, 0.0));
     assert_eq!(window.lines()[1], (15, 3.0 * ROW), "it is there twice");
-    window.hide("f1", &making);
-    window.hide("f1", &making);
+    window.fold("f1", &making);
+    window.fold("f1", &making);
     assert_eq!(window.first(), (15, 0.0));
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert!(window.is_at_top(0));
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert_eq!(window.first(), (15, 0.0));
     assert_eq!(
         window.lines()[1],
@@ -256,8 +256,8 @@ fn a_removed_line_that_ends_its_change_goes_by_its_own_side() {
     let mut window = at(&making, 10);
     let (line, y) = window.first();
     assert!((-158..-98).contains(&line) && y == 0.0, "{line}");
-    window.switch(WHOLE);
-    window.hide("f0", &making);
+    window.press_whole();
+    window.fold("f0", &making);
     assert!(window.is_whole());
     assert_eq!(window.first(), (-158, 0.0));
 }
@@ -269,7 +269,7 @@ fn of_a_removed_line_that_goes_away_the_next_can_be_a_removed_one_too() {
     let making = Making::of(vec![file(&parts, &[1..2, 2..5])]);
     let mut window = at_in_whole(&making, 6);
     assert_eq!(window.first(), (-14, 0.0));
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert_eq!(window.first(), (-21, 0.0));
 }
 
@@ -316,8 +316,8 @@ fn when_nothing_comes_after_a_line_the_last_one_of_its_file_stands_there() {
     assert_eq!(window.first(), (202, 0.0));
     // With no line left it is the path.
     window.whole(&making);
-    window.hide("f0", &making);
-    window.hide("f1", &making);
+    window.fold("f0", &making);
+    window.fold("f1", &making);
     window.whole(&making);
     assert_eq!(window.diff()[1], "file src/a.rs");
 }
@@ -360,7 +360,7 @@ fn far_down() -> (Window, Making) {
 fn a_failure_in_between_keeps_the_place() {
     let (mut window, making) = far_down();
     let before = window.lines();
-    window.checkbox(WHOLE).click_accesskit();
+    window.whole_box().click_accesskit();
     window.harness.run();
     let wanted = window.harness.state().asked.last.clone().unwrap();
     window.fail(&wanted);
@@ -375,7 +375,7 @@ fn a_key_in_the_frame_of_the_new_lines_scrolls_on_from_the_place() {
     let (mut window, making) = far_down();
     let (line, y) = window.first();
     window.whole(&making);
-    window.checkbox(WHOLE).click_accesskit();
+    window.whole_box().click_accesskit();
     window.harness.run();
     window.focus_diff();
     let wanted = window.harness.state().asked.last.clone().unwrap();
@@ -391,7 +391,7 @@ fn a_click_on_whole_file_gives_it_the_focus() {
     let making = Making::of(vec![file(&[(' ', 20), ('+', 1), (' ', 20)], &[])]);
     let mut window = window_with(&making);
     window.focus_diff();
-    window.checkbox(WHOLE).click();
+    window.whole_box().click();
     window.harness.run();
     assert_eq!(window.focused().as_deref(), Some(WHOLE));
 }
@@ -420,32 +420,32 @@ fn after_next_change_the_whole_file_shows_its_first_line_with_the_file_around() 
 }
 
 /// `Next change` remembers its line, though the diff of one change fits in the pane. With more
-/// lines around, going there would take the checkbox from under the pointer (FU-0072).
+/// lines around, going there would take the arrow from under the pointer (FU-0072).
 #[test]
-fn a_checkbox_that_is_pressed_in_view_stays_where_it_is() {
+fn an_arrow_that_is_pressed_in_view_stays_where_it_is() {
     let making = eight();
     for by_key in [false, true] {
         let mut window = window_with(&making);
         window.click("Next change");
         window.serve_diff(&making);
-        let (last, _) = window.boxes().pop().unwrap();
-        let before = window.checkbox(&last).rect();
+        let (last, _) = window.arrows().pop().unwrap();
+        let before = window.arrow(&last).rect();
         if by_key {
-            window.checkbox(&last).focus();
+            window.arrow(&last).focus();
             window.harness.run();
             window.press(Key::Space);
         } else {
-            window.checkbox(&last).click();
+            window.arrow(&last).click();
             window.harness.run();
         }
         window.serve_diff(&making);
-        assert_eq!(shown(&window, &making), [0, 7]);
-        assert_eq!(window.checkbox(&last).rect(), before, "{by_key}");
+        assert_eq!(open(&window, &making), [0, 7]);
+        assert_eq!(window.arrow(&last).rect(), before, "{by_key}");
         // The same again leads back.
-        window.checkbox(&last).click();
+        window.arrow(&last).click();
         window.harness.run();
         window.serve_diff(&making);
-        assert_eq!(window.checkbox(&last).rect(), before);
+        assert_eq!(window.arrow(&last).rect(), before);
     }
 }
 
@@ -457,40 +457,40 @@ fn long() -> Making {
 }
 
 #[test]
-fn a_checkbox_that_is_pressed_in_a_scrolled_diff_stays_where_it_is_too() {
+fn an_arrow_that_is_pressed_in_a_scrolled_diff_stays_where_it_is_too() {
     let making = long();
     let mut window = window_with(&making);
     window.focus_diff();
     window.press_at_once(Key::ArrowDown, 15);
-    let name = window.boxes()[1].0.clone();
-    let before = window.checkbox(&name).rect();
+    let name = window.arrows()[1].0.clone();
+    let before = window.arrow(&name).rect();
     assert!((window.below_the_bar()..800.0).contains(&before.min.y));
     let first = window.first();
-    for is_shown in [false, true] {
-        window.checkbox(&name).click();
+    for is_open in [false, true] {
+        window.arrow(&name).click();
         window.harness.run();
         window.serve_diff(&making);
-        assert_eq!(window.ticks(), [true, is_shown, true]);
-        assert_eq!(window.checkbox(&name).rect(), before);
+        assert_eq!(window.are_open(), [true, is_open, true]);
+        assert_eq!(window.arrow(&name).rect(), before);
         assert_eq!(window.first(), first);
     }
 }
 
 /// It has the focus and was scrolled away. What you press has to be seen.
 #[test]
-fn a_checkbox_that_is_pressed_out_of_view_comes_into_view() {
+fn an_arrow_that_is_pressed_out_of_view_comes_into_view() {
     let making = long();
     for key in [Key::Space, Key::Enter] {
         let mut window = window_with(&making);
-        let name = window.boxes()[1].0.clone();
-        window.checkbox(&name).focus();
+        let name = window.arrows()[1].0.clone();
+        window.arrow(&name).focus();
         window.harness.run();
         window.press_at_once(Key::ArrowDown, 25);
-        assert!(window.checkbox(&name).rect().max.y < window.below_the_bar());
+        assert!(window.arrow(&name).rect().max.y < window.below_the_bar());
         window.press(key);
         window.serve_diff(&making);
-        assert_eq!(window.ticks(), [true, false, true]);
-        let place = window.checkbox(&name).rect();
+        assert_eq!(window.are_open(), [true, false, true]);
+        let place = window.arrow(&name).rect();
         assert!(place.min.y >= window.below_the_bar() - 0.5, "{place}");
     }
 }
@@ -587,7 +587,7 @@ fn a_gap_goes_by_the_line_after_it_and_the_rows_of_a_change_by_themselves() {
     window.whole(&making);
     assert_eq!(window.lines()[..2], [(100, 0.0), (101, ROW)]);
     window.whole(&making);
-    window.hide("f0", &making);
+    window.fold("f0", &making);
     assert!(window.is_at_top(0));
     window.press(Key::ArrowDown);
     window.press(Key::ArrowUp);
@@ -612,8 +612,8 @@ fn a_whole_file_of_20_000_lines_lays_out_those_in_view() {
     window.focus_diff();
     window.press_at_once(Key::PageDown, 520);
     assert_eq!(window.lines().last().map(|(line, _)| *line), Some(20_002));
-    // Both checkboxes are far out of view, and there for a screen reader.
-    assert_eq!(window.ticks(), [true, true]);
+    // Both arrows are far out of view, and there for a screen reader.
+    assert_eq!(window.are_open(), [true, true]);
     window.press_at_once(Key::PageUp, 250);
     assert!(window.lines().len() <= 45);
     assert!(window.diff().len() <= 46, "{}", window.diff().len());
@@ -635,10 +635,10 @@ fn another_step_starts_at_the_top_and_leaves_whole_file_as_it_was() {
     window.press(Key::ArrowRight);
     window.serve();
     let wanted = window.harness.state().asked.last.clone().unwrap();
-    let hidden = Default::default();
+    let folded = Default::default();
     assert_eq!(
         (wanted.step.get(), wanted.lines),
-        (2, AskedLines::WholeFile { hidden })
+        (2, AskedLines::WholeFile { folded })
     );
     window.serve_diff(&making);
     assert!(window.is_whole());
@@ -679,7 +679,7 @@ fn another_step_starts_at_the_top_also_after_a_place_that_could_not_be_reached()
 
 /// How many lines of a change were before it, are gone, are new, and stay at its end.
 type Changed = (usize, usize, usize, usize);
-/// A File, what is hidden and whether all of it is shown before and after, and how far to scroll
+/// A File, what is folded and whether all of it is shown before and after, and how far to scroll
 /// in between.
 type Pair = (Vec<Changed>, [(u32, bool); 2], usize);
 
@@ -697,7 +697,7 @@ fn pairs() -> impl Strategy<Value = Pair> {
 /// the pane scrolls. If it isn't, no line of the new diff is between it and the one that is there.
 /// Only by change the row of its change stands there, if that has no lines any more.
 #[test]
-fn whatever_is_hidden_or_shown_the_line_at_the_top_stays_or_the_next_one_is_there() {
+fn whatever_is_folded_or_opened_the_line_at_the_top_stays_or_the_next_one_is_there() {
     let mut window = window_with(&eight());
     window.resize(330.0, DIFF);
     let window = std::cell::RefCell::new(window);
@@ -729,25 +729,25 @@ fn whatever_is_hidden_or_shown_the_line_at_the_top_stays_or_the_next_one_is_ther
         window.serve_diff(&making);
 
         // Gives the lines that are shown then.
-        let choose = |window: &mut Window, (hidden, is_whole): (u32, bool)| {
+        let choose = |window: &mut Window, (folded, is_whole): (u32, bool)| {
             let shown = window.harness.state_mut();
-            let is_hidden = |i: usize| hidden >> i & 1 == 1;
+            let is_folded = |i: usize| folded >> i & 1 == 1;
             for (i, id) in ids.iter().enumerate() {
-                if shown.panes.hidden().contains(id) != is_hidden(i) {
+                if shown.panes.folded().contains(id) != is_folded(i) {
                     shown.panes.switch(id);
                 }
             }
             window.harness.run();
             if window.is_whole() != is_whole {
-                window.checkbox(WHOLE).click_accesskit();
+                window.whole_box().click_accesskit();
                 window.harness.run();
             }
             let wanted = window.harness.state().asked.last.clone().unwrap();
             window.answer(&wanted, &making);
             let mut answer = making.answer(&wanted);
             if let (false, FileLines::Runs(runs)) = (is_whole, &mut answer.files[0].lines) {
-                let hidden = window.harness.state().panes.hidden();
-                runs.retain(|run| !hidden.contains(run.change().unwrap()));
+                let folded = window.harness.state().panes.folded();
+                runs.retain(|run| !folded.contains(run.change().unwrap()));
             }
             lines_of(&answer)
         };
@@ -763,7 +763,7 @@ fn whatever_is_hidden_or_shown_the_line_at_the_top_stays_or_the_next_one_is_ther
 
         let all = lines_of(&making.answer(&DiffAsk {
             lines: AskedLines::WholeFile {
-                hidden: Default::default(),
+                folded: Default::default(),
             },
             ..wanted(making.state().id(), 1)
         }));
@@ -773,10 +773,10 @@ fn whatever_is_hidden_or_shown_the_line_at_the_top_stays_or_the_next_one_is_ther
             .is_none_or(|last| after.iter().any(|(line, _)| line == last));
         let is_by_change = choices.iter().all(|(_, is_whole)| !is_whole);
         let its_change = its_change.filter(|_| is_by_change);
-        let is_hidden = its_change.is_some_and(|change| choices[1].0 >> change & 1 == 1);
+        let is_folded = its_change.is_some_and(|change| choices[1].0 >> change & 1 == 1);
         let mut counts = seen.get();
         if let Some((line, y)) = before.first().filter(|(_, y)| *y < 0.5) {
-            if let Some(change) = its_change.filter(|_| is_hidden) {
+            if let Some(change) = its_change.filter(|_| is_folded) {
                 prop_assert!(window.is_at_top(change) || is_at_the_end, "{change}");
                 counts[2] += 1;
             } else if now.contains(line) {
