@@ -1,0 +1,56 @@
+//! The colours of the new map that nothing else in the window has (D-138).
+
+use egui::Color32;
+
+use super::things::Stands;
+use crate::look;
+
+/// The cube of a group of Packages.
+const GROUP: Color32 = Color32::from_rgb(0x4A, 0x7A, 0xC4);
+/// The floor in one.
+const GROUP_FLOOR: Color32 = Color32::from_rgb(0x18, 0x2C, 0x4C);
+const FILE_FLOOR: Color32 = Color32::from_rgb(0x34, 0x40, 0x52);
+const FUNCTION_FLOOR: Color32 = Color32::from_rgb(0x12, 0x38, 0x3C);
+/// The ground of a Package on the floor of its group. It lets the floor through.
+pub(super) const AREA: Color32 = Color32::from_rgba_unmultiplied_const(0xFF, 0xFF, 0xFF, 0x0D);
+
+/// How bright a side is that looks to the front, and one that looks to the right (D-138).
+const FRONT: f32 = 0.72;
+const RIGHT: f32 = 0.56;
+/// How bright the edge around a top is.
+const EDGE: f32 = 1.25;
+
+/// The top of a thing's solid.
+pub(super) fn top(of: Stands<'_>) -> Color32 {
+    match of {
+        Stands::Group(_) => GROUP,
+        Stands::File(_) => look::FILE,
+        Stands::Function(_) => look::FUNCTION,
+    }
+}
+
+/// The floor in a thing.
+pub(super) fn floor(of: Stands<'_>) -> Color32 {
+    match of {
+        Stands::Group(_) => GROUP_FLOOR,
+        Stands::File(_) => FILE_FLOOR,
+        Stands::Function(_) => FUNCTION_FLOOR,
+    }
+}
+
+/// A side of a solid with a top of this colour. `front` is 1 for one that looks to the front, 0
+/// for one that looks to the right, and between them on a round corner.
+pub(super) fn side(top: Color32, front: f32) -> Color32 {
+    shaded(top, RIGHT + (FRONT - RIGHT) * front)
+}
+
+/// The edge around a top.
+pub(super) fn edge(top: Color32) -> Color32 {
+    shaded(top, EDGE)
+}
+
+fn shaded(colour: Color32, by: f32) -> Color32 {
+    let [r, g, b, _] = colour.to_array();
+    let [r, g, b] = [r, g, b].map(|part| (f32::from(part) * by).round() as u8);
+    Color32::from_rgb(r, g, b)
+}
