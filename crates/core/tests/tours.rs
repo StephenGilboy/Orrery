@@ -1,11 +1,11 @@
-//! What the Narrator can show on the map: places, and Views of them.
+//! What the Narrator can show on the map: places, Views of them, and Tours of Views.
 #![cfg(test)]
 
 use std::num::NonZeroU32;
 
 use core_rules::map::BlockId;
 use core_rules::model::{GroupId, PackageRoot, QualifiedName, RepoPath, ShortName, Side};
-use core_rules::walk::{InnerPath, LitUp, MapPlace, View, WalkError};
+use core_rules::walk::{InnerPath, LitUp, MapPlace, NarratorName, Tour, View, WalkError};
 use proptest::prelude::*;
 
 fn path(text: &str) -> RepoPath {
@@ -300,6 +300,10 @@ mod views {
             let over = view(files(things), "a");
             assert_eq!(over, Err(WalkError::TooManyLit { things }));
         }
+        // Too many is said first, also if one of them is there twice.
+        let nine = [files(8), files(1)].concat();
+        let over = view(nine, "a");
+        assert_eq!(over, Err(WalkError::TooManyLit { things: 9 }));
     }
 
     #[test]
@@ -372,5 +376,90 @@ mod views {
             let error = serde_json::from_str::<View>(&json).unwrap_err().to_string();
             assert!(error.contains(reason), "{json}: {error}");
         }
+    }
+}
+
+mod tours {
+    use super::*;
+
+    /// So many Views of the System, each with its number as its words.
+    fn views(count: usize) -> Vec<View> {
+        let view = |n: usize| View::new(at("system:"), Side::Base, vec![], n.to_string());
+        (1..=count).map(|n| view(n).unwrap()).collect()
+    }
+
+    fn by(name: &str) -> Option<String> {
+        let tour = Tour::new(views(1), name).unwrap();
+        tour.by().map(|by| by.as_str().to_owned())
+    }
+
+    #[test]
+    fn a_tour_of_1_and_of_20_views_is_taken_in_order_and_one_of_none_or_21_is_refused() {
+        for count in [1, 2, 20] {
+            let tour = Tour::new(views(count), "n").unwrap();
+            assert_eq!(tour.views(), views(count));
+        }
+        assert_eq!(Tour::new(vec![], "n"), Err(WalkError::NoViews));
+        for count in [21, 100] {
+            let over = Tour::new(views(count), "n");
+            assert_eq!(over, Err(WalkError::TooManyViews { views: count }));
+        }
+    }
+
+    #[test]
+    fn it_may_show_one_view_twice() {
+        let twice = [views(1), views(1)].concat();
+        assert_eq!(Tour::new(twice.clone(), "n").unwrap().views(), twice);
+    }
+
+    #[test]
+    fn it_is_marked_as_generated_and_has_its_writers_name_if_one_can_be_seen() {
+        for name in ["client", ""] {
+            assert!(Tour::new(views(1), name).unwrap().is_generated());
+        }
+        assert_eq!(by(" local agent "), Some(" local agent ".to_owned()));
+        // The name is cleaned and cut as that of a Narration.
+        assert_eq!(by("a\u{202e}b\n"), Some("ab".to_owned()));
+        let long = "é".repeat(101);
+        assert_eq!(by(&long), Some("é".repeat(NarratorName::LIMIT)));
+        for unseen in ["", "  ", "\n\u{202e}"] {
+            assert_eq!(by(unseen), None, "{unseen:?}");
+        }
+    }
+
+    const VIEW: &str = r#"{"place":"system:","side":"base","lit":[],"words":"1"}"#;
+
+    fn json(views: &str, by: &str, generated: &str) -> String {
+        format!(r#"{{"views":[{views}],"by":{by},"generated":{generated}}}"#)
+    }
+
+    #[test]
+    fn its_stored_json_never_changes() {
+        for (name, by) in [("client", r#""client""#), ("", "null")] {
+            let tour = Tour::new(views(1), name).unwrap();
+            let json = json(VIEW, by, "true");
+            assert_eq!(serde_json::to_string(&tour).unwrap(), json);
+            assert_eq!(serde_json::from_str::<Tour>(&json).unwrap(), tour);
+        }
+    }
+
+    #[test]
+    fn json_of_a_tour_that_breaks_a_rule_is_refused() {
+        let refused = |json: &str, reason: &str| {
+            let error = serde_json::from_str::<Tour>(json).unwrap_err().to_string();
+            assert!(error.contains(reason), "{json}: {error}");
+        };
+        refused(&json("", "null", "true"), "no Views");
+        refused(&json(&[VIEW; 21].join(","), "null", "true"), "21 Views");
+        refused(&json(VIEW, "null", "false"), "generated");
+        refused(&json(VIEW, r#""""#, "true"), "name of a Narrator");
+        refused(&json(VIEW, r#""a\nb""#, "true"), "name of a Narrator");
+        refused(&json("{}", "null", "true"), "missing field `place`");
+        let without = |field: &str| json(VIEW, "null", "true").replace(field, "");
+        refused(&without(r#","by":null"#), "missing field `by`");
+        refused(
+            &without(r#","generated":true"#),
+            "missing field `generated`",
+        );
     }
 }

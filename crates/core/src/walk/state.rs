@@ -1,4 +1,4 @@
-use super::{Event, EventKind, EventTime, Narration, OpenedSteps};
+use super::{Event, EventKind, EventTime, Narration, OpenedSteps, Tour};
 use crate::model::{StepContents, StepKey};
 use crate::steps::StepNumber;
 
@@ -48,14 +48,15 @@ pub struct Progress {
     pub steps: usize,
 }
 
-/// Where you are in a Pull request, what you have marked and what was explained: what its events
-/// add up to.
+/// Where you are in a Pull request, what you have marked, what was explained and the Tour: what
+/// its events add up to.
 ///
 /// Two are equal if all of that is. The times of the events are no part of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Walkthrough {
     steps: Vec<WalkStep>,
     marker: StepNumber,
+    tour: Option<Tour>,
 }
 
 impl Walkthrough {
@@ -110,6 +111,12 @@ impl Walkthrough {
         self.marker
     }
 
+    /// The newest Tour, if one was ever set. It stays when the Pull request is opened with other
+    /// Steps.
+    pub fn tour(&self) -> Option<&Tour> {
+        self.tour.as_ref()
+    }
+
     /// How many of the Steps are Understood.
     pub fn progress(&self) -> Progress {
         Progress {
@@ -140,6 +147,7 @@ impl Walkthrough {
         Self {
             steps: steps.collect(),
             marker: StepNumber::FIRST,
+            tour: None,
         }
     }
 
@@ -152,14 +160,17 @@ impl Walkthrough {
             EventKind::NarrationSet { key, narration } => {
                 self.change(key, |step| step.narration = Some(narration.clone()));
             }
+            EventKind::TourSet(tour) => self.tour = Some(tour.clone()),
         }
         self
     }
 
     /// What was said about a Step goes on only if the Step holds the same as before. The Marker
-    /// is only a position, so it stays on its Step whatever that holds (D-49).
+    /// is only a position, so it stays on its Step whatever that holds (D-49). A Tour is about no
+    /// Step, so it stays too (D-142).
     fn reopened(&self, steps: &OpenedSteps) -> Self {
         let mut next = Self::opened(steps);
+        next.tour = self.tour.clone();
         for step in &mut next.steps {
             let before = self.steps.iter().find(|one| one.key == step.key);
             if let Some(before) = before.filter(|one| one.contents == step.contents) {
