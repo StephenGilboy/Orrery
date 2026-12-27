@@ -45,7 +45,7 @@ tasks:
 When you open a Pull request, the map is the new one, and it still leads to the diff and back.
 
 ## Interface
-`app::shell` holds the zoom where it held `Strata`. `Zoom::show_below` writes the line, `Pressed` says whether you went out and what Space was on, and `core::world::folded_things` gives what is grey.
+`app::shell` holds the zoom where it held `Strata`. `Zoom::show_below(ui, left_out)` writes the line and gives the thing whose button was pressed, `Pressed` says whether you went out and what Space was on, and `core::world::folded_things` gives what is grey.
 
 ## Notes
 - It changes three crates, since the layout and the query that only Strata uses go with it. Left behind, they would be dead code.
