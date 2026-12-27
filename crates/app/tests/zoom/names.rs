@@ -22,6 +22,8 @@ struct Row {
 
 fn rows(shapes: &[Shape]) -> Vec<Row> {
     let row = |shape: &Shape| match shape {
+        // The number of a pin is in another font.
+        Shape::Text(TextShape { galley, .. }) if !is_a_name(galley) => None,
         Shape::Text(TextShape { pos, galley, .. }) => Some(Row {
             text: galley.text().to_owned(),
             at: galley.rect.translate(pos.to_vec2()),
@@ -32,6 +34,11 @@ fn rows(shapes: &[Shape]) -> Vec<Row> {
         _ => None,
     };
     shapes.iter().filter_map(row).collect()
+}
+
+fn is_a_name(galley: &egui::Galley) -> bool {
+    let sections = &galley.job.sections;
+    sections[0].format.font_id.family == egui::FontFamily::Monospace
 }
 
 fn underlined(job: &LayoutJob) -> String {
@@ -75,7 +82,7 @@ fn of_selected(
     zoom.select(Some(selected.clone()));
     let shapes = shapes(&mut zoom, pane);
     let ground = shapes.iter().find_map(|shape| match shape {
-        Shape::Rect(ground) if ground.fill == look::MAP => Some(ground.rect),
+        Shape::Rect(ground) if ground.stroke.color == look::SHEET_EDGE => Some(ground.rect),
         _ => None,
     });
     let (its, others): (Vec<_>, Vec<_>) = rows(&shapes)
@@ -155,10 +162,12 @@ fn in_the_way(world: &World, all: &[Solid]) -> Vec<Solid> {
 #[test]
 fn no_name_is_on_another_or_on_a_solid() {
     for world in [&*OF_565, &*OF_538] {
-        let (mut names, mut half_open) = (0, 0);
+        let (mut names, mut half_open, mut pinned) = (0, 0, 0);
         for camera in cameras(world) {
-            let rows = written(world, &camera, None, PANE);
+            let shapes = shapes(&mut zoom(world, camera.clone(), Side::Head), PANE);
+            let (rows, pins) = (rows(&shapes), pins::pins(&shapes));
             let (all, screen) = solids(world, &camera, PANE);
+            pinned += pins.len();
             let on_screen = |it: &Solid| screen.shows(it, PANE);
             let solids = in_the_way(world, &all);
             let (opening, _) = standing(world, &all);
@@ -172,6 +181,17 @@ fn no_name_is_on_another_or_on_a_solid() {
                     let is_apart = shared.width() < 0.5 || shared.height() < 0.5;
                     assert!(is_apart, "{row:?} and {other:?} at {camera:?}");
                 }
+                for pin in &pins {
+                    let leg = Rect::from_two_pos(pin.head.center(), pin.foot);
+                    let is_on = |part: Rect| {
+                        let shared = part.intersect(row.at);
+                        shared.width() >= 0.5 && shared.height() >= 0.5
+                    };
+                    assert!(
+                        !is_on(pin.head) && !is_on(leg.expand2(vec2(0.5, 0.0))),
+                        "{row:?} on {pin:?} at {camera:?}"
+                    );
+                }
                 for solid in solids.iter().filter(|it| on_screen(it)) {
                     // Points of the name, close enough together to meet any solid that is drawn.
                     let across = (0..=24).map(|i| i as f32 / 24.0);
@@ -184,6 +204,7 @@ fn no_name_is_on_another_or_on_a_solid() {
         }
         assert!(names > 100, "{names}");
         assert!(half_open >= 8, "{half_open}");
+        assert!(pinned > 15, "{pinned}");
     }
 }
 
@@ -338,7 +359,20 @@ fn the_names_come_and_go_bit_by_bit() {
     assert!(is_near(of(&OF_565, group, "calls.rs", 0.67365), 0.5));
     assert!(is_near(of(&OF_565, group, "Counterpoint", 0.32635), 0.5));
 
-    // The sheets of a small Package are 5.8 wide here, and those of the large one 8.3.
+    let world = with_small_sheets();
+    let file = "file:shop-wasm/src/large0.rs";
+    assert!(is_near(of(&world, file, "large0.rs", 0.32635), 0.5));
+    assert!(is_near(of(&world, file, "small0.rs", 0.32635), 0.825));
+    // It stands in the corner of the Package's name.
+    let file = "file:shop-wasm/src/large9.rs";
+    assert!(is_near(
+        from(&world, file, 110.0, "shop-wasm", 0.32635),
+        0.825
+    ));
+}
+
+/// The sheets of a small Package are 5.8 wide here, and those of the large one 8.3.
+pub fn with_small_sheets() -> Arc<World> {
     let small = (0..2).map(|at| format!("shop-core/src/small{at}.rs"));
     let large = (0..40).map(|at| format!("shop-wasm/src/large{at}.rs"));
     let files = small.chain(large);
@@ -349,16 +383,7 @@ fn the_names_come_and_go_bit_by_bit() {
         ("shop-core", "shop-core", 9),
         ("shop-wasm", "shop-wasm", 900),
     ];
-    let world = Arc::new(world_of(&packages, 10, &files));
-    let file = "file:shop-wasm/src/large0.rs";
-    assert!(is_near(of(&world, file, "large0.rs", 0.32635), 0.5));
-    assert!(is_near(of(&world, file, "small0.rs", 0.32635), 0.825));
-    // It stands in the corner of the Package's name.
-    let file = "file:shop-wasm/src/large9.rs";
-    assert!(is_near(
-        from(&world, file, 110.0, "shop-wasm", 0.32635),
-        0.825
-    ));
+    Arc::new(world_of(&packages, 10, &files))
 }
 
 /// Two names of nine letters don't fit beside each other here at one size. The changed one gets the

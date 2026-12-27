@@ -14,6 +14,9 @@ const FUNCTION_FLOOR: Color32 = Color32::from_rgb(0x12, 0x38, 0x3C);
 /// The ground of a Package on the floor of its group. It lets the floor through.
 pub(super) const AREA: Color32 = Color32::from_rgba_unmultiplied_const(0xFF, 0xFF, 0xFF, 0x0D);
 
+/// The pin of what you left out.
+pub(super) const LEFT_OUT: Color32 = Color32::from_rgb(0x8E, 0x9B, 0xAB);
+
 /// How bright a side is that looks to the front, and one that looks to the right (D-138).
 const FRONT: f32 = 0.72;
 const RIGHT: f32 = 0.56;
@@ -26,6 +29,14 @@ pub(super) fn top(of: Stands<'_>) -> Color32 {
         Stands::Group(_) => GROUP,
         Stands::File(_) => look::FILE,
         Stands::Function(_) => look::FUNCTION,
+    }
+}
+
+/// The sign on the top of one.
+pub(super) fn sign(of: Stands<'_>) -> Color32 {
+    match of {
+        Stands::Group(_) | Stands::File(_) => look::SECONDARY_TEXT,
+        Stands::Function(_) => Color32::WHITE,
     }
 }
 

@@ -8,18 +8,22 @@ mod looks;
 mod names;
 mod outline;
 mod paint;
+mod pins;
 mod scene;
 mod things;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use egui::{Sense, Ui};
+use service::api::StepNumber;
 use service::api::queries::Side;
 use service::world::{BlockId, World};
 
 use crate::look;
 use camera::Pane;
 use names::Names;
+use pins::Pins;
 
 pub use camera::Camera;
 
@@ -28,18 +32,21 @@ pub struct Zoom {
     world: Arc<World>,
     camera: Camera,
     side: Side,
+    step: StepNumber,
     selected: Option<BlockId>,
     names: Names,
 }
 
 impl Zoom {
-    /// The map of this World with all of the System in the pane, as it is after the change.
+    /// The map of this World with all of the System in the pane, as it is after the change, and in
+    /// the first Step.
     pub fn new(world: Arc<World>) -> Self {
         Self {
             names: Names::new(&world),
             world,
             camera: Camera::in_front_of(BlockId::system()),
             side: Side::Head,
+            step: StepNumber::FIRST,
             selected: None,
         }
     }
@@ -49,6 +56,13 @@ impl Zoom {
     pub fn look_from(&mut self, camera: Camera) {
         if camera.is_possible() && things::way_to(&self.world, &camera.on).is_some() {
             self.camera = camera;
+        }
+    }
+
+    /// Makes this Step the one you are in. One that the World lacks changes nothing.
+    pub fn go_to(&mut self, step: StepNumber) {
+        if self.world.steps.contains(&step) {
+            self.step = step;
         }
     }
 
@@ -65,8 +79,9 @@ impl Zoom {
         }
     }
 
-    /// Draws the map in all the room there is.
-    pub fn show(&mut self, ui: &mut Ui) {
+    /// Draws the map in all the room there is. `left_out` are the things in which every change of
+    /// the current Step is left out: Functions, Files, groups and the System (FU-0119).
+    pub fn show(&mut self, ui: &mut Ui, left_out: &BTreeSet<BlockId>) {
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
@@ -74,8 +89,12 @@ impl Zoom {
             return;
         };
         let selected = self.selected.as_ref();
-        let Some(scene) = scene::scene(&self.world, &self.camera, self.side, selected, &pane)
-        else {
+        let pins = Pins {
+            current: self.step,
+            left_out,
+        };
+        let scene = scene::scene(&self.world, &self.camera, self.side, selected, pins, &pane);
+        let Some(scene) = scene else {
             return;
         };
         paint::paint(&painter, scene.pieces);
