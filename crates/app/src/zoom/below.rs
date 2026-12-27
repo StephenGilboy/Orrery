@@ -50,7 +50,7 @@ pub(super) fn show(ui: &mut Ui, line: &Line, elsewhere: Option<StepNumber>) -> b
     let mut words = above;
     let mut place = above;
     if let Some(name) = &name {
-        let wide = draw::small_width(ui, name).min(above.width());
+        let wide = draw::small_width(ui, name);
         if above.width() - wide - GAP < NARROW {
             words.max.y -= draw::SMALL + GAP / 2.0;
             place = Rect::from_min_size(pos2(above.min.x, words.max.y), vec2(wide, draw::SMALL));

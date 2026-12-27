@@ -287,14 +287,14 @@ mod walking {
 
     #[test]
     fn one_that_opens_on_another_step_has_the_map_there_too() {
-        let second = after(&state_565(), Command::MoveMarker(step(2)));
-        let mut window = with(&second);
-        assert_on(&window, 2);
+        let third = after(&state_565(), Command::MoveMarker(step(3)));
+        let mut window = with(&third);
+        assert_on(&window, 3);
         assert_eq!(
             (window.here(), window.on_map()),
             (THE_SYSTEM.to_owned(), None)
         );
-        window.answer(|shell, _| shell.update(after(&second, Command::MoveMarker(step(1)))));
+        window.answer(|shell, _| shell.update(after(&third, Command::MoveMarker(step(1)))));
         assert_on(&window, 1);
     }
 
@@ -578,6 +578,28 @@ fn in_a_window_too_low_for_both_the_map_has_all_the_room() {
         assert_eq!(map.y_range(), egui::Rangef::new(100.0, height - below));
         let line = "polyphony, the whole system";
         assert_eq!(window.tells(line), below > 0.0, "{height}");
+    }
+}
+
+/// Then the row above the map stays in its pane, so that no press on the diff is one on the row.
+#[test]
+fn in_a_window_too_small_for_the_row_above_the_map_it_reaches_into_no_other_pane() {
+    for size in [[300.0, 700.0], [300.0, 85.0], [1440.0, 70.0]] {
+        let mut window = with(&state_565());
+        window.resize(size);
+        let map = window.part(Role::ListBox, "Map");
+        assert!(!map.is_negative(), "{size:?}: {map}");
+        let steps = (size[0] * 0.4_f32).min(420.0);
+        let pane = egui::Rangef::new(steps, steps + (size[0] - steps) * 580.0 / 1020.0);
+        for (text, place, clip) in window.drawn() {
+            if ["Before", "After"].contains(&text.as_str()) {
+                let seen = place.intersect(clip).x_range();
+                assert!(
+                    seen.min >= pane.min - 1.0 && seen.max <= pane.max + 1.0,
+                    "{seen:?}"
+                );
+            }
+        }
     }
 }
 

@@ -173,6 +173,24 @@ fn the_words_are_as_large_as_there_is_room_and_end_with_what_happened() {
     }
 }
 
+/// The name loses no more than it has to.
+#[test]
+fn the_start_that_is_left_out_is_as_short_as_it_can_be() {
+    let path = format!("app/{}end.rs", "folder/".repeat(20));
+    let files = [MadeFile::new(&path, Edit::Changed, &[])];
+    let world = Arc::new(world_of(&[("app", "app", 900)], 10, &files));
+    let mut zoom = Zoom::new(world, "Polyphony");
+    zoom.look_from(on(&format!("file:{path}")));
+    let below = below(&mut zoom, vec2(200.0, SIZE.y));
+    // Looked at: these five rows are full, and there is no room for a sixth.
+    let end = format!(
+        "…older/{}end.rs, its code changed, in this step",
+        "folder/".repeat(13)
+    );
+    let expected = format!("file of code {end}");
+    assert!(below.texts.iter().any(|text| text.0 == expected));
+}
+
 /// Marks that turn text around and names without end, as in D-149.
 #[test]
 fn odd_names_are_written_with_numbers_and_an_end() {

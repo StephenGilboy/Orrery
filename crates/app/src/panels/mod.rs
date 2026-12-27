@@ -352,14 +352,11 @@ impl Panes {
         self.select(block);
     }
 
-    /// The same for a thing of any Step. If it is in another one the Marker has to go there first,
-    /// where everything is open. Nothing happens if it is neither a File nor a changed Function.
+    /// Moves the Marker to the Step of this File or changed Function, where everything is open, and
+    /// then goes to its lines. Nothing happens with one of the current Step or with anything else.
     pub fn go_to(&mut self, block: &BlockId, ask: &mut dyn Ask) {
-        let step = self.step_of(block);
-        if step == Some(self.state.walkthrough.marker()) {
-            self.open(block);
-            return;
-        }
+        let marker = self.state.walkthrough.marker();
+        let step = self.step_of(block).filter(|step| *step != marker);
         self.goes_on_to(step, block);
         if let Some(to) = step
             && self.send(ask, Command::MoveMarker(to))
