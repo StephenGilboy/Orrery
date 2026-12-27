@@ -8,7 +8,7 @@ use egui::Key;
 use egui::accesskit::Role;
 use service::api::commands::CommandError;
 use service::api::queries::ReadError;
-use service::api::{Command, Extent, PullRequestState};
+use service::api::{Command, DiffGaps, Extent, PullRequestState};
 use service::open::OpenedPullRequest;
 
 use super::answers::{CALLS, Made, Making, pull_request_565};
@@ -505,11 +505,15 @@ fn in_a_pane_too_narrow_for_both_the_counts_stay_whole_and_the_title_before_them
     assert!(title.max.x <= counts.min.x, "{title} and {counts}");
 }
 
-/// The message can be read and copied without scrolling in the design's window.
+/// The message can be read and copied without scrolling in the design's window, also with all that
+/// may be said above it.
 #[test]
 fn the_message_and_its_button_are_in_view_in_pull_request_565() {
     let making = Making {
-        problems: 5,
+        gaps: DiffGaps {
+            refused_changed: true,
+            renames_cut_short: true,
+        },
         ..pull_request_565()
     };
     let window = with(&with_map(making.state(), scenes::pull_request_565()));

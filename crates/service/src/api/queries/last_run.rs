@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use core_rules::model::{Problem, PullRequestId};
+use core_rules::model::{DiffGaps, Problem, PullRequestId};
 
 use crate::api::Service;
 use crate::open::{OpenRun, OpenedPullRequest};
@@ -18,6 +18,8 @@ pub struct LastRun {
     pub run: OpenRun,
     /// The problems that are in the summary of that Pull request.
     pub problems: Vec<Problem>,
+    /// What may be missing from its Diff.
+    pub gaps: DiffGaps,
 }
 
 impl LastRun {
@@ -28,6 +30,7 @@ impl LastRun {
             elsewhere: Some(checkout.to_owned()),
             run: opened.run,
             problems: opened.summary.problems.clone(),
+            gaps: opened.summary.gaps,
         }
     }
 }

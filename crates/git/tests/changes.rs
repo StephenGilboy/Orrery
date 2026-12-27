@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-use core_rules::model::{CommitId, Content, Diff, FileChange, FileStatus, LineRange};
+use core_rules::model::{CommitId, Content, Diff, DiffGaps, FileChange, FileStatus, LineRange};
 use git::changes::{DiffError, DiffLimits};
 use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
 use git::repo::{ByteCount, RepoError, Repository};
@@ -289,7 +289,13 @@ mod security {
         let renames = diff.files().iter().filter(|file| file.old_path().is_some());
         let problems = diff.problems().iter();
         let problems = problems.map(|problem| (&*problem.place, &*problem.what));
-        (renames.count(), problems.collect())
+        let problems: Vec<_> = problems.collect();
+        let gaps = DiffGaps {
+            refused_changed: false,
+            renames_cut_short: problems.contains(&CUT_SHORT),
+        };
+        assert_eq!(diff.gaps(), gaps);
+        (renames.count(), problems)
     }
 
     const CUT_SHORT: (&str, &str) = (
@@ -389,6 +395,46 @@ mod security {
             let diff = within(&fixture, &base, &head, limits).unwrap();
             assert_eq!(found(&diff), answer);
         }
+    }
+
+    /// The one of our own words is the same in both, and the other has them and is no problem.
+    #[test]
+    fn given_names_with_our_own_words_when_the_diff_is_read_then_it_has_no_gap() {
+        let mut fixture = Fixture::new().unwrap();
+        let blobs = [b"1\n", b"2\n"].map(|text| fixture.object(ObjectKind::Blob, text).unwrap());
+        let refused = format!("{}/", CUT_SHORT.1);
+        let [base, head] = [&blobs[0], &blobs[1]].map(|blob| {
+            let entries = [
+                ("100644", refused.as_bytes(), &blobs[0]),
+                ("100644", CUT_SHORT.1.as_bytes(), blob),
+            ];
+            let tree = fixture.tree(&entries).unwrap();
+            fixture.commit_of(&tree, &[], "words").unwrap()
+        });
+        let diff = diff_of(&fixture, &base, &head).unwrap();
+        assert_eq!((diff.files().len(), diff.problems().len()), (1, 1));
+        assert_eq!(diff.gaps(), DiffGaps::default());
+    }
+
+    #[test]
+    fn given_100_000_refused_names_when_one_has_changed_then_the_diff_says_so() {
+        let mut fixture = Fixture::new().unwrap();
+        let blobs = [b"1\n", b"2\n"].map(|text| fixture.object(ObjectKind::Blob, text).unwrap());
+        let names: Vec<_> = (0..100_000).map(|at| format!("{at:06}/")).collect();
+        let [base, head] = [&blobs[0], &blobs[1]].map(|last| {
+            let entries = names
+                .iter()
+                .map(|name| ("100644", name.as_bytes(), &blobs[0]));
+            let mut entries: Vec<_> = entries.collect();
+            entries[99_999].2 = last;
+            let tree = fixture.tree(&entries).unwrap();
+            fixture.commit_of(&tree, &[], "many").unwrap()
+        });
+        let same = diff_of(&fixture, &base, &base).unwrap();
+        assert!(!same.gaps().refused_changed);
+        let diff = diff_of(&fixture, &base, &head).unwrap();
+        assert!(diff.gaps().refused_changed);
+        assert_eq!(diff.problems().len(), 100_000);
     }
 
     #[test]
@@ -719,6 +765,93 @@ mod files {
             .map(|problem| (&*problem.place, problem.count.get()))
             .collect();
         assert_eq!(places, [("both/", 1), ("new/", 1), ("old/", 1)]);
+        assert!(diff.gaps().refused_changed);
+    }
+
+    /// Whether an entry with a refused name is the same in both goes by what it is and by its id,
+    /// and never by the words of its problem.
+    #[test]
+    fn a_diff_says_whether_what_a_refused_name_stands_for_has_changed() {
+        let mut fixture = Fixture::new().unwrap();
+        let blob = |text: &[u8]| fixture.object(ObjectKind::Blob, text).unwrap();
+        let (one, two, three) = (blob(b"1\n"), blob(b"2\n"), blob(b"3\n"));
+        let folder = |id| fixture.tree(&[("100644", b"in it", id)]).unwrap();
+        let (folder_one, folder_two) = (folder(&one), folder(&two));
+        let odd: &[u8] = b"odd/";
+        let file = |id| ("100644", odd, id);
+        type Entries<'a> = Vec<(&'a str, &'a [u8], &'a ObjectId)>;
+        let cases: Vec<(&str, Entries, Entries, bool, usize)> = vec![
+            ("the same", vec![file(&one)], vec![file(&one)], false, 1),
+            ("other bytes", vec![file(&one)], vec![file(&two)], true, 1),
+            (
+                "another mode",
+                vec![file(&one)],
+                vec![("100755", odd, &one)],
+                true,
+                1,
+            ),
+            (
+                "a link to the same text",
+                vec![file(&one)],
+                vec![("120000", odd, &one)],
+                true,
+                1,
+            ),
+            ("only in the base", vec![file(&one)], vec![], true, 1),
+            ("only in the head", vec![], vec![file(&one)], true, 1),
+            (
+                "the same folder",
+                vec![("40000", b"..", &folder_one)],
+                vec![("40000", b"..", &folder_one)],
+                false,
+                1,
+            ),
+            (
+                "a folder with a change in it",
+                vec![("40000", b"..", &folder_one)],
+                vec![("40000", b"..", &folder_two)],
+                true,
+                1,
+            ),
+            (
+                "two more of one name, in another order",
+                vec![
+                    ("100644", b"a", &one),
+                    ("100644", b"a", &two),
+                    ("100644", b"a", &three),
+                ],
+                vec![
+                    ("100644", b"a", &one),
+                    ("100644", b"a", &three),
+                    ("100644", b"a", &two),
+                ],
+                false,
+                2,
+            ),
+            (
+                "the same beside another File that changed",
+                vec![file(&one), ("100644", b"z", &one)],
+                vec![file(&one), ("100644", b"z", &two)],
+                false,
+                1,
+            ),
+        ];
+        for (case, base, head, refused_changed, problems) in cases {
+            let [base, head] = [base, head].map(|entries| {
+                let tree = fixture.tree(&entries).unwrap();
+                fixture.commit_of(&tree, &[], case).unwrap()
+            });
+            for (base, head) in [(&base, &head), (&head, &base)] {
+                let diff = diff_of(&fixture, base, head).unwrap();
+                let gaps = DiffGaps {
+                    refused_changed,
+                    renames_cut_short: false,
+                };
+                assert_eq!(diff.gaps(), gaps, "{case}");
+                // One that both have is there once, also if it changed.
+                assert_eq!(diff.problems().len(), problems, "{case}");
+            }
+        }
     }
 
     fn file() -> impl Strategy<Value = FixtureFile> {

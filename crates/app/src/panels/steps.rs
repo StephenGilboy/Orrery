@@ -36,8 +36,6 @@ const LEAST_BESIDE: f32 = 8.0;
 #[derive(Default)]
 pub(super) struct Pressed {
     pub(super) commands: Vec<Command>,
-    /// Whether it was to see the problems of the Repository.
-    pub(super) is_problems: bool,
     /// Whether the view of the description is to be there, if that was asked for.
     pub(super) about: Option<bool>,
 }
@@ -78,10 +76,10 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Pressed {
         .content_margin(Margin::symmetric(SIDE as i8, 20))
         .show(&mut place, |ui| {
             write_title(panes, ui);
+            write_gaps(panes, ui);
             if about_button(ui, is_about, &mut stops) && is_meant {
                 pressed.about = Some(!is_about);
             }
-            pressed.is_problems = problems(panes, ui, &mut stops);
             write_progress(panes, ui);
             let list = list(panes, ui, is_moved, &mut pressed);
             stops.push(list.id);
@@ -120,6 +118,17 @@ fn write_title(panes: &mut Panes, ui: &mut Ui) {
     write(ui, fit(job, width, 3), &told(title));
 }
 
+/// Says what may be missing from the diff, if anything. It isn't in the colour of an alarm, since
+/// there is nothing for you to do.
+fn write_gaps(panes: &Panes, ui: &mut Ui) {
+    let Some(gaps) = words::gaps(panes.state.opened.summary.gaps) else {
+        return;
+    };
+    let job = plain(&gaps, look::text(13.0), look::SECONDARY_TEXT);
+    let width = ui.available_width();
+    write(ui, fit(job, width, usize::MAX), &gaps);
+}
+
 /// The button that shows the description or puts it away. Gives whether it was pressed.
 fn about_button(ui: &mut Ui, is_about: bool, stops: &mut Vec<Id>) -> bool {
     let look = if is_about { Look::On } else { Look::Other };
@@ -138,17 +147,6 @@ fn small_stop(ui: &mut Ui, name: &str, look: Look, stops: &mut Vec<Id>) -> Respo
         button.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
     }
     button
-}
-
-/// Says how many problems the Repository has, if any, and leads to them. Most are in Files that the
-/// Diff doesn't touch, so it isn't in the colour of an alarm (D-112).
-fn problems(panes: &Panes, ui: &mut Ui, stops: &mut Vec<Id>) -> bool {
-    let number = panes.state.opened.summary.problems.len();
-    if number == 0 {
-        return false;
-    }
-    let button = small_stop(ui, &words::problems(number), Look::Other, stops);
-    draw::is_pressed(ui, &button)
 }
 
 /// Where you are and how much is Understood, over a bar with a segment for each Step.

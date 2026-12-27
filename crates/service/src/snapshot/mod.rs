@@ -75,7 +75,9 @@ pub fn read_snapshot_with(
         files: FileCount::new(tree.files.len() as u64),
         ..SnapshotRun::default()
     };
-    let mut gathered = Gathered::new(tree.problems, limits.functions);
+    let problems = tree.left_out.into_iter().map(|entry| entry.problem);
+    let problems = problems.collect();
+    let mut gathered = Gathered::new(problems, limits.functions);
 
     let mut batch = Batch::default();
     for (key, content) in contents(&tree.files, indexers, &mut gathered)? {

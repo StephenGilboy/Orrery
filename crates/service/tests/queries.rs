@@ -19,9 +19,9 @@ use service::api::queries::{
     CommitsError, FileDiff, FileLines, LastRun, ReadError, Side, StepDiff,
 };
 use service::api::{
-    ByteCount, Command, CommitError, CommitId, DiffLine, Extent, FileStatus, FunctionId, Heading,
-    LineMark, LineNumber, Message, Narration, NoHunks, Progress, PullRequestId, PullRequestNumber,
-    PullRequestState, QualifiedName, RepoError, RepoPath, Service, StepNumber,
+    ByteCount, Command, CommitError, CommitId, DiffGaps, DiffLine, Extent, FileStatus, FunctionId,
+    Heading, LineMark, LineNumber, Message, Narration, NoHunks, Progress, PullRequestId,
+    PullRequestNumber, PullRequestState, QualifiedName, RepoError, RepoPath, Service, StepNumber,
 };
 use service::fixtures::{PullRequestFixture, files_of_base};
 use service::folder::DataFolder;
@@ -591,6 +591,40 @@ mod diagnostics {
         let mut last = last;
         last.elsewhere = Some(fixture.repository.folder().canonicalize().unwrap());
         assert_eq!(world.service.last_run().as_ref(), Some(&last));
+    }
+
+    /// Also once another Repository is open.
+    #[test]
+    fn it_says_what_may_be_missing_from_the_diff_of_the_last_run() {
+        let mut fixture = Fixture::new().unwrap();
+        let [one, two] =
+            [b"1\n", b"2\n"].map(|text| fixture.object(ObjectKind::Blob, text).unwrap());
+        let mut parent = None;
+        // The refused name is there from the second on, and changes no more.
+        let commits = [(&one, None), (&two, Some(&one)), (&one, Some(&one))].map(|(blob, odd)| {
+            let odd = odd.map(|odd| ("100644", &b"odd/"[..], odd));
+            let file = ("100644", &b"a.md"[..], blob);
+            let entries: Vec<_> = [Some(file), odd].into_iter().flatten().collect();
+            let tree = fixture.tree(&entries).unwrap();
+            let parents: Vec<_> = parent.iter().collect();
+            let commit = fixture.commit_of(&tree, &parents, "one").unwrap();
+            parent = Some(commit.clone());
+            commit
+        });
+        let world = World::on(&fixture);
+        for (commit, refused_changed) in [(&commits[2], false), (&commits[1], true)] {
+            let state = world.service.open_pull_request(commit).unwrap();
+            let last = world.service.last_run().unwrap();
+            let gaps = DiffGaps {
+                refused_changed,
+                renames_cut_short: false,
+            };
+            assert_eq!((last.gaps, state.opened.summary.gaps), (gaps, gaps));
+            assert_eq!(last.problems.len(), 1);
+        }
+        let other = Fixture::new().unwrap();
+        world.service.open_repository(other.folder()).unwrap();
+        assert!(world.service.last_run().unwrap().gaps.refused_changed);
     }
 
     #[test]

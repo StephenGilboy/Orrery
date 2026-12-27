@@ -41,8 +41,21 @@ pub struct TreeFile {
 pub struct Tree {
     /// By path.
     pub files: Vec<TreeFile>,
-    /// The entries that were left out.
-    pub problems: Vec<Problem>,
+    /// The entries that were left out. Sorted, so that the lists of two Commits are equal if
+    /// they leave out the same.
+    pub left_out: Vec<LeftOut>,
+}
+
+/// An entry that a Commit has under a name that is refused. A folder is left out with all that is
+/// in it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LeftOut {
+    /// Where it stands, and why it was left out.
+    pub problem: Problem,
+    /// What it is. It is nowhere else to be had, and only good to be compared.
+    kind: EntryKind,
+    /// The id of what is in it.
+    id: ObjectId,
 }
 
 /// A folder that is still to be listed.
@@ -68,7 +81,7 @@ impl Repository {
             Ok(())
         };
         let mut files = Vec::new();
-        let mut problems = Vec::new();
+        let mut left_out = Vec::new();
         let mut folders = vec![Folder {
             prefix: String::new(),
             tree: self.root_of(commit)?,
@@ -90,10 +103,14 @@ impl Repository {
                         let what = format!("left out: {what}");
                         let place = escaped(prefix.as_bytes()) + &escaped(entry.filename);
                         spend((what.len() + place.len()) as u64)?;
-                        problems.push(Problem {
-                            what,
-                            place,
-                            count: NonZeroU32::MIN,
+                        left_out.push(LeftOut {
+                            problem: Problem {
+                                what,
+                                place,
+                                count: NonZeroU32::MIN,
+                            },
+                            kind: entry.mode.kind(),
+                            id: entry.oid.to_owned(),
                         });
                         continue;
                     }
@@ -117,8 +134,8 @@ impl Repository {
             }
         }
         files.sort_by(|one, other| one.path.cmp(&other.path));
-        problems.sort();
-        Ok(Tree { files, problems })
+        left_out.sort();
+        Ok(Tree { files, left_out })
     }
 }
 
