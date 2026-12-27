@@ -97,7 +97,13 @@ fn answer(service: &Service, message: Message) -> Result<Answer, Refusal> {
             text,
             by,
         } => {
-            let command = Command::SetNarration { step, text, by };
+            let command = Command::SetNarration {
+                step,
+                text,
+                // No message has any before SVC-0012.
+                annotations: Vec::new(),
+                by,
+            };
             Answer::Changed(walk(service, &pull_request, step, command)?)
         }
         Message::MoveMarker { pull_request, step } => {
@@ -178,7 +184,8 @@ impl From<CommandError> for Refusal {
             CommandError::Refused(WalkError::UnknownStep(_)) => Reason::UnknownStep,
             CommandError::Refused(WalkError::EmptyNarration) => Reason::NarrationEmpty,
             CommandError::Refused(WalkError::NarrationTooLong { .. }) => Reason::NarrationTooLong,
-            // The others are about stored events and Tours, and no message sets a Tour yet.
+            // The others are about stored events, Annotations and Tours, and no message has either
+            // of those yet.
             CommandError::Refused(_) | CommandError::NoToursYet => Reason::Failed,
         };
         let words = error.to_string();

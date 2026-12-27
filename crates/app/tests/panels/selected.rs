@@ -19,7 +19,7 @@ fn file(at: &str) -> BlockId {
 
 /// The number of the removed line that is the first of this Function of [`eight`]. Each of them
 /// takes four lines of the base.
-fn first_line(function: usize) -> i64 {
+pub(super) fn first_line(function: usize) -> i64 {
     -(4 * function as i64 + 2)
 }
 
@@ -33,7 +33,7 @@ impl Window {
     }
 
     /// The name at the top of the rows, whether that of a path or of a change.
-    fn at_the_top(&self) -> String {
+    pub(super) fn at_the_top(&self) -> String {
         let top = self.below_the_bar();
         let mut nodes = self.diff_pane().children_recursive();
         let is_at_top = |node: &Node<'_>| (node.rect().min.y - top).abs() < 1.0;

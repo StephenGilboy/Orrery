@@ -1,7 +1,7 @@
 //! The map for someone who can't see it: one list, with a text that says where you are and what is on
 //! that floor (D-149).
 
-use egui::accesskit::{self, Role};
+use egui::accesskit::{self, Action, Live, NodeId, Role};
 use egui::{Id, Rect, Response, Ui, UiBuilder, WidgetInfo};
 use service::api::queries::Side;
 use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, World};
@@ -25,27 +25,30 @@ pub(super) struct Told<'a> {
     pub(super) pins: Pins<'a>,
 }
 
-/// Says what the map shows, whether or not the pane has room to show it.
+/// Says what the map shows, whether or not the pane has room to show it. Gives the things that a
+/// reader can press.
 pub(super) fn tell(
     ui: &mut Ui,
     map: &Response,
     told: &Told<'_>,
     camera: &Camera,
     pane: Option<Pane>,
-) {
+) -> Vec<(NodeId, BlockId)> {
     map.widget_info(|| WidgetInfo::labeled(Role::ListBox, true, "Map"));
     let is_asked_for = ui.ctx().accesskit_node_builder(map.id, |_| ());
     if is_asked_for.is_none() {
-        return;
+        return vec![];
     }
     let in_pane = pane.unwrap_or_else(|| Pane::without_room(map.rect));
     let Some(way) = Way::to(told.world, camera, &in_pane) else {
-        return;
+        return vec![];
     };
     let here = way.here(told.world, &in_pane);
-    let mut part = |name: (&str, usize), role, place: Option<Rect>| {
+    // Each is known by what it is of and not by its place in the list, or a thing on one floor
+    // would be another one on the next.
+    let mut part = |name: Id, role, place: Option<Rect>| {
         let part = UiBuilder::new()
-            .id_salt(name)
+            .scope_id(name)
             .max_rect(map.rect)
             .accessibility_parent(map.id)
             .accessibility_role(role);
@@ -60,21 +63,32 @@ pub(super) fn tell(
         map.ctx
             .accesskit_node_builder(id, |node| node.set_value(words));
     };
-    let mut active = part(("way", 0), Role::Label, None);
+    let mut active = part(map.id.with("way"), Role::Label, None);
     let names = here.way.iter().map(|it| told.names.on_the_way(*it));
-    say(active, words::way(told.system, names));
+    let is_lacking = here.thing().is_some_and(|it| it.is_lacking(told.side));
+    say(active, words::way(told.system, names, is_lacking));
+    // It is said when it changes, wherever the reader is.
+    map.ctx.accesskit_node_builder(active, |node| {
+        node.set_live(Live::Polite);
+    });
     let on = match here.thing() {
         None => on_the_system(told.world),
         Some(thing) => thing.inside(),
     };
     if on.is_empty() {
         let place = pane.and_then(|pane| in_view(&pane, here.lie));
-        let line = part(("empty", 0), Role::Label, place);
+        let line = part(map.id.with("empty"), Role::Label, place);
         say(line, words::on_empty(here.thing()));
     }
-    for (i, thing) in on.into_iter().enumerate() {
+    let mut items = vec![];
+    for thing in on {
         let place = pane.map(|pane| around(&pane, here.lie, thing));
-        let item = part(("thing", i), Role::ListBoxOption, place);
+        let item = part(
+            map.id.with(("thing", &thing.thing().id)),
+            Role::ListBoxOption,
+            place,
+        );
+        items.push((item.accesskit_id(), thing.thing().id.clone()));
         let is_selected = told.selected == Some(&thing.thing().id);
         if is_selected {
             active = item;
@@ -82,11 +96,13 @@ pub(super) fn tell(
         map.ctx.accesskit_node_builder(item, |node| {
             node.set_label(words::thing(thing, told.side, &told.pins));
             node.set_selected(is_selected);
+            node.add_action(Action::Click);
         });
     }
     map.ctx.accesskit_node_builder(map.id, |node| {
         node.set_active_descendant(active.accesskit_id());
     });
+    items
 }
 
 /// Around the solid of a thing on a floor that lies so.

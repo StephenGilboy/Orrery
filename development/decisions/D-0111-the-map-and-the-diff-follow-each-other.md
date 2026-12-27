@@ -29,3 +29,5 @@ Adds to D-54, D-73, D-85 and D-102. Changes D-85, where only Files had the numbe
 **A departure from the board.** On the Phase 1 board every Block of changed code is filled, in every Step. Stephen hasn't seen the new look in the window yet. He has a mock-up of it on #565 and hasn't answered.
 
 *Way back:* To fill every Block of changed code again, give changed code of another Step the look of a change in `app::strata::looks` and take its entry out of the legend. The numbers, the word and the links between the panes stay as they are. Everything else is in `app::strata`, `app::panels` and `app::shell`. Nothing is stored.
+
+**Changed by D-152** (2026-12-27): a change that is folded, as hidden is called since D-130, opens when you click it on the map or press Return on it. The arrow keys leave it folded.

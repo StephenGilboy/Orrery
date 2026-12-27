@@ -100,7 +100,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 - A change stands under that: its arrow under the File's picture, the green block, its full name, and at the right its lines, such as `+3 −8`. The row under the name says what happened to it, begins where the name does, and is part of the change: `New function`, `Function removed`, `How it is called, or what it gives back, changed`, `Its code changed` or `Only the comment above it changed`. Each takes as many rows as it needs. All but the name has the colour of secondary text. The lines outside every Function are `Rest of the file`, or `All of this file` if no Function of the File changed, in one row with no picture. The latter has no arrow of its own, since its File's does for both, and a click on it folds the File. A File with no changed line and no changed Function has no such row, no arrow and no lines at the right.
 - A click anywhere on the rows of a File, which are its path and what is said of it, or of a change folds it or opens it again, and so do Space and Return with the focus on it. A folded change keeps its rows and has no lines under it. A folded File keeps its path and what is said of it, and has no changes under it. A File that is opened again has the same changes folded as before.
 - The rows of the change whose Function is selected on the map have a bar at their left, 3 wide and in the colour of a done segment, and so has the path of a selected File, or of a folded one with that Function. It stands over the line around what has the focus. In the accessibility tree the words of that change or path end with `, selected on the map` (D-111, D-117).
-- A Function of the Step that you select on the map brings its first line to the top of the pane, and a File its path, as near as the pane scrolls. A Function that is folded, or that has no line here, brings its own row, and one in a folded File the path. Nothing is folded or opened by it. Until the lines are read the last one that you selected counts, and a scroll, an arrow, `Fold all` or `Unfold all` calls it off (D-117). A Package or a Block of another Step leaves the diff where it is.
+- A Function of the Step that you select on the map brings its first line to the top of the pane, and a File its path, as near as the pane scrolls. A Function that is folded, or that has no line here, brings its own row, and one in a folded File the path. The arrows and the page keys open nothing. A click on a folded Function, or Return on it, opens it with its File, and its first line comes to the top; on a folded File it opens the File, and its path comes to the top. Each other change stays folded or open by itself, so the others of that File are as they were before it was folded. A click folds nothing (D-152). Until the lines are read the last one that you selected counts, and a scroll, an arrow, `Fold all` or `Unfold all` calls it off (D-117). A Package or a Block of another Step leaves the diff where it is.
 - In place of lines, in the colour of secondary text:
 
 | The File | Words |
@@ -135,7 +135,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 
 - The name is 17 high. After it come the number on the tile's background, 24 high, and the two short ids, both 12 high in the colour of secondary text. A Pull request without a number has no tag. A name that is too long is cut with `…`, but keeps 120: where that doesn't fit, the ids go first and then the tag. The buttons, `Diagnostics` and `Pick another pull request`, are whole in a window at least 352 wide.
 - Tab goes from the steps to the map, the diff and then the two buttons. The steps have the focus when a Pull request opens and when you come back to it from the list. The rest is as you left it.
-- Return on the selected File or Function of the current Step, or a click on it, brings its lines to the top of the diff again (D-111). Return or a double click on a File or a Function of another Step moves the Marker there, and its lines come to the top once they are read. A File or Function of that Step that you select before the Marker moves takes its place. If the move is refused, or dropped because another command waits, or the Marker is seen on a third Step first, a later move starts at the top of the diff (D-117). On a Package nothing happens. The focus stays on the map (D-106).
+- Return on the selected File or Function of the current Step, or a click on it, opens it if it is folded, and brings its lines to the top of the diff again (D-111, D-152). Return or a double click on a File or a Function of another Step moves the Marker there, and its lines come to the top once they are read. A File or Function of that Step that you select before the Marker moves takes its place. If the move is refused, or dropped because another command waits, or the Marker is seen on a third Step first, a later move starts at the top of the diff (D-117). On a Package nothing happens. The focus stays on the map (D-106).
 - The map goes to the Marker's Step whoever moved it. The selection stays if it is on a File or a Function of that Step, and otherwise goes to the File that is first in the diff. If you moved it from the map, it goes to the Block that you went to (D-117). What you selected stays when anything else changes, such as a new Narration.
 
 ## What went wrong beside the Pull request
@@ -214,6 +214,8 @@ The new map (D-136, D-138, D-147) isn't in the window yet. These are its words (
 | In a File, by its name on the map | `You are in Polyphony › Counterpoint › calls.rs`, or `You are in Polyphony › app › a/lib.rs` where another has that name |
 | In a Function, by its whole name | `You are in Polyphony › app › a/lib.rs › ScopeClaims::new` |
 
+If the shown Commit doesn't have that thing, `, not in this version` follows. The reader says all of it by itself when it changes. During a move it is where the move ends.
+
 **After that comes each thing on that floor**, in the pane or not, in the order in which the World has them. A comma stands between its parts.
 
 | Part | Words |
@@ -229,4 +231,30 @@ The new map (D-136, D-138, D-147) isn't in the window yet. These are its words (
 | A grey pin | `folded` |
 | A dashed outline | `not in this version` |
 
-So `test call_rules_apply, removed, in step 2, not in this version`. The reader is on the selected thing if it stands on this floor, and else on where you are.
+So `test call_rules_apply, removed, in step 2, not in this version`. The reader is on the selected thing if it stands on this floor, and else on where you are. Pressing a thing goes into it.
+
+## Going in and out on the new map
+
+The rules and their reasons are in D-150. The map isn't in the window yet.
+
+**The row above the map** has a button for each part of the way to where you are, `Polyphony › Counterpoint › calls.rs › claims_for_routed`, in the letters of code, 13 high. A press goes there, and resting the pointer on one shows its whole name. If the shown Commit doesn't have the last one, `not in this version` follows in the colour of secondary text. At the right are `Before` and `After`, and the shown one is filled. Where there is little room the longest names are cut first, with `…`; if they would get narrower than 48 points, all but the names goes to a second row.
+
+| With the pointer | |
+| --- | --- |
+| Click a thing, its pin or its name | Goes into it |
+| Click the floor around the one you are on | Goes out to that |
+| Click the floor you are on | Nothing is selected any more |
+| Drag, or two fingers | Moves the map |
+| The wheel, or a pinch | Zooms around the pointer |
+| Rest on a thing | Its whole name shows |
+
+| With the keys | |
+| --- | --- |
+| Arrows | Select the next thing that way |
+| Return | Goes into the selected thing |
+| Escape | Goes out |
+| `+` and `−` | Zoom around the selected thing, or around the middle |
+| `0` | Shows the whole System |
+| `B` | Before, or after |
+
+The selected thing has a white line around it. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs along the edge of the pane.

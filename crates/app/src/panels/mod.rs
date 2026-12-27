@@ -322,7 +322,8 @@ impl Panes {
     }
 
     /// Goes to the lines of the Block that you selected on the map, if it is a File or a Function
-    /// of the current Step (D-111), or of the one that the Marker is on its way to.
+    /// of the current Step (D-111), or of the one that the Marker is on its way to. It opens
+    /// nothing, so that you can move over the map with the arrows.
     pub fn select(&mut self, block: &BlockId) {
         let step = self.step_of(block);
         if step == Some(self.state.walkthrough.marker()) {
@@ -333,10 +334,20 @@ impl Panes {
         }
     }
 
-    /// Goes to the lines of this Block, also if it is in another Step, where the Marker has to go
-    /// first. Nothing happens if it is neither a File nor a Function.
-    pub fn go_to(&mut self, block: &BlockId, ask: &mut dyn Ask) {
+    /// Opens the File or the Function of the current Step that you clicked on the map, if it is
+    /// folded, and goes to its lines (D-152). A Function opens with its File. A File has the same
+    /// changes folded as before.
+    pub fn open(&mut self, block: &BlockId) {
+        if self.diff.choice.open_from_the_map(block) {
+            self.diff.follow_choice();
+        }
         self.select(block);
+    }
+
+    /// The same for a Block of any Step. If it is in another one the Marker has to go there first,
+    /// where everything is open. Nothing happens if it is neither a File nor a Function.
+    pub fn go_to(&mut self, block: &BlockId, ask: &mut dyn Ask) {
+        self.open(block);
         let to = self.step_of(block);
         if let Some(to) = to.filter(|to| *to != self.state.walkthrough.marker())
             && self.send(ask, Command::MoveMarker(to))

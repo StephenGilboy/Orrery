@@ -26,6 +26,7 @@ eframe = { workspace = true, features = ["x11"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 eframe = { workspace = true, features = ["accesskit"] }
+objc2-app-kit.workspace = true
 rfd.workspace = true
 
 [dev-dependencies]

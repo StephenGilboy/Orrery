@@ -104,7 +104,7 @@ fn nothing_is_told_while_no_reader_asks() {
             context.enable_accesskit();
         }
         let mut zoom = zoom(&OF_565, on("system:"), Side::Head);
-        let output = context.run_ui(input.clone(), |ui| zoom.show(ui, &BTreeSet::new()));
+        let output = context.run_ui(input.clone(), |ui| drop(zoom.show(ui, &BTreeSet::new())));
         let has_tree = output.platform_output.accesskit_update.is_some();
         output.drop_without_applying_deltas();
         assert_eq!(has_tree, is_asked);
@@ -115,7 +115,7 @@ fn told_at(world: &Arc<World>, camera: Camera) -> Told {
     told_in(zoom(world, camera, Side::Head), PANE)
 }
 
-const PAGE: &str = include_str!("../../../../development/design/pull-request-view.md");
+pub const PAGE: &str = include_str!("../../../../development/design/pull-request-view.md");
 
 /// Two Files of one name in one Package.
 fn alike() -> Arc<World> {
@@ -314,6 +314,27 @@ fn odd_names_are_told_by_their_numbers() {
     );
 }
 
+/// The way to the deepest thing under the middle of the pane that is more than half open, from the
+/// System on, with whole names.
+pub fn way_to(world: &World, camera: &Camera) -> Vec<String> {
+    let (all, screen) = solids(world, camera, PANE);
+    let is_in = |id: &BlockId| {
+        let solid = all.iter().find(|it| it.id == *id).unwrap();
+        screen.is_over(solid) && solid.size > 0.54
+    };
+    let mut way = vec!["Polyphony".to_owned()];
+    if let Some(group) = world.groups.iter().find(|it| is_in(&it.thing.id)) {
+        way.push(group.name.clone());
+        if let Some(file) = group.files.iter().find(|it| is_in(&it.thing.id)) {
+            way.push(file.path.to_string());
+            let mut functions = file.functions.iter();
+            let function = functions.find(|it| is_in(&it.thing.id));
+            way.extend(function.map(|it| it.name.to_string()));
+        }
+    }
+    way
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         failure_persistence: None,
@@ -342,21 +363,8 @@ proptest! {
             _ => group.thing.id.clone(),
         };
         let camera = Camera { on, x, y, size };
-        let (all, screen) = solids(&world, &camera, PANE);
-        let is_in = |id: &BlockId| {
-            let solid = all.iter().find(|it| it.id == *id).unwrap();
-            screen.is_over(solid) && solid.size > 0.54
-        };
-        let mut expected = vec!["You are in Polyphony".to_owned()];
-        if let Some(group) = world.groups.iter().find(|it| is_in(&it.thing.id)) {
-            expected.push(group.name.clone());
-            if let Some(file) = group.files.iter().find(|it| is_in(&it.thing.id)) {
-                expected.push(file.path.to_string());
-                let mut functions = file.functions.iter();
-                let function = functions.find(|it| is_in(&it.thing.id));
-                expected.extend(function.map(|it| it.name.to_string()));
-            }
-        }
+        let mut expected = way_to(&world, &camera);
+        expected[0] = "You are in Polyphony".to_owned();
         let told = told_at(&world, camera);
         let parts: Vec<_> = told.words()[0].split(" › ").collect();
         prop_assert_eq!(parts.len(), expected.len(), "{:?} {:?}", parts, expected);

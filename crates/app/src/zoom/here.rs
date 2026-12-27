@@ -1,6 +1,6 @@
 //! Where you are: the way to the camera, and the floor that the middle of the pane is on (D-149).
 
-use service::world::World;
+use service::world::{BlockId, Place, World};
 
 use super::camera::{Camera, Lie, Pane, openness};
 use super::things::{Stands, on_the_system, way_to};
@@ -64,7 +64,7 @@ impl<'a> Way<'a> {
         let mut on = on_the_system(world);
         let is_it = |lie: Lie, stands: &Stands<'_>| {
             let place = stands.thing().place;
-            lie.is_over(place) && openness(lie.size(pane, place)) > IN_IT
+            lie.is_over(place) && is_open(lie, pane, place)
         };
         while let Some(next) = on.into_iter().find(|stands| is_it(lie, stands)) {
             (lie, depth) = self.into(lie, depth, next);
@@ -75,9 +75,36 @@ impl<'a> Way<'a> {
     }
 }
 
-impl Here<'_> {
+impl<'a> Here<'a> {
+    /// What stands on it, in the order of the World.
+    pub(super) fn on(&self, world: &'a World) -> Vec<Stands<'a>> {
+        self.way
+            .last()
+            .map_or_else(|| on_the_system(world), |it| it.inside())
+    }
+
+    /// The id of what the floor is in.
+    pub(super) fn id(&self) -> BlockId {
+        let thing = self.thing().map(|stands| stands.thing().id.clone());
+        thing.unwrap_or_else(BlockId::system)
+    }
+
     /// The thing that the floor is in, or None for the System's.
     pub(super) fn thing(&self) -> Option<Stands<'_>> {
         self.way.last().copied()
     }
+}
+
+/// Whether a thing on a floor that lies so is more than half open.
+pub(super) fn is_open(lie: Lie, pane: &Pane, place: Place) -> bool {
+    openness(lie.size(pane, place)) > IN_IT
+}
+
+/// What is around the thing with this id: the System, if it stands on that one's floor. None for
+/// the System itself, and for what this World lacks.
+pub(super) fn around(world: &World, id: &BlockId) -> Option<BlockId> {
+    let way = way_to(world, id)?;
+    let (_, around) = way.split_last()?;
+    let around = around.last().map(|stands| stands.thing().id.clone());
+    Some(around.unwrap_or_else(BlockId::system))
 }

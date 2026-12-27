@@ -2,14 +2,18 @@
 //! takes.
 //!
 //! ```text
-//! zoom CHECKOUT COMMIT EMPTY_FOLDER frames|told|moving|window [THING [SIZE]]
+//! zoom CHECKOUT COMMIT EMPTY_FOLDER walk|frames|told|moving|journey|window [THING [SIZE]]
 //! ```
 //!
+//! `walk` opens a window to go in and out by hand, with the way there above the map. It draws only
+//! when something changes, and moves at once for someone who asked macOS for less motion.
 //! `frames` draws without a window and leaves out what the graphics card and its driver do.
 //! `told` does the same for someone with a screen reader, who is told of all things on that floor.
 //! `moving` does it without one, while the camera goes from there to half as near and back, over
 //! and over, 60 frames each way.
-//! `window` opens one, draws without a rest for as long as it is open, and measures all of a frame
+//! `journey` goes from the System into THING and out again as a click and Escape do, over and over,
+//! with the way there above the map, and measures the frames on the way.
+//! `window` opens a window as `walk` does, draws without a rest for as long as it is open, and measures all of a frame
 //! but the wait for the screen. What is kept of the checkout goes into the folder, and not where
 //! the app keeps it. THING is an id such as `group:named:fermata`, and the System without one. It
 //! is selected. SIZE is how large it is, and 1 without one: then it fills the pane.
@@ -57,8 +61,13 @@ fn main() -> Result<(), String> {
         "frames" => frames(zoom, None, false),
         "told" => frames(zoom, None, true),
         "moving" => frames(zoom, Some((thing, size)), false),
-        "window" => window(zoom)?,
-        _ => return Err(missing(&["frames, told, moving or window"])),
+        "journey" if thing == BlockId::system() => {
+            return Err(missing(&["a THING to go into"]));
+        }
+        "journey" => journey(zoom, &thing),
+        "walk" => window(zoom, true)?,
+        "window" => window(zoom, false)?,
+        _ => return Err(missing(&["walk, frames, told, moving, journey or window"])),
     }
     Ok(())
 }
@@ -66,9 +75,8 @@ fn main() -> Result<(), String> {
 /// All that is missing in one text, so that nobody finds it out one by one.
 fn missing(what: &[&str]) -> String {
     let what = what.join(", ");
-    format!(
-        "missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER frames|told|moving|window [THING [SIZE]]"
-    )
+    let how = "walk|frames|told|moving|journey|window";
+    format!("missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER {how} [THING [SIZE]]")
 }
 
 fn text(error: impl ToString) -> String {
@@ -130,6 +138,42 @@ fn count(world: &World) -> String {
 /// Measures frames that stand still, or that move in front of this thing from this size, with a
 /// screen reader or without.
 fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>, is_told: bool) {
+    let mut frame = 0;
+    measure(is_told, |ui| {
+        if let Some((thing, size)) = &moving {
+            let way = (frame % (2 * WAY)).abs_diff(WAY) as f64 / WAY as f64;
+            zoom.look_from(Camera {
+                size: size * (0.5 + 0.5 * way),
+                ..Camera::in_front_of(thing.clone())
+            });
+        }
+        frame += 1;
+        zoom.show(ui, &BTreeSet::new());
+    });
+}
+
+/// Measures the frames of moves from the System into this thing and out again.
+fn journey(mut zoom: Zoom, thing: &BlockId) {
+    zoom.look_from(Camera::in_front_of(BlockId::system()));
+    let ends = [thing.clone(), BlockId::system()];
+    let mut next = ends.iter().cycle();
+    measure(false, |ui| {
+        if !zoom.is_moving() {
+            next.by_ref().take(1).for_each(|to| zoom.go_into(to));
+        }
+        both(&mut zoom, ui);
+    });
+}
+
+/// The way there and the map below it.
+fn both(zoom: &mut Zoom, ui: &mut Ui) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    zoom.show_way(ui);
+    zoom.show(ui, &BTreeSet::new());
+}
+
+/// Measures what this shows in each of many frames, 60 of them in a second.
+fn measure(is_told: bool, mut show: impl FnMut(&mut Ui)) {
     let context = Context::default();
     if is_told {
         context.enable_accesskit();
@@ -144,30 +188,26 @@ fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>, is_told: bool) {
     let mut times = [vec![], vec![], vec![]];
     let (mut corners, mut rows, mut told) = (0, 0, 0);
     for frame in 0..FIRST + FRAMES {
-        if let Some((thing, size)) = &moving {
-            let way = (frame % (2 * WAY)).abs_diff(WAY) as f64 / WAY as f64;
-            zoom.look_from(Camera {
-                size: size * (0.5 + 0.5 * way),
-                ..Camera::in_front_of(thing.clone())
-            });
-        }
+        input.time = Some(frame as f64 / 60.0);
         let start = Instant::now();
-        let mut output = context.run_ui(input.clone(), |ui| zoom.show(ui, &BTreeSet::new()));
+        let mut output = context.run_ui(input.clone(), &mut show);
         let shown = start.elapsed();
         let tree = output.platform_output.accesskit_update.as_ref();
         told = tree.map_or(0, |tree| tree.nodes.len());
         let shapes = std::mem::take(&mut output.shapes);
         let is_text = |it: &&ClippedShape| matches!(it.shape, Shape::Text(_));
-        rows = shapes.iter().filter(is_text).count();
+        rows = rows.max(shapes.iter().filter(is_text).count());
         let drawn = context.tessellate(shapes, output.pixels_per_point);
         let all = start.elapsed();
         output.drop_without_applying_deltas();
-        corners = drawn.iter().map(|part| corners_of(&part.primitive)).sum();
+        let of_frame = drawn.iter().map(|part| corners_of(&part.primitive)).sum();
+        corners = corners.max(of_frame);
         for (times, took) in times.iter_mut().zip([shown, all - shown, all]) {
             times.push(took);
         }
     }
-    println!("{corners} corners of triangles, {rows} rows of letters, {told} nodes for a reader");
+    println!("at most {corners} corners of triangles and {rows} rows of letters");
+    println!("{told} nodes for a reader");
     for (what, times) in ["shapes", "triangles", "both"].iter().zip(times) {
         println!("{what}: {}", summary(times));
     }
@@ -194,7 +234,9 @@ fn summary(mut times: Vec<Duration>) -> String {
     format!("middle {middle:.2} ms, 95 of 100 under {most:.2} ms, worst {worst:.2} ms ({count})")
 }
 
-fn window(zoom: Zoom) -> Result<(), String> {
+/// With a rest where nothing changes, or measured without one.
+fn window(mut zoom: Zoom, rests: bool) -> Result<(), String> {
+    zoom.reduce_motion(app::zoom::wants_less_motion());
     let viewport = ViewportBuilder::default().with_inner_size(PANE);
     let options = NativeOptions {
         viewport,
@@ -203,7 +245,7 @@ fn window(zoom: Zoom) -> Result<(), String> {
     let start = |context: &eframe::CreationContext<'_>| {
         context.egui_ctx.set_fonts(look::fonts());
         let times = vec![];
-        Ok(Box::new(Window { zoom, times }) as Box<dyn App>)
+        Ok(Box::new(Window { zoom, times, rests }) as Box<dyn App>)
     };
     eframe::run_native("The new map", options, Box::new(start)).map_err(text)
 }
@@ -211,17 +253,23 @@ fn window(zoom: Zoom) -> Result<(), String> {
 struct Window {
     zoom: Zoom,
     times: Vec<Duration>,
+    rests: bool,
 }
 
 impl App for Window {
     fn ui(&mut self, ui: &mut Ui, frame: &mut Frame) {
         let took = frame.info().cpu_usage;
         self.times.extend(took.map(Duration::from_secs_f32));
-        self.zoom.show(ui, &BTreeSet::new());
-        ui.ctx().request_repaint();
+        both(&mut self.zoom, ui);
+        if !self.rests {
+            ui.ctx().request_repaint();
+        }
     }
 
     fn on_exit(&mut self) {
+        if self.rests {
+            return;
+        }
         println!(
             "all of a frame: {}",
             summary(std::mem::take(&mut self.times))

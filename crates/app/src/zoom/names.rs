@@ -9,7 +9,7 @@ use service::world::{Area, BlockId, File, Group, World};
 
 use super::camera::{Point, rounded};
 use super::outline;
-use super::scene::{Empty, Piece};
+use super::scene::{Empty, Hit, Piece, Scene, corners_of};
 use super::things::Stands;
 use crate::look;
 use crate::panels::letters::Letters;
@@ -118,30 +118,44 @@ impl Names {
     }
 
     /// The names that find room, given from the back to the front, and what is said on the empty
-    /// floors. They keep off these solids.
+    /// floors. They keep off the solids. What each name belongs to is put on the scene's `hits`,
+    /// but for that of an area. Of the hovered thing the name looks for room before the others.
     pub(super) fn write(
         &mut self,
         ui: &Ui,
         pane: Rect,
-        mut named: Vec<Named<'_>>,
-        solids: &[Vec<Point>],
-        selected: Option<Named<'_>>,
-        empty: &[Empty],
+        scene: &mut Scene<'_>,
+        hovered: Option<&BlockId>,
     ) -> Vec<Piece> {
+        let Scene {
+            named,
+            selected,
+            solids,
+            empty,
+            hits,
+            ..
+        } = scene;
         let mut room = Room::new(pane, solids);
-        let on_top = selected.and_then(|selected| self.selected(ui, pane, &selected));
+        let on_top = selected.as_ref();
+        let on_top = on_top.and_then(|selected| self.selected(ui, pane, selected));
         room.taken.extend(on_top.iter().map(|(ground, _)| *ground));
         let lines = empty.iter().filter_map(|it| on_empty(ui, it, &mut room));
         let mut pieces: Vec<_> = lines.collect();
         named.sort_by_key(|it| match it.of {
-            Of::Thing(_) if it.is_changed() => 0,
-            Of::Thing(_) => 1,
-            Of::Area(_) => 2,
+            Of::Thing(stands) if hovered == Some(&stands.thing().id) => 0,
+            Of::Thing(_) if it.is_changed() => 1,
+            Of::Thing(_) => 2,
+            Of::Area(_) => 3,
         });
-        for it in &named {
-            pieces.extend(self.one(ui, it, &mut room));
+        for it in named {
+            let name = self.one(ui, it, &mut room);
+            if !name.is_empty() {
+                hits.extend(room.taken.last().and_then(|place| hit(it, *place)));
+            }
+            pieces.extend(name);
         }
         if let Some((ground, name)) = on_top {
+            hits.extend(selected.as_ref().and_then(|it| hit(it, ground)));
             pieces.push(Piece::Ground(ground));
             pieces.extend(name);
         }
@@ -191,9 +205,8 @@ impl Names {
     /// ground that it stands on.
     fn selected(&mut self, ui: &Ui, pane: Rect, it: &Named<'_>) -> Option<(Rect, Vec<Piece>)> {
         let text = match it.of {
-            Of::Thing(Stands::File(file)) => file.path.to_string(),
-            Of::Thing(Stands::Function(function)) => function.name.to_string(),
-            of => self.text(of),
+            Of::Thing(stands) => whole(stands),
+            of @ Of::Area(_) => self.text(of),
         };
         let signs = self.signs(ui, &text);
         let size = SIZES[0];
@@ -252,6 +265,26 @@ impl Names {
             goes_on: name.chars().nth(shown).is_some(),
         }
     }
+}
+
+/// The whole name of a thing.
+pub(super) fn whole(stands: Stands<'_>) -> String {
+    match stands {
+        Stands::Group(group) => group.name.clone(),
+        Stands::File(file) => file.path.to_string(),
+        Stands::Function(function) => function.name.to_string(),
+    }
+}
+
+/// None for an area, whose name counts as the floor around it.
+fn hit(it: &Named<'_>, place: Rect) -> Option<Hit> {
+    let Of::Thing(stands) = it.of else {
+        return None;
+    };
+    Some(Hit {
+        of: stands.thing().id.clone(),
+        outline: corners_of(place).into(),
+    })
 }
 
 /// The line on an empty floor, as large as it can be in the middle of what is in the pane of it.

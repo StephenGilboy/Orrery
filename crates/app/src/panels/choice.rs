@@ -148,6 +148,22 @@ impl Choice {
         true
     }
 
+    /// Opens what this Block of the map stands for, and gives whether it was folded. A Function is
+    /// opened with its File. The id of a File can also be that of its lines outside every
+    /// function, but on the map it is the File, and its changes stay as they are.
+    pub(super) fn open_from_the_map(&mut self, id: &BlockId) -> bool {
+        let mut files = self.files.iter();
+        let is_folded = if files.any(|file| file.id == *id) {
+            self.folded_files.remove(id)
+        } else {
+            let is_folded = self.folded.contains(id);
+            self.open(id);
+            is_folded
+        };
+        self.count_folded();
+        is_folded
+    }
+
     /// Folds every change, also in a folded File. A File stays as it is, unless it and its only
     /// change are one.
     pub(super) fn fold_all(&mut self) {
@@ -404,6 +420,34 @@ mod tests {
             let mut its = with(alone, files);
             assert!(!its.switch_with_its_file(&file(9)));
             assert!(!its.switch_with_its_file(&file(0)), "a File is no change");
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_map_opens_and_never_folds() {
+        for (alone, files) in each_state() {
+            for (at, change) in changes().into_iter().enumerate() {
+                let mut its = with(alone, files);
+                let before = state(&its);
+                assert_eq!(its.open_from_the_map(&change), before.0[at]);
+                // By itself each other change is as it was.
+                let mut expected = with(alone, files);
+                if before.0[at] {
+                    assert!(expected.switch_with_its_file(&change));
+                }
+                assert_eq!(state(&its), state(&expected));
+                assert!(!its.folded().contains(&change));
+                assert!(!its.open_from_the_map(&change), "it is open");
+            }
+            for at in 0..FILES.len() {
+                let mut its = with(alone, files);
+                let is_folded = files >> at & 1 == 1;
+                assert_eq!(its.open_from_the_map(&file(at)), is_folded);
+                assert_eq!(state(&its), state(&with(alone, files & !(1 << at))));
+            }
+            let mut its = with(alone, files);
+            assert!(!its.open_from_the_map(&file(9)));
+            assert_eq!(state(&its), state(&with(alone, files)));
         }
     }
 
