@@ -669,9 +669,11 @@ mod one_change {
 
     /// Only the map takes it: on a button it is a press on that.
     #[test]
-    fn space_on_a_button_of_the_way_goes_there_and_folds_nothing() {
+    fn space_on_a_button_above_the_map_is_a_press_on_that_and_folds_nothing() {
         let mut window = on_call();
         window.go_into("claims_for_routed");
+        window.tab_to("Before");
+        window.press(Key::Space);
         window.tab_to("calls.rs");
         window.press(Key::Space);
         assert_eq!(window.here(), "calls.rs");
