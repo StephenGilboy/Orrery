@@ -10,10 +10,11 @@ model_tier: mid
 paths:
   - "crates/service/src/open/**"
   - "crates/service/src/api/**"
-  - "crates/service/src/snapshot/**"
+  - "crates/service/src/lib.rs"
   - "crates/service/tests/**"
+  - "crates/app/tests/panels/answers.rs"
 depends_on: [CORE-0014, STO-0003, SVC-0005]
-decisions: [D-11, D-53, D-84, D-94, D-136, D-137]
+decisions: [D-11, D-53, D-84, D-94, D-136, D-137, D-140, D-145]
 blocked_by_oq: []
 acceptance:
   - "With a built Pull request open, the query gives the World that CORE-0014 gives for its two Snapshots, with the id of the Pull request, and the window can name every type in it through the service alone"
@@ -31,10 +32,10 @@ tasks:
 The window can ask for the whole System with everything in its place, and has nothing left to work out.
 
 ## Interface
-`service.world()`, beside the other queries of SVC-0005.
+`service.world()`, beside the other queries of SVC-0005. In its answer, `function(&BlockId)` finds a Function and the way to it.
 
 ## Notes
-Weigh in the plan whether the World is made while opening or when it is first asked for. Opening #565 takes 0.8 seconds cold on the Mac mini and 0.18 warm on an earlier commit; say in the notes what it takes with this. It touches the same folder as SVC-0008, so the two aren't built at the same time.
+The World is made while opening (D-145). Opening #565 takes 0.8 seconds cold on the Mac mini and 0.18 warm on an earlier commit; say in the notes what it takes with this. It touches the same folder as SVC-0008, so the two aren't built at the same time.
 
 ## Out of scope
 Drawing. The inside of a Function (SVC-0009).
