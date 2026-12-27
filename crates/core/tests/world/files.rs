@@ -1,6 +1,7 @@
 //! The Files of a group on its floor. The numbers were worked out from the texts of D-137 and
 //! D-140, apart from the code.
 
+use super::system::POLYPHONY;
 use super::*;
 use core_rules::model::Kind;
 use core_rules::world::{File, LeftOut, Presence};
@@ -426,14 +427,7 @@ fn an_area_too_small_for_its_edges_and_its_name_keeps_three_fifths() {
 }
 
 #[test]
-fn counterpoint_and_cadence_of_a_pull_request_like_565_are_laid_out_whole() {
-    let (counterpoint, cadence) = ("crates/counterpoint", "edge/workers/cadence");
-    let rows = [
-        (counterpoint, "counterpoint"),
-        ("crates/counterpoint-wasm", "counterpoint-wasm"),
-        ("edge/packages/counterpoint", "counterpoint"),
-        (cadence, "cadence"),
-    ];
+fn two_of_the_fourteen_groups_of_a_pull_request_like_565_are_laid_out_whole() {
     let expected = [
         ("crates/counterpoint/000.rs", [4.585, 5.0, 18.33, 10.998]),
         ("crates/counterpoint/001.rs", [28.085, 5.0, 18.33, 10.998]),
@@ -472,13 +466,19 @@ fn counterpoint_and_cadence_of_a_pull_request_like_565_are_laid_out_whole() {
         .chain(["g", "h", "i", "j"].map(|name| (calls, name, false)))
         .collect();
     let sizes: Vec<_> = paths.iter().map(|at| (*at, 10_000)).collect();
-    let commit = |digit| having(&snapshot(digit, &rows, &sizes), &functions);
+    let commit = |digit| having(&snapshot(digit, &POLYPHONY, &sizes), &functions);
     let changes = [(calls, FileStatus::Modified)];
     let world = PullRequest::new(commit('b'), commit('e'), &changes)
         .world()
         .unwrap();
 
+    assert_eq!(world.groups.len(), 14);
     let group = find(&world, &named("counterpoint"));
+    assert_place(
+        group.thing.place,
+        [82.5, 6.0, 15.0, 9.0, 4.5],
+        "counterpoint",
+    );
     let grounds = group.areas.iter().map(|area| area.rectangle);
     let grounds: Vec<_> = grounds.map(|on| [on.x, on.y, on.width, on.depth]).collect();
     assert_eq!(grounds.len(), 3);
@@ -501,6 +501,11 @@ fn counterpoint_and_cadence_of_a_pull_request_like_565_are_laid_out_whole() {
         }
     }
     let cadence = find(&world, &named("cadence"));
+    assert_place(
+        cadence.thing.place,
+        [62.5, 6.0, 15.0, 9.0, 1.671428571429],
+        "cadence",
+    );
     assert_eq!(cadence.files.len(), 1);
     assert_near(
         &flat(cadence.files[0].thing.place),

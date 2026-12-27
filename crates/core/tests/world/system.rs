@@ -5,7 +5,7 @@ use core_rules::model::GroupKind;
 use core_rules::world::Presence;
 
 /// The Packages of Polyphony at c9588bc, as folder and name without its scope.
-const POLYPHONY: [(&str, &str); 34] = [
+pub(super) const POLYPHONY: [(&str, &str); 34] = [
     ("crates/antiphon-core", "antiphon-core"),
     ("crates/antiphon-wasm", "antiphon-wasm"),
     ("crates/arpeggio-core", "arpeggio-core"),
