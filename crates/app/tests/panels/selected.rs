@@ -110,9 +110,9 @@ mod its_lines {
             assert_eq!(window.first(), (first_line(at), 0.0));
         }
         window.select(&file(B));
-        assert_eq!(window.at_the_top(), format!("{B}{SELECTED}"));
+        assert_eq!(window.at_the_top(), format!("file {B}{SELECTED}"));
         window.select(&file(A));
-        assert_eq!(window.at_the_top(), format!("{A}{SELECTED}"));
+        assert_eq!(window.at_the_top(), format!("file {A}{SELECTED}"));
         // Nothing is read anew, hidden or shown.
         assert_eq!(window.asks(), []);
         assert_eq!(window.asked(), []);
@@ -133,7 +133,7 @@ mod its_lines {
         let making = Making::of(vec![functions(A, "one", 2)]);
         let mut window = window_with(&making);
         window.select(&super::ids(&making)[1]);
-        assert_eq!(window.at_the_top(), A);
+        assert_eq!(window.at_the_top(), format!("file {A}"));
     }
 
     #[test]
@@ -162,7 +162,7 @@ mod its_lines {
         window.select(&ids(&making)[4]);
         let name = &window.boxes()[4].0;
         assert_eq!(&window.at_the_top(), name);
-        assert!(name.starts_with("one_4, "), "{name}");
+        assert!(name.starts_with("function one_4, "), "{name}");
     }
 
     #[test]
@@ -229,7 +229,11 @@ mod its_row {
         assert_eq!(window.marked(), Vec::<String>::new());
         assert_eq!(window.bars(), Vec::<[f32; 2]>::new());
         let ids = ids(&making);
-        for (id, name) in [(&ids[0], CALL), (&ids[1], ROUTED), (&file(CALLS), CALLS)] {
+        for (id, name) in [
+            (&ids[0], CALL),
+            (&ids[1], ROUTED),
+            (&file(CALLS), CALLS_TOLD),
+        ] {
             window.select(id);
             // Its first line is at the top, and its row above that.
             window.focus_diff();
@@ -237,7 +241,8 @@ mod its_row {
             let name = format!("{name}{SELECTED}");
             assert_eq!(window.marked(), std::slice::from_ref(&name));
             let at = row(&window, &name);
-            assert_eq!(at[1] - at[0], ROW);
+            let is_path = id == &file(CALLS);
+            assert_eq!(at[1] - at[0], if is_path { ROW } else { 2.0 * ROW });
             assert_eq!(window.bars(), [at]);
         }
     }
@@ -249,7 +254,7 @@ mod its_row {
         let mut window = window_with(&making);
         assert_eq!(ids(&making)[7], file(B));
         window.select(&file(B));
-        assert_eq!(window.marked(), [format!("{B}{SELECTED}")]);
+        assert_eq!(window.marked(), [format!("file {B}{SELECTED}")]);
         assert_eq!(window.bars().len(), 1);
     }
 
@@ -259,10 +264,11 @@ mod its_row {
         let mut window = window_with(&making);
         assert_eq!(window.boxes(), []);
         window.select(&ids(&making)[0]);
-        let name = format!("one_0, body changed, +1 −1{SELECTED}");
+        let name = format!("function one_0, its code changed, +1 −1{SELECTED}");
         assert_eq!(window.marked(), std::slice::from_ref(&name));
-        let at = row(&window, &name);
-        assert_eq!(window.bars(), [at]);
+        // The bar is beside what happened to it too.
+        let [start, end] = row(&window, &name);
+        assert_eq!(window.bars(), [[start, end + ROW]]);
     }
 
     #[test]
@@ -372,9 +378,10 @@ mod while_the_diff_is_read {
                 window.harness.run();
                 window.press(Key::ArrowDown);
             }
-            let rows = if by_wheel { 1 } else { 3 };
+            // One row down is the first change, and three rows the second.
+            let at = usize::from(!by_wheel);
             window.serve_diff(&making);
-            assert_eq!(window.at_the_top(), window.boxes()[rows - 1].0);
+            assert_eq!(window.at_the_top(), window.boxes()[at].0);
         }
         // At the start Up moves nothing.
         let mut window = selected(&making, 5);
@@ -406,7 +413,7 @@ mod while_the_diff_is_read {
         window.harness.run();
         window.harness.event(button(pos2(right, top + 30.0), false));
         window.harness.run();
-        assert!(!window.tells(A), "it is scrolled");
+        assert!(!window.tells(&format!("file {A}")), "it is scrolled");
         window.serve_diff(&making);
         assert_ne!(window.first(), (first_line(5), 0.0));
     }
@@ -418,13 +425,13 @@ mod while_the_diff_is_read {
         let (name, _) = window.boxes().swap_remove(0);
         window.switch(&name);
         window.serve_diff(&making);
-        assert_eq!(window.at_the_top(), A);
+        assert_eq!(window.at_the_top(), format!("file {A}"));
         window.checkbox(WHOLE).click_accesskit();
         window.harness.run();
         window.select(&ids(&making)[5]);
         window.click("Show all");
         window.serve_diff(&making);
-        assert_eq!(window.at_the_top(), A);
+        assert_eq!(window.at_the_top(), format!("file {A}"));
     }
 
     #[test]
@@ -440,7 +447,7 @@ mod while_the_diff_is_read {
         window.click("Previous change");
         window.select(&file(A));
         window.serve_diff(&making);
-        assert_eq!(window.at_the_top(), format!("{A}{SELECTED}"));
+        assert_eq!(window.at_the_top(), format!("file {A}{SELECTED}"));
     }
 
     #[test]
@@ -465,12 +472,12 @@ mod while_the_diff_is_read {
         window.harness.run();
         for _ in 0..20 {
             window.press(Key::Tab);
-            if window.focused().unwrap().starts_with("one_6") {
+            if window.focused().unwrap().starts_with("function one_6") {
                 break;
             }
         }
-        assert!(window.focused().unwrap().starts_with("one_6"));
-        assert!(!window.tells(A), "it is scrolled");
+        assert!(window.focused().unwrap().starts_with("function one_6"));
+        assert!(!window.tells(&format!("file {A}")), "it is scrolled");
         window.serve_diff(&making);
         assert_eq!(window.first(), (first_line(6), 0.0));
     }
@@ -485,7 +492,7 @@ mod while_the_diff_is_read {
         window.harness.run();
         window.serve_diff(&making);
         assert!(window.ticks().iter().all(|is| !is));
-        assert_eq!(window.at_the_top(), B);
+        assert_eq!(window.at_the_top(), format!("file {B}"));
     }
 
     #[test]
@@ -564,7 +571,7 @@ mod to_the_map {
             // The bar is at its path, above that.
             window.focus_diff();
             window.press(Key::PageUp);
-            assert_eq!(window.marked(), [format!("{B}{SELECTED}")]);
+            assert_eq!(window.marked(), [format!("file {B}{SELECTED}")]);
         }
     }
 

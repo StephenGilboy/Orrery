@@ -6,12 +6,13 @@ use service::api::queries::FileLines;
 use super::answers::{MadeFunction, path};
 use super::*;
 
-const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
-const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
+const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";
+const ROUTED: &str = "function claims_for_routed, its code changed, +3 −8";
 const READING: &str = "Reading the diff";
 
 #[path = "in_part.rs"]
 mod in_part;
+mod looks;
 mod named;
 mod place;
 mod selected;
@@ -167,36 +168,33 @@ mod what_stands_there {
         assert_eq!(row(CALL).min.y, window.top() + 18.0);
         assert!(path.max.y <= row(CALL).min.y + 1.0);
         assert_eq!(row(ROUTED).min.y, row(CALL).max.y);
-        // The name, what happened to it and the lines are in the row, from left to right.
+        // The name and the lines are in its first row, and what happened to it in the next.
         let its = row(ROUTED);
         let name = window.place_of("claims_for_routed");
-        let drawn = window.drawn();
-        let words = drawn
-            .iter()
-            .find(|(text, place)| text == "  body changed" && place.min.y == name.min.y);
-        let words = words.unwrap().1;
+        let words = window.place_of("Its code changed");
         let lines = window.place_of("+3 −8");
         assert!(its.expand(1.0).contains_rect(name) && its.expand(1.0).contains_rect(lines));
-        assert!(name.max.x < words.min.x + 1.0 && words.max.x < lines.min.x);
+        assert_eq!((words.min.x, words.min.y), (name.min.x, name.min.y + 18.0));
+        assert!(its.expand(1.0).contains_rect(words) && name.max.x < lines.min.x);
         assert!((its.max.x - lines.max.x - 5.0).abs() < 1.0);
         // A name could have the same words in it.
         assert_eq!(window.color_of("claims_for_routed"), look::TEXT);
-        assert_eq!(window.color_of("  body changed"), look::SECONDARY_TEXT);
+        assert_eq!(window.color_of("Its code changed"), look::SECONDARY_TEXT);
         // The tick stands left of the name, and only in one that is shown.
         let picture = window.picture();
-        let middle = |name: &str| window.checkbox(name).rect().left_center();
+        let corner = |name: &str| window.checkbox(name).rect().left_top();
         let edge = |picture: &RgbaImage, name| {
-            let at = middle(name);
-            picture.get_pixel(at.x as u32 + 7, at.y as u32 - 5).0
+            let at = corner(name);
+            picture.get_pixel(at.x as u32 + 31, at.y as u32 + 4).0
         };
         assert_eq!(edge(&picture, CALL), look::MAIN_BUTTON.to_array());
         window.switch(CALL);
         let picture = window.picture();
-        let at = window.checkbox(CALL).rect().left_center();
-        let inside = picture.get_pixel(at.x as u32 + 7, at.y as u32 - 5).0;
+        let at = window.checkbox(CALL).rect().left_top();
+        let inside = picture.get_pixel(at.x as u32 + 31, at.y as u32 + 4).0;
         assert_eq!(inside, look::PANE.to_array());
-        let at = window.checkbox(ROUTED).rect().left_center();
-        let inside = picture.get_pixel(at.x as u32 + 7, at.y as u32 - 5).0;
+        let at = window.checkbox(ROUTED).rect().left_top();
+        let inside = picture.get_pixel(at.x as u32 + 31, at.y as u32 + 4).0;
         assert_eq!(inside, look::MAIN_BUTTON.to_array());
     }
 
@@ -235,23 +233,23 @@ mod what_stands_there {
         let boxes = window.boxes();
         let told: Vec<_> = boxes.iter().map(|(told, _)| told.as_str()).collect();
         let expected = [
-            "added, added, +2 −0",
-            "removed, removed, +0 −2",
-            "signature, signature changed, +1 −1",
-            "body, body changed, +1 −1",
-            "doc, doc comment changed, +1 −1",
-            "Outside any function, +1 −0",
+            "function added, new function, +2 −0",
+            "function removed, function removed, +0 −2",
+            "function signature, how it is called, or what it gives back, changed, +1 −1",
+            "function body, its code changed, +1 −1",
+            "function doc, only the comment above it changed, +1 −1",
+            "Rest of the file, +1 −0",
             "All of this file, +1 −0",
         ];
         assert_eq!(told, expected);
         let design = include_str!("../../../../development/design/pull-request-view.md");
         for words in [
-            "`Outside any function`",
+            "`Rest of the file`",
             "`All of this file`",
             "`Showing 1 of 2 changes`",
             "`Showing all 2 changes`",
             "`Reading the diff`",
-            "`claims_for_routed, body changed, +3 −8`",
+            "`function claims_for_routed, its code changed, +3 −8`",
         ] {
             assert!(design.contains(words), "{words}");
         }
@@ -277,15 +275,15 @@ mod what_stands_there {
         assert_eq!(window.boxes(), []);
         assert_eq!(
             window.diff()[..2],
-            ["src/a.rs", "only_0, body changed, +1 −1"]
+            ["file src/a.rs", "function only_0, its code changed, +1 −1"]
         );
         assert!(window.harness.query_by_label("Next change").is_none());
         assert!(window.harness.query_by_label("Show all").is_none());
         let whole = window.checkbox(WHOLE).rect();
         assert_eq!(whole.max.x.round(), WINDOW[0] - 12.0);
-        // It begins where a checkbox would.
+        // Its picture begins where a checkbox would, which is a step to the right of the path.
         let left = window.place_of("only_0").min.x;
-        assert_eq!(left, window.place_of("src/a.rs").min.x);
+        assert_eq!(left, window.place_of("src/a.rs").min.x + 24.0);
         window.focus_diff();
         window.press(Key::Space);
         assert_eq!(window.asked_for(), [1]);
@@ -296,7 +294,7 @@ mod what_stands_there {
         assert_eq!(window.sentence(), READING);
         assert!(window.place_of(READING).max.x < whole.min.x);
         window.serve_diff(&making);
-        assert_eq!(window.diff()[0], "src/a.rs");
+        assert_eq!(window.diff()[0], "file src/a.rs");
         assert!(window.is_whole());
     }
 
@@ -319,7 +317,7 @@ mod what_stands_there {
         window.press(Key::Tab);
         window.focus_diff();
         window.press(Key::PageDown);
-        assert!(!window.diff().contains(&"src/a.rs".to_owned()));
+        assert!(!window.diff().contains(&"file src/a.rs".to_owned()));
         assert_eq!(bar(&window), before);
         assert_eq!(window.place_of("Showing all 8 changes"), sentence);
         window.press(Key::ArrowDown);
@@ -508,7 +506,7 @@ mod choosing {
             window.switch(&told);
         }
         window.serve_diff(&making);
-        let expected = ["Showing 0 of 8 changes", "src/a.rs", "src/b.rs"];
+        let expected = ["Showing 0 of 8 changes", "file src/a.rs", "file src/b.rs"];
         assert_eq!(window.diff(), expected);
         assert_eq!(window.ticks(), [false; 8]);
         assert!(!window.is_dim("Next change") && !window.is_dim("Show all"));
@@ -528,7 +526,7 @@ mod choosing {
         let making = eight();
         let mut window = window_with(&making);
         window.click("Previous change");
-        assert_eq!(window.diff()[1], "src/a.rs", "it waits for the lines");
+        assert_eq!(window.diff()[1], "file src/a.rs", "it waits for the lines");
         window.serve_diff(&making);
         assert_eq!(window.diff()[1], "+line");
         let first = window.place_of("11");
@@ -540,16 +538,16 @@ mod choosing {
         let wanted = shown.asked.last.clone().unwrap();
         shown.panes.read(&wanted, Ok(making.answer(&wanted)));
         window.harness.step();
-        assert_eq!(window.diff()[1], "src/a.rs");
+        assert_eq!(window.diff()[1], "file src/a.rs");
         window.harness.run();
-        assert_eq!(window.diff()[1], "src/a.rs");
+        assert_eq!(window.diff()[1], "file src/a.rs");
         // Where you scroll to then is yours.
         window.click("Next change");
         window.serve_diff(&making);
         window.press(Key::PageUp);
-        assert_eq!(window.diff()[1], "src/a.rs");
+        assert_eq!(window.diff()[1], "file src/a.rs");
         window.harness.run();
-        assert_eq!(window.diff()[1], "src/a.rs");
+        assert_eq!(window.diff()[1], "file src/a.rs");
     }
 
     #[test]
@@ -582,7 +580,7 @@ mod choosing {
                 window.switch(&first);
             }
             window.serve_diff(&making);
-            assert_eq!(window.diff()[1], "src/a.rs", "{is_failed}, {is_all}");
+            assert_eq!(window.diff()[1], "file src/a.rs", "{is_failed}, {is_all}");
         }
     }
 
@@ -611,7 +609,7 @@ mod choosing {
         more.changes.clear();
         diff.files.push(more);
         window.read(diff);
-        assert_eq!(window.diff()[1], "src/b.rs");
+        assert_eq!(window.diff()[1], "file src/b.rs");
     }
 }
 
@@ -640,7 +638,7 @@ mod late_answers {
                 assert_eq!(window.sentence(), READING);
                 window.answer(last, &making);
             }
-            assert_eq!(window.diff(), ["Showing 0 of 2 changes", CALLS]);
+            assert_eq!(window.diff(), ["Showing 0 of 2 changes", CALLS_TOLD]);
         }
     }
 
@@ -747,7 +745,7 @@ mod how_long_it_lasts {
             assert_eq!(window.asked_for(), [1]);
             assert_eq!(window.ticks(), [true; 8]);
             window.serve_diff(&making);
-            assert_eq!(window.diff()[1], "src/a.rs");
+            assert_eq!(window.diff()[1], "file src/a.rs");
         }
     }
 
@@ -1005,15 +1003,17 @@ mod security {
         making.files = vec![made];
         let window = window_with(&making);
         let boxes = window.boxes();
-        assert_eq!(boxes[0].0, "one[U+202E]two_0, body changed, +1 −1");
+        assert_eq!(
+            boxes[0].0,
+            "function one[U+202E]two_0, its code changed, +1 −1"
+        );
         window.place_of("[U+202E]");
         let drawn = window.drawn();
-        // What happened to it stands after the end of the name.
+        // What happened to it stands under the name.
         let end = window.place_of("two_0");
-        let words = drawn
-            .iter()
-            .find(|(text, place)| text == "  body changed" && place.min.y == end.min.y);
-        assert!(words.unwrap().1.min.x > end.max.x - 1.0);
+        let its = drawn.iter().filter(|(text, _)| text == "Its code changed");
+        let first = its.map(|(_, place)| place.min.y).fold(f32::MAX, f32::min);
+        assert_eq!(first, end.min.y + 18.0);
         assert!(drawn.iter().all(|(text, _)| !text.contains('\u{202e}')));
     }
 
@@ -1023,7 +1023,7 @@ mod security {
         let making = Making::of(vec![functions("src/a.rs", &long, 2)]);
         let mut window = window_with(&making);
         let boxes = window.boxes();
-        assert!(boxes[0].0.starts_with(&long));
+        assert!(boxes[0].0.starts_with(&format!("function {long}")));
         let lines = window.place_of("+1 −1");
         let drawn = window.drawn();
         let its: Vec<_> = drawn
@@ -1052,7 +1052,7 @@ mod security {
     fn of_a_name_the_tree_has_10_000_letters() {
         let made = functions("src/a.rs", &"é".repeat(10_001), 2);
         let window = window_with(&Making::of(vec![made]));
-        let expected = format!("{}…, body changed, +1 −1", "é".repeat(10_000));
+        let expected = format!("function {}…, its code changed, +1 −1", "é".repeat(10_000));
         assert_eq!(window.boxes()[0].0, expected);
     }
 
@@ -1093,10 +1093,10 @@ mod security {
         assert_eq!(
             told,
             [
-                "src/a[U+202E].rs",
-                "src/b.rs",
-                "src/b.rs",
-                &format!("{}…", "é".repeat(10_000))
+                "file src/a[U+202E].rs",
+                "file src/b.rs",
+                "file src/b.rs",
+                &format!("file {}…", "é".repeat(10_000))
             ]
             .map(str::to_owned)
         );

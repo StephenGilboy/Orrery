@@ -6,7 +6,8 @@ use service::api::{ChangeInFile, ChangedPart, DiffGaps, FileStatus, LineCount, N
 use service::open::Summary;
 use service::steps::StepNumber;
 
-use crate::strata::words::edited;
+use crate::look::pictures::Picture;
+use crate::look::words as happened;
 
 /// How many there are of something, such as `1 file` or `4 files`.
 pub(crate) fn count(number: u64, of: &str) -> String {
@@ -103,25 +104,66 @@ pub(super) fn showing(shown: usize, of: usize) -> String {
 /// Function have no name.
 pub(super) fn change(changes: &[ChangeInFile], change: usize) -> (&str, &'static str) {
     match changes.get(change).map(|change| &change.part) {
-        Some(ChangedPart::Function(function)) => {
-            (function.id().name.as_str(), edited(function.edit()))
-        }
-        Some(ChangedPart::Outside { .. }) if changes.len() == 1 => ("", "All of this file"),
-        Some(ChangedPart::Outside { .. }) => ("", "Outside any function"),
+        Some(ChangedPart::Function(function)) => (
+            function.id().name.as_str(),
+            happened::function(function.edit()),
+        ),
+        Some(ChangedPart::Outside { .. }) if changes.len() == 1 => ("", happened::ALL),
+        Some(ChangedPart::Outside { .. }) => ("", happened::REST),
         None => ("", ""),
     }
 }
 
-/// What a change is called away from its File's path (D-112): a Function by its name, and any
-/// other by that of its File, with what is said of it after that.
-pub(super) fn named(path: &RepoPath, changes: &[ChangeInFile], at: usize) -> [String; 2] {
-    match change(changes, at) {
-        ("", said) => {
-            let file = path.as_str().rsplit('/').next();
-            let file = file.unwrap_or_default().to_owned();
-            [file, format!(", {}", said.to_lowercase())]
+/// What a change or a File is called away from its own row (D-112), and what it looks like.
+pub(super) struct Named {
+    pub picture: Picture,
+    pub name: String,
+    /// What is said after the name, and is no part of it.
+    pub said: String,
+}
+
+impl Named {
+    /// A File, by its path.
+    pub(super) fn file(path: &RepoPath, picture: Picture) -> Self {
+        Self {
+            picture,
+            name: path.as_str().to_owned(),
+            said: String::new(),
         }
-        (name, _) => [name.to_owned(), String::new()],
+    }
+
+    /// A change of the File with this path and picture: a Function by its name, and any other by
+    /// that of its File, with what is said of it.
+    pub(super) fn change(
+        path: &RepoPath,
+        file: Picture,
+        changes: &[ChangeInFile],
+        at: usize,
+    ) -> Self {
+        let picture = changes.get(at).and_then(picture);
+        match (picture, change(changes, at)) {
+            (Some(picture), (name, _)) => Self {
+                picture,
+                name: name.to_owned(),
+                said: String::new(),
+            },
+            (None, (_, said)) => {
+                let name = path.as_str().rsplit('/').next();
+                Self {
+                    picture: file,
+                    name: name.unwrap_or_default().to_owned(),
+                    said: format!(", {}", happened::after_a_name(said)),
+                }
+            }
+        }
+    }
+}
+
+/// The picture of a change. The lines outside every Function have none.
+pub(super) fn picture(change: &ChangeInFile) -> Option<Picture> {
+    match &change.part {
+        ChangedPart::Function(function) => Some(Picture::of_function(function.edit())),
+        ChangedPart::Outside { .. } => None,
     }
 }
 
@@ -131,16 +173,6 @@ pub(super) const READING: &str = "Reading the diff";
 /// Why there is no diff.
 pub(super) fn unreadable(reason: &str) -> String {
     format!("The diff can't be read: {reason}")
-}
-
-/// What happened to a File as a whole. None if it was only changed.
-pub(super) fn happened(status: &FileStatus) -> Option<String> {
-    match status {
-        FileStatus::Added => Some("added".to_owned()),
-        FileStatus::Deleted => Some("deleted".to_owned()),
-        FileStatus::Renamed { from } => Some(format!("moved from {}", from.as_str())),
-        FileStatus::Modified => None,
-    }
 }
 
 /// Under the path of a File whose code couldn't be read in full, on one of its sides or on both,

@@ -1,9 +1,10 @@
 //! What the map says of a Block in words, below the map and in the accessibility tree. They are
 //! listed in `development/design/pull-request-view.md`.
 
-use service::map::{Block, BlockState, FunctionEdit, Kind, Kinds, PackageState, PlateName};
+use service::map::{Block, BlockState, Kind, Kinds, PackageState, PlateName};
 
 use super::marks;
+use crate::look::words;
 
 /// Said when no Block is selected.
 pub(super) const NOTHING: &str = "Nothing is selected";
@@ -19,7 +20,7 @@ pub(super) fn plate(name: PlateName, is_empty: bool) -> String {
     }
 }
 
-/// The full name of a Block and its state, such as `claims_for_routed, body changed, hidden`.
+/// The full name of a Block and its state, such as `claims_for_routed, its code changed, hidden`.
 pub(super) fn name_and_state(block: &Block, is_of_the_step: bool, is_hidden: bool) -> String {
     let name = marks::as_numbers(block.label.full());
     let state = state(block.state);
@@ -42,7 +43,7 @@ fn state(state: BlockState) -> String {
         }
         BlockState::Function { edit, is_test } => {
             let test = if is_test { ", test" } else { "" };
-            format!("{}{test}", edited(edit))
+            format!("{}{test}", words::after_a_name(words::function(edit)))
         }
     }
 }
@@ -56,16 +57,5 @@ fn kind(of: Kind) -> &'static str {
         Kind::Code => "code",
         Kind::Tests => "tests",
         Kind::PaperTrail => "paper trail",
-    }
-}
-
-/// What happened to a Function. The diff says it in the same words.
-pub(crate) fn edited(edit: FunctionEdit) -> &'static str {
-    match edit {
-        FunctionEdit::Added => "added",
-        FunctionEdit::Removed => "removed",
-        FunctionEdit::Signature => "signature changed",
-        FunctionEdit::Body => "body changed",
-        FunctionEdit::DocOnly => "doc comment changed",
     }
 }

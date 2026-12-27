@@ -6,15 +6,19 @@ use egui::{
 };
 use service::api::LineMark;
 use service::api::queries::{FileDiff, StepDiff};
-use service::map::BlockId;
+use service::map::{BlockId, Kind};
 
-use super::draw::{BOX, Look, fit, focus_ring_at, write};
+use super::draw::{BESIDE_PICTURE, BOX, Look, fit, focus_ring_at, write};
 use super::letters::{Letters, told, told_start};
 use super::place::Kept;
 use super::rows::{self, Item, LETTERS, Row, Rows, Widths};
 use super::scroll::ROW;
 use super::{DiffPane, Panes, Read, Target, bar, draw, is_focus_lost, words};
-use crate::look;
+use crate::look::{
+    self,
+    pictures::{self, Picture},
+    words as happened,
+};
 
 /// How high the letters of the diff are.
 pub(super) const SIZE: f32 = 11.5;
@@ -22,6 +26,8 @@ pub(super) const SIZE: f32 = 11.5;
 const NUMBER: f32 = 10.0;
 /// What stays free at the sides, and between a number, its sign and the text.
 const SIDE: f32 = 5.0;
+/// How far the rows of a change are set in from those of its File.
+const SET_IN: f32 = 24.0;
 /// How wide the bar is at the left of what is selected on the map.
 const BAR: f32 = 3.0;
 
@@ -41,8 +47,14 @@ struct Columns {
     number: f32,
     sign: f32,
     text: f32,
-    /// Where the name of a change starts, beside its checkbox if it has one.
+    /// Where a path starts, beside its picture.
+    path: f32,
+    /// Where the picture of a change stands, beside its checkbox if it has one, and the words of
+    /// one without a picture.
+    picture: f32,
+    /// Where the name of a change starts.
     name: f32,
+    has_boxes: bool,
     widths: Widths,
 }
 
@@ -52,7 +64,9 @@ impl Columns {
         let number = SIDE + rows::digits(diff) as f32 * digit;
         let sign = number + SIDE;
         let text = sign + letters.width(ui, '+').unwrap_or_default() + SIDE / 2.0;
-        let name = if has_boxes { SIDE + BOX + SIDE } else { SIDE };
+        let path = SIDE + BESIDE_PICTURE;
+        let picture = SIDE + SET_IN + if has_boxes { BOX + SIDE } else { 0.0 };
+        let name = picture + BESIDE_PICTURE;
         let files = diff.files.iter();
         let all = files.flat_map(|file| (0..file.changes.len()).map(move |at| lines_of(file, at)));
         let longest = all.max_by_key(|lines| lines.chars().count());
@@ -61,10 +75,15 @@ impl Columns {
             number,
             sign,
             text,
+            path,
+            picture,
             name,
+            has_boxes,
             widths: Widths {
                 line: width - text - SIDE / 2.0,
                 change: width - name - lines - 3.0 * SIDE,
+                words: width - name - SIDE,
+                path: width - path - SIDE,
                 other: width - 2.0 * SIDE,
             },
         }
@@ -226,6 +245,7 @@ fn lines(
         pane.scroll.press(key);
     }
     let selected = pane.selected.as_ref();
+    let kind = pane.choice.kind();
     let choice = pane.choice.is_there().then_some(&pane.choice);
     let mut in_focus = None;
     let mut is_switched = false;
@@ -248,6 +268,7 @@ fn lines(
                 rows,
                 row: &row,
                 columns: fitted.columns,
+                kind,
                 is_selected: selected.is_some_and(|id| rows::is_of(diff, row.item, id)),
             };
             shown.draw(ui, letters, place);
@@ -287,7 +308,7 @@ fn lines(
             // Two Files can have changes of the same name.
             ui.ctx().accesskit_node_builder(checkbox.id, |node| {
                 if path.0 != at {
-                    path = (at, told_start(file.path.as_str()));
+                    path = (at, told_path(file));
                 }
                 node.set_description(path.1.as_str());
             });
@@ -305,7 +326,7 @@ fn lines(
                 in_focus = Some([its.start, its.end].map(|row| row as f32 * ROW));
             }
             if place.intersects(room) {
-                let middle = place.left_top() + vec2(SIDE + BOX / 2.0, ROW / 2.0);
+                let middle = place.left_top() + vec2(SIDE + SET_IN + BOX / 2.0, ROW / 2.0);
                 draw::tick_box(ui, middle, is_shown);
                 focus_ring_at(ui, &checkbox, place.shrink(2.0));
             }
@@ -334,6 +355,8 @@ struct Shown<'a> {
     rows: &'a Rows,
     row: &'a Row,
     columns: Columns,
+    /// That of every File of the Step.
+    kind: Kind,
     /// Whether it stands for the Block that is selected on the map.
     is_selected: bool,
 }
@@ -389,16 +412,33 @@ impl Shown<'_> {
         let text = self.rows.text(self.diff, row.item);
         // Where a name ends in the text. What happened to it is no part of it.
         let mut name_ends = 0;
+        let mut picture = None;
+        if let Item::Path(file) | Item::Happened(file) | Item::InPart { file, .. } = row.item {
+            left = self.columns.path;
+            let file = self.diff.files.get(file);
+            let file = file.filter(|_| matches!(row.item, Item::Path(_)));
+            picture = file.map(|file| (SIDE, Picture::of_file(self.kind, &file.status)));
+        }
         if let Item::Change { file, change } = row.item
             && let Some(file) = self.diff.files.get(file)
         {
-            left = self.columns.name;
+            let its = file.changes.get(change).and_then(words::picture);
+            picture = its.map(|its| (self.columns.picture, its));
+            left = if picture.is_some() {
+                self.columns.name
+            } else {
+                self.columns.picture
+            };
             name_ends = words::change(&file.changes, change).0.len();
             if row.number == row.first {
                 let lines = lines_of(file, change);
                 let end = place.width() - SIDE;
                 write(end, Align2::RIGHT_CENTER, &lines, look::code(SIZE), color);
             }
+        }
+        if let Some((x, picture)) = picture.filter(|_| row.number == row.first) {
+            let above = (ROW - pictures::SIZE) / 2.0;
+            draw::picture(ui, picture, place.min + vec2(x, above));
         }
         let middle = name_ends.clamp(row.bytes.start, row.bytes.end);
         for (bytes, color) in [
@@ -419,11 +459,17 @@ impl Shown<'_> {
     fn tell(&self, ui: &Ui, place: Rect) {
         if let Item::Change { file, change } = self.row.item {
             // It has a checkbox otherwise, which tells it.
-            if self.columns.name == SIDE
+            if !self.columns.has_boxes
                 && let Some(file) = self.diff.files.get(file)
             {
                 self.tell_this(ui, place, &told_change(file, change));
             }
+            return;
+        }
+        if let Item::Path(file) = self.row.item
+            && let Some(file) = self.diff.files.get(file)
+        {
+            self.tell_this(ui, place, &told_path(file));
             return;
         }
         let text = self.rows.text(self.diff, self.row.item);
@@ -447,12 +493,20 @@ impl Shown<'_> {
     }
 }
 
-/// A change in one line, such as `claims_for_routed, body changed, +3 −8`.
+/// A File in one line, such as `file src/lib.rs`.
+fn told_path(file: &FileDiff) -> String {
+    format!("file {}", told_start(file.path.as_str()))
+}
+
+/// A change in one line, such as `function claims_for_routed, its code changed, +3 −8`.
 fn told_change(file: &FileDiff, change: usize) -> String {
     let lines = lines_of(file, change);
     match words::change(&file.changes, change) {
         ("", words) => format!("{words}, {lines}"),
-        (name, words) => format!("{}, {words}, {lines}", told_start(name)),
+        (name, words) => {
+            let words = happened::after_a_name(words);
+            format!("function {}, {words}, {lines}", told_start(name))
+        }
     }
 }
 

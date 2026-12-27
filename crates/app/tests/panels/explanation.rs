@@ -471,7 +471,7 @@ mod without_lines {
         assert_eq!(window.diff(), [SHOWING, "Reading the diff"]);
         assert!(is_read_out(&window, "Reading the diff"));
         window.read(pull_request_565().diff(1));
-        assert_eq!(window.diff()[1], CALLS);
+        assert_eq!(window.diff()[1], CALLS_TOLD);
     }
 
     #[test]
@@ -497,7 +497,7 @@ mod without_lines {
         window.press(Key::ArrowRight);
         assert_eq!(window.asked(), [move_to(2)]);
         window.read(making.diff(1));
-        assert_eq!(window.diff()[1], CALLS);
+        assert_eq!(window.diff()[1], CALLS_TOLD);
     }
 
     #[test]
@@ -631,11 +631,11 @@ mod without_lines {
         let making = pull_request_565();
         let from = path("old/\u{202e}calls.rs");
         for (status, words) in [
-            (FileStatus::Added, "added"),
-            (FileStatus::Deleted, "deleted"),
+            (FileStatus::Added, "New file"),
+            (FileStatus::Deleted, "File deleted"),
             (
                 FileStatus::Renamed { from },
-                "moved from old/[U+202E]calls.rs",
+                "Moved from old/[U+202E]calls.rs",
             ),
         ] {
             let mut window = window(making.state());
@@ -643,19 +643,22 @@ mod without_lines {
             diff.files[0].status = status;
             diff.files[0].lines = FileLines::NoHunks(NoHunks::Empty);
             window.read(diff);
-            assert_eq!(window.diff(), [SHOWING, CALLS, words, "An empty file."]);
+            assert_eq!(
+                window.diff(),
+                [SHOWING, CALLS_TOLD, words, "An empty file."]
+            );
             assert_eq!(window.color_of("An empty file."), look::SECONDARY_TEXT);
             let color = window.color_of(words.split('[').next().unwrap());
             assert_eq!(color, look::SECONDARY_TEXT);
             assert_eq!(window.color_of(CALLS), look::TEXT);
-            // It is on the colour of the path, like the two changes, and the words for the lines
+            // It is on the colour of the path, like the two changes of two rows each, and the words for the lines
             // aren't.
             let top = (window.button("Next change").rect().max.y + NAME) as u32 + 12;
             let picture = window.picture();
             let behind = |row: u32| picture.get_pixel(1_437, top + 18 * row + 9).0;
-            let rows = [0, 1, 2, 3, 4].map(behind);
+            let rows = [0, 1, 2, 3, 4, 5, 6].map(behind);
             let [tile, pane] = [look::TILE, look::PANE].map(|color| color.to_array());
-            assert_eq!(rows, [tile, tile, tile, tile, pane]);
+            assert_eq!(rows, [tile, tile, tile, tile, tile, tile, pane]);
         }
     }
 }
