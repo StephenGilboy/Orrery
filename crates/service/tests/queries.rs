@@ -20,7 +20,7 @@ use service::api::queries::{
 };
 use service::api::{
     ByteCount, Command, CommitError, CommitId, DiffGaps, DiffLine, Extent, FileStatus, FunctionId,
-    Heading, LineMark, LineNumber, Message, Narration, NoHunks, Progress, PullRequestId,
+    Heading, LineMark, LineNumber, LineRun, Message, Narration, NoHunks, Progress, PullRequestId,
     PullRequestNumber, PullRequestState, QualifiedName, RepoError, RepoPath, Service, StepNumber,
 };
 use service::fixtures::{PullRequestFixture, files_of_base};
@@ -1280,6 +1280,39 @@ mod diff {
         assert_eq!(read(&all, u64::MAX), expected);
     }
 
+    /// The lines of each File by its changes.
+    #[test]
+    fn by_change_each_change_has_its_own_lines_and_all_else_is_as_before() {
+        let (fixture, world) = fixture();
+        for number in [1, 2, 3] {
+            let by_change = world.service.diff_by_change(step(number)).unwrap();
+            let mut before = world.diff(number, &[], Extent::Context).unwrap();
+            for (file, other) in by_change.files.iter().zip(&mut before.files) {
+                let FileLines::Runs(runs) = &file.lines else {
+                    panic!("{:?}", file.lines);
+                };
+                let own = |run: &LineRun| run.change().cloned();
+                let mut given: Vec<_> = runs.iter().filter_map(own).collect();
+                given.dedup();
+                let listed: Vec<_> = file.changes.iter().map(|its| its.id.clone()).collect();
+                assert_eq!(given, listed);
+                other.lines = file.lines.clone();
+            }
+            assert_eq!(by_change, before);
+        }
+        let diff = world.service.diff_by_change(step(1)).unwrap();
+        let all = [&DOC[..], &["~"], &BODY[..]].concat();
+        assert_eq!(tell(&diff.files[0].lines), all);
+
+        let service = &world.service;
+        let unknown = ReadError::UnknownStep(step(4));
+        assert_eq!(service.diff_by_change(step(4)), Err(unknown));
+        service
+            .open_repository(fixture.repository.folder())
+            .unwrap();
+        assert_eq!(service.diff_by_change(step(1)), Err(ReadError::NotOpen));
+    }
+
     #[test]
     fn an_object_that_has_gone_since_is_the_error_of_git() {
         let one = FixtureFile::file("a.md", "one\n");
@@ -1351,6 +1384,52 @@ mod limit {
         let size = 19 * size_of::<DiffLine>() as u64 + 439;
         assert_eq!(short(&world.within(1, size, &[])), "L");
         assert_eq!(short(&world.within(1, size - 1, &[])), "T");
+    }
+
+    /// Security. Both changes have the one unchanged line, so it counts twice, and the File is
+    /// beyond a limit that it would keep to otherwise.
+    #[test]
+    fn a_line_under_two_changes_counts_twice() {
+        let base = FixtureFile::file("a.rs", "fn a() {}\n// kept\nfn b() {}\n");
+        let head = FixtureFile::file("a.rs", "fn a() {1}\n// kept\nfn b() {2}\n");
+        let last = FixtureFile::file("b.rs", "one");
+        let (fixture, ends) = change(&[base], &[head, last]);
+        let world = World::at(&fixture, &ends.head);
+        let within = |limit| {
+            let limit = ByteCount::new(limit);
+            let diff = world.service.diff_by_change_within(step(1), limit).unwrap();
+            let files = diff.files.into_iter().map(|file| file.lines);
+            files.collect::<Vec<_>>()
+        };
+        let line = size_of::<DiffLine>() as u64;
+        // Two lines of 9 letters, two of 10 and one of 7, that one twice.
+        let size = 6 * line + 52;
+        let all = within(size);
+        assert_eq!(short(&all), "LT");
+        let lines = [
+            "1 . -fn a() {}",
+            ". 1 +fn a() {1}",
+            "2 2  // kept",
+            "~",
+            "2 2  // kept",
+            "3 . -fn b() {}",
+            ". 3 +fn b() {2}",
+        ];
+        assert_eq!(tell(&all[0]), lines);
+        assert_eq!(short(&within(size - 1)), "TT");
+        assert_eq!(short(&within(size + line + 3)), "LL");
+        assert_eq!(short(&world.within(1, size - 1, &[])), "LL");
+    }
+
+    #[test]
+    fn by_change_the_usual_limit_is_the_same() {
+        let (_fixture, world) = five();
+        let usual = world.service.diff_by_change(step(1));
+        let within = world
+            .service
+            .diff_by_change_within(step(1), StepDiff::USUAL);
+        assert_eq!(usual, within);
+        assert_eq!(short(&[usual.unwrap().files[1].lines.clone()]), "L");
     }
 
     #[test]
