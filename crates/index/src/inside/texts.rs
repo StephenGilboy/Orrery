@@ -9,6 +9,14 @@ use super::tokens::Tokens;
 
 const GAP: &str = "…";
 
+/// A part of the File that has a text of its own. Two of them lie one inside the other or apart.
+#[derive(Clone)]
+pub(super) struct Region {
+    pub(super) bytes: Range<usize>,
+    /// Whether what it is called on belongs to something else (D-131, 11).
+    pub(super) is_cut: bool,
+}
+
 /// The texts of all regions.
 pub(super) struct Texts {
     regions: Vec<Written>,
@@ -90,9 +98,9 @@ impl Written {
 }
 
 impl Texts {
-    /// Two regions lie one inside the other or apart. Of two that are the same part of the File, the first one has the other in it.
-    pub(super) fn of(regions: &[Range<usize>], tokens: &Tokens) -> Self {
-        let within: Vec<_> = regions.iter().map(|it| tokens.within(it)).collect();
+    /// Of two regions that are the same part of the File, the first one has the other in it.
+    pub(super) fn of(regions: &[Region], tokens: &Tokens) -> Self {
+        let within: Vec<_> = regions.iter().map(|it| tokens.within(&it.bytes)).collect();
         let mut order: Vec<usize> = (0..regions.len()).collect();
         order.sort_by_key(|&at| (within[at].start, Reverse(within[at].end), at));
         let mut order = order.into_iter().peekable();
@@ -117,7 +125,7 @@ impl Texts {
                     region,
                     tokens,
                     alone: token.alone,
-                    text: String::new(),
+                    text: if regions[region].is_cut { GAP } else { "" }.into(),
                     rows: None,
                     may_leave: false,
                     gaps: vec![],

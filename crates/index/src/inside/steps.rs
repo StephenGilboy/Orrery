@@ -4,11 +4,12 @@
 
 use std::ops::Range;
 
-use core_rules::inside::{Inside, NotOpened, Symbol};
+use core_rules::inside::{Each, Inside, NotOpened, Symbol};
 use tree_sitter::Node;
 
 use super::chain::{Chain, ChainCall};
-use super::grammar::{Form, Grammar, Link, Statement, parts};
+use super::grammar::{Answer, Form, Grammar, Link, Statement, WayNode, parts};
+use super::texts::Region;
 use super::tokens::Tokens;
 
 /// A list of steps, by its place in [`Rule::lists`].
@@ -34,6 +35,8 @@ pub(super) enum Purpose {
 #[derive(Clone, Copy)]
 pub(super) struct Context {
     pub(super) purpose: Purpose,
+    /// The step that the runs of calls belong to: a diamond, a loop or an operator.
+    pub(super) holder: Option<StepAt>,
     /// Where the steps of a closure go that is given to a call.
     pub(super) taker: Option<List>,
     /// Where the steps go.
@@ -47,6 +50,7 @@ impl Context {
     pub(super) fn alone(self, purpose: Purpose) -> Self {
         Self {
             purpose,
+            holder: None,
             taker: None,
             ..self
         }
@@ -65,6 +69,8 @@ impl Context {
 /// What a step is called, before its text is known.
 #[derive(Clone)]
 pub(super) enum Name {
+    /// This part of the File as written.
+    Written(Range<usize>),
     /// The names of these of its calls.
     Calls(Vec<ChainCall>),
     Word(&'static str),
@@ -78,7 +84,14 @@ pub(super) struct Found {
     /// The part of the File that is its own text.
     pub(super) region: usize,
     pub(super) calls: Vec<ChainCall>,
+    pub(super) ways: Vec<FoundWay>,
     pub(super) inside: List,
+}
+
+pub(super) struct FoundWay {
+    pub(super) answer: Name,
+    pub(super) leaves: bool,
+    pub(super) steps: List,
 }
 
 /// Something left to do.
@@ -97,6 +110,14 @@ pub(super) enum Task<'t> {
     Indexes(Node<'t>, Context),
     /// The last value gets this name.
     Bind(Node<'t>),
+    /// The last value is that of an assignment.
+    Assign {
+        node: Node<'t>,
+        left: Node<'t>,
+        sign: usize,
+        binds: bool,
+        context: Context,
+    },
     /// A closure that is given to nothing was read.
     CloseClosure {
         whole: Node<'t>,
@@ -110,7 +131,7 @@ pub(super) struct Rule<'t> {
     pub(super) tokens: &'t Tokens<'t>,
     pub(super) steps: Vec<Found>,
     pub(super) lists: Vec<Vec<StepAt>>,
-    pub(super) regions: Vec<Range<usize>>,
+    pub(super) regions: Vec<Region>,
     pub(super) left_out: Vec<ChainCall>,
     pub(super) tasks: Vec<Task<'t>>,
     /// The step that gave the value which was read last.
@@ -135,6 +156,7 @@ pub(super) fn steps<'t, G: Grammar>(
     rule.region(body.byte_range());
     let context = Context {
         purpose: Purpose::Value,
+        holder: None,
         taker: None,
         out: 0,
         level: 1,
@@ -166,6 +188,26 @@ impl<'t> Rule<'t> {
                     self.steps[step].bound_to = Some(pattern.byte_range());
                 }
             }
+            Task::Assign {
+                node,
+                left,
+                sign,
+                binds,
+                context,
+            } => {
+                self.tasks.push(Task::GivenBy(None));
+                match self.value.filter(|_| binds) {
+                    Some(step) => self.steps[step].bound_to = Some(left.byte_range()),
+                    None => {
+                        let name = Name::Written(left.start_byte()..sign);
+                        let region = self.region(node.byte_range());
+                        let step = self.step(Symbol::Cube, name, region, context.level)?;
+                        self.tasks.push(Task::Put(step, context.out));
+                    }
+                }
+                let left_context = context.alone(Purpose::Part);
+                self.tasks.push(Task::Read(left, left, left_context));
+            }
             Task::CloseClosure {
                 whole,
                 inside,
@@ -192,8 +234,14 @@ impl<'t> Rule<'t> {
     ) -> Result<(), NotOpened> {
         let form = G::form(node);
         let is_around = whole != node;
-        // The index is a part of a closure, so it comes before that. All else runs before it.
-        let has_index = is_around && matches!(form, Form::Closure { .. });
+        // The index is a part of these, so it comes before them. All else runs before it.
+        let has_index = is_around
+            && match form {
+                Form::Closure { .. } => true,
+                Form::Operator => context.purpose == Purpose::Value,
+                Form::Macro { .. } => context.purpose != Purpose::Part,
+                _ => false,
+            };
         if is_around && !has_index {
             self.tasks.push(Task::Indexes(whole, context));
         }
@@ -204,13 +252,18 @@ impl<'t> Rule<'t> {
                 self.apart(node);
             }
             Form::Parts => self.read_parts(node, context),
+            Form::Only(part) => self.tasks.push(Task::Read(part, part, context)),
             Form::Block { statements, end } => self.block(statements, end, context),
             Form::Bind {
                 pattern,
                 written_type,
                 value,
+                otherwise,
             } => {
                 self.tasks.push(Task::GivenBy(None));
+                if let Some(way) = otherwise {
+                    self.decide(pattern, vec![way], context)?;
+                }
                 if let Some(value) = value {
                     self.tasks.push(Task::Bind(pattern));
                     let context = context.alone(Purpose::Value);
@@ -219,6 +272,50 @@ impl<'t> Rule<'t> {
                 self.apart(pattern);
                 written_type.into_iter().for_each(|it| self.apart(it));
             }
+            Form::Assign {
+                left,
+                sign,
+                right,
+                binds,
+            } => {
+                self.tasks.push(Task::Assign {
+                    node,
+                    left,
+                    sign,
+                    binds,
+                    context,
+                });
+                let purpose = if binds { Purpose::Value } else { Purpose::Part };
+                let context = context.alone(purpose);
+                self.tasks.push(Task::Read(right, right, context));
+            }
+            Form::Operator if context.purpose == Purpose::Value => {
+                let region = self.region(whole.byte_range());
+                let name = Name::Written(whole.byte_range());
+                let step = self.step(Symbol::Cube, name, region, context.level)?;
+                self.tasks.push(Task::Put(step, context.out));
+                if has_index {
+                    self.indexes::<G>(whole, context);
+                }
+                let sides = Context {
+                    holder: Some(step),
+                    ..context.alone(Purpose::Part)
+                };
+                self.read_parts(node, sides);
+            }
+            Form::Operator => self.read_parts(node, context),
+            Form::Macro { name } => {
+                self.value = None;
+                if context.purpose != Purpose::Part {
+                    let region = self.region(whole.byte_range());
+                    let name = Name::Written(node.start_byte()..name);
+                    let step = self.step(Symbol::Cube, name, region, context.level)?;
+                    self.tasks.push(Task::Put(step, context.out));
+                    if has_index {
+                        self.indexes::<G>(whole, context);
+                    }
+                }
+            }
             Form::Closure { apart, body } => {
                 apart.into_iter().for_each(|it| self.apart(it));
                 self.closure::<G>(whole, has_index, body, context);
@@ -226,8 +323,58 @@ impl<'t> Rule<'t> {
             Form::GiveBack(value) => {
                 self.tasks.push(Task::GivenBy(None));
                 if let Some(value) = value {
-                    let context = context.alone(Purpose::Value);
+                    let context = match context.holder {
+                        Some(_) => context,
+                        None => context.alone(Purpose::Value),
+                    };
                     self.tasks.push(Task::Read(value, value, context));
+                }
+            }
+            Form::Decide {
+                asks,
+                also,
+                apart,
+                ways,
+            } => {
+                self.region(node.byte_range());
+                let step = self.decide(asks, ways, context)?;
+                let held = Context {
+                    holder: Some(step),
+                    ..context.alone(Purpose::Part)
+                };
+                let asked = [asks].into_iter().chain(also);
+                self.in_order(asked.map(|part| Task::Read(part, part, held)));
+                apart.into_iter().for_each(|it| self.apart(it));
+            }
+            Form::Loop {
+                word,
+                header,
+                goes_through,
+                condition,
+                body,
+            } => {
+                self.region(node.byte_range());
+                let region = self.region(header.clone());
+                let name = Name::Written(word.start_byte()..header.end);
+                let symbol = Symbol::Hexagon(Each::Loop);
+                let step = self.step(symbol, name, region, context.level)?;
+                let inside = self.steps[step].inside;
+                self.tasks.push(Task::Put(step, context.out));
+                if let Some(body) = body {
+                    let context = context.inside(Purpose::Unused, inside);
+                    self.tasks.push(Task::Read(body, body, context));
+                }
+                if let Some(condition) = condition {
+                    let held = Context {
+                        holder: Some(step),
+                        ..context.alone(Purpose::Part)
+                    };
+                    self.tasks.push(Task::Read(condition, condition, held));
+                }
+                if let Some((pattern, value)) = goes_through {
+                    let context = context.alone(Purpose::Part);
+                    self.tasks.push(Task::Read(value, value, context));
+                    self.apart(pattern);
                 }
             }
             Form::Chain => self.chain::<G>(node, context),
@@ -264,6 +411,39 @@ impl<'t> Rule<'t> {
             };
             Task::Read(statement.node, statement.node, context.alone(purpose))
         }));
+    }
+
+    /// A diamond with its ways. What it asks comes before it and is not read here.
+    fn decide(
+        &mut self,
+        asks: Node<'t>,
+        ways: Vec<WayNode<'t>>,
+        context: Context,
+    ) -> Result<StepAt, NotOpened> {
+        let region = self.region(asks.byte_range());
+        let name = Name::Written(asks.byte_range());
+        let step = self.step(Symbol::Diamond, name, region, context.level)?;
+        self.tasks.push(Task::Put(step, context.out));
+        let purpose = match context.purpose {
+            Purpose::Statement => Purpose::Unused,
+            purpose => purpose,
+        };
+        for way in ways {
+            let steps = self.list();
+            self.steps[step].ways.push(FoundWay {
+                answer: match way.answer {
+                    Answer::Word(word) => Name::Word(word),
+                    Answer::Written(node) => Name::Written(node.byte_range()),
+                },
+                leaves: way.leaves,
+                steps,
+            });
+            if let Some(body) = way.body {
+                let context = context.inside(purpose, steps);
+                self.tasks.push(Task::Read(body, body, context));
+            }
+        }
+        Ok(step)
     }
 
     fn closure<G: Grammar>(
@@ -329,7 +509,10 @@ impl<'t> Rule<'t> {
     }
 
     pub(super) fn region(&mut self, bytes: Range<usize>) -> usize {
-        self.regions.push(bytes);
+        self.regions.push(Region {
+            bytes,
+            is_cut: false,
+        });
         self.regions.len() - 1
     }
 
@@ -354,6 +537,7 @@ impl<'t> Rule<'t> {
             bound_to: None,
             region,
             calls: vec![],
+            ways: vec![],
             inside,
         });
         Ok(self.steps.len() - 1)
