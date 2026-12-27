@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ops::Range;
-use std::ptr;
+use std::sync::Arc;
 
 use service::api::queries::{FileDiff, FileLines, StepDiff};
 use service::api::{ChangeInFile, ChangedPart, DiffLine, LineCount, LineRun, NoHunks};
@@ -461,14 +461,10 @@ fn runs_by_change(file: &FileDiff) -> Vec<Range<usize>> {
     let mut start = 0;
     let own = file.changes.iter().map(|change| {
         let left = runs.get(start..).unwrap_or_default();
-        let id = left.first().and_then(LineRun::change);
-        let id = id.filter(|id| **id == change.id);
+        let id = left.first().map(|run| &run.change);
+        let id = id.filter(|id| ***id == change.id);
         // All runs of a change share its id. To compare each could take as long as a path is.
-        let is_own = |run: &&LineRun| {
-            run.change()
-                .zip(id)
-                .is_some_and(|(its, id)| ptr::eq(its, id))
-        };
+        let is_own = |run: &&LineRun| id.is_some_and(|id| Arc::ptr_eq(&run.change, id));
         let end = start + left.iter().take_while(is_own).count();
         std::mem::replace(&mut start, end)..end
     });
