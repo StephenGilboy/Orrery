@@ -36,7 +36,7 @@ fn pictures(ui: &Ui, font: &FontId, text: String) -> usize {
 const FIRST: [char; 3] = ['a', 'ℂ', 'ḯ'];
 
 /// Every character that is drawn adds a picture between two letters.
-fn assert_each_is_seen(font: &FontId) {
+fn assert_each_is_seen(font: &FontId, least: usize) {
     in_a_window(|ui| {
         let mut letters = Letters::new(font.clone());
         let has = ui.fonts_mut(|fonts| fonts.characters(&font.family).clone());
@@ -52,9 +52,8 @@ fn assert_each_is_seen(font: &FontId) {
                 assert_eq!(seen, 3, "{before}{c}b");
             }
         }
-        // So that neither all nor none pass. The semibold font has 26 pictures of its maker's own
-        // that the text font leaves blank, so it has fewer numbers.
-        assert!(drawn > 3_000 && numbers > 180, "{drawn} and {numbers}");
+        // So that neither all nor none pass.
+        assert!(drawn > 3_000 && numbers > least, "{drawn} and {numbers}");
     });
 }
 
@@ -62,22 +61,23 @@ fn assert_each_is_seen(font: &FontId) {
 
 #[test]
 fn every_character_of_the_code_font_that_is_not_a_number_is_seen_between_two_letters() {
-    assert_each_is_seen(&look::code(11.5));
+    assert_each_is_seen(&look::code(11.5), 200);
 }
 
 #[test]
 fn every_character_of_the_text_font_that_is_not_a_number_is_seen_between_two_letters() {
-    assert_each_is_seen(&look::text(14.0));
+    assert_each_is_seen(&look::text(14.0), 200);
 }
 
 #[test]
 fn every_character_of_the_semibold_font_that_is_not_a_number_is_seen_between_two_letters() {
-    assert_each_is_seen(&look::semibold(18.0));
+    // It has 26 pictures of its maker's own that the text font leaves blank.
+    assert_each_is_seen(&look::semibold(18.0), 180);
 }
 
 #[test]
 fn every_character_of_the_title_font_that_is_not_a_number_is_seen_between_two_letters() {
-    assert_each_is_seen(&look::title(23.0));
+    assert_each_is_seen(&look::title(23.0), 200);
 }
 
 #[test]

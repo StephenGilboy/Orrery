@@ -190,6 +190,13 @@ fn code_stands_on_a_grey_and_a_number_in_it_leaves_no_gap() {
     // Below its round corners it is as wide as the frame leaves it.
     let block = greys(drawn[1].1.min.y - 1.5);
     assert_eq!(block.len() as f32, frame.width() - 24.0);
+    // The letters are on the grey and not under it.
+    for (_, place) in &drawn {
+        let dark = (place.min.x as u32..place.max.x as u32)
+            .flat_map(|x| (place.min.y as u32..place.max.y as u32).map(move |y| (x, y)))
+            .filter(|(x, y)| picture.get_pixel(*x, *y).0[0] < 0x40);
+        assert!(dark.count() > 20);
+    }
 }
 
 /// 4,000 characters of the text, of items and of lines, in panes from the narrowest that the
@@ -362,6 +369,22 @@ mod security {
             }
             assert!(frame.max.x <= STEPS - 24.0 + 0.1, "{frame}");
         }
+    }
+
+    /// On screen and for a screen reader. The first turns the text around, the second can't be seen.
+    #[test]
+    fn a_character_that_steers_text_or_can_not_be_seen_is_its_number_in_every_kind_of_line() {
+        let odd = "\u{202e}\u{200b}";
+        let window = window_with(&format!(
+            "**A{odd} `b{odd}`**\n# C{odd}\nD{odd} **e{odd}** `f{odd}`\n- G{odd}\n1. H{odd}\n\
+             ```\ni{odd}\n```\n```j{odd}"
+        ));
+        let shown = "A? b?\nC?\nD? e? f?\n• G?\n1. H?\ni?\n```j?";
+        let shown = shown.replace('?', "[U+202E][U+200B]");
+        assert_eq!(told_in_frame(&window).1, shown);
+        let (_, drawn) = drawn_in_frame(&window);
+        let words = words(&drawn).join("\n");
+        assert_eq!(words.replace("•\n", "• ").replace("1.\n", "1. "), shown);
     }
 
     /// 4,000 characters of nothing but marks, of which only the ones that were read are gone.
