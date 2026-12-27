@@ -351,7 +351,7 @@ mod answer {
             broken("head.rs", "c2"),
             sound("moved-to-1.rs", "d"),
             broken("moved-to-2.rs", "e"),
-            broken("new.rs", "new"),
+            FixtureFile::file("new.rs", "fn new() {}\n)\n"),
             sound("sound.rs", "f2"),
             broken("untouched.rs", "g"),
         ];

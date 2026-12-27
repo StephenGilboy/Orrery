@@ -131,6 +131,17 @@ pub(super) fn happened(status: &FileStatus) -> Option<String> {
     }
 }
 
+/// Under the path of a File whose code couldn't be read in full, on one of its sides or on both,
+/// and whether the diff has all lines of it nonetheless (D-128).
+pub(super) fn read_in_part(has_all_lines: bool) -> &'static str {
+    if has_all_lines {
+        "Orrery couldn't read all of this file's code, so a function may be missing on the map. \
+            Every changed line is here."
+    } else {
+        "Orrery couldn't read all of this file's code, so a function may be missing on the map."
+    }
+}
+
 /// In place of the lines of a File that has none. The first four are so on one side alone if the
 /// File is there on both, and the other can hold code, so they never say only what it is
 /// (FU-0071).

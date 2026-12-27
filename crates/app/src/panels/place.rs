@@ -22,6 +22,7 @@ pub(super) struct Place {
 enum What {
     Path,
     Happened,
+    InPart,
     Change(usize),
     /// What stands in place of the lines.
     Words,
@@ -127,6 +128,7 @@ impl Place {
         let (file, what) = match item {
             Item::Path(file) => (file, What::Path),
             Item::Happened(file) => (file, What::Happened),
+            Item::InPart { file, .. } => (file, What::InPart),
             Item::Change { file, change } => (file, What::Change(change)),
             Item::Missing { file, .. } | Item::NoLines(file, _) => (file, What::Words),
             Item::Line { file, .. } => {
@@ -174,6 +176,7 @@ impl Place {
             .filter_map(|(at, (_, item))| Some((at, numbers(item)?)));
         let is_what = |(_, (_, item)): &(usize, &(usize, Item))| match (self.what, *item) {
             (What::Path, Item::Path(_)) | (What::Happened, Item::Happened(_)) => true,
+            (What::InPart, Item::InPart { .. }) => true,
             (What::Change(change), Item::Change { change: its, .. }) => change == its,
             (What::Words, Item::Missing { .. } | Item::NoLines(..)) => true,
             _ => false,
