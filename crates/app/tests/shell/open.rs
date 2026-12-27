@@ -5,14 +5,14 @@ use std::sync::Arc;
 
 use app::panels::{AskedLines, DiffAsk};
 use core_rules::map::{BlockState, PackageState, PlateName, Scene};
-use egui::Key;
 use egui::accesskit::Role;
+use egui::{Key, Modifiers};
 use service::api::commands::CommandError;
 use service::api::queries::ReadError;
 use service::api::{Command, DiffGaps, PullRequestState};
 use service::open::OpenedPullRequest;
 
-use super::answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565};
+use super::answers::{CALLS, Made, Making, pull_request_565};
 use super::changes::{after, step, wanted};
 use super::opening::{DIAGNOSTICS, PICK, ROW_128, ROW_129, pull_request, with_one_open};
 use super::scenes;
@@ -102,7 +102,7 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
     window.tab_to("Map");
     window.press(Key::PageDown);
     window.press(Key::Space);
-    assert!(window.tells("Showing 1 of 2 changes"));
+    assert!(window.tells("2 changes, 1 folded"));
     window.assert_matches_stored("window");
 }
 
@@ -427,7 +427,7 @@ mod walking {
 fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
     let mut window = with(&state_565());
     let mut stops = Vec::new();
-    for _ in 0..15 {
+    for _ in 0..16 {
         stops.push(window.focused().unwrap());
         window.press(Key::Tab);
     }
@@ -439,7 +439,8 @@ fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
         "Understood",
         "Map",
         "Diff of Step 1 of 3",
-        "Show all",
+        "Fold all",
+        "Unfold all",
         "Previous change",
         "Next change",
         "Whole file",
@@ -543,25 +544,25 @@ mod one_change {
         window
     }
 
-    /// Both panes say the same of the two changes: whether each is shown.
-    fn assert_shown(window: &Window, [call, routed]: [bool; 2]) {
+    /// Both panes say the same of the two changes: whether each is open.
+    fn assert_open(window: &Window, [call, routed]: [bool; 2]) {
         let map = [(CALL_ON_MAP, call), (ROUTED_ON_MAP, routed)];
-        for (words, is_shown) in map {
-            let hidden = words.replace(", in this step", ", hidden, in this step");
-            assert_eq!(window.map_tells(words), is_shown, "{words}");
-            assert_eq!(window.map_tells(&hidden), !is_shown, "{words}");
+        for (words, is_open) in map {
+            let folded = words.replace(", in this step", ", folded, in this step");
+            assert_eq!(window.map_tells(words), is_open, "{words}");
+            assert_eq!(window.map_tells(&folded), !is_open, "{words}");
         }
         assert_eq!(
-            [CALL, ROUTED].map(|name| window.is_ticked(name)),
+            [CALL, ROUTED].map(|name| window.is_open(name)),
             [call, routed]
         );
     }
 
     #[test]
-    fn space_on_a_function_hides_its_change_in_both_panes_and_the_same_again_shows_it() {
+    fn space_on_a_function_folds_its_change_in_both_panes_and_the_same_again_opens_it() {
         let mut window = on_call();
         window.press(Key::Space);
-        assert_shown(&window, [false, true]);
+        assert_open(&window, [false, true]);
         // The bar names the one that is left, before its lines are there.
         assert!(
             window.tells("function claims_for_routed") && !window.tells("function claims_for_call")
@@ -570,26 +571,38 @@ mod one_change {
         assert_eq!(window.panes_asked(), []);
         window.press(Key::ArrowRight);
         window.press(Key::Space);
-        assert_shown(&window, [false, false]);
+        assert_open(&window, [false, false]);
         window.press(Key::Space);
         window.press(Key::ArrowLeft);
         window.press(Key::Space);
-        assert_shown(&window, [true, true]);
+        assert_open(&window, [true, true]);
         assert_eq!(window.asked(), []);
     }
 
     #[test]
-    fn a_checkbox_or_a_button_of_the_bar_hides_it_on_the_map_too() {
+    fn an_arrow_or_a_button_of_the_bar_folds_it_on_the_map_too() {
         let mut window = on_call();
         window.click("Next change");
-        assert_shown(&window, [true, false]);
+        assert_open(&window, [true, false]);
         window.press(Key::Space);
-        assert_shown(&window, [false, true]);
-        // Past `Whole file`.
-        window.press(Key::Tab);
-        window.press(Key::Tab);
+        assert_open(&window, [false, true]);
+        // Past `Whole file` and the arrow of the File.
+        for _ in 0..3 {
+            window.press(Key::Tab);
+        }
         window.press(Key::Space);
-        assert_shown(&window, [true, true]);
+        assert_open(&window, [true, true]);
+        // With the File both are.
+        window.press_with(Modifiers::SHIFT, Key::Tab);
+        window.press(Key::Space);
+        for words in [CALL_ON_MAP, ROUTED_ON_MAP] {
+            let folded = words.replace(", in this step", ", folded, in this step");
+            assert!(window.map_tells(&folded) && !window.map_tells(words));
+        }
+        // Space on the map opens one and its File, and the other is open with it.
+        window.tab_to("Map");
+        window.press(Key::Space);
+        assert_open(&window, [true, true]);
     }
 
     #[test]
@@ -597,7 +610,7 @@ mod one_change {
         let mut window = on_call();
         window.panes_asked();
         window.press_at_once(&[Key::Space, Key::Space]);
-        assert_shown(&window, [true, true]);
+        assert_open(&window, [true, true]);
         assert_eq!(window.panes_asked(), []);
     }
 
@@ -606,7 +619,7 @@ mod one_change {
         let mut window = on_call();
         let before = window.frames();
         window.press_at_once(&[Key::Space]);
-        assert_shown(&window, [false, true]);
+        assert_open(&window, [false, true]);
         assert!(
             window.frames() - before <= 3,
             "{}",
@@ -627,7 +640,7 @@ mod one_change {
             window.press(Key::PageUp);
             window.press(Key::Space);
         }
-        assert_shown(&window, [true, true]);
+        assert_open(&window, [true, true]);
         assert_eq!(window.panes_asked(), []);
     }
 
@@ -664,12 +677,12 @@ mod one_change {
             }
             window.serve_diff();
             // The diff starts at the change, below the path.
-            assert!(!window.tells(CALLS_TOLD), "{goes_astray}, {fails}");
+            assert!(!window.draws(CALLS), "{goes_astray}, {fails}");
         }
     }
 
     #[test]
-    fn the_only_change_of_a_step_cannot_be_hidden_on_the_map() {
+    fn the_only_change_of_a_step_is_folded_on_the_map_too() {
         let rows = ["-    old", "+    new"];
         let rows = [&[" fn claims_for_call() {"][..], &rows, &[" }"]].concat();
         let calls = Made::new(CALLS, 20, &[(5, &rows)]);
@@ -681,12 +694,16 @@ mod one_change {
         window.press(Key::PageDown);
         assert_eq!(window.on_map().as_deref(), Some(CALL_ON_MAP));
         window.press(Key::Space);
+        let folded = CALL_ON_MAP.replace(", in this", ", folded, in this");
+        assert!(window.map_tells(&folded) && !window.map_tells(CALL_ON_MAP));
+        assert!(window.tells("1 change, folded"));
+        window.press(Key::Space);
         assert!(window.map_tells(CALL_ON_MAP));
         assert_eq!(window.panes_asked(), []);
     }
 
     #[test]
-    fn on_another_step_everything_is_shown_in_both_panes() {
+    fn on_another_step_everything_is_open_in_both_panes() {
         let state = state_565();
         let mut window = on_call();
         window.press(Key::Space);
@@ -695,7 +712,7 @@ mod one_change {
         });
         window.answer(|shell, _| shell.update(state.clone()));
         window.serve_diff();
-        assert_shown(&window, [true, true]);
+        assert_open(&window, [true, true]);
     }
 
     #[test]
@@ -703,16 +720,16 @@ mod one_change {
         let mut window = on_call();
         window.press(Key::Space);
         window.answer(|shell, _| shell.update(narrated(&state_565(), "Here it is.")));
-        assert_shown(&window, [false, true]);
+        assert_open(&window, [false, true]);
         window.click(PICK);
         window.click("Back to #565");
-        assert_shown(&window, [false, true]);
+        assert_open(&window, [false, true]);
         // Opened again it shows everything.
         window.click(PICK);
         let asked = window.open_row(ROW_128);
         window.pull_request(asked, Ok(state_565()));
         window.serve_diff();
-        assert_shown(&window, [true, true]);
+        assert_open(&window, [true, true]);
     }
 }
 
@@ -758,7 +775,7 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     let long = Making::of(vec![Made::counted("src/long.rs", 1, 200)]);
     let mut window = with(&long.state());
     let whole = AskedLines::WholeFile {
-        hidden: BTreeSet::new(),
+        folded: BTreeSet::new(),
     };
     let lines = |window: &mut Window| -> Vec<AskedLines> {
         let asked = window.panes_asked().into_iter();
@@ -787,7 +804,7 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     window.press(Key::PageDown);
     assert_eq!(lines(&mut window), std::slice::from_ref(&whole));
     answer(&mut window, &long);
-    assert!(!window.tells("file src/long.rs"));
+    assert!(!window.draws("src/long.rs"));
 
     window.click(PICK);
     let asked = window.open_row(ROW_129);
@@ -796,8 +813,8 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     window.pull_request(asked, Ok(other.state()));
     assert_eq!(lines(&mut window), std::slice::from_ref(&whole));
     answer(&mut window, &other);
-    assert!(window.is_ticked("Whole file"));
-    assert!(window.tells("file src/other.rs"));
+    assert!(window.is_whole_file());
+    assert!(window.draws("src/other.rs"));
 }
 
 #[test]

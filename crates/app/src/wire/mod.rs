@@ -284,7 +284,7 @@ impl Reader {
     fn answer(&self, step: StepNumber, lines: &AskedLines) -> Result<StepDiff, ReadError> {
         match lines {
             AskedLines::ByChange => self.service.diff_by_change(step),
-            AskedLines::WholeFile { hidden } => self.service.diff(step, hidden, Extent::WholeFile),
+            AskedLines::WholeFile { folded } => self.service.diff(step, folded, Extent::WholeFile),
         }
     }
 }
@@ -376,9 +376,9 @@ mod tests {
         });
     }
 
-    /// The window leaves out hidden lines by itself, so a wrong question would hardly show there.
+    /// The window leaves out folded lines by itself, so a wrong question would hardly show there.
     #[test]
-    fn lines_are_asked_for_by_change_or_with_the_hidden_ones_marked_as_unchanged() {
+    fn lines_are_asked_for_by_change_or_with_the_folded_ones_marked_as_unchanged() {
         quiet("orrery-wire6", |wire, service, _, _| {
             let near = |step| {
                 service
@@ -393,11 +393,11 @@ mod tests {
             let by_change = service.diff_by_change(first).unwrap();
             assert_eq!(read(&AskedLines::ByChange), by_change);
             let changes = by_change.files.iter().flat_map(|file| &file.changes);
-            let hidden: BTreeSet<_> = changes.take(1).map(|change| change.id.clone()).collect();
-            let whole = |hidden| service.diff(first, hidden, Extent::WholeFile).unwrap();
-            let expected = whole(&hidden);
+            let folded: BTreeSet<_> = changes.take(1).map(|change| change.id.clone()).collect();
+            let whole = |folded| service.diff(first, folded, Extent::WholeFile).unwrap();
+            let expected = whole(&folded);
             assert_ne!(expected, whole(&BTreeSet::new()));
-            assert_eq!(read(&AskedLines::WholeFile { hidden }), expected);
+            assert_eq!(read(&AskedLines::WholeFile { folded }), expected);
         });
     }
 

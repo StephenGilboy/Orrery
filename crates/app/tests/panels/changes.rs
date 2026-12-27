@@ -42,9 +42,9 @@ impl Making {
                     let (base, head) = (base.as_bytes(), head.as_bytes());
                     let runs = match &wanted.lines {
                         AskedLines::ByChange => diff_lines_by_change(file, base, head),
-                        AskedLines::WholeFile { hidden } => {
+                        AskedLines::WholeFile { folded } => {
                             let changes = changes_in(file).into_iter().map(|change| change.id);
-                            let own = changes.filter(|id| hidden.contains(id)).collect();
+                            let own = changes.filter(|id| folded.contains(id)).collect();
                             diff_lines(file, base, head, &own, Extent::WholeFile)
                         }
                     };

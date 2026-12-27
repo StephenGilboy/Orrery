@@ -8,7 +8,7 @@ use egui::{Id, Pos2, Rect, Response, Ui, UiBuilder, WidgetInfo};
 use service::map::{BlockId, Scene};
 
 use super::camera::Camera;
-use super::looks::is_hidden;
+use super::looks::is_folded;
 use super::step::InStep;
 use super::words;
 
@@ -20,7 +20,7 @@ pub(super) fn tell(
     camera: Option<&Camera>,
     step: &InStep,
     selected: Option<&BlockId>,
-    hidden: &BTreeSet<BlockId>,
+    folded: &BTreeSet<BlockId>,
 ) {
     map.widget_info(|| WidgetInfo::labeled(Role::ListBox, true, "Map"));
     let is_asked_for = ui.ctx().accesskit_node_builder(map.id, |_| ());
@@ -45,7 +45,7 @@ pub(super) fn tell(
         let name = words::plate(plate.name, blocks().next().is_none());
         let group = part(map.id, ("plate", i), Role::Group, &name);
         for (i, block) in blocks() {
-            let words = words::name_and_state(block, step.has(block), is_hidden(block, hidden));
+            let words = words::name_and_state(block, step.has(block), is_folded(block, folded));
             let item = part(group, ("block", i), Role::ListBoxOption, &words);
             let is_selected = selected == Some(&block.id);
             if is_selected {

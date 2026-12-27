@@ -22,10 +22,10 @@ pub(super) enum Look {
     PaperTrail,
     Removed,
     Untouched,
-    /// A Function whose change is hidden in the diff (D-73).
-    Hidden,
+    /// A Function whose change is folded in the diff (D-130).
+    Folded,
     /// The same of one that was removed.
-    RemovedHidden,
+    RemovedFolded,
 }
 
 /// The line around the top of a Block. Its lengths are in points.
@@ -41,22 +41,22 @@ pub(super) struct Outline {
 /// full width (D-112).
 pub(super) const NARROWER: f32 = 2.0;
 
-/// Whether the change that this Block stands for is hidden. That is one of a Function: a File has
-/// the id of its lines outside every Function, and is never hidden itself.
-pub(super) fn is_hidden(block: &Block, hidden: &BTreeSet<BlockId>) -> bool {
-    matches!(block.state, BlockState::Function { .. }) && hidden.contains(&block.id)
+/// Whether the change that this Block stands for is folded. That is one of a Function: a File has
+/// the id of its lines outside every Function, and is never folded itself.
+pub(super) fn is_folded(block: &Block, folded: &BTreeSet<BlockId>) -> bool {
+    matches!(block.state, BlockState::Function { .. }) && folded.contains(&block.id)
 }
 
 impl Look {
-    /// How this Block is drawn in this Step while these changes are hidden.
-    pub(super) fn of(block: &Block, step: &InStep, hidden: &BTreeSet<BlockId>) -> Self {
+    /// How this Block is drawn in this Step while these changes are folded.
+    pub(super) fn of(block: &Block, step: &InStep, folded: &BTreeSet<BlockId>) -> Self {
         // The one place that asks. With `true` here every Block of changed
         // code is filled in every Step, and the legend needs one entry for them.
         let look = Self::of_state(block.state, step.is_read(block));
-        match (is_hidden(block, hidden), look) {
+        match (is_folded(block, folded), look) {
             (false, _) => look,
-            (true, Self::Removed) => Self::RemovedHidden,
-            (true, _) => Self::Hidden,
+            (true, Self::Removed) => Self::RemovedFolded,
+            (true, _) => Self::Folded,
         }
     }
 
@@ -101,8 +101,8 @@ impl Look {
             Self::Changed { .. } | Self::Tests | Self::PaperTrail | Self::Untouched => {
                 Some(look::UNTOUCHED)
             }
-            Self::Hidden => Some(look::HIDDEN),
-            Self::Removed | Self::RemovedHidden => None,
+            Self::Folded => Some(look::FOLDED),
+            Self::Removed | Self::RemovedFolded => None,
         }
     }
 
@@ -110,7 +110,7 @@ impl Look {
     pub(super) fn text(self) -> Color32 {
         match self {
             Self::Changed { is_read: true, .. } => look::TEXT,
-            Self::Hidden | Self::RemovedHidden => look::HIDDEN_TEXT,
+            Self::Folded | Self::RemovedFolded => look::FOLDED_TEXT,
             _ => look::ON_MAP,
         }
     }
@@ -119,8 +119,8 @@ impl Look {
     fn word(self) -> Option<&'static str> {
         match self {
             Self::Removed => Some("removed"),
-            Self::Hidden => Some("hidden"),
-            Self::RemovedHidden => Some("removed, hidden"),
+            Self::Folded => Some("folded"),
+            Self::RemovedFolded => Some("removed, folded"),
             Self::Changed {
                 is_comment: true, ..
             } => Some("comment"),
@@ -144,7 +144,7 @@ impl Look {
             }
             Self::Tests | Self::Removed => (look::BROKEN_EDGE, 1.5, Some([4.0, 3.0])),
             Self::PaperTrail => (look::BROKEN_EDGE, 1.5, Some([1.5, 3.0])),
-            Self::Hidden | Self::RemovedHidden => (look::HIDDEN_EDGE, 1.5, Some([1.5, 3.0])),
+            Self::Folded | Self::RemovedFolded => (look::FOLDED_EDGE, 1.5, Some([1.5, 3.0])),
             // It parts an untouched Block from the one behind.
             Self::Untouched => (look::SHEET, 1.0, None),
         };

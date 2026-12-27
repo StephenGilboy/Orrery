@@ -60,13 +60,13 @@ pub struct DiffAsk {
 /// Which lines of a Step the panes ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskedLines {
-    /// Those of each change by itself, all changes. The panes leave out the hidden ones, so
-    /// nothing is read anew when one is hidden or shown (D-130).
+    /// Those of each change by itself, all changes. The panes leave out the folded ones, so
+    /// nothing is read anew when one is folded or opened (D-130).
     ByChange,
     /// Every line of each File.
     WholeFile {
         /// The changes of the Step that are not marked in it (D-73).
-        hidden: BTreeSet<BlockId>,
+        folded: BTreeSet<BlockId>,
     },
 }
 
@@ -190,13 +190,6 @@ enum Read {
 }
 
 impl DiffPane {
-    fn switch(&mut self, change: &BlockId) {
-        if self.choice.switch(change) {
-            // Where Next change was about to go doesn't count any more.
-            self.target = None;
-        }
-    }
-
     /// Makes the rows anew, and maybe reads others, for another choice of what is shown.
     fn follow_choice(&mut self) {
         self.keep_place();
@@ -270,7 +263,7 @@ impl Panes {
     }
 
     /// Shows the state as it is now, whoever changed it. One of another Pull request is dropped.
-    /// On another Step every change is shown (D-73). If you moved the Marker there from the map,
+    /// On another Step everything is open (D-130). If you moved the Marker there from the map,
     /// this gives the Block that you went to, which has to be selected there again (D-117).
     #[must_use]
     pub fn update(&mut self, state: PullRequestState) -> Option<BlockId> {
@@ -315,16 +308,17 @@ impl Panes {
         self.diff.is_whole_file
     }
 
-    /// The changes of the current Step that are hidden.
-    pub fn hidden(&self) -> &BTreeSet<BlockId> {
-        self.diff.choice.hidden()
+    /// The changes of the current Step that are folded, also those of a folded File.
+    pub fn folded(&self) -> &BTreeSet<BlockId> {
+        self.diff.choice.folded()
     }
 
-    /// Hides this change of the current Step, or shows it again. The diff goes on to where it was
-    /// going (D-117). Nothing happens if it is none of the Step, or the only one.
+    /// Folds this change of the current Step, or opens it and its File. The diff goes on to where
+    /// it was going (D-117). Nothing happens if it is none of the Step.
     pub fn switch(&mut self, change: &BlockId) {
-        self.diff.choice.switch(change);
-        self.diff.follow_choice();
+        if self.diff.choice.switch_with_its_file(change) {
+            self.diff.follow_choice();
+        }
     }
 
     /// Goes to the lines of the Block that you selected on the map, if it is a File or a Function
@@ -508,17 +502,25 @@ impl Panes {
             let pane = &mut self.diff;
             match press {
                 Pressed::Again => pane.asked = None,
-                Pressed::Switch(id) => {
-                    pane.switch(&id);
+                Pressed::Switch(part) => {
+                    if pane.choice.switch(&part) {
+                        // Where Next change was about to go doesn't count any more.
+                        pane.target = None;
+                        pane.follow_choice();
+                    }
+                }
+                Pressed::FoldAll => {
+                    pane.choice.fold_all();
+                    pane.target = None;
                     pane.follow_choice();
                 }
-                Pressed::All => {
-                    pane.choice.show_all();
+                Pressed::UnfoldAll => {
+                    pane.choice.unfold_all();
                     pane.target = None;
                     pane.follow_choice();
                 }
                 Pressed::Only(id) => {
-                    pane.choice.show_only(&id);
+                    pane.choice.open_only(&id);
                     pane.target = Some(Target::Change(id.clone()));
                     pane.follow_choice();
                     went_to = Some(id);
@@ -543,8 +545,8 @@ impl Panes {
             of: self.state.id().clone(),
             step: self.state.walkthrough.marker(),
             lines: if self.diff.is_whole_file {
-                let hidden = self.diff.choice.hidden().clone();
-                AskedLines::WholeFile { hidden }
+                let folded = self.diff.choice.folded().clone();
+                AskedLines::WholeFile { folded }
             } else {
                 AskedLines::ByChange
             },

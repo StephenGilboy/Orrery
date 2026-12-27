@@ -3,7 +3,7 @@
 
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
-use egui::{Color32, Id, Rect, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
+use egui::{Color32, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use service::api::{Heading, PullRequestState, Section};
 
 use super::draw::{self, Look, fit, plain, write};
@@ -240,15 +240,11 @@ fn row(ui: &mut Ui, name: &str, width: f32, is_open: bool, stops: &mut Vec<Id>) 
     for y in [room.min.y, room.max.y] {
         ui.painter().hline(room.x_range(), y, line);
     }
-    let arrow = if is_open {
-        [vec2(-4.0, -3.0), vec2(4.0, -3.0), vec2(0.0, 4.0)]
-    } else {
-        [vec2(-3.0, -4.0), vec2(4.0, 0.0), vec2(-3.0, 4.0)]
-    };
-    let middle = room.left_center() + vec2(4.0, 0.0);
-    let arrow = arrow.map(|at| middle + at).to_vec();
-    let arrow = Shape::convex_polygon(arrow, look::SECONDARY_TEXT, Stroke::NONE);
-    ui.painter().add(arrow);
+    draw::arrow(
+        ui,
+        room.left_center() + vec2(draw::ARROW / 2.0, 0.0),
+        is_open,
+    );
     let job = small_heading(name, look::SECONDARY_TEXT);
     let galley = ui.painter().layout_job(fit(job, width - AFTER_ARROW, 1));
     let at = room.left_center() + vec2(AFTER_ARROW, -galley.size().y / 2.0);

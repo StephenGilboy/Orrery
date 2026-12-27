@@ -77,7 +77,7 @@ mod from_the_map {
         window.press(Key::PageUp);
         assert_at(&window, CALLS_TOLD, CALLS);
         assert_eq!(window.focused().as_deref(), Some("Map"));
-        assert!(window.is_ticked(CALL) && window.is_ticked(ROUTED));
+        assert!(window.is_open(CALL) && window.is_open(ROUTED));
         assert_eq!(window.panes_asked(), []);
     }
 
@@ -90,10 +90,10 @@ mod from_the_map {
         window.press(Key::PageUp);
         window.press_at_once(&[Key::PageDown, Key::ArrowRight]);
         assert_at(&window, ROUTED, ROUTED_LINE);
-        // Hidden in the frame in which it is selected, it brings its own row.
+        // Folded in the frame in which it is selected, it brings its own row.
         window.press_at_once(&[Key::ArrowLeft, Key::Space]);
         assert_at(&window, CALL, "claims_for_call");
-        assert!(!window.is_ticked(CALL));
+        assert!(!window.is_open(CALL));
     }
 
     #[test]
@@ -163,7 +163,7 @@ mod from_the_map {
         window.press(Key::PageDown);
         window.tab_to("Diff of Step 1 of 3");
         window.press(Key::PageDown);
-        // Tab brings the checkboxes into view on its way.
+        // Tab brings the arrows into view on its way.
         window.tab_to("Map");
         let line = window.at_the_top();
         assert!(!CALL_LINE.starts_with(&line), "{line}");
@@ -556,7 +556,7 @@ mod named {
     }
 
     #[test]
-    fn after_next_change_it_is_the_one_that_is_shown() {
+    fn after_next_change_it_is_the_one_that_is_open() {
         let mut window = low();
         window.press(Key::PageDown);
         window.click("Previous change");
@@ -565,7 +565,7 @@ mod named {
         window.tab_to("Map");
         window.press(Key::PageUp);
         assert_eq!(window.named().as_deref(), Some("claims_for_call"));
-        window.click("Show all");
+        window.click("Unfold all");
         assert_eq!(window.named().as_deref(), Some(CALLS));
     }
 }
@@ -628,19 +628,19 @@ mod from_the_diff {
     }
 
     #[test]
-    fn a_checkbox_and_space_on_the_map_select_nothing() {
+    fn an_arrow_and_space_on_the_map_select_nothing() {
         let mut window = low();
         let selected = window.on_map();
         window.tab_to(ROUTED);
         window.press(Key::Space);
         assert_eq!(window.on_map(), selected);
-        window.click("Show all");
+        window.click("Unfold all");
         assert_eq!(window.on_map(), selected);
         window.tab_to("Map");
         window.press(Key::PageDown);
         let selected = window.on_map().unwrap();
         window.press(Key::Space);
-        let hidden = selected.replace(", in this", ", hidden, in this");
-        assert_eq!(window.on_map(), Some(hidden));
+        let folded = selected.replace(", in this", ", folded, in this");
+        assert_eq!(window.on_map(), Some(folded));
     }
 }

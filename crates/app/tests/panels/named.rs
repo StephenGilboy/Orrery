@@ -1,4 +1,4 @@
-//! The row of the bar that names the one change that is shown (D-112), or else what is selected on
+//! The row of the bar that names the only change that is open (D-112), or else what is selected on
 //! the map (D-118).
 
 use super::*;
@@ -31,7 +31,7 @@ fn told(name: &str) -> String {
 
 impl Window {
     /// What stands in the row, which is between the last buttons and the diff. A text there is in
-    /// the accessibility tree too, and is read out when it changes if it is the one that is shown.
+    /// the accessibility tree too, and is read out when it changes if it is the one that is open.
     fn name(&self) -> Option<String> {
         let row = self.row();
         let texts = self.drawn().into_iter();
@@ -46,7 +46,7 @@ impl Window {
         let told = labels.next();
         assert_eq!(told.is_some(), text.is_some());
         if let Some(told) = told {
-            let is_one = self.ticks().iter().filter(|is| **is).count() == 1;
+            let is_one = self.are_open().iter().filter(|is| **is).count() == 1;
             let expected = if is_one { Live::Polite } else { Live::Off };
             assert_eq!(told.accesskit_node().live(), expected);
         }
@@ -80,20 +80,20 @@ fn next_change_names_each_in_the_words_of_its_own_row_at_once() {
         assert_eq!(window.name().as_deref(), Some(name));
         assert!(window.tells(&told(name)), "{name}: {:?}", window.diff());
         window.serve_diff(&making);
-        assert_eq!(window.sentence(), "Showing 1 of 4 changes");
+        assert_eq!(window.sentence(), "4 changes, 3 folded");
         assert_eq!(window.name().as_deref(), Some(name));
     }
     window.click("Previous change");
     assert_eq!(window.name().as_deref(), Some(NAMES[2]));
-    window.click("Show all");
+    window.click("Unfold all");
     assert_eq!(window.name(), None);
 }
 
 #[test]
-fn with_nothing_selected_it_is_there_whenever_exactly_one_is_shown() {
+fn with_nothing_selected_it_is_there_whenever_exactly_one_is_open() {
     let making = four();
     let mut window = window_with(&making);
-    let boxes: Vec<_> = window.boxes().into_iter().map(|(name, _)| name).collect();
+    let boxes: Vec<_> = window.arrows().into_iter().map(|(name, _)| name).collect();
     for name in &boxes[..2] {
         window.switch(name);
         assert_eq!(window.name(), None);
@@ -132,17 +132,17 @@ mod selected {
     }
 
     #[test]
-    fn with_none_or_several_shown_it_is_what_is_selected_whether_hidden_or_not() {
+    fn with_none_or_several_open_it_is_what_is_selected_whether_folded_or_not() {
         let mut making = four();
         making.files.push(functions("tests/other.rs", "two", 2));
         assert_eq!(making.state().walkthrough.steps().len(), 2);
         let of_step_2 = making.diff(2).files[0].changes[0].id.clone();
         let ids = ids(&making);
         let mut window = window_with(&making);
-        let boxes: Vec<_> = window.boxes().into_iter().map(|(name, _)| name).collect();
+        let boxes: Vec<_> = window.arrows().into_iter().map(|(name, _)| name).collect();
         // All four, then three, two and none of them.
-        for hidden in [&[][..], &[0], &[1], &[2, 3]] {
-            for at in hidden {
+        for folded in [&[][..], &[0], &[1], &[2, 3]] {
+            for at in folded {
                 window.switch(&boxes[*at]);
             }
             for (block, name) in [
@@ -175,7 +175,7 @@ mod selected {
             window.select_on_map(Some(block));
             assert_eq!(window.name().as_deref(), Some(NAMES[3]));
         }
-        window.click("Show all");
+        window.click("Unfold all");
         assert_eq!(window.name(), None);
         window.select_on_map(Some(&ids[1]));
         assert_eq!(window.name().as_deref(), Some(NAMES[1]));
@@ -183,7 +183,7 @@ mod selected {
 
     /// Or it might not be said, as nothing in the row has changed.
     #[test]
-    fn the_same_name_is_another_text_in_the_tree_once_it_is_the_one_shown() {
+    fn the_same_name_is_another_text_in_the_tree_once_it_is_the_one_open() {
         let making = four();
         let mut window = window_with(&making);
         let id = |window: &Window| {
@@ -274,26 +274,26 @@ mod selected {
     }
 }
 
-/// The row fills while the pointer is on the checkbox (D-108).
+/// The row fills while the pointer is on the arrow (D-108).
 #[test]
-fn the_checkbox_that_is_pressed_stays_where_it_is_while_the_row_fills_and_empties() {
+fn the_arrow_that_is_pressed_stays_where_it_is_while_the_row_fills_and_empties() {
     let making = pull_request_565();
     let mut window = window_with(&making);
-    let before = window.checkbox(CALL).rect();
+    let before = window.arrow(CALL).rect();
     for name in [Some("claims_for_routed"), None] {
-        window.checkbox(CALL).click();
+        window.arrow(CALL).click();
         window.harness.run();
         assert_eq!(window.name().as_deref(), name);
-        assert_eq!(window.checkbox(CALL).rect(), before);
+        assert_eq!(window.arrow(CALL).rect(), before);
         window.serve_diff(&making);
-        assert_eq!(window.checkbox(CALL).rect(), before);
+        assert_eq!(window.arrow(CALL).rect(), before);
     }
 }
 
 #[test]
 fn a_step_with_one_change_has_no_row_for_it() {
     let window = window_with(&with_packages(1));
-    let whole = window.checkbox(WHOLE).rect();
+    let whole = window.whole_box().rect();
     let path = window.place_of("crates/package-00/src/lib.rs");
     assert!(path.min.y - whole.max.y < 30.0, "{path} and {whole}");
 }
