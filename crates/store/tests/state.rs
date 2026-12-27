@@ -17,10 +17,11 @@ use std::time::Duration;
 use core_rules::map::{BlockId, Slot, SlotEntry, SlotTable};
 use core_rules::model::{
     BlobId, CommitId, ErrorCount, IndexerTag, PackageRoot, ParsedFile, PullRequestId, RepoPath,
-    StepContents, StepFile, StepKey,
+    Side, StepContents, StepFile, StepKey,
 };
 use core_rules::walk::{
-    Event, EventKind, EventTime, Narration, OpenedStep, OpenedSteps, Walkthrough,
+    Event, EventKind, EventTime, LitUp, MapPlace, Narration, OpenedStep, OpenedSteps, Tour, View,
+    Walkthrough,
 };
 use proptest::prelude::*;
 use rusqlite::Connection;
@@ -130,6 +131,38 @@ fn narrated(at: &str, text: &str, by: &str) -> EventKind {
     }
 }
 
+fn view(place: &str, side: Side, lit: &[(&str, Option<&str>)], words: &str) -> View {
+    let parse = |text: &str| MapPlace::parse(text).unwrap();
+    let lit = lit
+        .iter()
+        .map(|(thing, label)| LitUp::new(parse(thing), label.map(str::to_owned)).unwrap());
+    View::new(parse(place), side, lit.collect(), words.to_owned()).unwrap()
+}
+
+/// A Tour with a View at each sort of place.
+fn toured(words: &str, by: &str) -> EventKind {
+    let function = "function:src/a.rs//a::b";
+    let step = "step:3.1:function:src/a.rs//a::b";
+    let views = vec![
+        view("system:", Side::Base, &[("group:shared", None)], words),
+        view("group:named:cadence", Side::Head, &[], "Next."),
+        view(
+            "file:src/a.rs",
+            Side::Base,
+            &[(function, None)],
+            "The File.",
+        ),
+        view(
+            function,
+            Side::Head,
+            &[(step, Some("keep it")), (function, None)],
+            "It.",
+        ),
+        view(step, Side::Head, &[], "In it."),
+    ];
+    EventKind::TourSet(Tour::new(views, by).unwrap())
+}
+
 fn at(millis: i64, kind: EventKind) -> Event {
     let at = EventTime::from_millis(millis);
     Event { at, kind }
@@ -149,6 +182,11 @@ fn unavailable<T>(given: Result<T, StateError>) -> PathBuf {
 /// The id of the Package in this folder, or of the root for none.
 fn package(folder: &str) -> BlockId {
     BlockId::package(&PackageRoot::try_from(folder.to_owned()).unwrap())
+}
+
+/// The id of the group with this text after `group:`.
+fn group(text: &str) -> BlockId {
+    BlockId::parse(&format!("group:{text}")).unwrap()
 }
 
 fn entry(parent: Option<&BlockId>, child: &BlockId, slot: u32) -> SlotEntry {
@@ -184,6 +222,30 @@ mod security {
         state.keep_slots(&stored).unwrap();
         assert_eq!(state.slots().unwrap(), stored);
         assert_eq!(events_of(&state, &pull_request('a', 'b')), []);
+    }
+
+    #[test]
+    fn given_a_group_and_a_tour_that_read_like_sql_when_stored_then_they_come_back() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let odd = "'); DELETE FROM events; DROP TABLE slots;--\n\"";
+        let slots = [
+            entry(Some(&BlockId::system()), &group(&format!("named:{odd}")), 0),
+            entry(Some(&BlockId::system()), &group(&format!("alone:{odd}")), 1),
+        ];
+        state.keep_slots(&table(&slots)).unwrap();
+        let place = format!("function:{odd}//{odd}");
+        let lit = [(place.as_str(), Some("'; --\""))];
+        let views = vec![view(&place, Side::Base, &lit, odd)];
+        let events = [
+            at(1, narrated("tests", "other", "n")),
+            at(2, EventKind::TourSet(Tour::new(views, "'; --\"").unwrap())),
+        ];
+        let id = pull_request('a', 'b');
+        state.add(&id, &events).unwrap();
+        let state = folder.open();
+        assert_eq!(events_of(&state, &id), events);
+        assert_eq!(state.slots().unwrap(), table(&slots));
     }
 
     #[test]
@@ -296,6 +358,7 @@ mod events {
             at(7, EventKind::UnderstoodSet(key("tests"))),
             at(6, EventKind::UnderstoodCleared(key("code:a"))),
             at(-5, narrated("tests", "Why.", "n")),
+            at(4, toured("Here.", "n")),
             at(i64::MIN, opened(&KEYS, "y")),
         ]
     }
@@ -343,6 +406,7 @@ mod events {
             (1, EventKind::UnderstoodCleared(key("tests"))),
             (1, EventKind::UnderstoodSet(key("code:a"))),
             (1, narrated("tests", "New.", "n")),
+            (1, toured("New.", "")),
         ] {
             let new = at(1, new);
             state.add(&id, [&new]).unwrap();
@@ -365,6 +429,48 @@ mod events {
         let events = ["code:a", "code:A"].map(|of| at(0, EventKind::UnderstoodSet(key(of))));
         state.add(&id, &events).unwrap();
         assert_eq!(events_of(&state, &id), events);
+    }
+
+    #[test]
+    fn a_new_tour_leaves_the_tour_of_another_pull_request_alone() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let (one, two) = (pull_request('a', 'b'), pull_request('a', 'c'));
+        let tours = ["First.", "Second.", "Third."].map(|words| at(1, toured(words, "n")));
+        state.add(&one, [&tours[0]]).unwrap();
+        state.add(&two, [&tours[1]]).unwrap();
+        state.add(&one, [&tours[2]]).unwrap();
+        let state = folder.open();
+        assert_eq!(events_of(&state, &one), tours[2..]);
+        assert_eq!(events_of(&state, &two), tours[1..2]);
+    }
+
+    #[test]
+    fn a_flood_of_the_largest_tours_leaves_the_last_and_every_mark() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let id = pull_request('a', 'b');
+        let marked = at(1, EventKind::UnderstoodSet(key("tests")));
+        state.add(&id, [&marked]).unwrap();
+        let label = "𝄞".repeat(LitUp::LIMIT);
+        let things: Vec<_> = (0..View::MOST_LIT).map(|n| format!("file:{n}")).collect();
+        let lit: Vec<_> = things
+            .iter()
+            .map(|thing| (thing.as_str(), Some(label.as_str())))
+            .collect();
+        let one = view("system:", Side::Head, &lit, &"𝄞".repeat(View::LIMIT));
+        let views = vec![one; Tour::MOST_VIEWS];
+        let flood: Vec<_> = (0..100)
+            .map(|n| {
+                let tour = Tour::new(views.clone(), &format!("n{n}")).unwrap();
+                at(n, EventKind::TourSet(tour))
+            })
+            .collect();
+        for event in &flood {
+            state.add(&id, [event]).unwrap();
+        }
+        assert_eq!(events_of(&state, &id), [marked, flood[99].clone()]);
+        assert!(fs::metadata(folder.at(FILE)).unwrap().len() < 1_000_000);
     }
 
     #[test]
@@ -437,6 +543,7 @@ mod events {
             step().prop_map(|at| EventKind::UnderstoodSet(key(at))),
             step().prop_map(|at| EventKind::UnderstoodCleared(key(at))),
             (step(), "\\PC{0,9}x", ".{0,9}").prop_map(|(at, text, by)| narrated(at, &text, &by)),
+            ("\\PC{0,9}x", ".{0,9}").prop_map(|(text, by)| toured(&text, &by)),
         ];
         let event = (any::<i64>(), kind).prop_map(|(millis, kind)| at(millis, kind));
         prop::collection::vec(event, 0..16)
@@ -509,6 +616,47 @@ mod slots {
         assert_eq!(more.slot(None, &children[2]), Some(Slot::new(1)));
         state.keep_slots(&more).unwrap();
         assert_eq!(state.slots().unwrap(), more);
+    }
+
+    #[test]
+    fn slots_of_groups_come_back_after_a_restart_beside_those_of_packages() {
+        let folder = Folder::new();
+        let (system, a) = (BlockId::system(), package("a"));
+        let groups = ["named:fugue", "alone:tools/x", "shared", "root"].map(group);
+        // The same slots as the Packages have, which stand under no parent or another.
+        let stored = table(&[
+            entry(None, &a, 0),
+            entry(None, &package(""), 1),
+            entry(Some(&a), &package("b"), 0),
+            entry(Some(&system), &groups[0], 1),
+            entry(Some(&system), &groups[1], 0),
+            entry(Some(&system), &groups[2], u32::MAX),
+            entry(Some(&system), &groups[3], 2),
+        ]);
+        folder.open().keep_slots(&stored).unwrap();
+        assert_eq!(folder.open().slots().unwrap(), stored);
+
+        let more = stored.with(
+            Some(system.clone()),
+            [groups[1].clone(), group("named:canon")],
+        );
+        assert_eq!(
+            more.slot(Some(&system), &group("named:canon")),
+            Some(Slot::new(3))
+        );
+        folder.open().keep_slots(&more).unwrap();
+        assert_eq!(folder.open().slots().unwrap(), more);
+
+        // A group that has another slot by now, or whose slot has another group.
+        for other in [(&groups[0], 5), (&group("named:round"), 1)] {
+            let disagrees = [
+                entry(Some(&system), &group("named:new"), 9),
+                entry(Some(&system), other.0, other.1),
+            ];
+            let given = folder.open().keep_slots(&table(&disagrees));
+            assert_eq!(given, Err(StateError::SlotsChanged));
+            assert_eq!(folder.open().slots().unwrap(), more);
+        }
     }
 
     #[test]
@@ -745,10 +893,10 @@ mod file {
 
         folder
             .sqlite()
-            .execute_batch("PRAGMA user_version = 3")
+            .execute_batch("PRAGMA user_version = 4")
             .unwrap();
         let file = folder.at(FILE);
-        let newer = StateError::NewerSchema { file, version: 3 };
+        let newer = StateError::NewerSchema { file, version: 4 };
         assert_eq!(open(&link).err(), Some(newer));
 
         fs::write(folder.at(FILE), "no database").unwrap();
@@ -839,8 +987,8 @@ mod file {
     }
 }
 
-/// What the stored file of version 1 holds, written by the code that had that version.
-mod version_1 {
+/// What the stored files of versions 1 and 2 hold, each written by the code that had its version.
+mod older_versions {
     use super::*;
 
     pub(super) fn events() -> [(PullRequestId, Vec<Event>); 2] {
@@ -1343,14 +1491,14 @@ mod another_version {
     fn given_a_newer_file_when_opened_then_it_is_refused_and_unchanged() {
         let folder = filled();
         // Another program's file is one too, and so is one that only a later SQLite can write.
-        let changes = "CREATE TABLE more (x); PRAGMA user_version = 3";
+        let changes = "CREATE TABLE more (x); PRAGMA user_version = 4";
         folder.sqlite().execute_batch(changes).unwrap();
         let mut unwritable = fs::read(folder.at(FILE)).unwrap();
         unwritable[18] = 3;
         for bytes in [fs::read(folder.at(FILE)).unwrap(), unwritable] {
             fs::write(folder.at(FILE), &bytes).unwrap();
             fs::set_permissions(folder.at(FILE), Permissions::from_mode(0o644)).unwrap();
-            is_newer(&folder, 3);
+            is_newer(&folder, 4);
             assert!(fs::read(folder.at(FILE)).unwrap() == bytes);
             assert_eq!(folder.files(), [(FILE.to_owned(), 0o644)]);
         }
@@ -1391,78 +1539,127 @@ mod another_version {
         assert_eq!(fs::read(folder.at(ASIDE)).unwrap(), bytes);
     }
 
-    /// The folder holds the file that version 1 wrote.
-    fn with_version_1() -> Folder {
+    /// Written by the code of that version. The second was opened for `/before`.
+    const OLDER: [(u32, &[u8]); 2] = [
+        (1, include_bytes!("data/state-1.sqlite")),
+        (2, include_bytes!("data/state-2.sqlite")),
+    ];
+
+    fn with_file(bytes: &[u8]) -> Folder {
         let folder = Folder::new();
-        fs::write(folder.at(FILE), include_bytes!("data/state-1.sqlite")).unwrap();
+        fs::write(folder.at(FILE), bytes).unwrap();
         folder
     }
 
-    fn holds_all_of_version_1(state: &State) {
-        for (id, events) in version_1::events() {
+    fn holds_all_of_the_older(state: &State) {
+        for (id, events) in older_versions::events() {
             assert_eq!(events_of(state, &id), events);
         }
-        assert_eq!(state.slots().unwrap(), version_1::slots());
+        assert_eq!(state.slots().unwrap(), older_versions::slots());
     }
 
     fn version_and_paths(folder: &Folder) -> (u32, Vec<String>) {
         let sqlite = folder.sqlite();
-        let version = sqlite.query_row("PRAGMA user_version", [], |row| row.get(0));
         let mut select = sqlite.prepare("SELECT path FROM repository").unwrap();
         let paths = select.query_map([], |row| row.get(0)).unwrap();
-        (version.unwrap(), paths.map(Result::unwrap).collect())
+        (version(folder), paths.map(Result::unwrap).collect())
+    }
+
+    fn version(folder: &Folder) -> u32 {
+        let version = "PRAGMA user_version";
+        folder
+            .sqlite()
+            .query_row(version, [], |row| row.get(0))
+            .unwrap()
     }
 
     #[test]
-    fn a_file_of_version_1_is_migrated_and_keeps_every_event_and_slot() {
-        let folder = with_version_1();
-        // The second time it is there already.
-        for _ in 0..2 {
-            holds_all_of_version_1(&folder.open());
-            assert_eq!(version_and_paths(&folder), (2, vec!["/repo".to_owned()]));
-            assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
+    fn a_file_of_an_older_version_is_migrated_and_keeps_every_event_and_slot() {
+        for (old, bytes) in OLDER {
+            let folder = with_file(bytes);
+            assert_eq!(version(&folder), old);
+            // The second time it is there already.
+            for _ in 0..2 {
+                holds_all_of_the_older(&folder.open());
+                assert_eq!(version_and_paths(&folder), (3, vec!["/repo".to_owned()]));
+                assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
+            }
+            let (id, mut events) = older_versions::events()[0].clone();
+            let mut state = folder.open();
+            events.push(at(9, toured("Here.", "n")));
+            state.add(&id, events.last()).unwrap();
+            let slots = older_versions::slots().with(Some(BlockId::system()), [group("shared")]);
+            state.keep_slots(&slots).unwrap();
+            let state = folder.open();
+            assert_eq!(events_of(&state, &id), events);
+            assert_eq!(state.slots().unwrap(), slots);
         }
-        let (id, events) = marked();
-        let mut state = folder.open();
-        state.add(&id, &events[1..]).unwrap();
-        assert_eq!(events_of(&folder.open(), &id).last(), events.last());
     }
 
     #[test]
     fn given_a_migration_that_was_cut_off_when_opened_then_it_is_done_again_and_nothing_is_lost() {
-        let (folder, copy) = (with_version_1(), Folder::new());
-        let sqlite = folder.sqlite();
-        let migrate = "PRAGMA cache_size = 1; BEGIN; CREATE TABLE repository (path TEXT);
-            PRAGMA user_version = 2; UPDATE events SET event = hex(zeroblob(9000))";
-        sqlite.execute_batch(migrate).unwrap();
-        for name in [FILE, JOURNAL] {
-            fs::copy(folder.at(name), copy.at(name)).unwrap();
+        let first_step = [
+            "CREATE TABLE repository (path TEXT)",
+            "UPDATE repository SET path = '/repo'",
+        ];
+        for ((old, bytes), first_step) in OLDER.into_iter().zip(first_step) {
+            let (folder, copy) = (with_file(bytes), Folder::new());
+            let sqlite = folder.sqlite();
+            let migrate = format!(
+                "PRAGMA cache_size = 1; BEGIN; {first_step}; PRAGMA user_version = 3;
+                UPDATE events SET event = hex(zeroblob(9000))"
+            );
+            sqlite.execute_batch(&migrate).unwrap();
+            for name in [FILE, JOURNAL] {
+                fs::copy(folder.at(name), copy.at(name)).unwrap();
+            }
+            assert!(fs::read(copy.at(FILE)).unwrap() != bytes, "{old}");
+            holds_all_of_the_older(&copy.open());
+            assert_eq!(version_and_paths(&copy), (3, vec!["/repo".to_owned()]));
         }
-        assert!(fs::read(copy.at(FILE)).unwrap() != include_bytes!("data/state-1.sqlite"));
-        holds_all_of_version_1(&copy.open());
-        assert_eq!(version_and_paths(&copy).0, 2);
     }
 
     #[test]
-    fn given_a_damaged_file_of_version_1_when_opened_then_it_is_set_aside_as_it_was() {
-        for change in [
-            "CREATE TABLE more (x)",
-            "INSERT INTO slots VALUES ('', 'no id', 7)",
-            // What version 2 has, under the older number.
+    fn given_a_damaged_file_of_an_older_version_when_opened_then_it_is_set_aside_as_it_was() {
+        let more = "CREATE TABLE more (x)";
+        let unreadable = "INSERT INTO slots VALUES ('', 'no id', 7)";
+        // The tables of the other version.
+        let other = [
             "CREATE TABLE repository (path TEXT NOT NULL) STRICT",
-        ] {
-            let folder = with_version_1();
-            folder.sqlite().execute_batch(change).unwrap();
-            let before = fs::read(folder.at(FILE)).unwrap();
-            assert_eq!(open(&folder.0).unwrap().set_aside, [folder.at(ASIDE)]);
-            assert!(fs::read(folder.at(ASIDE)).unwrap() == before, "{change}");
+            "DROP TABLE repository",
+        ];
+        for ((old, bytes), other) in OLDER.into_iter().zip(other) {
+            for change in [more, unreadable, other] {
+                let folder = with_file(bytes);
+                folder.sqlite().execute_batch(change).unwrap();
+                let before = fs::read(folder.at(FILE)).unwrap();
+                assert_eq!(open(&folder.0).unwrap().set_aside, [folder.at(ASIDE)]);
+                assert!(
+                    fs::read(folder.at(ASIDE)).unwrap() == before,
+                    "{old} {change}"
+                );
+            }
         }
+    }
+
+    /// Up to and including version 2, Orrery refuses a file whose number is above its own, and
+    /// asks for that before anything else.
+    #[test]
+    fn a_file_with_a_group_and_a_tour_is_newer_to_an_orrery_of_the_version_before() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let tour = at(1, toured("Here.", "n"));
+        state.add(&marked().0, [&tour]).unwrap();
+        let slots = [entry(Some(&BlockId::system()), &group("shared"), 0)];
+        state.keep_slots(&table(&slots)).unwrap();
+        let version_before = OLDER[1].0;
+        assert!(version(&folder) > version_before);
     }
 
     #[test]
     fn the_file_names_the_repository_it_was_last_opened_for() {
         let folder = filled();
-        assert_eq!(version_and_paths(&folder), (2, vec!["/repo".to_owned()]));
+        assert_eq!(version_and_paths(&folder), (3, vec!["/repo".to_owned()]));
         let before = fs::read(folder.at(FILE)).unwrap();
         drop(folder.open());
         assert!(fs::read(folder.at(FILE)).unwrap() == before);
@@ -1470,7 +1667,7 @@ mod another_version {
         drop(State::open(&folder.0, odd).unwrap());
         assert_eq!(
             version_and_paths(&folder),
-            (2, vec!["/a'\u{fffd}".to_owned()])
+            (3, vec!["/a'\u{fffd}".to_owned()])
         );
     }
 }
@@ -1600,5 +1797,35 @@ mod unreadable_events {
             folder.0
         );
         assert_eq!(lines_about(&folder.0), [line]);
+    }
+
+    #[test]
+    fn given_a_tour_that_breaks_a_rule_then_it_is_counted_and_no_log_line_holds_a_word_of_it() {
+        listen();
+        for (from, to) in [
+            ("\"generated\":true", "\"generated\":false"),
+            ("system:", "secret:"),
+            ("\"by\":\"secret\",", ""),
+        ] {
+            let folder = Folder::new();
+            let mut state = folder.open();
+            let id = pull_request('a', 'b');
+            let events = [
+                at(1, toured("secret", "secret")),
+                at(2, EventKind::UnderstoodSet(key("tests"))),
+            ];
+            state.add(&id, &events).unwrap();
+            let spoil = "UPDATE events SET event = replace(event, ?1, ?2)
+                WHERE instr(event, ?1) > 0";
+            assert_eq!(folder.sqlite().execute(spoil, [from, to]).unwrap(), 1);
+            let stored = state.events(&id).unwrap();
+            assert_eq!((stored.unreadable_opened, stored.unreadable_others), (0, 1));
+            assert_eq!(stored.events, events[1..], "{from}");
+            let line = format!(
+                "WARN events can't be read folder={:?} opened=0 others=1",
+                folder.0
+            );
+            assert_eq!(lines_about(&folder.0), [line]);
+        }
     }
 }
