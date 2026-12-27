@@ -68,7 +68,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 18 | APP-0016 Problems only where they matter | APP-0015 merged | yes |
 | 18 | CORE-0012 Where the steps inside a Function stand | CORE-0011 merged | no |
 | 18 | IDX-0005 The steps inside a TypeScript Function | IDX-0004 and IDX-0003 merged | no |
-| 18 | STO-0003 Groups and Tours in the state file | CORE-0014, CORE-0015 and STO-0002 merged | no |
+| 18 | STO-0003 Groups and Tours in the state file | CORE-0014, CORE-0015 and STO-0002 merged | yes |
 | 19 | APP-0017 Files and functions that you can tell apart | APP-0016 merged | no |
 | 19 | IDX-0006 What each step uses, in Rust | IDX-0005 merged | no |
 | 19 | SVC-0008 Open a Function | SVC-0005, CORE-0011, IDX-0004 and IDX-0005 merged | no |

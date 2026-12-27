@@ -1,5 +1,5 @@
-//! Walkthrough events, the slot each Package keeps, and what was opened last. They are never
-//! rebuilt.
+//! Walkthrough events, the slot each Package and each group keeps, and what was opened last. They
+//! are never rebuilt.
 //!
 //! What an event replaces and what a slot table may hold is the Core's to say (D-10, D-82).
 
@@ -45,7 +45,7 @@ pub struct StoredEvents {
     pub events: Vec<Event>,
     /// How many Openeds can't be read. A mark can then count that shouldn't, or not count.
     pub unreadable_opened: usize,
-    /// How many marks, Narrations and Marker moves can't be read.
+    /// How many marks, Narrations, Marker moves and Tours can't be read.
     pub unreadable_others: usize,
 }
 
