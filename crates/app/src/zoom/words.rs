@@ -97,7 +97,7 @@ fn steps(steps: &[StepNumber]) -> Option<String> {
 }
 
 /// The start of a name, with the number of each character that can't be seen (D-95).
-fn start(name: &str) -> String {
+pub(super) fn start(name: &str) -> String {
     let mut letters = name.chars();
     let start: String = letters.by_ref().take(LETTERS).collect();
     let end = if letters.next().is_some() { "…" } else { "" };

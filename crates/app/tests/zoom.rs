@@ -9,6 +9,8 @@ mod empty;
 mod hand;
 #[path = "zoom/in_and_out.rs"]
 mod in_and_out;
+#[path = "zoom/moved.rs"]
+mod moved;
 #[path = "zoom/names.rs"]
 mod names;
 #[path = "zoom/pins.rs"]

@@ -7,8 +7,8 @@ use app::look;
 use app::zoom::{Pressed, Zoom};
 use egui::accesskit::TreeUpdate;
 use egui::{
-    Context, Event, FullOutput, Id, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape,
-    Vec2, ViewportId,
+    Context, Event, FullOutput, Id, Key, Modifiers, MouseWheelSource, MouseWheelUnit,
+    PointerButton, Pos2, RawInput, Rect, Shape, TouchPhase, Vec2, ViewportId,
 };
 
 /// So long is a frame.
@@ -90,6 +90,20 @@ impl Hand {
         };
         output.drop_without_applying_deltas();
         pressed
+    }
+
+    /// One frame in which the window shows something else.
+    pub fn frame_without_the_map(&mut self, events: Vec<Event>) {
+        self.time += FRAME;
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.pane)),
+            time: Some(self.time),
+            events,
+            focused: true,
+            ..RawInput::default()
+        };
+        let output = self.context.run_ui(input, |_| {});
+        output.drop_without_applying_deltas();
     }
 
     pub fn waits(&mut self) {
@@ -191,5 +205,15 @@ pub fn pressed_with(key: Key, modifiers: Modifiers) -> Event {
         pressed: true,
         repeat: false,
         modifiers,
+    }
+}
+
+pub fn wheel(source: MouseWheelSource, delta: Vec2) -> Event {
+    Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta,
+        phase: TouchPhase::Move,
+        source,
+        modifiers: Modifiers::NONE,
     }
 }

@@ -1,26 +1,26 @@
 //! In with a click and out with Escape. Where things are to be clicked is worked out by
 //! `by_hand.rs`.
 
-use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, TouchPhase};
+use egui::{Event, Key, Modifiers, MouseWheelSource, PointerButton};
 
-use super::hand::{FRAME, Hand, button, button_of, pressed, pressed_with};
+use super::hand::{FRAME, Hand, button, button_of, pressed, pressed_with, wheel};
 use super::*;
 
-const COUNTERPOINT: &str = "group:named:counterpoint";
+pub const COUNTERPOINT: &str = "group:named:counterpoint";
 
-fn calls() -> String {
+pub fn calls() -> String {
     format!("file:{}", worlds::CALLS)
 }
 
-fn claims() -> String {
+pub fn claims() -> String {
     format!("function:{}//claims_for_routed", worlds::CALLS)
 }
 
-fn hand(world: &Arc<World>, camera: Camera) -> Hand {
+pub fn hand(world: &Arc<World>, camera: Camera) -> Hand {
     Hand::on(zoom(world, camera, Side::Head), PANE)
 }
 
-fn on_the_system() -> Hand {
+pub fn on_the_system() -> Hand {
     hand(&OF_565, on("system:"))
 }
 
@@ -31,16 +31,6 @@ fn top_of(hand: &Hand, world: &World, thing: &str) -> Pos2 {
     let corners = it.with_all_corners().outline;
     let middle = [0, 1].map(|axis| (corners[0][axis] + corners[2][axis]) / 2.0);
     screen.at(middle, it.height)
-}
-
-fn wheel(source: MouseWheelSource, delta: Vec2) -> Event {
-    Event::MouseWheel {
-        unit: MouseWheelUnit::Point,
-        delta,
-        phase: TouchPhase::Move,
-        source,
-        modifiers: Modifiers::NONE,
-    }
 }
 
 /// Clicks on this and waits until it is there.
@@ -588,6 +578,8 @@ fn a_press_or_a_wheel_beside_the_map_ends_nothing() {
     hand.frame(vec![button(above, true), turned, Event::Zoom(1.1)]);
     hand.frame(vec![button(above, false)]);
     assert!(hand.zoom.is_moving());
+    hand.frame(vec![Event::Zoom(1.1)]);
+    assert!(hand.zoom.is_moving());
     // Nor does a key while something else has the focus.
     hand.types(Key::Escape);
     assert!(hand.zoom.is_moving());
@@ -847,6 +839,9 @@ enum Done {
     Presses(f32, f32),
     LetsGo(f32, f32),
     Types(Key),
+    Drags((f32, f32), (f32, f32)),
+    Turns(MouseWheelSource, f32, f32),
+    Pinches(f32),
     Waits(u8),
     Resizes(f32, f32),
 }
@@ -854,12 +849,34 @@ enum Done {
 fn done() -> impl Strategy<Value = Done> {
     let part = || 0.0..1.0_f32;
     let side = || prop_oneof![1.0..60.0_f32, 60.0..1500.0_f32];
-    let key = prop::sample::select(vec![Key::Escape, Key::Enter]);
+    let key = prop::sample::select(vec![
+        Key::Escape,
+        Key::Enter,
+        Key::Plus,
+        Key::Minus,
+        Key::Num0,
+        Key::B,
+        Key::ArrowUp,
+        Key::ArrowDown,
+        Key::ArrowLeft,
+        Key::ArrowRight,
+    ]);
+    let source = prop::sample::select(vec![
+        MouseWheelSource::Unknown,
+        MouseWheelSource::Wheel,
+        MouseWheelSource::Trackpad,
+        MouseWheelSource::Momentum,
+    ]);
+    let far = || prop_oneof![-90.0..90.0_f32, -1e5..1e5_f32];
     prop_oneof![
         4 => (part(), part()).prop_map(|(x, y)| Done::Clicks(x, y)),
         1 => (part(), part()).prop_map(|(x, y)| Done::Presses(x, y)),
         1 => (part(), part()).prop_map(|(x, y)| Done::LetsGo(x, y)),
-        2 => key.prop_map(Done::Types),
+        5 => key.prop_map(Done::Types),
+        2 => ((part(), part()), (part(), part())).prop_map(|(from, to)| Done::Drags(from, to)),
+        3 => (source, far(), far()).prop_map(|(source, x, y)| Done::Turns(source, x, y)),
+        1 => prop_oneof![0.0..3.0_f32, Just(0.0), Just(f32::INFINITY), Just(f32::NAN)]
+            .prop_map(Done::Pinches),
         3 => (0..60_u8).prop_map(Done::Waits),
         1 => (side(), side()).prop_map(|(x, y)| Done::Resizes(x, y)),
     ]
@@ -879,15 +896,23 @@ proptest! {
         let world = world(&packages);
         let mut hand = hand(&world, on("system:"));
         for it in all {
-            let at = |x: f32, y: f32| pos2(x * hand.pane.x, y * hand.pane.y);
+            let pane = hand.pane;
+            let at = |x: f32, y: f32| pos2(x * pane.x, y * pane.y);
             match it {
                 Done::Clicks(x, y) => drop(hand.clicks_alone(at(x, y))),
                 Done::Presses(x, y) => drop(hand.presses(at(x, y))),
                 Done::LetsGo(x, y) => drop(hand.lets_go(at(x, y))),
                 Done::Types(key) => drop(hand.types(key)),
+                Done::Drags(from, to) => {
+                    hand.presses(at(from.0, from.1));
+                    hand.lets_go(at(to.0, to.1));
+                }
+                Done::Turns(source, x, y) => drop(hand.frame(vec![wheel(source, vec2(x, y))])),
+                Done::Pinches(times) => drop(hand.frame(vec![Event::Zoom(times)])),
                 Done::Waits(frames) => (0..frames).for_each(|_| hand.waits()),
                 Done::Resizes(x, y) => {
-                    hand.pane = vec2(x, y);
+                    // egui gives no parts of points.
+                    hand.pane = vec2(x, y).round();
                     hand.waits();
                 }
             }
