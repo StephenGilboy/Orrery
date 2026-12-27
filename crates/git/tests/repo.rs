@@ -65,7 +65,7 @@ fn paths(tree: &Tree) -> Vec<&str> {
 
 /// The place of each problem, and what happened there.
 fn refused(tree: &Tree) -> Vec<(&str, &str)> {
-    let problems = tree.problems.iter();
+    let problems = tree.left_out.iter().map(|entry| &entry.problem);
     problems
         .map(|problem| {
             assert_eq!(problem.count.get(), 1);
@@ -510,7 +510,7 @@ mod security {
             let odd = fixture.object(ObjectKind::Commit, &bytes).unwrap();
             reading(&fixture, |repo| {
                 let listed = repo.tree(&named);
-                assert!(listed.is_err() || !listed.unwrap().problems.is_empty());
+                assert!(listed.is_err() || !listed.unwrap().left_out.is_empty());
                 assert_eq!(repo.tree(&commit(odd.as_str())), Err(damaged(&odd)));
             });
         }
@@ -671,7 +671,7 @@ mod trees {
         let mut fixture = Fixture::new().unwrap();
         let head = fixture.commit(&[], "nothing", &[]).unwrap();
         let tree = tree_of(&fixture, &head).unwrap();
-        assert!(tree.files.is_empty() && tree.problems.is_empty());
+        assert!(tree.files.is_empty() && tree.left_out.is_empty());
     }
 
     #[test]

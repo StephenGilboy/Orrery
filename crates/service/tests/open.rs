@@ -12,7 +12,8 @@ use std::sync::{Mutex, Once};
 
 use core_rules::map::{BlockState, PackageState, PlateName, Scene};
 use core_rules::model::{
-    CommitId, FunctionEdit, Hunk, Indexer, IndexerTag, Kind, LineRange, ParsedFile, RepoPath,
+    CommitId, DiffGaps, FunctionEdit, Hunk, Indexer, IndexerTag, Kind, LineRange, ParsedFile,
+    RepoPath,
 };
 use core_rules::steps::Step;
 use git::commits::{CommitError, Heading};
@@ -326,6 +327,58 @@ mod answer {
                 "worse.rs: places in it could not be parsed (2)",
             ]
         );
+    }
+
+    /// What may be missing from the Diff is told apart from what only the map lacks: in the head
+    /// are a place that can't be parsed and a manifest that isn't understood.
+    #[test]
+    fn a_summary_says_what_may_be_missing_from_the_diff() {
+        // No link is moved. With 1,000 on one side and 1,001 on the other there are too many pairs
+        // to look at.
+        for (refused_changed, renames_cut_short) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let mut repository = Fixture::new().unwrap();
+            let blob = |text: &str| {
+                repository
+                    .object(ObjectKind::Blob, text.as_bytes())
+                    .unwrap()
+            };
+            let count = if renames_cut_short { 1_001 } else { 1 };
+            let links = |side: &str| -> Vec<_> {
+                let names = (0..count).map(|at| format!("{side}{at:04}"));
+                names.map(|name| (blob(&name), name)).collect()
+            };
+            let sides = [links("old"), links("new")];
+            let refused = [
+                blob("1\n"),
+                blob(if refused_changed { "2\n" } else { "1\n" }),
+            ];
+            let broken = [
+                ("Cargo.toml", blob("[workspace\n")),
+                ("a.rs", blob("fn f() {}\n)\n")),
+            ];
+            let trees = [0, 1].map(|side| {
+                let links = sides[side].iter();
+                let mut entries: Vec<_> = links
+                    .map(|(blob, name)| ("120000", name.as_bytes(), blob))
+                    .collect();
+                entries.push(("100644", b"odd/", &refused[side]));
+                let broken = broken.iter().take(side * 2);
+                entries.extend(broken.map(|(name, blob)| ("100644", name.as_bytes(), blob)));
+                repository.tree(&entries).unwrap()
+            });
+            let base = repository.commit_of(&trees[0], &[], "base").unwrap();
+            let head = repository.commit_of(&trees[1], &[&base], "head").unwrap();
+            let opened = open(&repository, &head).unwrap();
+            let gaps = DiffGaps {
+                refused_changed,
+                renames_cut_short,
+            };
+            assert_eq!(opened.summary.gaps, gaps);
+            let problems = 3 + usize::from(renames_cut_short);
+            assert_eq!(opened.summary.problems.len(), problems);
+        }
     }
 
     /// In the base alone, in the head alone, in both, and moved with one of each.

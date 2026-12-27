@@ -5,11 +5,11 @@ use std::fmt::Debug;
 use std::num::NonZeroU32;
 
 use core_rules::model::{
-    BlobId, CommitId, Content, Diff, ErrorCount, FileChange, FileEntry, FileStatus, Function,
-    FunctionChange, FunctionEdit, FunctionId, FunctionLines, Hunk, Indexer, IndexerTag, Kind,
-    LineCount, LineNumber, LineRange, ModelError, Package, PackageKind, PackageRoot, Packages,
-    ParsedFile, ParsedFunction, Problem, PullRequestId, QualifiedName, RepoPath, Snapshot,
-    StepContents, StepFile, StepKey,
+    BlobId, CommitId, Content, Diff, DiffGaps, ErrorCount, FileChange, FileEntry, FileStatus,
+    Function, FunctionChange, FunctionEdit, FunctionId, FunctionLines, Hunk, Indexer, IndexerTag,
+    Kind, LineCount, LineNumber, LineRange, ModelError, Package, PackageKind, PackageRoot,
+    Packages, ParsedFile, ParsedFunction, Problem, PullRequestId, QualifiedName, RepoPath,
+    Snapshot, StepContents, StepFile, StepKey,
 };
 use proptest::prelude::*;
 use serde::Serialize;
@@ -485,7 +485,7 @@ mod changes {
         let commit = "a".repeat(40);
         let json = |files: &str| {
             format!(
-                r#"{{"pull_request":{{"base":"{commit}","head":"{commit}"}},"files":[{files}],"problems":[]}}"#
+                r#"{{"pull_request":{{"base":"{commit}","head":"{commit}"}},"files":[{files}],"problems":[],"gaps":{{"refused_changed":false,"renames_cut_short":false}}}}"#
             )
         };
         accepted_as_json::<Diff>(&json(file));
@@ -552,6 +552,32 @@ mod changes {
         turned.reverse();
         let diff = Diff::new(pull_request(), vec![], turned).unwrap();
         assert_eq!(diff.problems(), sorted);
+    }
+
+    /// Who makes a Diff has to say so. Its problems are words for people, and none of them does.
+    #[test]
+    fn a_diff_has_only_the_gaps_that_it_is_given_and_nothing_else_of_it_changes() {
+        let problem = Problem {
+            what: "too much has changed to look for every renamed File".to_owned(),
+            place: ".".to_owned(),
+            count: NonZeroU32::MIN,
+        };
+        let diff = Diff::new(pull_request(), vec![], vec![problem]).unwrap();
+        let none = DiffGaps {
+            refused_changed: false,
+            renames_cut_short: false,
+        };
+        assert_eq!(diff.gaps(), none);
+        for (refused_changed, renames_cut_short) in [(true, false), (false, true), (true, true)] {
+            let gaps = DiffGaps {
+                refused_changed,
+                renames_cut_short,
+            };
+            let given = diff.clone().with_gaps(gaps);
+            assert_eq!(given.gaps(), gaps);
+            assert_eq!(given.problems(), diff.problems());
+            assert_eq!(given.with_gaps(none), diff);
+        }
     }
 
     #[test]
@@ -1493,11 +1519,16 @@ mod round_trips {
     fn diffs() -> impl Strategy<Value = Diff> {
         let files = proptest::collection::btree_map(paths(), changes(), 0..5);
         let problems = proptest::collection::vec(problems(), 0..3);
-        (pull_requests(), files, problems).prop_map(|(id, files, problems)| {
+        let gaps =
+            any::<(bool, bool)>().prop_map(|(refused_changed, renames_cut_short)| DiffGaps {
+                refused_changed,
+                renames_cut_short,
+            });
+        (pull_requests(), files, problems, gaps).prop_map(|(id, files, problems, gaps)| {
             let mut files: Vec<_> = files.into_values().collect();
             files.sort_by(|a, b| a.path().cmp(b.path()));
             files.dedup_by(|a, b| a.path() == b.path());
-            Diff::new(id, files, problems).unwrap()
+            Diff::new(id, files, problems).unwrap().with_gaps(gaps)
         })
     }
 

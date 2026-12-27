@@ -4,17 +4,15 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use app::shell::Asked;
+use egui::Key;
 use egui::accesskit::Role;
-use egui::{Key, Modifiers};
 use service::api::queries::{CommitsError, LastRun};
-use service::api::{CommitError, Problem, RepoError};
+use service::api::{CommitError, DiffGaps, Problem, RepoError};
 use service::open::{CoreRun, GitRun, IndexRun, OpenRun};
 use service::snapshot::{FileCount, SnapshotRun};
 
-use super::answers::{Making, pull_request_565};
-use super::open::{state_565, with, with_map};
+use super::open::{state_565, with};
 use super::opening::{DIAGNOSTICS, PICK, ROW_128, ROW_129, pull_request, with_one_open};
-use super::scenes;
 use super::window::{Ask, Window, commit, commits, window_of};
 
 const CLOSE: &str = "Close";
@@ -62,8 +60,13 @@ fn run(problems: Vec<Problem>) -> LastRun {
             },
         },
         problems,
+        gaps: DiffGaps::default(),
     }
 }
+
+/// Above the problems of a Pull request whose diff has everything.
+const ALL_IS_THERE: &str = "Orrery couldn't read these. There is nothing for you to do: the pull \
+    request is fine, but the map may lack a function.";
 
 fn two() -> Vec<Problem> {
     vec![
@@ -120,6 +123,7 @@ mod what_it_shows {
             "Reading the functions: 1204 ms, 12 parsed, 3400 from the cache",
             "Making the steps and the map: 12 ms, 3 steps, 9 changed functions, 60 blocks",
             "2 problems",
+            ALL_IS_THERE,
         ];
         assert_eq!(window.told(), expected);
         assert_eq!(
@@ -191,6 +195,35 @@ mod what_it_shows {
             assert!(window.tells(told), "{told}: {:?}", window.told());
         }
         assert_eq!(window.problems(), ["a: b, 2 times"]);
+    }
+
+    #[test]
+    fn above_the_problems_it_says_what_they_mean_for_you() {
+        const REFUSED: &str =
+            "Some changed files have names that Orrery can't show, so they are missing here.";
+        const CUT_SHORT: &str = "Some moved files may stand here as one deleted and one new.";
+        let start = "Orrery couldn't read these. There is nothing for you to do.";
+        for (refused_changed, renames_cut_short, said) in [
+            (false, false, ALL_IS_THERE.to_owned()),
+            (true, false, format!("{start} {REFUSED}")),
+            (false, true, format!("{start} {CUT_SHORT}")),
+            (true, true, format!("{start} {REFUSED} {CUT_SHORT}")),
+        ] {
+            let gaps = DiffGaps {
+                refused_changed,
+                renames_cut_short,
+            };
+            let mut window = showing(LastRun { gaps, ..run(two()) });
+            assert_eq!(window.told().last(), Some(&said));
+            for width in [1440.0, 300.0] {
+                window.resize([width, 900.0]);
+                let [count, place] = ["2 problems", &said].map(|text| window.place_of(text));
+                let list = window.part(Role::List, "Problems");
+                assert!(count.max.y < place.min.y && place.max.y < list.min.y);
+                assert!(place.max.x <= width && !window.is_cut(&said), "{place}");
+                assert_eq!(window.problems().len(), 2);
+            }
+        }
     }
 
     #[test]
@@ -294,39 +327,6 @@ mod coming_and_going {
                 assert!(window.has_a_ring());
                 assert_eq!(window.asked(), []);
             }
-        }
-    }
-
-    /// Each of them opens it once, though the key is still down when `Close` has the focus.
-    #[test]
-    fn the_button_of_the_problems_opens_it_too_and_closing_leads_to_the_button_in_the_bar() {
-        const PROBLEMS: &str = "5 problems in the repository";
-        let making = Making {
-            problems: 5,
-            ..pull_request_565()
-        };
-        let state = with_map(making.state(), scenes::pull_request_565());
-        let presses: [fn(&mut Window); 3] = [
-            |window| window.click(PROBLEMS),
-            |window| window.hold(Key::Space, 10),
-            |window| window.hold(Key::Enter, 10),
-        ];
-        for (press, close) in presses
-            .into_iter()
-            .flat_map(|press| [Key::Escape, Key::Enter].map(|close| (press, close)))
-        {
-            let mut window = with(&state);
-            window.asked();
-            window.press_with(Modifiers::SHIFT, Key::Tab);
-            assert_eq!(window.focused().as_deref(), Some(PROBLEMS));
-            press(&mut window);
-            assert!(window.is_on_diagnostics());
-            assert_eq!(window.focused().as_deref(), Some(CLOSE));
-            window.last_run_asked();
-            window.press(close);
-            assert!(window.tells("PR #565") && !window.is_on_diagnostics());
-            assert_eq!(window.focused().as_deref(), Some(DIAGNOSTICS));
-            assert_eq!(window.asked(), []);
         }
     }
 

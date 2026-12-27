@@ -16,7 +16,7 @@ use core_rules::model::{
 };
 use core_rules::steps::steps_of;
 use core_rules::walk::{EventTime, OpenedSteps, Walkthrough};
-use service::api::{Message, PullRequestState};
+use service::api::{DiffGaps, Message, PullRequestState};
 use service::open::{CoreRun, GitRun, IndexRun, OpenRun, OpenedPullRequest, Summary, Totals};
 use service::snapshot::{FileCount, SnapshotRun};
 
@@ -168,6 +168,8 @@ pub struct Making {
     pub packages: Vec<(String, String)>,
     pub files: Vec<Made>,
     pub problems: usize,
+    /// What may be missing from its Diff.
+    pub gaps: DiffGaps,
     /// The digit that the id of its head is made of.
     pub head: char,
 }
@@ -180,6 +182,7 @@ impl Making {
             packages: vec![],
             files,
             problems: 0,
+            gaps: DiffGaps::default(),
             head: 'b',
         }
     }
@@ -246,6 +249,7 @@ impl Making {
             id: id.clone(),
             message: Message::read(self.title.as_bytes()),
             problems: (0..self.problems).map(problem).collect(),
+            gaps: self.gaps,
             code: totals(Kind::Code),
             tests: totals(Kind::Tests),
             paper_trail: totals(Kind::PaperTrail),
@@ -421,6 +425,7 @@ pub fn pull_request_565() -> Making {
             .into(),
         files: [vec![calls], others.into()].concat(),
         problems: 0,
+        gaps: DiffGaps::default(),
         head: 'b',
     }
 }

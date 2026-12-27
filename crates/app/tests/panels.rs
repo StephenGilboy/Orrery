@@ -26,7 +26,7 @@ use egui_kittest::{Harness, Node};
 use image::RgbaImage;
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
-use service::api::{PullRequestId, PullRequestState, StateError};
+use service::api::{DiffGaps, PullRequestId, PullRequestState, StateError};
 use service::map::BlockId;
 
 use answers::{CALLS, Made, Making, pull_request_565};
@@ -80,7 +80,6 @@ struct Shown {
     steps_width: f32,
     diff_width: f32,
     /// How often the button of the problems was pressed.
-    problems_pressed: usize,
     /// The Block that is selected on the map.
     selected: Option<BlockId>,
     /// The Blocks that the panes said to select there since the last time.
@@ -124,7 +123,6 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 covered: 0.0,
                 steps_width: STEPS,
                 diff_width: DIFF,
-                problems_pressed: 0,
                 selected: None,
                 to_select: vec![],
             },
@@ -149,8 +147,7 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
     );
     ui.scope_builder(UiBuilder::new().max_rect(steps), |ui| {
         ui.set_clip_rect(all.with_min_x(shown.covered));
-        let is_pressed = shown.panes.show_steps(ui, &mut shown.asked);
-        shown.problems_pressed += usize::from(is_pressed);
+        shown.panes.show_steps(ui, &mut shown.asked);
     });
     let diff = steps
         .with_min_x((all.max.x - shown.diff_width).max(0.0))
@@ -535,93 +532,81 @@ mod the_steps_pane {
         assert_eq!(window.list(), rows.map(|(row, is)| (row.to_owned(), is)));
     }
 
-    /// #565 with so many problems.
-    fn with_problems(problems: usize) -> PullRequestState {
+    const REFUSED: &str =
+        "Some changed files have names that Orrery can't show, so they are missing here.";
+    const CUT_SHORT: &str = "Some moved files may stand here as one deleted and one new.";
+
+    /// #565 with many problems, and what may be missing from its diff.
+    fn with_gaps(refused_changed: bool, renames_cut_short: bool) -> PullRequestState {
         let making = Making {
-            problems,
+            problems: 5,
+            gaps: DiffGaps {
+                refused_changed,
+                renames_cut_short,
+            },
             ..pull_request_565()
         };
         making.state()
     }
 
-    const TWO_PROBLEMS: &str = "2 problems in the repository";
-
     #[test]
-    fn a_button_under_that_of_the_view_says_how_many_problems_the_repository_has() {
-        for (problems, name) in [
-            (1, "1 problem in the repository"),
-            (5, "5 problems in the repository"),
+    fn what_may_be_missing_from_the_diff_is_said_between_the_title_and_the_button_of_the_view() {
+        let both = format!("{REFUSED} {CUT_SHORT}");
+        for (gaps, said) in [
+            ((true, false), REFUSED),
+            ((false, true), CUT_SHORT),
+            ((true, true), &both),
         ] {
-            let window = window(with_problems(problems));
-            let button = window.button(name).rect();
-            let above = window.button(ABOUT).rect();
-            let progress = window.place_of("Step 1 of 3");
-            assert!(above.max.y < button.min.y && button.max.y < progress.min.y);
-            assert_eq!(button.min.x, above.min.x);
-            // As a button that isn't the main one.
-            assert_eq!(window.color_of(name), look::TEXT);
-            let shapes = window.harness.output().shapes.iter();
-            let mut fills = shapes.filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Rect(rect) if rect.rect == button => Some((rect.fill, rect.stroke)),
-                _ => None,
-            });
-            let line = Stroke::new(1.0, look::SECONDARY_TEXT);
-            assert_eq!(fills.next(), Some((look::PANE, line)));
+            let window = window(with_gaps(gaps.0, gaps.1));
+            let told = window.told();
+            let at = told.iter().position(|told| told == said).unwrap();
+            assert_eq!(told[at - 1], "Signed claims are for one call");
+            // It is one text, on as many rows as it needs, in no colour of an alarm.
+            assert_eq!(told.iter().filter(|it| it.contains("Some ")).count(), 1);
+            let title = window.place_of("Signed claims are for one call");
+            let place = window.place_of(said);
+            let button = window.button(ABOUT).rect();
+            assert!(title.max.y < place.min.y && place.max.y < button.min.y);
+            assert_eq!(place.min.x, button.min.x);
+            assert!(place.max.x <= STEPS - 24.0, "{place}");
+            assert_eq!(window.color_of(said), look::SECONDARY_TEXT);
         }
-        let window = window(with_problems(0));
-        let buttons = window.harness.get_all_by_role(Role::Button);
-        let names = buttons.map(|button| button.accesskit_node().label().unwrap());
-        assert!(!names.into_iter().any(|name| name.contains("problem")));
     }
 
     #[test]
-    fn the_button_of_the_problems_is_pressed_once_by_a_click_and_by_a_key_that_is_held() {
-        let mut window = window(with_problems(2));
-        window.click(TWO_PROBLEMS);
-        assert_eq!(window.harness.state().problems_pressed, 1);
-        assert_eq!(window.focused().as_deref(), Some(TWO_PROBLEMS));
-        for (key, count) in [(Key::Space, 2), (Key::Enter, 3)] {
-            for frame in 0..10 {
-                window.harness.input_mut().events.push(egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: frame > 0,
-                    modifiers: Modifiers::NONE,
-                });
-                window.harness.step();
-            }
-            window.harness.key_up(key);
-            window.harness.run();
-            assert_eq!(window.harness.state().problems_pressed, count, "{key:?}");
-        }
-        assert_eq!(window.asked(), []);
-        // The arrows walk from there as from everything else in the pane.
-        window.press(Key::ArrowRight);
-        assert_eq!(window.asked(), [move_to(2)]);
-    }
-
-    #[test]
-    fn tab_goes_from_the_button_of_the_problems_to_the_list_which_has_the_focus_at_first() {
-        let mut window = window_of(with_problems(2), [1440.0, 420.0]);
-        assert_eq!(window.focused().as_deref(), Some("Steps"));
-        window.press(Key::PageDown);
-        window.press(Key::PageDown);
-        assert!(window.button(TWO_PROBLEMS).rect().max.y < BAR);
-        let back = |window: &mut Window| {
+    fn problems_that_leave_the_diff_whole_are_not_told_and_no_button_leads_to_any() {
+        for gaps in [(false, false), (true, true)] {
+            let mut window = window(with_gaps(gaps.0, gaps.1));
+            let told = window.told();
+            let is_told = |text: &str| told.iter().any(|told| told.contains(text));
+            assert_eq!([is_told("Some "), is_told("problem")], [gaps.0, false]);
+            let buttons = window.harness.get_all_by_role(Role::Button);
+            let names = buttons.map(|button| button.accesskit_node().label().unwrap());
+            assert!(!names.into_iter().any(|name| name.contains("problem")));
+            // Nothing stands between the two for the focus either.
             window
                 .harness
                 .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
             window.harness.run();
-        };
-        back(&mut window);
-        assert_eq!(window.focused().as_deref(), Some(TWO_PROBLEMS));
-        // It has come into view, with the line around it.
-        let place = window.button(TWO_PROBLEMS).rect();
-        assert_eq!(window.ring(), Some(place.expand(1.0)));
-        assert!(place.min.y >= BAR && place.max.y <= 312.0, "{place}");
-        window.press(Key::Tab);
-        assert_eq!(window.focused().as_deref(), Some("Steps"));
+            assert_eq!(window.focused().as_deref(), Some(ABOUT));
+            window.press(Key::Tab);
+            assert_eq!(window.focused().as_deref(), Some("Steps"));
+        }
+    }
+
+    #[test]
+    fn a_narrow_pane_has_all_of_what_may_be_missing() {
+        let said = format!("{REFUSED} {CUT_SHORT}");
+        let mut window = window(with_gaps(true, true));
+        let height = window.place_of(&said).height();
+        window.harness.state_mut().steps_width = 200.0;
+        window.harness.run();
+        let place = window.place_of(&said);
+        assert!(
+            place.height() > 1.5 * height && place.max.x <= 176.0,
+            "{place}"
+        );
+        assert!(place.max.y < window.button(ABOUT).rect().min.y);
     }
 
     #[test]
