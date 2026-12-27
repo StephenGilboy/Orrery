@@ -5,6 +5,10 @@
 mod by_hand;
 #[path = "zoom/empty.rs"]
 mod empty;
+#[path = "zoom/hand.rs"]
+mod hand;
+#[path = "zoom/in_and_out.rs"]
+mod in_and_out;
 #[path = "zoom/names.rs"]
 mod names;
 #[path = "zoom/pins.rs"]
@@ -18,7 +22,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use app::look;
-use app::zoom::{Camera, Zoom};
+use app::zoom::{Camera, Pressed, Zoom};
 use by_hand::{Solid, solids};
 use core_rules::model::GroupKind;
 use core_rules::world::World;
@@ -97,7 +101,7 @@ fn shapes_without(zoom: &mut Zoom, pane: Vec2, left_out: &BTreeSet<BlockId>) -> 
     };
     let context = Context::default();
     context.set_fonts(look::fonts());
-    let mut output = context.run_ui(input, |ui| zoom.show(ui, left_out));
+    let mut output = context.run_ui(input, |ui| drop(zoom.show(ui, left_out)));
     let shapes = std::mem::take(&mut output.shapes);
     output.drop_without_applying_deltas();
     shapes.into_iter().skip(1).map(|it| it.shape).collect()
@@ -130,7 +134,7 @@ fn covers(mesh: &Mesh, point: Pos2) -> bool {
 }
 
 fn assert_matches_stored(mut zoom: Zoom, name: &str) {
-    assert_draws(move |ui| zoom.show(ui, &BTreeSet::new()), name);
+    assert_draws(move |ui| drop(zoom.show(ui, &BTreeSet::new())), name);
 }
 
 /// Compares every pixel with the stored image, those that smooth an edge too (FU-0020). What was

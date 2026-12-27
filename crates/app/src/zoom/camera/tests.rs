@@ -144,6 +144,8 @@ fn a_camera_that_shows_nothing_is_not_possible() {
         (50.0, 30.0, f64::INFINITY),
         (50.0, 30.0, 0.0),
         (50.0, 30.0, -1.0),
+        // A move from there would have to work with numbers that are none.
+        (50.0, 30.0, 1e-155),
     ] {
         assert!(!camera(x, y, size).is_possible(), "{x} {y} {size}");
     }
