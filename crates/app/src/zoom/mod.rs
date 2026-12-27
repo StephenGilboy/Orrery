@@ -11,6 +11,7 @@ mod paint;
 mod pins;
 mod scene;
 mod things;
+mod words;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -99,7 +100,14 @@ impl Zoom {
         };
         paint::paint(&painter, scene.pieces);
         let names = &mut self.names;
-        let names = names.write(ui, rect, scene.named, &scene.solids, scene.selected);
+        let names = names.write(
+            ui,
+            rect,
+            scene.named,
+            &scene.solids,
+            scene.selected,
+            &scene.empty,
+        );
         paint::paint(&painter, names);
     }
 }
