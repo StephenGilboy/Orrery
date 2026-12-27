@@ -656,17 +656,17 @@ fn a_double_click_is_one_click() {
     assert_eq!(*hand.zoom.camera(), on(COUNTERPOINT));
 }
 
-/// Four clicks a quarter of a second apart. The last ones are long after the first.
+/// Three clicks a fifth of a second apart. The last one is too long after the first, and would end
+/// the move if it weren't part of a double click with the second.
 #[test]
 fn each_click_of_many_counts_from_the_one_before() {
     let mut hand = on_the_system();
     let at = top_of(&hand, &OF_565, "group:named:antiphon");
-    let mut gone = vec![];
-    for _ in 0..4 {
-        gone.push(hand.clicks(at).gone_into);
-        hand.time += 0.25 - 2.0 * FRAME;
+    for expected in [Some(id("group:named:antiphon")), None, None] {
+        assert_eq!(hand.clicks(at).gone_into, expected);
+        assert!(hand.zoom.is_moving());
+        hand.time += 0.2 - 2.0 * FRAME;
     }
-    assert_eq!(gone, [Some(id("group:named:antiphon")), None, None, None]);
 }
 
 /// The second press of a double click ends the move as soon as it is dragged.
