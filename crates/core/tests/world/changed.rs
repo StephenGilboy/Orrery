@@ -274,5 +274,7 @@ fn sixteen_times_the_files_take_less_than_twenty_eight_times_as_long() {
     let mut ratios: Vec<f64> = (0..11).map(ratio).collect();
     ratios.sort_by(f64::total_cmp);
     let times = ratios[5];
+    // On a machine with far more to do than it can, it was 14 to 22. With one lookup that goes
+    // through a whole list for each File it was 33 to 65.
     assert!(times < 28.0, "{times:.1} times as long");
 }
