@@ -3,6 +3,7 @@ id: CORE-0015
 context: core
 epic: CORE
 title: Views and Tours
+status: done
 type: domain
 wave: 17
 branch: story/CORE-0015-views-and-tours

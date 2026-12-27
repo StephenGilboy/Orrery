@@ -3,7 +3,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Narration, WalkError};
+use super::{Narration, Tour, WalkError};
 use crate::model::{StepContents, StepKey};
 use crate::steps::Steps;
 
@@ -46,11 +46,12 @@ impl Event {
                 Some(EventSubject::Understood(key.clone()))
             }
             EventKind::NarrationSet { key, .. } => Some(EventSubject::Narration(key.clone())),
+            EventKind::TourSet(_) => Some(EventSubject::Tour),
         }
     }
 
     /// Whether it may count though it can't be stored. Only for the Marker, which is a position:
-    /// a mark or a Narration that is shown has to be there after a restart too (D-92).
+    /// a mark, a Narration or a Tour that is shown has to be there after a restart too (D-92).
     pub fn may_go_unkept(&self) -> bool {
         matches!(self.kind, EventKind::MarkerMoved(_))
     }
@@ -65,6 +66,8 @@ pub enum EventSubject {
     Understood(StepKey),
     /// How a Step is explained.
     Narration(StepKey),
+    /// Which Tour there is.
+    Tour,
 }
 
 impl fmt::Display for EventSubject {
@@ -73,6 +76,7 @@ impl fmt::Display for EventSubject {
             Self::Marker => f.write_str("marker"),
             Self::Understood(key) => write!(f, "understood:{key}"),
             Self::Narration(key) => write!(f, "narration:{key}"),
+            Self::Tour => f.write_str("tour"),
         }
     }
 }
@@ -95,6 +99,8 @@ pub enum EventKind {
         /// What was said.
         narration: Narration,
     },
+    /// A Tour was put in place of the one before it.
+    TourSet(Tour),
 }
 
 /// A Step as it was when its Pull request was opened.

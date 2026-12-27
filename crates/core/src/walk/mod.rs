@@ -1,4 +1,5 @@
-//! Where you are in a Pull request, what you have marked Understood and what was explained.
+//! Where you are in a Pull request, what you have marked Understood, what was explained, and
+//! what the Narrator shows on the map.
 //!
 //! What happens is a list of [`Event`]s, and a [`Walkthrough`] is what they add up to. A
 //! [`Command`] is checked against a Walkthrough and gives the next event (D-49, D-82).
@@ -11,6 +12,7 @@ mod event;
 mod narration;
 mod place;
 mod state;
+mod tour;
 mod view;
 
 pub use command::Command;
@@ -19,4 +21,5 @@ pub use event::{Event, EventKind, EventSubject, EventTime, OpenedStep, OpenedSte
 pub use narration::{Narration, NarratorName};
 pub use place::{InnerPath, MapPlace};
 pub use state::{Progress, WalkStep, Walkthrough};
+pub use tour::Tour;
 pub use view::{LitUp, View};

@@ -178,8 +178,8 @@ impl From<CommandError> for Refusal {
             CommandError::Refused(WalkError::UnknownStep(_)) => Reason::UnknownStep,
             CommandError::Refused(WalkError::EmptyNarration) => Reason::NarrationEmpty,
             CommandError::Refused(WalkError::NarrationTooLong { .. }) => Reason::NarrationTooLong,
-            // The others are about stored events.
-            CommandError::Refused(_) => Reason::Failed,
+            // The others are about stored events and Tours, and no message sets a Tour yet.
+            CommandError::Refused(_) | CommandError::NoToursYet => Reason::Failed,
         };
         let words = error.to_string();
         Self { reason, words }
