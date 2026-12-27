@@ -2,15 +2,18 @@
 //! takes.
 //!
 //! ```text
-//! zoom CHECKOUT COMMIT EMPTY_FOLDER frames|window [THING [SIZE]]
+//! zoom CHECKOUT COMMIT EMPTY_FOLDER frames|moving|window [THING [SIZE]]
 //! ```
 //!
 //! `frames` draws without a window and leaves out what the graphics card and its driver do.
+//! `moving` does the same while the camera goes from there to half as near and back, over and over,
+//! 60 frames each way.
 //! `window` opens one, draws without a rest for as long as it is open, and measures all of a frame
 //! but the wait for the screen. What is kept of the checkout goes into the folder, and not where
 //! the app keeps it. THING is an id such as `group:named:fermata`, and the System without one. It
 //! is selected. SIZE is how large it is, and 1 without one: then it fills the pane.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{env, fs};
@@ -30,6 +33,8 @@ const PIXELS_PER_POINT: f32 = 2.0;
 /// How many frames are measured, after so many in which egui makes the letters.
 const FRAMES: usize = 500;
 const FIRST: usize = 20;
+/// In how many frames a moving camera goes one way.
+const WAY: usize = 60;
 
 fn main() -> Result<(), String> {
     let arguments: Vec<_> = env::args().skip(1).collect();
@@ -46,11 +51,12 @@ fn main() -> Result<(), String> {
         ),
         _ => return Err(missing(&["no more than a THING and a SIZE"])),
     };
-    let zoom = open(checkout, commit, data, thing, size)?;
+    let zoom = open(checkout, commit, data, thing.clone(), size)?;
     match how {
-        "frames" => frames(zoom),
+        "frames" => frames(zoom, None),
+        "moving" => frames(zoom, Some((thing, size))),
         "window" => window(zoom)?,
-        _ => return Err(missing(&["frames or window"])),
+        _ => return Err(missing(&["frames, moving or window"])),
     }
     Ok(())
 }
@@ -58,7 +64,9 @@ fn main() -> Result<(), String> {
 /// All that is missing in one text, so that nobody finds it out one by one.
 fn missing(what: &[&str]) -> String {
     let what = what.join(", ");
-    format!("missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER frames|window [THING [SIZE]]")
+    format!(
+        "missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER frames|moving|window [THING [SIZE]]"
+    )
 }
 
 fn text(error: impl ToString) -> String {
@@ -114,7 +122,8 @@ fn count(world: &World) -> String {
     )
 }
 
-fn frames(mut zoom: Zoom) {
+/// Measures frames that stand still, or that move in front of this thing from this size.
+fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>) {
     let context = Context::default();
     context.set_fonts(look::fonts());
     let mut input = RawInput {
@@ -125,9 +134,16 @@ fn frames(mut zoom: Zoom) {
     viewport.native_pixels_per_point = Some(PIXELS_PER_POINT);
     let mut times = [vec![], vec![], vec![]];
     let (mut corners, mut rows) = (0, 0);
-    for _ in 0..FIRST + FRAMES {
+    for frame in 0..FIRST + FRAMES {
+        if let Some((thing, size)) = &moving {
+            let way = (frame % (2 * WAY)).abs_diff(WAY) as f64 / WAY as f64;
+            zoom.look_from(Camera {
+                size: size * (0.5 + 0.5 * way),
+                ..Camera::in_front_of(thing.clone())
+            });
+        }
         let start = Instant::now();
-        let mut output = context.run_ui(input.clone(), |ui| zoom.show(ui));
+        let mut output = context.run_ui(input.clone(), |ui| zoom.show(ui, &BTreeSet::new()));
         let shown = start.elapsed();
         let shapes = std::mem::take(&mut output.shapes);
         let is_text = |it: &&ClippedShape| matches!(it.shape, Shape::Text(_));
@@ -190,7 +206,7 @@ impl App for Window {
     fn ui(&mut self, ui: &mut Ui, frame: &mut Frame) {
         let took = frame.info().cpu_usage;
         self.times.extend(took.map(Duration::from_secs_f32));
-        self.zoom.show(ui);
+        self.zoom.show(ui, &BTreeSet::new());
         ui.ctx().request_repaint();
     }
 

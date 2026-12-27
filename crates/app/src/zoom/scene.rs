@@ -2,15 +2,18 @@
 //! the screen: that is [`super::paint`] alone.
 
 use egui::text::LayoutJob;
-use egui::{Color32, Pos2, Rect};
+use egui::{Color32, Pos2, Rect, Vec2};
+use service::api::StepNumber;
 use service::api::queries::Side;
 use service::world::{Area, BlockId, Changed, FLOOR_DEPTH, FLOOR_WIDTH, Place, Presence, World};
 
 use super::camera::{Camera, Lie, Pane, Point, openness, rounded};
 use super::names::{Named, Of};
+use super::pins::{Pin, Pins};
 use super::things::{Stands, on_the_system, way_to};
 use super::{looks, outline};
 use crate::look;
+use crate::look::pictures::Picture;
 
 /// The line around a floor, and around one in a thing whose code changed.
 const FLOOR_EDGE: f32 = 1.2;
@@ -24,8 +27,16 @@ const LACKING: f32 = 1.5;
 const EDGE_FROM: f64 = 14.0;
 /// A sheet narrower than this has no fold.
 const FOLD_FROM: f64 = 16.0;
+/// A top narrower than this has no sign.
+const SIGN_FROM: f64 = 16.0;
+/// How large the square is that a sign is drawn in, as a part of its top's depth, and how far down
+/// in it the sign has its middle, which lies on that of the top: for a File, and for a Function.
+const SIGN_OF_FILE: [f64; 2] = [1.3, 0.61];
+const SIGN_OF_FUNCTION: [f64; 2] = [1.1, 0.5];
 /// What is narrower isn't drawn.
 const LEAST: f64 = 1.0;
+/// Where a pin stands on a top, as parts of its sides.
+const PIN: [f64; 2] = [0.13, 0.84];
 /// What is so far outside the pane is cut off. It is more than any line is wide.
 const BEYOND: f32 = 8.0;
 
@@ -55,6 +66,16 @@ pub(super) enum Piece {
         width: f32,
         colour: Color32,
     },
+    /// The sign of a File or a Function, in a square that lies on its top.
+    Sign {
+        of: Picture,
+        corner: Pos2,
+        right: Vec2,
+        down: Vec2,
+        colour: Color32,
+    },
+    /// A pin, and how much of it is there.
+    Pin { pin: Pin, there: f32 },
     /// What the name of the selected thing stands on.
     Ground(Rect),
     /// One row of a name, from its upper left corner.
@@ -85,6 +106,7 @@ pub(super) fn scene<'a>(
     camera: &Camera,
     side: Side,
     selected: Option<&'a BlockId>,
+    pins: Pins<'a>,
     pane: &'a Pane,
 ) -> Option<Scene<'a>> {
     let way = way_to(world, &camera.on)?;
@@ -95,6 +117,7 @@ pub(super) fn scene<'a>(
         lies: Lie::all(pane, &places, camera),
         way,
         id: selected,
+        pins,
         pieces: vec![],
         named: vec![],
         selected: None,
@@ -119,6 +142,9 @@ pub(super) fn scene<'a>(
         names: 1.0,
     };
     drawing.floor(lie, Some(0), on_the_system(world), &[], there);
+    let steps = world.groups.iter().flat_map(|group| &group.thing.steps);
+    let steps: Vec<_> = steps.copied().collect();
+    drawing.pin_at_floor(lie, all, &BlockId::system(), &steps, 1.0);
     Some(Scene {
         pieces: drawing.pieces,
         named: drawing.named,
@@ -149,6 +175,7 @@ struct Drawing<'a> {
     lies: Vec<Lie>,
     /// Of the selected thing.
     id: Option<&'a BlockId>,
+    pins: Pins<'a>,
     pieces: Vec<Piece>,
     named: Vec<Named<'a>>,
     selected: Option<Named<'a>>,
@@ -212,6 +239,7 @@ impl<'a> Drawing<'a> {
             }
             if open < 1.0 {
                 self.solid(lie, &it, there.things * (1.0 - open) * beside);
+                self.pin_on_top(lie, &it, there.things * (1.0 - 2.0 * open) * beside);
             }
             if open < 0.5 {
                 self.solids.push(it.silhouette);
@@ -290,6 +318,7 @@ impl<'a> Drawing<'a> {
             &edge,
             there.things * (3.0 * open).min(1.0),
         );
+        let pin = there.things * (2.0 * open - 1.0);
         let there = There {
             things: there.things * (1.7 * open - 0.3).clamp(0.0, 1.0),
             names: there.names * (2.0 * open - 1.0).max(0.0),
@@ -308,6 +337,88 @@ impl<'a> Drawing<'a> {
             Stands::File(_) | Stands::Function(_) => &[],
         };
         self.floor(inside, next, stands.inside(), areas, there);
+        self.pin_at_floor(lie, thing.place, &thing.id, &thing.steps, pin);
+    }
+
+    fn pin_on_top(&mut self, lie: Lie, it: &Seen<'_>, there: f64) {
+        let thing = it.stands.thing();
+        let foot = self.on_thing(lie, thing.place, PIN, thing.place.height);
+        let height = self.on_thing(lie, thing.place, [0.0, 1.0], 0.0)[1]
+            - self.on_thing(lie, thing.place, [0.0, 0.0], 0.0)[1];
+        let pin = self
+            .pins
+            .on_top(&thing.id, &thing.steps, foot, [it.width, height]);
+        self.pin(pin, there);
+    }
+
+    /// At the front left corner of the floor in this place.
+    fn pin_at_floor(
+        &mut self,
+        lie: Lie,
+        at: Place,
+        id: &BlockId,
+        steps: &[StepNumber],
+        there: f64,
+    ) {
+        let foot = self.on_thing(lie, at, [0.0, 1.0], 0.0);
+        self.pin(self.pins.at_floor(id, steps, foot), there);
+    }
+
+    /// Draws it, if any of it is there and in the pane. Names keep off it.
+    fn pin(&mut self, pin: Option<Pin>, there: f64) {
+        let Some(pin) = pin.filter(|_| there > 0.0) else {
+            return;
+        };
+        if !self
+            .pane()
+            .intersects(pin.head.union(Rect::from_min_max(pin.foot, pin.foot)))
+        {
+            return;
+        }
+        let head = pin.head;
+        let outline = [
+            head.left_top(),
+            head.right_top(),
+            head.right_bottom(),
+            pin.foot,
+            head.left_bottom(),
+        ];
+        let outline = outline.map(|at| [at.x.into(), at.y.into()]);
+        self.solids.push(outline.into());
+        let there = there as f32;
+        self.pieces.push(Piece::Pin { pin, there });
+    }
+
+    /// The sign on the top of a File or a Function.
+    fn sign(&mut self, lie: Lie, it: &Seen<'_>, colour: Color32) {
+        let is_gone = false;
+        let (of, [part, down]) = match it.stands {
+            Stands::Group(_) => return,
+            Stands::File(file) => {
+                let kind = file.kind;
+                (Picture::Page { kind, is_gone }, SIGN_OF_FILE)
+            }
+            Stands::Function(_) => (Picture::Block { is_gone }, SIGN_OF_FUNCTION),
+        };
+        if it.width < SIGN_FROM {
+            return;
+        }
+        let place = it.stands.thing().place;
+        let side = part * place.depth;
+        let at = |x: f64, y: f64| {
+            let x = place.x + place.width / 2.0 + (x - 0.5) * side;
+            let y = place.y + place.depth / 2.0 + (y - down) * side;
+            rounded(lie.at(self.pane, [x, y, place.height]))
+        };
+        let corner = at(0.0, 0.0);
+        let piece = Piece::Sign {
+            of,
+            corner,
+            right: at(1.0, 0.0) - corner,
+            down: at(0.0, 1.0) - corner,
+            colour,
+        };
+        self.pieces.push(piece);
     }
 
     /// Whether the shown Commit lacks it.
@@ -327,6 +438,7 @@ impl<'a> Drawing<'a> {
                 width: LACKING,
                 is_dashed: true,
             };
+            self.sign(lie, it, faded(edge.colour, there));
             return self.around(&it.top, &edge, there);
         }
         let mut faces = vec![];
@@ -355,6 +467,7 @@ impl<'a> Drawing<'a> {
             silhouette: it.silhouette.iter().copied().map(rounded).collect(),
             edge: faded(looks::side(fill, 1.0), there),
         });
+        self.sign(lie, it, faded(looks::sign(it.stands), there));
         let (colour, width) = if is_changed {
             (look::CHANGED_EDGE, CHANGED_TOP_EDGE)
         } else if it.width > EDGE_FROM {

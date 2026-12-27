@@ -63,16 +63,22 @@ impl Picture {
         }
     }
 
+    /// The sign in the picture alone, in this colour and in the same place: lines, a tick, `¶` or
+    /// *f*. For something that has a body of its own.
+    pub fn sign(self, corner: Pos2, right: Vec2, down: Vec2, color: Color32) -> Vec<Shape> {
+        let on = Square::new(corner, right, down);
+        match self {
+            Self::Page { kind, .. } => on.sign(kind, color),
+            Self::Block { .. } => on.letter(color).into(),
+        }
+    }
+
     /// The shapes of the picture with its first corner here, its upper edge along `right` and its
     /// left one along `down`. Lines are as thick as its upper edge is long for its size.
     pub fn shapes(self, corner: Pos2, right: Vec2, down: Vec2) -> Vec<Shape> {
-        let on = Square {
-            corner,
-            right: right / SIZE,
-            down: down / SIZE,
-        };
+        let on = Square::new(corner, right, down);
         match self {
-            Self::Page { kind, is_gone } => {
+            Self::Page { is_gone, .. } => {
                 let mut shapes = on.body(&PAGE, FILE, Some(SECONDARY_TEXT), is_gone);
                 let fold = if is_gone {
                     Color32::TRANSPARENT
@@ -81,7 +87,7 @@ impl Picture {
                 };
                 let edge = on.stroke(1.0, SECONDARY_TEXT);
                 shapes.push(Shape::convex_polygon(on.all(&FOLD), fold, edge));
-                shapes.extend(on.sign(kind));
+                shapes.extend(self.sign(corner, right, down, SECONDARY_TEXT));
                 shapes
             }
             Self::Block { is_gone } => {
@@ -91,7 +97,7 @@ impl Picture {
                     (0.0, Color32::WHITE)
                 };
                 let mut shapes = on.body(&rounded(inset), FUNCTION, None, is_gone);
-                shapes.extend(on.letter(letter));
+                shapes.extend(self.sign(corner, right, down, letter));
                 shapes
             }
         }
@@ -107,6 +113,14 @@ struct Square {
 }
 
 impl Square {
+    fn new(corner: Pos2, right: Vec2, down: Vec2) -> Self {
+        Self {
+            corner,
+            right: right / SIZE,
+            down: down / SIZE,
+        }
+    }
+
     fn all(&self, points: &[[f32; 2]]) -> Vec<Pos2> {
         let at = |[x, y]: &[f32; 2]| self.corner + *x * self.right + *y * self.down;
         points.iter().map(at).collect()
@@ -141,8 +155,8 @@ impl Square {
     }
 
     /// Lines for code, a tick for tests and `¶` for paper trail.
-    fn sign(&self, kind: Kind) -> Vec<Shape> {
-        let line = |points: &[[f32; 2]], width| self.line(points, width, SECONDARY_TEXT);
+    fn sign(&self, kind: Kind, color: Color32) -> Vec<Shape> {
+        let line = |points: &[[f32; 2]], width| self.line(points, width, color);
         match kind {
             Kind::Code => [(7.5, 11.0), (10.0, 11.0), (12.5, 9.0)]
                 .map(|(y, end)| line(&[[5.0, y], [end, y]], 1.0))
@@ -152,7 +166,7 @@ impl Square {
                 let bowl = curved([[8.0, 11.3], [4.6, 11.3], [4.6, 6.5], [8.0, 6.5]]);
                 let bowl = self.all(&bowl);
                 vec![
-                    Shape::convex_polygon(bowl, SECONDARY_TEXT, Stroke::NONE),
+                    Shape::convex_polygon(bowl, color, Stroke::NONE),
                     line(&[[7.5, 7.0], [11.5, 7.0]], 1.1),
                     line(&[[8.0, 6.5], [8.0, 13.5]], 1.1),
                     line(&[[10.5, 6.5], [10.5, 13.5]], 1.1),
