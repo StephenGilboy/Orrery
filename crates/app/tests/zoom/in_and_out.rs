@@ -422,6 +422,56 @@ fn the_name_of_the_selected_thing_goes_there_too() {
     assert_eq!(pressed.gone_into, Some(id("group:named:fugue")));
 }
 
+/// Where names and pins are. A name of several rows has all of the room around them, also beside a
+/// short one.
+fn names_and_pins(hand: &Hand) -> Vec<Rect> {
+    let rows = hand.shapes().iter().filter_map(|shape| match shape {
+        Shape::Text(text) => Some(text.visual_bounding_rect().expand(6.0)),
+        _ => None,
+    });
+    let rows: Vec<_> = rows.collect();
+    let both = rows.iter().zip(rows.iter().skip(1));
+    let both = both.filter(|(one, next)| one.intersects(**next));
+    let both = both.map(|(one, next)| one.union(*next));
+    let others = hand.shapes().iter().filter_map(|shape| match shape {
+        Shape::Rect(rect) if rect.rect.size() != PANE => Some(rect.rect.expand(1.0)),
+        Shape::Circle(circle) => Some(circle.visual_bounding_rect()),
+        _ => None,
+    });
+    both.chain(rows.iter().copied()).chain(others).collect()
+}
+
+/// Beside the short second row of a name.
+#[test]
+fn a_name_of_two_rows_has_the_room_beside_the_short_one() {
+    let board = id("file:crates/arpeggio-core/src/board.rs");
+    let camera = Camera {
+        on: board,
+        x: 96.0,
+        y: 42.5,
+        size: 0.96,
+    };
+    let mut hand = hand(&OF_565, camera);
+    let rows: Vec<_> = hand.shapes().iter().filter_map(row_of).collect();
+    let second = rows.iter().position(|(words, _)| words == "22").unwrap();
+    let ((first, above), (_, short)) = (&rows[second - 1], &rows[second]);
+    assert_eq!(first, "function_");
+    let beside = pos2(above.right() - 1.0, short.center().y);
+    assert!(beside.x > short.right() + 5.0);
+    let expected = "function:crates/arpeggio-core/src/board.rs//function_22";
+    assert_eq!(hand.clicks(beside).gone_into, Some(id(expected)));
+}
+
+fn row_of(shape: &Shape) -> Option<(String, Rect)> {
+    match shape {
+        Shape::Text(text) => {
+            let words = text.galley.text().to_owned();
+            Some((words, text.visual_bounding_rect()))
+        }
+        _ => None,
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         failure_persistence: None,
@@ -449,12 +499,7 @@ proptest! {
         };
         let camera = Camera { on, x, y, size };
         let mut hand = hand(&world, camera.clone());
-        let covered: Vec<_> = hand.shapes().iter().filter_map(|shape| match shape {
-            Shape::Text(text) => Some(text.visual_bounding_rect().expand(6.0)),
-            Shape::Rect(rect) if rect.rect.size() != PANE => Some(rect.rect.expand(1.0)),
-            Shape::Circle(circle) => Some(circle.visual_bounding_rect()),
-            _ => None,
-        }).collect();
+        let covered = names_and_pins(&hand);
         let (all, screen) = solids(&world, &camera, PANE);
         let (closed, floors) = by_openness(&world, &all);
         for (x, y) in points {
