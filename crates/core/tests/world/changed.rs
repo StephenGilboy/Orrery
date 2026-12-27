@@ -246,7 +246,7 @@ fn large(files: usize) -> PullRequest {
     };
     let changes: Vec<_> = paths
         .iter()
-        .step_by(5)
+        .step_by(3)
         .map(|at| (at.as_str(), FileStatus::Modified))
         .collect();
     PullRequest::new(commit('b'), commit('e'), &changes)
@@ -265,14 +265,15 @@ fn sixteen_times_the_files_take_less_than_thirty_times_as_long() {
         time
     };
     let (few, many) = (large(625), large(10_000));
-    // The shortest of many runs, by turns, so that a busy moment of the machine is in neither.
+    // Sixteen runs of the few together take about as long as one of the many. So a busy moment of
+    // the machine is as likely to be in the one as in the other, and the shortest of each counts.
     let mut shortest = [Duration::MAX; 2];
-    for _ in 0..15 {
-        shortest[0] = shortest[0].min(time(&few)).min(time(&few));
+    for _ in 0..10 {
+        shortest[0] = shortest[0].min((0..16).map(|_| time(&few)).sum());
         shortest[1] = shortest[1].min(time(&many));
     }
-    let [few, many] = shortest;
-    // It was 20 to 22 times. With one lookup that goes through a whole list for each File it was
-    // 34 to 80, and with a quarter of the Files in place of a sixteenth the two were too near.
-    assert!(many < few * 30, "{few:?}, then {many:?}");
+    let [sixteen_times_few, many] = shortest;
+    let times = 16.0 * many.as_secs_f64() / sixteen_times_few.as_secs_f64();
+    // It was 18 to 21. With one lookup that goes through a whole list for each File it was 33 to 66.
+    assert!(times < 30.0, "{times:.1} times as long");
 }
