@@ -65,7 +65,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 17 | CORE-0014 The whole System in place | CORE-0013 and CORE-0008 merged | yes |
 | 17 | CORE-0015 Views and Tours | CORE-0004 merged | yes |
 | 17 | IDX-0004 The steps inside a Rust Function | CORE-0010 and IDX-0001 merged | yes |
-| 18 | APP-0016 Problems only where they matter | APP-0015 merged | no |
+| 18 | APP-0016 Problems only where they matter | APP-0015 merged | yes |
 | 18 | CORE-0012 Where the steps inside a Function stand | CORE-0011 merged | no |
 | 18 | IDX-0005 The steps inside a TypeScript Function | IDX-0004 and IDX-0003 merged | no |
 | 18 | STO-0003 Groups and Tours in the state file | CORE-0014, CORE-0015 and STO-0002 merged | no |
