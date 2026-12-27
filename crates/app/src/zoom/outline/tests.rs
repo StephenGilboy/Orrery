@@ -63,3 +63,33 @@ fn a_line_is_cut_at_the_rectangle() {
     assert_eq!(cut_line([[-6.0, 5.0], [5.0, -7.0]], to), None);
     assert_eq!(cut_line([[-6.0, 5.0], [-2.0, 7.0]], to), None);
 }
+
+#[test]
+fn a_line_around_an_area_is_as_far_from_each_side() {
+    let around = grown(&SQUARE, 2.0);
+    assert_eq!(
+        around,
+        [[-2.0, -2.0], [12.0, -2.0], [12.0, 12.0], [-2.0, 12.0]]
+    );
+    // Of a slanted one: 2 off its sides, which run 3 to the left on 4 down.
+    let slanted = [[3.0, 0.0], [13.0, 0.0], [10.0, 4.0], [0.0, 4.0]];
+    let around = grown(&slanted, 2.0);
+    for (at, expected) in around.iter().zip([-2.0, -2.0, 6.0, 6.0]) {
+        assert!((at[1] - expected).abs() < 1e-9, "{at:?}");
+    }
+    let off = |[x, y]: Point| ((x - 13.0) * 4.0 + y * 3.0) / 5.0;
+    assert!((off(around[1]) - 2.0).abs() < 1e-9 && (off(around[2]) - 2.0).abs() < 1e-9);
+}
+
+#[test]
+fn the_nearest_point_of_an_outline_is_on_a_side_or_a_corner() {
+    for (from, to) in [
+        ([5.0, -3.0], [5.0, 0.0]),
+        ([14.0, 7.0], [10.0, 7.0]),
+        ([14.0, 13.0], [10.0, 10.0]),
+        ([-1.0, 20.0], [0.0, 10.0]),
+        ([2.0, 5.0], [0.0, 5.0]),
+    ] {
+        assert_eq!(nearest(&SQUARE, from), to);
+    }
+}

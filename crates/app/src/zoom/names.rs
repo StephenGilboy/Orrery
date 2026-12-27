@@ -119,8 +119,14 @@ impl Names {
 
     /// The names that find room, given from the back to the front, and what is said on the empty
     /// floors. They keep off the solids. What each name belongs to is put on the scene's `hits`,
-    /// but for that of an area.
-    pub(super) fn write(&mut self, ui: &Ui, pane: Rect, scene: &mut Scene<'_>) -> Vec<Piece> {
+    /// but for that of an area. Of the hovered thing the name looks for room before the others.
+    pub(super) fn write(
+        &mut self,
+        ui: &Ui,
+        pane: Rect,
+        scene: &mut Scene<'_>,
+        hovered: Option<&BlockId>,
+    ) -> Vec<Piece> {
         let Scene {
             named,
             selected,
@@ -136,9 +142,10 @@ impl Names {
         let lines = empty.iter().filter_map(|it| on_empty(ui, it, &mut room));
         let mut pieces: Vec<_> = lines.collect();
         named.sort_by_key(|it| match it.of {
-            Of::Thing(_) if it.is_changed() => 0,
-            Of::Thing(_) => 1,
-            Of::Area(_) => 2,
+            Of::Thing(stands) if hovered == Some(&stands.thing().id) => 0,
+            Of::Thing(_) if it.is_changed() => 1,
+            Of::Thing(_) => 2,
+            Of::Area(_) => 3,
         });
         for it in named {
             let name = self.one(ui, it, &mut room);
@@ -198,9 +205,8 @@ impl Names {
     /// ground that it stands on.
     fn selected(&mut self, ui: &Ui, pane: Rect, it: &Named<'_>) -> Option<(Rect, Vec<Piece>)> {
         let text = match it.of {
-            Of::Thing(Stands::File(file)) => file.path.to_string(),
-            Of::Thing(Stands::Function(function)) => function.name.to_string(),
-            of => self.text(of),
+            Of::Thing(stands) => whole(stands),
+            of @ Of::Area(_) => self.text(of),
         };
         let signs = self.signs(ui, &text);
         let size = SIZES[0];
@@ -258,6 +264,15 @@ impl Names {
             end: width('…').unwrap_or_default(),
             goes_on: name.chars().nth(shown).is_some(),
         }
+    }
+}
+
+/// The whole name of a thing.
+pub(super) fn whole(stands: Stands<'_>) -> String {
+    match stands {
+        Stands::Group(group) => group.name.clone(),
+        Stands::File(file) => file.path.to_string(),
+        Stands::Function(function) => function.name.to_string(),
     }
 }
 
