@@ -244,7 +244,7 @@ fn the_functions_of_a_file_outside_the_diff_are_in_whatever_commit_has_the_file(
         let file = the_file(&read_me(commit('b', FILE, base), commit('e', FILE, head)));
         assert_eq!(names(&file), [("a", Presence::InBoth)]);
     }
-    // Left out of the Diff with a Problem.
+    // The app makes no such File: one that is left out with a Problem is in no Snapshot either.
     let nothing = |digit| snapshot(digit, &[("workers/x", "x")], &[]);
     let file = the_file(&read_me(commit('b', FILE, &rows), nothing('e')));
     assert_eq!(names(&file), [("a", Presence::OnlyBase)]);

@@ -246,15 +246,15 @@ fn large(files: usize) -> PullRequest {
     };
     let changes: Vec<_> = paths
         .iter()
-        .step_by(10)
+        .step_by(5)
         .map(|at| (at.as_str(), FileStatus::Modified))
         .collect();
     PullRequest::new(commit('b'), commit('e'), &changes)
 }
 
 #[test]
-fn four_times_the_files_take_less_than_ten_times_as_long() {
-    let shortest = |of: &PullRequest| -> Duration {
+fn sixteen_times_the_files_take_less_than_thirty_times_as_long() {
+    let shortest = |of: &PullRequest, runs: u32| -> Duration {
         let time = |_| {
             let start = Instant::now();
             let world = of.world().unwrap();
@@ -265,10 +265,11 @@ fn four_times_the_files_take_less_than_ten_times_as_long() {
             );
             time
         };
-        (0..3).map(time).min().unwrap()
+        (0..runs).map(time).min().unwrap()
     };
-    let (quarter, whole) = (large(2_500), large(10_000));
-    let (quarter, whole) = (shortest(&quarter), shortest(&whole));
-    // Were it the square, it would be sixteen times.
-    assert!(whole < quarter * 10, "{quarter:?}, then {whole:?}");
+    let (few, many) = (large(625), large(10_000));
+    let (few, many) = (shortest(&few, 30), shortest(&many, 5));
+    // It was 20 to 22 times. With one lookup that goes through a whole list for each File it was
+    // 53 to 72, and with a quarter of the Files in place of a sixteenth the two were too near.
+    assert!(many < few * 30, "{few:?}, then {many:?}");
 }
