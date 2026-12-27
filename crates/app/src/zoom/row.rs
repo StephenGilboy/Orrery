@@ -4,7 +4,7 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use egui::accesskit::Role;
+use egui::accesskit::{Role, Toggled};
 use egui::{Color32, Rect, Response, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::queries::Side;
 use service::world::BlockId;
@@ -123,6 +123,10 @@ pub(super) fn show(
         let place = Rect::from_min_size(pos2(left, bottom), vec2(wide, draw::SMALL));
         let look = if of == side { Look::On } else { Look::Other };
         let pressed = draw::small_button(&mut part_of(ui, place, name), name, look);
+        let is_shown = Toggled::from(of == side);
+        ui.ctx().accesskit_node_builder(pressed.id, |node| {
+            node.set_toggled(is_shown);
+        });
         if pressed.clicked() {
             chosen = Some(Chosen::Side(of));
         }

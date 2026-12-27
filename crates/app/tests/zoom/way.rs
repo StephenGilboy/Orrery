@@ -1,6 +1,6 @@
 //! The row above the map: the way there, and which Commit is shown.
 
-use egui::accesskit::{Action, ActionRequest, Live, NodeId, Role, TreeId};
+use egui::accesskit::{Action, ActionRequest, Live, NodeId, Role, Toggled, TreeId};
 use egui::{Event, Key};
 
 use super::hand::Hand;
@@ -463,6 +463,14 @@ fn the_shown_commit_is_filled() {
             })
         };
         assert!(is_filled(shown) && !is_filled(other), "{shown}");
+        // And a reader hears it.
+        let toggled = |name| {
+            let mut nodes = hand.tree().nodes.iter();
+            let button = nodes.find(|(_, node)| node.label() == Some(name));
+            button.unwrap().1.toggled()
+        };
+        assert_eq!(toggled(shown), Some(Toggled::True));
+        assert_eq!(toggled(other), Some(Toggled::False));
     }
 }
 
@@ -484,4 +492,27 @@ fn a_part_with_the_focus_has_a_ring() {
     hand.types(Key::Tab);
     hand.waits();
     assert_eq!(rings(&hand), 1);
+}
+
+/// Also while the way before it gets shorter, as Claude may make it.
+#[test]
+fn a_button_keeps_the_focus_when_the_way_changes() {
+    let mut hand = hand(&OF_565, on(&claims()), PANE);
+    let focused = |hand: &Hand| {
+        let tree = hand.tree();
+        let mut nodes = tree.nodes.iter();
+        let (_, node) = nodes.find(|(id, _)| *id == tree.focus).unwrap();
+        node.label().map(str::to_owned)
+    };
+    // Past the four parts and `Before`.
+    for _ in 0..6 {
+        hand.types(Key::Tab);
+        hand.waits();
+    }
+    assert_eq!(focused(&hand).as_deref(), Some("After"));
+    hand.zoom.look_from(on_system());
+    hand.waits();
+    hand.waits();
+    assert_eq!(names(&hand).len(), 3);
+    assert_eq!(focused(&hand).as_deref(), Some("After"));
 }

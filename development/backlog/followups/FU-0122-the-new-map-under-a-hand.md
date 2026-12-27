@@ -10,6 +10,8 @@ Nobody has moved the new map with a hand yet, and no screen reader has read it. 
 - Whether a move feels right, also with less motion asked for in the System Settings.
 - Whether VoiceOver says by itself where you are after each move, and goes in with a press on an item.
 
+Two things nobody would miss until then: APP-0021 calls `Zoom::show_way` above `Zoom::show`, and `Zoom::reduce_motion` with `zoom::wants_less_motion()`, which only the example does today.
+
 It waits because a window can only open on the Mac mini once Stephen has unlocked it.
 
 What settles it: `zoom CHECKOUT COMMIT EMPTY_FOLDER walk`, which opens a window with the map and the way there above it, by hand and once with VoiceOver, before APP-0021 puts the map in Orrery.

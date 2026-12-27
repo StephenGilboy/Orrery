@@ -11,6 +11,7 @@ model_tier: top
 paths:
   - "crates/app/src/zoom/**"
   - "crates/app/src/lib.rs"
+  - "crates/app/src/panels/draw.rs"
   - "crates/app/Cargo.toml"
   - "crates/app/examples/**"
   - "crates/app/tests/**"

@@ -61,6 +61,9 @@ fn main() -> Result<(), String> {
         "frames" => frames(zoom, None, false),
         "told" => frames(zoom, None, true),
         "moving" => frames(zoom, Some((thing, size)), false),
+        "journey" if thing == BlockId::system() => {
+            return Err(missing(&["a THING to go into"]));
+        }
         "journey" => journey(zoom, &thing),
         "walk" => window(zoom, true)?,
         "window" => window(zoom, false)?,
