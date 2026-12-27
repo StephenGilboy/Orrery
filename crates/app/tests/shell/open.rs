@@ -1,14 +1,15 @@
 //! The window with a Pull request open: its bar and its three panes together.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use app::panels::DiffAsk;
+use app::panels::{AskedLines, DiffAsk};
 use core_rules::map::{BlockState, PackageState, PlateName, Scene};
 use egui::Key;
 use egui::accesskit::Role;
 use service::api::commands::CommandError;
 use service::api::queries::ReadError;
-use service::api::{Command, DiffGaps, Extent, PullRequestState};
+use service::api::{Command, DiffGaps, PullRequestState};
 use service::open::OpenedPullRequest;
 
 use super::answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565};
@@ -101,7 +102,6 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
     window.tab_to("Map");
     window.press(Key::PageDown);
     window.press(Key::Space);
-    window.serve_diff();
     assert!(window.tells("Showing 1 of 2 changes"));
     window.assert_matches_stored("window");
 }
@@ -566,15 +566,8 @@ mod one_change {
         assert!(
             window.tells("function claims_for_routed") && !window.tells("function claims_for_call")
         );
-        let asked = window.panes_asked();
-        let [PaneAsk::Part(ask)] = &asked[..] else {
-            panic!("one diff is asked for: {asked:?}")
-        };
-        let hidden: Vec<_> = ask.hidden.iter().map(ToString::to_string).collect();
-        assert!(
-            hidden.len() == 1 && hidden[0].ends_with("claims_for_call"),
-            "{hidden:?}"
-        );
+        // The lines of both are there already.
+        assert_eq!(window.panes_asked(), []);
         window.press(Key::ArrowRight);
         window.press(Key::Space);
         assert_shown(&window, [false, false]);
@@ -645,7 +638,10 @@ mod one_change {
             let mut window = on_call();
             // So low that not all of a change fits.
             window.resize([1440.0, 420.0]);
-            window.panes_asked();
+            // With the whole File each choice is read anew.
+            window.tab_to("Whole file");
+            window.press(Key::Space);
+            window.serve_diff();
             window.click("Previous change");
             window.tab_to("Map");
             if fails {
@@ -761,32 +757,35 @@ fn one_that_took_the_place_of_another_has_its_own_panes() {
 fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() {
     let long = Making::of(vec![Made::counted("src/long.rs", 1, 200)]);
     let mut window = with(&long.state());
-    let extents = |window: &mut Window| -> Vec<Extent> {
+    let whole = AskedLines::WholeFile {
+        hidden: BTreeSet::new(),
+    };
+    let lines = |window: &mut Window| -> Vec<AskedLines> {
         let asked = window.panes_asked().into_iter();
-        let extents = asked.filter_map(|ask| match ask {
-            PaneAsk::Diff(..) => Some(Extent::Context),
-            PaneAsk::Part(ask) => Some(ask.extent),
+        let lines = asked.filter_map(|ask| match ask {
+            PaneAsk::Diff(..) => Some(AskedLines::ByChange),
+            PaneAsk::Part(ask) => Some(ask.lines),
             PaneAsk::Walk(..) => None,
         });
-        extents.collect()
+        lines.collect()
     };
     let answer = |window: &mut Window, making: &Making| {
         let (id, diff) = (making.state().id().clone(), making.diff(1));
-        for extent in [Extent::Context, Extent::WholeFile] {
+        for lines in [AskedLines::ByChange, whole.clone()] {
             let asked = DiffAsk {
-                extent,
+                lines,
                 ..wanted(&id, 1)
             };
             let diff = diff.clone();
             window.answer(move |shell, _| shell.read(&asked, Ok(diff)));
         }
     };
-    assert_eq!(extents(&mut window), [Extent::Context]);
+    assert_eq!(lines(&mut window), [AskedLines::ByChange]);
     answer(&mut window, &long);
     window.tab_to("Whole file");
     window.press(Key::Space);
     window.press(Key::PageDown);
-    assert_eq!(extents(&mut window), [Extent::WholeFile]);
+    assert_eq!(lines(&mut window), std::slice::from_ref(&whole));
     answer(&mut window, &long);
     assert!(!window.tells("file src/long.rs"));
 
@@ -795,7 +794,7 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     let mut other = Making::of(vec![Made::counted("src/other.rs", 1, 200)]);
     other.head = 'c';
     window.pull_request(asked, Ok(other.state()));
-    assert_eq!(extents(&mut window), [Extent::WholeFile]);
+    assert_eq!(lines(&mut window), std::slice::from_ref(&whole));
     answer(&mut window, &other);
     assert!(window.is_ticked("Whole file"));
     assert!(window.tells("file src/other.rs"));

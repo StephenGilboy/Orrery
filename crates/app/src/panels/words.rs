@@ -88,6 +88,9 @@ pub(super) fn missing(added: LineCount, removed: LineCount) -> String {
     format!("Lines are missing here: {lines}. This step has more than can be shown at once.")
 }
 
+/// Under a change that adds no line and removes none.
+pub(super) const NO_LINE: &str = "No line of it changed.";
+
 /// After the words of a change or a path whose Block is selected.
 pub(super) const SELECTED: &str = ", selected on the map";
 

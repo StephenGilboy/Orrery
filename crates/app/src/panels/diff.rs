@@ -134,7 +134,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
     );
     let below = room.with_min_y(end.min(room.max.y));
     let mut marked = Vec::new();
-    if let Read::Done(..) = diff.diff {
+    if let Read::Done { .. } = diff.diff {
         marked = lines(
             diff,
             &mut fonts.code,
@@ -206,18 +206,22 @@ fn lines(
         pane.keep_place();
     }
     let mut marked = Vec::new();
-    let Read::Done(diff, hidden) = &pane.diff else {
+    let Read::Done { diff, is_by_change } = &pane.diff else {
         return marked;
     };
     let fitted = pane.rows.take().filter(|_| is_fitted);
     let mut fitted = fitted.unwrap_or_else(|| {
         let columns = Columns::new(&ui, letters, diff, pane.choice.is_there(), room.width());
         let mut measure = |c| letters.width(&ui, c);
+        let shown = rows::Shown {
+            hidden: pane.choice.hidden(),
+            is_by_change: *is_by_change,
+        };
         Fitted {
             columns,
             pixels_per_point,
             height: room.height(),
-            rows: Rows::new(diff, hidden, columns.widths, LETTERS, &mut measure),
+            rows: Rows::new(diff, shown, columns.widths, LETTERS, &mut measure),
         }
     });
     fitted.height = room.height();

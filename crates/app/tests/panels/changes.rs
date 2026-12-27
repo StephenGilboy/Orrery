@@ -1,10 +1,11 @@
 //! What the service would answer about a Pull request that is open.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use app::panels::DiffAsk;
-use core_rules::change::lines::{Extent, changes_in, diff_lines, why_no_hunks};
+use app::panels::{AskedLines, DiffAsk};
+use core_rules::change::lines::{
+    Extent, changes_in, diff_lines, diff_lines_by_change, why_no_hunks,
+};
 use core_rules::steps::StepNumber;
 use core_rules::walk::{Command, EventTime};
 use service::api::queries::{FileDiff, FileLines, StepDiff};
@@ -13,8 +14,7 @@ use service::api::{PullRequestId, PullRequestState};
 use super::answers::{Making, path};
 
 impl Making {
-    /// What the service reads for a Step of this, with nothing hidden and three lines around
-    /// each change.
+    /// What the service reads for a Step of this, with the lines of each change by themselves.
     pub fn diff(&self, number: u32) -> StepDiff {
         self.answer(&wanted(self.state().id(), number))
     }
@@ -39,10 +39,15 @@ impl Making {
                         lines.map(|line| format!("{line}\n")).collect::<String>()
                     };
                     let (base, head) = (text('+'), text('-'));
-                    let changes = changes_in(file).into_iter().map(|change| change.id);
-                    let hidden = changes.filter(|id| wanted.hidden.contains(id)).collect();
                     let (base, head) = (base.as_bytes(), head.as_bytes());
-                    let runs = diff_lines(file, base, head, &hidden, wanted.extent);
+                    let runs = match &wanted.lines {
+                        AskedLines::ByChange => diff_lines_by_change(file, base, head),
+                        AskedLines::WholeFile { hidden } => {
+                            let changes = changes_in(file).into_iter().map(|change| change.id);
+                            let own = changes.filter(|id| hidden.contains(id)).collect();
+                            diff_lines(file, base, head, &own, Extent::WholeFile)
+                        }
+                    };
                     FileLines::Runs(runs.unwrap())
                 }
             };
@@ -67,8 +72,7 @@ pub fn wanted(of: &PullRequestId, number: u32) -> DiffAsk {
     DiffAsk {
         of: of.clone(),
         step: step(number),
-        hidden: BTreeSet::new(),
-        extent: Extent::Context,
+        lines: AskedLines::ByChange,
     }
 }
 

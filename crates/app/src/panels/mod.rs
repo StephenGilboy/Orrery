@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
-use service::api::{Command, Extent, PullRequestId, PullRequestState, changes_in};
+use service::api::{Command, PullRequestId, PullRequestState, changes_in};
 use service::map::BlockId;
 use service::steps::StepNumber;
 
@@ -53,10 +53,21 @@ pub struct DiffAsk {
     pub of: PullRequestId,
     /// Which of its Steps.
     pub step: StepNumber,
-    /// The changes of the Step that are hidden (D-73).
-    pub hidden: BTreeSet<BlockId>,
-    /// How much is shown around a change.
-    pub extent: Extent,
+    /// Which lines of its Files.
+    pub lines: AskedLines,
+}
+
+/// Which lines of a Step the panes ask for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskedLines {
+    /// Those of each change by itself, all changes. The panes leave out the hidden ones, so
+    /// nothing is read anew when one is hidden or shown (D-130).
+    ByChange,
+    /// Every line of each File.
+    WholeFile {
+        /// The changes of the Step that are not marked in it (D-73).
+        hidden: BTreeSet<BlockId>,
+    },
 }
 
 /// The two panes of one Pull request.
@@ -168,8 +179,12 @@ struct Going {
 enum Read {
     #[default]
     Waiting,
-    /// The diff, and what is hidden in it.
-    Done(StepDiff, BTreeSet<BlockId>),
+    /// The diff.
+    Done {
+        diff: StepDiff,
+        /// Whether its lines are by change, and not those of whole Files.
+        is_by_change: bool,
+    },
     /// Why it can't be read.
     Failed(String),
 }
@@ -182,9 +197,16 @@ impl DiffPane {
         }
     }
 
+    /// Makes the rows anew, and maybe reads others, for another choice of what is shown.
+    fn follow_choice(&mut self) {
+        self.keep_place();
+        self.rows = None;
+        self.is_due = true;
+    }
+
     /// Takes note of what is at the top, before the rows are others.
     fn keep_place(&mut self) {
-        let (Read::Done(diff, _), Some(fitted)) = (&self.diff, &self.rows) else {
+        let (Read::Done { diff, .. }, Some(fitted)) = (&self.diff, &self.rows) else {
             return;
         };
         if self.kept.is_none() {
@@ -266,6 +288,8 @@ impl Panes {
             self.diff.choice = Choice::all_of(&self.state);
             self.diff.target = None;
             self.diff.kept = None;
+            // The Step can be the one that was drawn, if you left it and came back since then.
+            self.diff.rows = None;
             self.diff.scroll.back_to_top();
             self.diff.is_due = true;
         }
@@ -300,7 +324,7 @@ impl Panes {
     /// going (D-117). Nothing happens if it is none of the Step, or the only one.
     pub fn switch(&mut self, change: &BlockId) {
         self.diff.choice.switch(change);
-        self.diff.is_due = true;
+        self.diff.follow_choice();
     }
 
     /// Goes to the lines of the Block that you selected on the map, if it is a File or a Function
@@ -365,7 +389,10 @@ impl Panes {
             self.diff.is_reading = false;
             self.diff.keep_place();
             self.diff.diff = match answer {
-                Ok(diff) => Read::Done(diff, wanted.hidden.clone()),
+                Ok(diff) => Read::Done {
+                    diff,
+                    is_by_change: wanted.lines == AskedLines::ByChange,
+                },
                 Err(error) => Read::Failed(error.to_string()),
             };
             self.diff.rows = None;
@@ -452,7 +479,8 @@ impl Panes {
     }
 
     /// Draws the diff of the current Step in all the room there is, and takes its keys. It asks
-    /// for the diff when the Step is another one or another choice of its changes is shown.
+    /// for the diff when the Step is another one, and with the whole File also when another choice
+    /// of its changes is shown.
     ///
     /// What stands for the Block that is selected on the map is marked. Gives the Block of the
     /// change that `Next change` or `Previous change` went to.
@@ -466,7 +494,7 @@ impl Panes {
         self.ask_if_due(ask);
         for key in keys(ui, &self.diff.stops) {
             // Before the diff is there, a key would scroll it when it comes.
-            if !self.walks(key, ask) && matches!(self.diff.diff, Read::Done(..)) {
+            if !self.walks(key, ask) && matches!(self.diff.diff, Read::Done { .. }) {
                 self.diff.keys.push(key);
             }
         }
@@ -480,14 +508,19 @@ impl Panes {
             let pane = &mut self.diff;
             match press {
                 Pressed::Again => pane.asked = None,
-                Pressed::Switch(id) => pane.switch(&id),
+                Pressed::Switch(id) => {
+                    pane.switch(&id);
+                    pane.follow_choice();
+                }
                 Pressed::All => {
                     pane.choice.show_all();
                     pane.target = None;
+                    pane.follow_choice();
                 }
                 Pressed::Only(id) => {
                     pane.choice.show_only(&id);
                     pane.target = Some(Target::Change(id.clone()));
+                    pane.follow_choice();
                     went_to = Some(id);
                 }
                 Pressed::WholeFile => pane.is_whole_file = !pane.is_whole_file,
@@ -509,11 +542,11 @@ impl Panes {
         let wanted = DiffAsk {
             of: self.state.id().clone(),
             step: self.state.walkthrough.marker(),
-            hidden: self.diff.choice.hidden().clone(),
-            extent: if self.diff.is_whole_file {
-                Extent::WholeFile
+            lines: if self.diff.is_whole_file {
+                let hidden = self.diff.choice.hidden().clone();
+                AskedLines::WholeFile { hidden }
             } else {
-                Extent::Context
+                AskedLines::ByChange
             },
         };
         let asked = self.diff.asked.as_ref();
@@ -522,7 +555,7 @@ impl Panes {
         }
         // The lines of another choice stay until there are others, those of another Step don't.
         let is_of_the_step = asked.is_some_and(|asked| asked.step == wanted.step);
-        if !is_of_the_step || !matches!(self.diff.diff, Read::Done(..)) {
+        if !is_of_the_step || !matches!(self.diff.diff, Read::Done { .. }) {
             self.diff.diff = Read::Waiting;
             self.diff.rows = None;
         }

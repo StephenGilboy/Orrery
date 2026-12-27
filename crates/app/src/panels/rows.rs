@@ -6,9 +6,10 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::ptr;
 
 use service::api::queries::{FileDiff, FileLines, StepDiff};
-use service::api::{ChangeInFile, ChangedPart, DiffLine, LineCount, LineMark, NoHunks};
+use service::api::{ChangeInFile, ChangedPart, DiffLine, LineCount, LineRun, NoHunks};
 use service::map::BlockId;
 
 use super::words;
@@ -43,6 +44,8 @@ pub(super) enum Item {
         run: usize,
         line: usize,
     },
+    /// Says that a change has no line.
+    Unchanged { file: usize, change: usize },
     /// Says that the line above has no newline at its end.
     NoNewline,
     /// Between two runs, where lines are left out.
@@ -84,6 +87,16 @@ pub(super) struct Widths {
     pub other: f32,
 }
 
+/// What is shown of a diff.
+#[derive(Clone, Copy)]
+pub(super) struct Shown<'a> {
+    /// The changes without lines.
+    pub hidden: &'a BTreeSet<BlockId>,
+    /// Whether the diff has its lines by change, so that they stand right under each. Otherwise
+    /// those of a File stand once below all its changes.
+    pub is_by_change: bool,
+}
+
 /// All rows of a Step.
 pub(super) struct Rows {
     /// Each item with its first row.
@@ -94,6 +107,8 @@ pub(super) struct Rows {
     changes: Vec<usize>,
     /// For each File whether the carriage returns at the ends of its lines are left out.
     is_windows: Vec<bool>,
+    /// Whether each line stands under its change.
+    pub is_by_change: bool,
 }
 
 impl Rows {
@@ -102,7 +117,7 @@ impl Rows {
     /// are missing, but for those of the hidden changes.
     pub(super) fn new(
         diff: &StepDiff,
-        hidden: &BTreeSet<BlockId>,
+        shown: Shown<'_>,
         widths: Widths,
         letters: usize,
         measure: &mut dyn FnMut(char) -> Option<f32>,
@@ -112,6 +127,7 @@ impl Rows {
             starts: Vec::new(),
             changes: Vec::new(),
             is_windows: diff.files.iter().map(is_windows).collect(),
+            is_by_change: shown.is_by_change,
         };
         let mut sizes = Sizes::new(measure);
         let mut left = Some(letters);
@@ -136,16 +152,34 @@ impl Rows {
                 words::read_in_part(true).len()
             };
             left = left.map(|left| left.saturating_sub(paths + names + in_part));
+            let is_shown = |change: &ChangeInFile| !shown.hidden.contains(&change.id);
+            // Which runs stand under each change.
+            let under = if shown.is_by_change {
+                runs_by_change(its)
+            } else {
+                Vec::new()
+            };
             let is_missing = match &its.lines {
                 FileLines::NoHunks(_) => false,
                 FileLines::TooMuch => true,
-                // Every change of it is hidden.
-                FileLines::Runs(runs) if runs.is_empty() => false,
                 FileLines::Runs(runs) => {
-                    let lines = runs.iter().flat_map(|run| &run.lines);
-                    let cost = lines.map(|line| line.text.len().saturating_add(LINE)).sum();
-                    left = left.and_then(|left| left.checked_sub(cost));
-                    left.is_none()
+                    let given: Vec<&LineRun> = if shown.is_by_change {
+                        let own = its.changes.iter().zip(&under);
+                        let own = own.filter(|(change, _)| is_shown(change));
+                        let own = own.filter_map(|(_, own)| runs.get(own.clone()));
+                        own.flatten().collect()
+                    } else {
+                        runs.iter().collect()
+                    };
+                    let mut lines = given.into_iter().flat_map(|run| &run.lines).peekable();
+                    // Without a line that is to be shown nothing is missing.
+                    if lines.peek().is_none() {
+                        false
+                    } else {
+                        let cost = lines.map(|line| line.text.len().saturating_add(LINE)).sum();
+                        left = left.and_then(|left| left.checked_sub(cost));
+                        left.is_none()
+                    }
                 }
             };
             if happened.is_some() {
@@ -159,12 +193,29 @@ impl Rows {
                 };
                 rows.push(diff, item, widths, &mut sizes);
             }
-            for change in 0..its.changes.len() {
+            for (change, that) in its.changes.iter().enumerate() {
                 rows.changes.push(rows.items.len());
                 rows.push(diff, Item::Change { file, change }, widths, &mut sizes);
+                if !is_shown(that) {
+                    continue;
+                }
+                if !has_lines(that) {
+                    let item = Item::Unchanged { file, change };
+                    rows.push(diff, item, widths, &mut sizes);
+                } else if let Some(own) = under.get(change).filter(|_| !is_missing) {
+                    rows.push_runs(diff, file, own.clone(), widths, &mut sizes);
+                }
             }
             if is_missing {
-                rows.push(diff, missing(file, its, hidden), widths, &mut sizes);
+                // A hidden change misses nothing.
+                if its
+                    .changes
+                    .iter()
+                    .any(|its| is_shown(its) && has_lines(its))
+                {
+                    let item = missing(file, its, shown.hidden);
+                    rows.push(diff, item, widths, &mut sizes);
+                }
                 continue;
             }
             match &its.lines {
@@ -172,24 +223,39 @@ impl Rows {
                     let item = Item::NoLines(file, *reason);
                     rows.push(diff, item, widths, &mut sizes);
                 }
-                FileLines::TooMuch => {}
-                FileLines::Runs(runs) => {
-                    for (run, lines) in runs.iter().enumerate() {
-                        if run > 0 {
-                            rows.push(diff, Item::Gap, widths, &mut sizes);
-                        }
-                        for (line, its) in lines.lines.iter().enumerate() {
-                            let item = Item::Line { file, run, line };
-                            rows.push(diff, item, widths, &mut sizes);
-                            if !its.has_newline {
-                                rows.push(diff, Item::NoNewline, widths, &mut sizes);
-                            }
-                        }
-                    }
+                FileLines::Runs(runs) if !shown.is_by_change => {
+                    rows.push_runs(diff, file, 0..runs.len(), widths, &mut sizes);
                 }
+                FileLines::Runs(_) | FileLines::TooMuch => {}
             }
         }
         rows
+    }
+
+    /// Adds the lines of these runs of a File, with a gap between two.
+    fn push_runs(
+        &mut self,
+        diff: &StepDiff,
+        file: usize,
+        runs: Range<usize>,
+        widths: Widths,
+        sizes: &mut Sizes<'_>,
+    ) {
+        let Some(FileLines::Runs(all)) = diff.files.get(file).map(|file| &file.lines) else {
+            return;
+        };
+        let its = all.iter().enumerate().take(runs.end).skip(runs.start);
+        for (run, lines) in its {
+            if run > runs.start {
+                self.push(diff, Item::Gap, widths, sizes);
+            }
+            for (line, its) in lines.lines.iter().enumerate() {
+                self.push(diff, Item::Line { file, run, line }, widths, sizes);
+                if !its.has_newline {
+                    self.push(diff, Item::NoNewline, widths, sizes);
+                }
+            }
+        }
     }
 
     fn push(&mut self, diff: &StepDiff, item: Item, widths: Widths, sizes: &mut Sizes<'_>) {
@@ -244,17 +310,15 @@ impl Rows {
         })
     }
 
-    /// The first row of the first line of this change, or that of the path of its File if it has
-    /// no line. None if no File has it.
+    /// The first row of the first changed line of this change, or its own first row if none is
+    /// shown. None if no File has it.
     pub(super) fn first_of(&self, diff: &StepDiff, id: &BlockId) -> Option<usize> {
-        let mut files = diff.files.iter();
-        let file = files.position(|file| file.changes.iter().any(|change| change.id == *id))?;
-        let its = self.items.iter();
-        let mut its = its.skip_while(|(_, item)| *item != Item::Path(file));
-        let (path, _) = its.next()?;
-        let mut its = its.take_while(|(_, item)| !matches!(item, Item::Path(_)));
-        let line = its.find(|(_, item)| line(diff, *item).and_then(change_of) == Some(id));
-        Some(line.map_or(*path, |(line, _)| *line))
+        let mut its = self.items.iter();
+        let own = its.find(|(_, item)| change_at(diff, *item) == Some(id));
+        let (own, _) = *own?;
+        let line =
+            its.find(|(_, item)| line(diff, *item).and_then(|line| line.mark.change()) == Some(id));
+        Some(line.map_or(own, |(line, _)| *line))
     }
 
     /// The first row of the path of the File with this Block, or for one of a Function that of its
@@ -264,7 +328,8 @@ impl Rows {
         let own = its.find(|(_, item)| is_of(diff, *item, id));
         let (own, item) = *own?;
         let mut its = self.items.iter();
-        let line = its.find(|(_, item)| line(diff, *item).and_then(change_of) == Some(id));
+        let line =
+            its.find(|(_, item)| line(diff, *item).and_then(|line| line.mark.change()) == Some(id));
         let is_path = matches!(item, Item::Path(_));
         Some(line.filter(|_| !is_path).map_or(own, |(line, _)| *line))
     }
@@ -304,6 +369,7 @@ impl Rows {
         match item {
             Item::Space | Item::Gap => "".into(),
             Item::NoNewline => words::NO_NEWLINE.into(),
+            Item::Unchanged { .. } => words::NO_LINE.into(),
             Item::Path(file) => {
                 let file = diff.files.get(file);
                 file.map_or("", |file| file.path.as_str()).into()
@@ -338,6 +404,43 @@ impl Rows {
             }
         }
     }
+}
+
+/// Which runs each change of a File has, in a diff by change. They are in the order of the changes.
+fn runs_by_change(file: &FileDiff) -> Vec<Range<usize>> {
+    let runs = match &file.lines {
+        FileLines::Runs(runs) => &runs[..],
+        FileLines::NoHunks(_) | FileLines::TooMuch => &[],
+    };
+    let mut start = 0;
+    let own = file.changes.iter().map(|change| {
+        let left = runs.get(start..).unwrap_or_default();
+        let id = left.first().and_then(LineRun::change);
+        let id = id.filter(|id| **id == change.id);
+        // All runs of a change share its id. To compare each could take as long as a path is.
+        let is_own = |run: &&LineRun| {
+            run.change()
+                .zip(id)
+                .is_some_and(|(its, id)| ptr::eq(its, id))
+        };
+        let end = start + left.iter().take_while(is_own).count();
+        std::mem::replace(&mut start, end)..end
+    });
+    own.collect()
+}
+
+/// Whether a change adds or removes a line.
+fn has_lines(change: &ChangeInFile) -> bool {
+    change.added().get() + change.removed().get() > 0
+}
+
+/// The id of the change that these rows are the name of.
+fn change_at(diff: &StepDiff, item: Item) -> Option<&BlockId> {
+    let Item::Change { file, change } = item else {
+        return None;
+    };
+    let change = diff.files.get(file)?.changes.get(change)?;
+    Some(&change.id)
 }
 
 /// That the lines of a File are missing which its shown changes have.
@@ -375,14 +478,6 @@ pub(super) fn is_of(diff: &StepDiff, item: Item, id: &BlockId) -> bool {
             change.is_some_and(|its| matches!(its.part, ChangedPart::Function(_)) && its.id == *id)
         }
         _ => false,
-    }
-}
-
-/// Which change marks this line. None if it is context.
-fn change_of(line: &DiffLine) -> Option<&BlockId> {
-    match &line.mark {
-        LineMark::Added { change, .. } | LineMark::Removed { change, .. } => Some(change),
-        LineMark::Context { .. } => None,
     }
 }
 
