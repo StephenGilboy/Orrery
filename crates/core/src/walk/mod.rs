@@ -9,10 +9,14 @@ mod command;
 mod error;
 mod event;
 mod narration;
+mod place;
 mod state;
+mod view;
 
 pub use command::Command;
 pub use error::WalkError;
 pub use event::{Event, EventKind, EventSubject, EventTime, OpenedStep, OpenedSteps};
 pub use narration::{Narration, NarratorName};
+pub use place::{InnerPath, MapPlace};
 pub use state::{Progress, WalkStep, Walkthrough};
+pub use view::{LitUp, View};

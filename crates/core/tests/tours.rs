@@ -97,7 +97,7 @@ mod places {
 
     #[test]
     fn a_package_of_strata_is_no_place_and_only_a_function_has_steps() {
-        let root = PackageRoot::Root;
+        let root = PackageRoot::Repository;
         let folder = PackageRoot::Folder(path("crates/a"));
         for package in [root, folder].map(|root| BlockId::package(&root)) {
             assert_eq!(
@@ -276,6 +276,9 @@ mod views {
             let over = label(&letter.repeat(41));
             assert_eq!(over, Err(WalkError::LabelTooLong { characters: 41 }));
         }
+        // Blanks at its end count too.
+        let over = label(&format!("a{}", " ".repeat(40)));
+        assert_eq!(over, Err(WalkError::LabelTooLong { characters: 41 }));
     }
 
     #[test]
@@ -343,7 +346,12 @@ mod views {
         let view = View::new(at("system:"), Side::Base, things, "Why.".to_owned()).unwrap();
         assert_eq!(serde_json::to_string(&view).unwrap(), STORED);
         assert_eq!(serde_json::from_str::<View>(STORED).unwrap(), view);
-        assert_eq!(serde_json::to_string(&Side::Head).unwrap(), r#""head""#);
+        // The other side, with blanks around its text, which stay.
+        let things = vec![lit("file:a", Some(" keep "))];
+        let view = View::new(at("file:a"), Side::Head, things, " Why.\n".to_owned()).unwrap();
+        let json = r#"{"place":"file:a","side":"head","lit":[{"place":"file:a","label":" keep "}],"words":" Why.\n"}"#;
+        assert_eq!(serde_json::to_string(&view).unwrap(), json);
+        assert_eq!(serde_json::from_str::<View>(json).unwrap(), view);
     }
 
     #[test]
