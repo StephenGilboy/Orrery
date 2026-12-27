@@ -202,6 +202,9 @@ mod one {
             words: String::new(),
         };
         assert_eq!(refusal(all_wrong.clone()), AnnotationError::EmptyWords);
+        all_wrong.words = "w".repeat(301);
+        let too_long = AnnotationError::WordsTooLong { characters: 301 };
+        assert_eq!(refusal(all_wrong.clone()), too_long);
         all_wrong.words = "Why.".to_owned();
         assert_eq!(refusal(all_wrong.clone()), AnnotationError::NoLines);
         (all_wrong.first, all_wrong.last) = (1, 21);
@@ -383,7 +386,11 @@ mod json {
                 r#""last":21"#,
                 "Annotation 1: it has 21 lines",
             ),
-            (r#""path":"a""#, r#""path":"/a""#, "Annotation 1: its path"),
+            (
+                r#""path":"a""#,
+                r#""path":"/a""#,
+                "Annotation 1: no File can have its path",
+            ),
             (r#""part":null"#, r#""part":"""#, "Annotation 1: its part"),
             (r#""part":null,"#, "", "missing field `part`"),
             (r#""side":"head""#, r#""side":"both""#, "unknown variant"),

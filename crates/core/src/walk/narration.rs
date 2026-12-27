@@ -22,7 +22,8 @@ impl Narration {
     /// The most Annotations it can have.
     pub const MOST_ANNOTATIONS: usize = 8;
 
-    /// One without Annotations. Keeps the text as it is. `by` is what the writer calls itself; see [`NarratorName::new`].
+    /// One without Annotations. Keeps the text as it is.
+    /// `by` is what the writer calls itself; see [`NarratorName::new`].
     ///
     /// Refuses a text of nothing but white space and control characters, and one over the limit.
     pub fn new(text: String, by: &str) -> Result<Self, WalkError> {

@@ -142,7 +142,7 @@ pub enum AnnotationError {
         lines: u64,
     },
     /// No File of a Repository can have the path.
-    #[error("its path is none that a File can have")]
+    #[error("no File can have its path")]
     NotAPath,
     /// Only a single line can have a part.
     #[error("it has a part of a line, and more than one line")]

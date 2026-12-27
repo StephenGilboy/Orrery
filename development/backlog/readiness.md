@@ -81,6 +81,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 20 | SVC-0009 An open Function with its places | SVC-0008 and CORE-0012 merged | no |
 | 21 | APP-0020 Going in and out on the map | APP-0019 and APP-0025 merged | no |
 | 21 | APP-0025 The zoom in words, and floors with nothing on them | APP-0019 merged | yes |
+| 21 | APP-0026 A click on the map opens what is folded | APP-0018 merged | yes |
 | 21 | STO-0004 Annotations in the state file | CORE-0016 and STO-0003 merged | no |
 | 21 | SVC-0011 Views, Tours and where you are | CORE-0015, STO-0003, SVC-0009, SVC-0010 and SVC-0004 merged | no |
 | 22 | APP-0013 The symbols | APP-0025 and SVC-0009 merged | no |

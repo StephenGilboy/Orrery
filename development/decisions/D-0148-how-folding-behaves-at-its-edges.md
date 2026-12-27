@@ -19,3 +19,5 @@ Adds to D-130, and departs from its “dim where it does nothing” in the one c
 *Why:* D-130 was written before a change had two rows (D-146), and before a File said that it was read in part. By change the lines of a File aren't in the order of their numbers, so “the next line” can be anywhere.
 
 *Way back:* All of it is in `app::panels`. Nothing is stored.
+
+**Changed by D-152** (2026-12-27): a click on a Function in a folded File opens both, so the path of the File has the mark of what is selected on the map only after an arrow key, or if you fold the File afterwards.
