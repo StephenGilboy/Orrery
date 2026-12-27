@@ -20,21 +20,26 @@
 
 #[path = "hidden_changes/by_change.rs"]
 mod by_change;
+#[path = "hidden_changes/noted.rs"]
+mod noted;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use core_rules::change::kinds::KindRules;
 use core_rules::change::lines::{
-    ChangeInFile, ChangedPart, Extent, LineMark, LineRun, LinesError, changes_in, diff_lines,
+    ChangeInFile, ChangedPart, Extent, LineMark, LineRun, LinesByChange, LinesError, changes_in,
+    diff_lines, diff_lines_by_change,
 };
 use core_rules::map::BlockId;
+use core_rules::model::Side as Commit;
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionId,
     FunctionLines, Hunk, LineCount, LineNumber, LineRange, PackageRoot, Packages, PullRequestId,
     QualifiedName, RepoPath, Snapshot,
 };
 use core_rules::steps::{ChangedFile, steps_of};
+use core_rules::walk::Lines;
 use proptest::prelude::*;
 
 const AT: &str = "src/a.rs";
@@ -830,6 +835,15 @@ mod any_file {
     /// The runs of one change: its rows, and each kept one from which a row of it is at most three
     /// steps away over kept ones alone.
     fn expected_under(ordered: &[(&Owned, u32, u32)], change: &str) -> Vec<String> {
+        expected_with(ordered, change, &BTreeSet::new())
+    }
+
+    /// The same with the rows at these places too.
+    fn expected_with(
+        ordered: &[(&Owned, u32, u32)],
+        change: &str,
+        noted: &BTreeSet<usize>,
+    ) -> Vec<String> {
         let is_own = |row: &Owned| row.mark != '=' && row.change() == change;
         let mut given = vec![];
         let mut last_given = None;
@@ -841,7 +855,7 @@ mod any_file {
             let is_near = row.mark == '='
                 && (leads_there(&mut ordered[at + 1..].iter())
                     || leads_there(&mut ordered[..at].iter().rev()));
-            if !is_own(row) && !is_near {
+            if !is_own(row) && !is_near && !noted.contains(&at) {
                 continue;
             }
             if last_given.is_some_and(|last| last + 1 < at) {
@@ -857,11 +871,79 @@ mod any_file {
         given
     }
 
+    /// The change that lines stand under, and the places of the unchanged ones, by looking from
+    /// row to row. None if one of the lines isn't there.
+    fn expected_place(
+        ordered: &[(&Owned, u32, u32)],
+        lines: &Lines,
+    ) -> Option<(String, BTreeSet<usize>)> {
+        let (own, is_base) = match lines.side {
+            Commit::Base => ('-', true),
+            Commit::Head => ('+', false),
+        };
+        let its = lines.range.first().get()..=lines.range.last().get();
+        let places = ordered.iter().enumerate().filter(|(_, (row, old, new))| {
+            let number = if is_base { old } else { new };
+            (row.mark == '=' || row.mark == own) && its.contains(number)
+        });
+        let places: Vec<usize> = places.map(|(at, _)| at).collect();
+        if places.len() < its.count() {
+            return None;
+        }
+        let (first, last) = (places[0], places[places.len() - 1]);
+        let is_changed = |at: &usize| ordered.get(*at).is_some_and(|(row, ..)| row.mark != '=');
+        let nearest =
+            (1..=ordered.len()).flat_map(|far| [Some(last + far), first.checked_sub(far)]);
+        let mut wanted = places
+            .iter()
+            .copied()
+            .chain(first..last)
+            .chain(nearest.flatten());
+        let under = ordered[wanted.find(is_changed)?].0.change().to_owned();
+        let unchanged = places.into_iter().filter(|at| !is_changed(at));
+        Some((under, unchanged.collect()))
+    }
+
+    fn any_lines() -> impl Strategy<Value = Lines> {
+        let side = prop_oneof![Just(Commit::Base), Just(Commit::Head)];
+        (side, 1..30_u32, 0..6_u32).prop_map(|(side, first, more)| Lines {
+            side,
+            path: path(AT),
+            range: LineRange::new(first, first + more).unwrap(),
+        })
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig {
             failure_persistence: None,
             ..ProptestConfig::default()
         })]
+
+        #[test]
+        fn under_each_change_are_its_lines_and_the_unchanged_ones_noted_there_and_nothing_else(
+            rows in files(),
+            noted in proptest::collection::vec(any_lines(), 0..=8),
+        ) {
+            let given: Vec<_> = rows.iter().map(Owned::row).collect();
+            let file = file_of(FileStatus::Modified, &given);
+            let ordered = in_order(&rows);
+            let places: Vec<_> = noted.iter().map(|one| expected_place(&ordered, one)).collect();
+
+            let by = file.with(&noted);
+            let under = by.under.iter().map(|id| id.as_deref().map(by_change::name_of));
+            let expected = places.iter().map(|one| one.as_ref().map(|(name, _)| name.clone()));
+            prop_assert!(under.eq(expected));
+
+            let names = expected_changes(&ordered).into_iter().map(|(name, ..)| name);
+            let expected = names.map(|name| {
+                let its = places.iter().flatten().filter(|(under, _)| *under == name);
+                let its = its.flat_map(|(_, places)| places.iter().copied()).collect();
+                let lines = expected_with(&ordered, &name, &its);
+                (name, lines)
+            });
+            let expected: Vec<_> = expected.filter(|(_, lines)| !lines.is_empty()).collect();
+            prop_assert_eq!(by_change::tell_by_change(&by.runs), expected);
+        }
 
         #[test]
         fn by_change_each_changed_line_is_under_its_own_change_and_no_other(rows in files()) {

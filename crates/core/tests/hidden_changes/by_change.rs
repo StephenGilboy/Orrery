@@ -1,28 +1,32 @@
 //! The lines of a File by its changes: each with its own lines and none of another (D-130).
 
-use core_rules::change::lines::diff_lines_by_change;
-
 use super::*;
 
 impl File {
     fn read_by_change(&self) -> Result<Vec<LineRun>, LinesError> {
-        diff_lines_by_change(&self.changed, &self.base, &self.head)
+        diff_lines_by_change(&self.changed, &self.base, &self.head, &[]).map(|by| by.runs)
     }
 
     /// The runs of each change that has any, after its name.
     pub(super) fn by_change(&self) -> Vec<(String, Vec<String>)> {
-        let runs = self.read_by_change().unwrap();
-        let same = runs.chunk_by(|one, other| one.change() == other.change());
-        let named = same.map(|runs| {
-            let id = runs[0].change().unwrap().to_string();
-            let name = id.split_once("//").map_or("outside", |(_, name)| name);
-            (name.to_owned(), tell(runs))
-        });
-        named.collect()
+        tell_by_change(&self.read_by_change().unwrap())
     }
 }
 
-fn expected(changes: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+/// The runs of each change after its name.
+pub(super) fn tell_by_change(runs: &[LineRun]) -> Vec<(String, Vec<String>)> {
+    let same = runs.chunk_by(|one, other| one.change == other.change);
+    let named = same.map(|runs| (name_of(&runs[0].change), tell(runs)));
+    named.collect()
+}
+
+pub(super) fn name_of(change: &BlockId) -> String {
+    let id = change.to_string();
+    let name = id.split_once("//").map_or("outside", |(_, name)| name);
+    name.to_owned()
+}
+
+pub(super) fn expected(changes: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
     let changes = changes.iter().map(|(name, lines)| {
         let lines = lines.iter().map(|&line| line.to_owned());
         ((*name).to_owned(), lines.collect())
@@ -156,21 +160,26 @@ fn an_added_and_a_deleted_file_have_the_lines_of_each_function_under_it() {
 #[test]
 fn a_run_has_the_change_of_its_first_changed_line() {
     let runs = file(TWO).read_by_change().unwrap();
-    let changes: Vec<_> = runs.iter().map(LineRun::change).collect();
-    assert_eq!(changes, [Some(&id("f")), Some(&id("g"))]);
+    let changes: Vec<_> = runs.iter().map(|run| BlockId::clone(&run.change)).collect();
+    assert_eq!(changes, [id("f"), id("g")]);
     // It begins with an unchanged one.
     assert!(matches!(runs[0].lines[0].mark, LineMark::Context { .. }));
-    let without = LineRun {
-        lines: runs[0].lines[..1].to_vec(),
-    };
-    assert_eq!(without.change(), None);
+
+    // From the top down one run can have lines of two changes, and says the first.
+    let near = file("= a | f.body\n+ b | f.body\n+ c | g.body");
+    let runs = near.read(&[], Extent::Context).unwrap();
+    let changes: Vec<_> = runs.iter().map(|run| BlockId::clone(&run.change)).collect();
+    assert_eq!(changes, [id("f")]);
+    let runs = near.read(&["f"], Extent::WholeFile).unwrap();
+    let changes: Vec<_> = runs.iter().map(|run| BlockId::clone(&run.change)).collect();
+    assert_eq!(changes, [id("g")]);
 }
 
 #[test]
 fn what_the_lines_are_refused_for_is_the_same_as_for_a_whole_file() {
     let good = file(TWO);
     let read = |base: &[u8], head: &[u8]| {
-        let given = diff_lines_by_change(&good.changed, base, head);
+        let given = diff_lines_by_change(&good.changed, base, head, &[]).map(|by| by.runs);
         let whole = diff_lines(&good.changed, base, head, &BTreeSet::new(), Extent::Context);
         assert_eq!(given.clone().err(), whole.err());
         given
@@ -189,8 +198,8 @@ fn what_the_lines_are_refused_for_is_the_same_as_for_a_whole_file() {
 
     // With no Hunks the texts aren't looked at.
     let same = file("= a |");
-    let runs = diff_lines_by_change(&same.changed, b"x", b"y");
-    assert_eq!(runs, Ok(vec![]));
+    let given = diff_lines_by_change(&same.changed, b"x", b"y", &[]);
+    assert_eq!(given.map(|by| by.runs), Ok(vec![]));
 }
 
 mod security {
