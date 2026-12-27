@@ -56,6 +56,19 @@ fn read_on(
     })
 }
 
+/// Hands the tree of a File that is text to the work, on the same stack and with the same limit.
+/// None if there is no thread to parse on, and then none if the File was given up.
+pub(super) fn with_tree<T: Send>(
+    bytes: &[u8],
+    language: &Language,
+    highest_cost: usize,
+    work: impl FnOnce(&Tree) -> T + Send,
+) -> Option<Option<T>> {
+    on_a_stack_of(stack_for(bytes.len()), || {
+        parse(bytes, language, highest_cost).map(|tree| work(&tree))
+    })
+}
+
 /// The stack for a File of so many bytes.
 fn stack_for(bytes: usize) -> usize {
     STACK + STACK_PER_BYTE * bytes
