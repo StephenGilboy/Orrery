@@ -14,7 +14,7 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 ## Later chunks
 
-A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026; what his walk can change is marked in the stories. Open questions are in `requirements/open-questions.md`.
+A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026. Open questions are in `requirements/open-questions.md`.
 
 ### Zoom 1: into a function
 

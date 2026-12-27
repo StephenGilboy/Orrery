@@ -47,4 +47,4 @@ Pure Core, with no input that an attacker reaches first: names have been through
 The Glossary has Application and Library already.
 
 ## Out of scope
-Drawing the groups, their places and slots (the chunk “The Scene of the zoom”). Settings that change the grouping.
+Drawing the groups, their places and slots (CORE-0014). Settings that change the grouping.
