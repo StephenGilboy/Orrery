@@ -56,6 +56,14 @@ impl BlockId {
         Self(Named::Group(id.clone()))
     }
 
+    pub(crate) fn is_package(&self) -> bool {
+        matches!(self.0, Named::Package(_))
+    }
+
+    pub(crate) fn is_function(&self) -> bool {
+        matches!(self.0, Named::Function(..))
+    }
+
     /// Reads the text of an id again. Refuses any other text.
     pub fn parse(text: &str) -> Result<Self, MapError> {
         named(text)

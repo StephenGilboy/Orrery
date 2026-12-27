@@ -133,3 +133,22 @@ pub struct PullRequestId {
     /// The Commit it ends with.
     pub head: CommitId,
 }
+
+/// One of the two Commits of a Pull request. Its JSON is stored and never rebuilt (D-142).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    /// The one it starts from.
+    Base,
+    /// The one it ends with.
+    Head,
+}
+
+impl std::fmt::Display for Side {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Base => "base",
+            Self::Head => "head",
+        })
+    }
+}
