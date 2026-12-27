@@ -113,6 +113,35 @@ fn it_says_whether_you_go_out() {
     }
 }
 
+/// The one that the words below the map are about, whether its change can be folded or not.
+#[test]
+fn space_is_on_the_function_that_is_selected_or_that_you_are_in_or_going_to() {
+    let switched = |text: &str| Pressed {
+        switched: vec![id(text)],
+        ..Pressed::default()
+    };
+    let mut hand = on_the_system();
+    hand.clicks_for_focus(pos2(5.0, 5.0));
+    assert_eq!(hand.types(Key::Space), Pressed::default());
+    for thing in [COUNTERPOINT.to_owned(), calls()] {
+        hand.zoom.select(Some(id(&thing)));
+        assert_eq!(hand.types(Key::Space), Pressed::default());
+        hand.types(Key::Enter);
+        assert_eq!(hand.types(Key::Space), Pressed::default(), "{thing}");
+        hand.arrives();
+        assert_eq!(hand.types(Key::Space), Pressed::default(), "{thing}");
+    }
+    hand.zoom.select(Some(id(&claims())));
+    assert_eq!(hand.types(Key::Space), switched(&claims()));
+    assert_eq!(hand.zoom.selected(), Some(&id(&claims())));
+    hand.types(Key::Enter);
+    // On its way there, and once it is there. It selects nothing.
+    assert_eq!(hand.types(Key::Space), switched(&claims()));
+    hand.arrives();
+    assert_eq!(hand.types(Key::Space), switched(&claims()));
+    assert_eq!(hand.zoom.selected(), None);
+}
+
 /// A key counts from where the map is going, and a click from where its press stopped it.
 #[test]
 fn during_a_move_a_key_counts_from_its_end_and_a_click_from_where_it_stops() {

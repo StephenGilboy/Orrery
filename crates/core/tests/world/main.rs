@@ -4,6 +4,7 @@
 mod any_pull_request;
 mod changed;
 mod files;
+mod folded;
 mod functions;
 mod ids;
 mod refusals;

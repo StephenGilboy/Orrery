@@ -532,6 +532,11 @@ impl Window {
         answer(&mut shown.shell, &mut shown.notes);
     }
 
+    /// How many frames were drawn.
+    pub fn frames(&self) -> u64 {
+        self.harness.ctx.cumulative_frame_nr()
+    }
+
     /// The thing that is selected on the map.
     pub fn on_map(&self) -> Option<String> {
         let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");

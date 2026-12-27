@@ -28,7 +28,7 @@ pub(super) fn way(system: &str, things: impl Iterator<Item = String>, is_lacking
 /// What a reader hears of a thing: what it is, what happened to it, and what else others see on the
 /// map with this Commit shown.
 pub(super) fn thing(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> String {
-    let Line { kind, rest } = line(stands, side, pins);
+    let Line { kind, rest } = heard(stands, side, pins);
     format!("{kind}{rest}")
 }
 
@@ -48,8 +48,17 @@ pub(super) fn system(name: &str) -> Line {
     }
 }
 
-/// The same words as those of [`thing`].
+/// The same words as those of [`thing`], and what in it isn't drawn.
 pub(super) fn line(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
+    let mut line = heard(stands, side, pins);
+    if let Some((them, count)) = left_out(stands) {
+        let are = if count == 1 { "isn't" } else { "aren't" };
+        line.rest += &format!(", {them} didn't change and {are} drawn");
+    }
+    line
+}
+
+fn heard(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
     let thing = stands.thing();
     let (kind, name) = kind_and_name(stands);
     let mut parts = vec![name];
@@ -142,37 +151,44 @@ pub(super) fn start(name: &str) -> String {
 pub(super) fn on_empty(floor: Option<Stands<'_>>) -> String {
     match floor {
         None => "Nothing to show".to_owned(),
-        Some(Stands::Group(group)) => {
-            let LeftOut {
-                tests,
-                without_functions: others,
-            } = group.left_out;
-            let left_out = match (tests, others) {
-                (0, 0) => None,
-                (_, 0) => Some(files(tests, "", " of tests")),
-                (0, _) => Some(files(others, "", "")),
-                _ => {
-                    let tests = files(tests, "", " of tests");
-                    Some(format!("{tests} and {}", files(others, "other ", "")))
-                }
-            };
-            not_drawn("files", left_out)
-        }
-        Some(Stands::File(file)) => {
-            let left_out = match file.tests_left_out {
-                0 => None,
-                1 => Some("1 test".to_owned()),
-                count => Some(format!("{count} tests")),
-            };
-            not_drawn("functions", left_out)
-        }
+        Some(stands @ Stands::Group(_)) => not_drawn("files", stands),
+        Some(stands @ Stands::File(_)) => not_drawn("functions", stands),
         Some(Stands::Function(_)) => "Nothing here yet".to_owned(),
     }
 }
 
-fn not_drawn(what: &str, left_out: Option<String>) -> String {
-    let left_out = left_out.map(|them| format!(": {them} didn't change"));
+fn not_drawn(what: &str, stands: Stands<'_>) -> String {
+    let left_out = left_out(stands).map(|(them, _)| format!(": {them} didn't change"));
     format!("No {what} drawn here{}", left_out.unwrap_or_default())
+}
+
+/// What isn't drawn in a group or a File since nothing in it changed, and how much that is. None
+/// if everything is there.
+fn left_out(stands: Stands<'_>) -> Option<(String, usize)> {
+    match stands {
+        Stands::Group(group) => {
+            let LeftOut {
+                tests,
+                without_functions: others,
+            } = group.left_out;
+            let them = match (tests, others) {
+                (0, 0) => return None,
+                (_, 0) => files(tests, "", " of tests"),
+                (0, _) => files(others, "", ""),
+                _ => {
+                    let tests = files(tests, "", " of tests");
+                    format!("{tests} and {}", files(others, "other ", ""))
+                }
+            };
+            Some((them, tests + others))
+        }
+        Stands::File(file) => match file.tests_left_out {
+            0 => None,
+            1 => Some(("1 test".to_owned(), 1)),
+            count => Some((format!("{count} tests"), count)),
+        },
+        Stands::Function(_) => None,
+    }
 }
 
 fn files(count: usize, before: &str, after: &str) -> String {

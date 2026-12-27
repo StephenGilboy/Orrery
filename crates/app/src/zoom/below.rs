@@ -13,8 +13,7 @@ use crate::panels::draw::{self, Look};
 use crate::panels::words::go_to;
 
 /// What the keys do.
-const KEYS: &str =
-    "Click or Return in   Esc out   Arrows select   + − zoom   0 all   B before and after";
+const KEYS: &str = "Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after";
 /// On how many rows they go at the most, how much is free above them, and how large their letters
 /// are.
 const KEYS_ROWS: usize = 2;

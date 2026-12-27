@@ -1,7 +1,5 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
-use std::collections::BTreeSet;
-
 use egui::{Id, Rect, Ui, UiBuilder};
 use service::api::{PullRequestId, PullRequestState};
 use service::open::OpenWarning;
@@ -137,8 +135,7 @@ fn show_map_and_diff(
     diff: Rect,
     ask: &mut dyn AskShell,
 ) {
-    // Nothing on it is folded yet (APP-0021).
-    let folded = BTreeSet::new();
+    let folded = window.panes.folded_things();
     let mut place = pane(ui, map, "way");
     place.set_clip_rect(map.intersect(ui.clip_rect()));
     let by_way = window.map.show_way(&mut place);
@@ -151,6 +148,9 @@ fn show_map_and_diff(
             Some(id) if pressed.is_out => window.panes.select(&id),
             Some(id) => window.panes.open(&id),
             None => {}
+        }
+        for change in &pressed.switched {
+            window.panes.switch(change);
         }
     }
     if below.is_positive() {

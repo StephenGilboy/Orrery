@@ -25,7 +25,7 @@ pub mod world {
     pub use core_rules::model::{GroupKind, Kind};
     pub use core_rules::world::{
         Area, Changed, FLOOR_DEPTH, FLOOR_WIDTH, File, Floor, Function, Group, LeftOut, Place,
-        Presence, Rectangle, Thing, World,
+        Presence, Rectangle, Thing, World, folded_things,
     };
 }
 

@@ -255,14 +255,15 @@ The rules and their reasons are in D-150.
 | Arrows | Select the next thing that way |
 | Return | Goes into the selected thing |
 | Escape | Goes out |
+| Space | Folds the change of the Function that the words below the map name, or opens it. It ends no move |
 | `+` and `−` | Zoom around the selected thing, or around the middle |
 | `0` | Shows the whole System |
 | `B` | Before, or after |
 
 The selected thing has a white line around it. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs around the pane, 2 inside its edge.
 
-**Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
+**Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. After them stands what isn't drawn in a group or a File, such as `12 files of tests and 3 other files didn't change and aren't drawn` or `1 test didn't change and isn't drawn`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
 
 At their right stands the button `Go to step 2`, if the thing is a File or a Function that changed in another Step than the one you are in. In a narrow pane it is below them.
 
-At the bottom are the keys, 11 high, on two rows where one is too narrow: `Click or Return in   Esc out   Arrows select   + − zoom   0 all   B before and after`.
+At the bottom are the keys, 11 high, on two rows where one is too narrow: `Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after`.
