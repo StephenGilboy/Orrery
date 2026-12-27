@@ -9,8 +9,10 @@ use std::sync::{Arc, Condvar, Mutex, Once};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
-use core_rules::model::{Indexer, IndexerTag, ParsedFile, RepoPath, StepContents, StepFile};
-use core_rules::walk::{Event, EventKind, EventTime, OpenedStep, OpenedSteps};
+use core_rules::model::{Indexer, IndexerTag, ParsedFile, RepoPath, Side, StepContents, StepFile};
+use core_rules::walk::{
+    Event, EventKind, EventTime, LitUp, MapPlace, OpenedStep, OpenedSteps, View,
+};
 use git::fixtures::{Fixture, FixtureFile};
 use index::functions::rust::RustIndexer;
 use index::functions::typescript::TypeScriptIndexer;
@@ -244,6 +246,19 @@ fn narrate(step: u32, text: &str) -> Command {
     }
 }
 
+/// A Tour of one View, with a secret in each of its texts.
+fn set_tour() -> Command {
+    let place = |text: &str| MapPlace::parse(text).unwrap();
+    let label = Some("secretlabel".to_owned());
+    let lit = LitUp::new(place("function:secretfile//secretname"), label).unwrap();
+    let words = "secretwords".to_owned();
+    let view = View::new(place("file:secretfile"), Side::Head, vec![lit], words);
+    Command::SetTour {
+        views: vec![view.unwrap()],
+        by: "secretwriter".to_owned(),
+    }
+}
+
 /// One command of each sort that is accepted, and what `told` says after each.
 type Told = (u32, Vec<(bool, Option<&'static str>)>);
 
@@ -368,6 +383,36 @@ mod security {
             told(&last),
             (1, vec![nothing, (false, Some("why 99")), nothing])
         );
+    }
+}
+
+mod tours {
+    use super::*;
+
+    #[test]
+    fn until_svc_0011_setting_one_is_refused_and_nothing_is_stored_or_changed_or_logged_of_it() {
+        listen();
+        let world = World::new().ready();
+        world.open();
+        let before = world.walk(narrate(1, "why")).unwrap();
+        let (events, told) = (world.events(&world.fixture.head), world.told());
+        let error = world.walk(set_tour()).unwrap_err();
+        assert_eq!(error, CommandError::NoToursYet);
+        assert_eq!(error.to_string(), "a Tour can't be kept yet");
+        assert_eq!(world.service.pull_request(), Some(before));
+        assert_eq!(world.events(&world.fixture.head), events);
+        assert_eq!(world.told(), told);
+        let line = commands().pop().unwrap();
+        for word in ["=set_tour ", "=refused "] {
+            assert!(line.contains(word), "{line}");
+        }
+        assert!(!lines().iter().any(|line| line.contains("secret")));
+    }
+
+    #[test]
+    fn with_nothing_open_it_is_refused_the_same() {
+        let error = World::new().walk(set_tour()).unwrap_err();
+        assert_eq!(error, CommandError::NoToursYet);
     }
 }
 

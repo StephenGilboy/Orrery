@@ -4,13 +4,13 @@
 use core_rules::change::kinds::KindRules;
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Hunk, LineCount, LineRange,
-    Packages, PullRequestId, RepoPath, Snapshot, StepContents, StepFile, StepKey,
+    Packages, PullRequestId, RepoPath, Side, Snapshot, StepContents, StepFile, StepKey,
 };
 use core_rules::steps::{StepNumber, steps_of};
 use core_rules::walk::Command::{ClearUnderstood, MoveMarker, SetUnderstood};
 use core_rules::walk::{
-    Command, Event, EventKind, EventTime, Narration, NarratorName, OpenedStep, OpenedSteps,
-    Progress, WalkError, Walkthrough,
+    Command, Event, EventKind, EventTime, MapPlace, Narration, NarratorName, OpenedStep,
+    OpenedSteps, Progress, Tour, View, WalkError, Walkthrough,
 };
 use proptest::prelude::*;
 
@@ -107,6 +107,27 @@ fn narrate(step: u32, text: &str, by: &str) -> Command {
         step: number(step),
         text: text.to_owned(),
         by: by.to_owned(),
+    }
+}
+
+/// Views of the System with these words.
+fn views(words: &[&str]) -> Vec<View> {
+    let place = MapPlace::parse("system:").unwrap();
+    let view =
+        |words: &&str| View::new(place.clone(), Side::Head, vec![], (*words).to_owned()).unwrap();
+    words.iter().map(view).collect()
+}
+
+/// The Tour of those Views, by `n`.
+fn tour(words: &[&str]) -> Tour {
+    Tour::new(views(words), "n").unwrap()
+}
+
+/// The command that sets it.
+fn set_tour(words: &[&str]) -> Command {
+    Command::SetTour {
+        views: views(words),
+        by: "n".to_owned(),
     }
 }
 
@@ -328,6 +349,7 @@ mod commands {
         assert!(!may(EventKind::UnderstoodSet(tests())));
         assert!(!may(EventKind::UnderstoodCleared(tests())));
         assert!(!may(narrated("tests", "why")));
+        assert!(!may(EventKind::TourSet(tour(&["a"]))));
         assert!(!opened(&THREE).may_go_unkept());
     }
 
@@ -580,6 +602,86 @@ mod narration {
     }
 }
 
+mod tours {
+    use super::*;
+
+    #[test]
+    fn without_one_there_is_none() {
+        assert_eq!(after(&THREE, &[]).tour(), None);
+    }
+
+    #[test]
+    fn setting_one_gives_one_event_with_its_time_and_leaves_marker_marks_and_narrations() {
+        let before = [
+            MoveMarker(number(2)),
+            SetUnderstood(number(1)),
+            narrate(3, "why", "n"),
+        ];
+        let walk = after(&THREE, &before);
+        let at = EventTime::from_millis(-5);
+        let event = walk.command(set_tour(&["a", "b"]), at).unwrap();
+        let kind = EventKind::TourSet(tour(&["a", "b"]));
+        assert_eq!(event, Event { at, kind });
+        let toured = walk.with(&event);
+        assert_eq!(toured.tour(), Some(&tour(&["a", "b"])));
+        assert_eq!(told(&toured), told(&walk));
+        assert_ne!(toured, walk);
+    }
+
+    #[test]
+    fn the_newest_counts_and_the_same_one_twice_is_as_once() {
+        let once = after(&THREE, &[set_tour(&["a"])]);
+        assert_eq!(after(&THREE, &[set_tour(&["a"]), set_tour(&["a"])]), once);
+        let newer = after(&THREE, &[set_tour(&["a", "b"]), set_tour(&["c"])]);
+        assert_eq!(newer.tour(), Some(&tour(&["c"])));
+        assert_eq!(newer, after(&THREE, &[set_tour(&["c"])]));
+    }
+
+    #[test]
+    fn no_other_command_changes_it() {
+        let others = [
+            set_tour(&["a"]),
+            MoveMarker(number(2)),
+            SetUnderstood(number(1)),
+            ClearUnderstood(number(1)),
+            narrate(1, "why", "n"),
+        ];
+        assert_eq!(after(&THREE, &others).tour(), Some(&tour(&["a"])));
+    }
+
+    #[test]
+    fn one_of_no_views_or_too_many_is_refused_with_its_own_error() {
+        let walk = after(&THREE, &[set_tour(&["a"])]);
+        let refusal = |words: &[&str]| walk.command(set_tour(words), NOW).unwrap_err();
+        assert_eq!(refusal(&[]), WalkError::NoViews);
+        assert_eq!(refusal(&["a"; 21]), WalkError::TooManyViews { views: 21 });
+    }
+
+    #[test]
+    fn opened_again_with_the_same_or_other_steps_it_stays() {
+        let walk = after(&THREE, &[set_tour(&["a"])]);
+        for steps in [&THREE[..], &["code:a=other", "tests=y"], &["code:b=w"]] {
+            let again = walk.with(&opened(steps));
+            assert_eq!(again.tour(), Some(&tour(&["a"])), "{steps:?}");
+        }
+        let set = now(EventKind::TourSet(tour(&["a"])));
+        let events = [opened(&THREE), set];
+        for written in [&THREE[..], &["code:b=w"]] {
+            let (walk, _) = Walkthrough::open(&events, &steps(written), NOW);
+            assert_eq!(walk.tour(), Some(&tour(&["a"])), "{written:?}");
+        }
+    }
+
+    #[test]
+    fn before_the_first_opened_it_counts_for_nothing() {
+        let events = [now(EventKind::TourSet(tour(&["a"]))), opened(&THREE)];
+        assert_eq!(Walkthrough::fold(&events[..1]), None);
+        assert_eq!(Walkthrough::fold(&events), Some(after(&THREE, &[])));
+        let (walk, _) = Walkthrough::open(&events[..1], &steps(&THREE), NOW);
+        assert_eq!(walk.tour(), None);
+    }
+}
+
 mod events_that_do_not_fit {
     use super::*;
 
@@ -671,6 +773,10 @@ mod what_the_store_needs {
                 narrated(""),
                 r#"{"NarrationSet":{"key":"tests","narration":{"text":"Why.","by":null,"generated":true}}}"#,
             ),
+            (
+                EventKind::TourSet(tour(&["Why."])),
+                r#"{"TourSet":{"views":[{"place":"system:","side":"head","lit":[],"words":"Why."}],"by":"n","generated":true}}"#,
+            ),
         ];
         for (kind, json) in stored {
             let event = Event {
@@ -689,6 +795,8 @@ mod what_the_store_needs {
         refused(r#"{"MarkerMoved":2}"#, "invalid type");
         refused(r#"{"Closed":"tests"}"#, "unknown variant");
         refused(r#"{"Opened":[]}"#, "no Steps");
+        let empty = r#"{"TourSet":{"views":[],"by":null,"generated":true}}"#;
+        refused(empty, "no Views");
         let step = r#"{"key":"tests","contents":[{"path":"x","old_path":null,"hunks":[]}]}"#;
         refused(
             &format!(r#"{{"Opened":[{step},{step}]}}"#),
@@ -742,6 +850,7 @@ mod what_the_store_needs {
             subject(EventKind::MarkerMoved(key("tests"))),
             told("marker")
         );
+        assert_eq!(subject(EventKind::TourSet(tour(&["a"]))), told("tour"));
         for (at, text) in [
             ("code:", "code:"),
             ("code:a/b", "code:a/b"),
@@ -786,6 +895,8 @@ mod any_list {
                 let narration = Narration::new(text, &by).unwrap();
                 EventKind::NarrationSet { key, narration }
             }),
+            1 => prop::sample::select(vec!["a", "b", "c"])
+                .prop_map(|words| EventKind::TourSet(tour(&[words]))),
         ];
         let event = (any::<i64>(), kind).prop_map(|(at, kind)| Event {
             at: EventTime::from_millis(at),
@@ -823,8 +934,8 @@ mod any_list {
             .collect()
     }
 
-    /// What a test compares of a state: each Step's mark and Narration, and the Marker.
-    type Seen = (Vec<(bool, Option<Narration>)>, usize);
+    /// What a test compares of a state: each Step's mark and Narration, the Marker, and the Tour.
+    type Seen = (Vec<(bool, Option<Narration>)>, usize, Option<Tour>);
 
     /// The last event that says something of this kind about a Step, if it counts: the Step was
     /// there when it came, with the same contents ever since.
@@ -874,13 +985,23 @@ mod any_list {
             }
         }
         let marker = steps.iter().position(|step| Some(&step.key) == at)?;
-        Some((said, marker + 1))
+        // The last one since the first Opened, whatever was opened after it.
+        let first = events.iter().position(|event| steps_in(event).is_some())?;
+        let tour = events[first..]
+            .iter()
+            .rev()
+            .find_map(|event| match &event.kind {
+                EventKind::TourSet(tour) => Some(tour.clone()),
+                _ => None,
+            });
+        Some((said, marker + 1, tour))
     }
 
     fn state(walk: &Walkthrough) -> Seen {
         let said = walk.steps().iter();
         let said = said.map(|step| (step.understood(), step.narration().cloned()));
-        (said.collect(), walk.marker().get() as usize)
+        let marker = walk.marker().get() as usize;
+        (said.collect(), marker, walk.tour().cloned())
     }
 
     proptest! {
@@ -915,8 +1036,8 @@ mod any_list {
             }
             let opened = |events: &[Event]| events.iter().filter_map(steps_in).count();
             prop_assert_eq!(opened(&kept), opened(&events));
-            // The Marker, and a mark and a Narration for each key.
-            prop_assert!(kept.len() - opened(&kept) <= 1 + 2 * KEYS.len());
+            // The Marker, the Tour, and a mark and a Narration for each key.
+            prop_assert!(kept.len() - opened(&kept) <= 2 + 2 * KEYS.len());
         }
 
         #[test]

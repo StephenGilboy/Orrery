@@ -48,4 +48,8 @@ pub enum CommandError {
     /// that stays so until the Pull request is opened again.
     #[error("it can't be kept: {0}")]
     NotKept(StateError),
+    /// A Tour can't be stored before the state file has a version for it (STO-0003). SVC-0011
+    /// takes Tours, and this out.
+    #[error("a Tour can't be kept yet")]
+    NoToursYet,
 }
