@@ -1,30 +1,12 @@
 //! The source of a Function.
 
-use std::fmt;
-
-use core_rules::model::{Function, FunctionId, FunctionLines, PullRequestId, RepoPath, Snapshot};
+use core_rules::model::{
+    Function, FunctionId, FunctionLines, PullRequestId, RepoPath, Side, Snapshot,
+};
 use git::repo::{Blob, RepoError, Repository};
 
 use super::ReadError;
 use crate::api::Service;
-
-/// One of the two Commits of a Pull request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Side {
-    /// The one it starts from.
-    Base,
-    /// The one it ends with.
-    Head,
-}
-
-impl fmt::Display for Side {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Base => "base",
-            Self::Head => "head",
-        })
-    }
-}
 
 /// A Function as one of the two Commits has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
