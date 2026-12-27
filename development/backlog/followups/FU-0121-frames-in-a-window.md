@@ -1,6 +1,6 @@
 ---
 id: FU-0121
-picked_up_by: "APP-0021"
+picked_up_by: ""
 status: "open"
 ---
 
@@ -8,4 +8,4 @@ The frames of the new map were measured without a window (APP-0019's notes): at 
 
 It waits because a window can only open there once Stephen has unlocked the Mac.
 
-What settles it: on the Mac mini, `zoom CHECKOUT COMMIT EMPTY_FOLDER window`, of the whole System and of a large application, before APP-0021 puts the map in the window. The example measures all of a frame but the wait for the screen.
+What settles it: on the Mac mini, `zoom CHECKOUT COMMIT EMPTY_FOLDER window`, of the whole System and of a large application. APP-0021 has put the map in the window without that, since the Mac stayed locked. The example measures all of a frame but the wait for the screen.
