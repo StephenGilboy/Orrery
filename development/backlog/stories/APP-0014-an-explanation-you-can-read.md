@@ -3,6 +3,7 @@ id: APP-0014
 context: app
 epic: APP
 title: An explanation you can read
+status: done
 type: shell
 wave: 16
 branch: story/APP-0014-an-explanation-you-can-read
