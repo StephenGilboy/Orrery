@@ -36,7 +36,7 @@ tasks:
 You see the whole System, and know at a glance what is an application, a file and a function.
 
 ## Interface
-A view in `app::zoom` that takes SVC-0010's World and the System's name, a place for the camera, the current Step, which Commit is shown, the selected thing, and the things of which every change of the current Step is left out (FU-0119). The window doesn't show it yet: a small example does.
+A view in `app::zoom` that takes SVC-0010's World, a place for the camera, the current Step, which Commit is shown, the selected thing, and the things of which every change of the current Step is left out (FU-0119). The System's name isn't drawn, so APP-0025, whose reader hears it, brings it. The window doesn't show it yet: a small example does.
 
 ## Notes
 - The trial that Stephen liked is https://claude.ai/artifact/BVBMN8dxUYNt29nmzzRGu2. It was drawn on a canvas in a browser and had no tests. Its numbers are in D-137 and D-138.
