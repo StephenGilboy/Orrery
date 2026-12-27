@@ -1,0 +1,150 @@
+//! Outlines on screen: of a thing's top, around its solid, and cut off at the edge of the pane.
+
+use egui::Rect;
+
+use super::camera::Point;
+use super::things::Stands;
+
+/// Where the fold of a File's sheet begins at its back edge, and where it ends at the right one, as
+/// parts of its sides.
+const FOLD: [f64; 2] = [0.8, 0.28];
+/// How round the corners of a Function's block are, as a part of its width, and of its depth, which
+/// is as long.
+const ROUND: [f64; 2] = [0.1, 0.1 / 0.6];
+/// In how many pieces a round corner is drawn.
+const PIECES: usize = 4;
+
+/// The outline of a thing's top in parts of its width and depth, from the back left clockwise. No
+/// colour is needed to tell the three apart.
+pub(super) fn of_top(of: Stands<'_>) -> Vec<[f64; 2]> {
+    let [fold, end] = FOLD;
+    match of {
+        Stands::Group(_) => vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        Stands::File(_) => vec![[0.0, 0.0], [fold, 0.0], [1.0, end], [1.0, 1.0], [0.0, 1.0]],
+        Stands::Function(_) => rounded(),
+    }
+}
+
+/// The corner of a sheet that is folded over.
+pub(super) fn fold() -> [[f64; 2]; 3] {
+    let [fold, end] = FOLD;
+    [[fold, 0.0], [1.0, end], [fold, end]]
+}
+
+fn rounded() -> Vec<[f64; 2]> {
+    let [across, along] = ROUND;
+    // The middle of each round corner, and at which quarter of a turn it begins.
+    let corners = [
+        ([across, along], 2.0),
+        ([1.0 - across, along], 3.0),
+        ([1.0 - across, 1.0 - along], 0.0),
+        ([across, 1.0 - along], 1.0),
+    ];
+    let corner = |([x, y], begins): ([f64; 2], f64)| {
+        (0..=PIECES).map(move |piece| {
+            let quarters = begins + piece as f64 / PIECES as f64;
+            let (down, right) = (quarters * std::f64::consts::FRAC_PI_2).sin_cos();
+            [x + across * right, y + along * down]
+        })
+    };
+    corners.into_iter().flat_map(corner).collect()
+}
+
+/// The outline around all these points, clockwise on screen.
+pub(super) fn around(mut points: Vec<Point>) -> Vec<Point> {
+    points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    let half = |points: &mut dyn Iterator<Item = Point>| {
+        let mut kept: Vec<Point> = vec![];
+        for point in points {
+            while let [.., a, b] = kept[..]
+                && turn(a, b, point) <= 0.0
+            {
+                kept.pop();
+            }
+            kept.push(point);
+        }
+        kept.pop();
+        kept
+    };
+    let mut outline = half(&mut points.iter().copied());
+    outline.extend(half(&mut points.iter().rev().copied()));
+    outline
+}
+
+/// Above zero if the way from `a` over `b` to `c` turns clockwise on screen.
+pub(super) fn turn(a: Point, b: Point, c: Point) -> f64 {
+    (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+}
+
+/// What of an area without dents is in this rectangle. Empty if nothing is.
+pub(super) fn cut(area: Vec<Point>, to: Rect) -> Vec<Point> {
+    let edges = edges(to);
+    edges.into_iter().fold(area, |area, edge| {
+        let mut left = Vec::with_capacity(area.len() + 1);
+        for (i, to) in area.iter().enumerate() {
+            let from = area[(i + area.len() - 1) % area.len()];
+            let (before, after) = (edge.inside(from), edge.inside(*to));
+            if (before >= 0.0) != (after >= 0.0) {
+                left.push(between(from, *to, before / (before - after)));
+            }
+            if after >= 0.0 {
+                left.push(*to);
+            }
+        }
+        left
+    })
+}
+
+/// What of the line from one point to another is in this rectangle.
+pub(super) fn cut_line([from, to]: [Point; 2], rect: Rect) -> Option<[Point; 2]> {
+    let (mut first, mut last) = (0.0, 1.0);
+    for edge in edges(rect) {
+        let (before, after) = (edge.inside(from), edge.inside(to));
+        if before < 0.0 && after < 0.0 {
+            return None;
+        }
+        let part = before / (before - after);
+        if before < 0.0 {
+            first = f64::max(first, part);
+        } else if after < 0.0 {
+            last = f64::min(last, part);
+        }
+    }
+    (first < last).then(|| [between(from, to, first), between(from, to, last)])
+}
+
+fn between(from: Point, to: Point, part: f64) -> Point {
+    [0, 1].map(|axis| from[axis] + (to[axis] - from[axis]) * part)
+}
+
+/// One edge of a rectangle.
+struct Edge {
+    axis: usize,
+    at: f64,
+    /// 1 if what is inside has larger numbers, -1 if smaller ones.
+    way: f64,
+}
+
+impl Edge {
+    /// How far a point is on the inner side of it.
+    fn inside(&self, point: Point) -> f64 {
+        (point[self.axis] - self.at) * self.way
+    }
+}
+
+fn edges(of: Rect) -> [Edge; 4] {
+    [
+        (0, of.min.x, 1.0),
+        (0, of.max.x, -1.0),
+        (1, of.min.y, 1.0),
+        (1, of.max.y, -1.0),
+    ]
+    .map(|(axis, at, way)| Edge {
+        axis,
+        at: f64::from(at),
+        way,
+    })
+}
+
+#[cfg(test)]
+mod tests;
