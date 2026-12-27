@@ -7,7 +7,7 @@ use egui::epaint::TextShape;
 use super::*;
 
 const GLOSSARY: &str = "file:GLOSSARY.md";
-const NO_FUNCTIONS: &str = "No functions drawn here";
+pub const NO_FUNCTIONS: &str = "No functions drawn here";
 
 /// A line of our own words on screen.
 #[derive(Debug, Clone)]
@@ -255,7 +255,7 @@ fn it_keeps_off_the_pin() {
             function.thing.steps.clear();
         }
     }
-    for (y, size) in [(105.0, 0.75), (120.0, 0.6)] {
+    for (y, size) in [(103.0, 0.75), (118.0, 0.6)] {
         let count = |world: &Arc<World>| {
             let on = id(function);
             let camera = Camera {

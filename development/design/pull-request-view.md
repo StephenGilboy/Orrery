@@ -203,3 +203,12 @@ The new map (D-136, D-138, D-147) isn't in the window yet. These are its words (
 | A group without drawn Files | `No files drawn here`, `No files drawn here: 12 files of tests didn't change`, `No files drawn here: 3 files didn't change` or `No files drawn here: 12 files of tests and 3 other files didn't change` |
 | A File without drawn Functions | `No functions drawn here` or `No functions drawn here: 12 tests didn't change` |
 | A Function | `Nothing here yet` |
+
+**A reader hears** a list, `Map`. First in it is where you are, which is the floor that the middle of the view is on, in the deepest thing that is more than half open. On a floor with nothing on it the line above follows, also where the eye has none for lack of room.
+
+| Where | Words |
+| --- | --- |
+| On the System's floor | `You are in Polyphony` |
+| In a group | `You are in Polyphony › Counterpoint`, `You are in Polyphony › Shared packages` or `You are in Polyphony › (root)` |
+| In a File, by its name on the map | `You are in Polyphony › Counterpoint › calls.rs`, or `You are in Polyphony › app › a/lib.rs` where another has that name |
+| In a Function, by its whole name | `You are in Polyphony › app › a/lib.rs › ScopeClaims::new` |

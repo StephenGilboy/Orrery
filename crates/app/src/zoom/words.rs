@@ -3,7 +3,23 @@
 
 use service::world::LeftOut;
 
+use super::names::LETTERS;
 use super::things::Stands;
+use crate::panels::letters::told;
+
+/// Where you are: in the System, and in these things.
+pub(super) fn way(system: &str, things: impl Iterator<Item = String>) -> String {
+    let things = things.map(|name| format!(" › {}", start(&name)));
+    format!("You are in {}{}", start(system), things.collect::<String>())
+}
+
+/// The start of a name, with the number of each character that can't be seen (D-95).
+fn start(name: &str) -> String {
+    let mut letters = name.chars();
+    let start: String = letters.by_ref().take(LETTERS).collect();
+    let end = if letters.next().is_some() { "…" } else { "" };
+    format!("{}{end}", told(&start))
+}
 
 /// The line on a floor with nothing on it: that of the System, or the one in this thing. It says
 /// what is drawn and never that there is nothing, since not every language is read (D-112).

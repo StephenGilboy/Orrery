@@ -40,7 +40,7 @@ const GROUND: Vec2 = Vec2::new(6.0, 4.0);
 /// How wide a row on an empty floor may be, as a part of what is in the pane of that floor.
 const ROW_ON_EMPTY: f32 = 0.9;
 /// How much of a name is looked at.
-const LETTERS: usize = 1_000;
+pub(super) const LETTERS: usize = 1_000;
 
 /// What a name belongs to.
 #[derive(Debug, Clone, Copy)]
@@ -207,6 +207,14 @@ impl Names {
         let ground = under(at, laid.size()).expand2(GROUND);
         let ground = moved_into(ground, pane);
         Some((ground, texts(laid, ground.shrink2(GROUND))))
+    }
+
+    /// What a thing is called on the way there: as on the map, but a Function by its whole name.
+    pub(super) fn on_the_way(&self, thing: Stands<'_>) -> String {
+        match thing {
+            Stands::Function(function) => function.name.to_string(),
+            Stands::Group(_) | Stands::File(_) => self.text(Of::Thing(thing)),
+        }
     }
 
     /// What a thing is called on the map.
