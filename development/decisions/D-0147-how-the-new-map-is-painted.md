@@ -2,7 +2,7 @@
 
 **egui's shapes, from the back to the front.** The zoom goes through its floors from the back to the front and gives egui filled shapes and lines. D-71 gave Strata a wgpu pipeline of its own, with depth.
 
-This departs from the letter of D-28, which is Stephen's: “egui for the panels and wgpu for the map”. The shapes reach the screen through wgpu, but by way of egui's renderer and not a pipeline of ours. The Orchestrator lets the build go on because it can be undone in one file. It is put to Stephen as a choice he can turn down, and he hasn't answered yet.
+This departs from the letter of D-28, which is Stephen's: “egui for the panels and wgpu for the map”. The shapes reach the screen through wgpu, but by way of egui's renderer and not a pipeline of ours. The Orchestrator lets the build go on because it can be undone in one file. It was put to Stephen as a choice he can turn down, and he agreed to it on Dec 27, 2026.
 
 - *Won:* a thing that opens can fade, which needs this order anyway. No shader, no textures as large as the pane, and lines, folds, ticks and pins that we don't cut into triangles.
 - *Lost:* nothing keeps two solids apart where they would stand in each other, so the order has to be right; a test compares it with rays. The work of a frame is on the processor.
