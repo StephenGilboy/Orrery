@@ -16,7 +16,7 @@ blocked_by_oq: []
 acceptance:
   - "100 Questions with their answers, the Annotations they keep and which one they reply to are kept with their Pull request and read back equal after the file is opened again"
   - "The state file has a new version; a file of any version before is migrated in one transaction with every slot and event kept, one that is cut off in it is whole when it is opened again, and the Orrery of the version before refuses the new file as newer and leaves it as it is"
-  - "Of a Question that was asked, answered and removed, neither its text, its answer nor the Annotations it kept are in the file's rows any more"
+  - "Of a Question that was asked, answered and removed, and was no reply, no row has its text, its answer or its copy of the Annotations any more; the Narration they came from is as it was"
 tasks:
   - "The new version"
 ---

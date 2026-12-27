@@ -16,16 +16,16 @@ paths:
   - "development/threat-model.md"
   - "development/review/abuse-cases.md"
 depends_on: [STO-0005, SVC-0012]
-decisions: [D-20, D-50, D-53, D-92, D-94, D-96, D-135, D-153, D-155]
+decisions: [D-20, D-50, D-53, D-92, D-94, D-96, D-99, D-135, D-153, D-155]
 blocked_by_oq: []
 acceptance:
   - "The window can ask a Question about 1 to 200 lines, one after the other, that a File of the current Step with changed lines has on one side, whether the Step's diff shows them or not, reply to one by its number, also if no Step has its File any more, and remove one; when asking, a File that isn't in the Step and lines that it doesn't have are refused"
   - "A message gives the oldest Question without an answer that isn't with somebody already: its number, the first Step that has its File, its Lines, their text, the Annotations it keeps, each with its words, its lines and its part as the numbers of its first and last character, as step gives them (D-153), for a reply the exchange so far, and the words; if there is none it says so at once"
   - "A Question that was given out isn't given again for 10 minutes unless it was answered, and after that it waits again; this is held in memory only, so after a restart all without an answer wait"
-  - "A message puts an answer at a number, with the id of the Pull request; for a number that isn't there, and for one that already has a reply, it is refused, each with a reason of its own"
+  - "A message puts an answer at a number, with the id of the Pull request; for a number that isn't there, for one that already has a reply, and for an answer that is empty or over 4,000 characters, it is refused, each with a reason of its own"
   - "The window learns whether a program has asked for Questions in the last 10 seconds, and which Questions are with one, without reading anything again"
   - "The window's diff by change has the lines of the Questions of the Step, by the rule of D-153, and under which change each stands"
-  - "A Question's lines are given out up to 40,000 bytes, counted as in D-99, and then it says how many lines are missing"
+  - "A Question's lines are given out up to 40,000 bytes, counted as in D-99, cut at the end of a line, or inside the first line if that alone is longer; then it says how many lines are missing, and whether the last one given is cut"
   - "The exchange so far is given in its order, each entry with who wrote it, up to 20,000 bytes counted as in D-99; over that the oldest are left out and it says how many, but the answer that is replied to is always given whole"
   - "A Question whose File is in none of the Steps any more is given with its number, its words and the text of its lines, and says that no Step has them"
 security:
