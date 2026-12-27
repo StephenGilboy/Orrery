@@ -1,6 +1,7 @@
 //! What stands on a floor, whatever it is.
 
-use service::world::{BlockId, File, Function, Group, Thing, World};
+use service::api::queries::Side;
+use service::world::{BlockId, File, Function, Group, Presence, Thing, World};
 
 /// A thing on a floor.
 #[derive(Debug, Clone, Copy)]
@@ -23,25 +24,32 @@ impl<'a> Stands<'a> {
         }
     }
 
-    /// What stands on its floor, from the back to the front.
+    /// What stands on its floor, in the order of the World.
     pub(super) fn inside(self) -> Vec<Self> {
         match self {
-            Self::Group(group) => back_to_front(group.files.iter().map(Self::File)),
-            Self::File(file) => back_to_front(file.functions.iter().map(Self::Function)),
+            Self::Group(group) => group.files.iter().map(Self::File).collect(),
+            Self::File(file) => file.functions.iter().map(Self::Function).collect(),
             Self::Function(_) => vec![],
+        }
+    }
+
+    /// Whether the Commit on this side lacks it.
+    pub(super) fn is_lacking(self, side: Side) -> bool {
+        match side {
+            Side::Base => self.thing().presence == Presence::OnlyHead,
+            Side::Head => self.thing().presence == Presence::OnlyBase,
         }
     }
 }
 
-/// What stands on the System's floor, from the back to the front.
+/// What stands on the System's floor, in the order of the World.
 pub(super) fn on_the_system(world: &World) -> Vec<Stands<'_>> {
-    back_to_front(world.groups.iter().map(Stands::Group))
+    world.groups.iter().map(Stands::Group).collect()
 }
 
 /// Things by their front edge, so that each is drawn after what it hides (D-147). Those in a row
 /// stand too far apart to hide each other.
-fn back_to_front<'a>(things: impl Iterator<Item = Stands<'a>>) -> Vec<Stands<'a>> {
-    let mut things: Vec<_> = things.collect();
+pub(super) fn back_to_front(mut things: Vec<Stands<'_>>) -> Vec<Stands<'_>> {
     let front = |stands: &Stands<'_>| {
         let place = stands.thing().place;
         place.y + place.depth

@@ -73,6 +73,15 @@ impl Pins<'_> {
         self.pin(id, steps, foot, AT_FLOOR, UP_AT_FLOOR * AT_FLOOR)
     }
 
+    /// Whether you are in one of the Steps of a thing.
+    pub(super) fn look(&self, id: &BlockId, steps: &[StepNumber]) -> Look {
+        match (steps.contains(&self.current), self.left_out.contains(id)) {
+            (false, _) => Look::Other,
+            (true, false) => Look::Current,
+            (true, true) => Look::LeftOut,
+        }
+    }
+
     /// None if no Step changed the thing.
     fn pin(
         &self,
@@ -88,11 +97,7 @@ impl Pins<'_> {
         } else {
             *steps.iter().min()?
         };
-        let look = match (is_current, self.left_out.contains(id)) {
-            (false, _) => Look::Other,
-            (true, false) => Look::Current,
-            (true, true) => Look::LeftOut,
-        };
+        let look = self.look(id, steps);
         let number = (radius >= NUMBER_FROM).then_some(step);
         let digits = number.map_or(1, |number| number.to_string().len());
         let half = radius * (1.0 + DIGIT * (digits - 1) as f64 / 2.0);

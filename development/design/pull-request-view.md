@@ -212,3 +212,20 @@ The new map (D-136, D-138, D-147) isn't in the window yet. These are its words (
 | In a group | `You are in Polyphony › Counterpoint`, `You are in Polyphony › Shared packages` or `You are in Polyphony › (root)` |
 | In a File, by its name on the map | `You are in Polyphony › Counterpoint › calls.rs`, or `You are in Polyphony › app › a/lib.rs` where another has that name |
 | In a Function, by its whole name | `You are in Polyphony › app › a/lib.rs › ScopeClaims::new` |
+
+**After that comes each thing on that floor**, in the pane or not, in the order in which the World has them. A comma stands between its parts.
+
+| Part | Words |
+| --- | --- |
+| A group | `application Overture`, `library Counterpoint`, `package app`; `shared packages` and `root` without a name |
+| A File, with its whole path | `file of code crates/counterpoint/src/calls.rs`, `file of tests crates/counterpoint/tests/calls_behaviour.rs`, `document GLOSSARY.md` |
+| A Function, with its whole name | `function claims_for_routed`, `test call_rules_apply` |
+| Only one Commit has it | `new`, `removed`; with nothing changed in it only for a group |
+| The code of a File or a Function | `its code changed` |
+| Something else in a Function that isn't a test | `only the comment above it changed` |
+| Something in a test, a group or any other File | `changed` |
+| Its Steps | `in this step`, or without the one you are in `in step 2`, `in steps 2 and 3`, `in steps 1, 2 and 3` |
+| A grey pin | `folded` |
+| A dashed outline | `not in this version` |
+
+So `test call_rules_apply, removed, in step 2, not in this version`. The reader is on the selected thing if it stands on this floor, and else on where you are.
