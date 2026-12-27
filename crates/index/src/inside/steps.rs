@@ -91,8 +91,10 @@ pub(super) enum Task<'t> {
     GoOn(Box<Chain<'t>>),
     /// Put a step at the end of a list. It is the value of what was read.
     Put(StepAt, List),
-    /// What was read is a value that no step gives.
-    NoStep,
+    /// What was read is a value that this step gives, if any.
+    GivenBy(Option<StepAt>),
+    /// A value was read. The indexes around it come next.
+    Indexes(Node<'t>, Context),
     /// The last value gets this name.
     Bind(Node<'t>),
     /// A closure that is given to nothing was read.
@@ -154,7 +156,11 @@ impl<'t> Rule<'t> {
                 self.lists[list].push(step);
                 self.value = Some(step);
             }
-            Task::NoStep => self.value = None,
+            Task::GivenBy(step) => self.value = step,
+            Task::Indexes(around, context) => {
+                self.tasks.push(Task::GivenBy(self.value));
+                self.indexes::<G>(around, context);
+            }
             Task::Bind(pattern) => {
                 if let Some(step) = self.value.take() {
                     self.steps[step].bound_to = Some(pattern.byte_range());
@@ -184,7 +190,14 @@ impl<'t> Rule<'t> {
         whole: Node<'t>,
         context: Context,
     ) -> Result<(), NotOpened> {
-        match G::form(node) {
+        let form = G::form(node);
+        let is_around = whole != node;
+        // The index is a part of a closure, so it comes before that. All else runs before it.
+        let has_index = is_around && matches!(form, Form::Closure { .. });
+        if is_around && !has_index {
+            self.tasks.push(Task::Indexes(whole, context));
+        }
+        match form {
             Form::Nothing => self.value = None,
             Form::Apart => {
                 self.value = None;
@@ -197,7 +210,7 @@ impl<'t> Rule<'t> {
                 written_type,
                 value,
             } => {
-                self.tasks.push(Task::NoStep);
+                self.tasks.push(Task::GivenBy(None));
                 if let Some(value) = value {
                     self.tasks.push(Task::Bind(pattern));
                     let context = context.alone(Purpose::Value);
@@ -208,10 +221,10 @@ impl<'t> Rule<'t> {
             }
             Form::Closure { apart, body } => {
                 apart.into_iter().for_each(|it| self.apart(it));
-                self.closure(whole, body, context);
+                self.closure::<G>(whole, has_index, body, context);
             }
             Form::GiveBack(value) => {
-                self.tasks.push(Task::NoStep);
+                self.tasks.push(Task::GivenBy(None));
                 if let Some(value) = value {
                     let context = context.alone(Purpose::Value);
                     self.tasks.push(Task::Read(value, value, context));
@@ -223,7 +236,7 @@ impl<'t> Rule<'t> {
     }
     /// Reads the parts of something one after the other.
     fn read_parts(&mut self, node: Node<'t>, context: Context) {
-        self.tasks.push(Task::NoStep);
+        self.tasks.push(Task::GivenBy(None));
         let context = Context {
             purpose: Purpose::Part,
             ..context
@@ -242,7 +255,7 @@ impl<'t> Rule<'t> {
     fn block(&mut self, statements: Vec<Statement<'t>>, end: Option<Node<'t>>, context: Context) {
         self.tasks.push(match end {
             Some(end) => Task::Read(end, end, context),
-            None => Task::NoStep,
+            None => Task::GivenBy(None),
         });
         self.in_order(statements.into_iter().map(|statement| {
             let purpose = match statement.is_ended {
@@ -253,10 +266,16 @@ impl<'t> Rule<'t> {
         }));
     }
 
-    fn closure(&mut self, whole: Node<'t>, body: Option<Node<'t>>, context: Context) {
+    fn closure<G: Grammar>(
+        &mut self,
+        whole: Node<'t>,
+        has_index: bool,
+        body: Option<Node<'t>>,
+        context: Context,
+    ) {
         let inside = match context.taker {
             Some(taker) => {
-                self.tasks.push(Task::NoStep);
+                self.tasks.push(Task::GivenBy(None));
                 taker
             }
             None => {
@@ -269,6 +288,9 @@ impl<'t> Rule<'t> {
                 inside
             }
         };
+        if has_index {
+            self.indexes::<G>(whole, context);
+        }
         if let Some(body) = body {
             let context = context.inside(Purpose::Value, inside);
             self.tasks.push(Task::Read(body, body, context));

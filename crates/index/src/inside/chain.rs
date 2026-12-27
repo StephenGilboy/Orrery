@@ -207,18 +207,7 @@ impl<'t> Rule<'t> {
         if links.calls().next().is_none() {
             // What stands around a value changes nothing.
             match root {
-                Some(root) if root != node => {
-                    self.tasks.push(Task::Read(root, node, context));
-                    let part = Context {
-                        purpose: Purpose::Part,
-                        ..context
-                    };
-                    let indexes = links.calls.iter().rev().filter_map(|linked| match linked {
-                        Linked::Index(index) => Some(Task::Read(*index, *index, part)),
-                        Linked::Call(..) => None,
-                    });
-                    self.in_order(indexes);
-                }
+                Some(root) if root != node => self.tasks.push(Task::Read(root, node, context)),
                 _ => self.value = None,
             }
             return;
@@ -257,6 +246,20 @@ impl<'t> Rule<'t> {
         if let Some(root) = root {
             self.tasks.push(Task::Read(root, root, part));
         }
+    }
+
+    /// What stands in the brackets of the indexes around a value is read, the first one first.
+    pub(super) fn indexes<G: Grammar>(&mut self, around: Node<'t>, context: Context) {
+        let part = Context {
+            purpose: Purpose::Part,
+            ..context
+        };
+        let links = Links::of::<G>(around);
+        let indexes = links.calls.iter().rev().filter_map(|linked| match linked {
+            Linked::Index(index) => Some(Task::Read(*index, *index, part)),
+            Linked::Call(..) => None,
+        });
+        self.in_order(indexes);
     }
 
     fn pieces<G: Grammar>(&self, links: Links<'t>) -> Vec<Piece<'t>> {

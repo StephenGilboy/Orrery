@@ -34,7 +34,8 @@ pub(super) trait Grammar {
     /// Whether a node is one token, whatever is in it, such as a string.
     fn is_one_token(kind: &str) -> bool;
 
-    /// Whether `?` and `return` in this child of a node leave only the node, as in a closure.
+    /// Whether `?` and `return` in this child of a node leave only the node, as in a closure or in
+    /// a Function of its own.
     fn is_left_alone(parent: &str, child: Node, field: Option<&str>) -> bool;
 
     /// What a token is for the name of what it stands in.

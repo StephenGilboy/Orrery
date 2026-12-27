@@ -67,6 +67,7 @@ impl<'a> Tokens<'a> {
             types: 0,
             commas: 0,
         }];
+        let mut at = function.start_byte();
         loop {
             let node = cursor.node();
             let kind = node.kind();
@@ -86,9 +87,11 @@ impl<'a> Tokens<'a> {
                     levels.push(inside);
                     continue;
                 }
+                self.hidden(at..node.start_byte(), node, level);
                 if !node.is_extra() {
                     self.push::<G>(node, level, &inside);
                 }
+                at = at.max(node.end_byte());
             }
             while !cursor.goto_next_sibling() {
                 levels.pop();
@@ -98,6 +101,29 @@ impl<'a> Tokens<'a> {
                 }
             }
         }
+    }
+
+    /// What the grammar doesn't show between two tokens is one too, or a change of it would go
+    /// unseen, such as that of the `,` in the `$(…),*` of a macro's rules.
+    fn hidden(&mut self, between: Range<usize>, next: Node, level: &Level) {
+        let text = self.source.get(between.clone()).unwrap_or_default();
+        let trimmed = text.trim_ascii();
+        if trimmed.is_empty() {
+            return;
+        }
+        let start = between.start + (text.len() - text.trim_ascii_start().len());
+        let row = next.start_position().row;
+        let after = self.all.last().map_or(row, |last| last.rows.1);
+        self.all.push(Token {
+            bytes: start..start + trimmed.len(),
+            rows: (after, row),
+            kind: TokenKind::Other,
+            alone: level.alone,
+            types: level.types,
+            may_leave: false,
+            is_needless: false,
+            written: 0..0,
+        });
     }
 
     fn push<G: Grammar>(&mut self, node: Node, level: &mut Level, inside: &Level) {

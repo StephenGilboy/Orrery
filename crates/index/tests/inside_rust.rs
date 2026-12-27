@@ -306,6 +306,17 @@ mod chains {
     }
 
     #[test]
+    fn what_the_grammar_takes_for_a_call_and_is_none_keeps_the_calls_in_it() {
+        check("return a..(b(1));", &["cube b (b)"]);
+        check("a = b..(c(1));", &["cube c (c)"]);
+        check(
+            "loop { break (f(1), g(1)); }",
+            &["cube f (f)", "cube g (g)"],
+        );
+        check("loop { break (f(1)).h(); }", &["cube f (f)", "cube h (h)"]);
+    }
+
+    #[test]
     fn what_a_call_is_given_comes_before_it() {
         check(
             "a(b(c(1)), d(2));",
@@ -327,6 +338,23 @@ mod chains {
             ],
         );
         check("x[f(1)][g(2)];", &["cube f (f)", "cube g (g)"]);
+        check(
+            "let a = [f(1), h(1)][g(1)];",
+            &["cube f (f)", "cube h (h)", "cube g (g)"],
+        );
+        check(
+            "let a = { f(1) }[g(1)][h(1)];",
+            &["cube f = a (f)", "cube g (g)", "cube h (h)"],
+        );
+        check(
+            "f((|x| g(x)).boxed());",
+            &[
+                "cube closure",
+                "  cube g (g)",
+                "cube f (f)",
+                "left out: boxed",
+            ],
+        );
     }
 
     #[test]
@@ -786,6 +814,7 @@ mod names_and_texts {
             "f(1).iter().map(g)?;",
             &["cube f (f, iter)", "hexagon map ? (map)"],
         );
+        check("f({ fn g() { x? } 1 });", &["cube f (f)"]);
     }
 
     #[test]
@@ -859,6 +888,17 @@ mod names_and_texts {
         assert_eq!(opened.text().as_str(), text);
         let opened = inside("m!(a + b => c?; d);");
         assert_eq!(opened.text().as_str(), "{ m ! ( a + b => c ? ; d ) ; }");
+        // The grammar doesn't show what stands between the last two signs of these.
+        for rule in [
+            "$ ( $a : expr ) , *",
+            "$ ( $a : expr ) ; *",
+            "$ ( $a : expr ) *",
+            "$ ( $a : expr ) and ?",
+        ] {
+            let opened = inside(&format!("macro_rules! m {{ ({rule}) => {{ 1 }} }}"));
+            let expected = format!("{{ macro_rules! m {{ ( {rule} ) => {{ 1 }} }} }}");
+            assert_eq!(opened.text().as_str(), expected);
+        }
     }
 }
 

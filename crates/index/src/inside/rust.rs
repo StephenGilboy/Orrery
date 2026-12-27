@@ -258,6 +258,7 @@ impl Grammar for Rust {
     fn is_left_alone(parent: &str, child: Node, field: Option<&str>) -> bool {
         match parent {
             "closure_expression" => field == Some("body"),
+            "function_item" => true,
             "async_block" | "gen_block" => child.kind() == "block",
             _ => false,
         }
