@@ -113,6 +113,32 @@ fn it_says_whether_you_go_out() {
     }
 }
 
+/// The one that the words below the map are about, whether its change can be folded or not.
+#[test]
+fn space_is_on_the_function_that_is_selected_or_that_you_are_in_or_going_to() {
+    let switched = |ids: &[&str]| Pressed {
+        switched: ids.iter().map(|text| id(text)).collect(),
+        ..Pressed::default()
+    };
+    let mut hand = Hand::at(&OF_565, "system:");
+    assert_eq!(hand.types(Key::Space), Pressed::default());
+    for thing in [COUNTERPOINT, CALLS] {
+        hand.selects(thing);
+        assert_eq!(hand.types(Key::Space), Pressed::default());
+        hand.types(Key::Enter);
+        assert_eq!(hand.types(Key::Space), Pressed::default(), "{thing}");
+        hand.settles();
+        assert_eq!(hand.types(Key::Space), Pressed::default(), "{thing}");
+    }
+    hand.selects(ROUTED);
+    assert_eq!(hand.types(Key::Space), switched(&[ROUTED]));
+    hand.types(Key::Enter);
+    // On its way there, and once it is there.
+    assert_eq!(hand.types(Key::Space), switched(&[ROUTED]));
+    hand.settles();
+    assert_eq!(hand.types(Key::Space), switched(&[ROUTED]));
+}
+
 /// A key counts from where the map is going, and a click from where its press stopped it.
 #[test]
 fn during_a_move_a_key_counts_from_its_end_and_a_click_from_where_it_stops() {

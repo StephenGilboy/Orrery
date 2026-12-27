@@ -265,4 +265,4 @@ The selected thing has a white line around it. The keys are the map's once you c
 
 At their right stands the button `Go to step 2`, if the thing is a File or a Function that changed in another Step than the one you are in. In a narrow pane it is below them.
 
-The last line has the keys, 11 high: `Click or Return in   Esc out   Arrows select   + − zoom   0 all   B before and after`.
+The last line has the keys, 11 high: `Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after`.
