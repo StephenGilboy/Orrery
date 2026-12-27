@@ -3,6 +3,7 @@ id: SVC-0010
 context: service
 epic: SVC
 title: The whole System for the window
+status: done
 type: shell
 wave: 19
 branch: story/SVC-0010-the-system-for-the-window
