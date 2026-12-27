@@ -2,7 +2,7 @@
 //! the list.
 
 use service::api::commands::CommandError;
-use service::api::{ChangeInFile, ChangedPart, FileStatus, LineCount, NoHunks, RepoPath};
+use service::api::{ChangeInFile, ChangedPart, DiffGaps, FileStatus, LineCount, NoHunks, RepoPath};
 use service::open::Summary;
 use service::steps::StepNumber;
 
@@ -61,9 +61,21 @@ pub(super) fn go_to(step: StepNumber) -> String {
     format!("Go to step {step}")
 }
 
-/// On the button that leads to the problems, which are those of the whole Repository (D-112).
-pub(super) fn problems(number: usize) -> String {
-    format!("{} in the repository", count(number as u64, "problem"))
+/// What may be missing from the diff, or stand there in another way (D-128). None if nothing may.
+pub(crate) fn gaps(gaps: DiffGaps) -> Option<String> {
+    let sentences = [
+        (
+            gaps.refused_changed,
+            "Some changed files have names that Orrery can't show, so they are missing here.",
+        ),
+        (
+            gaps.renames_cut_short,
+            "Some moved files may stand here as one deleted and one new.",
+        ),
+    ];
+    let so = sentences.into_iter().filter(|(is_so, _)| *is_so);
+    let so: Vec<_> = so.map(|(_, sentence)| sentence).collect();
+    (!so.is_empty()).then(|| so.join(" "))
 }
 
 /// Under a line that is the last of its File and doesn't end.

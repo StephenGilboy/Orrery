@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use core_rules::change::kinds::KindRules;
 use core_rules::model::{
-    Diff, FileChange, Hunk, Kind, LineCount, Problem, PullRequestId, Snapshot,
+    Diff, DiffGaps, FileChange, Hunk, Kind, LineCount, Problem, PullRequestId, Snapshot,
 };
 use git::commits::{Message, PullRequest};
 
@@ -19,6 +19,8 @@ pub struct Summary {
     /// What was left out of the Diff or the Snapshots, or could not be read. What holds for both
     /// Commits alike is here once.
     pub problems: Vec<Problem>,
+    /// What may be missing from the Diff.
+    pub gaps: DiffGaps,
     /// The Files of code.
     pub code: Totals,
     /// The Files of tests.
@@ -53,6 +55,7 @@ impl Summary {
             id: pull_request.id,
             message: pull_request.message,
             problems: problems_of(diff, snapshots),
+            gaps: diff.gaps(),
             code: totals(Kind::Code),
             tests: totals(Kind::Tests),
             paper_trail: totals(Kind::PaperTrail),

@@ -6,12 +6,13 @@ use std::time::Duration;
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::{CommitsError, LastRun};
 use service::api::{
-    CommitError, CommitId, Problem, PullRequestId, PullRequestNumber, RepoError, StateError,
+    CommitError, CommitId, DiffGaps, Problem, PullRequestId, PullRequestNumber, RepoError,
+    StateError,
 };
 use service::open::{OpenError, OpenRun, OpenWarning};
 use service::socket::SocketError;
 
-use crate::panels::words::count;
+use crate::panels::{self, words::count};
 
 /// How many letters of a path are shown. A longer one loses its start.
 const PATH: usize = 200;
@@ -223,6 +224,18 @@ pub(super) fn problems(number: usize) -> String {
     match number {
         0 => "Nothing was left out.".to_owned(),
         number => count(number as u64, "problem"),
+    }
+}
+
+/// Between the number of problems and their list: what they mean for you (D-128).
+pub(super) fn about_problems(gaps: DiffGaps) -> String {
+    match panels::words::gaps(gaps) {
+        None => "Orrery couldn't read these. There is nothing for you to do: the pull request is \
+            fine, but the map may lack a function."
+            .to_owned(),
+        Some(gaps) => {
+            format!("Orrery couldn't read these. There is nothing for you to do. {gaps}")
+        }
     }
 }
 

@@ -21,7 +21,7 @@ mod step;
 
 pub use application::{GroupId, GroupKind, PackageGroup, ShortName, group_packages};
 pub use change::{FileChange, FileStatus, Hunk};
-pub use diff::Diff;
+pub use diff::{Diff, DiffGaps};
 pub use error::ModelError;
 pub use file::{Content, FileEntry};
 pub use function::{
