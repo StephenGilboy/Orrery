@@ -392,6 +392,7 @@ mod state {
         let narrate = Command::SetNarration {
             step: step(1),
             text: "Weeks count from their start.".to_owned(),
+            annotations: vec![],
             by: "Claude".to_owned(),
         };
         for command in [

@@ -651,6 +651,7 @@ fn another_step_starts_at_the_top_and_leaves_whole_file_as_it_was() {
     window.someone_else_does(Command::SetNarration {
         step: wanted.step,
         text: "Here it is.".to_owned(),
+        annotations: vec![],
         by: "Claude".to_owned(),
     });
     assert_eq!(window.lines(), before);

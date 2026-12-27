@@ -84,6 +84,7 @@ fn what_you_marked_and_what_was_said_comes_beside_the_content() {
         let command = Command::SetNarration {
             step: step(2),
             text,
+            annotations: vec![],
             by,
         };
         world.walk(command);
@@ -164,6 +165,7 @@ fn a_large_step_comes_in_parts_that_together_are_the_whole_also_if_it_is_explain
         let command = Command::SetNarration {
             step: step(1),
             text: "x".repeat(4_000),
+            annotations: vec![],
             by: String::new(),
         };
         world.walk(command);
@@ -224,6 +226,7 @@ mod security {
             world.walk(Command::SetNarration {
                 step: step(1),
                 text: ORDER.to_owned(),
+                annotations: vec![],
                 by: "Another program".to_owned(),
             });
             let claude = world.claude().await;

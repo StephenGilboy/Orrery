@@ -6,6 +6,7 @@
 //!
 //! The JSON of an event and the text of its [`EventSubject`] are stored and never rebuilt.
 
+mod annotation;
 mod command;
 mod error;
 mod event;
@@ -15,6 +16,7 @@ mod state;
 mod tour;
 mod view;
 
+pub use annotation::{Annotation, AnnotationDraft, AnnotationError, Lines};
 pub use command::Command;
 pub use error::WalkError;
 pub use event::{Event, EventKind, EventSubject, EventTime, OpenedStep, OpenedSteps};
