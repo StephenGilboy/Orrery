@@ -750,7 +750,7 @@ fn whatever_is_folded_or_opened_the_line_at_the_top_stays_or_the_next_one_is_the
             let mut answer = making.answer(&wanted);
             if let (false, FileLines::Runs(runs)) = (is_whole, &mut answer.files[0].lines) {
                 let folded = window.harness.state().panes.folded();
-                runs.retain(|run| !folded.contains(run.change().unwrap()));
+                runs.retain(|run| !folded.contains(&run.change));
             }
             lines_of(&answer)
         };

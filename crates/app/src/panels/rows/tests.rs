@@ -37,6 +37,7 @@ pub(in crate::panels) fn file(path: &str, runs: &[&[&str]]) -> FileDiff {
         }
     };
     let runs = runs.iter().map(|run| LineRun {
+        change: Arc::clone(&change),
         lines: run.iter().map(line).collect(),
     });
     FileDiff {
@@ -457,7 +458,10 @@ fn a_line_has_its_number_in_the_head_or_in_the_base_if_it_is_removed() {
             has_newline: true,
         };
         assert_eq!(number(&line), Some(expected));
-        its.lines = FileLines::Runs(vec![LineRun { lines: vec![line] }]);
+        its.lines = FileLines::Runs(vec![LineRun {
+            change: Arc::new(BlockId::file(&its.path)),
+            lines: vec![line],
+        }]);
         assert_eq!(digits(&diff(vec![its.clone()])), [2, 2, 3][i]);
     }
     assert_eq!(digits(&diff(vec![])), 1);
@@ -623,6 +627,34 @@ fn by_change_the_lines_of_each_are_right_under_it_and_a_folded_one_has_none() {
     assert_eq!(told(&["three", "two"]), without);
     let names = ["a.rs", "one", "three", "two", "(space)", "b.rs", "four"];
     assert_eq!(told(&["one", "two", "three", "four"]), names);
+}
+
+/// Such a run is there for what is said about its lines (D-153).
+#[test]
+fn by_change_a_run_without_a_changed_line_stands_under_its_change_and_loses_none_after_it() {
+    let changes = by_change(
+        "a.rs",
+        &[
+            ("one", [1, 0], &[&[" a"], &["+b"], &[" c"]]),
+            ("two", [1, 0], &[&["+d"], &[" e"], &["+f"]]),
+            ("three", [1, 0], &[&[" g"], &[" h"], &["+i"]]),
+        ],
+    );
+    let diff = diff(vec![
+        changes,
+        by_change("b.rs", &[("four", [1, 0], &[&["+j"]])]),
+    ]);
+    let told = |folded: &[&str]| told_of(&diff, folded, BY_CHANGE, LETTERS);
+    let one = ["one", "a", "(gap)", "b", "(gap)", "c"];
+    let two = ["two", "d", "(gap)", "e", "(gap)", "f"];
+    let three = ["three", "g", "(gap)", "h", "(gap)", "i"];
+    let last = ["(space)", "b.rs", "four", "j"];
+    let all = [&["a.rs"], &one[..], &two, &three, &last].concat();
+    assert_eq!(told(&[]), all);
+    let without = [&["a.rs", "one"], &two[..], &["three"], &last].concat();
+    assert_eq!(told(&["one", "three"]), without);
+    let without = [&["a.rs"], &one[..], &["two"], &three, &last].concat();
+    assert_eq!(told(&["two"]), without);
 }
 
 /// There the lines are those of the answer, whatever is folded.
