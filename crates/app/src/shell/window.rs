@@ -157,8 +157,6 @@ fn show_map_and_diff(
         let mut place = pane(ui, below, "below the map");
         if let Some(id) = window.map.show_below(&mut place, &folded) {
             window.panes.go_to(&id, ask);
-            // The map takes the focus when it is drawn next.
-            ui.ctx().request_repaint();
         }
     }
     if let Some(change) = window.panes.show_diff(&mut pane(ui, diff, "diff"), ask) {
