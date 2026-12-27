@@ -9,6 +9,8 @@ mod empty;
 mod names;
 #[path = "zoom/pins.rs"]
 mod pins;
+#[path = "zoom/told.rs"]
+mod told;
 mod worlds;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -76,7 +78,7 @@ fn zoom(world: &Arc<World>, camera: Camera, side: Side) -> Zoom {
         "{:?}",
         ids
     );
-    let mut zoom = Zoom::new(world.clone());
+    let mut zoom = Zoom::new(world.clone(), "Polyphony");
     zoom.look_from(camera);
     zoom.show_side(side);
     zoom

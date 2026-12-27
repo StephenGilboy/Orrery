@@ -129,7 +129,7 @@ fn a_pin_has_the_number_of_the_step_you_are_in_or_else_the_lowest() {
 /// You are in the first Step to begin with.
 #[test]
 fn the_first_step_is_the_current_one() {
-    let mut zoom = Zoom::new(OF_565.clone());
+    let mut zoom = Zoom::new(OF_565.clone(), "Polyphony");
     let pins = pins(&shapes(&mut zoom, PANE));
     assert_eq!(said(&pins)[0], ("1", Look::Filled));
 }
@@ -265,7 +265,7 @@ fn a_head_grows_with_its_number() {
             group.thing.steps = vec![step(number)];
         }
         world.steps = vec![step(number)];
-        let mut zoom = Zoom::new(Arc::new(world));
+        let mut zoom = Zoom::new(Arc::new(world), "Polyphony");
         let pins = pins(&shapes(&mut zoom, PANE));
         assert_eq!(pins.len(), 15);
         let of_system = pins.last().unwrap();
@@ -449,7 +449,7 @@ fn things_are_told_apart_in_one_colour() {
     .into_iter()
     .enumerate()
     {
-        let mut zoom = Zoom::new(world.clone());
+        let mut zoom = Zoom::new(world.clone(), "Polyphony");
         zoom.look_from(camera);
         for mut shape in shapes(&mut zoom, pane) {
             shape.translate(vec2(0.0, row as f32 * pane.y));
