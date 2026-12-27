@@ -152,7 +152,7 @@ fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>, is_told: bool) {
             });
         }
         let start = Instant::now();
-        let mut output = context.run_ui(input.clone(), |ui| zoom.show(ui, &BTreeSet::new()));
+        let mut output = context.run_ui(input.clone(), |ui| drop(zoom.show(ui, &BTreeSet::new())));
         let shown = start.elapsed();
         let tree = output.platform_output.accesskit_update.as_ref();
         told = tree.map_or(0, |tree| tree.nodes.len());

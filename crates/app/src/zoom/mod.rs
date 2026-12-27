@@ -5,6 +5,8 @@
 
 mod camera;
 mod here;
+mod input;
+mod journey;
 mod looks;
 mod names;
 mod outline;
@@ -18,7 +20,7 @@ mod words;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use egui::{Sense, Ui};
+use egui::{Rect, Sense, Stroke, StrokeKind, Ui};
 use service::api::StepNumber;
 use service::api::queries::Side;
 use service::world::{BlockId, World};
@@ -26,22 +28,46 @@ use service::world::{BlockId, World};
 use crate::look;
 use camera::Pane;
 use here::Way;
+use input::Clicks;
+use journey::Journey;
 use names::Names;
 use pins::Pins;
 use reader::Told;
+use scene::Hit;
 
 pub use camera::Camera;
+
+/// Where the reader's own hand went.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pressed {
+    /// What the map goes to since a click or a key: a thing, or the System.
+    pub gone_into: Option<BlockId>,
+    /// The thing that a key selected.
+    pub selected: Option<BlockId>,
+}
+
+/// A move, and when it began, once that is known.
+struct Moving {
+    journey: Journey,
+    began: Option<f64>,
+}
 
 /// The map of one Pull request.
 pub struct Zoom {
     world: Arc<World>,
     /// The System's name.
     system: String,
+    /// Where it was last drawn from.
     camera: Camera,
+    moving: Option<Moving>,
+    is_motion_reduced: bool,
     side: Side,
     step: StepNumber,
     selected: Option<BlockId>,
     names: Names,
+    /// What was to be clicked when it was last drawn.
+    hits: Vec<Hit>,
+    clicks: Clicks,
 }
 
 impl Zoom {
@@ -53,10 +79,43 @@ impl Zoom {
             names: Names::new(&world),
             world,
             camera: Camera::in_front_of(BlockId::system()),
+            moving: None,
+            is_motion_reduced: false,
             side: Side::Head,
             step: StepNumber::FIRST,
             selected: None,
+            hits: vec![],
+            clicks: Clicks::default(),
         }
+    }
+
+    /// Where the map is seen from. During a move that is somewhere on the way.
+    pub fn camera(&self) -> &Camera {
+        &self.camera
+    }
+
+    /// Whether it is on its way to a thing.
+    pub fn is_moving(&self) -> bool {
+        self.moving.is_some()
+    }
+
+    /// The selected thing.
+    pub fn selected(&self) -> Option<&BlockId> {
+        self.selected.as_ref()
+    }
+
+    /// Moves the map until this thing or the System fills the pane, and selects nothing. Nothing
+    /// happens if the World lacks it.
+    pub fn go_into(&mut self, id: &BlockId) {
+        if self.sets_off(id) {
+            self.selected = None;
+        }
+    }
+
+    /// Whether every move is to be over in one frame, for someone who asked their computer for
+    /// less motion.
+    pub fn reduce_motion(&mut self, is_reduced: bool) {
+        self.is_motion_reduced = is_reduced;
     }
 
     /// Goes to this place at once. Nothing happens if the World lacks what it is on, or nothing can
@@ -64,6 +123,7 @@ impl Zoom {
     pub fn look_from(&mut self, camera: Camera) {
         if camera.is_possible() && things::way_to(&self.world, &camera.on).is_some() {
             self.camera = camera;
+            self.moving = None;
         }
     }
 
@@ -87,10 +147,13 @@ impl Zoom {
         }
     }
 
-    /// Draws the map in all the room there is. `left_out` are the things in which every change of
-    /// the current Step is left out: Functions, Files, groups and the System (FU-0119).
-    pub fn show(&mut self, ui: &mut Ui, left_out: &BTreeSet<BlockId>) {
-        let (rect, map) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+    /// Draws the map in all the room there is and takes its clicks and keys. `left_out` are the
+    /// things in which every change of the current Step is left out: Functions, Files, groups and
+    /// the System (FU-0119).
+    pub fn show(&mut self, ui: &mut Ui, left_out: &BTreeSet<BlockId>) -> Pressed {
+        let (rect, map) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let pressed = self.take_input(ui, &map);
+        self.moves_on(ui);
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
         let pane = Pane::new(rect);
@@ -107,24 +170,59 @@ impl Zoom {
             selected,
             pins,
         };
-        reader::tell(ui, &map, &told, &self.camera, pane);
-        let Some(pane) = pane else {
+        // Of the floors on the way nobody has to hear.
+        let moving = self.moving.as_ref();
+        let to = moving.map_or(&self.camera, |moving| moving.journey.end());
+        reader::tell(ui, &map, &told, to, pane);
+        self.hits.clear();
+        if let Some(pane) = pane {
+            self.draw(ui, rect, &pane, pins);
+        }
+        if map.has_focus() {
+            let line = Stroke::new(1.0, look::SELECTED);
+            painter.rect_stroke(rect, 0, line, StrokeKind::Inside);
+        }
+        pressed
+    }
+
+    fn draw(&mut self, ui: &Ui, rect: Rect, pane: &Pane, pins: Pins<'_>) {
+        let Some(way) = Way::to(&self.world, &self.camera, pane) else {
             return;
         };
-        let Some(way) = Way::to(&self.world, &self.camera, &pane) else {
-            return;
-        };
-        let scene = scene::scene(&self.world, &way, self.side, selected, pins, &pane);
-        paint::paint(&painter, scene.pieces);
-        let names = &mut self.names;
-        let names = names.write(
-            ui,
-            rect,
-            scene.named,
-            &scene.solids,
-            scene.selected,
-            &scene.empty,
-        );
+        let painter = ui.painter_at(rect);
+        let selected = self.selected.as_ref();
+        let mut scene = scene::scene(&self.world, &way, self.side, selected, pins, pane);
+        paint::paint(&painter, std::mem::take(&mut scene.pieces));
+        let names = self.names.write(ui, rect, &mut scene);
         paint::paint(&painter, names);
+        self.hits = scene.hits;
+    }
+
+    /// Starts a move until this fills the pane. Gives whether the World has it.
+    fn sets_off(&mut self, id: &BlockId) -> bool {
+        let to = Camera::in_front_of(id.clone());
+        let journey = Journey::new(&self.world, self.camera.clone(), to);
+        let Some(journey) = journey else {
+            return false;
+        };
+        let began = None;
+        self.moving = Some(Moving { journey, began });
+        true
+    }
+
+    /// Goes on with a move, if there is one.
+    fn moves_on(&mut self, ui: &Ui) {
+        let Some(moving) = &mut self.moving else {
+            return;
+        };
+        let now = ui.input(|input| input.time);
+        let gone = now - *moving.began.get_or_insert(now);
+        if self.is_motion_reduced || gone >= moving.journey.time() {
+            self.camera = moving.journey.end().clone();
+            self.moving = None;
+        } else {
+            self.camera = moving.journey.at(gone);
+        }
+        ui.ctx().request_repaint();
     }
 }

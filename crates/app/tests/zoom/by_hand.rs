@@ -3,7 +3,7 @@
 //! point instead of an order.
 
 use app::zoom::Camera;
-use egui::{Pos2, Rect, Vec2, pos2};
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 use service::world::{BlockId, Place, World};
 
 /// What is on a floor stands on this much of the thing that the floor is in.
@@ -136,6 +136,54 @@ impl Screen {
         [0, 1]
             .iter()
             .all(|axis| (ground[0][*axis]..=ground[2][*axis]).contains(&self.camera[*axis]))
+    }
+
+    /// The place on the System's floor that is seen at this point if nothing stands there.
+    pub fn floor_at(&self, point: Pos2) -> [f64; 2] {
+        let front = (f64::from(point.y) - self.middle[1]) / 0.8 / self.scale;
+        let right = (f64::from(point.x) - self.middle[0]) / self.scale + 0.2 * front;
+        [self.camera[0] + right, self.camera[1] + front]
+    }
+
+    /// Whether this point is on the ground of a solid.
+    pub fn is_on_ground(&self, point: Pos2, solid: &Solid) -> bool {
+        let (ground, at) = (solid.with_all_corners().outline, self.floor_at(point));
+        [0, 1]
+            .iter()
+            .all(|axis| (ground[0][*axis]..=ground[2][*axis]).contains(&at[*axis]))
+    }
+
+    /// And whether it is on the System's floor.
+    pub fn is_on_system(&self, point: Pos2) -> bool {
+        let [x, y] = self.floor_at(point);
+        (0.0..=100.0).contains(&x) && (0.0..=60.0).contains(&y)
+    }
+
+    /// Whether some of the System's floor is in this part of the pane. Two areas without dents are
+    /// apart only if a line along a side of one of them is between them.
+    pub fn shows_system(&self, part: Rect) -> bool {
+        let floor = [[0.0, 0.0], [100.0, 0.0], [100.0, 60.0], [0.0, 60.0]];
+        let floor = floor.map(|corner| self.at(corner, 0.0));
+        let part = [
+            part.left_top(),
+            part.right_top(),
+            part.right_bottom(),
+            part.left_bottom(),
+        ];
+        [vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(0.8, 0.2)]
+            .iter()
+            .all(|across| {
+                let span = |corners: &[Pos2; 4]| {
+                    let all = corners.map(|corner| corner.to_vec2().dot(*across));
+                    (
+                        all.into_iter().fold(f32::MAX, f32::min),
+                        all.into_iter().fold(f32::MIN, f32::max),
+                    )
+                };
+                let (floor, part) = (span(&floor), span(&part));
+                // A hundredth of a point is for what is rounded.
+                floor.0 <= part.1 + 0.01 && part.0 <= floor.1 + 0.01
+            })
     }
 
     /// Whether some of a solid may be in a pane of this size.
