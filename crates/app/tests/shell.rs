@@ -16,14 +16,13 @@ mod open;
 mod opening;
 #[path = "shell/reopening.rs"]
 mod reopening;
-#[path = "scenes/mod.rs"]
-mod scenes;
 #[path = "shell/together.rs"]
 mod together;
 #[path = "shell/warnings.rs"]
 mod warnings;
 #[path = "shell/window.rs"]
 mod window;
+mod worlds;
 
 use app::look;
 use app::shell::{NoChooser, choose_folder};

@@ -1,6 +1,8 @@
 //! The new map, drawn with no display.
 #![cfg(test)]
 
+#[path = "zoom/below.rs"]
+mod below;
 #[path = "zoom/by_hand.rs"]
 mod by_hand;
 #[path = "zoom/empty.rs"]

@@ -20,7 +20,7 @@ use service::api::{Command, CommitId, Extent, PullRequestId, Service, StepNumber
 
 use crate::panels::{Ask, AskedLines, DiffAsk};
 use crate::shell::{AskShell, Asked, NoChooser, Shell};
-use crate::{look, strata};
+use crate::{look, strata, zoom};
 use newest::Newest;
 use threads::{Job, aside};
 
@@ -247,6 +247,10 @@ impl AskShell for Wire {
     fn call_off(&mut self) {
         let service = self.service.clone();
         self.ask(move || service.call_off());
+    }
+
+    fn wants_less_motion(&self) -> bool {
+        zoom::wants_less_motion()
     }
 }
 

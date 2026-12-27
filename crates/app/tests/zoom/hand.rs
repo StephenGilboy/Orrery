@@ -156,8 +156,16 @@ impl Hand {
         self.waits();
     }
 
+    /// The key goes down and up, or egui would take the next time for one that repeats.
     pub fn types(&mut self, key: Key) -> Pressed {
-        self.frame(vec![pressed(key)])
+        let up = Event::Key {
+            key,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(vec![pressed(key), up])
     }
 
     /// A click long after the last one.
