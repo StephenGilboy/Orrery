@@ -63,13 +63,35 @@ struct Level<'t> {
 }
 
 impl<'a> Tokens<'a> {
-    /// The Function as it stands in the File, and as it was read after some parts of it were taken
-    /// out. If none were, that is the same node.
-    pub(super) fn of<G: Grammar>(
+    /// Those of a Function that was read as it stands in the File.
+    pub(super) fn of<G: Grammar>(function: Node, source: &'a [u8]) -> Self {
+        Self::with_taken::<G>(function, source, &[], vec![])
+    }
+
+    /// The same tokens, now that these parts of the Function are known to have been taken out.
+    pub(super) fn without<G: Grammar>(
         function: Node,
+        source: &'a [u8],
+        taken: &[Range<usize>],
+    ) -> Self {
+        let mut tokens = Self::of::<G>(function, source);
+        tokens.note_what_was_taken(taken);
+        tokens
+    }
+
+    /// Those of a Function that was read after these parts were taken out. What each token in them
+    /// is for a name is known from before; for all others the later tree is right.
+    pub(super) fn again<G: Grammar>(self, read: Node, taken: &[Range<usize>]) -> Self {
+        let is_in = |token: &Token| is_taken(taken, token);
+        let before = self.all.into_iter().filter(is_in).collect();
+        Self::with_taken::<G>(read, self.source, taken, before)
+    }
+
+    fn with_taken<G: Grammar>(
         read: Node,
         source: &'a [u8],
         taken: &[Range<usize>],
+        before: Vec<Token>,
     ) -> Self {
         let mut tokens = Self {
             source,
@@ -77,7 +99,11 @@ impl<'a> Tokens<'a> {
             written: CodeText::new(""),
             ends: vec![],
         };
-        tokens.walk::<G>(function);
+        tokens.walk::<G>(read);
+        // The walk has a part that was taken out as something that the grammar doesn't show.
+        tokens.all.retain(|token| !is_taken(taken, token));
+        tokens.all.extend(before);
+        tokens.all.sort_unstable_by_key(|token| token.bytes.start);
         tokens.note_the_ends::<G>(read);
         tokens.note_what_was_taken(taken);
         tokens.settle_loose_texts();
@@ -149,11 +175,7 @@ impl<'a> Tokens<'a> {
     fn note_what_was_taken(&mut self, taken: &[Range<usize>]) {
         let mut kept = self.all.len();
         for (at, token) in self.all.iter_mut().enumerate().rev() {
-            let after = taken.partition_point(|part| part.end <= token.bytes.start);
-            let is_taken = taken
-                .get(after)
-                .is_some_and(|part| part.start <= token.bytes.start);
-            if !is_taken {
+            if !is_taken(taken, token) {
                 kept = at;
             }
             token.kept = kept;
@@ -365,6 +387,13 @@ impl<'a> Tokens<'a> {
         let first = self.ends.partition_point(|end| *end <= bytes.start);
         self.ends.get(first).is_some_and(|end| *end <= bytes.end)
     }
+}
+
+/// Whether it lies in one of these parts, which are in order.
+fn is_taken(taken: &[Range<usize>], token: &Token) -> bool {
+    let after = taken.partition_point(|part| part.end <= token.bytes.start);
+    let part = taken.get(after);
+    part.is_some_and(|part| part.start <= token.bytes.start)
 }
 
 /// A text without the layout around it, and with one space for each other gap.

@@ -563,7 +563,13 @@ mod misread {
 
     #[test]
     fn a_function_that_has_to_be_read_too_often_does_not_open_and_others_do() {
-        let often = "f(new K<A.B>(--a!.b)! < typeof b!<{ a: string }>(await c.d || this), new K(~this?.r) > x, y);";
+        // This one is read three times more.
+        check(
+            "f(a<T, U>(a) < b!, a > (b), y);",
+            &["cube a (a)", "cube f (f)"],
+        );
+        // And this one would have to be read a fourth time.
+        let often = "g(b<T, U>(b[a])<T, U>(a) < typeof b!.p[b], f(1) > `t`);";
         let source = format!("async function g() {{ {often} }}\nfunction h() {{ i(-a!.b(1)); }}");
         assert_eq!(open(&source, "g"), Err(NotOpened::NotUnderstood));
         assert_eq!(
@@ -583,7 +589,15 @@ mod misread {
 
     #[test]
     fn a_tagged_template_with_type_arguments() {
-        for types in ["T", "A<B>", "A, B", "T[]", "{ a: string }", "A | B"] {
+        for types in [
+            "T",
+            "import(\"m\").T[]",
+            "A<B>",
+            "A, B",
+            "T[]",
+            "{ a: string }",
+            "A | B",
+        ] {
             check(
                 &format!("rows.map((r) => sql<{types}>`x ${{f(r)}}`);"),
                 &["hexagon map (map)", "  cube f (f)", "  cube sql (sql)"],
@@ -602,6 +616,28 @@ mod misread {
             "g((r) => sql<readonly (A | B)[]>`x`);",
             &["cube g (g)", "  cube sql (sql)"],
         );
+    }
+
+    #[test]
+    fn what_starts_a_comparison_takes_no_call_out() {
+        check("g(!c < -1, f(1) > (c));", &["cube f (f)", "cube g (g)"]);
+    }
+
+    #[test]
+    fn names_and_texts_of_comparisons_are_as_written() {
+        for body in [
+            "(x.a < y.b && x.c > (y.d + 1))(1);",
+            "(x.a < y.b || x.c > (y.d + 1))(1);",
+            "(x.a < y.b, x!.c > (y.d + 1))(1);",
+        ] {
+            let name = body.strip_suffix("(1);").unwrap();
+            let opened = inside(body);
+            assert_eq!(written(&opened), [format!("cube {name} ({name})")]);
+            let text = opened.steps()[0].text.as_str().to_owned();
+            let signs = |text: &str| text.replace(' ', "");
+            assert_eq!(signs(&text), signs(body.trim_end_matches(';')));
+            assert!(!text.contains("& &") && !text.contains("| |"), "{text}");
+        }
     }
 
     #[test]
@@ -638,6 +674,8 @@ mod misread {
             ("1 < typeof b, a && c", None),
             ("a < typeof g(b), c", Some("g")),
             ("a < b || c", None),
+            ("a < import.meta.x, c", None),
+            ("a < new.target, c", None),
         ] {
             for second in ["(d)", "`m`"] {
                 for (start, end) in [("[", "]"), ("h(", ")")] {

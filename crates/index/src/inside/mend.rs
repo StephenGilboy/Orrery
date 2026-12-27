@@ -11,8 +11,8 @@ use tree_sitter::{Node, Tree};
 
 use super::grammar::is_comment;
 
-/// After so many parses the Function is given up. Real Files need one, and each can take as long as
-/// that of the Indexer.
+/// After so many parses beside the first one the Function is given up. Real Files need one, and each
+/// can take as long as that of the Indexer.
 const MOST_PARSES: usize = 3;
 
 /// The File parsed again, and the parts that were taken out for that, in order.
@@ -31,7 +31,8 @@ pub(super) fn mend(
     let within = function.byte_range();
     let mut text = source.to_vec();
     let mut mended: Option<Mended> = None;
-    for _ in 0..=MOST_PARSES {
+    let mut parses = 0;
+    loop {
         let (root, taken) = match &mended {
             Some(mended) => (mended.tree.root_node(), &mended.taken[..]),
             None => (function, &[][..]),
@@ -40,6 +41,10 @@ pub(super) fn mend(
         if found.is_none() {
             return Some(mended);
         }
+        if parses == MOST_PARSES {
+            return None;
+        }
+        parses += 1;
         for part in &found.taken {
             for byte in text.get_mut(part.clone()).unwrap_or_default() {
                 if !matches!(byte, b'\n' | b'\r') {
@@ -57,7 +62,6 @@ pub(super) fn mend(
             taken,
         });
     }
-    None
 }
 
 /// What is changed before the next parse.
@@ -191,6 +195,7 @@ impl<'a> Search<'a> {
                     self.take_out(node, around);
                 }
             }
+            "meta_property" => self.has_value(),
             "template_string" => {
                 if let Some(closed) = self.closed.take() {
                     self.maybe_types.push(closed.bytes);
@@ -314,7 +319,8 @@ fn sign_of(node: Node) -> Option<Range<usize>> {
         "non_null_expression" => node.child(node.child_count().saturating_sub(1)),
         _ => node.child_by_field_name("type_arguments"),
     };
-    // The grammar puts a `!` in to get past an error. That one has no bytes.
+    // To get past an error the grammar can put in a `!` without bytes, so there is nothing to take
+    // out. Seen in Files of `effect`, where it changed no answer.
     sign.filter(|sign| !sign.is_missing())
         .map(|sign| sign.byte_range())
 }

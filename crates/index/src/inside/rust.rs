@@ -31,7 +31,7 @@ impl Opener for RustOpener {
             return Some(Err(NotOpened::NoSuchFunction));
         }
         let opened = with_function(bytes, name.as_str(), |function| {
-            let tokens = Tokens::of::<Rust>(function, function, bytes, &[]);
+            let tokens = Tokens::of::<Rust>(function, bytes);
             open(&Rust, &signature(function), &tokens)
         })?;
         Some(match opened {

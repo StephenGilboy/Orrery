@@ -45,13 +45,14 @@ fn read(opened: &Opened, bytes: &[u8]) -> Result<Inside, NotOpened> {
     let parse = |bytes: &[u8]| opened.parse(bytes);
     let mended = mend(function, bytes, parse).ok_or(NotOpened::NotUnderstood)?;
     let Some(mended) = &mended else {
-        let tokens = Tokens::of::<TypeScript>(function, function, bytes, &[]);
+        let tokens = Tokens::of::<TypeScript>(function, bytes);
         return TypeScript::of(opened, bytes, &tokens).open(function);
     };
-    let tokens = Tokens::of::<TypeScript>(function, mended.tree.root_node(), bytes, &mended.taken);
+    let tokens = Tokens::without::<TypeScript>(function, bytes, &mended.taken);
     let place = Place::of(function, &tokens);
     let again = place.find(mended.tree.root_node(), &tokens);
     let again = again.ok_or(NotOpened::NotUnderstood)?;
+    let tokens = tokens.again::<TypeScript>(again, &mended.taken);
     TypeScript::of(opened, bytes, &tokens).open(again)
 }
 
