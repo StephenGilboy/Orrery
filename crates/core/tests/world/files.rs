@@ -235,6 +235,61 @@ fn packages_share_the_floor_by_their_files_with_a_tenth_at_least() {
             ]),
         ),
     ]);
+    // Shares that are a little wider than deep on screen, or a little less.
+    assert_grounds(&[
+        (0, [1.3, 1.3, 23.9, 57.4], None),
+        (
+            1,
+            [25.8, 1.3, 48.4, 57.4],
+            Some([[32.5, 5.0, 20.0, 12.0], [32.5, 5.0, 20.0, 12.0]]),
+        ),
+        (0, [74.8, 1.3, 23.9, 57.4], None),
+    ]);
+    assert_grounds(&[
+        (0, [1.3, 1.3, 8.883870968, 57.4], None),
+        (
+            9,
+            [10.783870968, 1.3, 62.625806452, 57.4],
+            Some([
+                [14.798172043, 5.0, 13.78, 8.268],
+                [55.615376344, 40.333333333, 13.78, 8.268],
+            ]),
+        ),
+        (
+            3,
+            [74.009677419, 1.3, 24.690322581, 57.4],
+            Some([
+                [78.843677419, 5.0, 13.78, 8.268],
+                [78.843677419, 40.333333333, 13.78, 8.268],
+            ]),
+        ),
+    ]);
+    assert_grounds(&[
+        (
+            1,
+            [1.3, 1.3, 71.610526316, 7.685714286],
+            Some([
+                [3.317085714, 2.657142857, 4.390285714, 2.634171429],
+                [3.317085714, 2.657142857, 4.390285714, 2.634171429],
+            ]),
+        ),
+        (
+            11,
+            [1.3, 9.585714286, 71.610526316, 49.114285714],
+            Some([
+                [4.963458647, 13.285714286, 11.625714286, 6.975428571],
+                [40.068721805, 43.095238095, 11.625714286, 6.975428571],
+            ]),
+        ),
+        (
+            4,
+            [73.510526316, 1.3, 25.189473684, 57.4],
+            Some([
+                [77.311026316, 5.0, 10.335, 6.201],
+                [77.311026316, 44.75, 10.335, 6.201],
+            ]),
+        ),
+    ]);
 }
 
 #[test]
@@ -521,6 +576,32 @@ mod which {
     }
 
     #[test]
+    fn a_renamed_file_is_of_the_kind_of_its_new_path() {
+        let base = [
+            ("workers/x/a.rs", "f", false),
+            ("workers/x/test/b.rs", "f", false),
+        ];
+        let head = [
+            ("workers/x/b.rs", "f", false),
+            ("workers/x/test/a.rs", "f", false),
+        ];
+        let changes = [
+            ("workers/x/b.rs", renamed("workers/x/test/b.rs")),
+            ("workers/x/test/a.rs", renamed("workers/x/a.rs")),
+        ];
+        let pull_request =
+            PullRequest::new(commit('b', &base, &[]), commit('e', &head, &[]), &changes);
+        let world = pull_request.world().unwrap();
+        let files = find(&world, &named("x")).files.iter();
+        let kinds: Vec<_> = files.map(|file| (file.path.as_str(), file.kind)).collect();
+        let expected = [
+            ("workers/x/b.rs", Kind::Code),
+            ("workers/x/test/a.rs", Kind::Tests),
+        ];
+        assert_eq!(kinds, expected);
+    }
+
+    #[test]
     fn the_counts_of_all_packages_of_a_group_are_added() {
         let rows = [("lib/a", "x"), ("workers/x", "x")];
         let files = [
@@ -571,7 +652,8 @@ mod which {
             ("workers/x/h_moved.rs", "f", false),
             ("workers/x/i_found.rs", "f", false),
         ];
-        // The Diff can leave a File out with a Problem, here g and i.
+        // The Diff has neither g nor i. The app never makes such a one: a File that is left out with
+        // a Problem is in no Snapshot either.
         let changes = [
             ("workers/x/a_is.rs", renamed("workers/x/c_was.rs")),
             ("workers/x/b_gone.rs", FileStatus::Deleted),

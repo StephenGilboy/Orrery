@@ -176,5 +176,5 @@ fn table(parent: Option<BlockId>, children: impl IntoIterator<Item = (BlockId, u
 
 /// Whether two lengths are the same but for what rounding does to them.
 fn is_near(one: f64, other: f64) -> bool {
-    (one - other).abs() <= 1e-8 * one.abs().max(1.0)
+    (one - other).abs() <= 1e-9 * one.abs().max(1.0)
 }
