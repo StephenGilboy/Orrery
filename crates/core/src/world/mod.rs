@@ -5,7 +5,9 @@
 //! has its place on that. So a level can be laid out without knowing how deep it is.
 
 mod error;
+mod files;
 mod floor;
+mod functions;
 mod pairs;
 mod system;
 mod thing;
@@ -13,4 +15,4 @@ mod thing;
 pub use error::WorldError;
 pub use floor::{FLOOR_DEPTH, FLOOR_WIDTH, Floor, Place, Rectangle};
 pub use system::place_world;
-pub use thing::{Area, File, Group, LeftOut, Opened, Presence, Thing, World};
+pub use thing::{Area, Changed, File, Function, Group, LeftOut, Opened, Presence, Thing, World};

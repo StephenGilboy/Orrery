@@ -55,6 +55,20 @@ const WIDEST_FILE: f64 = 20.0;
 /// How high a File is, as a part of its width.
 const FILE_HEIGHT: f64 = 0.03;
 
+/// Where the Functions of a File stand on its floor.
+const FUNCTIONS: Rectangle = Rectangle {
+    x: 1.0,
+    y: 2.0,
+    width: 98.0,
+    depth: 56.0,
+};
+const WIDEST_FUNCTION: f64 = 17.0;
+/// How high a Function is, as a part of its width, and how much is added to that for a long one.
+const LOWEST_FUNCTION: f64 = 0.06;
+const LONGER: f64 = 0.14;
+/// With so many lines a Function is as high as one gets.
+const LONG: f64 = 80.0;
+
 /// Where a thing stands on the floor of what it is in. `x` goes to the right from the left edge
 /// and `y` to the front from the back edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -222,13 +236,28 @@ fn share(weights: &[u64], on: Rectangle, shares: &mut Vec<Rectangle>) {
 
 /// The places of the Files of one Package, in their order.
 pub(super) fn file_places(count: usize, on: Rectangle) -> impl Iterator<Item = Place> {
-    in_rows(count, on, WIDEST_FILE).map(|Rectangle { x, y, width, depth }| Place {
+    in_rows(count, on, WIDEST_FILE).map(|on| standing(on, FILE_HEIGHT))
+}
+
+/// The places of the Functions of a File, by how many lines each has, in their order.
+pub(super) fn function_places(lines: &[u64]) -> impl Iterator<Item = Place> {
+    let rectangles = in_rows(lines.len(), FUNCTIONS, WIDEST_FUNCTION);
+    rectangles.zip(lines).map(|(on, lines)| {
+        let long = (*lines as f64 / LONG).min(1.0);
+        standing(on, LOWEST_FUNCTION + LONGER * long)
+    })
+}
+
+/// A thing on this piece of a floor, so high as a part of its width.
+fn standing(on: Rectangle, height: f64) -> Place {
+    let Rectangle { x, y, width, depth } = on;
+    Place {
         x,
         y,
         width,
         depth,
-        height: FILE_HEIGHT * width,
-    })
+        height: height * width,
+    }
 }
 
 /// Things of one size in rows, as large as they fit but no wider than this. Each stands in the
