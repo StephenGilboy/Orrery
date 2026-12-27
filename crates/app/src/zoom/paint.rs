@@ -3,21 +3,27 @@
 
 use std::sync::Arc;
 
-use egui::epaint::Vertex;
-use egui::{Mesh, Painter, Shape, Stroke, pos2};
+use egui::epaint::{RectShape, Vertex};
+use egui::{Mesh, Painter, Shape, Stroke, StrokeKind, pos2};
 
 use super::scene::{Face, Piece};
+use crate::look;
 
 /// The dashes around what the shown Commit lacks, and what is free between them.
 const DASH: f32 = 5.0;
 /// How wide the line is that smooths the edge of a solid.
 const SMOOTH: f32 = 1.0;
+/// How round the corners of the ground of a name are.
+const ROUND: f32 = 4.0;
 
 pub(super) fn paint(painter: &Painter, pieces: Vec<Piece>) {
-    painter.extend(pieces.into_iter().flat_map(shapes));
+    // All of them first: egui waits for itself if a text is laid out while it takes shapes.
+    let shapes = pieces.into_iter().flat_map(|piece| shapes(painter, piece));
+    let shapes: Vec<_> = shapes.collect();
+    painter.extend(shapes);
 }
 
-fn shapes(piece: Piece) -> Vec<Shape> {
+fn shapes(painter: &Painter, piece: Piece) -> Vec<Shape> {
     match piece {
         Piece::Flat { outline, fill } => {
             vec![Shape::convex_polygon(outline, fill, Stroke::NONE)]
@@ -53,6 +59,14 @@ fn shapes(piece: Piece) -> Vec<Shape> {
             width,
             colour,
         } => vec![Shape::closed_line(points, Stroke::new(width, colour))],
+        Piece::Ground(place) => {
+            let edge = Stroke::new(1.0, look::SHEET_EDGE);
+            let ground = RectShape::new(place, ROUND, look::MAP, edge, StrokeKind::Inside);
+            vec![ground.into()]
+        }
+        Piece::Text { at, job } => {
+            vec![Shape::galley(at, painter.layout_job(job), look::ON_MAP)]
+        }
     }
 }
 
