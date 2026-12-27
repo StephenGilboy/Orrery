@@ -4,7 +4,7 @@ context: core
 epic: CORE
 title: Questions about lines
 type: domain
-wave: 24
+wave: 26
 branch: story/CORE-0017-questions-about-lines
 model_tier: mid
 paths:
@@ -12,7 +12,7 @@ paths:
   - "crates/core/tests/**"
   - "crates/service/**"
   - "GLOSSARY.md"
-depends_on: [CORE-0016]
+depends_on: [CORE-0016, IDX-0007, MCP-0005, PLAT-0010]
 decisions: [D-20, D-32, D-66, D-82, D-135, D-153, D-155]
 blocked_by_oq: []
 acceptance:
@@ -31,7 +31,7 @@ tasks:
 ---
 
 ## Intent
-What you ask about lines, and what Claude answers, has one set of rules in the Core. Stephen says when the questions are built (D-155): this story and those that need it don't start before the Orchestrator has the answer.
+What you ask about lines, and what Claude answers, has one set of rules in the Core. Stephen chose that the questions are built after all of Zoom 1 (D-155). So this story waits for the last ones of Zoom 1, though it uses nothing of them, and the other stories of the questions wait for this one.
 
 ## Interface
 `Question` and the commands to ask, to answer and to remove, in `core_rules::walk`.

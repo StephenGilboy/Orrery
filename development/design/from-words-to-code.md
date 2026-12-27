@@ -73,11 +73,13 @@ So the most that can be had now is one switch at the beginning. **With no Claude
 
 **Neither needs the new map.** The diff pane stays when Strata goes, and only APP-0028 waits for it. What they cost is a builder's place, of which there are two:
 
+Stephen chose on Dec 27, 2026: **the questions come after all of Zoom 1.** The notes go on as planned. What he chose from:
+
 | When the questions are built | What it means |
 | --- | --- |
 | Now, after the notes | One builder is on notes and questions, ten stories, while the other brings the new map into the window. What lies inside a function (IDX-0005 and what follows) waits for all ten |
 | Right after the new map is in the window | The notes go beside APP-0020 and APP-0021. Then the questions, while the other builder goes on with the inside of a function |
-| After Zoom 1 | As D-135 had it. The questions come last, after the Tour |
+| **After Zoom 1** | As D-135 had it. The questions come last, after the Tour |
 
 APP-0021 and the two window stories here change the same shell files, so whichever is second takes the other in. That is a merge, not a reason for an order.
 

@@ -111,7 +111,7 @@ Then paste this into the new chat, and allow the tools when the app asks:
 
 > Use Orrery's tools. Call `steps`, find the step titled “The proof”, and call `step` for it once, with part 1. Then tell me how many parts there are, the first and the last line of `repository_content`, and whether the answer came straight to you or was saved to a file that you had to open. Don't call anything else.
 
-Please tell the agent what Claude said. Nobody has seen yet whether the app takes a part of this size straight into the chat. The part is about 40,000 bytes, and this is what is in it:
+Please tell the agent what Claude said. On Dec 26, 2026, the app took it straight into the chat. The part is about 40,000 bytes, and this is what is in it:
 
 - 3 parts;
 - first line: `File "development/scripts/tests/affected/cases.py": modified`;
