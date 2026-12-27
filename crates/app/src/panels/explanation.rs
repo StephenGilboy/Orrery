@@ -128,14 +128,22 @@ pub(super) struct Laid {
 }
 
 impl Laid {
-    /// Draws it with its corner here. None of it can be pressed or get the focus.
+    /// Draws what is in view of it, with its corner here. None of it can be pressed or get the
+    /// focus.
     pub(super) fn draw(self, ui: &Ui, at: Pos2) {
         let painter = ui.painter();
         for grey in self.greys {
-            painter.rect_filled(grey.translate(at.to_vec2()), ROUND, look::CODE);
+            let grey = grey.translate(at.to_vec2());
+            if ui.is_rect_visible(grey) {
+                painter.rect_filled(grey, ROUND, look::CODE);
+            }
         }
         for (place, text) in self.texts {
-            painter.galley(at + place.to_vec2(), text, look::TEXT);
+            let place = at + place.to_vec2();
+            // A letter can reach out of its row.
+            if ui.is_rect_visible(Rect::from_min_size(place, text.size()).expand(text.size().y)) {
+                painter.galley(place, text, look::TEXT);
+            }
         }
     }
 }

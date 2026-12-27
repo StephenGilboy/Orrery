@@ -19,6 +19,7 @@ const DIFF: &str = "diff";
 const OPEN: &str = "Open a repository";
 const ROW: &str = "#12, Charge for a started week, ";
 const SHOWN: &str = "PR #12";
+const ABOUT: &str = "About this pull request";
 /// A line that has gone from the File of code, which is Step 1.
 const WEEKS: &str = "    let weeks = days_late / 7;";
 
@@ -32,6 +33,10 @@ fn you_open_it_walk_its_steps_mark_each_and_find_all_of_it_again_after_a_restart
     window.type_in("#12");
     window.press(Key::Enter);
     window.until(|window| window.tells(SHOWN) && window.tells("Step 1 of 3"));
+    // What it says of itself comes first, without a word to Claude.
+    window.until(|window| window.tells("A fee that starts after a week reminds nobody."));
+    assert!(window.draws("The fee counts a week as soon as it starts."));
+    window.click("Go to step 1");
 
     for step in 1..=3 {
         window.until(|window| window.has_diff_of(step));
@@ -55,7 +60,7 @@ fn you_open_it_walk_its_steps_mark_each_and_find_all_of_it_again_after_a_restart
 #[test]
 fn a_change_hidden_on_the_map_is_gone_from_the_diff_until_all_are_shown() {
     let world = World::opened();
-    let mut window = world.start();
+    let mut window = world.start_on_step_1();
     window.until(|window| window.draws(WEEKS));
     window.tab_to("Map");
     window.press(Key::PageDown);
@@ -76,7 +81,7 @@ fn a_change_hidden_on_the_map_is_gone_from_the_diff_until_all_are_shown() {
 #[test]
 fn return_on_a_file_of_another_step_moves_the_marker_there() {
     let world = World::opened();
-    let mut window = world.start();
+    let mut window = world.start_on_step_1();
     window.until(|window| window.tells(SHOWN));
     window.tab_to("Map");
     while !window.on_map().contains("changed: tests") {
@@ -90,7 +95,7 @@ fn return_on_a_file_of_another_step_moves_the_marker_there() {
 #[test]
 fn return_on_a_function_of_another_step_leads_to_its_lines() {
     let world = World::opened();
-    let mut window = world.start();
+    let mut window = world.start_on_step_1();
     window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
     window.tab_to("Map");
     window.press(Key::PageDown);
@@ -158,6 +163,7 @@ fn while_you_choose_a_folder_everything_else_goes_on() {
     window.click("Open another repository");
     chooser.wait_until_reached(1);
     window.click("Back to #12");
+    window.press(Key::Escape);
     window.click("Understood");
     window.until(|window| window.tells("Understood 1 of 3"));
     window.click("Next step");
@@ -169,7 +175,7 @@ fn while_you_choose_a_folder_everything_else_goes_on() {
 #[test]
 fn a_diff_that_hangs_does_not_hold_up_the_next_repository() {
     let world = World::opened();
-    let mut window = world.start();
+    let mut window = world.start_on_step_1();
     window.until(|window| window.has_diff_of(1));
     let hang = Arc::<Hold>::default();
     window.hang_on_the_next(DIFF, hang.clone());
@@ -182,6 +188,7 @@ fn a_diff_that_hangs_does_not_hold_up_the_next_repository() {
     window.type_in("#12");
     window.press(Key::Enter);
     window.until(|window| window.tells(SHOWN));
+    window.press(Key::Escape);
     window.click("Next step");
     window.until(|window| window.tells("Step 3 of 3") && window.has_diff_of(3));
     hang.let_go();
@@ -245,7 +252,9 @@ fn whatever_you_open_and_call_off_the_last_one_is_open_at_the_end() {
     }
     window.type_in("#12");
     window.press(Key::Enter);
-    window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
+    window.until(|window| window.has_a_button(ABOUT));
+    window.press(Key::Escape);
+    window.until(|window| window.has_diff_of(1));
     let last = world.last().unwrap().pull_request.unwrap();
     assert_eq!(last.head, world.fixture.head);
 }
@@ -253,7 +262,7 @@ fn whatever_you_open_and_call_off_the_last_one_is_open_at_the_end() {
 #[test]
 fn of_many_diffs_asked_in_a_row_the_last_one_is_shown() {
     let world = World::opened();
-    let mut window = world.start();
+    let mut window = world.start_on_step_1();
     window.until(|window| window.draws(WEEKS));
     for _ in 0..30 {
         window.click("Whole file");
@@ -272,8 +281,7 @@ fn a_second_orrery_says_that_claude_cannot_connect_and_still_works() {
     let world = World::opened();
     let mut first = world.start();
     first.until(|window| window.tells(SHOWN));
-    let mut second = world.start();
-    second.until(|window| window.tells(SHOWN));
+    let mut second = world.start_on_step_1();
     let sentence = "Claude can't connect: another Orrery is running, and Claude can only talk to \
         that one.";
     assert!(second.tells(sentence));
@@ -420,7 +428,7 @@ mod security {
     #[test]
     fn a_press_on_understood_marks_nothing_when_the_narrator_has_moved_and_it_is_not_drawn() {
         let world = World::opened();
-        let mut window = world.start();
+        let mut window = world.start_on_step_1();
         window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
         let at = window.middle_of("Understood");
         // The answer to Claude comes after the window was told.
@@ -604,6 +612,14 @@ mod world {
         /// Starts Orrery. Whoever chooses a folder gets that of the Repository.
         pub fn start(&self) -> Window {
             self.start_with(Hold::none(), Hold::none())
+        }
+
+        /// The same, past the description of the Pull request that opens again.
+        pub fn start_on_step_1(&self) -> Window {
+            let mut window = self.start();
+            window.until(|window| window.has_a_button(super::ABOUT));
+            window.press(Key::Escape);
+            window
         }
 
         /// The same, with every Pull request that opens held back.

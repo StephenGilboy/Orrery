@@ -234,10 +234,10 @@ fn a_click_dismisses_one_and_a_key_that_is_held_down_too() {
 fn tab_goes_from_the_bar_to_the_warning_and_then_to_the_steps() {
     let mut window = with(&warned_565(vec![full()]));
     window.tab_to(PICK);
-    window.press(Key::Tab);
-    assert_eq!(window.focused().as_deref(), Some(DISMISS));
-    window.press(Key::Tab);
-    assert_eq!(window.focused().as_deref(), Some("Steps"));
+    for next in [DISMISS, "About this pull request", "Steps"] {
+        window.press(Key::Tab);
+        assert_eq!(window.focused().as_deref(), Some(next));
+    }
 }
 
 /// The sentence that is dismissed, and what an opening after it brings.

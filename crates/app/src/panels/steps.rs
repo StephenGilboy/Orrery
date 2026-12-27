@@ -6,12 +6,11 @@ use egui::{
     pos2, vec2,
 };
 use service::api::{Command, LineCount, Narration, NarratorName, WalkStep};
-use service::open::Totals;
 use service::steps::StepNumber;
 
 use super::draw::{self, Look, ROUND, fit, plain, write};
 use super::letters::{told, told_start};
-use super::{Fonts, Panes, is_focus_lost, words};
+use super::{Fonts, Panes, about, is_focus_lost, words};
 use crate::look;
 
 /// What stays free at the sides of the pane.
@@ -30,6 +29,8 @@ pub(super) const NAME: f32 = 14.5;
 const BESIDE_NAME: f32 = 8.0;
 /// What stays free inside the frame of a Narration.
 const FRAME: f32 = 12.0;
+/// What stays free beside the letters of a button below the steps, however narrow the pane is.
+const LEAST_BESIDE: f32 = 8.0;
 
 /// What was asked for with the pointer or a button.
 #[derive(Default)]
@@ -37,6 +38,8 @@ pub(super) struct Pressed {
     pub(super) commands: Vec<Command>,
     /// Whether it was to see the problems of the Repository.
     pub(super) is_problems: bool,
+    /// Whether the view of the description is to be there, if that was asked for.
+    pub(super) about: Option<bool>,
 }
 
 /// Draws the pane and gives what was asked for.
@@ -57,16 +60,30 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Pressed {
     let mut stops = Vec::new();
     let mut pressed = Pressed::default();
 
+    let is_about = panes.about.is_there;
+    let view = &mut panes.steps.view;
+    // A press is about what you saw when it began.
+    let meant = if ui.input(|input| input.pointer.any_down()) {
+        *view.held.get_or_insert(view.seen)
+    } else {
+        view.held.take().unwrap_or(view.seen)
+    };
+    let is_meant = meant == Some(is_about);
+    view.seen = Some(is_about);
+
     let above = room.with_max_y((room.max.y - BELOW).max(room.min.y));
     let mut place = ui.new_child(UiBuilder::new().max_rect(above));
     let area = panes.steps.scroll.area(&mut place, "steps pane");
     let output = area
         .content_margin(Margin::symmetric(SIDE as i8, 20))
         .show(&mut place, |ui| {
-            write_summary(panes, ui);
+            write_title(panes, ui);
+            if about_button(ui, is_about, &mut stops) && is_meant {
+                pressed.about = Some(!is_about);
+            }
             pressed.is_problems = problems(panes, ui, &mut stops);
             write_progress(panes, ui);
-            let list = list(panes, ui, is_moved, &mut pressed.commands);
+            let list = list(panes, ui, is_moved, &mut pressed);
             stops.push(list.id);
             explanation(panes, ui, &mut stops);
             list
@@ -77,9 +94,13 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Pressed {
     let below = room.with_min_y(above.max.y).shrink2(vec2(SIDE, 0.0));
     let mut place = ui.new_child(UiBuilder::new().max_rect(below));
     write_refusal(panes, &mut place);
-    buttons(panes, &mut place, &mut stops, &mut pressed.commands);
+    buttons(panes, &mut place, &mut stops, is_meant, &mut pressed);
 
-    let is_lost = is_focus_lost(&ui, &panes.steps.stops, &stops);
+    let mut is_lost = is_focus_lost(&ui, &panes.steps.stops, &stops);
+    if !is_about {
+        // Whatever had it in the view is gone.
+        is_lost |= is_focus_lost(&ui, &std::mem::take(&mut panes.about.stops), &[]);
+    }
     let is_focus_due = std::mem::take(&mut panes.steps.is_focus_due);
     if is_focus_due || pane.clicked() || is_lost {
         list.request_focus();
@@ -90,41 +111,33 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Pressed {
     pressed
 }
 
-/// The title, the tiles and the totals.
-fn write_summary(panes: &mut Panes, ui: &mut Ui) {
+/// The title, on three rows at most. All of it stands in the view of the description.
+fn write_title(panes: &mut Panes, ui: &mut Ui) {
     let Panes { state, fonts, .. } = panes;
-    let summary = &state.opened.summary;
-    let width = ui.available_width();
-    let title = summary.message.title.as_str();
+    let title = state.opened.summary.message.title.as_str();
     let job = fonts.title.drawn(ui, title, look::TEXT);
-    let title_told = told(title);
-    write(ui, fit(job, width, 3), &title_told);
+    let width = ui.available_width();
+    write(ui, fit(job, width, 3), &told(title));
+}
 
-    let kinds = [
-        ("Code", summary.code),
-        ("Tests", summary.tests),
-        ("Paper trail", summary.paper_trail),
-    ];
-    let gap = 8.0;
-    let size = vec2(((width - 2.0 * gap) / 3.0).max(0.0), 76.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
-        for (name, totals) in kinds {
-            tile(ui, size, name, totals);
-        }
+/// The button that shows the description or puts it away. Gives whether it was pressed.
+fn about_button(ui: &mut Ui, is_about: bool, stops: &mut Vec<Id>) -> bool {
+    let look = if is_about { Look::On } else { Look::Other };
+    let button = small_stop(ui, about::NAME, look, stops);
+    ui.ctx().accesskit_node_builder(button.id, |node| {
+        node.set_toggled(Toggled::from(is_about));
     });
+    draw::is_pressed(ui, &button)
+}
 
-    let all = kinds.map(|(_, totals)| totals);
-    let files = all.iter().map(|totals| totals.files.get()).sum();
-    let added = all.iter().map(|totals| totals.added).sum();
-    let removed = all.iter().map(|totals| totals.removed).sum();
-    let told = format!(
-        "{}, {}",
-        words::count(files, "file"),
-        words::lines(added, removed)
-    );
-    let job = plain(&told, look::text(14.0), look::TEXT);
-    write(ui, fit(job, width, 2), &told);
+/// A small button that comes into view when it gets the focus.
+fn small_stop(ui: &mut Ui, name: &str, look: Look, stops: &mut Vec<Id>) -> Response {
+    let button = draw::small_button(ui, name, look);
+    stops.push(button.id);
+    if button.gained_focus() {
+        button.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+    }
+    button
 }
 
 /// Says how many problems the Repository has, if any, and leads to them. Most are in Files that the
@@ -134,33 +147,8 @@ fn problems(panes: &Panes, ui: &mut Ui, stops: &mut Vec<Id>) -> bool {
     if number == 0 {
         return false;
     }
-    let button = draw::small_button(ui, &words::problems(number), Look::Other);
-    stops.push(button.id);
-    if button.gained_focus() {
-        button.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-    }
+    let button = small_stop(ui, &words::problems(number), Look::Other, stops);
     draw::is_pressed(ui, &button)
-}
-
-fn tile(ui: &mut Ui, size: egui::Vec2, name: &str, totals: Totals) {
-    let (room, response) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(room, ROUND, look::TILE);
-    let files = words::count(totals.files.get(), "file");
-    let lines = words::lines(totals.added, totals.removed);
-    let rows = [
-        (name, look::text(13.0), look::TEXT),
-        (&files, look::text(12.0), look::SECONDARY_TEXT),
-        (&lines, look::code(12.0), look::TEXT),
-    ];
-    let inside = room.shrink2(vec2(10.0, 8.0));
-    for ((text, font, color), y) in rows.into_iter().zip([0.0, 22.0, 42.0]) {
-        let job = fit(plain(text, font, color), inside.width(), 1);
-        let galley = ui.painter().layout_job(job);
-        ui.painter()
-            .galley(inside.min + vec2(0.0, y), galley, color);
-    }
-    let told = format!("{name}: {files}, {lines}");
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &told));
 }
 
 /// Where you are and how much is Understood, over a bar with a segment for each Step.
@@ -197,8 +185,13 @@ fn write_progress(panes: &Panes, ui: &mut Ui) {
 }
 
 /// The list of the Steps. It is one stop for the focus.
-fn list(panes: &mut Panes, ui: &mut Ui, is_moved: bool, commands: &mut Vec<Command>) -> Response {
-    let Panes { state, fonts, .. } = panes;
+fn list(panes: &mut Panes, ui: &mut Ui, is_moved: bool, pressed: &mut Pressed) -> Response {
+    let Panes {
+        state,
+        fonts,
+        about,
+        ..
+    } = panes;
     let steps = state.opened.steps.as_slice();
     let height = ROW * ROWS.min(steps.len() as f32);
     let (room, list) = ui.allocate_exact_size(
@@ -233,7 +226,11 @@ fn list(panes: &mut Panes, ui: &mut Ui, is_moved: bool, commands: &mut Vec<Comma
             row.tell(ui, list.id, &response);
             if response.clicked() {
                 list.request_focus();
-                commands.extend((!is_current).then_some(Command::MoveMarker(number)));
+                let to = (!is_current).then_some(Command::MoveMarker(number));
+                pressed.commands.extend(to);
+                if about.is_there {
+                    pressed.about = Some(false);
+                }
             }
             if is_moved && is_current {
                 let at_once = egui::style::ScrollAnimation::none();
@@ -435,31 +432,61 @@ fn write_refusal(panes: &mut Panes, ui: &mut Ui) {
     });
 }
 
-fn buttons(panes: &mut Panes, ui: &mut Ui, stops: &mut Vec<Id>, commands: &mut Vec<Command>) {
+/// `Back`, `Next step` and `Understood`. While the view of the description is there the second leads
+/// from it to the current Step and the others do nothing, so that no Step is passed or marked
+/// before its diff was seen.
+fn buttons(
+    panes: &mut Panes,
+    ui: &mut Ui,
+    stops: &mut Vec<Id>,
+    is_meant: bool,
+    pressed: &mut Pressed,
+) {
+    let is_about = panes.about.is_there;
     let walk = &panes.state.walkthrough;
     let marker = walk.marker();
     let is_understood = walk.step(marker).is_some_and(WalkStep::understood);
     let look = |command: &Option<Command>, look| {
         if command.is_some() { look } else { Look::Dim }
     };
-    let (back, next) = (panes.back(), panes.next());
+    let (back, next) = if is_about {
+        (None, None)
+    } else {
+        (panes.back(), panes.next())
+    };
+    let go_to = words::go_to(marker);
+    let main = if is_about {
+        (go_to.as_str(), Look::Main)
+    } else {
+        ("Next step", look(&next, Look::Main))
+    };
     let (shown, toggle) = if is_understood {
         ("✓ Understood", Command::ClearUnderstood(marker))
     } else {
         ("Understood", Command::SetUnderstood(marker))
     };
     ui.horizontal(|ui| {
+        let toggle = (!is_about).then_some(toggle);
         let buttons = [
             ("Back", "Back", look(&back, Look::Other), back),
-            ("Next step", "Next step", look(&next, Look::Main), next),
-            ("Understood", shown, Look::Other, Some(toggle)),
+            (main.0, main.0, main.1, next),
+            ("Understood", shown, look(&toggle, Look::Other), toggle),
         ];
-        for (name, shown, look, command) in buttons {
-            let button = draw::button(ui, name, shown, look);
+        let letters = buttons.iter();
+        let letters = letters.map(|(_, shown, ..)| draw::button_letters(ui, shown));
+        let gaps = 2.0 * ui.spacing().item_spacing.x;
+        let free = ui.available_width() - gaps - letters.sum::<f32>();
+        let beside = (free / 3.0).floor().clamp(LEAST_BESIDE, draw::BESIDE);
+        for (at, (name, shown, look, command)) in buttons.into_iter().enumerate() {
+            let button = draw::button_beside(ui, name, shown, look, beside);
             stops.push(button.id);
             let is_pressed = draw::is_pressed(ui, &button);
             if name != "Understood" {
-                commands.extend(command.filter(|_| is_pressed));
+                let is_pressed = is_pressed && is_meant;
+                pressed.commands.extend(command.filter(|_| is_pressed));
+                if is_about && at == 1 && is_pressed {
+                    pressed.about = Some(false);
+                }
             } else {
                 let steps = &mut panes.steps;
                 if button.is_pointer_button_down_on() {
@@ -468,7 +495,7 @@ fn buttons(panes: &mut Panes, ui: &mut Ui, stops: &mut Vec<Id>, commands: &mut V
                     // Down and up can come in one frame, and then it was never held.
                     let held = steps.held.take();
                     let meant = held.unwrap_or_else(|| steps.seen.clone());
-                    commands.extend(meant.filter(|_| is_pressed));
+                    pressed.commands.extend(meant.filter(|_| is_pressed));
                 }
                 steps.seen = command;
                 ui.ctx().accesskit_node_builder(button.id, |node| {
