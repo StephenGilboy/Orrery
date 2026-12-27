@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::ptr;
 use std::sync::Arc;
 
 use super::hide::Marked;
+use super::noted::{Noted, join};
 use crate::map::BlockId;
 use crate::model::LineNumber;
 
@@ -66,6 +66,10 @@ impl LineMark {
 
     /// The change that adds or removes it. None if it is context.
     pub fn change(&self) -> Option<&BlockId> {
+        self.shared_change().map(Arc::as_ref)
+    }
+
+    pub(super) fn shared_change(&self) -> Option<&Arc<BlockId>> {
         match self {
             Self::Added { change, .. } | Self::Removed { change, .. } => Some(change),
             Self::Context { .. } => None,
@@ -73,7 +77,7 @@ impl LineMark {
     }
 
     fn is_change(&self) -> bool {
-        self.change().is_some()
+        self.shared_change().is_some()
     }
 }
 
@@ -90,19 +94,16 @@ pub struct DiffLine {
 }
 
 /// Diff lines that follow each other, with none left out but the removed lines of a hidden change.
-/// It has at least one changed line. Between two runs of a File at least one line is left out,
-/// unless they are of two changes ([`diff_lines_by_change`](super::diff_lines_by_change)).
+/// Between two runs of a File at least one line is left out, unless they are of two changes
+/// ([`diff_lines_by_change`](super::diff_lines_by_change)).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineRun {
+    /// The change it stands under. In the lines by change all runs of one share this id, also a
+    /// run that has no changed line. In the lines from the top down it is that of the first
+    /// changed line, and there is always one.
+    pub change: Arc<BlockId>,
     /// Its lines, from the top down.
     pub lines: Vec<DiffLine>,
-}
-
-impl LineRun {
-    /// The change of its first changed line. In the lines by change it is that of all of them.
-    pub fn change(&self) -> Option<&BlockId> {
-        self.lines.iter().find_map(|line| line.mark.change())
-    }
 }
 
 /// The changed lines with those around them. Stretches that touch or overlap are one run.
@@ -112,28 +113,36 @@ pub(super) fn pick(lines: &[Marked<'_>], extent: Extent) -> Vec<LineRun> {
         Extent::Context => CONTEXT_LINES,
         Extent::WholeFile => lines.len(),
     };
-    let mut ranges: Vec<Range<usize>> = Vec::new();
-    for (at, _) in lines.iter().enumerate().filter(|(_, l)| l.mark.is_change()) {
+    let mut ranges: Vec<(&Arc<BlockId>, Range<usize>)> = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let Some(change) = line.mark.shared_change() else {
+            continue;
+        };
         let start = at.saturating_sub(reach);
         let end = lines.len().min(at + reach + 1);
         match ranges.last_mut() {
-            Some(last) if start <= last.end => last.end = end,
-            _ => ranges.push(start..end),
+            Some((_, last)) if start <= last.end => last.end = end,
+            _ => ranges.push((change, start..end)),
         }
     }
-    let picked = ranges.into_iter().filter_map(|range| lines.get(range));
-    picked.map(run).collect()
+    let picked = ranges.into_iter();
+    let picked = picked.filter_map(|(change, range)| Some(run(change, lines.get(range)?)));
+    picked.collect()
 }
 
 /// The same for each change by itself, one change after the other in the order of their first line.
-/// No run goes past a line of another change.
-pub(super) fn pick_by_change(lines: &[Marked<'_>]) -> Vec<LineRun> {
-    let mut changes: Vec<Vec<Range<usize>>> = Vec::new();
+/// No run goes past a line of another change. The unchanged lines that were noted under a change
+/// are among its own.
+pub(super) fn pick_by_change<'a>(
+    lines: &[Marked<'_>],
+    noted: impl Iterator<Item = &'a Noted>,
+) -> Vec<LineRun> {
+    let mut changes: Vec<(&Arc<BlockId>, Vec<Range<usize>>)> = Vec::new();
     // By where the id is, which all lines of a change share. To compare two ids can take as long
     // as a path is.
     let mut places: BTreeMap<*const BlockId, usize> = BTreeMap::new();
     for (at, line) in lines.iter().enumerate() {
-        let Some(change) = line.mark.change() else {
+        let Some(change) = line.mark.shared_change() else {
             continue;
         };
         let (above, below) = lines.split_at(at);
@@ -142,24 +151,30 @@ pub(super) fn pick_by_change(lines: &[Marked<'_>]) -> Vec<LineRun> {
         let start = at - above.take_while(around).count();
         let below = below.iter().skip(1).take(CONTEXT_LINES);
         let end = at + 1 + below.take_while(around).count();
-        let place = *places.entry(ptr::from_ref(change)).or_insert(changes.len());
+        let place = *places.entry(Arc::as_ptr(change)).or_insert(changes.len());
         if place == changes.len() {
-            changes.push(Vec::new());
+            changes.push((change, Vec::new()));
         }
-        let Some(ranges) = changes.get_mut(place) else {
-            continue;
-        };
-        match ranges.last_mut() {
-            Some(last) if start <= last.end => last.end = end,
-            _ => ranges.push(start..end),
+        if let Some((_, ranges)) = changes.get_mut(place) {
+            ranges.push(start..end);
         }
     }
-    let ranges = changes.into_iter().flatten();
-    let picked = ranges.filter_map(|range| lines.get(range));
-    picked.map(run).collect()
+    for one in noted {
+        let place = places.get(&Arc::as_ptr(&one.change));
+        if let Some((_, ranges)) = place.and_then(|place| changes.get_mut(*place)) {
+            ranges.extend(one.unchanged.iter().cloned());
+        }
+    }
+    let runs = changes.into_iter().flat_map(|(change, mut ranges)| {
+        // None of them has a line of another change, so those that are joined don't go past one.
+        ranges.sort_by_key(|range| range.start);
+        let ranges = join(ranges.into_iter()).into_iter();
+        ranges.filter_map(move |range| Some(run(change, lines.get(range)?)))
+    });
+    runs.collect()
 }
 
-fn run(lines: &[Marked<'_>]) -> LineRun {
+fn run(change: &Arc<BlockId>, lines: &[Marked<'_>]) -> LineRun {
     let lines = lines.iter().map(|line| {
         let ended = line.bytes.strip_suffix(b"\n");
         DiffLine {
@@ -169,6 +184,7 @@ fn run(lines: &[Marked<'_>]) -> LineRun {
         }
     });
     LineRun {
+        change: Arc::clone(change),
         lines: lines.collect(),
     }
 }

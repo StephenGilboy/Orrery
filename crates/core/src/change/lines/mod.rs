@@ -8,10 +8,12 @@ mod changes;
 mod error;
 mod hide;
 mod none;
+mod noted;
 mod order;
 mod runs;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 pub use changes::{ChangeInFile, ChangedPart, changes_in};
 pub use error::LinesError;
@@ -20,6 +22,7 @@ pub use runs::{CONTEXT_LINES, DiffLine, Extent, LineMark, LineRun};
 
 use crate::map::BlockId;
 use crate::steps::ChangedFile;
+use crate::walk::Lines;
 
 /// The changed lines of a File with the lines around them, from the top down. Within a Hunk the
 /// removed lines come before the added ones.
@@ -54,21 +57,46 @@ pub fn diff_lines(
     Ok(runs::pick(&lines, extent))
 }
 
+/// The lines of a File by its changes, with those that somebody has something to say about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinesByChange {
+    /// The runs of one change after those of another.
+    pub runs: Vec<LineRun>,
+    /// For each of the lines noted the change it stands under, in the order they were asked for.
+    /// None if the File doesn't have all of them on their side.
+    pub under: Vec<Option<Arc<BlockId>>>,
+}
+
 /// The lines of a File by its changes: the runs of one after those of another, in the order of
 /// [`changes_in`]. Under a change stand its own changed lines with those around them. A run ends
 /// before a line of another change, so each changed line is there once, and an unchanged one near
 /// two changes is under both (D-130). A change without a line has no run.
+///
+/// With them come the unchanged ones among the `noted` lines, wherever they are in the File, under
+/// the change that these stand under (D-153). Lines of another File are passed over. It takes time
+/// for each of the lines noted, so the caller limits how many there are.
 ///
 /// Refuses what [`diff_lines`] does, but for the changes to hide, which it isn't given.
 pub fn diff_lines_by_change(
     file: &ChangedFile,
     base: &[u8],
     head: &[u8],
-) -> Result<Vec<LineRun>, LinesError> {
+    noted: &[Lines],
+) -> Result<LinesByChange, LinesError> {
     if file.change().hunks().is_empty() {
-        return Ok(Vec::new());
+        return Ok(LinesByChange {
+            runs: Vec::new(),
+            under: vec![None; noted.len()],
+        });
     }
     let lines = order::in_order(file.change(), base, head)?;
     let lines = hide::hide(lines, file, &BTreeSet::new());
-    Ok(runs::pick_by_change(&lines))
+    let noted = noted::place(file.change(), &lines, noted);
+    Ok(LinesByChange {
+        runs: runs::pick_by_change(&lines, noted.iter().flatten()),
+        under: noted
+            .into_iter()
+            .map(|one| one.map(|one| one.change))
+            .collect(),
+    })
 }
