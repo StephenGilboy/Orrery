@@ -3,6 +3,7 @@ id: STO-0003
 context: store
 epic: STO
 title: Groups and Tours in the state file
+status: done
 type: domain
 wave: 18
 branch: story/STO-0003-groups-and-tours-in-the-state-file
