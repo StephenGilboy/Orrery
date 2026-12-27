@@ -144,6 +144,20 @@ fn ten_floors_deep_both_ends_are_exact_and_nothing_jumps() {
         last = next;
     }
 
+    // The way in is told on the floor that it ends on, where the numbers can still tell.
+    let end = deep("group:named:two");
+    let journey = Journey::between(&[], &ten, camera(80.0, 40.0, 1.0), end.clone());
+    let nearly = journey.at(0.999 * journey.time());
+    assert_eq!(
+        (&nearly.on, journey.at(0.0).on),
+        (&end.on, BlockId::system())
+    );
+    assert!((nearly.size - 1.0).abs() < 1e-3, "{nearly:?}");
+    assert!(
+        (nearly.x - end.x).hypot(nearly.y - end.y) < 1e-3,
+        "{nearly:?}"
+    );
+
     // Two things side by side on the tenth floor, too close for the numbers of the first.
     let mut beside = ten.clone();
     beside[9].x += 3.0;
@@ -156,4 +170,12 @@ fn ten_floors_deep_both_ends_are_exact_and_nothing_jumps() {
     let off = if half.on == other.on { -3.0 } else { 3.0 };
     assert!((half.x - 50.0 - off / 2.0 / floor.scale).abs() < 1e-6);
     assert!((half.y - FLOOR_DEPTH / 2.0).abs() < 1e-6);
+}
+
+/// Also a way so short that nobody sees it is gone all along.
+#[test]
+fn half_of_a_short_way_is_half_of_it() {
+    let journey = Journey::between(&[], &[], camera(50.0, 30.0, 1.0), camera(50.001, 30.0, 1.0));
+    let half = journey.at(journey.time() / 2.0);
+    assert!((half.x - 50.0005).abs() < 1e-6, "{half:?}");
 }
