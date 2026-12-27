@@ -1,8 +1,10 @@
+use std::collections::BTreeSet;
+
 use super::{Place, Rectangle};
 use crate::change::kinds::KindRules;
 use crate::map::BlockId;
-use crate::model::{Diff, GroupKind, Kind, PackageRoot, RepoPath, Snapshot};
-use crate::steps::Steps;
+use crate::model::{Diff, GroupKind, Kind, PackageRoot, QualifiedName, RepoPath, Snapshot};
+use crate::steps::{StepNumber, Steps};
 
 /// What a World is made from: one open Pull request.
 #[derive(Clone, Copy)]
@@ -22,6 +24,10 @@ pub struct Opened<'a> {
 /// The whole System, ready to be drawn: nothing is left for the window to work out (D-11).
 #[derive(Debug, Clone, PartialEq)]
 pub struct World {
+    /// What the Pull request changed in all of it.
+    pub changed: Changed,
+    /// Every Step, in Reading order.
+    pub steps: Vec<StepNumber>,
     /// What stands on the System's floor, in the order of D-124.
     pub groups: Vec<Group>,
 }
@@ -35,6 +41,24 @@ pub struct Thing {
     pub place: Place,
     /// Which of the two Commits has it. Its place is the same whichever is shown.
     pub presence: Presence,
+    /// What the Pull request changed in it, or in anything inside it. A thing that only one Commit
+    /// has can have Nothing here: the Functions of a File that is no longer text are gone from
+    /// the head, and nobody can say what happened to them (D-140).
+    pub changed: Changed,
+    /// The Steps that hold those changes, in Reading order. None if nothing changed.
+    pub steps: Vec<StepNumber>,
+}
+
+/// What a Pull request changed in a thing. The one that says more is the greater.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Changed {
+    /// Nothing in it changed.
+    Nothing,
+    /// Something did, but no code: a doc comment, a test, the paper trail, a path, or a File that
+    /// isn't text.
+    NotCode,
+    /// Code in it changed (D-140).
+    Code,
 }
 
 /// Which Commit of a Pull request has a thing.
@@ -62,7 +86,7 @@ impl Presence {
 /// An Application, a Library, the shared packages, the root, or one Package alone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
-    /// Its id, its place on the System's floor and which Commit has it.
+    /// Its id, its place on the System's floor, which Commit has it and what changed in it.
     pub thing: Thing,
     /// What it is.
     pub kind: GroupKind,
@@ -99,10 +123,36 @@ pub struct Area {
 /// A File on the floor of its group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct File {
-    /// Its id, its place and which Commit has it.
+    /// Its id, its place, which Commit has it and what changed in it.
     pub thing: Thing,
     /// Its path in the head, or in the base if only that has it.
     pub path: RepoPath,
     /// What it is for.
     pub kind: Kind,
+    /// How many of its Functions are not drawn: tests that didn't change.
+    pub tests_left_out: usize,
+    /// The Functions that are drawn, in the order of the code. One that only the base has comes
+    /// behind the one that it stood behind there.
+    pub functions: Vec<Function>,
+}
+
+/// A Function on the floor of its File.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Function {
+    /// Its id, its place, which Commit has it and what changed in it.
+    pub thing: Thing,
+    /// Its name in its File.
+    pub name: QualifiedName,
+    /// Whether it is a test, as every Function in a File of tests is (D-68).
+    pub is_test: bool,
+}
+
+/// What changed in things together, and the Steps that hold it.
+pub(super) fn together<'a>(things: impl Iterator<Item = &'a Thing>) -> (Changed, Vec<StepNumber>) {
+    let (mut changed, mut steps) = (Changed::Nothing, BTreeSet::new());
+    for thing in things {
+        changed = changed.max(thing.changed);
+        steps.extend(&thing.steps);
+    }
+    (changed, steps.into_iter().collect())
 }

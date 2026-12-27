@@ -5,7 +5,7 @@ use core_rules::model::GroupKind;
 use core_rules::world::Presence;
 
 /// The Packages of Polyphony at c9588bc, as folder and name without its scope.
-const POLYPHONY: [(&str, &str); 34] = [
+pub(super) const POLYPHONY: [(&str, &str); 34] = [
     ("crates/antiphon-core", "antiphon-core"),
     ("crates/antiphon-wasm", "antiphon-wasm"),
     ("crates/arpeggio-core", "arpeggio-core"),
@@ -71,11 +71,6 @@ fn kept(children: &[(&str, u32)]) -> SlotTable {
 
 fn slot_of(slots: &SlotTable, child: &BlockId) -> Option<u32> {
     slots.slot(Some(&BlockId::system()), child).map(Slot::get)
-}
-
-fn assert_place(place: Place, expected: [f64; 5], what: &str) {
-    let found = [place.x, place.y, place.width, place.depth, place.height];
-    assert_near(&found, &expected, what);
 }
 
 #[test]
