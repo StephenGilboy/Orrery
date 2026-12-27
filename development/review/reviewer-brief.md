@@ -37,13 +37,15 @@ Where the review depth asks for them, break the code on purpose in your own work
 One line per round, then the findings, then `#### Not checked`:
 
 ```text
-### Round <n>: <APPROVE|CHANGES|ESCALATE> (<top|mid> tier, <YYYY-MM-DD>, commit <sha>)
+### Round <n>: <APPROVE|CHANGES|ESCALATE> (<top|mid|cheaper> tier, <YYYY-MM-DD>, commit <sha>)
 1. <finding: file:line, what is wrong, what would make it pass>
 #### Mutations
 - <what you broke, and the test that failed; code review only>
 #### Not checked
 - <each thing you could not verify, or the single word: nothing>
 ```
+
+A script reads this line, so keep its form to the letter (D-110): `###` at the start of the line, and nothing after the bracket. After an ESCALATE that amended the plan it is `### Amendment, round <n>: ...`. Mention a verdict anywhere else in a sentence that starts neither with it nor with its round.
 
 `commit <sha>` is the commit you reviewed. The APPROVE covers that commit and nothing pushed after it, apart from the commit that records your verdict.
 

@@ -154,7 +154,7 @@ fn packages_plate(change: &Change<'_>, drawn: &Drawn<'_>, slots: &SlotTable) -> 
 }
 
 /// The Rust and TypeScript lines of each Package that has a File.
-fn lines_by_package(snapshot: &Snapshot) -> BTreeMap<&PackageRoot, u64> {
+pub(crate) fn lines_by_package(snapshot: &Snapshot) -> BTreeMap<&PackageRoot, u64> {
     let mut lines = BTreeMap::new();
     for file in snapshot.files() {
         let counts = |ending: &&str| file.path().as_str().ends_with(ending);

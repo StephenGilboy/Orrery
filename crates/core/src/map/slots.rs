@@ -30,14 +30,15 @@ impl fmt::Display for Slot {
 pub struct SlotEntry {
     /// What the child belongs to. None is no parent, which is not the root Package.
     pub parent: Option<BlockId>,
-    /// What keeps the slot. In slice 1a it is always a Package, with no parent.
+    /// What keeps the slot. In slice 1a it is always a Package, with no parent. On the zoom's map
+    /// it is a group of Packages, under the System (D-137).
     pub child: BlockId,
     /// Its slot among the children of this parent.
     pub slot: Slot,
 }
 
-/// Which slot each child keeps under its parent (D-61). It holds every Package ever drawn, so a
-/// slot is never given to another when its Package is gone.
+/// Which slot each child keeps under its parent (D-61). It holds every Package and every
+/// group ever drawn, so a slot is never given to another when what had it is gone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SlotTable(BTreeMap<(Option<BlockId>, BlockId), Slot>);
 

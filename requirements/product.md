@@ -2,7 +2,7 @@
 
 In this file “you” is Stephen, the owner. The text is taken from his brief and his two follow-ups, and changes only with his OK.
 
-**What it is.** Orrery is a way to see a codebase the way you used to hold one in your head: one 3D map you zoom through without a break, from the whole system to an application, an entry point, a function and a type, with the flow of data visible, so you can tell where things meet, where concerns separate and where the bottlenecks are. An agent walks you along one path at a time. You can stop anywhere and ask why.
+**What it is.** Orrery is a way to see a codebase the way you used to hold one in your head: one 3D map you zoom through without a break, from the whole system to an application, a file, a function and a type, with the flow of data visible, so you can tell where things meet, where concerns separate and where the bottlenecks are. An agent walks you along one path at a time. You can stop anywhere and ask why.
 
 **Why.** Agents now write most of the code. Diffs and text editors were built for writing and line-by-line change. The human job has become understanding, and nothing you use is built for that.
 
@@ -22,8 +22,8 @@ Seven milestones, in this order. Each ends at a gate you can check yourself, and
 
 | Milestone | Outcome | Gate |
 | --- | --- | --- |
-| 1a. Show the change | Open a pull request, see it on Strata and walk it Step by Step with Narration. | You walk pull request #565 in the app, close it, and say from memory what changed and what it touches, which is the code that depends on it (HUMAN-04). It helped if you can still picture what changed. What it touches is told and not drawn in 1a, so that half is judged at the gate of 1b. |
-| Zoom 1. Into a function | One zoom from the System to an Application, a Function and the steps inside it, before and after a change (D-80). | On #565 you go from Polyphony into `claims_for_routed` and back without losing your place, and see that a filter was replaced by one Scope. Every step drawn is in the code and none is missing, checked by hand. |
+| 1a. Show the change | Open a pull request, see it on the map and walk it Step by Step with Narration. | You walk pull request #565 in the app, close it, and say from memory what changed and what it touches, which is the code that depends on it (HUMAN-04). It helped if you can still picture what changed. What it touches is told and not drawn in 1a, so that half is judged at the gate of 1b. |
+| Zoom 1. Into a function | One zoom from the System to an Application, a File, a Function and the steps inside it, before and after a change (D-80, D-136). Claude can move the map and leave a tour of the change. | On #565 you go from Polyphony into `claims_for_routed` and back without losing your place, and see that a filter was replaced by one Scope. Every step drawn is in the code and none is missing, checked by hand. Then you walk another Pull request with a tour that Claude wrote, close the app, and say from memory what changed. |
 | 1b. Show what it reaches | A change shows the code that depends on it, across languages and Workers. D-12 already says a resolving Indexer is added beside the tree-sitter one. | For #565, every caller the map shows for `claims_for_routed` is real, checked by hand against the code, and none is missing. Then you walk #565 again, close the app, and can still picture what it touches. |
 | Zoom 2. All five levels | Entry points, links between Applications, and types that open into their fields (D-80). | You go from Polyphony to `ScopeClaims` through Cadence and back. Every link leads to the right Function, checked by hand. |
 | 2. Score strip on a real path | One request is drawn as a strip under the map, from a path file checked against the index (D-04). | The 14-Stop path of `tools/call tonic.projects` plays on the strip and on the map. |

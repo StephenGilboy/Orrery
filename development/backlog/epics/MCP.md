@@ -17,6 +17,12 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Open questions are in `requirements/open-questions.md`.
 
+### Zoom 1: into a function
+
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [MCP-0005](../stories/MCP-0005-claude-moves-the-map.md) | Three tools: read the map, show a View, leave a Tour | APP-0024, MCP-0003 |
+
 ### Milestone 1b: show what it reaches
 
 | Chunk | Epic | Outcome | Known | Decide first |

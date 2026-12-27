@@ -20,15 +20,18 @@ The story files are what counts. They were cut from the drafts in `development/p
 
 ## Later chunks
 
-A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Open questions are in `requirements/open-questions.md`.
+A chunk is one outcome for one epic. It becomes one story or several when its milestone is broken down, after the gate before it has passed. Zoom 1 was begun before the gate of 1a, because Stephen asked for it on Dec 26, 2026. Open questions are in `requirements/open-questions.md`.
 
 ### Zoom 1: into a function
 
-| Chunk | Epic | Outcome | Known | Decide first |
-| --- | --- | --- | --- | --- |
-| Groups of Packages | CORE, then APP | Packages are grouped into Applications under your names | Slice 1a draws 32 Blocks and the root. Packages get a new place once | Open question 6 |
-| The Scene of the zoom | CORE | Each level holds the next, and everything in it has one place that it keeps | The Scene is a tree, and the slot table is keyed by parent and child (D-61) | How a Function keeps its place when Entry points come between it and its Application in Zoom 2. The Orchestrator decides |
-| The inside of a Function, before and after | CORE | The steps inside a changed Function at both Commits, and which of them changed | #565, read by hand: in `claims_for_routed` one Scope took the place of a filter | Nothing |
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [CORE-0010](../stories/CORE-0010-inside-a-function.md) | The model of the inside of a Function | CORE-0001 |
+| [CORE-0011](../stories/CORE-0011-the-inside-before-and-after.md) | The inside of a Function, before and after | CORE-0010 |
+| [CORE-0012](../stories/CORE-0012-the-steps-in-place.md) | Where the steps inside a Function stand | CORE-0011 |
+| [CORE-0013](../stories/CORE-0013-packages-in-applications.md) | Packages in Applications | CORE-0001 |
+| [CORE-0014](../stories/CORE-0014-the-system-in-place.md) | Every Application, File and Function has one place | CORE-0013, CORE-0008 |
+| [CORE-0015](../stories/CORE-0015-views-and-tours.md) | What Claude may show on the map, and a Tour of it | CORE-0004 |
 
 ### Milestone 1b: show what it reaches
 
