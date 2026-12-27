@@ -243,6 +243,14 @@ mod chains {
         check("g(self.route())", &["cube route (route)", "cube g (g)"]);
         check("let a = self.x.route();", &["left out: route"]);
         check("let a = (*self).clone();", &["left out: clone"]);
+        // The first call counts, not the last.
+        check(
+            "let a = self.route().len();",
+            &["cube len = a (route, len)"],
+        );
+        check("let a = Some(v).get().await;", &["left out: Some, get"]);
+        // Without a `;` of its own, nothing says whether its value is used.
+        check("{ v.clear() }\ng();", &["cube g (g)", "left out: clear"]);
     }
 
     #[test]
@@ -258,6 +266,43 @@ mod chains {
         ] {
             check(body, &[]);
         }
+    }
+
+    #[test]
+    fn a_name_is_not_bound_to_a_step_that_did_not_give_its_value() {
+        for value in [
+            "\"s\"",
+            "a",
+            "a.b",
+            "S { a }",
+            "<[u8; 1]>::B",
+            "a.len()",
+            "{ f(1); }",
+            "{ f(1); let b = 2; }",
+            "{ let b = f(1); }",
+            "return f(1)",
+            "|y| y",
+            "{}",
+            "(f(1), 2)",
+        ] {
+            let opened = inside(&format!("f(1); let x = {value};"));
+            let mut names = opened.in_order().filter_map(|step| step.bound_to.as_ref());
+            assert!(names.all(|name| name.as_str() == "b"), "{value}");
+        }
+    }
+
+    #[test]
+    fn braces_change_nothing() {
+        for start in ["", "unsafe ", "async ", "async move ", "const ", "'a: "] {
+            check(
+                &format!("let a = {start}{{ f(1); g(2) }};"),
+                &["cube f (f)", "cube g = a (g)"],
+            );
+        }
+        check("{ v.clear() };", &["left out: clear"]);
+        check("async { v.clear(); }.await;", &["cube clear (clear)"]);
+        check("{ let a = f(1); a };", &["cube f = a (f)"]);
+        check("let b = { f(1); };", &["cube f (f)"]);
     }
 
     #[test]
@@ -281,6 +326,7 @@ mod chains {
                 "cube f (f)",
             ],
         );
+        check("x[f(1)][g(2)];", &["cube f (f)", "cube g (g)"]);
     }
 
     #[test]
@@ -466,6 +512,10 @@ mod many_things {
         check(
             "let a = iter(x).map(f);",
             &["cube iter · map = a (iter, map)"],
+        );
+        check(
+            "let a = (a.b)(x).map(f);",
+            &["cube (a.b) · map = a ((a.b), map)"],
         );
     }
 
@@ -676,6 +726,30 @@ mod names_and_texts {
                 "… . map ( h ) . collect :: < T > ( ) ? as u8",
             ],
         );
+        check_texts(
+            "load(a)?.map(f).rev();",
+            &["load ( a ) ?", "… . map ( f ) . rev ( )"],
+        );
+        check_texts(
+            "load(a).await.map(f).rev();",
+            &["load ( a ) . await", "… . map ( f ) . rev ( )"],
+        );
+        check_texts(
+            "load(a).await?.map(f).rev();",
+            &["load ( a ) . await ?", "… . map ( f ) . rev ( )"],
+        );
+        check_texts(
+            "load(a)?[0]?.map(f).rev();",
+            &["load ( a ) ?", "… [ 0 ] ? . map ( f ) . rev ( )"],
+        );
+        check_texts(
+            "(load(a)?)?.map(f).rev();",
+            &["load ( a ) ?", "( … ) ? . map ( f ) . rev ( )"],
+        );
+        check_texts(
+            "f((x,), (x, y,), g::<'a>(z));",
+            &["g :: < 'a > ( z )", "f ( ( x , ) , ( x , y ) , … )"],
+        );
     }
 
     #[test]
@@ -758,6 +832,9 @@ mod names_and_texts {
         assert_eq!(calls(1), ["2:47 h ( x )"]);
         assert_eq!(calls(2), ["2:15 f ( & a . b ( ) . c ( ) , … )"]);
         assert_eq!(calls(3), ["3:9 ( x . d ) ? . e ( )"]);
+        let opened = inside("let a = b.c().d();");
+        let texts = opened.left_out().iter().map(|call| call.text.as_str());
+        assert!(texts.eq(["b . c ( )", "b . c ( ) . d ( )"]));
     }
 
     #[test]
@@ -780,6 +857,8 @@ mod names_and_texts {
         let opened = inside("let a = f(\n  g(1), // c\n);\n#[cfg(b)] m!(d,  e);");
         let text = "{ let a = f ( g ( 1 ) ) ; # [ cfg ( b ) ] m ! ( d , e ) ; }";
         assert_eq!(opened.text().as_str(), text);
+        let opened = inside("m!(a + b => c?; d);");
+        assert_eq!(opened.text().as_str(), "{ m ! ( a + b => c ? ; d ) ; }");
     }
 }
 
@@ -927,6 +1006,7 @@ mod finding {
             &["cube <[u8; a(1)]>::len (<[u8; a(1)]>::len)", "left out: a"],
         );
         check("let A::<{ a(1) }>(b) = c;", &["left out: a"]);
+        check("let s = S::<{ n(1) }> { a: 1 };", &["left out: n"]);
     }
 }
 
@@ -1064,5 +1144,27 @@ mod nothing_is_missing {
             assert_eq!(in_file.text(), alone.text(), "{}", named.name);
             assert_eq!(written(&in_file), written(&alone), "{}", named.name);
         }
+    }
+}
+
+mod limits {
+    use super::*;
+
+    #[test]
+    fn a_function_with_2001_steps_or_33_levels_is_not_opened() {
+        let opened = |body: String| {
+            open(format!("fn f() {{ {body} }}"), "f").map(|inside| inside.in_order().count())
+        };
+        assert_eq!(opened("f();".repeat(2_000)), Ok(2_000));
+        assert_eq!(opened("f();".repeat(2_001)), Err(NotOpened::TooManySteps));
+        let nested = |levels: usize| {
+            opened(format!(
+                "{}f(){}",
+                "f(|| ".repeat(levels - 1),
+                ")".repeat(levels - 1)
+            ))
+        };
+        assert_eq!(nested(32), Ok(32));
+        assert_eq!(nested(33), Err(NotOpened::TooDeep));
     }
 }

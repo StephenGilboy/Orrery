@@ -374,15 +374,15 @@ impl<'t> Rule<'t> {
         self.steps[step].calls.extend(run.calls);
     }
 
-    /// Before a list call. The run before it is a step if a call in it works. Otherwise it stays and goes to the list call.
+    /// Before a list call. The run before it is a step if a call in it works. Otherwise it stays
+    /// and goes to the list call.
     fn cut(&mut self, chain: &mut Chain<'t>) -> Result<(), NotOpened> {
         if chain.run.working.is_empty() {
             return Ok(());
         }
         let run = take(&mut chain.run);
         let region = run.bytes.clone();
-        self.cube(chain.context, run, region)?;
-        Ok(())
+        self.cube(chain.context, run, region)
     }
 
     fn cube(&mut self, context: Context, run: Run, bytes: Range<usize>) -> Result<(), NotOpened> {
