@@ -696,6 +696,19 @@ mod one_change {
         assert_open(&window, [false, false]);
     }
 
+    /// The number of folded changes stays the same, and the map still shows the other one.
+    #[test]
+    fn the_map_follows_when_one_change_is_folded_in_place_of_another() {
+        let mut window = on_call();
+        window.click("Next change");
+        window.press(Key::Tab);
+        window.click("calls.rs");
+        assert_open(&window, [true, false]);
+        window.click("Next change");
+        window.click("calls.rs");
+        assert_open(&window, [false, true]);
+    }
+
     /// What a File holds counts as folded with it, and so does the File.
     #[test]
     fn the_arrow_of_the_file_folds_all_of_it_on_the_map() {
