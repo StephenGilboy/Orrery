@@ -3,6 +3,7 @@ id: APP-0015
 context: app
 epic: APP
 title: About this pull request
+status: done
 type: shell
 wave: 17
 branch: story/APP-0015-about-this-pull-request

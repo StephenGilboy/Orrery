@@ -314,6 +314,12 @@ impl Window {
         self.button(button).accesskit_node().toggled()
     }
 
+    /// Whether what folds is open, if it is something that folds.
+    pub fn expanded(&self, button: &str) -> Option<bool> {
+        let button = self.button(button);
+        button.accesskit_node().data().is_expanded()
+    }
+
     pub fn is_disabled(&self, button: &str) -> bool {
         self.button(button).accesskit_node().is_disabled()
     }

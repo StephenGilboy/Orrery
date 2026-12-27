@@ -3,7 +3,7 @@
 
 use app::look;
 use egui::accesskit::{Role, Toggled};
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use service::api::{Command, PullRequestState};
 use service::open::OpenWarning;
 
@@ -185,9 +185,9 @@ mod what_it_says {
 
     #[test]
     fn a_message_in_no_known_shape_is_all_there_and_only_the_first_text_has_no_heading() {
-        let body = "Summary\n\nOne.\n\n## Other\nTwo.\n\nTests\nThree.";
+        let body = "Summary\n\nOne.\n\n## Other\nTwo.\n\nWhy\nThree.";
         let window = with(&described(body));
-        assert_eq!(window.names(Role::Heading), [TITLE, "Tests"]);
+        assert_eq!(window.names(Role::Heading), [TITLE, "Why"]);
         let told = window.told().join("\n");
         for part in ["Summary", "One.", "Other", "Two."] {
             assert!(told.contains(part), "{part}: {told}");
@@ -196,8 +196,8 @@ mod what_it_says {
 
     #[test]
     fn a_heading_with_no_text_is_there_and_nothing_under_it() {
-        let window = with(&described("Why\n\nTests\nThree."));
-        assert_eq!(window.names(Role::Heading), [TITLE, "Why", "Tests"]);
+        let window = with(&described("What changed\n\nWhy\nThree."));
+        assert_eq!(window.names(Role::Heading), [TITLE, "What changed", "Why"]);
         let below = window.told().into_iter().skip_while(|told| told != TOTALS);
         assert_eq!(below.collect::<Vec<_>>(), [TOTALS, "Three."]);
         assert_eq!(window.count_silent(), 0);
@@ -264,13 +264,184 @@ mod what_it_says {
     #[test]
     fn it_matches_the_stored_image() {
         let body = "The pass for one call carries one permission, and no other.\n\nWhat changed\n\
-            - `claims_for_routed` puts in the scope that the called tool requires.\n- The check \
-            and the claims still come from **one** place.\n\nWhy\nA pass that was captured from \
-            a read could be used for a write.\n\nSecurity\n- A captured pass is refused.\n\n\
+            - `claims_for_routed` puts in the scope that the called tool requires,\n  and leaves \
+            out every other scope that the caller has.\n- The check and the claims still come \
+            from **one** place.\n\nWhy\nA pass that was captured from a read could be used for a \
+            write, because it\nheld all that the caller may do. Nobody needs that: a tool names \
+            the one\nscope that it asks for.\n\nSecurity\n- A captured pass is refused.\n\n\
             Tests\nBoth ways in, in Rust and at the edge.\n\nReviews\nCode review: APPROVE";
         let mut window = with(&described(body));
+        window.click("Tests");
+        window.tab_to("Steps");
         window.assert_matches_stored("about");
     }
+}
+
+mod folding {
+    use super::*;
+
+    const RECORD: [&str; 3] = ["Security", "Tests", "Reviews"];
+
+    fn open(window: &Window) -> Vec<bool> {
+        let open = RECORD.iter().map(|name| window.expanded(name).unwrap());
+        open.collect()
+    }
+
+    #[test]
+    fn security_tests_and_reviews_are_folded_at_first_below_each_other() {
+        let window = with(&described(BODY));
+        assert_eq!(open(&window), [false; 3]);
+        for text in ["A captured claim.", "The proof.", "APPROVE"] {
+            assert!(!window.told().iter().any(|told| told.contains(text)));
+            assert!(
+                !window
+                    .drawn()
+                    .iter()
+                    .any(|(drawn, ..)| drawn.contains(text))
+            );
+        }
+        let rows = RECORD.map(|name| window.part(Role::Button, name));
+        assert_eq!(rows.map(|row| row.height()), [35.0; 3]);
+        assert_eq!(rows[0].max.y, rows[1].min.y);
+        assert_eq!(rows[1].max.y, rows[2].min.y);
+        assert_eq!(rows[2].width(), 760.0);
+        assert!(rows[2].max.y < window.go_button(GO, true).min.y);
+        // The others are open and nothing folds them.
+        assert_eq!(window.names(Role::Heading), [TITLE, "What changed", "Why"]);
+    }
+
+    #[test]
+    fn a_click_space_and_return_open_and_fold_one_and_leave_the_others() {
+        for key in [None, Some(Key::Space), Some(Key::Enter)] {
+            let mut window = with(&described(BODY));
+            if key.is_some() {
+                window.tab_to("Tests");
+            }
+            for is_open in [true, false, true] {
+                match key {
+                    // Anywhere on the row.
+                    None => {
+                        let row = window.part(Role::Button, "Tests");
+                        window.click_at(row.right_center() - vec2(3.0, 0.0));
+                        window.run();
+                    }
+                    Some(key) => window.press(key),
+                }
+                assert_eq!(open(&window), [false, is_open, false], "{key:?}");
+                assert_eq!(window.tells("The proof."), is_open);
+                assert_eq!(window.focused().as_deref(), Some("Tests"));
+                assert!(window.has_a_ring());
+            }
+            let texts = window.part(Role::Label, "The proof.");
+            assert!(texts.min.y > window.part(Role::Button, "Tests").max.y);
+            assert!(texts.max.y < window.part(Role::Button, "Reviews").min.y);
+            assert!(window.is_about());
+            assert_eq!(window.walked(), []);
+        }
+    }
+
+    #[test]
+    fn a_key_that_is_held_down_counts_once() {
+        for key in [Key::Space, Key::Enter] {
+            let mut window = with(&described(BODY));
+            window.tab_to("Security");
+            window.hold(key, 9);
+            assert_eq!(open(&window), [true, false, false], "{key:?}");
+        }
+    }
+
+    #[test]
+    fn each_is_one_stop_and_comes_into_view() {
+        let lines = "One.\n\n".repeat(200);
+        let mut window = with(&described(&format!("{lines}{BODY}")));
+        window.focus_view();
+        let view = window.part(Role::Group, ABOUT);
+        for name in RECORD {
+            window.press(Key::Tab);
+            assert_eq!(window.focused().as_deref(), Some(name));
+            assert!(
+                view.contains_rect(window.part(Role::Button, name)),
+                "{name}"
+            );
+        }
+        window.press(Key::Tab);
+        assert_eq!(window.focused().as_deref(), Some(GO));
+        // The keys of the view work there too.
+        window.tab_to("Tests");
+        let at = window.part(Role::Button, "Tests").min.y;
+        window.press(Key::ArrowUp);
+        assert_eq!(window.part(Role::Button, "Tests").min.y, at + 54.0);
+        window.press(Key::ArrowRight);
+        assert!(!window.is_about());
+        assert_eq!(window.focused().as_deref(), Some("Steps"));
+    }
+
+    #[test]
+    fn what_is_open_stays_so_until_another_pull_request_opens() {
+        let mut window = with(&described(BODY));
+        window.click("Reviews");
+        window.press(Key::Escape);
+        window.click(ABOUT);
+        assert_eq!(open(&window), [false, false, true]);
+        window.click(PICK);
+        let asked = window.list_asked();
+        window.list(asked, Ok(commits(30)));
+        let asked = window.open_row(ROW_129);
+        let another = Making {
+            title: format!("{TITLE}\n\n{BODY}"),
+            head: 'c',
+            ..pull_request_565()
+        };
+        let another = with_map(another.state(), scenes::pull_request_565());
+        window.pull_request(asked, Ok(another));
+        assert_eq!(open(&window), [false; 3]);
+    }
+
+    #[test]
+    fn one_that_folds_at_the_end_leaves_no_room_below_it() {
+        let lines = "One.\n\n".repeat(200);
+        let mut window = with(&described(&format!("Text\n\nTests\n{lines}")));
+        window.tab_to("Tests");
+        window.press(Key::Space);
+        window.press_at_once(&[Key::PageDown; 50]);
+        assert!(window.part(Role::Button, "Tests").max.y < 0.0);
+        window.press(Key::Space);
+        let title = window.title_in_view();
+        assert_eq!(title.min.y, 88.0);
+        assert!(window.go_button(GO, true).max.y < 900.0);
+    }
+
+    #[test]
+    fn one_without_a_text_has_nothing_to_open() {
+        let window = with(&described("Text\n\nSecurity\n\nTests\n\nReviews\nAPPROVE"));
+        assert_eq!(window.names(Role::Heading), [TITLE, "Security", "Tests"]);
+        assert_eq!(window.expanded("Reviews"), Some(false));
+    }
+
+    #[test]
+    fn a_folded_one_counts_for_the_limit() {
+        let window = with(&described(&format!(
+            "Text\n\nTests\n{}",
+            "é".repeat(100_000)
+        )));
+        assert_eq!(window.expanded("Tests"), Some(false));
+        assert!(window.tells("4 more characters are not shown."));
+    }
+}
+
+/// The breaks of a message after some 72 letters aren't seen.
+#[test]
+fn lines_are_joined_in_the_view_and_a_narration_has_its_own() {
+    let state = described("One\ntwo\n- three\n  four\n\nRefs: a\nSee: b");
+    let narration = Command::SetNarration {
+        step: step(1),
+        text: "Five\nsix".to_owned(),
+        by: "Claude".to_owned(),
+    };
+    let window = with(&after(&state, narration));
+    assert!(window.is_about());
+    assert!(window.tells("One two\n• three four\n\nRefs: a\nSee: b"));
+    assert!(window.tells("Five\nsix"));
 }
 
 mod the_steps_pane {
@@ -689,7 +860,7 @@ mod scrolling_and_the_focus {
     }
 
     fn long_message() -> String {
-        let lines: Vec<_> = (0..300).map(|line| format!("Line {line}.\n")).collect();
+        let lines: Vec<_> = (0..300).map(|line| format!("Line {line}.\n\n")).collect();
         format!("{TITLE} (#565)\n\n{}", lines.concat())
     }
 
@@ -840,7 +1011,7 @@ mod security {
     #[test]
     fn nothing_in_a_message_can_be_pressed_or_gets_the_focus() {
         let body = "[Go to step 1](https://example.com)\n\nGo to step 1\n\n<button>Understood\
-            </button>\n\n![Next step](x.png)\n\nhttps://example.com\n\nSecurity\n**Go to step 1**";
+            </button>\n\n![Next step](x.png)\n\nhttps://example.com\n\nWhy\n**Go to step 1**";
         let plain = with(&described("Text"));
         let mut window = with(&described(body));
         assert_eq!(window.buttons(), plain.buttons());
