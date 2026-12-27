@@ -15,9 +15,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use egui::{Context, Theme};
 use egui_wgpu::RenderState;
-use service::api::{Command, CommitId, PullRequestId, Service};
+use service::api::{Command, CommitId, Extent, PullRequestId, Service};
 
-use crate::panels::{Ask, DiffAsk};
+use crate::panels::{Ask, AskedLines, DiffAsk};
 use crate::shell::{AskShell, Asked, NoChooser, Shell};
 use crate::{look, strata};
 use newest::Newest;
@@ -265,13 +265,11 @@ impl Reader {
     }
 
     fn read(&self, wanted: DiffAsk) {
-        let DiffAsk {
-            of,
-            step,
-            hidden,
-            extent,
-        } = &wanted;
-        let answer = self.service.diff(*step, hidden, *extent);
+        let DiffAsk { of, step, lines } = &wanted;
+        let answer = match lines {
+            AskedLines::ByChange => self.service.diff_by_change(*step),
+            AskedLines::WholeFile { hidden } => self.service.diff(*step, hidden, Extent::WholeFile),
+        };
         // If another Pull request is open by now, the window is about to have that one.
         let is_of_it = match &answer {
             Ok(diff) => diff.pull_request == *of,
@@ -289,13 +287,12 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
-    use std::collections::BTreeSet;
     use std::sync::Mutex;
     use std::sync::atomic::AtomicU32;
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use service::api::{Extent, StepNumber};
+    use service::api::StepNumber;
     use service::fixtures::PullRequestFixture;
     use service::folder::DataFolder;
 
@@ -366,8 +363,7 @@ mod tests {
                     wire.reader().read(DiffAsk {
                         of: of.clone(),
                         step: step(number),
-                        hidden: BTreeSet::new(),
-                        extent: Extent::Context,
+                        lines: AskedLines::ByChange,
                     });
                     assert_eq!(wire.answers.try_iter().count(), count, "Step {number}");
                 }
