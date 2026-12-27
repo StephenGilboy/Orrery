@@ -20,6 +20,8 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | Story | Outcome | Depends on |
 | --- | --- | --- |
 | [STO-0003](../stories/STO-0003-groups-and-tours-in-the-state-file.md) | The place of each Application and the Tour are kept | CORE-0014, CORE-0015, STO-0002 |
+| [STO-0004](../stories/STO-0004-annotations-in-the-state-file.md) | Annotations are kept | CORE-0016, STO-0003 |
+| [STO-0005](../stories/STO-0005-questions-in-the-state-file.md) | Questions are kept | CORE-0017, STO-0004 |
 
 ### Milestone 1b: show what it reaches
 
