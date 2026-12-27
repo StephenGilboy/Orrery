@@ -381,16 +381,11 @@ mod slots {
     use super::*;
 
     #[test]
-    fn groups_have_slots_of_their_own_beside_the_packages() {
+    fn each_group_has_a_slot_and_a_package_has_none() {
         let (fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
         let service = folder.start(&fixture.repository);
         service.open_pull_request(&fixture.head).unwrap();
         let expected = [
-            ("", "package:", 0),
-            ("", "package:crates/catalog", 1),
-            ("", "package:crates/lending", 2),
-            ("", "package:crates/lending-wasm", 3),
-            ("", "package:web/packages/lending", 4),
             ("system:", "group:named:lending", 0),
             ("system:", "group:shared", 1),
             ("system:", "group:root", 2),
@@ -451,7 +446,7 @@ mod slots {
         assert_eq!(state.opened.warnings, []);
         assert_eq!(places(&service.world().unwrap().world), usual_places());
         let slots = folder.slots(repository);
-        assert_eq!(slots.len(), 9);
+        assert_eq!(slots.len(), 6);
         for (slot, package) in (0..).zip(before) {
             assert!(slots.contains(&(String::new(), package.to_owned(), slot)));
         }

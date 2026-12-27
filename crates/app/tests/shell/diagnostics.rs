@@ -189,7 +189,7 @@ mod what_it_shows {
         let window = showing(one);
         for told in [
             "Comparing the commits: under 1 ms, 1 file, 1 hunk",
-            "Making the steps and the map: 1 ms, 1 step, 1 changed function, 1 block",
+            "Making the steps and the map: 1 ms, 1 step, 1 changed function, 1 thing",
             "1 problem",
         ] {
             assert!(window.tells(told), "{told}: {:?}", window.told());

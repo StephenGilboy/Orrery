@@ -1,7 +1,7 @@
 ---
 id: FU-0119
 picked_up_by: "APP-0021"
-status: "open"
+status: "done: APP-0021"
 ---
 
 On the new map a pin is grey if every change of the current Step in its thing is left out (D-138). For a File that takes the changed lines outside every Function into account, which the World doesn't have. So `app::zoom` is given the ids of those things, Functions, Files, groups and the System, and works nothing out (plan review of APP-0019).

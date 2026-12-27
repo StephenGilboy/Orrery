@@ -172,7 +172,7 @@ mod what_is_not_as_written {
         (Name::Steps, &["3"]),
         (
             Name::ChangedGroups,
-            &["(root)", "lending", "lending-wasm", "@library/lending"],
+            &["(root)", "Lending"],
         ),
         (
             Name::Packages,

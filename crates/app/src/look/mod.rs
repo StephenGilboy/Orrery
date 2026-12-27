@@ -27,20 +27,20 @@ pub const DONE: Color32 = Color32::from_rgb(0xD9, 0x48, 0x0F);
 
 /// Behind the map.
 pub const MAP: Color32 = Color32::from_rgb(0x0E, 0x1A, 0x2B);
-/// The sheet of a Plate.
+/// The System's floor.
 pub const SHEET: Color32 = Color32::from_rgb(0x16, 0x26, 0x3B);
-/// The edge of a sheet.
+/// The edge of a floor.
 pub const SHEET_EDGE: Color32 = Color32::from_rgb(0x3A, 0x53, 0x75);
-/// The top of a Block whose code changed.
+/// The number on the pin of another Step.
 pub const CHANGED: Color32 = Color32::from_rgb(0xFF, 0xB9, 0x8A);
-/// The outline of a Block whose code changed.
+/// The outline of what changed, and the pin of the current Step.
 pub const CHANGED_EDGE: Color32 = Color32::from_rgb(0xFF, 0x8A, 0x3D);
 /// Text on the map.
 pub const ON_MAP: Color32 = Color32::from_rgb(0xE8, 0xEE, 0xF6);
-/// The line around the selected Block.
+/// The line around the selected thing.
 pub const SELECTED: Color32 = Color32::WHITE;
-/// The broken outline of tests, of paper trail and of what was removed.
-pub const BROKEN_EDGE: Color32 = Color32::from_rgb(0xDC, 0xE5, 0xF0);
+/// The keys below the map.
+pub const KEYS: Color32 = Color32::from_rgb(0xDC, 0xE5, 0xF0);
 
 /// Behind an added line of the diff.
 pub const ADDED: Color32 = Color32::from_rgb(0xDD, 0xF0, 0xE4);

@@ -510,7 +510,7 @@ mod run {
             [
                 line("git", ms[0], "files=10 hunks=13"),
                 line("index", ms[1], "parsed=16 cached=11"),
-                line("core", ms[2], "steps=3 functions=8 things=23"),
+                line("core", ms[2], "steps=3 functions=8 things=29"),
             ]
         );
     }
@@ -645,10 +645,10 @@ mod errors {
         let checkout = fixture.repository.folder().to_owned();
         open_pull_request(&checkout, &fixture.head, &folder.0).unwrap();
         let before = slots(&folder);
-        // Five Packages and three groups.
-        assert_eq!(before.len(), 8);
+        // One for each group.
+        assert_eq!(before.len(), 3);
 
-        // Each of these has a Package and a group that no slot is for.
+        // Each of these has a group that no slot is for.
         let package = |name: &str| {
             FixtureFile::file(
                 &format!("crates/{name}/Cargo.toml"),
@@ -681,19 +681,23 @@ mod errors {
         gives(&checkout, &unknown, OpenError::Repo(not_known));
         let no_checkout = RepoError::NotARepository(folder.0.clone());
         gives(&folder.0, &empty, OpenError::Repo(no_checkout));
-        // The Commits do have both to give a slot to.
+        // The Commits do have one to give a slot to.
         let later = [with("a"), vec![FixtureFile::file("new.md", "new\n")]].concat();
         let later = fixture.repository.commit(&[&empty], "later", &later);
         open_pull_request(&checkout, &later.unwrap(), &folder.0).unwrap();
-        assert_eq!(slots(&folder).len(), 10);
+        assert_eq!(slots(&folder).len(), 4);
     }
 }
 
 mod map {
     use super::*;
 
-    const ARCHIVE: &str = "group:alone:crates/archive";
-    const GROUPS: [(&str, Changed); 1] = [("?", Changed::Nothing)];
+    const ARCHIVE: &str = "group:named:archive";
+    const GROUPS: [(&str, Changed); 3] = [
+        ("Lending", Changed::Code),
+        ("Shared packages", Changed::Nothing),
+        ("(root)", Changed::NotCode),
+    ];
 
     /// Where each group stands.
     fn places(world: &World) -> BTreeMap<String, Place> {
@@ -740,9 +744,12 @@ mod map {
     #[test]
     fn a_package_first_seen_later_takes_a_free_slot_and_the_others_stay() {
         let (mut fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
-        let archive = "[package]\nname = \"archive\"\n";
-        let archive = FixtureFile::file("crates/archive/Cargo.toml", archive);
-        let files = [files_of_head(), vec![archive]].concat();
+        // Two of one name make a group.
+        let archive = ["archive", "archive-wasm"].map(|name| {
+            let text = format!("[package]\nname = \"{name}\"\n");
+            FixtureFile::file(&format!("crates/{name}/Cargo.toml"), &text)
+        });
+        let files = [files_of_head(), archive.to_vec()].concat();
         let later = fixture.repository.commit(&[&fixture.head], "later", &files);
         let later = later.unwrap();
         let open = |head| open_pull_request(fixture.repository.folder(), head, &folder.0).unwrap();
@@ -784,7 +791,7 @@ mod map {
             assert_eq!(given.world, usual.world);
         }
         assert_eq!(fs::read(&aside).unwrap(), b"no database");
-        assert_eq!(slots(&folder).len(), 8);
+        assert_eq!(slots(&folder).len(), 3);
 
         fs::write(folder.0.join("state.sqlite"), "nor this").unwrap();
         let second = aside.with_file_name("state.damaged-2.sqlite");

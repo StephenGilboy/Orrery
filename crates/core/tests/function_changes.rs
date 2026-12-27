@@ -21,8 +21,8 @@ use core_rules::change::functions::{
 };
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionChange,
-    FunctionEdit, FunctionId, FunctionLines, Hunk, Kind, LineCount, LineNumber, LineRange,
-    Packages, PullRequestId, QualifiedName, RepoPath, Snapshot,
+    FunctionId, FunctionLines, Hunk, LineCount, LineNumber, LineRange, Packages, PullRequestId,
+    QualifiedName, RepoPath, Snapshot,
 };
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
