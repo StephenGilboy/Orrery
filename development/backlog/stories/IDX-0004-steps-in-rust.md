@@ -3,6 +3,7 @@ id: IDX-0004
 context: index
 epic: IDX
 title: The steps inside a Rust Function
+status: done
 type: shell
 wave: 17
 branch: story/IDX-0004-steps-in-rust
