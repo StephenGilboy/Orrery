@@ -714,7 +714,7 @@ mod one_change {
     /// Nor does it change where the diff is about to go.
     #[test]
     fn space_on_what_is_no_change_of_this_step_leaves_the_diff_on_its_way_to_a_change() {
-        for goes_astray in [false, true] {
+        for (goes_astray, fails) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut window = on_call();
             // So low that not all of a change fits.
             window.resize([1440.0, 420.0]);
@@ -723,16 +723,73 @@ mod one_change {
             window.press(Key::Space);
             window.serve_diff();
             window.click("Previous change");
+            if fails {
+                let asked = window.panes_asked();
+                let [PaneAsk::Part(ask)] = asked.as_slice() else {
+                    panic!("one diff is asked for: {asked:?}")
+                };
+                let ask = ask.clone();
+                window.answer(move |shell, _| shell.read(&ask, Err(ReadError::NotOpen)));
+            }
             if goes_astray {
                 window.tab_to("Map");
                 window.click_at(window.part(Role::ListBox, "Map").center());
                 window.press(Key::Num0);
                 window.press(Key::Space);
             }
+            if fails {
+                window.click("Try again");
+            }
             window.serve_diff();
             // The diff starts at the change, below the path.
-            assert!(!window.tells(CALLS_TOLD), "{goes_astray}");
+            assert!(!window.tells(CALLS_TOLD), "{goes_astray}, {fails}");
         }
+    }
+
+    #[test]
+    fn the_only_change_of_a_step_is_folded_on_the_map_too() {
+        let rows = ["-    old", "+    new"];
+        let rows = [&[" fn claims_for_call() {"][..], &rows, &[" }"]].concat();
+        let calls = Made::new(CALLS, 20, &[(5, &rows)]);
+        let calls = calls.function("claims_for_call", "fn claims_for_call() {");
+        let state = with_world(
+            Making::of(vec![calls]).state(),
+            World::clone(&state_565().opened.world),
+        );
+        let mut window = with(&state);
+        window.panes_asked();
+        window.go_into("library Counterpoint");
+        window.go_into("calls.rs");
+        window.select("claims_for_call");
+        let folded = format!("{CALL_ON_MAP}, folded");
+        window.press(Key::Space);
+        assert_eq!(window.on_map().as_ref(), Some(&folded));
+        assert!(window.tells("1 change, folded"));
+        window.press(Key::Space);
+        assert_eq!(window.on_map().as_deref(), Some(CALL_ON_MAP));
+        assert_eq!(window.panes_asked(), []);
+    }
+
+    /// Neither where you are nor what is selected changes with it.
+    #[test]
+    fn folding_selects_nothing_on_the_map() {
+        let mut window = on_call();
+        window.press(Key::Space);
+        assert_eq!(window.on_map(), Some(format!("{CALL_ON_MAP}, folded")));
+        window.click("Unfold all");
+        assert_eq!(window.on_map().as_deref(), Some(CALL_ON_MAP));
+        window.focus(ROUTED);
+        window.press(Key::Space);
+        assert_open(&window, [true, false]);
+        assert_eq!(window.on_map().as_deref(), Some(CALL_ON_MAP));
+        // In a Function nothing is selected, and it stays so.
+        window.go_into("claims_for_routed");
+        assert_eq!(window.on_map(), None);
+        window.press(Key::Space);
+        assert_eq!(
+            (window.on_map(), window.here()),
+            (None, "claims_for_routed".to_owned())
+        );
     }
 
     #[test]
