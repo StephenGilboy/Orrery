@@ -108,8 +108,8 @@ struct Made {
     told: String,
 }
 
-/// Draws the text of a Narration, or of a message. What it makes of it stays until the text, the width or the
-/// scale is another.
+/// Draws the text of a Narration, or of a message. What it makes of it stays until the text, the
+/// width or the scale is another.
 pub(super) struct Explanation {
     headline: Style,
     label: Style,

@@ -478,6 +478,7 @@ fn a_paragraph_keeps_its_breaks_if_each_line_starts_with_one_word_and_a_colon() 
         ("a: one\nb c: two", vec![as_typed("a: one b c: two")]),
         // Never in an item.
         ("- a: one\n  b: two", vec![item("•", &["a: one b: two"])]),
+        ("- a: one\nb: two", vec![item("•", &["a: one b: two"])]),
     ]);
 }
 
