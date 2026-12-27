@@ -2114,6 +2114,55 @@ mod in_a_condition {
     }
 
     #[test]
+    fn an_index_right_before_a_list_call_belongs_to_that() {
+        check(
+            "let c = rows(a)[idx(b)].count();",
+            &[
+                "cube rows (rows)",
+                "cube idx (idx)",
+                "wedge count = c (count)",
+            ],
+        );
+        check_condition(
+            "rows(a)[idx(b)].count() > 0",
+            &["cube idx (idx)", "wedge count (count)"],
+            "diamond rows(a)[idx(b)].count() > 0 (rows)",
+        );
+        check_texts(
+            "if rows(a)[idx(b)].count() > 0 {}",
+            &["idx ( b )", "… [ … ] . count ( )", "rows ( a ) … > 0"],
+        );
+        check_condition(
+            "xs[idx(b)].iter().count() > 0",
+            &["cube idx (idx)", "wedge count (iter, count)"],
+            "diamond xs[idx(b)].iter().count() > 0",
+        );
+        // Behind the list call it belongs to the diamond, and so before a call that does.
+        check_condition(
+            "xs.iter().max()[idx(b)]",
+            &["wedge max (iter, max)"],
+            "diamond xs.iter().max()[idx(b)] (idx)",
+        );
+        check_condition(
+            "rows(a)[idx(b)].go(1).iter().count() > 0",
+            &["wedge count (count)"],
+            "diamond rows(a)[idx(b)].go(1).iter().count() > 0 (idx, rows, go, iter)",
+        );
+    }
+
+    #[test]
+    fn a_second_part_that_is_of_the_condition_ends_the_text_of_the_next_list_call() {
+        check_texts(
+            "if load(a).iter().map(f).go(1).iter().max() > b {}",
+            &[
+                "… . map ( f )",
+                "… . max ( )",
+                "load ( a ) . iter ( ) … . go ( 1 ) . iter ( ) … > b",
+            ],
+        );
+    }
+
+    #[test]
     fn a_match_guard_is_a_part_of_the_diamond_but_not_of_its_text() {
         let body = "match a { B if c.iter().any(f) && g(1) => {} C => {} }";
         check(
@@ -2218,7 +2267,7 @@ mod nothing_is_missing {
 
     /// What can stand where an expression can. `E` is one more of them, `@` starts a call that
     /// has to be found, and `$` one that must not be.
-    const EXPRESSIONS: [&str; 52] = [
+    const EXPRESSIONS: [&str; 54] = [
         "a",
         "1",
         "self.b",
@@ -2233,6 +2282,8 @@ mod nothing_is_missing {
         "(E).@map(E).@go()",
         "xs.@iter().@map(E).@go(E).@any(E)",
         "xs.@iter().@max().@ok_or(E)?",
+        "(E)[E].@iter().@count()",
+        "@f(E)[E].@iter().@max()[E].@go(E).@iter().@any(E)",
         "(E).@ok_or_else(|| E)?",
         "(E).@map_err(|e| E)?.b.@len()",
         "@f(E).@iter().@rev().@filter(|x| E).@count()",
@@ -2518,21 +2569,302 @@ mod nothing_is_missing {
 mod limits {
     use super::*;
 
+    fn opened(body: &str) -> Result<usize, NotOpened> {
+        open(format!("fn f() {{ {body} }}"), "f").map(|inside| inside.in_order().count())
+    }
+
     #[test]
-    fn a_function_with_2001_steps_or_33_levels_is_not_opened() {
-        let opened = |body: String| {
-            open(format!("fn f() {{ {body} }}"), "f").map(|inside| inside.in_order().count())
+    fn a_function_with_2001_steps_is_not_opened() {
+        for (statement, steps) in [
+            ("f();", 1),
+            ("a = b;", 1),
+            ("if a { f() }", 2),
+            ("f(|x| g(x));", 2),
+        ] {
+            let most = 2_000 / steps;
+            assert_eq!(opened(&statement.repeat(most)), Ok(2_000), "{statement}");
+            assert_eq!(
+                opened(&statement.repeat(most + 1)),
+                Err(NotOpened::TooManySteps),
+                "{statement}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_function_with_33_levels_is_not_opened() {
+        for (start, inner, end) in [
+            ("f(|| ", "f()", ")"),
+            ("|| ", "f()", ""),
+            ("loop { ", "f()", " }"),
+            ("while a { ", "f()", " }"),
+            ("for a in b { ", "f()", " }"),
+            ("if a { ", "f()", " }"),
+            ("if a {} else ", "{ f() }", ""),
+            ("match a { b => ", "f(), ", " }"),
+            ("let Some(a) = b else { ", "f()", " };"),
+            ("a.ok_or_else(|| ", "f()", ")?"),
+        ] {
+            let nested = |levels: usize| {
+                opened(&format!(
+                    "{}{inner}{}",
+                    start.repeat(levels - 1),
+                    end.repeat(levels - 1)
+                ))
+            };
+            assert_eq!(nested(32), Ok(32), "{start}");
+            assert_eq!(nested(33), Err(NotOpened::TooDeep), "{start}");
+        }
+    }
+
+    #[test]
+    fn what_is_no_step_has_no_limit_of_its_own() {
+        assert_eq!(opened(&"a.len();".repeat(100)), Ok(100));
+        assert_eq!(opened(&"let b = a.len();".repeat(3_000)), Ok(0));
+        assert_eq!(
+            opened(&format!("{}f(){}", "{".repeat(100), "}".repeat(100))),
+            Ok(1)
+        );
+        assert_eq!(
+            opened(&format!("{}f(){}", "f(".repeat(100), ")".repeat(100))),
+            Ok(101)
+        );
+    }
+}
+
+mod security {
+    use super::*;
+
+    /// Pieces of Rust, sound and not.
+    const PIECES: [&str; 48] = [
+        "fn f() {",
+        "fn f(self, a: T) -> U {",
+        "}",
+        "{",
+        "(",
+        ")",
+        "[",
+        "]",
+        "|",
+        "|x| ",
+        ";",
+        ",",
+        ".",
+        "?",
+        ".await",
+        "=",
+        "+=",
+        "&&",
+        "..",
+        "=>",
+        "::<",
+        ">",
+        "&mut ",
+        "!",
+        " a ",
+        "self",
+        "Some(",
+        ".iter()",
+        ".map(",
+        ".ok_or(E)?",
+        "if ",
+        "else ",
+        "match ",
+        "let ",
+        "loop {",
+        "while ",
+        "for a in ",
+        "break ",
+        "return ",
+        "m!(",
+        "// c\n",
+        "/*",
+        "\"",
+        "r#\"",
+        "'a",
+        "é",
+        "\0",
+        "async ",
+    ];
+
+    fn for_any(cases: u32, bytes: impl Strategy<Value = (Vec<u8>, String)>) {
+        let config = ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::with_cases(cases)
         };
-        assert_eq!(opened("f();".repeat(2_000)), Ok(2_000));
-        assert_eq!(opened("f();".repeat(2_001)), Err(NotOpened::TooManySteps));
-        let nested = |levels: usize| {
-            opened(format!(
-                "{}f(){}",
-                "f(|| ".repeat(levels - 1),
-                ")".repeat(levels - 1)
-            ))
+        let check = |(bytes, name): (Vec<u8>, String)| {
+            let path = RepoPath::new("a.rs").unwrap();
+            let Ok(name) = QualifiedName::new(&name) else {
+                return Ok(());
+            };
+            let opened = RustOpener.open(&path, &bytes, &name).unwrap();
+            // No other reason than a syntax error, or a wrong inside would go unseen.
+            if opened == Err(NotOpened::NotUnderstood) {
+                prop_assert!(has_error(&bytes), "{}", String::from_utf8_lossy(&bytes));
+            }
+            Ok(())
         };
-        assert_eq!(nested(32), Ok(32));
-        assert_eq!(nested(33), Err(NotOpened::TooDeep));
+        TestRunner::new(config).run(&bytes, check).unwrap();
+    }
+
+    #[test]
+    fn given_a_file_of_any_bytes_and_any_name_when_it_is_opened_then_nothing_panics() {
+        let bytes = prop::collection::vec(any::<u8>(), 0..60);
+        for_any(2_000, (bytes.clone(), any::<String>()));
+        let in_a_body = bytes.prop_map(|bytes| [b"fn f() {", &bytes[..], b"}"].concat());
+        for_any(5_000, (in_a_body, Just("f".to_owned())));
+    }
+
+    #[test]
+    fn given_pieces_of_rust_in_any_order_when_they_are_opened_then_nothing_panics() {
+        let pieces = || prop::collection::vec(prop::sample::select(PIECES.as_slice()), 0..25);
+        let few = || prop::collection::vec(prop::sample::select(PIECES.as_slice()), 1..6);
+        let body =
+            few().prop_map(|pieces| format!("fn f() {{ {} }}", pieces.concat()).into_bytes());
+        for_any(10_000, (body, Just("f".to_owned())));
+        let file = pieces().prop_map(|pieces| pieces.concat().into_bytes());
+        for_any(5_000, (file, Just("f".to_owned())));
+    }
+
+    fn has_error(source: &[u8]) -> bool {
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&tree_sitter_rust::LANGUAGE.into())
+            .unwrap();
+        parser.parse(source, None).unwrap().root_node().has_error()
+    }
+
+    /// Opens a Function with `inner` in 100,000 of `start` and `end`, for each row.
+    #[track_caller]
+    fn check_nested(rows: &[(&str, &str, &str, Result<usize, NotOpened>)]) {
+        let times = 100_000;
+        for (start, inner, end, expected) in rows {
+            let source = format!(
+                "fn f() {{ {}{inner}{} }}",
+                start.repeat(times),
+                end.repeat(times)
+            );
+            let opened = open(source, "f").map(|inside| inside.in_order().count());
+            assert_eq!(opened, *expected, "{start} {end}");
+        }
+    }
+
+    const TOO_DEEP: Result<usize, NotOpened> = Err(NotOpened::TooDeep);
+    const TOO_MANY: Result<usize, NotOpened> = Err(NotOpened::TooManySteps);
+
+    #[test]
+    fn given_closures_nested_100000_deep_when_opened_then_an_answer_comes_back() {
+        check_nested(&[
+            ("f(|| ", "g()", ")", TOO_DEEP),
+            ("|| ", "g()", "", TOO_DEEP),
+            ("a.b(|| ", "g()", ")", TOO_DEEP),
+            // Whether one is a step depends on what is in it.
+            ("a.expect(|| ", "g()", ")", TOO_DEEP),
+            ("a.expect(|| ", "a", ")", Ok(0)),
+        ]);
+    }
+
+    #[test]
+    fn given_blocks_and_brackets_nested_100000_deep_when_opened_then_an_answer_comes_back() {
+        check_nested(&[
+            ("{", "f()", "}", Ok(1)),
+            ("async {", "f()", "}", Ok(1)),
+            ("{ let a = ", "f()", "; a }", Ok(1)),
+            ("(", "f()", ")", Ok(1)),
+            ("[", "f()", "]", Ok(1)),
+            ("S { a: ", "f()", " }", Ok(1)),
+            ("m!(", "f()", ")", Ok(1)),
+            ("fn g() {", "f()", "}", Ok(0)),
+        ]);
+    }
+
+    #[test]
+    fn given_calls_and_types_nested_100000_deep_when_opened_then_an_answer_comes_back() {
+        check_nested(&[
+            ("f(", "g()", ")", TOO_MANY),
+            ("a.b(", "g()", ")", TOO_MANY),
+            ("a.max(", "a", ")", TOO_MANY),
+            ("Some(", "g()", ")", Ok(1)),
+            ("a::<{", "g()", "}>()", Ok(1)),
+            ("|a: [u8; ", "g()", "]| 1", Ok(0)),
+        ]);
+    }
+
+    #[test]
+    fn given_chains_of_100000_when_opened_then_an_answer_comes_back() {
+        check_nested(&[
+            ("", "f()", ".a()", Ok(1)),
+            ("", "f()", ".a(b)", Ok(1)),
+            ("", "f()", ".b", Ok(1)),
+            ("", "f()", "()", Ok(1)),
+            ("", "f()", "[0]", Ok(1)),
+            ("", "f()", "?", Ok(1)),
+            ("", "f()", ".iter().max()", TOO_MANY),
+        ]);
+    }
+
+    #[test]
+    fn given_operators_nested_100000_deep_when_opened_then_an_answer_comes_back() {
+        check_nested(&[
+            ("a + ", "f()", "", Ok(1)),
+            ("", "f()", " + a", Ok(1)),
+            ("a = ", "f()", "", TOO_MANY),
+            ("a += ", "f()", "", TOO_MANY),
+            ("!", "f()", "", Ok(1)),
+            ("&", "f()", "", Ok(1)),
+            ("", "f()", " as T", Ok(1)),
+            ("a.ok_or(", "f()", ")?", TOO_MANY),
+        ]);
+    }
+
+    #[test]
+    fn given_decisions_nested_100000_deep_when_opened_then_an_answer_comes_back() {
+        check_nested(&[
+            ("if a { ", "f()", " }", TOO_DEEP),
+            ("if a {} else ", "{ f() }", "", TOO_DEEP),
+            ("if ", "f()", "{}", TOO_MANY),
+            ("match ", "f()", "{}", Ok(1)),
+            ("match a { b => ", "f()", " }", TOO_DEEP),
+            ("a.ok_or_else(|| ", "f()", ")?", TOO_DEEP),
+        ]);
+    }
+
+    #[test]
+    fn given_loops_nested_100000_deep_when_opened_then_an_answer_comes_back() {
+        check_nested(&[
+            ("loop { ", "f()", " }", TOO_DEEP),
+            ("while a { ", "f()", " }", TOO_DEEP),
+            ("for a in b { ", "f()", " }", TOO_DEEP),
+            ("for a in ", "f()", "{}", TOO_MANY),
+        ]);
+    }
+
+    #[test]
+    fn given_text_that_would_take_gigabytes_when_it_is_opened_then_it_is_given_up() {
+        for text in [
+            ";-",
+            "(;",
+            "[;r#\"x \" y \"#",
+            ";-/*x x x x x /* x */ x x*/",
+        ] {
+            let source = format!("fn f() {{}}\n{}", text.repeat(10_000));
+            assert_eq!(open(source, "f"), Err(NotOpened::NotUnderstood), "{text}");
+        }
+    }
+
+    #[test]
+    fn given_macros_and_attributes_that_name_programs_when_opened_then_they_are_only_text() {
+        let source = "
+            #[runner(\"/bin/false\")]
+            fn f() {
+                #[run = \"/bin/false\"] g();
+                run! { \"/bin/false\" }
+                env!(\"PATH\")
+            }
+        ";
+        assert_eq!(
+            written(&open(source, "f").unwrap()),
+            ["cube g (g)", "cube run!", "cube env!"]
+        );
     }
 }

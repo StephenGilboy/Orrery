@@ -65,6 +65,8 @@ struct Piece<'t> {
     node: PieceNode<'t>,
     /// Whether what it is given is read for the condition that the chain is in.
     is_held: bool,
+    /// Whether it is an index with a list call as the next call.
+    is_of_next: bool,
 }
 
 enum PieceNode<'t> {
@@ -322,6 +324,7 @@ impl<'t> Rule<'t> {
                 Linked::Index(index) => PieceNode::Index(index),
             },
             is_held: false,
+            is_of_next: false,
         });
         pieces.collect()
     }
@@ -336,6 +339,9 @@ impl<'t> Rule<'t> {
         };
         match piece.node {
             PieceNode::Index(index) => {
+                if piece.is_of_next {
+                    self.cut(&mut chain)?;
+                }
                 let part = chain.part(piece.is_held, None);
                 self.tasks.push(Task::GoOn(chain));
                 self.tasks.push(Task::Read(index, index, part));
@@ -507,6 +513,14 @@ impl Chain<'_> {
             let has_calls = run.iter().any(|piece| piece.sort().is_some());
             let is_held = works || (is_last && !decides && !(has_list && has_calls));
             run.iter_mut().for_each(|piece| piece.is_held = is_held);
+            if !is_last {
+                // An index behind the last call of the run is a part of the list call behind it.
+                let behind = run.iter_mut().take_while(|piece| piece.sort().is_none());
+                behind.for_each(|piece| {
+                    piece.is_held = false;
+                    piece.is_of_next = true;
+                });
+            }
             if is_last {
                 self.waits = has_list && length > 0 && !works;
             }
