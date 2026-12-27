@@ -13,7 +13,9 @@ pub(super) trait Grammar {
     fn link<'t>(&self, node: Node<'t>) -> Option<Link<'t>>;
 
     /// Whether a chain that starts with this value is one over many things.
-    fn is_range(&self, root: Node) -> bool;
+    fn is_range(&self, _root: Node) -> bool {
+        false
+    }
 
     /// Whether the value is the object that a method is called on.
     fn is_self(&self, node: Node) -> bool;
@@ -22,13 +24,17 @@ pub(super) trait Grammar {
     fn on_a_value(&self, name: &str) -> OnAValue;
 
     /// Whether a call on a value of this name makes its chain one over many things.
-    fn is_over_many(&self, name: &str) -> bool;
+    fn is_over_many(&self, _name: &str) -> bool {
+        false
+    }
 
     /// Whether a free call only wraps what it is given.
     fn is_wrapper(&self, path: &str) -> bool;
 
     /// Whether a free call gives many things.
-    fn gives_many(&self, path: &str) -> bool;
+    fn gives_many(&self, _path: &str) -> bool {
+        false
+    }
 
     /// Whether a node is a call or a closure.
     fn is_call_or_closure(kind: &str) -> bool;
@@ -38,7 +44,9 @@ pub(super) trait Grammar {
 
     /// Whether `?` and `return` in this child of a node leave only the node, as in a closure or in
     /// a Function of its own.
-    fn is_left_alone(parent: &str, child: Node, field: Option<&str>) -> bool;
+    fn is_left_alone(_parent: &str, _child: Node, _field: Option<&str>) -> bool {
+        false
+    }
 
     /// Whether a token is a piece of loose text, as in JSX. Pieces beside each other are one, and
     /// the layout around them goes.

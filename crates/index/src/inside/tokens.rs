@@ -242,16 +242,14 @@ impl<'a> Tokens<'a> {
     /// is one space.
     fn add_loose_text(&mut self, node: Node, level: &Level) {
         let mut bytes = node.byte_range();
-        let mut first = node.start_position().row;
         if let Some(before) = self
             .all
             .pop_if(|last| last.is_loose && last.bytes.end == bytes.start)
         {
             bytes.start = before.bytes.start;
-            first = before.rows.0;
         }
         self.all.push(Token {
-            rows: (first, node.end_position().row),
+            rows: (node.start_position().row, node.end_position().row),
             bytes,
             kind: TokenKind::Other,
             alone: level.alone,
@@ -269,7 +267,6 @@ impl<'a> Tokens<'a> {
         for token in self.all.iter_mut().filter(|token| token.is_loose) {
             let text = self.source.get(token.bytes.clone()).unwrap_or_default();
             let says = without_layout(&String::from_utf8_lossy(text));
-            token.is_needless = says.is_empty();
             token.says = Some(says.into());
         }
     }

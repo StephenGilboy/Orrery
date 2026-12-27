@@ -85,20 +85,20 @@ impl Place {
 struct TypeScript<'a> {
     source: &'a [u8],
     tokens: &'a Tokens<'a>,
-    /// The Functions in it that have no name of their own but one from what they are given to.
+    /// The Functions of the File, so that one is known that has its name from what it is given to.
     named: HashSet<Place>,
 }
 
 impl<'a> TypeScript<'a> {
     fn of(opened: &Opened, source: &'a [u8], tokens: &'a Tokens<'a>) -> Self {
-        let within = opened.function.byte_range();
-        let functions = opened.functions.iter();
-        let inside =
-            functions.filter(|it| within.start < it.start_byte() && it.end_byte() <= within.end);
         Self {
             source,
             tokens,
-            named: inside.map(|it| Place::of(*it, tokens)).collect(),
+            named: opened
+                .functions
+                .iter()
+                .map(|it| Place::of(*it, tokens))
+                .collect(),
         }
     }
 
@@ -203,8 +203,7 @@ impl Grammar for TypeScript<'_> {
             "function_declaration"
             | "generator_function_declaration"
             | "function_signature"
-            | "method_definition"
-            | "string" => Form::Nothing,
+            | "method_definition" => Form::Nothing,
             "arrow_function" | "function_expression" | "generator_function" => {
                 if self.named.contains(&Place::of(node, self.tokens)) {
                     return Form::Nothing;
@@ -281,10 +280,6 @@ impl Grammar for TypeScript<'_> {
         })
     }
 
-    fn is_range(&self, _: Node) -> bool {
-        false
-    }
-
     fn is_self(&self, node: Node) -> bool {
         matches!(without_signs(node).kind(), "this" | "super")
     }
@@ -299,19 +294,11 @@ impl Grammar for TypeScript<'_> {
         }
     }
 
-    fn is_over_many(&self, _: &str) -> bool {
-        false
-    }
-
     fn is_wrapper(&self, path: &str) -> bool {
         matches!(
             path,
             "Promise.all" | "Promise.allSettled" | "Promise.resolve"
         )
-    }
-
-    fn gives_many(&self, _: &str) -> bool {
-        false
     }
 
     fn is_call_or_closure(kind: &str) -> bool {
@@ -327,10 +314,6 @@ impl Grammar for TypeScript<'_> {
 
     fn is_one_token(kind: &str) -> bool {
         matches!(kind, "string" | "regex")
-    }
-
-    fn is_left_alone(_: &str, _: Node, _: Option<&str>) -> bool {
-        false
     }
 
     fn is_loose_text(kind: &str) -> bool {
@@ -364,12 +347,10 @@ fn statement(node: Node) -> Statement {
     }
 }
 
-/// What a `!` or type arguments stand around.
+/// What a `!` stands around.
 fn without_signs(mut node: Node) -> Node {
-    while matches!(
-        node.kind(),
-        "non_null_expression" | "instantiation_expression"
-    ) && let Some(inner) = parts(node).into_iter().next()
+    while node.kind() == "non_null_expression"
+        && let Some(inner) = parts(node).into_iter().next()
     {
         node = inner;
     }
@@ -412,30 +393,21 @@ fn this_in(body: Node) -> Option<Node> {
 /// Nothing in a type runs.
 fn is_type(kind: &str) -> bool {
     kind.ends_with("_type")
-        || kind.ends_with("_annotation")
         || matches!(
             kind,
-            "type_arguments"
-                | "type_parameters"
-                | "type_query"
-                | "type_alias_declaration"
-                | "interface_declaration"
+            "type_annotation" | "type_arguments" | "type_query" | "interface_declaration"
         )
 }
 
-/// What doesn't run with the Function: patterns, decorators and items.
+/// What doesn't run with the Function: items.
 fn is_apart(kind: &str) -> bool {
-    kind.ends_with("_pattern")
-        || matches!(
-            kind,
-            "formal_parameters"
-                | "decorator"
-                | "class"
-                | "class_declaration"
-                | "abstract_class_declaration"
-                | "enum_declaration"
-                | "internal_module"
-                | "module"
-                | "ambient_declaration"
-        )
+    matches!(
+        kind,
+        "class"
+            | "class_declaration"
+            | "abstract_class_declaration"
+            | "enum_declaration"
+            | "internal_module"
+            | "module"
+    )
 }

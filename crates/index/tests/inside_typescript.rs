@@ -252,7 +252,10 @@ mod chains {
             "",
             "const a = { b, c: 1, ...d };",
             "type A = B<typeof import(\"x\")>;",
-            "interface A { b(): c }",
+            "interface A { [b(1)]: c }",
+            "let a: { [b(1)]: c };",
+            "let a: import(\"x\").T;",
+            "let a: typeof import(\"x\");",
             "debugger;",
         ] {
             check(body, &[]);
@@ -473,6 +476,9 @@ mod functions_of_their_own {
             "class A extends b(1) { static { c(1); } @d(1) x = e(1); }",
             &["left out: b, c, d, e"],
         );
+        check("const A = class { static { b(1); } };", &["left out: b"]);
+        check("abstract class A { static { b(1); } }", &["left out: b"]);
+        check("module A { b(1); }", &["left out: b"]);
         check("enum A { B = c(1) }", &["left out: c"]);
         check("namespace A { b(1); }", &["left out: b"]);
         check("const { a = b(1), [c(1)]: d } = e;", &["left out: b, c"]);
@@ -509,6 +515,14 @@ mod misread {
         check(
             "const r = await load<import(\"m\").T>(a);",
             &["cube load = r (load)"],
+        );
+        check(
+            "g(a < b && c, wire<A<B<import(\"m\").T>>>(d));",
+            &["cube wire (wire)", "cube g (g)"],
+        );
+        check(
+            "const r = wire<import(\"m\").T, `a${B}`>(d);",
+            &["cube wire = r (wire)"],
         );
         check(
             "const r = wire<import(\"m\").T>(a);",
@@ -560,7 +574,7 @@ mod misread {
 
     #[test]
     fn all_signs_of_one_chain_are_read_together() {
-        let signs = "!.x".repeat(100);
+        let signs = "!.x[0]".repeat(100);
         let body = format!("const r = a + b{signs}.c<T>(d)!.e<U>(f){signs}.g(h);");
         check(&body, &["cube c · e · g (c, e, g)"]);
         let body = format!("const r = await b{signs}[0]!.c<T>(d)!.e<U>(f);");
@@ -790,6 +804,11 @@ mod texts_as_written {
             written(&inside_tsx(
                 "(<A b={ c } >\n{ d }\n<B  /> <C></C>\n</A>)(1);"
             )),
+            [format!("cube {named} ({named})")]
+        );
+        let named = "(a ? <b/> : c)";
+        assert_eq!(
+            written(&inside_tsx("(a ? <b/> : c)(1);")),
             [format!("cube {named} ({named})")]
         );
         check("const [ , a , , ] = f(1);", &["cube f = [, a,,] (f)"]);

@@ -90,16 +90,6 @@ struct Closed {
     is_compared: bool,
 }
 
-/// What a token is for the one behind it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Before {
-    /// A `>`.
-    Greater,
-    /// An `&` or a `|`, and where it ends.
-    Joint(usize),
-    Other,
-}
-
 /// One pass over a Function.
 struct Search<'a> {
     /// The `!`s and type arguments that were taken out before.
@@ -115,8 +105,10 @@ struct Search<'a> {
     with_value: usize,
     /// The `<` of the type arguments that we are in.
     types: Vec<usize>,
-    before: Before,
+    /// The `<…>` that the last token closed.
     closed: Option<Closed>,
+    /// Where the last `&` or `|` ended.
+    joint: usize,
 }
 
 impl<'a> Search<'a> {
@@ -130,8 +122,8 @@ impl<'a> Search<'a> {
             open: vec![],
             with_value: 0,
             types: vec![],
-            before: Before::Other,
             closed: None,
+            joint: 0,
         };
         let mut cursor = root.walk();
         let mut around = vec![];
@@ -187,7 +179,7 @@ impl<'a> Search<'a> {
                     self.take_out(node, around);
                 }
             }
-            "call_expression" | "instantiation_expression" => {
+            "call_expression" => {
                 let called = node.child_by_field_name("function");
                 match called.map(|called| called.kind()) {
                     Some("import") => self.imports.push(node.byte_range()),
@@ -195,16 +187,13 @@ impl<'a> Search<'a> {
                     Some(_) => self.has_value(),
                     None => {}
                 }
-                let on = called.or_else(|| node.named_child(0));
-                if on.is_some_and(|on| !stands_alone(on) && on.kind() != "instantiation_expression")
-                {
+                if called.is_some_and(|called| !stands_alone(called)) {
                     self.take_out(node, around);
                 }
             }
             "template_string" => {
-                self.maybe_types
-                    .extend(self.closed.take().map(|it| it.bytes));
-                if self.before == Before::Greater {
+                if let Some(closed) = self.closed.take() {
+                    self.maybe_types.push(closed.bytes);
                     self.with_value = self.open.len();
                 }
             }
@@ -215,15 +204,9 @@ impl<'a> Search<'a> {
     /// Takes out the `!` or the type arguments of this, and of all that is called or read on it:
     /// what the first is misread for, the others are too.
     fn take_out(&mut self, node: Node, around: &[Node]) {
-        let mut inner = node;
         self.taken.extend(sign_of(node));
-        for outer in around.iter().rev() {
-            if !is_chain(*outer) || outer.start_byte() != inner.start_byte() {
-                break;
-            }
-            self.taken.extend(sign_of(*outer));
-            inner = *outer;
-        }
+        let outer = around.iter().rev().take_while(|outer| is_chain(**outer));
+        self.taken.extend(outer.filter_map(|outer| sign_of(*outer)));
     }
 
     fn token(&mut self, node: Node, around: Option<Node>) {
@@ -233,20 +216,21 @@ impl<'a> Search<'a> {
         let kind = node.kind();
         if bytes.is_empty() {
             // The grammar puts a `>` in to get past an error, too.
-            if kind == ">" && types.is_some() {
+            if types.is_some() {
                 self.close_types(true, bytes.start);
             }
             return;
         }
-        let before = self.before;
         let closed = self.closed.take();
-        self.before = Before::Other;
         match kind {
             "(" | "[" | "{" | "${" => {
-                if kind == "(" && before == Before::Greater {
+                if kind == "("
+                    && let Some(closed) = closed
+                {
+                    // So no part that is tried lies in another, and each byte is tried once.
                     self.with_value = self.open.len();
-                    self.maybe_types
-                        .extend(closed.filter(|it| it.is_compared).map(|it| it.bytes));
+                    let is_compared = closed.is_compared;
+                    self.maybe_types.extend(is_compared.then_some(closed.bytes));
                 }
                 self.open.push(Open::Bracket);
             }
@@ -269,21 +253,13 @@ impl<'a> Search<'a> {
                     self.close_types(types.has_error(), bytes.start);
                 }
                 self.closed = kind.bytes().fold(None, |_, _| self.close(bytes.end));
-                self.before = Before::Greater;
             }
             "&" | "|" => {
                 // `&&` in type arguments: they are two comparisons.
-                if before == Before::Joint(bytes.start) {
+                if self.joint == bytes.start {
                     self.has_value();
                 }
-                self.before = Before::Joint(bytes.end);
-            }
-            ";" => {
-                while self
-                    .open
-                    .pop_if(|open| matches!(open, Open::Less { .. }))
-                    .is_some()
-                {}
+                self.joint = bytes.end;
             }
             // The grammar would take them for two of the signs between types.
             "&&" | "||" | "super" => self.has_value(),
@@ -302,7 +278,6 @@ impl<'a> Search<'a> {
     fn close(&mut self, end: usize) -> Option<Closed> {
         let has_value = self.open.len() <= self.with_value;
         let last = self.open.pop_if(|open| matches!(open, Open::Less { .. }))?;
-        self.with_value = self.with_value.min(self.open.len());
         match last {
             Open::Less { at, is_compared } if !has_value && !self.lost_a_sign(at..end) => {
                 Some(Closed {
@@ -348,15 +323,12 @@ fn sign_of(node: Node) -> Option<Range<usize>> {
 fn is_chain(node: Node) -> bool {
     matches!(
         node.kind(),
-        "non_null_expression"
-            | "call_expression"
-            | "instantiation_expression"
-            | "member_expression"
-            | "subscript_expression"
+        "non_null_expression" | "call_expression" | "member_expression" | "subscript_expression"
     )
 }
 
-/// Whether a `!` or type arguments can stand right behind it.
+/// Whether a `!` or type arguments can stand right behind it. A kind that is missing here only costs
+/// another parse, since what is taken out changes nothing.
 fn stands_alone(node: Node) -> bool {
     matches!(
         node.kind(),
