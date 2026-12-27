@@ -348,3 +348,183 @@ fn a_long_text_of_nothing_but_marks_is_read_at_once() {
     }
     assert!(start.elapsed() < Duration::from_secs(20));
 }
+
+/// Each with the text of a message and what it is.
+fn assert_message(all: &[(&str, Vec<Block>)]) {
+    for (text, expected) in all {
+        assert_eq!(message(text), *expected, "{text:?}");
+    }
+}
+
+#[test]
+fn lines_of_a_paragraph_and_of_an_item_go_on_after_one_blank() {
+    assert_message(&[
+        ("One\ntwo\nthree", vec![as_typed("One two three")]),
+        // The blanks around the break go, and those at the start stay.
+        (
+            "  One \t\n \t two  \r\n   three ",
+            vec![as_typed("  One two three")],
+        ),
+        ("- One\n  two\nthree", vec![item("•", &["One two three"])]),
+        (
+            "10. One\n    two",
+            vec![item("10.", &["One"]), as_typed("    two")],
+        ),
+        // Marks are read after the lines are joined.
+        ("a `long\nname` b", vec![text(&["a ", "`long name", " b"])]),
+        ("- **One\n  two** b", vec![item("•", &["^One two", " b"])]),
+        ("a **b\nc", vec![as_typed("a **b c")]),
+        // What a line is, is known before: neither of these is a label or an item.
+        ("**One\ntwo**", vec![text(&["^One two"])]),
+        ("-\nOne", vec![as_typed("- One")]),
+        ("One\n#\ntwo", vec![as_typed("One # two")]),
+        ("1.\nOne", vec![as_typed("1. One")]),
+    ]);
+}
+
+#[test]
+fn a_break_stays_before_whatever_is_no_text() {
+    assert_message(&[
+        (
+            "One\n\ntwo",
+            vec![as_typed("One"), Block::Free, as_typed("two")],
+        ),
+        (
+            "One\n- two\n* three",
+            vec![as_typed("One"), item("•", &["two"]), item("•", &["three"])],
+        ),
+        ("One\n  2. two", vec![as_typed("One"), item("2.", &["two"])]),
+        (
+            "One\n**Two**\nthree",
+            vec![as_typed("One"), label(&["^Two"]), as_typed("three")],
+        ),
+        (
+            "- One\n## Two\nthree",
+            vec![item("•", &["One"]), label(&["Two"]), as_typed("three")],
+        ),
+        (
+            "One\n```\ntwo\n  three\n```\nfour",
+            vec![as_typed("One"), code("two\n  three"), as_typed("four")],
+        ),
+        // A block without an end or a line.
+        (
+            "One\n```rust\ntwo\nthree",
+            vec![as_typed("One"), as_typed("```rust"), as_typed("two three")],
+        ),
+        (
+            "One\n```\n```\ntwo",
+            vec![
+                as_typed("One"),
+                as_typed("```"),
+                as_typed("```"),
+                as_typed("two"),
+            ],
+        ),
+    ]);
+}
+
+#[test]
+fn a_line_that_starts_with_four_blanks_or_a_tab_stands_by_itself_unless_it_is_an_item() {
+    assert_message(&[
+        (
+            "One\n    two\nthree\nfour",
+            vec![as_typed("One"), as_typed("    two"), as_typed("three four")],
+        ),
+        (
+            "One\n\ttwo\n\tthree",
+            vec![as_typed("One"), as_typed("    two"), as_typed("    three")],
+        ),
+        (
+            "- One\n    two `b`",
+            vec![item("•", &["One"]), text(&["    two ", "`b"])],
+        ),
+        (
+            "One\n    - two\n  three",
+            vec![as_typed("One"), item("•", &["two three"])],
+        ),
+        ("One\n   two", vec![as_typed("One two")]),
+    ]);
+}
+
+#[test]
+fn a_paragraph_keeps_its_breaks_if_each_line_starts_with_one_word_and_a_colon() {
+    let refs = [as_typed("Refs: one"), as_typed("Co-Authored-By: two <a@b>")];
+    assert_message(&[
+        ("Refs: one\nCo-Authored-By: two <a@b>", refs.to_vec()),
+        ("- a\n\nRefs: one\nCo-Authored-By: two <a@b>\n- b", {
+            let [one, two] = refs.clone();
+            vec![item("•", &["a"]), Block::Free, one, two, item("•", &["b"])]
+        }),
+        (
+            "One:\nTwo:\tthree",
+            vec![as_typed("One:"), as_typed("Two:    three")],
+        ),
+        // One line is not enough, wherever it is.
+        (
+            "Note: one\ntwo\nthree",
+            vec![as_typed("Note: one two three")],
+        ),
+        (
+            "One\nNote: two\nthree",
+            vec![as_typed("One Note: two three")],
+        ),
+        (
+            "One\ntwo\nNote: three",
+            vec![as_typed("One two Note: three")],
+        ),
+        // These start with no such word.
+        ("a: one\n: two", vec![as_typed("a: one : two")]),
+        ("a: one\nb:two", vec![as_typed("a: one b:two")]),
+        ("a: one\nb c: two", vec![as_typed("a: one b c: two")]),
+        // Never in an item.
+        ("- a: one\n  b: two", vec![item("•", &["a: one b: two"])]),
+        ("- a: one\nb: two", vec![item("•", &["a: one b: two"])]),
+    ]);
+}
+
+#[test]
+fn the_first_line_of_a_message_is_no_headline() {
+    assert_message(&[
+        ("**One**\ntwo", vec![label(&["^One"]), as_typed("two")]),
+        ("\n# One", vec![label(&["One"])]),
+        ("", vec![]),
+        (" \n\n", vec![]),
+    ]);
+}
+
+proptest! {
+    /// But for the marks that were read.
+    #[test]
+    fn no_letter_of_a_message_is_lost_and_no_two_lines_run_together(
+        // Each line has a letter at both its ends, so that they are told apart.
+        lines in prop::collection::vec("[a-c]([a-c *`:]{0,9}[a-c])?|- [a-c]{1,3}|    [a-c]|", 0..12)
+    ) {
+        let text = lines.join("\n");
+        let told = told_of(&message(&text));
+        prop_assert_eq!(letters(&told), letters(&text));
+        let words = |text: &str| {
+            let text = text.replace(['*', '`', '•', '-'], "");
+            text.split_whitespace().map(str::to_owned).collect::<Vec<_>>()
+        };
+        prop_assert_eq!(words(&told), words(&text));
+    }
+
+    #[test]
+    fn whatever_marks_a_message_has_every_letter_is_there(text in marked()) {
+        prop_assume!(!has_fence(&text));
+        prop_assert_eq!(letters(&told_of(&message(&text))), letters(&text));
+        prop_assert_eq!(message(&text.replace('\n', " \t\r\n")), message(&text));
+    }
+}
+
+#[test]
+fn a_long_message_is_read_at_once() {
+    let start = Instant::now();
+    for part in [
+        "```a\n", "a: \n", "a\n", "a: ", "- \n", "- a\n", "`\n", "**\n", "    a\n", "\n",
+    ] {
+        let text = part.repeat(1_000_000 / part.len());
+        assert!(message(&text).len() <= text.len());
+    }
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
