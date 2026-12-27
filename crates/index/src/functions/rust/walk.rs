@@ -39,6 +39,15 @@ struct Level {
 
 /// Goes through the tree from the top.
 pub(super) fn functions(tree: &Tree, bytes: &[u8]) -> Found {
+    functions_and_nodes(tree, bytes, |_, _| {})
+}
+
+/// The same, and tells of each name that it gives to which node.
+pub(super) fn functions_and_nodes<'t>(
+    tree: &'t Tree,
+    bytes: &[u8],
+    mut named: impl FnMut(&str, Node<'t>),
+) -> Found {
     let mut found = Found::default();
     let mut scopes = vec![Scope {
         path: Some(String::new()),
@@ -64,7 +73,14 @@ pub(super) fn functions(tree: &Tree, bytes: &[u8]) -> Found {
             if node.kind() == "inner_attribute_item" {
                 scope.in_tests |= level.is_module && is_cfg_test(node, bytes);
             } else if !level.above.takes(node, bytes) {
-                opened = open(node, bytes, scope, &take(&mut level.above), &mut found);
+                opened = open(
+                    node,
+                    bytes,
+                    scope,
+                    &take(&mut level.above),
+                    &mut found,
+                    &mut named,
+                );
             }
         }
         if cursor.goto_first_child() {
@@ -88,12 +104,13 @@ pub(super) fn functions(tree: &Tree, bytes: &[u8]) -> Found {
 }
 
 /// The scope that a node opens, or none. A Function is added to what was found.
-fn open(
-    node: Node,
+fn open<'t>(
+    node: Node<'t>,
     bytes: &[u8],
     scope: &Scope,
     above: &Above,
     found: &mut Found,
+    named: &mut impl FnMut(&str, Node<'t>),
 ) -> Option<Scope> {
     let is_module = node.kind() == "mod_item";
     let name = match node.kind() {
@@ -109,7 +126,9 @@ fn open(
         .and_then(|path| inside(path, "::", &name));
     if matches!(node.kind(), "function_item" | "function_signature_item") {
         let is_test = above.is_test || scope.in_tests;
-        found.add(path.as_deref(), &rows(node, above), is_test);
+        if let Some(name) = found.add(path.as_deref(), &rows(node, above), is_test) {
+            named(&name, node);
+        }
     }
     Some(Scope {
         path,
