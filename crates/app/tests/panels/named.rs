@@ -72,6 +72,7 @@ fn next_change_names_each_in_the_words_of_its_own_row_at_once() {
     let making = four();
     let mut window = window_with(&making);
     assert_eq!(window.name(), None);
+    window.whole(&making);
     for name in NAMES {
         window.click("Next change");
         // It is the one to come, while the lines of the one before are still there.
