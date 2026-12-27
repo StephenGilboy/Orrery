@@ -167,6 +167,7 @@ mod chains {
 
     #[test]
     fn a_tagged_template_is_a_call_that_is_given_something() {
+        check("return db.sql``;", &["cube sql (sql)"]);
         check("const r = sql`a`;", &["cube sql = r (sql)"]);
         check(
             "const r = db.sql`a ${f(1)} b`;",
@@ -284,6 +285,16 @@ mod chains {
 
     #[test]
     fn a_call_of_something_that_is_no_name_goes_by_what_is_called() {
+        // But not if a call or a closure is in it.
+        for value in [
+            "(a || new B())",
+            "(a || (() => b))",
+            "(a || function () {})",
+            "(a || function* () {})",
+        ] {
+            let steps = written(&inside(&format!("{value}(1);")));
+            assert_eq!(steps.last().unwrap(), "cube () (())", "{value}");
+        }
         check("(this.f)(x);", &["cube (this.f) ((this.f))"]);
         check("kinds[k]!();", &["cube kinds[k] (kinds[k])"]);
         check("f()(1);", &["cube f · () (f, ())"]);
@@ -304,6 +315,10 @@ mod chains {
         );
         check("const a = b, c = d(1);", &["cube d = c (d)"]);
         check("let a: T<U> = d(1);", &["cube d = a (d)"]);
+        check("const a = d(1).b;", &["cube d = a (d)"]);
+        check("const a = d(1)[0];", &["cube d = a (d)"]);
+        check("const a = d(1) as T;", &["cube d = a (d)"]);
+        check("const a = d(1)<T>;", &["cube d = a (d)"]);
         check("const a = [d(1)];", &["cube d (d)"]);
         check("return d(1);", &["cube d (d)"]);
         check("const a = yield d(1);", &["cube d (d)"]);
@@ -421,6 +436,7 @@ mod functions_of_their_own {
             "const g = async function* () { h(1); };",
             "function g() { h(1); }",
             "function* g() { h(1); }",
+            "function g(a = h(1)): void;",
             "const o = { g: () => h(1) };",
             "const o = { g() { h(1); } };",
             "const o = { get g() { return h(1); } };",
@@ -515,6 +531,34 @@ mod misread {
     }
 
     #[test]
+    fn what_is_misread_in_what_was_read_again_is_put_right_too() {
+        check(
+            "const r = f(a < b!, g(1)!(c) > (d));",
+            &["cube g · () (g, ())", "cube f = r (f)"],
+        );
+        check(
+            "g(-f<A>(a).b!.c<T>(1), !h<T>(a + d!.e(1)));",
+            &[
+                "cube f · c (f, c)",
+                "cube e (e)",
+                "cube h (h)",
+                "cube g (g)",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_function_that_has_to_be_read_too_often_does_not_open_and_others_do() {
+        let often = "f(new K<A.B>(--a!.b)! < typeof b!<{ a: string }>(await c.d || this), new K(~this?.r) > x, y);";
+        let source = format!("async function g() {{ {often} }}\nfunction h() {{ i(-a!.b(1)); }}");
+        assert_eq!(open(&source, "g"), Err(NotOpened::NotUnderstood));
+        assert_eq!(
+            written(&open(&source, "h").unwrap()),
+            ["cube b (b)", "cube i (i)"]
+        );
+    }
+
+    #[test]
     fn all_signs_of_one_chain_are_read_together() {
         let signs = "!.x".repeat(100);
         let body = format!("const r = a + b{signs}.c<T>(d)!.e<U>(f){signs}.g(h);");
@@ -578,6 +622,8 @@ mod misread {
             ("a < super.size, c", None),
             ("a < -1, g(x)", Some("g")),
             ("1 < typeof b, a && c", None),
+            ("a < typeof g(b), c", Some("g")),
+            ("a < b || c", None),
         ] {
             for second in ["(d)", "`m`"] {
                 for (start, end) in [("[", "]"), ("h(", ")")] {
@@ -601,7 +647,8 @@ mod misread {
 
     #[test]
     fn a_call_has_its_name_its_place_and_its_text() {
-        let body = "const r = await db.first<T>(a);\nconst s = g(a + b!.c!(d)!);";
+        let body = "const r = await db.first<T>(a);\nconst s = g(a + b!.c!(d)!);\n\
+                    import(a);\n!super(a);\n!new X!(a);\n!(a)<T>(b);\n!Object!.keys(a);\n!JSON.a<T>(b);";
         let calls: Vec<_> = inside(body)
             .in_order()
             .flat_map(|step| step.calls.clone())
@@ -619,6 +666,12 @@ mod misread {
                 "2:19 first await db . first < T > ( a )",
                 "3:19 c b ! . c ! ( d ) !",
                 "3:10 g g ( a + … )",
+                "4:0 import import ( a )",
+                "5:1 super ! super ( a )",
+                "6:1 new X ! new X ! ( a )",
+                "7:7 (a) ! ( a ) < T > ( b )",
+                "8:1 Object!.keys ! Object ! . keys ( a )",
+                "9:1 JSON.a ! JSON . a < T > ( b )",
             ]
         );
     }
@@ -635,6 +688,10 @@ mod misread {
             &["g ( ( r ) => … )", "sql < T > ` x `"],
         );
         // At the end of what the step is, and at the end of a line.
+        check_texts(
+            "g((r) => sql<T>`x`, a + h(1)!);",
+            &["h ( 1 ) !", "g ( ( r ) => … , a + … )", "sql < T > ` x `"],
+        );
         check_texts("g(await a(1)!);", &["await a ( 1 ) !", "g ( … )"]);
         let opened = inside("const n = await b(\n1\n) /* c */ !;");
         assert_eq!(texts(&opened), ["2-4 await b ( 1 ) !"]);
@@ -716,6 +773,25 @@ mod texts_as_written {
             &["cube xs [`a${b}`] (xs [`a${b}`])"],
         );
         check("const { a , b } = f(1);", &["cube f = { a, b } (f)"]);
+        for (value, name) in [
+            ("(a as B)", "(a as B)"),
+            ("( <B>a )", "(<B>a)"),
+            ("(a ? { b: c } : d ?. e)", "(a ? { b: c } : d?.e)"),
+            ("(a ?? { ...b . c })", "(a ?? { ...b.c })"),
+            ("[ `a${ b }` , c ]", "[`a${b}`, c]"),
+            ("(a as B< C , D >[ ])", "(a as B<C, D>[])"),
+            ("(a as < T >( b: T ) => T)", "(a as <T>(b: T) => T)"),
+        ] {
+            let named = format!("cube {name} ({name})");
+            check(&format!("{value}<T>!(1);"), &[&named]);
+        }
+        let named = "(<A b={c}>{d}<B/> <C></C></A>)";
+        assert_eq!(
+            written(&inside_tsx(
+                "(<A b={ c } >\n{ d }\n<B  /> <C></C>\n</A>)(1);"
+            )),
+            [format!("cube {named} ({named})")]
+        );
         check("const [ , a , , ] = f(1);", &["cube f = [, a,,] (f)"]);
         check("const [,, a, ] = f(1);", &["cube f = [,, a] (f)"]);
     }

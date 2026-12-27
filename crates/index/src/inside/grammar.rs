@@ -231,6 +231,10 @@ pub(super) enum TokenKind {
     CommaOfTuple,
     /// A comma in an array. It counts behind another one or at the start.
     CommaOfArray,
+    /// The start of a tag or of a value in markup.
+    TagStart,
+    /// The end of one. A gap between the two says nothing: one that does is a text.
+    TagEnd,
     /// Not in a name, such as the `mut` before one.
     Dropped,
     Other,

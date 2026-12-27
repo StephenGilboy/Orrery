@@ -51,14 +51,7 @@ pub(super) fn mend(
             text[sign] = b'>';
         }
         let mut taken = [taken, &found.taken].concat();
-        taken.sort_unstable_by_key(|part| (part.start, part.end));
-        taken.dedup_by(|next, part| {
-            let is_in = next.start <= part.end;
-            if is_in {
-                part.end = part.end.max(next.end);
-            }
-            is_in
-        });
+        taken.sort_unstable_by_key(|part| part.start);
         mended = Some(Mended {
             tree: parse(&text)?,
             taken,
@@ -100,11 +93,8 @@ struct Closed {
 /// What a token is for the one behind it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Before {
-    /// A name or something else that can be called.
-    Value,
     /// A `>`.
     Greater,
-    Number,
     /// An `&` or a `|`, and where it ends.
     Joint(usize),
     Other,
@@ -199,8 +189,11 @@ impl<'a> Search<'a> {
             }
             "call_expression" | "instantiation_expression" => {
                 let called = node.child_by_field_name("function");
-                if called.is_some_and(|called| called.kind() == "import") {
-                    self.imports.push(node.byte_range());
+                match called.map(|called| called.kind()) {
+                    Some("import") => self.imports.push(node.byte_range()),
+                    // The grammar takes one behind a `typeof` for a type.
+                    Some(_) => self.has_value(),
+                    None => {}
                 }
                 let on = called.or_else(|| node.named_child(0));
                 if on.is_some_and(|on| !stands_alone(on) && on.kind() != "instantiation_expression")
@@ -211,7 +204,7 @@ impl<'a> Search<'a> {
             "template_string" => {
                 self.maybe_types
                     .extend(self.closed.take().map(|it| it.bytes));
-                if matches!(self.before, Before::Value | Before::Greater) {
+                if self.before == Before::Greater {
                     self.with_value = self.open.len();
                 }
             }
@@ -250,7 +243,7 @@ impl<'a> Search<'a> {
         self.before = Before::Other;
         match kind {
             "(" | "[" | "{" | "${" => {
-                if kind == "(" && matches!(before, Before::Value | Before::Greater) {
+                if kind == "(" && before == Before::Greater {
                     self.with_value = self.open.len();
                     self.maybe_types
                         .extend(closed.filter(|it| it.is_compared).map(|it| it.bytes));
@@ -263,15 +256,9 @@ impl<'a> Search<'a> {
                     .pop()
                     .is_some_and(|open| !matches!(open, Open::Bracket))
                 {}
-                if kind != "}" {
-                    self.before = Before::Value;
-                }
             }
             "<" => {
                 self.types.extend(types.map(|_| bytes.start));
-                if before != Before::Value {
-                    self.with_value = self.open.len();
-                }
                 self.open.push(Open::Less {
                     at: bytes.start,
                     is_compared,
@@ -287,8 +274,7 @@ impl<'a> Search<'a> {
             "&" | "|" => {
                 // `&&` in type arguments: they are two comparisons.
                 if before == Before::Joint(bytes.start) {
-                    self.compared.append(&mut self.types);
-                    self.with_value = self.open.len();
+                    self.has_value();
                 }
                 self.before = Before::Joint(bytes.end);
             }
@@ -299,24 +285,17 @@ impl<'a> Search<'a> {
                     .is_some()
                 {}
             }
-            "-" if !matches!(before, Before::Value | Before::Number) => {}
-            "&&" | "||" | "??" | "+" | "-" | "*" | "/" | "%" | "**" | "^" | "<<" | "=" | "=="
-            | "===" | "!=" | "!==" | "<=" | ">=" | "!" | "~" | "?." | "++" | "--" | "await"
-            | "yield" | "delete" | "instanceof" | "return" | "super" => {
-                self.with_value = self.open.len();
-                if matches!(kind, "!" | "super") {
-                    self.before = Before::Value;
-                }
-            }
-            "identifier"
-            | "property_identifier"
-            | "private_property_identifier"
-            | "type_identifier"
-            | "this" => self.before = Before::Value,
-            "number" => self.before = Before::Number,
+            // The grammar would take them for two of the signs between types.
+            "&&" | "||" | "super" => self.has_value(),
             _ => {}
         }
         self.with_value = self.with_value.min(self.open.len());
+    }
+
+    /// Here is something that no type has, so each `<` that is open is a comparison.
+    fn has_value(&mut self) {
+        self.compared.append(&mut self.types);
+        self.with_value = self.open.len();
     }
 
     /// The end of one `<`, if it may hold types.

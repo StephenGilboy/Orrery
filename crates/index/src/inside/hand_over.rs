@@ -149,7 +149,7 @@ impl Writer<'_> {
             CallName::Unnamed(bytes) if self.tokens.has_call_or_closure(bytes) => {
                 CodeText::new("()")
             }
-            CallName::Unnamed(bytes) => self.tokens.written(bytes),
+            CallName::Unnamed(bytes) => self.tokens.name(bytes),
         }
     }
 

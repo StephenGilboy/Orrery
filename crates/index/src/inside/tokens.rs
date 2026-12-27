@@ -428,10 +428,16 @@ impl Line {
 
 /// Whether a run of white space or comments between these two is kept as a space.
 fn has_space(before: TokenKind, after: TokenKind) -> bool {
-    !matches!(before, TokenKind::Opening | TokenKind::Dot)
+    let is_between_tags = before == TokenKind::TagEnd && after == TokenKind::TagStart;
+    !is_between_tags
+        && !matches!(
+            before,
+            TokenKind::Opening | TokenKind::TagStart | TokenKind::Dot
+        )
         && !matches!(
             after,
             TokenKind::Closing
+                | TokenKind::TagEnd
                 | TokenKind::Dot
                 | TokenKind::Comma
                 | TokenKind::CommaOfTuple

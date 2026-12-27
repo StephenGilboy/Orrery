@@ -338,16 +338,16 @@ impl Grammar for TypeScript<'_> {
     }
 
     fn token(text: &[u8], parent: &str) -> TokenKind {
-        let has_angles =
-            matches!(parent, "type_arguments" | "type_parameters") || parent.starts_with("jsx_");
-        let has_braces = parent == "template_substitution" || parent.starts_with("jsx_");
+        let is_of_types = matches!(parent, "type_arguments" | "type_parameters");
+        let is_of_markup = parent.starts_with("jsx_");
         match text {
             b"(" | b"[" | b"${" => TokenKind::Opening,
-            b"<" | b"</" if has_angles => TokenKind::Opening,
-            b"{" if has_braces => TokenKind::Opening,
+            b"<" if is_of_types => TokenKind::Opening,
+            b"<" | b"</" | b"{" if is_of_markup => TokenKind::TagStart,
             b")" | b"]" => TokenKind::Closing,
-            b">" | b"/>" if has_angles => TokenKind::Closing,
-            b"}" if has_braces => TokenKind::Closing,
+            b">" if is_of_types => TokenKind::Closing,
+            b">" | b"/>" | b"}" if is_of_markup => TokenKind::TagEnd,
+            b"}" if parent == "template_substitution" => TokenKind::Closing,
             b"}" => TokenKind::ClosingBrace,
             b"." | b"?." => TokenKind::Dot,
             b"," if matches!(parent, "array" | "array_pattern") => TokenKind::CommaOfArray,
