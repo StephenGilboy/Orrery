@@ -7,28 +7,28 @@ use tree_sitter::Node;
 /// A language: what its nodes are, and its names for what a call does.
 pub(super) trait Grammar {
     /// What a node is.
-    fn form<'t>(node: Node<'t>) -> Form<'t>;
+    fn form<'t>(&self, node: Node<'t>) -> Form<'t>;
 
     /// What a node of a chain adds to it. None if a chain can't go on through it.
-    fn link<'t>(node: Node<'t>) -> Option<Link<'t>>;
+    fn link<'t>(&self, node: Node<'t>) -> Option<Link<'t>>;
 
     /// Whether a chain that starts with this value is one over many things.
-    fn is_range(root: Node) -> bool;
+    fn is_range(&self, root: Node) -> bool;
 
     /// Whether the value is the object that a method is called on.
-    fn is_self(node: Node) -> bool;
+    fn is_self(&self, node: Node) -> bool;
 
     /// What a call on a value is by its name.
-    fn on_a_value(name: &str) -> OnAValue;
+    fn on_a_value(&self, name: &str) -> OnAValue;
 
     /// Whether a call on a value of this name makes its chain one over many things.
-    fn is_over_many(name: &str) -> bool;
+    fn is_over_many(&self, name: &str) -> bool;
 
     /// Whether a free call only wraps what it is given.
-    fn is_wrapper(path: &str) -> bool;
+    fn is_wrapper(&self, path: &str) -> bool;
 
     /// Whether a free call gives many things.
-    fn gives_many(path: &str) -> bool;
+    fn gives_many(&self, path: &str) -> bool;
 
     /// Whether a node is a call or a closure.
     fn is_call_or_closure(kind: &str) -> bool;
@@ -39,6 +39,10 @@ pub(super) trait Grammar {
     /// Whether `?` and `return` in this child of a node leave only the node, as in a closure or in
     /// a Function of its own.
     fn is_left_alone(parent: &str, child: Node, field: Option<&str>) -> bool;
+
+    /// Whether a token is a piece of loose text, as in JSX. Pieces beside each other are one, and
+    /// the layout around them goes.
+    fn is_loose_text(kind: &str) -> bool;
 
     /// What a token is for the name of what it stands in.
     fn token(text: &[u8], parent: &str) -> TokenKind;
@@ -173,10 +177,19 @@ pub(super) struct CallNode<'t> {
 pub(super) enum Callee<'t> {
     /// A name or a path.
     Free(Node<'t>),
+    /// The `new` of something.
+    Made { word: Node<'t>, what: Node<'t> },
     /// A method on a value.
     OnValue { on: Node<'t>, name: Node<'t> },
     /// Something that isn't a name.
     Unnamed(Node<'t>),
+}
+
+impl Callee<'_> {
+    /// Whether a chain starts with a call of this.
+    pub(super) fn is_free(self) -> bool {
+        matches!(self, Self::Free(_) | Self::Made { .. })
+    }
 }
 
 /// What a call on a value is by its name.
@@ -216,6 +229,8 @@ pub(super) enum TokenKind {
     Comma,
     /// The first comma in a tuple. Only it makes one thing in brackets a tuple.
     CommaOfTuple,
+    /// A comma in an array. It counts behind another one or at the start.
+    CommaOfArray,
     /// Not in a name, such as the `mut` before one.
     Dropped,
     Other,
@@ -225,5 +240,11 @@ pub(super) enum TokenKind {
 pub(super) fn parts<'t>(node: Node<'t>) -> Vec<Node<'t>> {
     let mut cursor = node.walk();
     let named = node.named_children(&mut cursor);
-    named.filter(|part| !part.is_extra()).collect()
+    named.filter(|part| !is_comment(*part)).collect()
+}
+
+/// Whether it can stand anywhere and says nothing. What the grammar passed over to get past an
+/// error stands anywhere too, but it is no comment.
+pub(super) fn is_comment(node: Node) -> bool {
+    node.is_extra() && !node.is_error()
 }

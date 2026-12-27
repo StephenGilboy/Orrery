@@ -21,27 +21,34 @@ pub(super) struct Signature<'t> {
     pub(super) function: Node<'t>,
     /// The name or pattern of each parameter, and its Type if it is written.
     pub(super) takes: Vec<(Node<'t>, Option<Node<'t>>)>,
+    /// What a parameter is if it isn't given.
+    pub(super) defaults: Vec<Node<'t>>,
+    /// What doesn't run with the body. The calls in it are listed.
+    pub(super) apart: Vec<Node<'t>>,
     pub(super) gives: Option<Node<'t>>,
     pub(super) body: Option<Node<'t>>,
 }
 
 /// Takes the Function apart.
-pub(super) fn open<G: Grammar>(of: &Signature, source: &[u8]) -> Result<Inside, NotOpened> {
+pub(super) fn open<G: Grammar>(
+    grammar: &G,
+    of: &Signature,
+    tokens: &Tokens,
+) -> Result<Inside, NotOpened> {
     if of.function.has_error() {
         return Err(NotOpened::NotUnderstood);
     }
     let body = of.body.ok_or(NotOpened::NoBody)?;
-    let tokens = Tokens::of::<G>(of.function, source);
-    let rule = steps::<G>(body, &tokens)?;
-    let texts = Texts::of(&rule.regions, &tokens);
+    let rule = steps(grammar, body, &of.apart, tokens)?;
+    let texts = Texts::of(&rule.regions, tokens);
     let parts = Writer {
-        tokens: &tokens,
+        tokens,
         texts: &texts,
     }
     .parts(of, body, rule)
     .ok_or(NotOpened::NotUnderstood)?;
-    let rows = of.function.start_position().row..=of.function.end_position().row;
-    let lines = lines(*rows.start(), *rows.end()).ok_or(NotOpened::NotUnderstood)?;
+    let (first, last) = tokens.rows();
+    let lines = lines(first, last).ok_or(NotOpened::NotUnderstood)?;
     Inside::new(lines, parts).map_err(|error| {
         if !matches!(
             error,
@@ -62,7 +69,7 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     /// None if there are more lines than can be counted, which no File has that is read.
-    fn parts(&self, of: &Signature, body: Node, rule: Rule) -> Option<InsideParts> {
+    fn parts<G>(&self, of: &Signature, body: Node, rule: Rule<G>) -> Option<InsideParts> {
         let written = |node: Node| self.tokens.written(&node.byte_range());
         let left_out = rule.left_out.iter().map(|call| self.call(call));
         let left_out = left_out.collect::<Option<_>>()?;
@@ -77,14 +84,14 @@ impl Writer<'_> {
                 .collect(),
             gives: of.gives.map(written),
             left_out,
-            text: self.tokens.without_gaps(&body.byte_range()),
+            text: self.tokens.without_gaps(of.defaults.iter().chain([&body])),
             steps: self.steps(rule)?,
         })
     }
 
     /// The steps as a tree. A step is written after all that come behind it, so those in it are
     /// there when it needs them, and nothing here calls itself.
-    fn steps(&self, mut rule: Rule) -> Option<Vec<InnerStep>> {
+    fn steps<G>(&self, mut rule: Rule<G>) -> Option<Vec<InnerStep>> {
         let order = in_order(&rule);
         let mut done: Vec<Option<InnerStep>> = rule.steps.iter().map(|_| None).collect();
         let lists = take(&mut rule.lists);
@@ -160,7 +167,7 @@ impl Writer<'_> {
 }
 
 /// The steps in the order of their numbers: a step, those inside it, those of its ways.
-fn in_order(rule: &Rule) -> Vec<StepAt> {
+fn in_order<G>(rule: &Rule<G>) -> Vec<StepAt> {
     let mut order = vec![];
     let mut next: Vec<StepAt> = rule.lists[0].iter().rev().copied().collect();
     while let Some(at) = next.pop() {
