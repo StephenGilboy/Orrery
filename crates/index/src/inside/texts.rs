@@ -118,7 +118,12 @@ impl Texts {
                     continue;
                 }
                 if let Some(around) = open.last_mut() {
-                    let gap = around.add(GAP);
+                    // The `…` that one starts with stands for this one too.
+                    let is_there = regions[around.region].is_cut && around.text == GAP;
+                    let gap = match is_there {
+                        true => 0..GAP.len(),
+                        false => around.add(GAP),
+                    };
                     around.gaps.push((tokens.clone(), gap));
                 }
                 open.push(Open {

@@ -262,6 +262,9 @@ impl<'t> Rule<'t> {
             } => {
                 self.tasks.push(Task::GivenBy(None));
                 if let Some(way) = otherwise {
+                    if let Some(body) = way.body {
+                        self.region(body.byte_range());
+                    }
                     self.decide(pattern, vec![way], context)?;
                 }
                 if let Some(value) = value {

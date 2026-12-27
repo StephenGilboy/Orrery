@@ -323,6 +323,8 @@ mod chains {
             "{ f(1); let b = 2; }",
             "{ let b = f(1); }",
             "return f(1)",
+            "{ b = f(1) }",
+            "{ b = c }",
             "|y| y",
             "{}",
             "(f(1), 2)",
@@ -1417,6 +1419,10 @@ mod finding {
                 "left out: a",
             ],
         );
+        check(
+            "match b { A::<{ n(1) }>(c) => {} }",
+            &["diamond b", "  [A::<{ n(1) }>(c)]", "left out: n"],
+        );
     }
 }
 
@@ -1721,6 +1727,10 @@ mod decisions {
             "let Some(a) = f(1) else { return };",
             &["f ( 1 )", "Some ( a )"],
         );
+        check_texts(
+            "f({ let Some(a) = b else { return c.d() }; a });",
+            &["Some ( a )", "f ( { let … = b else … ; a } )"],
+        );
     }
 
     #[test]
@@ -2006,6 +2016,11 @@ mod in_a_condition {
             &[],
             "diamond x.ok_or(f(1)) == b (f, ok_or)",
         );
+        check_condition(
+            "[a(1), b(2)].contains(&x)",
+            &[],
+            "diamond [a(1), b(2)].contains(&x) (a, b, contains)",
+        );
     }
 
     #[test]
@@ -2055,6 +2070,46 @@ mod in_a_condition {
         check_texts(
             "if load(a).iter().any(f) {}",
             &["… . any ( f )", "load ( a ) . iter ( ) …"],
+        );
+        check_texts("if !x.ok_or(E)? {}", &["x . ok_or ( E ) ?", "! …"]);
+    }
+
+    #[test]
+    fn list_calls_after_one_another_each_have_their_own_part_of_the_text() {
+        check_texts(
+            "if load(a).iter().filter(f).count() > 0 {}",
+            &[
+                "… . filter ( f )",
+                "… . count ( )",
+                "load ( a ) . iter ( ) … > 0",
+            ],
+        );
+        check_texts(
+            "if s.split(',').map(g).skip(1).any(h) {}",
+            &[
+                "… . map ( g )",
+                "… . skip ( 1 )",
+                "… . any ( h )",
+                "s . split ( ',' ) …",
+            ],
+        );
+        check_texts(
+            "if xs.iter().map(f).go(1).skip(2).rev().any(g) {}",
+            &[
+                "xs . iter ( ) . map ( f )",
+                "… . skip ( 2 )",
+                "… . rev ( ) . any ( g )",
+                "… . go ( 1 ) …",
+            ],
+        );
+        let opened = inside("if load(a)\n.iter()\n.filter(f)\n.count()\n> 0 {}");
+        assert_eq!(
+            texts(&opened),
+            [
+                "4-4 … . filter ( f )",
+                "5-5 … . count ( )",
+                "2-6 load ( a ) . iter ( ) … > 0",
+            ]
         );
     }
 
@@ -2309,6 +2364,23 @@ mod nothing_is_missing {
                 }
             };
             opened_all.set(opened_all.get() + 1);
+            // Each call is in the own text of its step, but for those in the guard of a `match`.
+            for step in opened.in_order() {
+                let has_guard = step
+                    .ways
+                    .iter()
+                    .any(|way| way.answer.as_str().contains(" if "));
+                for call in &step.calls {
+                    let is_there = step.text.as_str().contains(call.text.as_str());
+                    prop_assert!(
+                        is_there || has_guard,
+                        "{} in {}: {}",
+                        call.text,
+                        step.text,
+                        source
+                    );
+                }
+            }
             let found = calls(&opened);
             let places: Vec<_> = found.iter().map(|call| (call.0, call.1)).collect();
             prop_assert_eq!(places, expected, "{}", source);

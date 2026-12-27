@@ -383,7 +383,7 @@ impl<'t> Rule<'t> {
             ListCall::Each => Symbol::Hexagon(Each::ListCall),
             ListCall::Reduce => Symbol::Wedge,
         };
-        let cut = chain.cut.take();
+        let cut = chain.cut;
         let region = self.region(cut.unwrap_or(given.bytes.start)..given.bytes.end);
         self.regions[region].is_cut = cut.is_some();
         let name = Name::Calls(vec![given.call.clone()]);
