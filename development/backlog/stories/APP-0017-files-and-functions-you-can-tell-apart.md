@@ -3,6 +3,7 @@ id: APP-0017
 context: app
 epic: APP
 title: Files and functions that you can tell apart
+status: done
 type: shell
 wave: 19
 branch: story/APP-0017-files-and-functions-you-can-tell-apart
