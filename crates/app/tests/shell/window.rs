@@ -362,6 +362,11 @@ impl Window {
         its.map(|(place, galley)| (place, galley.elided)).collect()
     }
 
+    /// How much is drawn, in view or not.
+    pub fn count_shapes(&self) -> usize {
+        self.harness.output().shapes.len()
+    }
+
     /// Every text that is drawn, as egui has it laid out.
     pub fn galleys(&self) -> Vec<(Rect, std::sync::Arc<egui::Galley>)> {
         let shapes = self.harness.output().shapes.iter();

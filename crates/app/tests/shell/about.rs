@@ -540,6 +540,36 @@ mod the_buttons_below_the_steps {
         assert_eq!(window.walked(), []);
     }
 
+    /// The view was asked for in the frame before, and comes with this one.
+    #[test]
+    fn a_key_does_nothing_to_a_view_that_was_not_drawn_yet() {
+        for key in [Key::ArrowRight, Key::ArrowLeft] {
+            let mut window = with(&described(BODY));
+            window.press(Key::Escape);
+            let at = window.part(Role::Button, ABOUT).center();
+            window.frame([Event::PointerMoved(at)]);
+            window.frame([mouse(at, true)]);
+            window.frame([mouse(at, false)]);
+            window.press(key);
+            assert!(window.is_about(), "{key:?}");
+            assert_eq!(window.walked(), []);
+        }
+    }
+
+    /// The view goes under a Right that stays down.
+    #[test]
+    fn a_right_that_was_meant_for_the_view_does_nothing_until_it_is_let_go() {
+        let state = described(BODY);
+        let mut window = with(&state);
+        let moved = after(&state, move_to(2));
+        window.answer_undrawn(|shell, _| shell.update(moved));
+        window.hold(Key::ArrowRight, 9);
+        assert!(!window.is_about());
+        assert_eq!(window.walked(), []);
+        window.press(Key::ArrowRight);
+        assert_eq!(window.walked(), [move_to(3)]);
+    }
+
     /// The Marker moves and nothing is drawn before the key comes.
     #[test]
     fn a_key_for_the_view_that_just_went_does_not_pass_the_step_the_marker_moved_to() {
@@ -703,6 +733,10 @@ mod scrolling_and_the_focus {
             for key in [Some(Key::ArrowDown), Some(Key::PageDown), None] {
                 let mut window = with(&long());
                 window.resize(size);
+                let view = window.part(Role::Group, ABOUT);
+                let mut texts = window.galleys();
+                texts.retain(|(at, _)| at.min.x > view.min.x && at.min.y > view.min.y);
+                assert!(texts.len() > 2 && !texts.iter().any(|(_, text)| text.elided));
                 window.focus_view();
                 match key {
                     Some(key) => (0..30).for_each(|_| window.press_at_once(&[key; 20])),
@@ -719,6 +753,9 @@ mod scrolling_and_the_focus {
                     "{size:?}, {key:?}: {button} in {view}"
                 );
                 assert!(button.max.y > view.max.y - 40.0);
+                if size[0] < 1440.0 {
+                    assert_eq!(button.min.x, view.min.x + 24.0, "{size:?}");
+                }
                 window.press(Key::ArrowUp);
                 assert_eq!(window.go_button(GO, true).min.y, button.min.y + 54.0);
             }
@@ -839,12 +876,13 @@ mod security {
         let lines: Vec<_> = (0..12_000).map(|line| format!("{line}\n\n")).collect();
         for body in [
             "word ".repeat(20_000),
+            "```\ncode\n```\n".repeat(6_000),
             lines.concat(),
             "x".repeat(1_900_000),
         ] {
             let mut window = with(&described(&body));
             window.focus_view();
-            let first = &body[..1];
+            let first = &body.trim_start_matches(['`', '\n'])[..1];
             let of_the_view = |window: &Window| {
                 let mut all = window.galleys();
                 all.retain(|(at, text)| at.min.x > 420.0 && text.text().starts_with(first));
@@ -852,6 +890,8 @@ mod security {
             };
             let before = of_the_view(&window);
             assert!(!before.is_empty());
+            // What is out of view isn't drawn.
+            assert!(window.count_shapes() < 200, "{}", window.count_shapes());
             // To the end, where nothing of it is in view, and back.
             for key in [Key::PageDown, Key::PageUp] {
                 window.press_at_once(&[key; 1_000]);

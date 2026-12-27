@@ -391,8 +391,6 @@ impl Panes {
             if is_there {
                 self.forget_understood();
             }
-            // The buttons are drawn already.
-            ui.ctx().request_repaint();
         }
         for command in pressed.commands {
             self.send(ask, command);
@@ -416,10 +414,6 @@ impl Panes {
         }
         if about::show(self, ui) {
             self.about.is_there = false;
-        }
-        if !self.about.is_there {
-            // The map and the diff come in the next frame.
-            ui.ctx().request_repaint();
         }
     }
 
@@ -547,8 +541,8 @@ impl Panes {
         }
         let view = &mut self.steps.view;
         if view.seen == Some(true) || self.about.is_there {
-            // If it went since then, the key was still meant for it.
-            if self.about.is_there && key == Key::ArrowRight {
+            // If it came or went since then, the key was meant for what was there.
+            if view.seen == Some(true) && key == Key::ArrowRight {
                 self.about.is_there = false;
                 view.is_right_spent = true;
             }

@@ -140,8 +140,7 @@ impl Laid {
         }
         for (place, text) in self.texts {
             let place = at + place.to_vec2();
-            // A letter can reach out of its row.
-            if ui.is_rect_visible(Rect::from_min_size(place, text.size()).expand(text.size().y)) {
+            if ui.is_rect_visible(Rect::from_min_size(place, text.size())) {
                 painter.galley(place, text, look::TEXT);
             }
         }
