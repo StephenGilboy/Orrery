@@ -1,0 +1,475 @@
+//! The names on the map: what they say, and which of them find room where (D-138, D-147).
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Color32, Pos2, Rect, Stroke, Ui, Vec2, pos2, vec2};
+use service::world::{Area, BlockId, File, Group, World};
+
+use super::camera::Point;
+use super::outline;
+use super::scene::Piece;
+use super::things::Stands;
+use crate::look;
+use crate::panels::letters::Letters;
+use crate::strata::marks;
+
+/// How high letters are, and how low where a name finds room only then.
+const SIZES: [f32; 4] = [13.0, 12.0, 11.0, 10.0];
+/// The name of a thing narrower than this isn't drawn. What changed has it from the second on.
+const NAMED_FROM: f64 = 40.0;
+const CHANGED_NAMED_FROM: f64 = 16.0;
+/// How wide a row may be, as a part of the thing's width, and at least. A File has one row.
+const ROW: f64 = 1.25;
+const LEAST_ROW: f64 = 72.0;
+const ROW_OF_FILE: f64 = 1.13;
+/// The row of a changed File is at least this wide, if its whole name has room there.
+const ROW_OF_CHANGED: f64 = 120.0;
+const ROWS: usize = 3;
+/// Between a thing and its name.
+const BELOW: f32 = 3.0;
+/// From the front right corner of an area to its name, and what stays free on both sides together.
+const IN_AREA: Vec2 = Vec2::new(6.0, 3.0);
+const BESIDE_AREA: f64 = 14.0;
+/// The most rows of the selected thing's name, what stays free of the pane's width, and how much
+/// larger the ground is than the name on each side.
+const ROWS_OF_SELECTED: usize = 6;
+const BESIDE_SELECTED: f32 = 24.0;
+const GROUND: Vec2 = Vec2::new(6.0, 4.0);
+/// How much of a name is looked at.
+const LETTERS: usize = 1_000;
+
+/// What a name belongs to.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Of<'a> {
+    Thing(Stands<'a>),
+    Area(&'a Area),
+}
+
+/// Something that can have its name on the map.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Named<'a> {
+    pub(super) of: Of<'a>,
+    /// The middle of the thing's front edge, or the front right corner of an area.
+    pub(super) at: Point,
+    /// How wide it is on screen.
+    pub(super) width: f64,
+    /// How much of the name is there.
+    pub(super) there: f64,
+}
+
+impl Named<'_> {
+    /// Whether the Pull request changed it, or something in it.
+    fn is_changed(&self) -> bool {
+        matches!(self.of, Of::Thing(stands) if !stands.thing().steps.is_empty())
+    }
+}
+
+/// Writes the names of one World.
+pub(super) struct Names {
+    letters: Letters,
+    /// What each File is called.
+    files: BTreeMap<BlockId, String>,
+}
+
+/// A character of a name as it is drawn.
+struct Sign {
+    text: String,
+    /// At the largest size.
+    width: f32,
+    is_number: bool,
+}
+
+/// The start of a name.
+struct Signs {
+    all: Vec<Sign>,
+    /// How wide `…` is.
+    end: f32,
+    /// Whether the name is longer than what is here.
+    goes_on: bool,
+}
+
+/// A name that is laid out: its rows, and how high its letters are.
+struct Laid {
+    rows: Vec<(LayoutJob, f32)>,
+    row: f32,
+}
+
+impl Laid {
+    fn size(&self) -> Vec2 {
+        let width = self
+            .rows
+            .iter()
+            .map(|(_, width)| *width)
+            .fold(0.0, f32::max);
+        vec2(width, self.row * self.rows.len() as f32)
+    }
+}
+
+impl Names {
+    pub(super) fn new(world: &World) -> Self {
+        Self {
+            letters: Letters::new(look::code(SIZES[0])),
+            files: world.groups.iter().flat_map(called).collect(),
+        }
+    }
+
+    /// The names that find room, given from the back to the front. They keep off these solids.
+    pub(super) fn write(
+        &mut self,
+        ui: &Ui,
+        pane: Rect,
+        mut named: Vec<Named<'_>>,
+        solids: &[Vec<Point>],
+        selected: Option<Named<'_>>,
+    ) -> Vec<Piece> {
+        let mut room = Room::new(pane, solids);
+        let on_top = selected.and_then(|selected| self.selected(ui, pane, &selected));
+        room.taken.extend(on_top.iter().map(|(ground, _)| *ground));
+        let mut pieces = vec![];
+        named.sort_by_key(|it| match it.of {
+            Of::Thing(_) if it.is_changed() => 0,
+            Of::Thing(_) => 1,
+            Of::Area(_) => 2,
+        });
+        for it in &named {
+            pieces.extend(self.one(ui, it, &mut room));
+        }
+        if let Some((ground, name)) = on_top {
+            pieces.push(Piece::Ground(ground));
+            pieces.extend(name);
+        }
+        pieces
+    }
+
+    /// The name of one thing where it has room, as large as it can be there.
+    fn one(&mut self, ui: &Ui, it: &Named<'_>, room: &mut Room<'_>) -> Vec<Piece> {
+        let is_wide = it.width >= NAMED_FROM;
+        if !is_wide && !(it.is_changed() && it.width >= CHANGED_NAMED_FROM) {
+            return vec![];
+        }
+        let (width, rows) = match it.of {
+            Of::Area(_) => (it.width - BESIDE_AREA, 1),
+            Of::Thing(Stands::File(_)) => (it.width * ROW_OF_FILE, 1),
+            Of::Thing(_) => ((it.width * ROW).max(LEAST_ROW), ROWS),
+        };
+        let wide = match it.of {
+            Of::Thing(Stands::File(_)) if it.is_changed() => width.max(ROW_OF_CHANGED),
+            _ => width,
+        };
+        let signs = self.signs(ui, &self.text(it.of));
+        let colour = look::ON_MAP.gamma_multiply(it.there as f32);
+        let at = pos2(it.at[0] as f32, it.at[1] as f32);
+        let whole = SIZES.map(|size| (size, wide, rows, false));
+        let cut = is_wide.then_some((SIZES[SIZES.len() - 1], width, 1, true));
+        for (size, width, rows, is_cut) in whole.into_iter().chain(cut) {
+            let Some(laid) = laid(ui, &signs, size, width as f32, rows, is_cut, colour) else {
+                continue;
+            };
+            let place = match it.of {
+                Of::Area(_) => {
+                    let end = at - IN_AREA;
+                    Rect::from_min_max(end - laid.size(), end)
+                }
+                Of::Thing(_) => under(at + vec2(0.0, BELOW), laid.size()),
+            };
+            if room.is_free(place) {
+                room.taken.push(place);
+                return texts(laid, place);
+            }
+        }
+        vec![]
+    }
+
+    /// The whole name of the selected thing, as near its place as the pane lets it, and the
+    /// ground that it stands on.
+    fn selected(&mut self, ui: &Ui, pane: Rect, it: &Named<'_>) -> Option<(Rect, Vec<Piece>)> {
+        let text = match it.of {
+            Of::Thing(Stands::File(file)) => file.path.to_string(),
+            Of::Thing(Stands::Function(function)) => function.name.to_string(),
+            of => self.text(of),
+        };
+        let signs = self.signs(ui, &text);
+        let size = SIZES[0];
+        let row = height(ui, size);
+        let rows = ((pane.height() - 2.0 * GROUND.y) / row).max(0.0) as usize;
+        let rows = rows.min(ROWS_OF_SELECTED);
+        let width = pane.width() - BESIDE_SELECTED;
+        let whole = laid(ui, &signs, size, width, rows, false, look::ON_MAP);
+        let laid = whole.or_else(|| laid(ui, &signs, size, width, rows, true, look::ON_MAP))?;
+        let at = pos2(it.at[0] as f32, it.at[1] as f32 + BELOW + GROUND.y);
+        let ground = under(at, laid.size()).expand2(GROUND);
+        let ground = moved_into(ground, pane);
+        Some((ground, texts(laid, ground.shrink2(GROUND))))
+    }
+
+    /// What a thing is called on the map.
+    fn text(&self, of: Of<'_>) -> String {
+        match of {
+            Of::Area(area) => area.name.clone(),
+            Of::Thing(Stands::Group(group)) => group.name.clone(),
+            Of::Thing(Stands::File(file)) => {
+                self.files.get(&file.thing.id).cloned().unwrap_or_default()
+            }
+            Of::Thing(Stands::Function(function)) => {
+                last_part(&function.name.to_string()).to_owned()
+            }
+        }
+    }
+
+    /// The start of a name, each character as it is drawn (D-95).
+    fn signs(&mut self, ui: &Ui, name: &str) -> Signs {
+        let mut width = |c| self.letters.width(ui, c);
+        let cell = width('0').unwrap_or_default();
+        let is_blank = name.chars().take(LETTERS).all(char::is_whitespace);
+        let shown = if is_blank { 1 } else { LETTERS };
+        let sign = |c: char| {
+            let drawn = width(c).filter(|_| !is_blank);
+            let text = drawn.map_or_else(|| marks::number(c), |_| c.to_string());
+            Sign {
+                width: drawn.unwrap_or(text.len() as f32 * cell),
+                text,
+                is_number: drawn.is_none(),
+            }
+        };
+        Signs {
+            all: name.chars().take(shown).map(sign).collect(),
+            end: width('…').unwrap_or_default(),
+            goes_on: name.chars().nth(shown).is_some(),
+        }
+    }
+}
+
+/// The name in letters of this size on at most so many rows, or None if it doesn't fit there. One
+/// that is cut fits always, but for a row without room for a letter, and ends with `…`.
+fn laid(
+    ui: &Ui,
+    signs: &Signs,
+    size: f32,
+    width: f32,
+    most: usize,
+    is_cut: bool,
+    colour: Color32,
+) -> Option<Laid> {
+    let scale = size / SIZES[0];
+    let (width, end) = (width / scale, signs.end);
+    let all = &signs.all;
+    let rows = [true, false].map(|at_words| rows(all, width, at_words));
+    let mut rows = rows.into_iter().flatten().find(|rows| rows.len() <= most);
+    let mut goes_on = signs.goes_on;
+    if let Some(last) = rows.as_ref().and_then(|rows| rows.last())
+        && goes_on
+        && length(all.get(last.clone())?) + end > width
+    {
+        rows = None;
+    }
+    if rows.is_none() && is_cut {
+        let mut cut = rows_of(all, width, false, most);
+        let last = cut.last_mut()?;
+        while last.end > last.start && length(all.get(last.clone())?) + end > width {
+            last.end -= 1;
+        }
+        if last.end == last.start {
+            return None;
+        }
+        (rows, goes_on) = (Some(cut), true);
+    }
+    let rows = rows?;
+    let count = rows.len();
+    let format = TextFormat::simple(look::code(size), colour);
+    let drawn = |(at, row): (usize, Range<usize>)| {
+        let mut row = all.get(row).unwrap_or_default();
+        // The blank at which a row was broken counts for nothing.
+        if let [start @ .., last] = row
+            && at + 1 < count
+            && last.text == " "
+        {
+            row = start;
+        }
+        let mut job = LayoutJob::default();
+        for part in row.chunk_by(|one, next| !one.is_number && !next.is_number) {
+            let is_number = part.iter().any(|sign| sign.is_number);
+            let line = if is_number { 1.0 } else { 0.0 };
+            let format = TextFormat {
+                underline: Stroke::new(line, colour),
+                ..format.clone()
+            };
+            let text: String = part.iter().map(|sign| sign.text.as_str()).collect();
+            job.append(&text, 0.0, format);
+        }
+        let mut width = length(row);
+        if goes_on && at + 1 == count {
+            job.append("…", 0.0, format.clone());
+            width += end;
+        }
+        (job, width * scale)
+    };
+    Some(Laid {
+        rows: rows.into_iter().enumerate().map(drawn).collect(),
+        row: height(ui, size),
+    })
+}
+
+fn length(signs: &[Sign]) -> f32 {
+    signs.iter().map(|sign| sign.width).sum()
+}
+
+/// On which rows the signs come, all of them. None if one alone is wider than a row.
+fn rows(signs: &[Sign], width: f32, at_words: bool) -> Option<Vec<Range<usize>>> {
+    let is_too_wide = signs.iter().any(|sign| sign.width > width);
+    (!is_too_wide).then(|| rows_of(signs, width, at_words, usize::MAX))
+}
+
+/// The first so many of these rows, each as full as it can be. If it is to end at a word it does
+/// so where one ends in it.
+fn rows_of(signs: &[Sign], width: f32, at_words: bool, most: usize) -> Vec<Range<usize>> {
+    let mut rows = vec![];
+    let mut from = 0;
+    while from < signs.len() && rows.len() < most {
+        let left = signs.get(from..).unwrap_or_default();
+        let mut taken = 0.0;
+        let fit = left.iter().take_while(|sign| {
+            taken += sign.width;
+            taken <= width
+        });
+        // At least one, so that it has an end.
+        let mut count = fit.count().max(1);
+        let follows = left.get(count..).unwrap_or_default();
+        if let [blank, _, ..] = follows
+            && at_words
+            && blank.text == " "
+        {
+            // It ends this row, unseen, and doesn't start the next one.
+            count += 1;
+        } else if at_words && !follows.is_empty() {
+            let words = left.iter().take(count).rposition(Sign::ends_a_word);
+            count = words.map_or(count, |last| last + 1);
+        }
+        rows.push(from..from + count);
+        from += count;
+    }
+    rows
+}
+
+impl Sign {
+    fn ends_a_word(&self) -> bool {
+        matches!(self.text.as_str(), " " | "-" | "_" | "/" | "." | ":")
+    }
+}
+
+fn height(ui: &Ui, size: f32) -> f32 {
+    ui.fonts_mut(|fonts| fonts.row_height(&look::code(size)))
+}
+
+/// A place of this size whose upper edge has its middle here.
+fn under(middle: Pos2, size: Vec2) -> Rect {
+    Rect::from_min_size(middle - vec2(size.x / 2.0, 0.0), size)
+}
+
+/// Moved no further than it takes to be in the pane.
+fn moved_into(place: Rect, pane: Rect) -> Rect {
+    let most = pane.max - place.size();
+    let at = place.min.min(most).max(pane.min);
+    Rect::from_min_size(at, place.size())
+}
+
+/// The rows of a name in its place, one in the middle under the other.
+fn texts(laid: Laid, place: Rect) -> Vec<Piece> {
+    let rows = laid.rows.into_iter().enumerate();
+    let row = |(row, (job, width)): (usize, (LayoutJob, f32))| {
+        let free = (place.width() - width) / 2.0;
+        let at = place.min + vec2(free, row as f32 * laid.row);
+        Piece::Text { at, job }
+    };
+    rows.map(row).collect()
+}
+
+/// What is left of the pane for names.
+struct Room<'a> {
+    pane: Rect,
+    /// Outlines without dents, each with the rectangle around it.
+    solids: Vec<(Rect, &'a [Point])>,
+    taken: Vec<Rect>,
+}
+
+impl<'a> Room<'a> {
+    fn new(pane: Rect, solids: &'a [Vec<Point>]) -> Self {
+        let around = |outline: &'a Vec<Point>| {
+            let points: Vec<_> = outline
+                .iter()
+                .map(|[x, y]| pos2(*x as f32, *y as f32))
+                .collect();
+            (Rect::from_points(&points), outline.as_slice())
+        };
+        Self {
+            pane,
+            solids: solids.iter().map(around).collect(),
+            taken: vec![],
+        }
+    }
+
+    fn is_free(&self, place: Rect) -> bool {
+        let is_on = |(around, outline): &(Rect, &[Point])| {
+            around.intersects(place) && !outline::cut(outline.to_vec(), place).is_empty()
+        };
+        self.pane.contains_rect(place)
+            && !self.taken.iter().any(|taken| taken.intersects(place))
+            && !self.solids.iter().any(is_on)
+    }
+}
+
+/// Each File's name, with as many folders before it as tell it from the other drawn Files of its
+/// Package.
+fn called(group: &Group) -> Vec<(BlockId, String)> {
+    let folders: Vec<_> = group
+        .areas
+        .iter()
+        .map(|area| area.package.to_string())
+        .collect();
+    let package = |path: &str| {
+        let its = folders.iter().filter(|folder| {
+            let rest = path.strip_prefix(folder.as_str());
+            rest.is_some_and(|rest| folder.is_empty() || rest.starts_with('/'))
+        });
+        its.max_by_key(|folder| folder.len())
+    };
+    // The paths of one Package that end with the same name.
+    let mut alike: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let files = group.files.iter();
+    let files: Vec<_> = files.map(|file| (file, file.path.to_string())).collect();
+    let key = |path: &str| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        (package(path), name.to_owned())
+    };
+    for (_, path) in &files {
+        alike.entry(key(path)).or_default().push(path.as_str());
+    }
+    let named = |(file, path): &(&File, String)| {
+        let others = alike.get(&key(path)).map(Vec::as_slice).unwrap_or_default();
+        (file.thing.id.clone(), told_apart(path, others).to_owned())
+    };
+    files.iter().map(named).collect()
+}
+
+/// The end of this path that none of the others has, from a folder or the name on.
+fn told_apart<'a>(path: &'a str, others: &[&str]) -> &'a str {
+    let starts = path.rmatch_indices('/').map(|(at, _)| at + 1);
+    let mut ends = starts.filter_map(|at| path.get(at..));
+    let is_alone = |end: &&str| {
+        let has_it = |other: &&str| {
+            let before = other.strip_suffix(*end);
+            before.is_some_and(|before| before.is_empty() || before.ends_with('/'))
+        };
+        !others.iter().filter(|other| **other != path).any(has_it)
+    };
+    ends.find(is_alone).unwrap_or(path)
+}
+
+/// What is behind the last `::`, and then behind the last `.`, if there is something. The Core puts
+/// Functions in order by the same rule (`last_part` in `crates/core/src/map/layout.rs`).
+fn last_part(name: &str) -> &str {
+    let rest = name.rsplit("::").next().unwrap_or(name);
+    let last = rest.rsplit('.').next();
+    last.filter(|last| !last.is_empty()).unwrap_or(name)
+}

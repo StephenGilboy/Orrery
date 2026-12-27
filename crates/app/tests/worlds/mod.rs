@@ -165,6 +165,30 @@ pub fn pull_request_565() -> World {
     world_of(&PACKAGES, LINES_OF_THE_ROOT, &files)
 }
 
+/// The same System with as many changed Files as pull request #538 has: 39 of code, 18 of tests
+/// and 7 of paper trail. Which ones is made up, spread over all applications.
+pub fn pull_request_538() -> World {
+    let mut files = files_of_565();
+    let apart = files.len() / 39;
+    for file in files.iter_mut().step_by(apart).take(39) {
+        file.edit = Edit::Changed;
+        file.functions[0].1 = Edit::Changed;
+    }
+    for (number, (folder, ..)) in PACKAGES.iter().take(18).enumerate() {
+        let path = format!("{folder}/tests/behaviour_{number}.rs");
+        files.push(MadeFile::new(
+            &path,
+            Edit::Changed,
+            &[("it_holds", Edit::Changed)],
+        ));
+    }
+    for number in 0..7 {
+        let path = format!("development/backlog/pr-notes/CTR-{number:04}.md");
+        files.push(MadeFile::new(&path, Edit::Changed, &[]));
+    }
+    world_of(&PACKAGES, LINES_OF_THE_ROOT, &files)
+}
+
 /// The World of a Pull request with these Packages, by folder, name and lines, and these Files.
 /// What is left of a Package's lines is in a File that isn't drawn.
 pub fn world_of(packages: &[(&str, &str, u64)], root_lines: u64, files: &[MadeFile]) -> World {

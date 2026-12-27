@@ -5,6 +5,7 @@
 
 mod camera;
 mod looks;
+mod names;
 mod outline;
 mod paint;
 mod scene;
@@ -18,6 +19,7 @@ use service::world::{BlockId, World};
 
 use crate::look;
 use camera::Pane;
+use names::Names;
 
 pub use camera::Camera;
 
@@ -26,15 +28,19 @@ pub struct Zoom {
     world: Arc<World>,
     camera: Camera,
     side: Side,
+    selected: Option<BlockId>,
+    names: Names,
 }
 
 impl Zoom {
     /// The map of this World with all of the System in the pane, as it is after the change.
     pub fn new(world: Arc<World>) -> Self {
         Self {
+            names: Names::new(&world),
             world,
             camera: Camera::in_front_of(BlockId::system()),
             side: Side::Head,
+            selected: None,
         }
     }
 
@@ -51,14 +57,30 @@ impl Zoom {
         self.side = side;
     }
 
+    /// Selects this thing in place of what was, or nothing. What the World lacks changes nothing.
+    pub fn select(&mut self, id: Option<BlockId>) {
+        let is_there = |id: &BlockId| things::way_to(&self.world, id).is_some();
+        if id.as_ref().is_none_or(is_there) {
+            self.selected = id;
+        }
+    }
+
     /// Draws the map in all the room there is.
-    pub fn show(&self, ui: &mut Ui) {
+    pub fn show(&mut self, ui: &mut Ui) {
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
-        if let Some(pane) = Pane::new(rect) {
-            let pieces = scene::pieces(&self.world, &self.camera, self.side, &pane);
-            paint::paint(&painter, pieces);
-        }
+        let Some(pane) = Pane::new(rect) else {
+            return;
+        };
+        let selected = self.selected.as_ref();
+        let Some(scene) = scene::scene(&self.world, &self.camera, self.side, selected, &pane)
+        else {
+            return;
+        };
+        paint::paint(&painter, scene.pieces);
+        let names = &mut self.names;
+        let names = names.write(ui, rect, scene.named, &scene.solids, scene.selected);
+        paint::paint(&painter, names);
     }
 }
