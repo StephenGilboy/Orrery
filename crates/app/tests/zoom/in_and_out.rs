@@ -133,11 +133,13 @@ fn space_is_on_the_function_that_is_selected_or_that_you_are_in_or_going_to() {
     }
     hand.zoom.select(Some(id(&claims())));
     assert_eq!(hand.types(Key::Space), switched(&claims()));
+    assert_eq!(hand.zoom.selected(), Some(&id(&claims())));
     hand.types(Key::Enter);
-    // On its way there, and once it is there.
+    // On its way there, and once it is there. It selects nothing.
     assert_eq!(hand.types(Key::Space), switched(&claims()));
     hand.arrives();
     assert_eq!(hand.types(Key::Space), switched(&claims()));
+    assert_eq!(hand.zoom.selected(), None);
 }
 
 /// A key counts from where the map is going, and a click from where its press stopped it.

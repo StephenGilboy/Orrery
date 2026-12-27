@@ -414,6 +414,34 @@ mod folded {
         assert_eq!(open(&window), [false, false]);
         assert_eq!(window.panes_asked(), []);
     }
+
+    /// What is folded there is a change of the Step that the Marker is on.
+    #[test]
+    fn on_a_later_step_its_changes_are_folded_on_the_map() {
+        let mut window = with(&after(&with_tests().state(), Command::MoveMarker(step(2))));
+        to_another_step::serve(&mut window, &with_tests());
+        window.go_into(LIBRARY);
+        window.go_into(TESTS);
+        let of_step = |window: &Window| {
+            let things = window.things().into_iter();
+            things
+                .filter(|it| it.contains(", in this step"))
+                .collect::<Vec<_>>()
+        };
+        let open = of_step(&window);
+        assert!(!open.is_empty() && open.iter().all(|it| !it.contains("folded")));
+        let folded = |words: &String| format!("{words}, folded");
+        window.click("Fold all");
+        assert_eq!(
+            of_step(&window),
+            open.iter().map(folded).collect::<Vec<_>>()
+        );
+        window.click("Unfold all");
+        window.select(&open[0]);
+        window.press(Key::Space);
+        assert_eq!(of_step(&window)[0], folded(&open[0]));
+        assert_eq!(of_step(&window)[1..], open[1..]);
+    }
 }
 
 /// While the map is on its way, which it is in a window that shows motion.
@@ -615,7 +643,7 @@ mod to_another_step {
     }
 
     /// The diff arrives, in a window so low that every line of it can come to the top.
-    fn serve(window: &mut Window, making: &Making) {
+    pub(super) fn serve(window: &mut Window, making: &Making) {
         window.resize([1440.0, 420.0]);
         window.serve_diff_of(making);
     }
