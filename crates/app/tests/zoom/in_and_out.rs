@@ -1,9 +1,9 @@
 //! In with a click and out with Escape. Where things are to be clicked is worked out by
 //! `by_hand.rs`.
 
-use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase};
+use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, TouchPhase};
 
-use super::hand::{FRAME, Hand, button, pressed, pressed_with};
+use super::hand::{FRAME, Hand, button, button_of, pressed, pressed_with};
 use super::*;
 
 const COUNTERPOINT: &str = "group:named:counterpoint";
@@ -159,6 +159,10 @@ fn return_does_nothing_without_a_selection() {
     assert_eq!(hand.types(Key::Enter), Pressed::default());
     hand.waits();
     assert_eq!(*hand.zoom.camera(), before);
+    // But it ends a move, like any key of the map.
+    let mut hand = under_way();
+    hand.types(Key::Enter);
+    assert!(!hand.zoom.is_moving());
 }
 
 /// They are for the window, or for egui.
@@ -169,14 +173,17 @@ fn keys_with_another_one_held_and_without_the_focus_do_nothing() {
     assert_eq!(hand.types(Key::Escape), Pressed::default());
     hand.clicks_for_focus(pos2(290.0, 590.0));
     hand.zoom.look_from(on(COUNTERPOINT));
+    hand.zoom.select(Some(id("group:named:fugue")));
     for modifiers in [
         Modifiers::CTRL,
         Modifiers::ALT,
         Modifiers::COMMAND,
         Modifiers::MAC_CMD,
     ] {
-        let pressed = hand.frame(vec![pressed_with(Key::Enter, modifiers)]);
-        assert_eq!(pressed, Pressed::default(), "{modifiers:?}");
+        for key in [Key::Enter, Key::Escape] {
+            let pressed = hand.frame(vec![pressed_with(key, modifiers)]);
+            assert_eq!(pressed, Pressed::default(), "{modifiers:?}");
+        }
     }
     assert!(!hand.zoom.is_moving());
 }
@@ -184,9 +191,9 @@ fn keys_with_another_one_held_and_without_the_focus_do_nothing() {
 #[test]
 fn escape_and_the_arrows_keep_the_focus_and_tab_does_not() {
     let mut hand = on_the_system();
-    hand.above = 30.0;
+    hand.has_more = true;
     hand.waits();
-    hand.clicks_for_focus(pos2(5.0, 400.0));
+    hand.clicks_for_focus(pos2(100.0, 550.0));
     let map = hand.focus();
     assert!(map.is_some());
     for key in [
@@ -291,8 +298,15 @@ fn a_thing_is_clicked_as_a_solid_until_it_is_half_open() {
         let its = all.iter().find(|it| it.id == id(COUNTERPOINT)).unwrap();
         let [x, y] = its.outline[0];
         let bare = screen.at([x + 0.12, y + 0.12], 0.0);
-        let pressed = clicked(&OF_565, camera, bare);
+        let pressed = clicked(&OF_565, camera.clone(), bare);
         assert_eq!(pressed.gone_into, camera_after.map(id), "{size}");
+        // And on one of its sheets, which already shows.
+        let sheet = all.iter().find(|it| it.id == id(&calls())).unwrap();
+        let corners = sheet.with_all_corners().outline;
+        let middle = [0, 1].map(|axis| (corners[0][axis] + corners[2][axis]) / 2.0);
+        let pressed = clicked(&OF_565, camera, screen.at(middle, sheet.height));
+        let expected = camera_after.map_or(id(&calls()), id);
+        assert_eq!(pressed.gone_into, Some(expected), "{size}");
     }
 }
 
@@ -482,6 +496,7 @@ fn a_press_or_the_wheel_ends_a_move_where_it_is() {
     hand.frame(vec![over.clone()]);
     let fingers = wheel(MouseWheelSource::Trackpad, vec2(0.0, 0.0));
     assert!(!stops_with(&mut hand, vec![fingers]), "they only rest");
+    assert!(!stops_with(&mut hand, vec![Event::Zoom(1.0)]), "here too");
     let turned = wheel(MouseWheelSource::Wheel, vec2(0.0, 1.0));
     hand.frame(vec![turned]);
     assert!(!hand.zoom.is_moving());
@@ -504,19 +519,58 @@ fn what_comes_after_the_fingers_are_lifted_ends_nothing() {
 #[test]
 fn a_press_or_a_wheel_beside_the_map_ends_nothing() {
     let mut hand = on_the_system();
-    hand.above = 30.0;
+    hand.has_more = true;
     hand.waits();
     hand.zoom.go_into(&id("group:named:antiphon"));
     let above = pos2(200.0, 10.0);
     hand.frame(vec![Event::PointerMoved(above)]);
     hand.waits();
     let turned = wheel(MouseWheelSource::Wheel, vec2(0.0, 9.0));
-    hand.frame(vec![button(above, true), turned]);
+    hand.frame(vec![button(above, true), turned, Event::Zoom(1.1)]);
     hand.frame(vec![button(above, false)]);
     assert!(hand.zoom.is_moving());
     // Nor does a key while something else has the focus.
     hand.types(Key::Escape);
     assert!(hand.zoom.is_moving());
+}
+
+/// A pane with no room for the map shows nothing, and what was there before can't be clicked.
+#[test]
+fn nothing_is_clicked_where_nothing_is_drawn() {
+    let camera = on(&calls());
+    let mut hand = hand(&OF_565, camera.clone());
+    let row = (0..29).map(|i| pos2(20.0 * i as f32, 10.0));
+    let goes = |hand: &mut Hand, at| {
+        hand.zoom.look_from(camera.clone());
+        hand.clicks_alone(at).gone_into.is_some()
+    };
+    let at = row.clone().find(|at| goes(&mut hand, *at)).unwrap();
+    hand.pane.y = 30.0;
+    assert!(!goes(&mut hand, at));
+}
+
+/// Nor is a press beside the map that is let go over it a click, or one with another button.
+#[test]
+fn a_drag_is_no_click() {
+    let mut hand = on_the_system();
+    hand.has_more = true;
+    hand.waits();
+    // On the floor in front of Repertoire, and on that cube.
+    let (from, to) = (pos2(75.0, 440.0), pos2(105.0, 400.0));
+    hand.clicks(to);
+    assert!(hand.zoom.is_moving(), "a click there goes in");
+    for from in [from, pos2(10.0, 400.0)] {
+        hand.zoom.look_from(on("system:"));
+        hand.time += 1.0;
+        hand.presses(from);
+        assert_eq!(hand.lets_go(to), Pressed::default(), "{from:?}");
+    }
+    hand.time += 1.0;
+    for is_down in [true, false] {
+        let other = button_of(PointerButton::Secondary, to, is_down);
+        assert_eq!(hand.frame(vec![other]), Pressed::default());
+    }
+    assert!(!hand.zoom.is_moving());
 }
 
 /// Goes in once, whether or not the move is over when the second click comes.

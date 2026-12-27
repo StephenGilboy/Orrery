@@ -14,11 +14,14 @@ use egui::{
 /// So long is a frame.
 pub const FRAME: f64 = 1.0 / 60.0;
 
+/// And so wide is what stands beside the map.
+const MORE: f32 = 30.0;
+
 pub struct Hand {
     pub zoom: Zoom,
     pub pane: Vec2,
-    /// What stands above the map in the window, if this is more than 0.
-    pub above: f32,
+    /// Whether a row stands above the map and a column to its left, with a button in each.
+    pub has_more: bool,
     pub time: f64,
     context: Context,
     output: Output,
@@ -42,7 +45,7 @@ impl Hand {
         let mut hand = Self {
             zoom,
             pane,
-            above: 0.0,
+            has_more: false,
             time: 10.0,
             context,
             output: Output::default(),
@@ -61,14 +64,20 @@ impl Hand {
             focused: true,
             ..RawInput::default()
         };
-        let (zoom, above) = (&mut self.zoom, self.above);
+        let (zoom, has_more) = (&mut self.zoom, self.has_more);
         let mut pressed = Pressed::default();
         let mut output = self.context.run_ui(input, |ui| {
-            if above > 0.0 {
-                let row = Vec2::new(ui.available_width(), above);
-                ui.allocate_ui(row, |ui| ui.button("Something else"));
+            if !has_more {
+                pressed = zoom.show(ui, &BTreeSet::new());
+                return;
             }
-            pressed = zoom.show(ui, &BTreeSet::new());
+            let row = Vec2::new(ui.available_width(), MORE);
+            ui.allocate_ui(row, |ui| ui.button("Above"));
+            ui.horizontal_top(|ui| {
+                let column = Vec2::new(MORE, ui.available_height());
+                ui.allocate_ui(column, |ui| ui.button("Left"));
+                pressed = zoom.show(ui, &BTreeSet::new());
+            });
         });
         self.output = Output {
             pressed: pressed.clone(),
@@ -159,9 +168,13 @@ fn asks_again(output: &FullOutput) -> bool {
 }
 
 pub fn button(at: Pos2, is_down: bool) -> Event {
+    button_of(PointerButton::Primary, at, is_down)
+}
+
+pub fn button_of(button: PointerButton, at: Pos2, is_down: bool) -> Event {
     Event::PointerButton {
         pos: at,
-        button: PointerButton::Primary,
+        button,
         pressed: is_down,
         modifiers: Modifiers::NONE,
     }

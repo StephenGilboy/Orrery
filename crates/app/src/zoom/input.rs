@@ -46,10 +46,10 @@ impl Zoom {
                     button,
                     pressed: is_down,
                     ..
-                } if map.rect.contains(pos) => {
+                } => {
                     let is_first = button == PointerButton::Primary;
                     if is_down && is_over {
-                        self.clicks.is_again = is_first && self.is_again(now, pos);
+                        self.clicks.is_again = self.is_again(now, pos);
                         if !self.clicks.is_again {
                             self.moving = None;
                         }
