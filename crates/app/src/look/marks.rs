@@ -1,21 +1,5 @@
 //! Names come from the text of a Repository and can hold any character (D-85).
 
-/// The name with a sign for each character that can't be seen or that steers text, so that it
-/// stays on its line and reads in its own order.
-pub(super) fn as_signs(name: &str) -> String {
-    let sign = |c| if is_mark(c) { '\u{FFFD}' } else { c };
-    name.chars().map(sign).collect()
-}
-
-/// The name with the number of each such character, such as `[U+202E]`, so that it never reads
-/// like the name without it.
-pub(super) fn as_numbers(name: &str) -> String {
-    let number = |c| {
-        if is_mark(c) { number(c) } else { c.to_string() }
-    };
-    name.chars().map(number).collect()
-}
-
 /// The number of a character, such as `[U+202E]`.
 pub(crate) fn number(c: char) -> String {
     format!("[U+{:04X}]", u32::from(c))

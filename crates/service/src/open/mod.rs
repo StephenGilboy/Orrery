@@ -14,8 +14,7 @@ use std::time::{Duration, Instant};
 
 use core_rules::change::functions::leave_out_unread;
 use core_rules::change::kinds::KindRules;
-use core_rules::map::{Change, Scene, lay_out};
-use core_rules::model::{CommitId, FunctionChange, Indexer, RepoPath, Snapshot};
+use core_rules::model::{CommitId, Indexer, RepoPath, Snapshot};
 use core_rules::steps::{Steps, StepsError, steps_of};
 use core_rules::world::{Opened, World, place_world};
 use git::repo::Repository;
@@ -40,8 +39,6 @@ pub struct OpenedPullRequest {
     pub summary: Summary,
     /// Its Steps, in Reading order.
     pub steps: Steps,
-    /// The map, with each Package at its slot.
-    pub scene: Scene,
     /// The whole System, with each group of Packages at its slot. A copy of this shares it (D-145).
     pub world: Arc<World>,
     /// The Commit it starts from. A changed File whose Functions one of the two Commits lacks has
@@ -139,14 +136,6 @@ fn open(
             }
             Err(other) => return Err(OpenError::Steps(other)),
         };
-        let functions = function_changes(&steps);
-        let change = Change {
-            base: &base,
-            head: &new,
-            diff: &diff,
-            functions: &functions,
-            kind_of: &|path| rules.kind_of(path),
-        };
         let opened = Opened {
             base: &base,
             head: &new,
@@ -154,30 +143,23 @@ fn open(
             steps: &steps,
             rules: &rules,
         };
-        let ((scene, world), warnings) = with_slots(data, checkout, |slots| {
-            let (scene, slots) = lay_out(&change, slots)?;
-            let (world, slots) = place_world(&opened, &slots)?;
-            Ok::<_, OpenError>(((scene, world), slots))
-        })?;
-        let functions = functions.len();
+        let (world, warnings) = with_slots(data, checkout, |slots| place_world(&opened, slots))?;
         Ok((
             summary,
             base,
             new,
             read_in_part,
             steps,
-            functions,
-            scene,
             Arc::new(world),
             warnings,
         ))
     })?;
-    let (summary, base, new, read_in_part, steps, functions, scene, world, warnings) = made;
+    let (summary, base, new, read_in_part, steps, world, warnings) = made;
     let core = CoreRun {
         duration,
         steps: steps.as_slice().len(),
-        functions,
-        blocks: scene.blocks.len(),
+        functions: function_changes(&steps),
+        things: things(&world),
     };
     core.log(head);
     for warning in &warnings {
@@ -191,7 +173,6 @@ fn open(
     Ok(OpenedPullRequest {
         summary,
         steps,
-        scene,
         world,
         base,
         head: new,
@@ -201,11 +182,17 @@ fn open(
     })
 }
 
-/// Those that the Steps were made with, so that they are worked out once (FU-0035).
-fn function_changes(steps: &Steps) -> Vec<FunctionChange> {
+/// How many Functions the Steps say something happened to.
+fn function_changes(steps: &Steps) -> usize {
     let files = steps.as_slice().iter().flat_map(|step| step.files());
-    let changes = files.flat_map(|file| file.functions().changes());
-    changes.cloned().collect()
+    files.map(|file| file.functions().changes().len()).sum()
+}
+
+/// How much is drawn on the map: groups, Files and Functions.
+fn things(world: &World) -> usize {
+    let files = world.groups.iter().flat_map(|group| &group.files);
+    let inside: usize = files.map(|file| 1 + file.functions.len()).sum();
+    world.groups.len() + inside
 }
 
 /// Does the work of a stage and says how long it took. If it fails, that is logged.

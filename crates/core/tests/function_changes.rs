@@ -19,7 +19,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use core_rules::change::functions::{
     FileFunctions, FunctionsError, function_changes, leave_out_unread,
 };
-use core_rules::map::{BlockState, Change, PlateName, Scene, SlotTable, lay_out};
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionChange,
     FunctionEdit, FunctionId, FunctionLines, Hunk, Kind, LineCount, LineNumber, LineRange,
@@ -208,19 +207,6 @@ impl Pull {
 
     fn read(&self) -> Vec<FileFunctions> {
         function_changes(&self.base, &self.head, &self.diff).unwrap()
-    }
-
-    /// The Scene with these Function changes.
-    fn scene(&self, files: &[FileFunctions], kind_of: &dyn Fn(&RepoPath) -> Kind) -> Scene {
-        let functions: Vec<_> = files.iter().flat_map(|f| f.changes().to_vec()).collect();
-        let change = Change {
-            base: &self.base,
-            head: &self.head,
-            diff: &self.diff,
-            functions: &functions,
-            kind_of,
-        };
-        lay_out(&change, &SlotTable::default()).unwrap().0
     }
 }
 
@@ -577,14 +563,6 @@ mod matching {
         assert_eq!(tell(&read[1]), ["f Removed +0 -1", "outside +0 -0"]);
         assert_eq!(read[1].path(), &path("b.rs"));
         assert_eq!(read[1].changes()[0].id().path, path("a.rs"));
-
-        let scene = pull.scene(&read, &|_| Kind::Code);
-        let ids = scene
-            .blocks
-            .iter()
-            .filter(|b| b.plate == PlateName::Functions);
-        let ids: Vec<_> = ids.map(|block| block.id.to_string()).collect();
-        assert_eq!(ids, ["function:a.rs//f", "function:b.rs//f"]);
     }
 
     #[test]
@@ -953,22 +931,6 @@ mod tests_in_code {
             ("u", false),
         ];
         assert_eq!(flags, expected);
-
-        let scene = pull.scene(&read, &|_| Kind::Code);
-        let state = |id: &str| {
-            let found = scene.blocks.iter().find(|block| block.id.to_string() == id);
-            found.unwrap().state
-        };
-        let code = BlockState::File {
-            kind: Kind::Code,
-            is_removed: false,
-        };
-        assert_eq!(state("file:src/a.rs"), code);
-        let test = BlockState::Function {
-            edit: FunctionEdit::Signature,
-            is_test: true,
-        };
-        assert_eq!(state("function:src/a.rs//t"), test);
     }
 }
 
@@ -1238,13 +1200,6 @@ mod any_pull_request {
                 let edits = file.changes().iter().map(|c| format!("{:?}", c.edit()));
                 seen.borrow_mut().extend(edits);
             }
-            let scene = pull.scene(&read, &|_| Kind::Code);
-            let blocks = scene
-                .blocks
-                .iter()
-                .filter(|b| b.plate == PlateName::Functions);
-            let changes: usize = read.iter().map(|file| file.changes().len()).sum();
-            prop_assert_eq!(blocks.count(), changes);
             Ok(())
         };
         TestRunner::new(config).run(&pulls(), check).unwrap();

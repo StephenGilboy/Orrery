@@ -9,7 +9,7 @@ use egui::{Color32, FontId, Stroke, Ui, Vec2};
 use super::draw::fit;
 use super::rows::TAB;
 use crate::look;
-use crate::strata::marks;
+use crate::look::marks;
 
 /// Letters to try a character after. The text font lacks the second, and a mark after such a
 /// letter can be dropped though the font has it. The code font drops none for that reason.

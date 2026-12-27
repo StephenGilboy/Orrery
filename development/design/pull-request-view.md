@@ -166,7 +166,7 @@ The accessibility tree has one list, `Map`, with a group for each Plate, called 
 | --- | --- |
 | Comparing the commits | 10 files, 14 hunks |
 | Reading the functions | 12 parsed, 3400 from the cache |
-| Making the steps and the map | 3 steps, 9 changed functions, 60 blocks |
+| Making the steps and the map | 3 steps, 9 changed functions, 60 things |
 
 - The time stands between the two, in the code font and aligned at its right, such as `45 ms`, or `under 1 ms`. In the accessibility tree a row is such as `Comparing the commits: 45 ms, 10 files, 14 hunks`.
 - What they mean for you is `Orrery couldn't read these. There is nothing for you to do: the pull request is fine, but the map may lack a function.` If something may be missing from the diff, it is `Orrery couldn't read these. There is nothing for you to do.` and after it what the steps pane says (D-128). It is 14 high in the colour of secondary text. Without a problem stands `Nothing was left out.` and no more.

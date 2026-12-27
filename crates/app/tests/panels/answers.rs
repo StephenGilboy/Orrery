@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use core_rules::change::kinds::KindRules;
-use core_rules::map::{Scene, SlotTable};
+use core_rules::map::SlotTable;
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionId,
     FunctionLines, Hunk, Kind, LineCount, LineRange, Package, PackageKind, Packages, Problem,
@@ -270,10 +270,6 @@ impl Making {
         let opened = OpenedPullRequest {
             summary,
             steps,
-            scene: Scene {
-                plates: vec![],
-                blocks: vec![],
-            },
             world: Arc::new(world),
             base,
             head,
@@ -305,7 +301,7 @@ fn no_run() -> OpenRun {
             duration,
             steps: 0,
             functions: 0,
-            blocks: 0,
+            things: 0,
         },
     }
 }

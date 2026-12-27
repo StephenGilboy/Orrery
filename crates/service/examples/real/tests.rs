@@ -2,10 +2,11 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use core_rules::map::{BlockState, PlateName};
-use core_rules::model::{CommitId, FunctionEdit};
+use core_rules::model::CommitId;
+use core_rules::world::{File, Function, Presence};
 use git::fixtures::{Fixture, FixtureFile, ObjectId};
 use service::fixtures::PullRequestFixture;
 use service::open::{OpenWarning, OpenedPullRequest, open_pull_request};
@@ -170,7 +171,7 @@ mod what_is_not_as_written {
         ),
         (Name::Steps, &["3"]),
         (
-            Name::ChangedPackages,
+            Name::ChangedGroups,
             &["(root)", "lending", "lending-wasm", "@library/lending"],
         ),
         (
@@ -199,6 +200,20 @@ mod what_is_not_as_written {
         found.iter().map(cut).collect()
     }
 
+    /// All that the map has in the File of the Function with such an id.
+    fn functions_beside(
+        opened: &mut OpenedPullRequest,
+        is_it: impl Fn(&str) -> bool,
+    ) -> &mut Vec<Function> {
+        let groups = Arc::make_mut(&mut opened.world).groups.iter_mut();
+        let mut files = groups.flat_map(|group| &mut group.files);
+        let has_it = |file: &&mut File| {
+            let mut functions = file.functions.iter();
+            functions.any(|it| is_it(&it.thing.id.to_string()))
+        };
+        &mut files.find(has_it).unwrap().functions
+    }
+
     #[test]
     fn given_what_the_fixture_has_then_there_is_no_difference() {
         let none: [&str; 0] = [];
@@ -217,7 +232,7 @@ mod what_is_not_as_written {
         }
         let all: Vec<&str> = all.iter().map(String::as_str).collect();
         let none: [&str; 0] = [];
-        for name in [Name::FunctionChanges, Name::FunctionBlocks] {
+        for name in [Name::FunctionChanges, Name::FunctionsOnMap] {
             assert_eq!(differences(&[(name, &all)], &opened), none);
         }
     }
@@ -249,55 +264,53 @@ mod what_is_not_as_written {
     }
 
     #[test]
-    fn given_a_block_twice_and_written_once_then_one_is_too_many() {
+    fn given_a_function_on_the_map_twice_and_written_once_then_one_is_too_many() {
         let mut opened = opened();
         let all = functions(&opened);
         let all: Vec<&str> = all.iter().map(String::as_str).collect();
         let is_fee = |line: &str| line.ends_with("//fee");
-        let mut blocks = opened.scene.blocks.iter();
-        let fee = blocks.find(|block| is_fee(&block.id.to_string()));
+        let all_in_file = functions_beside(&mut opened, is_fee);
+        let fee = all_in_file
+            .iter()
+            .find(|it| is_fee(&it.thing.id.to_string()));
         let fee = fee.unwrap().clone();
-        opened.scene.blocks.push(fee);
+        all_in_file.push(fee);
         assert_eq!(
-            differences(&[(Name::FunctionBlocks, &all)], &opened),
+            differences(&[(Name::FunctionsOnMap, &all)], &opened),
             [format!(
-                "Function Blocks: {:?} was found, and is not written",
+                "Functions on the map: {:?} was found, and is not written",
                 FUNCTIONS[1]
             )]
         );
     }
 
     #[test]
-    fn given_a_function_block_with_another_edit_or_none_then_only_the_blocks_differ() {
+    fn given_a_function_that_came_or_is_gone_on_the_map_then_only_the_map_differs() {
         let mut opened = opened();
         let all = functions(&opened);
         let all: Vec<&str> = all.iter().map(String::as_str).collect();
         let written = [
             (Name::FunctionChanges, &*all),
-            (Name::FunctionBlocks, &*all),
+            (Name::FunctionsOnMap, &*all),
         ];
         let is_fee = |line: &str| line.ends_with("//fee");
-        let mut blocks = opened.scene.blocks.iter_mut();
-        let fee = blocks.find(|block| is_fee(&block.id.to_string())).unwrap();
-        fee.state = BlockState::Function {
-            edit: FunctionEdit::Signature,
-            is_test: false,
-        };
+        let all_in_file = functions_beside(&mut opened, is_fee);
+        let mut fees = all_in_file.iter_mut();
+        let fee = fees.find(|it| is_fee(&it.thing.id.to_string())).unwrap();
+        fee.thing.presence = Presence::OnlyHead;
         let gone = format!(
-            "Function Blocks: {:?} is written, and was not found",
+            "Functions on the map: {:?} is written, and was not found",
             FUNCTIONS[1]
         );
         assert_eq!(
             differences(&written, &opened),
             [
                 gone.clone(),
-                "Function Blocks: \"crates/lending/src/loans.rs//fee Signature\" was found, and is not written".to_owned()
+                "Functions on the map: \"crates/lending/src/loans.rs//fee Added\" was found, and is not written".to_owned()
             ]
         );
-        opened
-            .scene
-            .blocks
-            .retain(|block| block.plate != PlateName::Functions || !is_fee(&block.id.to_string()));
+        let all_in_file = functions_beside(&mut opened, is_fee);
+        all_in_file.retain(|it| !is_fee(&it.thing.id.to_string()));
         assert_eq!(differences(&written, &opened), [gone]);
     }
 
@@ -325,7 +338,7 @@ mod what_is_not_as_written {
             [format!("the second opening parsed {parsed} contents")]
         );
         let mut other = second;
-        other.scene.blocks.pop();
+        Arc::make_mut(&mut other.world).groups.pop();
         assert_eq!(
             differences_of_second(&first, &other),
             ["the second opening gave another answer than the first"]

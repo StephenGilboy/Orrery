@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use core_rules::change::kinds::KindRules;
-use core_rules::map::{BlockId, PlateName, SlotTable};
+use core_rules::map::{BlockId, SlotTable};
 use core_rules::world::{Opened, place_world};
 use git::fixtures::{Fixture, FixtureFile};
 use git::repo::Repository;
@@ -271,28 +271,36 @@ mod answer {
     }
 }
 
-/// The Functions of the World and those of the Scene.
-mod both_maps {
+/// The Functions of the World and those that the Steps say something happened to.
+mod steps {
     use super::*;
 
-    /// Everything that the Scene has is found, and what changed in the World is in the Scene.
+    /// Everything that the Steps have is found, and what changed in the World is in the Steps.
     fn agree(state: &PullRequestState, answer: &WorldAnswer) -> usize {
-        let blocks = state.opened.scene.blocks.iter();
-        let blocks: Vec<_> = blocks
-            .filter(|block| block.plate == PlateName::Functions)
+        let files = state.opened.steps.as_slice().iter();
+        let files = files.flat_map(|step| step.files());
+        let ids: Vec<_> = files
+            .flat_map(|file| {
+                let path = file.change().path();
+                let changes = file.functions().changes().iter();
+                changes.map(move |change| {
+                    let function = BlockId::function(path, &change.id().name);
+                    (function, BlockId::file(path))
+                })
+            })
             .collect();
-        for block in &blocks {
-            let found = answer.function(&block.id).unwrap();
-            assert_eq!(found.function.thing.id, block.id);
-            assert_eq!(Some(&found.file.thing.id), block.parent.as_ref());
+        for (function, file) in &ids {
+            let found = answer.function(function).unwrap();
+            assert_eq!(found.function.thing.id, *function);
+            assert_eq!(found.file.thing.id, *file);
             assert_ne!(found.function.thing.changed, Changed::Nothing);
         }
         let files = answer.world.groups.iter().flat_map(|group| &group.files);
         let things = files.flat_map(|file| file.functions.iter().map(|function| &function.thing));
         let changed = things.filter(|thing| !thing.steps.is_empty());
         let changed: BTreeSet<_> = changed.map(|thing| &thing.id).collect();
-        assert_eq!(changed, blocks.iter().map(|block| &block.id).collect());
-        blocks.len()
+        assert_eq!(changed, ids.iter().map(|(function, _)| function).collect());
+        ids.len()
     }
 
     #[test]
@@ -353,7 +361,6 @@ mod made_once {
         let first = service.world().unwrap();
         assert!(Arc::ptr_eq(&first.world, &state.opened.world));
         let second = StepNumber::new(2).unwrap();
-        service.scene().unwrap();
         service
             .diff(second, &BTreeSet::new(), Extent::Context)
             .unwrap();

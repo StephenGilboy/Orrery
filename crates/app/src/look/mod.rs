@@ -1,5 +1,6 @@
 //! Fonts and colours: the one table of both, from `development/design/pull-request-view.md`.
 
+pub(crate) mod marks;
 pub mod pictures;
 pub(crate) mod words;
 
@@ -34,15 +35,7 @@ pub const SHEET_EDGE: Color32 = Color32::from_rgb(0x3A, 0x53, 0x75);
 pub const CHANGED: Color32 = Color32::from_rgb(0xFF, 0xB9, 0x8A);
 /// The outline of a Block whose code changed.
 pub const CHANGED_EDGE: Color32 = Color32::from_rgb(0xFF, 0x8A, 0x3D);
-/// The top of any other Block.
-pub const UNTOUCHED: Color32 = Color32::from_rgb(0x4C, 0x62, 0x7F);
-/// The top of a Block whose change is folded.
-pub const FOLDED: Color32 = Color32::from_rgb(0x33, 0x44, 0x5C);
-/// The dotted outline of one.
-pub const FOLDED_EDGE: Color32 = Color32::from_rgb(0x7F, 0x91, 0xA8);
-/// Its text.
-pub const FOLDED_TEXT: Color32 = Color32::from_rgb(0xC6, 0xD0, 0xDC);
-/// Text on the map, but for a Block whose code changed or whose change is folded.
+/// Text on the map.
 pub const ON_MAP: Color32 = Color32::from_rgb(0xE8, 0xEE, 0xF6);
 /// The line around the selected Block.
 pub const SELECTED: Color32 = Color32::WHITE;

@@ -11,7 +11,6 @@ publish = false
 # Every dependency stands here once, a third-party one at an exact version (D-21).
 [workspace.dependencies]
 # Turns the map's boxes into bytes for the GPU without unsafe code.
-bytemuck = { version = "=1.25.0", features = ["derive"] }
 core-rules = { path = "crates/core" }
 # The window, without its own fonts: look has the three that are used.
 egui = { version = "=0.38.1", default-features = false }
