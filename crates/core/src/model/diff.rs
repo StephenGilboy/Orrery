@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::ids::refuse_path_twice;
-use super::{FileChange, ModelError, Problem, PullRequestId};
+use super::{FileChange, FileStatus, ModelError, Problem, PullRequestId, RepoPath};
 
 /// The Files and Hunks that differ between base and head.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +46,21 @@ impl Diff {
     /// The Files that differ, by path.
     pub fn files(&self) -> &[FileChange] {
         &self.files
+    }
+
+    /// The Files of which the base has its side among the first paths, or the head its side among
+    /// the second. A File that was moved has another path on each side.
+    pub fn files_in(
+        &self,
+        base: &BTreeSet<RepoPath>,
+        head: &BTreeSet<RepoPath>,
+    ) -> BTreeSet<RepoPath> {
+        let files = self.files.iter().filter(|file| {
+            let is_in_base = file.base_path().is_some_and(|path| base.contains(path));
+            let is_in_head = file.status() != &FileStatus::Deleted && head.contains(file.path());
+            is_in_base || is_in_head
+        });
+        files.map(|file| file.path().clone()).collect()
     }
 
     /// What was left out.

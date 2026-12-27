@@ -32,6 +32,9 @@ pub(super) enum Item {
     /// Says what happened to the File as a whole. It isn't in the row of the path, where a path
     /// could say it too.
     Happened(usize),
+    /// Says that the code of the File couldn't be read in full, and that all its changed lines
+    /// are here, if they are.
+    InPart { file: usize, has_all_lines: bool },
     /// The name of a change of a File, and what happened to it.
     Change { file: usize, change: usize },
     /// A line of a File, in one of its runs.
@@ -116,31 +119,51 @@ impl Rows {
             let paths = its.path.as_str().len() + happened.as_ref().map_or(0, String::len);
             let names = (0..its.changes.len()).map(|change| words::change(&its.changes, change).0);
             let names: usize = names.map(|name| name.len() + LINE).sum();
-            left = left.map(|left| left.saturating_sub(paths + names));
+            // Both sentences count, also where one is left out: which it is goes by what is left.
+            let in_part = if its.is_read_in_full {
+                0
+            } else {
+                words::read_in_part(true).len()
+            };
+            left = left.map(|left| left.saturating_sub(paths + names + in_part));
+            let is_missing = match &its.lines {
+                FileLines::NoHunks(_) => false,
+                FileLines::TooMuch => true,
+                // Every change of it is hidden.
+                FileLines::Runs(runs) if runs.is_empty() => false,
+                FileLines::Runs(runs) => {
+                    let lines = runs.iter().flat_map(|run| &run.lines);
+                    let cost = lines.map(|line| line.text.len().saturating_add(LINE)).sum();
+                    left = left.and_then(|left| left.checked_sub(cost));
+                    left.is_none()
+                }
+            };
             if happened.is_some() {
                 rows.push(diff, Item::Happened(file), widths, &mut sizes);
+            }
+            if !its.is_read_in_full {
+                let has_all_lines = !is_missing && !is_unshown(&its.lines);
+                let item = Item::InPart {
+                    file,
+                    has_all_lines,
+                };
+                rows.push(diff, item, widths, &mut sizes);
             }
             for change in 0..its.changes.len() {
                 rows.changes.push(rows.items.len());
                 rows.push(diff, Item::Change { file, change }, widths, &mut sizes);
             }
-            let missing = || missing(file, its, hidden);
+            if is_missing {
+                rows.push(diff, missing(file, its, hidden), widths, &mut sizes);
+                continue;
+            }
             match &its.lines {
                 FileLines::NoHunks(reason) => {
                     let item = Item::NoLines(file, *reason);
                     rows.push(diff, item, widths, &mut sizes);
                 }
-                FileLines::TooMuch => rows.push(diff, missing(), widths, &mut sizes),
-                // Every change of it is hidden.
-                FileLines::Runs(runs) if runs.is_empty() => {}
+                FileLines::TooMuch => {}
                 FileLines::Runs(runs) => {
-                    let lines = runs.iter().flat_map(|run| &run.lines);
-                    let cost = lines.map(|line| line.text.len().saturating_add(LINE)).sum();
-                    left = left.and_then(|left| left.checked_sub(cost));
-                    if left.is_none() {
-                        rows.push(diff, missing(), widths, &mut sizes);
-                        continue;
-                    }
                     for (run, lines) in runs.iter().enumerate() {
                         if run > 0 {
                             rows.push(diff, Item::Gap, widths, &mut sizes);
@@ -270,6 +293,7 @@ impl Rows {
                 let happened = file.and_then(|file| words::happened(&file.status));
                 happened.unwrap_or_default().into()
             }
+            Item::InPart { has_all_lines, .. } => words::read_in_part(has_all_lines).into(),
             Item::NoLines(file, reason) => {
                 let file = diff.files.get(file);
                 file.map_or_else(String::new, |file| words::no_lines(reason, &file.status))
@@ -306,6 +330,17 @@ fn missing(file: usize, its: &FileDiff, hidden: &BTreeSet<BlockId>) -> Item {
         file,
         added: shown.clone().map(ChangeInFile::added).sum(),
         removed: shown.map(ChangeInFile::removed).sum(),
+    }
+}
+
+/// Whether a File has lines that no diff shows, because of what stands on one of its sides.
+fn is_unshown(lines: &FileLines) -> bool {
+    match lines {
+        FileLines::Runs(_) | FileLines::TooMuch => false,
+        FileLines::NoHunks(reason) => match reason {
+            NoHunks::Binary | NoHunks::TooLarge | NoHunks::Link | NoHunks::Submodule => true,
+            NoHunks::Renamed | NoHunks::Mode | NoHunks::Empty => false,
+        },
     }
 }
 
