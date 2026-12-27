@@ -98,7 +98,7 @@ impl Window {
         let boxes = self.boxes();
         let (told, _) = boxes
             .iter()
-            .find(|(told, _)| told.starts_with(name))
+            .find(|(told, _)| told.starts_with(&format!("function {name}")))
             .unwrap();
         self.harness
             .state_mut()
@@ -132,27 +132,27 @@ fn a_line_that_only_the_head_has_stays_when_the_whole_file_comes() {
     let making = Making::of(vec![file(&parts, &[1..2, 2..4])]);
     let mut window = at(&making, 0);
     window.hide("f0", &making);
-    window.press(Key::ArrowDown);
-    assert_eq!(window.first(), (46, 0.0));
+    window.press_at_once(Key::ArrowDown, 2);
+    assert_eq!(window.first(), (47, 0.0));
     window.whole(&making);
-    assert_eq!(window.first(), (46, 0.0));
+    assert_eq!(window.first(), (47, 0.0));
     assert!(window.is_whole());
     window.press(Key::ArrowUp);
-    assert_eq!(window.first(), (43, 0.0));
+    assert_eq!(window.first(), (44, 0.0));
 }
 
-/// A hidden change replaced lines 6 to 8, and its new line 7 is at the top.
+/// A hidden change replaced lines 6 to 8, and its new line 8 is at the top.
 #[test]
 fn a_new_line_of_a_hidden_change_stays_when_the_change_is_shown() {
     let parts = [(' ', 5), ('-', 3), ('+', 3), (' ', 1), ('+', 100), (' ', 1)];
     let making = Making::of(vec![file(&parts, &[1..4, 4..6])]);
     let mut window = at(&making, 0);
     window.hide("f0", &making);
-    window.press(Key::ArrowDown);
-    assert_eq!(window.first(), (7, 0.0));
+    window.press_at_once(Key::ArrowDown, 2);
+    assert_eq!(window.first(), (8, 0.0));
     window.click("Show all");
     window.serve_diff(&making);
-    assert_eq!(window.first(), (7, 0.0));
+    assert_eq!(window.first(), (8, 0.0));
 }
 
 #[test]
@@ -161,13 +161,13 @@ fn of_a_line_that_goes_away_the_next_one_that_is_shown_stands_there() {
     let parts = [(' ', 10), ('-', 10), (' ', 5), ('+', 100), (' ', 9)];
     let making = Making::of(vec![file(&parts, &[0..3, 3..5])]);
     let mut window = at(&making, 3);
-    assert_eq!(window.first(), (-14, 0.0));
+    assert_eq!(window.first(), (-12, 0.0));
     window.hide("f0", &making);
     // The other change begins at line 16, with three lines before it.
     assert_eq!(window.first(), (13, 0.0));
     // It is still remembered.
     window.hide("f0", &making);
-    assert_eq!(window.first(), (-14, 0.0));
+    assert_eq!(window.first(), (-12, 0.0));
     // But not once you scroll.
     window.hide("f0", &making);
     window.press(Key::ArrowDown);
@@ -182,14 +182,14 @@ fn of_a_removed_line_that_goes_away_the_next_can_be_a_removed_one_too() {
     let parts = [(' ', 10), ('-', 10), ('-', 5), ('+', 100), (' ', 9)];
     let making = Making::of(vec![file(&parts, &[1..2, 2..5])]);
     let mut window = at(&making, 3);
-    assert_eq!(window.first(), (-14, 0.0));
+    assert_eq!(window.first(), (-12, 0.0));
     window.hide("f0", &making);
     assert_eq!(window.first(), (-21, 0.0));
 }
 
 #[test]
 fn when_nothing_comes_after_a_line_the_last_one_of_its_file_stands_there() {
-    for (sign, first) in [('+', 129), ('-', -69)] {
+    for (sign, first) in [('+', 127), ('-', -67)] {
         let parts = [(' ', 10), ('+', 60), (' ', 50), (sign, 60)];
         let making = Making {
             files: vec![
@@ -198,14 +198,15 @@ fn when_nothing_comes_after_a_line_the_last_one_of_its_file_stands_there() {
             ],
             ..Making::of(vec![])
         };
-        // Path, two changes, 66 lines, the gap and 3 more are above, and 8 of the second change.
+        // The path, two changes of two rows each, 66 lines, the gap and 3 more are above, and 6 of
+        // the second change.
         let mut window = at(&making, 27);
         assert_eq!(window.first(), (first, 0.0));
         window.hide("f1", &making);
         assert_eq!(window.first(), (73, 0.0));
         // With no line left it is the path.
         window.hide("f0", &making);
-        assert_eq!(window.diff()[1], "src/a.rs");
+        assert_eq!(window.diff()[1], "file src/a.rs");
     }
 }
 
@@ -221,7 +222,7 @@ fn the_whole_file_off_and_on_again_leads_back_from_the_last_page_and_from_a_shor
         for _ in 0..2 {
             window.whole(&making);
             // All of it fits in the pane.
-            assert_eq!(window.diff()[1], "src/a.rs");
+            assert_eq!(window.diff()[1], "file src/a.rs");
             window.whole(&making);
             assert_eq!(window.lines(), before, "{pages} pages");
         }
@@ -293,7 +294,7 @@ fn after_next_change_the_whole_file_shows_its_first_line_with_the_file_around() 
         window.serve_diff(&making);
         assert_eq!(
             window.diff()[1],
-            "src/a.rs",
+            "file src/a.rs",
             "a single one fits in the pane"
         );
         window.whole(&making);
@@ -458,21 +459,21 @@ fn a_line_of_several_rows_keeps_the_row_or_has_its_last_one_there() {
 
 #[test]
 fn a_gap_goes_by_the_line_after_it_and_the_rows_of_a_change_by_themselves() {
-    let long = [(' ', 50), ('+', 2), (' ', 50), ('+', 100), (' ', 60)];
+    let long = [(' ', 50), ('+', 3), (' ', 50), ('+', 100), (' ', 60)];
     let making = Making::of(vec![file(&long, &[0..2, 2..4])]);
     let mut window = at(&making, 0);
-    // The path, two changes, eight lines and the gap.
-    window.press_at_once(Key::ArrowDown, 4);
+    // The path, two changes of two rows each, nine lines and the gap.
+    window.press_at_once(Key::ArrowDown, 5);
     window.press(Key::ArrowDown);
     window.press(Key::ArrowUp);
     window.press(Key::ArrowUp);
     window.press(Key::ArrowDown);
     let (line, _) = window.first();
-    assert_eq!(line, 100);
+    assert_eq!(line, 101);
     window.press(Key::ArrowUp);
-    assert_eq!(window.lines()[..2], [(54, 0.0), (55, ROW)]);
+    assert_eq!(window.lines()[..2], [(55, 0.0), (56, ROW)]);
     window.whole(&making);
-    assert_eq!(window.lines()[..2], [(54, 0.0), (55, ROW)]);
+    assert_eq!(window.lines()[..2], [(55, 0.0), (56, ROW)]);
 }
 
 #[test]
@@ -487,8 +488,8 @@ fn a_whole_file_of_20_000_lines_lays_out_those_in_view() {
     let making = Making::of(vec![file(&parts, &[0..2, 2..4])]);
     let mut window = window_with(&making);
     window.whole(&making);
-    // The path and the two changes are above.
-    assert_eq!(window.first(), (1, 3.0 * ROW));
+    // The path and the two changes, of two rows each, are above.
+    assert_eq!(window.first(), (1, 5.0 * ROW));
     window.focus_diff();
     window.press_at_once(Key::PageDown, 520);
     assert_eq!(window.lines().last().map(|(line, _)| *line), Some(20_002));
@@ -518,7 +519,7 @@ fn another_step_starts_at_the_top_and_leaves_whole_file_as_it_was() {
     assert_eq!((wanted.step.get(), wanted.extent), (2, Extent::WholeFile));
     window.serve_diff(&making);
     assert!(window.is_whole());
-    assert_eq!(window.diff()[0], "tests/b.rs");
+    assert_eq!(window.diff()[0], "file tests/b.rs");
     // A Narration there leaves it where it is.
     window.press(Key::PageDown);
     let before = window.lines();
@@ -546,11 +547,11 @@ fn another_step_starts_at_the_top_also_after_a_place_that_could_not_be_reached()
     window.press(Key::PageDown);
     assert!(window.first().0 > 11);
     window.whole(&making);
-    assert_eq!(window.diff()[1], "src/a.rs");
+    assert_eq!(window.diff()[1], "file src/a.rs");
     window.press(Key::ArrowRight);
     window.serve();
     window.serve_diff(&making);
-    assert_eq!(window.diff()[0], "tests/b.rs");
+    assert_eq!(window.diff()[0], "file tests/b.rs");
 }
 
 /// How many lines of a change were before it, are gone, are new, and stay at its end.

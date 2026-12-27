@@ -11,7 +11,7 @@ use service::api::queries::ReadError;
 use service::api::{Command, DiffGaps, Extent, PullRequestState};
 use service::open::OpenedPullRequest;
 
-use super::answers::{CALLS, Made, Making, pull_request_565};
+use super::answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565};
 use super::changes::{after, step, wanted};
 use super::opening::{DIAGNOSTICS, PICK, ROW_128, ROW_129, pull_request, with_one_open};
 use super::scenes;
@@ -385,7 +385,7 @@ mod walking {
         for (plate, words) in [
             (None, ", in this step"),
             (Some(Key::PageUp), "changed: tests"),
-            (Some(Key::PageDown), "body changed, in this step"),
+            (Some(Key::PageDown), "its code changed, in this step"),
         ] {
             let mut window = with(&state_565());
             window.panes_asked();
@@ -528,10 +528,10 @@ fn the_message_and_its_button_are_in_view_in_pull_request_565() {
 mod one_change {
     use super::*;
 
-    const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
-    const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
-    const CALL_ON_MAP: &str = "claims_for_call, doc comment changed, in this step";
-    const ROUTED_ON_MAP: &str = "claims_for_routed, body changed, in this step";
+    const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";
+    const ROUTED: &str = "function claims_for_routed, its code changed, +3 −8";
+    const CALL_ON_MAP: &str = "claims_for_call, only the comment above it changed, in this step";
+    const ROUTED_ON_MAP: &str = "claims_for_routed, its code changed, in this step";
 
     /// #565 with its diff, and the focus on `claims_for_call` on the map.
     fn on_call() -> Window {
@@ -563,7 +563,9 @@ mod one_change {
         window.press(Key::Space);
         assert_shown(&window, [false, true]);
         // The bar names the one that is left, before its lines are there.
-        assert!(window.tells("claims_for_routed") && !window.tells("claims_for_call"));
+        assert!(
+            window.tells("function claims_for_routed") && !window.tells("function claims_for_call")
+        );
         let asked = window.panes_asked();
         let [PaneAsk::Part(ask)] = &asked[..] else {
             panic!("one diff is asked for: {asked:?}")
@@ -666,7 +668,7 @@ mod one_change {
             }
             window.serve_diff();
             // The diff starts at the change, below the path.
-            assert!(!window.tells(CALLS), "{goes_astray}, {fails}");
+            assert!(!window.tells(CALLS_TOLD), "{goes_astray}, {fails}");
         }
     }
 
@@ -786,7 +788,7 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     window.press(Key::PageDown);
     assert_eq!(extents(&mut window), [Extent::WholeFile]);
     answer(&mut window, &long);
-    assert!(!window.tells("src/long.rs"));
+    assert!(!window.tells("file src/long.rs"));
 
     window.click(PICK);
     let asked = window.open_row(ROW_129);
@@ -796,7 +798,7 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     assert_eq!(extents(&mut window), [Extent::WholeFile]);
     answer(&mut window, &other);
     assert!(window.is_ticked("Whole file"));
-    assert!(window.tells("src/other.rs"));
+    assert!(window.tells("file src/other.rs"));
 }
 
 #[test]

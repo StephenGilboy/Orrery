@@ -7,7 +7,10 @@ use egui::{
     StrokeKind, Ui, Vec2, Visuals, WidgetInfo, vec2,
 };
 
-use crate::look;
+use crate::look::{
+    self,
+    pictures::{self, Picture},
+};
 
 /// How round the corners of buttons and tiles are.
 pub(crate) const ROUND: u8 = 4;
@@ -109,6 +112,15 @@ pub(super) fn small_button(ui: &mut Ui, name: &str, look: Look) -> Response {
 pub(super) fn small_width(ui: &Ui, name: &str) -> f32 {
     let text = plain(name, look::text(IN_SMALL.0), look::TEXT);
     ui.painter().layout_job(text).size().x + IN_SMALL.1
+}
+
+/// How far a name starts to the right of where its picture does.
+pub(super) const BESIDE_PICTURE: f32 = pictures::SIZE + 5.0;
+
+/// The picture of a File or a Function with its first corner here.
+pub(super) fn picture(ui: &Ui, picture: Picture, at: Pos2) {
+    let [right, down] = [vec2(pictures::SIZE, 0.0), vec2(0.0, pictures::SIZE)];
+    ui.painter().extend(picture.shapes(at, right, down));
 }
 
 /// How large a checkbox is.

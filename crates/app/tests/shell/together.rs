@@ -6,16 +6,16 @@ use service::api::commands::CommandError;
 use service::api::queries::ReadError;
 use service::api::{Command, PullRequestState};
 
-use super::answers::{CALLS, Made, Making, pull_request_565};
+use super::answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565};
 use super::changes::{after, step, wanted};
 use super::open::{state_565, with, with_map};
 use super::scenes;
 use super::window::{PaneAsk, Window};
 
 /// The two changes of Step 1, each with its first changed line.
-const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
+const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";
 const CALL_LINE: &str = "/// They carry every Scope of the token that belongs to the";
-const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
+const ROUTED: &str = "function claims_for_routed, its code changed, +3 −8";
 const ROUTED_LINE: &str = "/// Crate-private, so no caller can pass a spec routing";
 
 /// Two of the Functions of its tests in Step 2, one added and one whose body changed.
@@ -69,13 +69,13 @@ mod from_the_map {
     fn an_arrow_or_a_page_key_brings_the_lines_of_the_block_it_goes_to() {
         let mut window = low();
         // The first File of the Step is selected from the start.
-        assert_at(&window, CALLS, CALLS);
+        assert_at(&window, CALLS_TOLD, CALLS);
         window.press(Key::PageDown);
         assert_at(&window, CALL, CALL_LINE);
         window.press(Key::ArrowRight);
         assert_at(&window, ROUTED, ROUTED_LINE);
         window.press(Key::PageUp);
-        assert_at(&window, CALLS, CALLS);
+        assert_at(&window, CALLS_TOLD, CALLS);
         assert_eq!(window.focused().as_deref(), Some("Map"));
         assert!(window.is_ticked(CALL) && window.is_ticked(ROUTED));
         assert_eq!(window.panes_asked(), []);
@@ -131,7 +131,7 @@ mod from_the_map {
         assert_ne!(window.at_the_top(), CALLS);
         window.tab_to("Map");
         window.press(Key::Enter);
-        assert_at(&window, CALLS, CALLS);
+        assert_at(&window, CALLS_TOLD, CALLS);
         assert_eq!(window.panes_asked(), []);
     }
 
@@ -207,7 +207,10 @@ mod from_the_map {
         window.answer(|shell, _| shell.read(&ask, Ok(making.diff(1))));
         window.tab_to("Map");
         window.press(Key::PageDown);
-        assert_eq!(window.marked(), ["claims_for_call, body changed, +1 −1"]);
+        assert_eq!(
+            window.marked(),
+            ["function claims_for_call, its code changed, +1 −1"]
+        );
         assert!(window.part(Role::ListBox, "Map").width() > 0.0);
     }
 }
@@ -242,18 +245,18 @@ mod to_another_step {
     /// A File further down in the diff of Step 2.
     const WASM: &str = "crates/counterpoint-wasm/tests/entry_points.rs";
     const IN_THE_DIFF: [(&str, &str, &str); 2] = [
-        (EDITED, "body changed, +1 −1", "    old"),
-        (ADDED, "added, +3 −0", "fn given_a_token_with"),
+        (EDITED, "its code changed, +1 −1", "    old"),
+        (ADDED, "new function, +3 −0", "fn given_a_token_with"),
     ];
 
     /// The words of a row of the diff, and the start of the line that it leads to.
     fn row_of(name: &str) -> (String, &'static str) {
         if name == WASM {
-            return (WASM.to_owned(), WASM);
+            return (format!("file {WASM}"), WASM);
         }
         let found = IN_THE_DIFF.iter().find(|(its, _, _)| *its == name);
         let (name, words, line) = found.unwrap();
-        (format!("{name}, {words}"), line)
+        (format!("function {name}, {words}"), line)
     }
 
     /// The lines of this are at the top, its row has the mark, and it is selected on the map.
@@ -587,7 +590,8 @@ mod from_the_diff {
             ("Previous change", CALL, CALL_LINE),
         ] {
             go_on(&mut window, name);
-            let function = words.split(',').next().unwrap();
+            let name = words.split(',').next().unwrap();
+            let function = name.strip_prefix("function ").unwrap();
             // Before its lines are there, too.
             assert!(window.on_map().unwrap().starts_with(function));
             window.serve_diff();
@@ -625,7 +629,7 @@ mod from_the_diff {
         window.tab_to("Map");
         window.press(Key::Enter);
         assert_eq!(window.at_the_top(), TESTS);
-        assert_eq!(window.marked(), [TESTS]);
+        assert_eq!(window.marked(), [format!("file {TESTS}")]);
     }
 
     #[test]

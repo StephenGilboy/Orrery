@@ -307,6 +307,8 @@ fn no_run() -> OpenRun {
 }
 
 pub const CALLS: &str = "crates/counterpoint/src/calls.rs";
+/// The same in the tree.
+pub const CALLS_TOLD: &str = "file crates/counterpoint/src/calls.rs";
 
 /// Polyphony's pull request #565: its ten Files with their real paths and numbers of lines. The
 /// lines of `calls.rs` are those of `development/design/one-change-at-a-time.png` and its like;

@@ -13,7 +13,7 @@ mod reader;
 mod selection;
 mod step;
 mod view;
-pub(crate) mod words;
+mod words;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

@@ -1634,13 +1634,13 @@ mod the_current_step {
         window.press(Key::PageDown);
         assert_eq!(
             below(&window, "Functions: "),
-            "Functions: claims_for_call, doc comment changed, in this step"
+            "Functions: claims_for_call, only the comment above it changed, in this step"
         );
         window.press(Key::ArrowRight);
         window.hide(&[window.harness.state().strata.selected().cloned().unwrap()]);
         assert_eq!(
             below(&window, "Functions: "),
-            "Functions: claims_for_routed, body changed, hidden, in this step"
+            "Functions: claims_for_routed, its code changed, hidden, in this step"
         );
         window.press(Key::PageUp);
         window.press(Key::PageUp);
@@ -1659,7 +1659,7 @@ mod the_current_step {
         window.press(Key::PageDown);
         assert_eq!(
             below(&window, "Functions: "),
-            "Functions: claims_for_routed, body changed"
+            "Functions: claims_for_routed, its code changed"
         );
     }
 
@@ -1689,8 +1689,8 @@ mod the_current_step {
             [
                 "counterpoint, changed: code, tests, in this step",
                 "crates/counterpoint/src/calls.rs, removed: code, in this step",
-                "claims_for_call, removed, in this step",
-                "claims_for_routed, removed, in this step",
+                "claims_for_call, function removed, in this step",
+                "claims_for_routed, function removed, in this step",
             ]
         );
         assert_eq!(grounds(&window).len(), 4);
@@ -1737,7 +1737,7 @@ mod the_selection {
             tests("edge/packages/counterpoint/test/policy.test.ts"),
             tests("edge/packages/counterpoint/test/acceptance.test.ts"),
             calls.clone(),
-            "claims_for_call, doc comment changed, in this step".to_owned(),
+            "claims_for_call, only the comment above it changed, in this step".to_owned(),
             calls,
             "(root), changed: paper trail".to_owned(),
         ];
@@ -1950,7 +1950,7 @@ mod the_selection {
         // The lines outside every Function have the id of the File.
         window.hide(&[call, file_id(CALLS)]);
         assert_eq!(places(&window), before.0);
-        let words = "claims_for_call, doc comment changed, hidden, in this step";
+        let words = "claims_for_call, only the comment above it changed, hidden, in this step";
         assert_eq!(window.selected(), words);
         let texts: Vec<_> = texts(&window).into_iter().map(|(text, _)| text).collect();
         assert!(texts.contains(&format!("Functions: {words}")), "{texts:?}");
@@ -1967,7 +1967,7 @@ mod the_selection {
             .collect();
         assert_eq!(changed.len(), 1, "{changed:?}");
         window.hide(&[]);
-        let words = "claims_for_call, doc comment changed, in this step";
+        let words = "claims_for_call, only the comment above it changed, in this step";
         assert_eq!(window.selected(), words);
     }
 
@@ -1993,7 +1993,8 @@ mod the_selection {
     #[test]
     fn a_key_after_a_click_in_one_frame_goes_from_the_block_that_was_clicked() {
         let mut window = at_calls();
-        let pos = window.place_of("claims_for_call, doc comment changed, in this step");
+        let pos =
+            window.place_of("claims_for_call, only the comment above it changed, in this step");
         window.harness.hover_at(pos);
         window.harness.run();
         let events = &mut window.harness.input_mut().events;
@@ -2003,7 +2004,7 @@ mod the_selection {
             key(Key::ArrowRight, Modifiers::NONE),
         ]);
         window.harness.run();
-        let words = "claims_for_routed, body changed, in this step";
+        let words = "claims_for_routed, its code changed, in this step";
         assert_eq!(window.selected(), words);
     }
 
@@ -2222,6 +2223,40 @@ mod the_selection {
                 left.len() >= least && left.len() < letters,
                 "{}",
                 left.len()
+            );
+        }
+    }
+
+    /// The longest words there are. The design page promises the narrower width.
+    #[test]
+    fn the_longest_state_is_whole_below_the_map_and_so_is_the_end_of_the_name() {
+        let edit = FunctionEdit::Signature;
+        let state = BlockState::Function {
+            edit,
+            is_test: true,
+        };
+        let words =
+            ", how it is called, or what it gives back, changed, test, hidden, in this step";
+        for (width, least) in [(280.0, 60), (160.0, 20)] {
+            let mut scene = scenes::one_block(state);
+            let name = format!("{}the_end", "x".repeat(300));
+            scene.blocks[0].label = Label::new(PlateName::Functions, "x", &name);
+            scene.blocks[0].plate = PlateName::Functions;
+            scene.plates[0].name = PlateName::Functions;
+            let id = scene.blocks[0].id.clone();
+            let mut window = window_at(scene, step(1, &["b.rs"]), [width, 840.0], 1.0);
+            window.hide(&[id]);
+            let place = window.place_of(&window.items()[0].0);
+            window.click(place, 1);
+            let texts = texts(&window);
+            let mut below = texts.iter().filter(|(text, _)| text.ends_with(words));
+            let (text, place) = below.next().unwrap();
+            assert!(place.left() >= 16.0 && place.right() <= width - 16.0);
+            let left = text.strip_prefix("Functions: …").unwrap();
+            let left = left.strip_suffix(words).unwrap();
+            assert!(
+                left.len() >= least && name.ends_with(left),
+                "{width}: {left}"
             );
         }
     }
@@ -2451,7 +2486,7 @@ mod zooming {
     use super::*;
     use egui::{Event, MouseWheelUnit, TouchPhase, Vec2, vec2};
 
-    const FUNCTION: &str = "claims_for_call, doc comment changed, in this step";
+    const FUNCTION: &str = "claims_for_call, only the comment above it changed, in this step";
 
     fn at_calls() -> Window {
         focused(scenes::pull_request_565(), step(1, &[CALLS]))
@@ -2873,7 +2908,7 @@ mod the_accessibility_tree {
                 "crates/counterpoint/src/calls.rs, changed: code, in this step",
             ),
             (1, "GLOSSARY.md, changed: paper trail"),
-            (2, "claims_for_routed, body changed, in this step"),
+            (2, "claims_for_routed, its code changed, in this step"),
         ] {
             assert!(items[plate].iter().any(|item| item == words), "{words}");
         }
@@ -2929,16 +2964,20 @@ mod the_accessibility_tree {
             (file(Kind::Code, false), "changed: code"),
             (file(Kind::Tests, false), "changed: tests"),
             (file(Kind::PaperTrail, true), "removed: paper trail"),
-            (function(FunctionEdit::Added, false), "added"),
-            (function(FunctionEdit::Removed, true), "removed, test"),
+            (function(FunctionEdit::Added, false), "new function"),
+            (function(FunctionEdit::Added, true), "new function, test"),
+            (
+                function(FunctionEdit::Removed, true),
+                "function removed, test",
+            ),
             (
                 function(FunctionEdit::Signature, false),
-                "signature changed",
+                "how it is called, or what it gives back, changed",
             ),
-            (function(FunctionEdit::Body, true), "body changed, test"),
+            (function(FunctionEdit::Body, true), "its code changed, test"),
             (
                 function(FunctionEdit::DocOnly, false),
-                "doc comment changed",
+                "only the comment above it changed",
             ),
         ] {
             assert!(page.contains(&format!("`{words}`")), "the page has {words}");

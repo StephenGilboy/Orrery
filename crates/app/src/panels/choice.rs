@@ -4,18 +4,21 @@
 use std::collections::BTreeSet;
 
 use service::api::{PullRequestState, changes_in};
-use service::map::BlockId;
+use service::map::{BlockId, Kind};
 
-use super::words;
+use super::words::Named;
+use crate::look::pictures::Picture;
 
 /// The changes of one Step, and which of them are hidden.
 pub(super) struct Choice {
     /// In the order of the diff.
     changes: Vec<BlockId>,
-    /// What each of them is called, and what is said of it.
-    names: Vec<[String; 2]>,
-    /// The Files of the Step, each with its path.
-    files: Vec<(BlockId, String)>,
+    /// What each of them is called.
+    names: Vec<Named>,
+    /// The Files of the Step, each called by its path.
+    files: Vec<(BlockId, Named)>,
+    /// That of the Files.
+    kind: Kind,
     /// Always some of the changes.
     hidden: BTreeSet<BlockId>,
 }
@@ -27,20 +30,27 @@ impl Choice {
         let mut steps = state.opened.steps.as_slice().iter();
         let step = steps.find(|step| step.number() == marker);
         let files = step.map_or(&[][..], |step| step.files());
+        let kind = step.map_or(Kind::Code, |step| step.key().kind());
         let named = files.iter().flat_map(|file| {
             let changes = changes_in(file);
             let path = file.change().path();
-            let names = (0..changes.len()).map(|at| words::named(path, &changes, at));
+            let picture = Picture::of_file(kind, file.change().status());
+            let names = 0..changes.len();
+            let names = names.map(|at| Named::change(path, picture, &changes, at));
             let names: Vec<_> = names.collect();
             changes.into_iter().map(|change| change.id).zip(names)
         });
         let (changes, names) = named.unzip();
-        let paths = files.iter().map(|file| file.change().path());
-        let paths = paths.map(|path| (BlockId::file(path), path.as_str().to_owned()));
+        let files = files.iter().map(|file| {
+            let path = file.change().path();
+            let picture = Picture::of_file(kind, file.change().status());
+            (BlockId::file(path), Named::file(path, picture))
+        });
         Self {
             changes,
             names,
-            files: paths.collect(),
+            files: files.collect(),
+            kind,
             hidden: BTreeSet::new(),
         }
     }
@@ -48,6 +58,11 @@ impl Choice {
     /// Whether there is more than one change, so that one can be hidden.
     pub(super) fn is_there(&self) -> bool {
         self.changes.len() > 1
+    }
+
+    /// The Kind that all Files of the Step have.
+    pub(super) fn kind(&self) -> Kind {
+        self.kind
     }
 
     pub(super) fn hidden(&self) -> &BTreeSet<BlockId> {
@@ -100,21 +115,20 @@ impl Choice {
         }
     }
 
-    /// What the only change that is shown is called, and what is said of it. None if another
-    /// number of them is.
-    pub(super) fn only_name(&self) -> Option<&[String; 2]> {
+    /// What the only change that is shown is called. None if another number of them is.
+    pub(super) fn only_name(&self) -> Option<&Named> {
         self.names.get(self.only_one()?)
     }
 
     /// What this Function or File of the Step is called: a File by its path, which its lines
     /// outside any function are not. None if the Step doesn't have it.
-    pub(super) fn name_of(&self, block: &BlockId) -> Option<&str> {
+    pub(super) fn name_of(&self, block: &BlockId) -> Option<&Named> {
         let mut files = self.files.iter();
-        if let Some((_, path)) = files.find(|(id, _)| id == block) {
-            return Some(path);
+        if let Some((_, named)) = files.find(|(id, _)| id == block) {
+            return Some(named);
         }
         let at = self.changes.iter().position(|id| id == block)?;
-        self.names.get(at).map(|[name, _]| name.as_str())
+        self.names.get(at)
     }
 
     fn only_one(&self) -> Option<usize> {
@@ -140,9 +154,14 @@ mod tests {
         Choice {
             changes: (0..count).map(id).collect(),
             names: (0..count)
-                .map(|i| [format!("{i}"), String::new()])
+                .map(|i| Named {
+                    picture: Picture::Block { is_gone: false },
+                    name: format!("{i}"),
+                    said: String::new(),
+                })
                 .collect(),
             files: vec![],
+            kind: Kind::Code,
             hidden: hidden.map(id).collect(),
         }
     }
@@ -168,7 +187,7 @@ mod tests {
                 [at.map_or(0, |at| (at + 1).min(7))],
                 "{shown:b}"
             );
-            let name = its.only_name().map(|[name, _]| name.clone());
+            let name = its.only_name().map(|its| its.name.clone());
             assert_eq!(
                 name,
                 Some(format!("{}", at.map_or(0, |at| (at + 1).min(7))))

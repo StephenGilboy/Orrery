@@ -1,5 +1,8 @@
 //! Fonts and colours: the one table of both, from `development/design/pull-request-view.md`.
 
+pub mod pictures;
+pub(crate) mod words;
+
 use std::sync::Arc;
 
 use egui::{Color32, FontData, FontDefinitions, FontFamily, FontId};

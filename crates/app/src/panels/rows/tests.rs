@@ -2,13 +2,14 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use core_rules::model::{FunctionChange, FunctionId, QualifiedName};
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 use service::api::{
     ChangeInFile, ChangedPart, CommitId, FileStatus, LineMark, LineNumber, LineRun, NoHunks,
     PullRequestId, RepoPath, StepNumber,
 };
-use service::map::BlockId;
+use service::map::{BlockId, FunctionEdit};
 
 use super::super::letters::{Letters, tests::in_a_window};
 use super::*;
@@ -78,6 +79,8 @@ pub(in crate::panels) fn rows_of(diff: &StepDiff, width: f32, letters: usize) ->
     let widths = Widths {
         line: width,
         change: 1_000.0,
+        words: 1_000.0,
+        path: 1_000.0,
         other: 1_000.0,
     };
     Rows::new(diff, &BTreeSet::new(), widths, letters, &mut width_of)
@@ -131,19 +134,75 @@ fn a_line_is_broken_after_a_blank_or_anywhere_if_a_row_has_none() {
     assert_eq!(wrapped("ab\tcdef", 7.0), ["ab\t", "cdef"]);
 }
 
+/// What has no name in its row has the room beside the number of lines, as a name has.
 #[test]
-fn a_path_has_more_room_than_a_line() {
-    let diff = diff(vec![file("abcdefgh", &[&["+abcdefgh"]])]);
+fn each_kind_of_row_has_a_width_of_its_own() {
+    let mut its = in_part(file("abcdefghij", &[&["+abcdefgh$"]]));
+    let id = &its.changes[0].id.clone();
+    its.changes
+        .insert(0, function(id, "abcdefgh", FunctionEdit::Added));
+    its.status = FileStatus::Added;
+    let diff = diff(vec![its]);
     let widths = Widths {
         line: 4.0,
-        change: 6.0,
-        other: 8.0,
+        change: 7.0,
+        words: 5.0,
+        path: 9.0,
+        other: 11.0,
     };
     let rows = Rows::new(&diff, &BTreeSet::new(), widths, LETTERS, &mut width_of);
-    assert_eq!(
-        told(&diff, &rows),
-        ["abcdefgh", "All of", " this ", "file", "abcd", "efgh"]
-    );
+    let told = told(&diff, &rows);
+    assert_eq!(told[..3], ["abcdefghi", "j", "New file"]);
+    let said = told.iter().position(|row| row == "abcdefg").unwrap();
+    assert_eq!(told[3..said].concat(), AND_WHOLE);
+    assert!(told[3..said].iter().all(|row| row.len() <= 9));
+    let words = [
+        "abcdefg", "h", "New ", "funct", "ion", "Rest of", " the ", "file",
+    ];
+    assert_eq!(told[said..said + 8], words);
+    assert_eq!(told[said + 8..][..2], ["abcd", "efgh"]);
+    assert_eq!(told[said + 10..].concat(), words::NO_NEWLINE);
+    assert_eq!(told[said + 10].trim_end(), "No newline");
+}
+
+/// A change of the File with this id: a Function to which this happened.
+fn function(file: &BlockId, name: &str, edit: FunctionEdit) -> ChangeInFile {
+    let id = FunctionId {
+        path: RepoPath::new("a").unwrap(),
+        name: QualifiedName::new(name).unwrap(),
+    };
+    let count = |is: bool| LineCount::new(u64::from(is));
+    let [added, removed] =
+        [FunctionEdit::Removed, FunctionEdit::Added].map(|not| count(edit != not));
+    let its = FunctionChange::new(id, edit, false, added, removed).unwrap();
+    ChangeInFile {
+        id: file.clone(),
+        part: ChangedPart::Function(its),
+    }
+}
+
+#[test]
+fn the_words_under_a_name_start_a_row_whatever_the_width() {
+    let mut its = file("a", &[]);
+    let id = its.changes[0].id.clone();
+    let name = "New function New";
+    its.changes = vec![function(&id, name, FunctionEdit::Signature)];
+    let diff = diff(vec![its]);
+    for width in 1..60 {
+        let mut widths = Widths {
+            line: 1.0,
+            change: 0.0,
+            words: 60.0,
+            path: 60.0,
+            other: 1.0,
+        };
+        widths.change = width as f32;
+        let rows = Rows::new(&diff, &BTreeSet::new(), widths, LETTERS, &mut width_of);
+        let told = told(&diff, &rows);
+        let (words, before) = told[1..].split_last().unwrap();
+        assert_eq!(words, "How it is called, or what it gives back, changed");
+        assert_eq!(before.concat(), name, "{width}");
+    }
 }
 
 #[test]
@@ -230,9 +289,17 @@ fn the_first_file_that_does_not_fit_and_those_after_it_are_without_lines() {
     let mut moved = two("abcdefghij");
     let from = RepoPath::new("0123456789").unwrap();
     moved.files[0].status = FileStatus::Renamed { from };
-    let more = "moved from 0123456789".len();
+    let more = "Moved from 0123456789".len();
     assert_eq!(has_lines(&moved, all + more), [true, true, true]);
     assert_eq!(has_lines(&moved, all + more - 1), [true, true, false]);
+
+    // Nor are a name and the words that have a row under it.
+    let mut named = two("abcdefghij");
+    let id = named.files[0].changes[0].id.clone();
+    named.files[0].changes = vec![function(&id, "name", FunctionEdit::Body)];
+    let more = "nameIts code changed".len();
+    assert_eq!(has_lines(&named, all + more), [true, true, true]);
+    assert_eq!(has_lines(&named, all + more - 1), [true, true, false]);
 }
 
 /// The same File, not read in full.
@@ -260,7 +327,7 @@ fn a_file_read_in_part_says_so_below_what_happened_to_it_and_above_its_changes()
         "c",
         "(space)",
         "to.rs",
-        "moved from from.rs",
+        "Moved from from.rs",
         AND_WHOLE,
         WHOLE,
         "a",
@@ -381,6 +448,8 @@ fn missing(diff: &StepDiff, hidden: &[&str], letters: usize) -> Vec<(usize, u64,
     let widths = Widths {
         line: 100.0,
         change: 100.0,
+        words: 100.0,
+        path: 100.0,
         other: 100.0,
     };
     let rows = Rows::new(diff, &hidden.collect(), widths, letters, &mut width_of);
@@ -477,6 +546,8 @@ fn no_row_is_drawn_wider_than_the_pane_but_for_one_letter_that_is() {
             let widths = Widths {
                 line: width,
                 change: 1_000.0,
+                words: 1_000.0,
+                path: 1_000.0,
                 other: 1_000.0,
             };
             let rows = Rows::new(&diff, &BTreeSet::new(), widths, LETTERS, &mut |c| {

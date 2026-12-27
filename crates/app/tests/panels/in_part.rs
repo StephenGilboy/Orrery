@@ -22,7 +22,7 @@ fn it_stands_once_under_the_path_in_the_colour_of_secondary_text_and_wraps() {
     let making = in_part();
     let window = window_with(&making);
     let told = window.diff();
-    let at = told.iter().position(|told| told == CALLS).unwrap();
+    let at = told.iter().position(|told| *told == CALLS_TOLD).unwrap();
     assert_eq!(told[at + 1], AND_WHOLE);
     assert_eq!(
         told.iter().filter(|told| told.contains("Orrery")).count(),
@@ -41,6 +41,7 @@ fn it_stands_once_under_the_path_in_the_colour_of_secondary_text_and_wraps() {
         };
         assert_eq!(place.center().y.round(), (below + 18.0).round(), "{text}");
         assert!(place.max.x <= WINDOW[0]);
+        assert_eq!(place.min.x, window.place_of(CALLS).min.x, "{text}");
         assert_eq!(window.color_of(text), look::SECONDARY_TEXT);
         // It belongs to the File and not to its lines, so it has the tile's background.
         let shapes = window.harness.output().shapes.iter();
@@ -109,9 +110,10 @@ mod security {
                     from: path(IN_PART),
                 };
                 let told = window_with(&Making::of(vec![made])).diff();
-                let moved = format!("moved from {IN_PART}");
+                let named = format!("file {name}");
+                let moved = format!("Moved from {IN_PART}");
                 let said: &[&str] = if is_in_part { &[AND_WHOLE] } else { &[] };
-                let expected = [&[name, &*moved], said, &["All of this file, +1 −1"]].concat();
+                let expected = [&[&*named, &*moved], said, &["All of this file, +1 −1"]].concat();
                 assert_eq!(told[..expected.len()], expected);
             }
         }
