@@ -282,8 +282,14 @@ proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..Default::default() })]
 
     #[test]
-    fn nothing_overlaps_or_reaches_past_its_floor(pull_request in any_pull_request()) {
-        let world = pull_request.world().unwrap();
+    fn nothing_overlaps_or_reaches_past_its_floor(
+        pull_request in any_pull_request(),
+        kept in prop::collection::btree_set(0..70_u32, 4),
+    ) {
+        // Four of the groups have a slot already, some of them past 14 or 59.
+        let kept = ["a", "b", "c", "d"].map(named).into_iter().zip(kept);
+        let slots = table(Some(BlockId::system()), kept);
+        let (world, _) = place_world(&pull_request.opened(), &slots).unwrap();
         let cubes: Vec<_> = world.groups.iter().map(|group| edges(group.thing.place)).collect();
         assert_apart(FLOOR, &cubes);
         for group in &world.groups {
