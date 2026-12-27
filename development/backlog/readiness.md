@@ -80,9 +80,11 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 20 | SVC-0009 An open Function with its places | SVC-0008 and CORE-0012 merged | no |
 | 21 | APP-0020 Going in and out on the map | APP-0019 and APP-0025 merged | no |
 | 21 | APP-0025 The zoom in words, and floors with nothing on them | APP-0019 merged | yes |
+| 21 | CORE-0018 An explanation that is newer than your mark | CORE-0004 and APP-0018 merged | no |
 | 21 | SVC-0011 Views, Tours and where you are | CORE-0015, STO-0003, SVC-0009, SVC-0010 and SVC-0004 merged | no |
 | 22 | APP-0013 The symbols | APP-0025 and SVC-0009 merged | no |
 | 22 | APP-0021 The zoom takes the place of Strata | APP-0020 merged | no |
+| 22 | MCP-0008 Claude is told what the window tells you | CORE-0018, MCP-0003 and APP-0016 merged | no |
 | 23 | APP-0022 The code of the Function you are in | APP-0021 merged | no |
 | 23 | APP-0023 Into a Function in the window | APP-0013 and APP-0021 merged | no |
 | 24 | APP-0024 A Tour on the map | APP-0022, APP-0023 and SVC-0011 merged | no |

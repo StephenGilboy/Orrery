@@ -32,6 +32,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [CORE-0013](../stories/CORE-0013-packages-in-applications.md) | Packages in Applications | CORE-0001 |
 | [CORE-0014](../stories/CORE-0014-the-system-in-place.md) | Every Application, File and Function has one place | CORE-0013, CORE-0008 |
 | [CORE-0015](../stories/CORE-0015-views-and-tours.md) | What Claude may show on the map, and a Tour of it | CORE-0004 |
+| [CORE-0018](../stories/CORE-0018-an-explanation-newer-than-your-mark.md) | An explanation set after your mark says so, and the mark stays (D-156) | CORE-0004, APP-0018 |
 
 ### Milestone 1b: show what it reaches
 
