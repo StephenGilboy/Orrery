@@ -10,4 +10,4 @@ Adds to D-84, and to what D-142 says of raising a limit.
 
 *Why:* A slot that can't be read makes the whole file a damaged one (D-84). An Orrery that knows no groups would set your marks aside for the first of them, and count a Tour as an event that can't be read. If the version came only with the first group or Tour, whoever writes would need a rule for what is new, and the new map writes groups at its first opening anyway.
 
-*Way back:* One more version, whose migration takes the groups and the Tours out.
+*Way back:* One more version, whose migration takes the groups and the Tours out. It ends the storing and doesn't let an older Orrery open the file again, because its number is higher still.
