@@ -2,7 +2,8 @@
 //! Claude (D-127, D-141).
 
 use egui::accesskit::Role;
-use egui::{Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
+use egui::text::LayoutJob;
+use egui::{Color32, Id, Rect, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, vec2};
 use service::api::{Heading, PullRequestState, Section};
 
 use super::draw::{self, Look, fit, plain, write};
@@ -23,6 +24,12 @@ const ENDS: f32 = 28.0;
 /// What stays free between two parts.
 const GAP: f32 = 14.0;
 
+/// How high the row of a section that folds is, where its heading starts and what is free between
+/// it and the text.
+const ROW: f32 = 35.0;
+const AFTER_ARROW: f32 = 14.0;
+const UNDER_ROW: f32 = 6.0;
+
 /// How many characters of a message are drawn, in all its sections together.
 const MOST: usize = 100_000;
 
@@ -41,6 +48,8 @@ pub(super) struct About {
 struct Part {
     heading: Option<Heading>,
     text: String,
+    /// Whether the text is there. It always is, but for those that fold.
+    is_open: bool,
     explanation: Explanation,
 }
 
@@ -49,10 +58,11 @@ impl About {
     pub(super) fn new(state: &PullRequestState) -> Self {
         let (parts, missing) = cut(&state.opened.summary.message.sections);
         let is_new = state.walkthrough.progress().understood == 0;
-        let part = |(heading, text)| Part {
+        let part = |(heading, text): (Option<Heading>, String)| Part {
+            is_open: !folds(heading, &text),
             heading,
             text,
-            explanation: Explanation::new(),
+            explanation: Explanation::of_message(),
         };
         Self {
             is_there: is_new && !parts.is_empty(),
@@ -67,6 +77,16 @@ impl About {
     pub(super) fn press(&mut self, key: egui::Key) {
         self.scroll.press(key);
     }
+}
+
+/// Whether the section is mostly for the record, and so is folded at first. Without a text there is
+/// nothing to fold.
+fn folds(heading: Option<Heading>, text: &str) -> bool {
+    let is_record = matches!(
+        heading,
+        Some(Heading::Security | Heading::Tests | Heading::Reviews)
+    );
+    is_record && !text.is_empty()
 }
 
 /// Each section with its text as far as the limit goes, and how many characters are beyond it.
@@ -132,9 +152,14 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> bool {
             let job = plain(&totals, look::text(14.0), look::SECONDARY_TEXT);
             write(ui, fit(job, width, usize::MAX), &totals);
             ui.add_space(GAP);
+            let mut is_below_row = false;
             for part in &mut about.parts {
-                ui.add_space(GAP);
-                part.show(ui, width);
+                // Folded sections below each other are like a list.
+                if !(is_below_row && folds(part.heading, &part.text)) {
+                    ui.add_space(GAP);
+                }
+                part.show(ui, width, &mut stops);
+                is_below_row = !part.is_open;
             }
             let end = match about.missing {
                 _ if about.parts.is_empty() => Some(words::NO_DESCRIPTION.to_owned()),
@@ -168,14 +193,18 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> bool {
 }
 
 impl Part {
-    fn show(&mut self, ui: &mut Ui, width: f32) {
+    fn show(&mut self, ui: &mut Ui, width: f32, stops: &mut Vec<Id>) {
         if let Some(name) = self.heading {
             let name = name.as_str();
-            let mut job = plain(name, look::semibold(13.0), look::TEXT);
-            for section in &mut job.sections {
-                section.format.line_height = Some(18.0);
+            if folds(self.heading, &self.text) {
+                self.is_open ^= row(ui, name, width, self.is_open, stops);
+                if !self.is_open {
+                    return;
+                }
+                ui.add_space(UNDER_ROW);
+            } else {
+                heading(ui, fit(small_heading(name, look::TEXT), width, 1), name);
             }
-            heading(ui, fit(job, width, 1), name);
         }
         let text = self.explanation.lay_out(ui, &self.text, width);
         if text.told.is_empty() {
@@ -187,8 +216,54 @@ impl Part {
     }
 }
 
+fn small_heading(name: &str, color: Color32) -> LayoutJob {
+    let mut job = plain(name, look::semibold(13.0), color);
+    for section in &mut job.sections {
+        section.format.line_height = Some(18.0);
+    }
+    job
+}
+
+/// The row of a section that folds, with an arrow. Gives whether it was pressed.
+fn row(ui: &mut Ui, name: &str, width: f32, is_open: bool, stops: &mut Vec<Id>) -> bool {
+    let (room, row) = ui.allocate_exact_size(vec2(width, ROW), Sense::click());
+    stops.push(row.id);
+    if row.clicked() {
+        row.request_focus();
+    }
+    if row.gained_focus() {
+        row.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+    }
+    let is_pressed = draw::is_pressed(ui, &row);
+
+    let line = Stroke::new(1.0, look::CODE);
+    for y in [room.min.y, room.max.y] {
+        ui.painter().hline(room.x_range(), y, line);
+    }
+    let arrow = if is_open {
+        [vec2(-4.0, -3.0), vec2(4.0, -3.0), vec2(0.0, 4.0)]
+    } else {
+        [vec2(-3.0, -4.0), vec2(4.0, 0.0), vec2(-3.0, 4.0)]
+    };
+    let middle = room.left_center() + vec2(4.0, 0.0);
+    let arrow = arrow.map(|at| middle + at).to_vec();
+    let arrow = Shape::convex_polygon(arrow, look::SECONDARY_TEXT, Stroke::NONE);
+    ui.painter().add(arrow);
+    let job = small_heading(name, look::SECONDARY_TEXT);
+    let galley = ui.painter().layout_job(fit(job, width - AFTER_ARROW, 1));
+    let at = room.left_center() + vec2(AFTER_ARROW, -galley.size().y / 2.0);
+    ui.painter().galley(at, galley, look::SECONDARY_TEXT);
+
+    row.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    ui.ctx().accesskit_node_builder(row.id, |node| {
+        node.set_expanded(is_open);
+    });
+    draw::focus_ring(ui, &row);
+    is_pressed
+}
+
 /// Writes it as [`write`] does, and a heading in the accessibility tree.
-fn heading(ui: &mut Ui, job: egui::text::LayoutJob, told: &str) {
+fn heading(ui: &mut Ui, job: LayoutJob, told: &str) {
     let line = write(ui, job, told);
     ui.ctx().accesskit_node_builder(line.id, |node| {
         node.set_role(Role::Heading);

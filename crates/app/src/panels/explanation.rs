@@ -1,4 +1,4 @@
-//! How the text of a Narration is drawn, by its marks (D-126, D-132).
+//! How the text of a Narration or of a message is drawn, by its marks (D-126, D-132).
 
 use std::sync::Arc;
 
@@ -7,7 +7,7 @@ use egui::{CornerRadius, FontId, Galley, Margin, Pos2, Rect, Ui, Vec2, pos2, vec
 
 use super::draw::{ROUND, fit};
 use super::letters::Letters;
-use super::marks::{Block, Look, Piece, blocks, told_of};
+use super::marks::{self, Block, Look, Piece, told_of};
 use crate::look;
 
 /// How high the letters and the rows are.
@@ -108,12 +108,13 @@ struct Made {
     told: String,
 }
 
-/// Draws the text of a Narration. What it makes of it stays until the text, the width or the
-/// scale is another.
+/// Draws the text of a Narration, or of a message. What it makes of it stays until the text, the
+/// width or the scale is another.
 pub(super) struct Explanation {
     headline: Style,
     label: Style,
     text: Style,
+    read: fn(&str) -> Vec<Block>,
     made: Option<Made>,
 }
 
@@ -148,12 +149,22 @@ impl Laid {
 }
 
 impl Explanation {
-    /// Nothing is made yet.
+    /// Of a Narration. Nothing is made yet.
     pub(super) fn new() -> Self {
+        Self::by(marks::blocks)
+    }
+
+    /// Of the message of a Commit, or a section of it.
+    pub(super) fn of_message() -> Self {
+        Self::by(marks::message)
+    }
+
+    fn by(read: fn(&str) -> Vec<Block>) -> Self {
         Self {
             headline: Style::new(HEADLINE, look::semibold),
             label: Style::new(LABEL, look::semibold),
             text: Style::new(TEXT, look::text),
+            read,
             made: None,
         }
     }
@@ -165,7 +176,7 @@ impl Explanation {
             made.text == text && made.width == width && made.pixels_per_point == pixels_per_point
         });
         let made = made.unwrap_or_else(|| {
-            let blocks = blocks(text);
+            let blocks = (self.read)(text);
             Made {
                 text: text.to_owned(),
                 width,
