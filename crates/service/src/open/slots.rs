@@ -134,8 +134,8 @@ mod tests {
         names.collect()
     }
 
-    /// Lays out a map of the Package `own`, here the number of the time it is done, after something else has happened. Gives the
-    /// warnings and each table that it was laid out with.
+    /// Lays out a map of the Package `own` after something else has happened. The map here is only
+    /// how often that was done. Gives the warnings and each table that it was laid out with.
     fn run(folder: &Folder, meanwhile: impl Fn(usize)) -> (Vec<OpenWarning>, Vec<Vec<String>>) {
         let tables = RefCell::new(Vec::new());
         let given = with_slots(&folder.0, Path::new("the checkout"), |slots| {

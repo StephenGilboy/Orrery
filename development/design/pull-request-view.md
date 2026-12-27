@@ -223,7 +223,7 @@ The rules and their reasons are in D-150.
 | Arrows | Select the next thing that way |
 | Return | Goes into the selected thing |
 | Escape | Goes out |
-| Space | Folds the change of the Function that the words below the map name, or opens it |
+| Space | Folds the change of the Function that the words below the map name, or opens it. It ends no move |
 | `+` and `−` | Zoom around the selected thing, or around the middle |
 | `0` | Shows the whole System |
 | `B` | Before, or after |
