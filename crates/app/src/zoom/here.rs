@@ -1,6 +1,6 @@
 //! Where you are: the way to the camera, and the floor that the middle of the pane is on (D-149).
 
-use service::world::World;
+use service::world::{BlockId, World};
 
 use super::camera::{Camera, Lie, Pane, openness};
 use super::things::{Stands, on_the_system, way_to};
@@ -76,8 +76,23 @@ impl<'a> Way<'a> {
 }
 
 impl Here<'_> {
+    /// The id of what the floor is in.
+    pub(super) fn id(&self) -> BlockId {
+        let thing = self.thing().map(|stands| stands.thing().id.clone());
+        thing.unwrap_or_else(BlockId::system)
+    }
+
     /// The thing that the floor is in, or None for the System's.
     pub(super) fn thing(&self) -> Option<Stands<'_>> {
         self.way.last().copied()
     }
+}
+
+/// What is around the thing with this id: the System, if it stands on that one's floor. None for
+/// the System itself, and for what this World lacks.
+pub(super) fn around(world: &World, id: &BlockId) -> Option<BlockId> {
+    let way = way_to(world, id)?;
+    let (_, around) = way.split_last()?;
+    let around = around.last().map(|stands| stands.thing().id.clone());
+    Some(around.unwrap_or_else(BlockId::system))
 }

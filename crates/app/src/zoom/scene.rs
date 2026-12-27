@@ -102,6 +102,15 @@ pub(super) struct Scene<'a> {
     pub(super) solids: Vec<Vec<Point>>,
     /// The open floors with nothing on them.
     pub(super) empty: Vec<Empty>,
+    /// What can be clicked, in the order it is drawn in.
+    pub(super) hits: Vec<Hit>,
+}
+
+/// An area without dents in which you see something of a thing, or of the System.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Hit {
+    pub(super) of: BlockId,
+    pub(super) outline: Vec<Point>,
 }
 
 /// A floor with nothing on it, which says so.
@@ -133,6 +142,7 @@ pub(super) fn scene<'a>(
         selected: None,
         solids: vec![],
         empty: vec![],
+        hits: vec![],
     };
     let lie = way.system();
     let all = Place {
@@ -148,6 +158,7 @@ pub(super) fn scene<'a>(
         is_dashed: false,
     };
     drawing.ground(lie, all, Some(look::SHEET), &edge, 1.0);
+    drawing.floor_hit(lie, all, &BlockId::system());
     let there = There {
         things: 1.0,
         names: 1.0,
@@ -162,6 +173,7 @@ pub(super) fn scene<'a>(
         selected: drawing.selected,
         solids: drawing.solids,
         empty: drawing.empty,
+        hits: drawing.hits,
     }
 }
 
@@ -192,6 +204,7 @@ struct Drawing<'a> {
     selected: Option<Named<'a>>,
     solids: Vec<Vec<Point>>,
     empty: Vec<Empty>,
+    hits: Vec<Hit>,
 }
 
 /// A thing with its outlines on screen.
@@ -246,17 +259,44 @@ impl<'a> Drawing<'a> {
                 width: it.width,
                 there: there.names * beside * (1.0 - 2.0 * open).max(0.0),
             });
+            // Until it is half open you see its solid, and then its floor (D-150).
+            let is_solid = open < 0.5;
+            let place = it.stands.thing().place;
+            if !is_solid {
+                self.floor_hit(lie, place, &it.stands.thing().id);
+            }
+            let hits = self.hits.len();
             if open > 0.0 {
                 self.open(lie, depth, &it, there);
+            }
+            if is_solid {
+                self.hits.truncate(hits);
+                let is_flat = it.stands.is_lacking(self.side);
+                let outline = if is_flat { &it.top } else { &it.silhouette };
+                self.hit(&it.stands.thing().id, outline.clone());
             }
             if open < 1.0 {
                 self.solid(lie, &it, there.things * (1.0 - open) * beside);
                 self.pin_on_top(lie, &it, there.things * (1.0 - 2.0 * open) * beside);
             }
-            if open < 0.5 {
+            if is_solid {
                 self.solids.push(it.silhouette);
             }
         }
+    }
+
+    fn hit(&mut self, of: &BlockId, outline: Vec<Point>) {
+        let of = of.clone();
+        self.hits.push(Hit { of, outline });
+    }
+
+    /// The floor in the thing at this place.
+    fn floor_hit(&mut self, lie: Lie, at: Place, of: &BlockId) {
+        let corners = corners(0.0, 0.0, 1.0, 1.0);
+        self.hit(
+            of,
+            corners.map(|part| self.on_thing(lie, at, part, 0.0)).into(),
+        );
     }
 
     /// Keeps what has a name now, and the selected thing whatever it has.
@@ -376,7 +416,7 @@ impl<'a> Drawing<'a> {
         let pin = self
             .pins
             .on_top(&thing.id, &thing.steps, foot, [it.width, height]);
-        self.pin(pin, there);
+        self.pin(&thing.id, pin, there);
     }
 
     /// At the front left corner of the floor in this place.
@@ -389,11 +429,11 @@ impl<'a> Drawing<'a> {
         there: f64,
     ) {
         let foot = self.on_thing(lie, at, [0.0, 1.0], 0.0);
-        self.pin(self.pins.at_floor(id, steps, foot), there);
+        self.pin(id, self.pins.at_floor(id, steps, foot), there);
     }
 
     /// Draws it, if any of it is there and in the pane. Names keep off it.
-    fn pin(&mut self, pin: Option<Pin>, there: f64) {
+    fn pin(&mut self, of: &BlockId, pin: Option<Pin>, there: f64) {
         let Some(pin) = pin.filter(|_| there > 0.0) else {
             return;
         };
@@ -404,6 +444,7 @@ impl<'a> Drawing<'a> {
             return;
         }
         let head = pin.head;
+        self.hit(of, corners_of(head).into());
         let outline = [
             head.left_top(),
             head.right_top(),
@@ -578,4 +619,15 @@ fn corners(x: f64, y: f64, width: f64, depth: f64) -> [[f64; 2]; 4] {
         [x + width, y + depth],
         [x, y + depth],
     ]
+}
+
+/// The corners of a rectangle on screen, clockwise.
+pub(super) fn corners_of(place: Rect) -> [Point; 4] {
+    let corners = [
+        place.left_top(),
+        place.right_top(),
+        place.right_bottom(),
+        place.left_bottom(),
+    ];
+    corners.map(|at| [at.x.into(), at.y.into()])
 }

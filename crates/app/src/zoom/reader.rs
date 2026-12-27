@@ -43,9 +43,11 @@ pub(super) fn tell(
         return;
     };
     let here = way.here(told.world, &in_pane);
-    let mut part = |name: (&str, usize), role, place: Option<Rect>| {
+    // Each is known by what it is of and not by its place in the list, or a thing on one floor
+    // would be another one on the next.
+    let mut part = |name: Id, role, place: Option<Rect>| {
         let part = UiBuilder::new()
-            .id_salt(name)
+            .scope_id(name)
             .max_rect(map.rect)
             .accessibility_parent(map.id)
             .accessibility_role(role);
@@ -60,7 +62,7 @@ pub(super) fn tell(
         map.ctx
             .accesskit_node_builder(id, |node| node.set_value(words));
     };
-    let mut active = part(("way", 0), Role::Label, None);
+    let mut active = part(map.id.with("way"), Role::Label, None);
     let names = here.way.iter().map(|it| told.names.on_the_way(*it));
     say(active, words::way(told.system, names));
     let on = match here.thing() {
@@ -69,12 +71,16 @@ pub(super) fn tell(
     };
     if on.is_empty() {
         let place = pane.and_then(|pane| in_view(&pane, here.lie));
-        let line = part(("empty", 0), Role::Label, place);
+        let line = part(map.id.with("empty"), Role::Label, place);
         say(line, words::on_empty(here.thing()));
     }
-    for (i, thing) in on.into_iter().enumerate() {
+    for thing in on {
         let place = pane.map(|pane| around(&pane, here.lie, thing));
-        let item = part(("thing", i), Role::ListBoxOption, place);
+        let item = part(
+            map.id.with(("thing", &thing.thing().id)),
+            Role::ListBoxOption,
+            place,
+        );
         let is_selected = told.selected == Some(&thing.thing().id);
         if is_selected {
             active = item;
