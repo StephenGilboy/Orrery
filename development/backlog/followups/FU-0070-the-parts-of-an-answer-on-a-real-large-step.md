@@ -12,3 +12,5 @@ The parts of an answer (D-99) are tried on Repositories made by tests, the large
 How the Claude app treats a full part is seen in HUMAN-03, whose steps are MCP-0004's.
 
 Done in MCP-0003: `development/rehearsal/rehearse.py --pull-request 538` read all 8 Steps from the running app, three of them in 2, 3 and 3 parts, and every line is git's. Two calls at once, and two servers at once, get the answers that one alone gets.
+
+The Claude app too, at HUMAN-03 on Dec 26, 2026: a full part came straight into the chat (FU-0005).
