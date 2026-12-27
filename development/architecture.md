@@ -27,12 +27,12 @@ Arrows show who calls or reads whom. Dashed boxes sit outside the app. `service`
 
 | Crate | Owns | Touches | May depend on |
 | --- | --- | --- | --- |
-| `core` | The change rules (Kinds, Function changes, Steps), the Strata layout, the Walkthrough state | Nothing | Nothing in the workspace |
+| `core` | The change rules (Kinds, Function changes, Steps), the World of the map, the Walkthrough state | Nothing | Nothing in the workspace |
 | `git` | Reading a Repository: Commits, trees, blobs, the Diff between two Commits | The checkout, read only | `core` |
 | `index` | The Indexers: Functions from Rust and TypeScript Files, Packages from manifests | Only the bytes it is handed | `core` |
 | `store` | The cache of parsed Files, keyed by blob id. The Walkthrough event log and the slot table | Two SQLite files per Repository, in the app’s own data folder: a cache that can be rebuilt, and a state file that never is (D-32) | `core` |
 | `service` | The use cases: open a Pull request, move the Marker, mark Understood, set Narration. Also the queries the interface and Claude read | Calls the three crates above | `core`, `git`, `index`, `store` |
-| `app` | The window: Strata view, step list, diff pane, empty and error states | Screen, keyboard, pointer | `service` |
+| `app` | The window: the map, step list, diff pane, empty and error states | Screen, keyboard, pointer | `service` |
 | `mcp` | The local server the Claude app starts | Stdio to Claude, a local socket to the app | `service` |
 
 ## Rules that hold everywhere
@@ -51,8 +51,8 @@ Arrows show who calls or reads whom. Dashed boxes sit outside the app. `service`
 2. `git` returns the Diff: Files and Hunks. Nothing from the Repository is executed.
 3. `service` asks for a Snapshot of each Commit. `store` already holds every File whose blob it has seen, so only changed Files reach an Indexer.
 4. The Core sorts Files into Kinds, attaches each Hunk to a Function and builds the Steps. It refuses a result that leaves a Hunk out.
-5. The Core lays out the Scene.
-6. `app` draws the Scene, the step list and the diff. `mcp` serves the same answers to Claude.
+5. The Core puts everything in its place on the map, which gives the World.
+6. `app` draws the World, the step list and the diff. `mcp` serves the same answers to Claude.
 
 ## How Claude connects
 

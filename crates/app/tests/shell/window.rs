@@ -126,12 +126,11 @@ pub fn window_of(size: [f32; 2]) -> Window {
         egui_wgpu::RendererOptions::PREDICTABLE,
     );
     let adapter = render_state.adapter.get_info();
-    let graphics = render_state.clone();
     let harness = Harness::builder()
         .with_size(size)
         .with_step_dt(1.0 / 60.0)
         .renderer(WgpuTestRenderer::from_render_state(render_state))
-        .with_context_setup(move |ctx| app::wire::set_up(ctx, &graphics))
+        .with_context_setup(app::wire::set_up)
         .allow_missing_glyphs()
         .build_ui_state(
             |ui, shown: &mut Shown| {

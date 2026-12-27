@@ -24,7 +24,7 @@ pub struct MapPlace {
 }
 
 impl MapPlace {
-    /// The place of a whole thing. Refuses a Package, which is only on Strata.
+    /// The place of a whole thing. Refuses a Package, which the map shows as part of its group.
     pub fn of(thing: BlockId) -> Result<Self, WalkError> {
         if thing.is_package() {
             return Err(WalkError::NotAPlace);

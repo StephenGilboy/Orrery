@@ -5,9 +5,12 @@ use super::floor::{cube, times};
 use super::pairs::pair_files;
 use super::thing::together;
 use super::{Group, Opened, Presence, Thing, World, WorldError};
-use crate::map::{BlockId, SlotTable, lines_by_package};
+use crate::map::{BlockId, SlotTable};
 use crate::model::{Package, PackageGroup, PackageRoot, Snapshot, StepContents, group_packages};
 use crate::steps::{Step, refuse_unless_whole};
+
+/// The Files whose lines count for their Package.
+const COUNTED: [&str; 5] = [".rs", ".ts", ".tsx", ".mts", ".cts"];
 
 /// Puts the whole System of a Pull request in place, and gives back the slot table with the
 /// groups that it did not have yet.
@@ -119,4 +122,18 @@ impl<'a> Side<'a> {
         let lines = packages.filter_map(|package| self.lines.get(package.root()));
         lines.fold(0, |sum, lines| sum.saturating_add(*lines))
     }
+}
+
+/// The Rust and TypeScript lines of each Package that has a File.
+fn lines_by_package(snapshot: &Snapshot) -> BTreeMap<&PackageRoot, u64> {
+    let mut lines = BTreeMap::new();
+    for file in snapshot.files() {
+        let counts = |ending: &&str| file.path().as_str().ends_with(ending);
+        if COUNTED.iter().any(counts) {
+            let package = snapshot.packages().of(file.path());
+            let sum: &mut u64 = lines.entry(package.root()).or_default();
+            *sum = sum.saturating_add(file.lines().get());
+        }
+    }
+    lines
 }

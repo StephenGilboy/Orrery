@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use core_rules::map::{Block, BlockId, BlockState, PackageState};
-use core_rules::model::{FunctionEdit, PackageRoot};
+use core_rules::model::PackageRoot;
+use core_rules::world::{Changed, File, Function, Presence};
 use service::open::{OpenedPullRequest, Summary, Totals};
 
 /// What there are lines about.
@@ -21,10 +21,10 @@ pub enum Name {
     Steps,
     /// The Function changes of the Steps.
     FunctionChanges,
-    /// The Blocks of the map that stand for a Function.
-    FunctionBlocks,
-    /// The Packages that are drawn as Changed.
-    ChangedPackages,
+    /// The Functions that changed, as the map has them.
+    FunctionsOnMap,
+    /// The groups of Packages that the map has as changed.
+    ChangedGroups,
     /// How many Packages of each sort the head has in each folder.
     Packages,
     /// What went wrong beside the answer.
@@ -39,8 +39,8 @@ impl fmt::Display for Name {
             Self::LinesOfKinds => "lines of each Kind",
             Self::Steps => "Steps",
             Self::FunctionChanges => "Function changes",
-            Self::FunctionBlocks => "Function Blocks",
-            Self::ChangedPackages => "Changed Packages",
+            Self::FunctionsOnMap => "Functions on the map",
+            Self::ChangedGroups => "changed groups",
             Self::Packages => "Packages",
             Self::Warnings => "warnings",
         })
@@ -98,13 +98,8 @@ fn lines(name: Name, opened: &OpenedPullRequest) -> Vec<String> {
         }),
         Name::Steps => vec![opened.steps.as_slice().len().to_string()],
         Name::FunctionChanges => function_changes(opened),
-        Name::FunctionBlocks => opened
-            .scene
-            .blocks
-            .iter()
-            .filter_map(function_block)
-            .collect(),
-        Name::ChangedPackages => changed_packages(opened),
+        Name::FunctionsOnMap => functions_on_map(opened),
+        Name::ChangedGroups => changed_groups(opened),
         Name::Packages => packages(opened),
         Name::Warnings => opened.warnings.iter().map(|w| format!("{w:?}")).collect(),
     }
@@ -125,34 +120,37 @@ fn function_changes(opened: &OpenedPullRequest) -> Vec<String> {
     let changes = files.flat_map(|file| file.functions().changes());
     let lines = changes.map(|change| {
         let id = change.id();
-        function(&format!("{}//{}", id.path, id.name), change.edit())
+        format!("{}//{} {:?}", id.path, id.name, change.edit())
     });
     lines.collect()
 }
 
-fn function_block(block: &Block) -> Option<String> {
-    let BlockState::Function { edit, .. } = block.state else {
-        return None;
+fn functions_on_map(opened: &OpenedPullRequest) -> Vec<String> {
+    let files = opened.world.groups.iter().flat_map(|group| &group.files);
+    let changed = files.flat_map(|file| {
+        let functions = file.functions.iter();
+        let changed = functions.filter(|function| !function.thing.steps.is_empty());
+        changed.map(move |function| on_map(file, function))
+    });
+    changed.collect()
+}
+
+/// The map doesn't tell a new signature from new code, nor in a test the comment from the code. Both
+/// are called Body here.
+fn on_map(file: &File, function: &Function) -> String {
+    let edit = match (function.thing.presence, function.thing.changed) {
+        (Presence::OnlyBase, _) => "Removed",
+        (Presence::OnlyHead, _) => "Added",
+        (Presence::InBoth, Changed::NotCode) if !function.is_test => "DocOnly",
+        (Presence::InBoth, _) => "Body",
     };
-    let id = block.id.to_string();
-    Some(function(id.strip_prefix("function:").unwrap_or(&id), edit))
+    format!("{}//{} {edit}", file.path, function.name)
 }
 
-fn function(name: &str, edit: FunctionEdit) -> String {
-    format!("{name} {edit:?}")
-}
-
-/// By their names. One that only the base has would be drawn as removed, not as Changed.
-fn changed_packages(opened: &OpenedPullRequest) -> Vec<String> {
-    let blocks = opened.scene.blocks.iter();
-    let changed =
-        blocks.filter(|block| matches!(block.state, BlockState::Package(PackageState::Changed(_))));
-    let changed: Vec<&BlockId> = changed.map(|block| &block.id).collect();
-    let packages = opened.head.packages().iter();
-    let names = packages
-        .filter(|package| changed.contains(&&BlockId::package(package.root())))
-        .map(|package| package.name().to_owned());
-    names.collect()
+fn changed_groups(opened: &OpenedPullRequest) -> Vec<String> {
+    let groups = opened.world.groups.iter();
+    let changed = groups.filter(|group| group.thing.changed != Changed::Nothing);
+    changed.map(|group| group.name.clone()).collect()
 }
 
 fn packages(opened: &OpenedPullRequest) -> Vec<String> {

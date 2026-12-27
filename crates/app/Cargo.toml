@@ -11,13 +11,12 @@ name = "orrery"
 path = "src/main.rs"
 
 [dependencies]
-bytemuck.workspace = true
 eframe.workspace = true
 egui.workspace = true
-egui-wgpu.workspace = true
 log.workspace = true
 service.workspace = true
 thiserror.workspace = true
+# Nothing here names it. It turns on the graphics API that eframe draws with.
 wgpu.workspace = true
 
 # For the gate and for agents only.
@@ -32,6 +31,7 @@ rfd.workspace = true
 [dev-dependencies]
 core-rules.workspace = true
 git = { workspace = true, features = ["fixtures"] }
+egui-wgpu.workspace = true
 egui_kittest.workspace = true
 image.workspace = true
 proptest.workspace = true

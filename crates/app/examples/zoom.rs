@@ -1,4 +1,4 @@
-//! The new map of a real checkout, until the window shows it (APP-0021), and how long a frame of it
+//! The map of a real checkout alone, without the rest of the window, and how long a frame of it
 //! takes.
 //!
 //! ```text

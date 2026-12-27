@@ -3,6 +3,7 @@ id: APP-0021
 context: app
 epic: APP
 title: The zoom takes the place of Strata
+status: done
 type: shell
 wave: 22
 branch: story/APP-0021-the-zoom-in-the-window

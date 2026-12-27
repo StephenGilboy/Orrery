@@ -1,7 +1,7 @@
 ---
 id: FU-0125
 picked_up_by: "APP-0021"
-status: "open"
+status: "done: APP-0021"
 ---
 
 Since APP-0026 a click on a folded Function or File of the current Step on Strata opens it in the diff, and its lines come to the top (D-152). Return does the same, and moving the selection with the arrows opens nothing. APP-0021's acceptance says only that going into a File or a Function brings its lines to the top, and says nothing of a folded one.

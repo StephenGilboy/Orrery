@@ -5,7 +5,6 @@ mod commits;
 mod diff;
 mod error;
 mod last_run;
-mod scene;
 mod source;
 mod world;
 
@@ -17,7 +16,6 @@ pub use core_rules::model::Side;
 pub use diff::{FileDiff, FileLines, StepDiff};
 pub use error::{CommitsError, ReadError};
 pub use last_run::LastRun;
-pub use scene::SceneAnswer;
 pub use source::FunctionSource;
 pub use world::{FoundFunction, WorldAnswer};
 
@@ -98,7 +96,6 @@ mod tests {
                 other.history(None).map(|page| page.len()),
                 other.find_commit("#12"),
                 other.pull_request().map(|state| state.id().clone()),
-                other.scene().map(|scene| scene.pull_request),
                 other.world().map(|world| world.pull_request),
                 other.last_run().map(|run| run.pull_request),
                 other
@@ -119,7 +116,6 @@ mod tests {
         let expected = (
             Ok(2),
             Ok(id.head.clone()),
-            some.clone(),
             some.clone(),
             Ok(id.clone()),
             some,

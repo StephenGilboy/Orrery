@@ -425,6 +425,25 @@ fn the_lines_are_those_of_the_head_in_rust_and_typescript_tests_included() {
 }
 
 #[test]
+fn each_ending_of_rust_and_typescript_counts_and_no_other() {
+    let largest = ("workers/b/x.rs", 400);
+    for (name, height) in [
+        ("x.rs", 2.85),
+        ("x.ts", 2.85),
+        ("x.tsx", 2.85),
+        ("x.mts", 2.85),
+        ("x.cts", 2.85),
+        ("x.js", 1.2),
+        ("x.toml", 1.2),
+        ("rs", 1.2),
+    ] {
+        let name = format!("workers/a/{name}");
+        let files = [(name.as_str(), 200), largest];
+        assert!(is_near(heights(&files, &files)[0], height), "{name}");
+    }
+}
+
+#[test]
 fn a_group_says_which_commit_has_it_and_has_the_lines_of_that_one() {
     let base = snapshot(
         'b',

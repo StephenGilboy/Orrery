@@ -56,7 +56,7 @@ fn run(problems: Vec<Problem>) -> LastRun {
                 duration: Duration::from_millis(12),
                 steps: 3,
                 functions: 9,
-                blocks: 60,
+                things: 60,
             },
         },
         problems,
@@ -121,7 +121,7 @@ mod what_it_shows {
             WHICH,
             "Comparing the commits: 45 ms, 10 files, 14 hunks",
             "Reading the functions: 1204 ms, 12 parsed, 3400 from the cache",
-            "Making the steps and the map: 12 ms, 3 steps, 9 changed functions, 60 blocks",
+            "Making the steps and the map: 12 ms, 3 steps, 9 changed functions, 60 things",
             "2 problems",
             ALL_IS_THERE,
         ];
@@ -184,12 +184,12 @@ mod what_it_shows {
             duration: Duration::from_millis(1),
             steps: 1,
             functions: 1,
-            blocks: 1,
+            things: 1,
         };
         let window = showing(one);
         for told in [
             "Comparing the commits: under 1 ms, 1 file, 1 hunk",
-            "Making the steps and the map: 1 ms, 1 step, 1 changed function, 1 block",
+            "Making the steps and the map: 1 ms, 1 step, 1 changed function, 1 thing",
             "1 problem",
         ] {
             assert!(window.tells(told), "{told}: {:?}", window.told());

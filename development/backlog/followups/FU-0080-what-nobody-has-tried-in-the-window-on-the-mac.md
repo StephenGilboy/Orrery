@@ -8,8 +8,7 @@ Stephen opened #565 in the window on the Mac mini, walked it and marked its Step
 
 - Cmd-Q and the red button, and that each takes the socket's file away. Every stop there was a `kill`. eframe's source says that both lead to `Running::end`, and closing the window on Linux does.
 - VoiceOver on the buttons, the steps, the map and the diff.
-- Turning and zooming the map, by trackpad and by keys, and how it feels.
-- Return and a double click on the Block of a File.
+- Moving and zooming the map, by trackpad and by keys, and how it feels (FU-0122). The old map that turned, and the double click on a Block, are gone since APP-0021.
 - Closing the folder chooser without a folder.
 - The look of the warnings, of a Narration that arrives, and of the window at its smallest. All were seen on Linux, where a test with a real mouse and keys found that at the smallest size most names on the map are gone, the legend is cut and the explanation is below what you see.
 - The icon in the Dock, which should be the system's plain one.

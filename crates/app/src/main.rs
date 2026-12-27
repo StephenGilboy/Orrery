@@ -43,11 +43,7 @@ fn main() -> Result<(), Failed> {
 }
 
 fn start(context: &CreationContext<'_>, data: &DataFolder) -> Result<Window, String> {
-    let graphics = context.wgpu_render_state.as_ref();
-    wire::set_up(
-        &context.egui_ctx,
-        graphics.ok_or("there is nothing to draw with")?,
-    );
+    wire::set_up(&context.egui_ctx);
     let (kept, woken) = (data.clone(), context.egui_ctx.clone());
     let running = Running::start(
         data,

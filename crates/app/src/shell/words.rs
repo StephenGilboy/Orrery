@@ -192,7 +192,7 @@ pub(super) fn stages(run: &OpenRun) -> [(&'static str, Duration, String); 3] {
     let of_core = [
         (core.steps, "step"),
         (core.functions, "changed function"),
-        (core.blocks, "block"),
+        (core.things, "thing"),
     ];
     let of_index = format!(
         "{} parsed, {} from the cache",

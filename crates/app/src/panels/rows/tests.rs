@@ -14,7 +14,7 @@ use service::map::{BlockId, FunctionEdit};
 use super::super::letters::{Letters, tests::in_a_window};
 use super::*;
 use crate::look;
-use crate::strata::marks;
+use crate::look::marks;
 
 /// Each row of a line begins with `+`, `-` or a space. One that ends with `$` has no newline.
 pub(in crate::panels) fn file(path: &str, runs: &[&[&str]]) -> FileDiff {

@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Theme};
-use egui_kittest::wgpu::{create_render_state, default_wgpu_setup};
 use service::socket::{Socket, path_in};
 
 use world::{Hold, World};
@@ -370,10 +369,6 @@ fn what_cannot_be_found_and_what_the_last_run_took_come_back_too() {
 /// egui's letters are a little thinner under the light one (FU-0065).
 #[test]
 fn the_theme_is_the_same_whatever_the_system_has() {
-    let graphics = create_render_state(
-        default_wgpu_setup(),
-        egui_wgpu::RendererOptions::PREDICTABLE,
-    );
     let theme = |set_up: &dyn Fn(&Context)| {
         let context = Context::default();
         set_up(&context);
@@ -385,7 +380,7 @@ fn the_theme_is_the_same_whatever_the_system_has() {
         context.theme()
     };
     assert_eq!(theme(&|_| ()), Theme::Light);
-    let ours = theme(&|context| app::wire::set_up(context, &graphics));
+    let ours = theme(&app::wire::set_up);
     assert_eq!(ours, Theme::Dark);
 }
 
@@ -656,7 +651,6 @@ mod world {
                 default_wgpu_setup(),
                 egui_wgpu::RendererOptions::PREDICTABLE,
             );
-            let graphics = render_state.clone();
             let woken = Arc::<Woken>::default();
             let (wake, data) = (woken.clone(), self.data());
             let checkout = self.checkout().to_owned();
@@ -674,7 +668,7 @@ mod world {
                 .with_size(app::wire::WINDOW)
                 .with_step_dt(1.0 / 60.0)
                 .renderer(WgpuTestRenderer::from_render_state(render_state))
-                .with_context_setup(move |ctx| app::wire::set_up(ctx, &graphics))
+                .with_context_setup(app::wire::set_up)
                 .allow_missing_glyphs()
                 .build_ui_state(
                     |ui, running: &mut Running| {

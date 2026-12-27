@@ -14,13 +14,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use egui::{Context, Theme};
-use egui_wgpu::RenderState;
 use service::api::queries::{ReadError, StepDiff};
 use service::api::{Command, CommitId, Extent, PullRequestId, Service, StepNumber};
 
 use crate::panels::{Ask, AskedLines, DiffAsk};
 use crate::shell::{AskShell, Asked, NoChooser, Shell};
-use crate::{look, strata, zoom};
+use crate::{look, zoom};
 use newest::Newest;
 use threads::{Job, aside};
 
@@ -32,13 +31,12 @@ pub const WINDOW: [f32; 2] = [1440.0, 900.0];
 pub const SMALLEST: [f32; 2] = [820.0, 600.0];
 
 /// Makes the window ready, once, before the first frame.
-pub fn set_up(context: &Context, graphics: &RenderState) {
+pub fn set_up(context: &Context) {
     context.set_fonts(look::fonts());
     // egui draws letters a little thinner under its other theme, and would follow the system's.
     context.set_theme(Theme::Dark);
     // Its Cmd and + would make every button larger, and too large for the smallest window.
     context.options_mut(|options| options.zoom_with_keyboard = false);
-    strata::set_up(graphics);
 }
 
 /// What the [`Service`] calls after each command.

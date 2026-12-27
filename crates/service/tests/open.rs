@@ -10,13 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, Once};
 
-use core_rules::map::{BlockState, PackageState, PlateName, Scene};
 use core_rules::model::{
-    CommitId, DiffGaps, FunctionEdit, Hunk, Indexer, IndexerTag, Kind, LineRange, ParsedFile,
-    RepoPath,
+    CommitId, DiffGaps, Hunk, Indexer, IndexerTag, LineRange, ParsedFile, RepoPath,
 };
 use core_rules::steps::Step;
-use core_rules::world::{Changed, Presence};
+use core_rules::world::{Changed, Place, Presence, Thing, World};
 use git::commits::{CommitError, Heading};
 use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
 use git::repo::{ByteCount, RepoError};
@@ -465,7 +463,6 @@ mod run {
         assert_eq!(second.steps, first.steps);
         assert_eq!(second.base, first.base);
         assert_eq!(second.head, first.head);
-        assert_eq!(second.scene, first.scene);
         assert_eq!(second.world, first.world);
     }
 
@@ -513,7 +510,7 @@ mod run {
             [
                 line("git", ms[0], "files=10 hunks=13"),
                 line("index", ms[1], "parsed=16 cached=11"),
-                line("core", ms[2], "steps=3 functions=8 blocks=23"),
+                line("core", ms[2], "steps=3 functions=8 things=29"),
             ]
         );
     }
@@ -648,10 +645,10 @@ mod errors {
         let checkout = fixture.repository.folder().to_owned();
         open_pull_request(&checkout, &fixture.head, &folder.0).unwrap();
         let before = slots(&folder);
-        // Five Packages and three groups.
-        assert_eq!(before.len(), 8);
+        // One for each group.
+        assert_eq!(before.len(), 3);
 
-        // Each of these has a Package and a group that no slot is for.
+        // Each of these has a group that no slot is for.
         let package = |name: &str| {
             FixtureFile::file(
                 &format!("crates/{name}/Cargo.toml"),
@@ -684,106 +681,93 @@ mod errors {
         gives(&checkout, &unknown, OpenError::Repo(not_known));
         let no_checkout = RepoError::NotARepository(folder.0.clone());
         gives(&folder.0, &empty, OpenError::Repo(no_checkout));
-        // The Commits do have both to give a slot to.
+        // The Commits do have one to give a slot to.
         let later = [with("a"), vec![FixtureFile::file("new.md", "new\n")]].concat();
         let later = fixture.repository.commit(&[&empty], "later", &later);
         open_pull_request(&checkout, &later.unwrap(), &folder.0).unwrap();
-        assert_eq!(slots(&folder).len(), 10);
+        assert_eq!(slots(&folder).len(), 4);
     }
 }
 
 mod map {
     use super::*;
 
-    /// The Blocks of a Plate, by id, with what a function says of each.
-    fn blocks(scene: &Scene, plate: PlateName) -> Vec<(String, BlockState)> {
-        let blocks = scene.blocks.iter().filter(|block| block.plate == plate);
-        blocks.map(|b| (b.id.to_string(), b.state)).collect()
-    }
+    const ARCHIVE: &str = "group:named:archive";
+    const GROUPS: [(&str, Changed); 3] = [
+        ("Lending", Changed::Code),
+        ("Shared packages", Changed::Nothing),
+        ("(root)", Changed::NotCode),
+    ];
 
-    /// Where each Package stands.
-    fn places(scene: &Scene) -> BTreeMap<String, (f64, f64)> {
-        let blocks = scene.blocks.iter();
-        let packages = blocks.filter(|block| block.plate == PlateName::Packages);
-        packages.map(|b| (b.id.to_string(), (b.x, b.y))).collect()
+    /// Where each group stands.
+    fn places(world: &World) -> BTreeMap<String, Place> {
+        let groups = world.groups.iter();
+        groups
+            .map(|group| (group.thing.id.to_string(), group.thing.place))
+            .collect()
     }
 
     #[test]
-    fn the_scene_has_eight_functions_ten_files_and_four_of_five_packages_changed() {
+    fn the_world_has_eight_changed_functions_ten_changed_files_and_four_of_five_groups_changed() {
         let fixture = PullRequestFixture::new().unwrap();
         let opened = open(&fixture.repository, &fixture.head).unwrap();
-        let scene = &opened.scene;
-        let edits = blocks(scene, PlateName::Functions).into_iter();
-        let edits: Vec<_> = edits
-            .map(|(id, state)| match state {
-                BlockState::Function { edit, is_test } => (id, edit, is_test),
-                other => unreachable!("{other:?}"),
-            })
+        let files = opened.world.groups.iter().flat_map(|group| &group.files);
+        let files: Vec<_> = files.collect();
+        let is_changed = |thing: &&Thing| thing.changed != Changed::Nothing;
+        let things = files.iter().map(|file| &file.thing);
+        assert_eq!(things.filter(is_changed).count(), 10);
+
+        let functions = files.iter().flat_map(|file| &file.functions);
+        let functions: Vec<_> = functions.collect();
+        let changed: Vec<_> = functions
+            .iter()
+            .filter(|function| is_changed(&&function.thing))
+            .map(|function| (function.thing.presence, function.is_test))
             .collect();
-        let count = |wanted| edits.iter().filter(|(_, edit, _)| *edit == wanted).count();
-        assert_eq!(edits.len(), 8);
-        assert_eq!(count(FunctionEdit::Body), 2);
-        assert_eq!(count(FunctionEdit::DocOnly), 1);
-        assert_eq!(count(FunctionEdit::Added), 3);
-        assert_eq!(count(FunctionEdit::Removed), 2);
-        assert_eq!(edits.iter().filter(|(.., is_test)| *is_test).count(), 6);
-        assert_eq!(
-            edits[0],
-            (
-                "function:crates/lending/src/loans.rs//Loans::may_borrow".to_owned(),
-                FunctionEdit::DocOnly,
-                false
-            )
-        );
-        assert_eq!(blocks(scene, PlateName::Files).len(), 10);
-        let packages = blocks(scene, PlateName::Packages).into_iter();
-        let packages: Vec<_> = packages
-            .map(|(id, state)| match state {
-                BlockState::Package(PackageState::Changed(kinds)) => (id, Some(kinds.first())),
-                BlockState::Package(PackageState::Untouched) => (id, None),
-                other => unreachable!("{other:?}"),
-            })
+        let count = |wanted| changed.iter().filter(|(it, _)| *it == wanted).count();
+        assert_eq!(count(Presence::InBoth), 3);
+        assert_eq!(count(Presence::OnlyHead), 3);
+        assert_eq!(count(Presence::OnlyBase), 2);
+        assert_eq!(changed.iter().filter(|(_, is_test)| *is_test).count(), 6);
+
+        let groups = opened.world.groups.iter();
+        let groups: Vec<_> = groups
+            .map(|group| (group.name.as_str(), group.thing.changed))
             .collect();
-        assert_eq!(
-            packages,
-            [
-                ("package:".to_owned(), Some(Kind::PaperTrail)),
-                ("package:crates/catalog".to_owned(), None),
-                ("package:crates/lending".to_owned(), Some(Kind::Code)),
-                ("package:crates/lending-wasm".to_owned(), Some(Kind::Tests)),
-                ("package:web/packages/lending".to_owned(), Some(Kind::Tests)),
-            ]
-        );
-        assert_eq!(opened.run.core.blocks, 23);
+        assert_eq!(groups, GROUPS);
+        let things = GROUPS.len() + files.len() + functions.len();
+        assert_eq!(opened.run.core.things, things);
         assert_eq!(opened.warnings, []);
     }
 
-    /// By id it would stand right after the root.
+    /// By id it would stand before others.
     #[test]
     fn a_package_first_seen_later_takes_a_free_slot_and_the_others_stay() {
         let (mut fixture, folder) = (PullRequestFixture::new().unwrap(), Folder::new());
-        let archive = "[package]\nname = \"archive\"\n";
-        let archive = FixtureFile::file("crates/archive/Cargo.toml", archive);
-        let files = [files_of_head(), vec![archive]].concat();
+        // Two of one name make a group.
+        let archive = ["archive", "archive-wasm"].map(|name| {
+            let text = format!("[package]\nname = \"{name}\"\n");
+            FixtureFile::file(&format!("crates/{name}/Cargo.toml"), &text)
+        });
+        let files = [files_of_head(), archive.to_vec()].concat();
         let later = fixture.repository.commit(&[&fixture.head], "later", &files);
         let later = later.unwrap();
         let open = |head| open_pull_request(fixture.repository.folder(), head, &folder.0).unwrap();
 
-        let first = places(&open(&fixture.head).scene);
-        assert_eq!(slots(&folder).len(), 8);
-        let mut second = places(&open(&later).scene);
-        assert!(second.remove("package:crates/archive").is_some());
-        assert_eq!(second, first);
+        let first = places(&open(&fixture.head).world);
         let stored = slots(&folder);
-        assert_eq!(stored.len(), 9);
-        assert!(stored.contains(&("package:crates/archive".to_owned(), 5)));
+        assert_eq!(stored.len(), first.len());
+        let mut second = places(&open(&later).world);
+        assert!(second.remove(ARCHIVE).is_some());
+        assert_eq!(second, first);
+        assert_eq!(slots(&folder).len(), stored.len() + 1);
+        let last = u32::try_from(stored.len()).unwrap();
+        assert!(slots(&folder).contains(&(ARCHIVE.to_owned(), last)));
 
         // Without the stored slots they would have moved.
         let anew = open_pull_request(fixture.repository.folder(), &later, &Folder::new().0);
-        assert_ne!(
-            places(&anew.unwrap().scene)["package:crates/catalog"],
-            first["package:crates/catalog"]
-        );
+        let anew = places(&anew.unwrap().world);
+        assert!(first.iter().any(|(id, place)| anew[id] != *place));
     }
 
     #[test]
@@ -804,11 +788,10 @@ mod map {
             assert_eq!(given.warnings, [OpenWarning::StateSetAside(aside.clone())]);
             assert_eq!(given.summary, usual.summary);
             assert_eq!(given.steps, usual.steps);
-            assert_eq!(given.scene, usual.scene);
             assert_eq!(given.world, usual.world);
         }
         assert_eq!(fs::read(&aside).unwrap(), b"no database");
-        assert_eq!(slots(&folder).len(), 8);
+        assert_eq!(slots(&folder).len(), 3);
 
         fs::write(folder.0.join("state.sqlite"), "nor this").unwrap();
         let second = aside.with_file_name("state.damaged-2.sqlite");
@@ -836,7 +819,6 @@ mod map {
             version: 99,
         };
         assert_eq!(given.warnings, [OpenWarning::StateUnusable(newer)]);
-        assert_eq!(given.scene, usual.scene);
         assert_eq!(given.world, usual.world);
         assert_eq!(given.steps, usual.steps);
         assert!(fs::read(&file).unwrap() == bytes);
@@ -855,7 +837,6 @@ mod map {
         let folder = Folder::new();
         let nowhere = folder.0.join("nowhere");
         let given = open_pull_request(fixture.repository.folder(), &head, &nowhere).unwrap();
-        assert_eq!(given.scene, usual.scene);
         assert_eq!(given.world, usual.world);
         assert_eq!(given.steps, usual.steps);
         let [OpenWarning::StateUnusable(error)] = given.warnings.as_slice() else {

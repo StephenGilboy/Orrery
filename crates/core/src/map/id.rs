@@ -12,7 +12,7 @@ const ALONE: &str = "alone:";
 const SHARED: &str = "shared";
 const ROOT: &str = "root";
 
-/// What names a Block, the same in the Scenes of any two Pull requests (D-61).
+/// What names a thing on the map, the same in any two Pull requests (D-61).
 ///
 /// Ids are made and read back only here, so nothing else has to know what is in one. The text of
 /// an id is stored with the slots and never rebuilt (D-68). Packages are ordered by path, the
