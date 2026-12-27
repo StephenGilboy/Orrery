@@ -8,4 +8,4 @@ On the new map a pin is grey if every change of the current Step in its thing is
 
 It waits because nothing is left out before the map is in the window.
 
-What settles it: APP-0021 says where that list is made. By D-11 that isn't the window: the Core knows a Step's changes and which are hidden (D-73), so a query of `service` beside the diff is the likely place, and APP-0021's paths would need it.
+What settles it: APP-0021 says where that list is made. By D-11 that isn't the window: the Core knows a Step's changes and which are hidden (D-73), so a query of `service` beside the diff is the likely place.
