@@ -17,3 +17,5 @@ Amends D-73, D-102, D-108, D-111 and D-112, and D-117 for a folded File.
 *Why:* “Navigating the changes is difficult as well. I'd like to collapse the changes.” Hiding did that already for one change, but a checkbox doesn't look like it, the lines stood far from the name they belong to, and a File couldn't be put away. Two ways, one to hide and one to fold, would be one too many. Everything starts open because D-15 promises that no Hunk is left out in silence; the bar keeps counting for the same reason.
 
 *Way back:* The lines by change are one more query, and the old one stays, since Claude is given it.
+
+**Changed by D-152** (2026-12-27): a click or Return on a folded Function or File on the map opens it. The arrow keys still open nothing.
