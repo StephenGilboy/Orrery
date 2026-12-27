@@ -72,7 +72,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 19 | APP-0017 Files and functions that you can tell apart | APP-0016 merged | yes |
 | 19 | IDX-0006 What each step uses, in Rust | IDX-0005 merged | no |
 | 19 | SVC-0008 Open a Function | SVC-0005, CORE-0011, IDX-0004 and IDX-0005 merged | no |
-| 19 | SVC-0010 The whole System for the window | CORE-0014, STO-0003 and SVC-0005 merged | no |
+| 19 | SVC-0010 The whole System for the window | CORE-0014, STO-0003 and SVC-0005 merged | yes |
 | 20 | APP-0018 Fold the changes | APP-0017 merged | no |
 | 20 | APP-0019 The System, Applications, Files and Functions drawn | APP-0012 and SVC-0010 merged | no |
 | 20 | IDX-0007 What each step uses, in TypeScript | IDX-0005 and IDX-0006 merged | no |

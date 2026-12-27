@@ -11,7 +11,7 @@ pub struct OpenRun {
     pub git: GitRun,
     /// Reading the two Snapshots.
     pub index: IndexRun,
-    /// Making the summary, the Steps and the map, and reading and storing the slots.
+    /// Making the summary, the Steps, the Scene and the World, and reading and storing the slots.
     pub core: CoreRun,
 }
 
@@ -46,7 +46,7 @@ pub struct CoreRun {
     pub steps: usize,
     /// The Function changes.
     pub functions: usize,
-    /// The Blocks of the map.
+    /// The Blocks of the Scene.
     pub blocks: usize,
 }
 

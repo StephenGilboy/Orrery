@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use core_rules::map::{MapError, Scene, SlotTable};
+use core_rules::map::SlotTable;
 use store::state::{Opened, State, StateError};
 
-/// How often the Scene is laid out if other Orrerys keep giving slots in the meantime (D-89).
+/// How often the map is laid out if other Orrerys keep giving slots in the meantime (D-89).
 const TRIES: usize = 5;
 
 /// Something that went wrong beside an answer that is complete without it.
@@ -13,8 +13,8 @@ pub enum OpenWarning {
     /// is told at each opening until the file is moved away, and one file can have two names
     /// (D-84).
     StateSetAside(PathBuf),
-    /// The state file can't be used. The Packages may stand elsewhere than before, or may do so
-    /// the next time.
+    /// The state file can't be used. The Packages and their groups may stand elsewhere than
+    /// before, or may do so the next time.
     StateUnusable(StateError),
     /// Some of what is stored of this Pull request can't be read, at this opening and each one
     /// after it. The marks are what the rest gives (D-92).
@@ -26,37 +26,38 @@ pub enum OpenWarning {
     },
 }
 
-/// Lays out the Scene with the slots of the state file in this folder, and stores those that are
-/// new. If the slots can't be read, it is laid out as if none was given yet.
+/// Lays out the map with the slots of the state file in this folder, and stores those that are
+/// new. If the slots can't be read, it is laid out as if none was given yet. Whatever is laid out
+/// in one go has its slots stored in one go.
 ///
 /// If another Orrery gives a slot in the meantime, or sets the file aside, that is done again.
-pub(super) fn with_slots(
+pub(super) fn with_slots<Map, Refused>(
     data: &Path,
     checkout: &Path,
-    lay_out: impl Fn(&SlotTable) -> Result<(Scene, SlotTable), MapError>,
-) -> Result<(Scene, Vec<OpenWarning>), MapError> {
+    lay_out: impl Fn(&SlotTable) -> Result<(Map, SlotTable), Refused>,
+) -> Result<(Map, Vec<OpenWarning>), Refused> {
     let (mut tries, mut opened_again) = (1, false);
     loop {
         let (mut state, slots, set_aside) = match read(data, checkout) {
             Ok(read) => read,
             Err(error) => {
-                let (scene, _) = lay_out(&SlotTable::default())?;
-                return Ok((scene, vec![OpenWarning::StateUnusable(error)]));
+                let (map, _) = lay_out(&SlotTable::default())?;
+                return Ok((map, vec![OpenWarning::StateUnusable(error)]));
             }
         };
-        let (scene, slots) = lay_out(&slots)?;
+        let (map, slots) = lay_out(&slots)?;
         let mut warnings: Vec<_> = set_aside
             .into_iter()
             .map(OpenWarning::StateSetAside)
             .collect();
         match state.keep_slots(&slots) {
-            Ok(()) => return Ok((scene, warnings)),
+            Ok(()) => return Ok((map, warnings)),
             Err(StateError::SlotsChanged) if tries < TRIES => tries += 1,
             // Not more than once, because each time can take seconds.
             Err(StateError::Unavailable { .. }) if !opened_again => opened_again = true,
             Err(error) => {
                 warnings.push(OpenWarning::StateUnusable(error));
-                return Ok((scene, warnings));
+                return Ok((map, warnings));
             }
         }
     }
@@ -74,7 +75,7 @@ mod tests {
     use std::fs;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use core_rules::map::{BlockId, Plate, PlateName, Sheet};
+    use core_rules::map::{BlockId, MapError, Plate, PlateName, Scene, Sheet};
 
     use super::*;
 
@@ -155,7 +156,7 @@ mod tests {
                 plates: vec![plate.clone(); tables.borrow().len()],
                 blocks: vec![],
             };
-            Ok((scene, slots.with(None, [package("own")])))
+            Ok::<_, MapError>((scene, slots.with(None, [package("own")])))
         });
         let ((scene, warnings), tables) = (given.unwrap(), tables.into_inner());
         // The Scene that comes back is the last one, which has a Plate for each time.
@@ -231,7 +232,9 @@ mod tests {
     fn a_map_that_is_refused_is_an_error_and_gives_no_slot() {
         let folder = Folder::new();
         let refused = || MapError::ChildTwice(package("own"));
-        let given = with_slots(&folder.0, Path::new("the checkout"), |_| Err(refused()));
+        let given = with_slots(&folder.0, Path::new("the checkout"), |_| {
+            Err::<(Scene, _), _>(refused())
+        });
         assert_eq!(given.unwrap_err(), refused());
         assert_eq!(folder.slots(), [""; 0]);
     }

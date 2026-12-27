@@ -1,6 +1,7 @@
 use core_rules::map::MapError;
 use core_rules::model::{CommitId, ModelError, Problem};
 use core_rules::steps::StepsError;
+use core_rules::world::WorldError;
 use git::changes::DiffError;
 use git::commits::CommitError;
 use git::repo::RepoError;
@@ -8,7 +9,7 @@ use thiserror::Error;
 
 use crate::snapshot::SnapshotError;
 
-/// Why a Pull request can't be opened. No slot was given to a Package.
+/// Why a Pull request can't be opened. No slot was given to a Package or a group.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum OpenError {
     /// The folder is no checkout, or a Commit or something in it can't be read, whichever stage
@@ -39,6 +40,9 @@ pub enum OpenError {
     /// The Core refuses the map. No Commit is known that brings it.
     #[error(transparent)]
     Map(#[from] MapError),
+    /// The Core refuses the World. No Commit is known that brings it.
+    #[error(transparent)]
+    World(#[from] WorldError),
 }
 
 impl From<CommitError> for OpenError {
