@@ -3,6 +3,7 @@ id: APP-0020
 context: app
 epic: APP
 title: Going in and out on the map
+status: done
 type: shell
 wave: 21
 branch: story/APP-0020-in-and-out
