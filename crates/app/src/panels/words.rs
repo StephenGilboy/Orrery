@@ -58,7 +58,7 @@ pub(super) fn not_shown(missing: usize) -> String {
 }
 
 /// On the buttons that lead from the view to the map and the diff.
-pub(super) fn go_to(step: StepNumber) -> String {
+pub(crate) fn go_to(step: StepNumber) -> String {
     format!("Go to step {step}")
 }
 
@@ -91,8 +91,8 @@ pub(super) fn missing(added: LineCount, removed: LineCount) -> String {
 /// Under a change that adds no line and removes none.
 pub(super) const NO_LINE: &str = "No line of it changed.";
 
-/// After the words of a change or a path whose Block is selected.
-pub(super) const SELECTED: &str = ", selected on the map";
+/// After the words of the change or the path that the diff was last led to (D-158).
+pub(super) const ON_THE_MAP: &str = ", shown on the map";
 
 /// How many changes of a Step are folded.
 pub(super) fn folded(folded: usize, of: usize) -> String {

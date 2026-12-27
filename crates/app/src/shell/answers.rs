@@ -94,7 +94,7 @@ impl Shell {
             // What was dismissed since it is open was dismissed in this Repository.
             self.dismissed.move_to(&repository.checkout, open.asked);
         }
-        self.update_dismissed();
+        self.join();
         if self.pull_request.is_none() {
             self.is_on_list = true;
             self.focus_due = Some(Focus::Main);
@@ -182,12 +182,14 @@ impl Shell {
         }
         let summary = &state.opened.summary;
         let name = words::name_of_pull_request(summary.message.number, &summary.id.head);
+        let mut window = Window::new(state, self.is_whole_file);
+        window.map.reduce_motion(ask.wants_less_motion());
         self.pull_request = Some(OpenPullRequest {
             asked,
             name,
-            window: Window::new(state, self.is_whole_file),
+            window,
         });
-        self.update_dismissed();
+        self.join();
         if self.diagnostics.is_some() {
             self.diagnostics = Some(self.new_diagnostics(ask));
             // The problems may have the focus, and they are gone until the answer is there.
@@ -206,10 +208,11 @@ impl Shell {
         }
     }
 
-    /// Brings what was dismissed up to date with the Pull request that has opened. Its answer can
-    /// come before that of its Repository, so either calls this.
-    fn update_dismissed(&mut self) {
-        if let (Some(repository), Some(open)) = (&self.repository, &self.pull_request) {
+    /// Brings what was dismissed up to date with the Pull request that has opened, and names the
+    /// System on its map. Its answer can come before that of its Repository, so either calls this.
+    fn join(&mut self) {
+        if let (Some(repository), Some(open)) = (&self.repository, &mut self.pull_request) {
+            open.window.map.name_system(&repository.name);
             let Window { id, warnings, .. } = &open.window;
             self.dismissed.update(&repository.checkout, id, warnings);
         }

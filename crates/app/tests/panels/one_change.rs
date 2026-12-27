@@ -102,7 +102,7 @@ impl Window {
     fn arrows(&self) -> Vec<(String, bool)> {
         let all = self.all_arrows();
         let has_more = |told: &str| all.iter().any(|(_, of, _)| of.as_deref() == Some(told));
-        let without = |told: &str| without_lines(told.trim_end_matches(selected::SELECTED));
+        let without = |told: &str| without_lines(told.trim_end_matches(selected::SHOWN));
         let its = all.iter().filter(|(told, _, _)| !has_more(&without(told)));
         its.map(|(told, _, is_open)| (told.clone(), *is_open))
             .collect()

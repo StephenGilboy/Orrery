@@ -111,6 +111,13 @@ fn nothing_is_told_while_no_reader_asks() {
     }
 }
 
+/// What a reader hears of the selected thing, which stands on the floor you are on.
+pub fn selected_in(zoom: Zoom) -> String {
+    let things = told_in(zoom, PANE).things.into_iter();
+    let mut selected = things.filter(|it| it.is_selected).map(|it| it.words);
+    selected.next().unwrap()
+}
+
 fn told_at(world: &Arc<World>, camera: Camera) -> Told {
     told_in(zoom(world, camera, Side::Head), PANE)
 }

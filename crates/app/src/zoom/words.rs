@@ -28,8 +28,31 @@ pub(super) fn way(system: &str, things: impl Iterator<Item = String>, is_lacking
 /// What a reader hears of a thing: what it is, what happened to it, and what else others see on the
 /// map with this Commit shown.
 pub(super) fn thing(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> String {
+    let Line { kind, rest } = line(stands, side, pins);
+    format!("{kind}{rest}")
+}
+
+/// The words for a thing in two parts, since the second can lose its start where there is no room.
+pub(super) struct Line {
+    /// What it is, with the space after that.
+    pub(super) kind: String,
+    /// Its name and all that is said of it.
+    pub(super) rest: String,
+}
+
+/// What a line says when it names the System.
+pub(super) fn system(name: &str) -> Line {
+    Line {
+        kind: String::new(),
+        rest: format!("{}, the whole system", start(name)),
+    }
+}
+
+/// The same words as those of [`thing`].
+pub(super) fn line(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
     let thing = stands.thing();
-    let mut parts = vec![kind_and_name(stands)];
+    let (kind, name) = kind_and_name(stands);
+    let mut parts = vec![name];
     parts.extend(what_happened(stands));
     parts.extend(match pins.look(&thing.id, &thing.steps) {
         Look::Other => steps(&thing.steps),
@@ -41,18 +64,21 @@ pub(super) fn thing(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> String {
     if stands.is_lacking(side) {
         parts.push(NOT_HERE.to_owned());
     }
-    parts.join(", ")
+    Line {
+        kind: kind.map(|kind| format!("{kind} ")).unwrap_or_default(),
+        rest: parts.join(", "),
+    }
 }
 
 /// The kind says as much as the name of the shared packages and the root do.
-fn kind_and_name(stands: Stands<'_>) -> String {
+fn kind_and_name(stands: Stands<'_>) -> (Option<&'static str>, String) {
     let (kind, name) = match stands {
         Stands::Group(group) => match group.kind {
             GroupKind::Application => ("application", group.name.as_str()),
             GroupKind::Library => ("library", group.name.as_str()),
             GroupKind::Alone => ("package", group.name.as_str()),
-            GroupKind::Shared => return "shared packages".to_owned(),
-            GroupKind::Root => return "root".to_owned(),
+            GroupKind::Shared => return (None, "shared packages".to_owned()),
+            GroupKind::Root => return (None, "root".to_owned()),
         },
         Stands::File(file) => {
             let kind = match file.kind {
@@ -67,7 +93,7 @@ fn kind_and_name(stands: Stands<'_>) -> String {
             (kind, function.name.as_str())
         }
     };
-    format!("{kind} {}", start(name))
+    (Some(kind), start(name))
 }
 
 /// None if nothing did, or if nobody can say what: of a File that is no longer text only the base
