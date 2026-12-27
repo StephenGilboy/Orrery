@@ -1,8 +1,10 @@
-//! The whole System in place: its groups of Packages, each at the slot it keeps, and their Files.
+//! The whole System in place: its groups of Packages, each at the slot it keeps, and their Files and Functions.
 #![cfg(test)]
 
 mod any_pull_request;
+mod changed;
 mod files;
+mod functions;
 mod ids;
 mod refusals;
 mod system;
@@ -11,8 +13,8 @@ use core_rules::change::kinds::KindRules;
 use core_rules::map::{BlockId, Slot, SlotEntry, SlotTable};
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionId,
-    FunctionLines, GroupId, LineCount, LineRange, Package, PackageKind, PackageRoot, Packages,
-    PullRequestId, QualifiedName, RepoPath, ShortName, Snapshot,
+    FunctionLines, GroupId, Hunk, LineCount, LineRange, Package, PackageKind, PackageRoot,
+    Packages, PullRequestId, QualifiedName, RepoPath, ShortName, Snapshot,
 };
 use core_rules::steps::{Steps, steps_of};
 use core_rules::world::{Group, Opened, Place, World, WorldError, place_world};
@@ -93,6 +95,36 @@ fn diff_of(base: &Snapshot, head: &Snapshot, changes: &[(&str, FileStatus)]) -> 
         FileChange::new(path(at), status.clone(), Content::Text, vec![]).unwrap()
     };
     Diff::new(ends, changes.iter().map(change).collect(), vec![]).unwrap()
+}
+
+/// A Diff of this one File.
+fn diff_with(base: &Snapshot, head: &Snapshot, change: FileChange) -> Diff {
+    let ends = PullRequestId {
+        base: base.commit().clone(),
+        head: head.commit().clone(),
+    };
+    Diff::new(ends, vec![change], vec![]).unwrap()
+}
+
+/// A Hunk from this line on, with so many lines removed and added.
+fn hunk(first: u32, removed: u32, added: u32) -> Hunk {
+    let range = |count: u32| LineRange::new(first, first + count - 1);
+    let side = |count: u32| (count > 0).then(|| range(count).unwrap());
+    Hunk::new(side(removed), side(added)).unwrap()
+}
+
+/// A Pull request that changes one File, from its first line on.
+fn with_a_hunk(
+    base: Snapshot,
+    head: Snapshot,
+    (at, status): (&str, FileStatus),
+    removed: u32,
+    added: u32,
+) -> PullRequest {
+    let hunks = vec![hunk(1, removed, added)];
+    let change = FileChange::new(path(at), status, Content::Text, hunks).unwrap();
+    let diff = diff_with(&base, &head, change);
+    PullRequest::of(base, head, diff)
 }
 
 /// A Pull request, with the Steps and the rules that the app makes.
