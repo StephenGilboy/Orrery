@@ -1,0 +1,399 @@
+//! The steps inside a Rust Function.
+
+use core_rules::inside::{Inside, NotOpened, Opener};
+use core_rules::model::{Content, QualifiedName, RepoPath};
+use tree_sitter::Node;
+
+use super::grammar::{
+    CallNode, Callee, Form, Grammar, Link, ListCall, OnAValue, Statement, TokenKind, parts,
+};
+use super::hand_over::{Signature, open};
+use crate::functions::rust::with_function;
+
+/// Takes a Function of a Rust File apart (D-119). Code made by a macro, or written inside the call
+/// of one, is not seen.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RustOpener;
+
+impl Opener for RustOpener {
+    fn open(
+        &self,
+        path: &RepoPath,
+        bytes: &[u8],
+        name: &QualifiedName,
+    ) -> Option<Result<Inside, NotOpened>> {
+        if !path.as_str().ends_with(".rs") {
+            return Some(Err(NotOpened::NotUnderstood));
+        }
+        if Content::of(bytes) != Content::Text {
+            return Some(Err(NotOpened::NoSuchFunction));
+        }
+        let opened = with_function(bytes, name.as_str(), |function| {
+            open::<Rust>(&signature(function), bytes)
+        })?;
+        Some(match opened {
+            None => Err(NotOpened::NotUnderstood),
+            Some(None) => Err(NotOpened::NoSuchFunction),
+            Some(Some(inside)) => inside,
+        })
+    }
+}
+
+fn signature(function: Node) -> Signature {
+    let takes = function.child_by_field_name("parameters");
+    let takes = takes.map(parts).unwrap_or_default();
+    Signature {
+        function,
+        takes: takes
+            .into_iter()
+            .filter(|node| node.kind() != "attribute_item")
+            .map(parameter)
+            .collect(),
+        gives: function.child_by_field_name("return_type"),
+        body: function.child_by_field_name("body"),
+    }
+}
+
+/// Its name or pattern, and its Type.
+fn parameter(node: Node) -> (Node, Option<Node>) {
+    match node.kind() {
+        "self_parameter" => {
+            let own = parts(node).into_iter().find(|part| part.kind() == "self");
+            // `self` and `mut self` have no Type.
+            let is_reference = node.child(0).is_some_and(|first| first.kind() == "&");
+            (own.unwrap_or(node), is_reference.then_some(node))
+        }
+        _ => (
+            node.child_by_field_name("pattern").unwrap_or(node),
+            node.child_by_field_name("type"),
+        ),
+    }
+}
+
+/// A chain with a call of one of these names is one over many things.
+const OVER_MANY: [&str; 46] = [
+    "iter",
+    "iter_mut",
+    "into_iter",
+    "keys",
+    "values",
+    "values_mut",
+    "into_keys",
+    "into_values",
+    "chars",
+    "char_indices",
+    "bytes",
+    "lines",
+    "drain",
+    "windows",
+    "chunks",
+    "chunks_exact",
+    "split",
+    "split_whitespace",
+    "splitn",
+    "rsplit",
+    "split_terminator",
+    "zip",
+    "enumerate",
+    "rev",
+    "chain",
+    "cloned",
+    "copied",
+    "peekable",
+    "flatten",
+    "collect",
+    "sum",
+    "product",
+    "count",
+    "fold",
+    "try_fold",
+    "for_each",
+    "try_for_each",
+    "all",
+    "any",
+    "unzip",
+    "partition",
+    "max_by",
+    "min_by",
+    "max_by_key",
+    "min_by_key",
+    "position",
+];
+
+/// The grammar of tree-sitter-rust.
+struct Rust;
+
+impl Grammar for Rust {
+    fn form<'t>(node: Node<'t>) -> Form<'t> {
+        let field = |name| node.child_by_field_name(name);
+        match node.kind() {
+            "function_item"
+            | "function_signature_item"
+            | "label"
+            | "string_literal"
+            | "raw_string_literal"
+            | "macro_definition"
+            | "macro_invocation" => Form::Nothing,
+            "block" => block(node),
+            "unsafe_block" | "async_block" | "gen_block" | "try_block" | "const_block" => {
+                let inner = parts(node).into_iter().find(|part| part.kind() == "block");
+                inner.map_or(Form::Nothing, block)
+            }
+            "let_declaration" if field("alternative").is_none() => match field("pattern") {
+                Some(pattern) => Form::Bind {
+                    pattern,
+                    written_type: field("type"),
+                    value: field("value"),
+                },
+                None => Form::Parts,
+            },
+            "closure_expression" => Form::Closure {
+                apart: ["parameters", "return_type"]
+                    .into_iter()
+                    .filter_map(field)
+                    .collect(),
+                body: field("body"),
+            },
+            "return_expression" | "break_expression" | "yield_expression" => {
+                Form::GiveBack(parts(node).into_iter().find(|part| part.kind() != "label"))
+            }
+            "call_expression" if is_break(node) => {
+                Form::GiveBack(field("arguments").and_then(|given| match parts(given)[..] {
+                    [] => None,
+                    [value] => Some(value),
+                    _ => Some(given),
+                }))
+            }
+            "call_expression" if is_misread(node) => Form::Parts,
+            "call_expression"
+            | "field_expression"
+            | "index_expression"
+            | "try_expression"
+            | "await_expression"
+            | "parenthesized_expression"
+            | "reference_expression"
+            | "unary_expression"
+            | "type_cast_expression" => Form::Chain,
+            kind if is_apart(kind) => Form::Apart,
+            _ => Form::Parts,
+        }
+    }
+
+    fn link<'t>(node: Node<'t>) -> Option<Link<'t>> {
+        let field = |name| node.child_by_field_name(name);
+        let first = || parts(node).into_iter().next();
+        Some(match node.kind() {
+            "call_expression" if !is_misread(node) => Link::Call(call(node)?),
+            "index_expression" => match parts(node)[..] {
+                [on, index] => Link::Index { on, index },
+                _ => return None,
+            },
+            "try_expression" => Link::Try { on: first()? },
+            "await_expression" => Link::Await { on: first()? },
+            "field_expression" | "reference_expression" | "type_cast_expression" => Link::Around {
+                on: field("value")?,
+                written_type: field("type"),
+            },
+            "parenthesized_expression" | "unary_expression" => Link::Around {
+                on: first()?,
+                written_type: None,
+            },
+            _ => return None,
+        })
+    }
+
+    fn is_range(root: Node) -> bool {
+        root.kind() == "range_expression"
+    }
+
+    fn is_self(node: Node) -> bool {
+        node.kind() == "self"
+    }
+
+    fn on_a_value(name: &str) -> OnAValue {
+        match name {
+            "filter" | "filter_map" | "skip" | "skip_while" | "take" | "take_while" | "step_by"
+            | "partition" => OnAValue::List(ListCall::Filter),
+            "retain" | "dedup" | "dedup_by" | "dedup_by_key" => {
+                OnAValue::ListAlways(ListCall::Filter)
+            }
+            "map" | "flat_map" | "for_each" | "try_for_each" => OnAValue::List(ListCall::Each),
+            "fold" | "try_fold" | "reduce" | "sum" | "product" | "count" | "min" | "max"
+            | "min_by" | "max_by" | "min_by_key" | "max_by_key" | "all" | "any" | "find"
+            | "find_map" | "position" | "last" => OnAValue::List(ListCall::Reduce),
+            "expect" | "unwrap_or" | "unwrap_or_else" | "unwrap_or_default" | "map_err" | "zip"
+            | "enumerate" | "chain" | "ok_or" | "ok_or_else" => OnAValue::Wrapper,
+            _ => OnAValue::Other,
+        }
+    }
+
+    fn is_over_many(name: &str) -> bool {
+        OVER_MANY.contains(&name)
+    }
+
+    fn is_wrapper(path: &str) -> bool {
+        let last = path.rsplit("::").next().unwrap_or(path);
+        last.starts_with(char::is_uppercase)
+            || matches!(
+                path,
+                "Box::new" | "Rc::new" | "Arc::new" | "Vec::from" | "String::from"
+            )
+    }
+
+    fn gives_many(path: &str) -> bool {
+        path.rsplit("::").nth(1) == Some("iter")
+    }
+
+    fn is_call_or_closure(kind: &str) -> bool {
+        matches!(kind, "call_expression" | "closure_expression")
+    }
+
+    fn is_one_token(kind: &str) -> bool {
+        matches!(
+            kind,
+            "string_literal" | "raw_string_literal" | "char_literal" | "lifetime" | "label"
+        )
+    }
+
+    fn is_left_alone(parent: &str, child: Node, field: Option<&str>) -> bool {
+        match parent {
+            "closure_expression" => field == Some("body"),
+            "function_item" => true,
+            "async_block" | "gen_block" => child.kind() == "block",
+            _ => false,
+        }
+    }
+
+    fn token(text: &[u8], parent: &str) -> TokenKind {
+        let is_of_types = matches!(parent, "type_arguments" | "type_parameters");
+        match text {
+            b"(" | b"[" => TokenKind::Opening,
+            b"<" if is_of_types => TokenKind::Opening,
+            b")" | b"]" => TokenKind::Closing,
+            b">" if is_of_types => TokenKind::Closing,
+            b"}" => TokenKind::ClosingBrace,
+            b"." => TokenKind::Dot,
+            b"," if matches!(parent, "tuple_expression" | "tuple_pattern" | "tuple_type") => {
+                TokenKind::CommaOfTuple
+            }
+            b"," => TokenKind::Comma,
+            b"mut"
+                if matches!(
+                    parent,
+                    "let_declaration" | "mut_pattern" | "parameter" | "field_pattern"
+                ) =>
+            {
+                TokenKind::Dropped
+            }
+            _ => TokenKind::Other,
+        }
+    }
+}
+
+/// What doesn't run with the Function: Types, patterns, attributes and items.
+fn is_apart(kind: &str) -> bool {
+    kind.ends_with("_type")
+        || kind.ends_with("_pattern")
+        || kind.ends_with("_item")
+        || matches!(
+            kind,
+            "identifier"
+                | "scoped_identifier"
+                | "generic_function"
+                | "scoped_type_identifier"
+                | "type_arguments"
+                | "closure_parameters"
+                | "use_declaration"
+        )
+}
+
+fn block(node: Node<'_>) -> Form<'_> {
+    let mut inner = parts(node);
+    let end = inner.pop_if(|last| {
+        let is_statement = match last.kind() {
+            "expression_statement" => is_ended(*last),
+            "let_declaration" | "empty_statement" => true,
+            kind => is_apart(kind) && kind.ends_with("_item"),
+        };
+        !is_statement
+    });
+    let statements = inner.into_iter().map(|node| Statement {
+        is_ended: node.kind() != "expression_statement" || is_ended(node),
+        node: held(node),
+    });
+    Form::Block {
+        statements: statements.collect(),
+        end: end.map(held),
+    }
+}
+
+/// The expression of a statement, or the node itself if it is something else.
+fn held(node: Node) -> Node {
+    let held = parts(node).into_iter().next();
+    held.filter(|_| node.kind() == "expression_statement")
+        .unwrap_or(node)
+}
+
+fn is_ended(statement: Node) -> bool {
+    let last = statement.child_count().checked_sub(1);
+    let last = last.and_then(|last| statement.child(last));
+    last.is_some_and(|last| last.kind() == ";")
+}
+
+/// Whether the grammar takes something for a call that is none. In `break (a, b)` and
+/// `a = b..(c)` it takes what stands before the bracket for what is called.
+fn is_misread(call: Node) -> bool {
+    let called = call.child_by_field_name("function");
+    called.is_some_and(|called| {
+        matches!(
+            called.kind(),
+            "assignment_expression"
+                | "binary_expression"
+                | "break_expression"
+                | "closure_expression"
+                | "compound_assignment_expr"
+                | "range_expression"
+                | "reference_expression"
+                | "return_expression"
+                | "type_cast_expression"
+                | "unary_expression"
+                | "yield_expression"
+        )
+    })
+}
+
+/// Whether that is a `break` with its value in brackets.
+fn is_break(call: Node) -> bool {
+    let called = call.child_by_field_name("function");
+    called.is_some_and(|called| {
+        called.kind() == "break_expression" && parts(called).iter().all(|it| it.kind() == "label")
+    })
+}
+
+fn call(node: Node<'_>) -> Option<CallNode<'_>> {
+    let opening = node.child_by_field_name("arguments")?;
+    let mut called = node.child_by_field_name("function")?;
+    let mut type_arguments = None;
+    if called.kind() == "generic_function" {
+        type_arguments = called.child_by_field_name("type_arguments");
+        called = called.child_by_field_name("function")?;
+    }
+    let callee = match called.kind() {
+        "identifier" | "scoped_identifier" => Callee::Free(called),
+        "field_expression" => Callee::OnValue {
+            on: called.child_by_field_name("value")?,
+            name: called.child_by_field_name("field")?,
+        },
+        _ => Callee::Unnamed(called),
+    };
+    let arguments = parts(opening);
+    let given = |argument: &&Node| argument.kind() != "attribute_item";
+    Some(CallNode {
+        node,
+        callee,
+        type_arguments,
+        given: arguments.iter().filter(given).count(),
+        arguments,
+        opening,
+    })
+}

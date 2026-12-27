@@ -87,7 +87,8 @@ fn controls(window: &Window) -> Vec<String> {
 fn without_one_the_step_says_so_and_a_button_copies_the_message_for_claude() {
     let mut window = window(pull_request_565().state());
     let decision =
-        include_str!("../../../../development/decisions/D-0056-what-you-say-to-claude.md");
+        include_str!("../../../../development/decisions/D-0126-an-explanation-to-remember.md");
+    // The first of its two quotes, which is one line.
     let message = decision.lines().find_map(|line| line.strip_prefix("> "));
     let message = message.unwrap();
     assert!(window.tells(NONE) && window.tells(message));
