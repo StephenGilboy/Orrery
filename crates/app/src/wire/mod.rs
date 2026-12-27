@@ -380,7 +380,15 @@ mod tests {
     #[test]
     fn lines_are_asked_for_by_change_or_with_the_hidden_ones_marked_as_unchanged() {
         quiet("orrery-wire6", |wire, service, _, _| {
-            let first = step(1);
+            let near = |step| {
+                service
+                    .diff(step, &BTreeSet::new(), Extent::Context)
+                    .unwrap()
+            };
+            // One in which a line stands under two changes, or they aren't in the order of the File.
+            let mut steps = [1, 2, 3].map(step).into_iter();
+            let own = steps.find(|step| service.diff_by_change(*step).unwrap() != near(*step));
+            let first = own.unwrap();
             let read = |lines: &AskedLines| wire.reader().answer(first, lines).unwrap();
             let by_change = service.diff_by_change(first).unwrap();
             assert_eq!(read(&AskedLines::ByChange), by_change);

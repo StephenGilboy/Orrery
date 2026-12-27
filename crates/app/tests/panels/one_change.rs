@@ -505,15 +505,10 @@ mod choosing {
         let making = pull_request_565();
         let mut window = window_with(&making);
         window.asks();
-        let before = window.diff();
         window.switch(WHOLE);
-        // Those that are there stand as the answer has them, each under its change.
-        let row = |window: &Window, name| window.checkbox(name).rect();
-        let between = rows_between(row(&window, CALL), row(&window, ROUTED));
-        assert_eq!(between, LINES_OF_CALL);
-        assert_eq!(window.diff()[1..], before[1..]);
         window.switch(CALL);
-        // They follow at once.
+        // Those that are there follow at once.
+        let row = |window: &Window, name| window.checkbox(name).rect();
         assert_eq!(row(&window, ROUTED).min.y, row(&window, CALL).max.y);
         let asks = window.asks();
         let [all, one] = &asks[..] else {
@@ -527,6 +522,24 @@ mod choosing {
         let hidden = ids(&making)[..1].iter().cloned().collect();
         assert_eq!(one.lines, AskedLines::WholeFile { hidden });
         assert!(window.diff().len() > 30, "it is the whole File");
+    }
+
+    /// They stand as their answer has them, and not as `Whole file` is ticked.
+    #[test]
+    fn while_the_whole_file_is_read_the_lines_that_are_there_stay_under_their_change() {
+        let making = pull_request_565();
+        let mut window = window_with(&making);
+        window.switch(WHOLE);
+        window.switch(ROUTED);
+        assert_eq!(window.sentence(), READING);
+        let [call, routed] = [CALL, ROUTED].map(|name| window.checkbox(name).rect());
+        assert_eq!(rows_between(call, routed), LINES_OF_CALL);
+        // And the other way round: those of a whole File stand below all changes.
+        window.serve_diff(&making);
+        window.switch(WHOLE);
+        window.switch(ROUTED);
+        let [call, routed] = [CALL, ROUTED].map(|name| window.checkbox(name).rect());
+        assert_eq!(rows_between(call, routed), 0.0);
     }
 
     #[test]
