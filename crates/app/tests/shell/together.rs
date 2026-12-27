@@ -799,6 +799,9 @@ mod to_another_step {
                 // Your move and the way back, between two frames.
                 window.answer(|shell, _| shell.answered(state.id(), Ok(())));
             }
+            window.click("Next change");
+            let marked = window.marked();
+            assert!(!marked.is_empty());
             let narration = Command::SetNarration {
                 step: step(1),
                 text: "Here it is.".to_owned(),
@@ -806,7 +809,7 @@ mod to_another_step {
                 by: "Claude".to_owned(),
             };
             window.answer(|shell, _| shell.update(after(&state, narration)));
-            assert_eq!(shown(&window), 1);
+            assert_eq!((shown(&window), window.marked()), (1, marked));
             arrive(&mut window, &state, 2, false);
             serve(&mut window, &making);
             if is_carried_out_first {
