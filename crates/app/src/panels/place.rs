@@ -276,8 +276,8 @@ fn is_among_lines(item: &Item) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use service::api::NoHunks;
-    use service::api::queries::FileLines;
+    use service::api::queries::{FileDiff, FileLines};
+    use service::api::{LineMark, LineNumber, NoHunks};
 
     use super::super::rows::tests::{
         ALL, BY_CHANGE, by_change, diff, file, rows_of, rows_with, three,
@@ -345,6 +345,60 @@ mod tests {
                 assert_eq!(kept.top(&without, &diff), expected);
             }
         }
+    }
+
+    /// As line 205 of #259, which stands above a line of another change and in a run of its own.
+    #[test]
+    fn a_line_in_a_run_without_a_changed_line_is_found_again_under_its_own_change() {
+        let numbered = |mut file: FileDiff, numbers: &[u32]| {
+            let FileLines::Runs(runs) = &mut file.lines else {
+                panic!("it has lines")
+            };
+            let lines = runs.iter_mut().flat_map(|run| &mut run.lines);
+            for (line, number) in lines.zip(numbers) {
+                let number = LineNumber::new(*number).unwrap();
+                match &mut line.mark {
+                    LineMark::Added { new, .. } => *new = number,
+                    LineMark::Removed { old, .. } => *old = number,
+                    LineMark::Context { old, new } => (*old, *new) = (Some(number), number),
+                }
+            }
+            diff(vec![file])
+        };
+        let after: &[&[&str]] = &[&["+b", " c"]];
+        let noted: &[&[&str]] = &[&[" a"], after[0]];
+        let above: &[&[&str]] = &[&[" a", "+x"]];
+        let made = |token, revoke, numbers| {
+            let changes = [("token", [1, 0], token), ("revoke", [1, 0], revoke)];
+            numbered(by_change("a.rs", &changes), numbers)
+        };
+        let with = made(noted, above, &[205, 206, 207, 205, 300]);
+        let without = made(after, above, &[206, 207, 205, 300]);
+        let gone = made(after, &[], &[206, 207]);
+
+        let rows = |diff| rows_with(diff, &[], BY_CHANGE, usize::MAX);
+        let lines_of = |rows: &Rows, diff: &StepDiff, text: &str| -> Vec<f32> {
+            let its = rows.items().iter();
+            let its = its
+                .filter(|(_, item)| rows::line(diff, *item).is_some_and(|line| line.text == text));
+            its.map(|(first, _)| *first as f32 * ROW).collect()
+        };
+        let all = rows(&with);
+        let both = lines_of(&all, &with, "a");
+        assert_eq!(both.len(), 2);
+        for at in &both {
+            let kept = Kept::at(&all, &with, at + 5.0).unwrap();
+            assert_eq!(kept.top(&all, &with), at + 5.0);
+        }
+        // Without that run the line is still there under the other change.
+        let kept = Kept::at(&all, &with, both[0] + 5.0).unwrap();
+        let some = rows(&without);
+        let other = lines_of(&some, &without, "a");
+        assert_eq!(kept.top(&some, &without), other[0] + 5.0);
+        // And if it is nowhere, the next line of the File is there from its top.
+        let none = rows(&gone);
+        let next = lines_of(&none, &gone, "b");
+        assert_eq!(kept.top(&none, &gone), next[0]);
     }
 
     /// The line that a removed one ends its change with can be without a newline.

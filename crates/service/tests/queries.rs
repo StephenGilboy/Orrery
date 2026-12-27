@@ -1303,8 +1303,8 @@ mod diff {
                 let FileLines::Runs(runs) = &file.lines else {
                     panic!("{:?}", file.lines);
                 };
-                let own = |run: &LineRun| run.change().cloned();
-                let mut given: Vec<_> = runs.iter().filter_map(own).collect();
+                let own = |run: &LineRun| BlockId::clone(&run.change);
+                let mut given: Vec<_> = runs.iter().map(own).collect();
                 given.dedup();
                 let listed: Vec<_> = file.changes.iter().map(|its| its.id.clone()).collect();
                 assert_eq!(given, listed);
