@@ -254,22 +254,25 @@ fn large(files: usize) -> PullRequest {
 
 #[test]
 fn sixteen_times_the_files_take_less_than_thirty_times_as_long() {
-    let shortest = |of: &PullRequest, runs: u32| -> Duration {
-        let time = |_| {
-            let start = Instant::now();
-            let world = of.world().unwrap();
-            let time = start.elapsed();
-            assert_eq!(
-                things(&world).len(),
-                34 + 1 + 11 * (of.head.files().len() - 1)
-            );
-            time
-        };
-        (0..runs).map(time).min().unwrap()
+    let time = |of: &PullRequest| -> Duration {
+        let start = Instant::now();
+        let world = of.world().unwrap();
+        let time = start.elapsed();
+        assert_eq!(
+            things(&world).len(),
+            34 + 1 + 11 * (of.head.files().len() - 1)
+        );
+        time
     };
     let (few, many) = (large(625), large(10_000));
-    let (few, many) = (shortest(&few, 30), shortest(&many, 5));
+    // The shortest of many runs, by turns, so that a busy moment of the machine is in neither.
+    let mut shortest = [Duration::MAX; 2];
+    for _ in 0..15 {
+        shortest[0] = shortest[0].min(time(&few)).min(time(&few));
+        shortest[1] = shortest[1].min(time(&many));
+    }
+    let [few, many] = shortest;
     // It was 20 to 22 times. With one lookup that goes through a whole list for each File it was
-    // 53 to 72, and with a quarter of the Files in place of a sixteenth the two were too near.
+    // 34 to 80, and with a quarter of the Files in place of a sixteenth the two were too near.
     assert!(many < few * 30, "{few:?}, then {many:?}");
 }
