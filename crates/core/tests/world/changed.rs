@@ -253,7 +253,7 @@ fn large(files: usize) -> PullRequest {
 }
 
 #[test]
-fn sixteen_times_the_files_take_less_than_thirty_times_as_long() {
+fn sixteen_times_the_files_take_less_than_twenty_eight_times_as_long() {
     let time = |of: &PullRequest| -> Duration {
         let start = Instant::now();
         let world = of.world().unwrap();
@@ -265,15 +265,14 @@ fn sixteen_times_the_files_take_less_than_thirty_times_as_long() {
         time
     };
     let (few, many) = (large(625), large(10_000));
-    // Sixteen runs of the few together take about as long as one of the many. So a busy moment of
-    // the machine is as likely to be in the one as in the other, and the shortest of each counts.
-    let mut shortest = [Duration::MAX; 2];
-    for _ in 0..10 {
-        shortest[0] = shortest[0].min((0..16).map(|_| time(&few)).sum());
-        shortest[1] = shortest[1].min(time(&many));
-    }
-    let [sixteen_times_few, many] = shortest;
-    let times = 16.0 * many.as_secs_f64() / sixteen_times_few.as_secs_f64();
-    // It was 18 to 21. With one lookup that goes through a whole list for each File it was 33 to 66.
-    assert!(times < 30.0, "{times:.1} times as long");
+    // Sixteen runs of the few together take about as long as one of the many, right after them. So
+    // a busy machine slows both alike, and the middle one of the ratios leaves out the odd ones.
+    let ratio = |_| {
+        let sixteen_times_few: Duration = (0..16).map(|_| time(&few)).sum();
+        16.0 * time(&many).as_secs_f64() / sixteen_times_few.as_secs_f64()
+    };
+    let mut ratios: Vec<f64> = (0..11).map(ratio).collect();
+    ratios.sort_by(f64::total_cmp);
+    let times = ratios[5];
+    assert!(times < 28.0, "{times:.1} times as long");
 }
