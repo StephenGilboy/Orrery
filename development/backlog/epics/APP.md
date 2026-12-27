@@ -25,6 +25,7 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [APP-0016](../stories/APP-0016-problems-where-they-matter.md) | Problems only where they matter | APP-0015 |
 | [APP-0017](../stories/APP-0017-files-and-functions-you-can-tell-apart.md) | Files and functions that you can tell apart | APP-0016 |
 | [APP-0018](../stories/APP-0018-fold-the-changes.md) | Fold the changes | APP-0017 |
+| [APP-0026](../stories/APP-0026-a-click-opens-what-is-folded.md) | A click on the map opens what is folded | APP-0018 |
 
 ## Later chunks
 
