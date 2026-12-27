@@ -10,9 +10,11 @@ model_tier: top
 paths:
   - "crates/app/**"
   - "crates/core/src/map/**"
+  - "crates/core/src/world/**"
   - "crates/core/tests/**"
   - "crates/service/src/api/**"
   - "crates/service/src/open/**"
+  - "crates/service/src/lib.rs"
   - "crates/service/tests/**"
   - "crates/service/examples/**"
   - "development/architecture.md"
@@ -24,8 +26,8 @@ depends_on: [APP-0020]
 decisions: [D-73, D-97, D-108, D-111, D-117, D-118, D-130, D-136, D-138, D-148, D-150, D-152, D-158]
 blocked_by_oq: []
 acceptance:
-  - "Opening a Pull request shows the System; the current Step's pins are filled, and moving the Marker changes only that, where the diff is and the mark in it; nothing is selected"
-  - "Going into a File or a Function of the current Step brings its lines to the top of the diff: a click, Return or a reader's press opens it if it is folded, as D-152 says, and going out with Escape, 0 or a button of the way there opens nothing; selecting with the arrows does neither; Next change and Previous change go to the change's Function on the map"
+  - "Opening a Pull request shows the System; the current Step's pins are filled, and moving the Marker changes only that, where the diff is and the mark in it; what you selected stays, and nothing is selected for you"
+  - "Going into a File or a Function of the current Step brings its lines to the top of the diff: going in by a click, Return or a reader's press opens it if it is folded, as D-152 says, and going out, to what you are in or what is around it, opens nothing; selecting with the arrows does neither; Next change and Previous change go to the change's Function on the map"
   - "Going into a changed File or Function of another Step moves neither the Marker nor the diff; the line under the map says which Step it is in and has a button, Go to step N, that goes there, and then its lines come to the top while the map stays"
   - "Space folds a changed Function of the current Step, the selected one or the one you are in, and opens it again, and so does an arrow in the diff for a change or a File; its pin is grey meanwhile, and that of its File and Application only if nothing of the Step in there is open"
   - "The line under the map says for the selected thing, or else for the one you are in, in words, its kind, its full name and what happened to it, and for an Application or a File what is left out of it"
