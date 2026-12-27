@@ -12,10 +12,17 @@ use super::things::Stands;
 use crate::look::words::{after_a_name, function};
 use crate::panels::letters::told;
 
-/// Where you are: in the System, and in these things.
-pub(super) fn way(system: &str, things: impl Iterator<Item = String>) -> String {
+/// Of a thing that the shown Commit lacks.
+pub(super) const NOT_HERE: &str = "not in this version";
+
+/// Where you are: in the System, and in these things. The last one may be lacking.
+pub(super) fn way(system: &str, things: impl Iterator<Item = String>, is_lacking: bool) -> String {
     let things = things.map(|name| format!(" › {}", start(&name)));
-    format!("You are in {}{}", start(system), things.collect::<String>())
+    let mut way = format!("You are in {}{}", start(system), things.collect::<String>());
+    if is_lacking {
+        way = format!("{way}, {NOT_HERE}");
+    }
+    way
 }
 
 /// What a reader hears of a thing: what it is, what happened to it, and what else others see on the
@@ -32,7 +39,7 @@ pub(super) fn thing(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> String {
         parts.push("folded".to_owned());
     }
     if stands.is_lacking(side) {
-        parts.push("not in this version".to_owned());
+        parts.push(NOT_HERE.to_owned());
     }
     parts.join(", ")
 }

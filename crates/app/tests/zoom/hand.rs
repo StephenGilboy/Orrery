@@ -22,6 +22,8 @@ pub struct Hand {
     pub pane: Vec2,
     /// Whether a row stands above the map and a column to its left, with a button in each.
     pub has_more: bool,
+    /// Whether the way there stands above it.
+    pub has_way: bool,
     pub time: f64,
     context: Context,
     output: Output,
@@ -46,6 +48,7 @@ impl Hand {
             zoom,
             pane,
             has_more: false,
+            has_way: false,
             time: 10.0,
             context,
             output: Output::default(),
@@ -64,11 +67,19 @@ impl Hand {
             focused: true,
             ..RawInput::default()
         };
-        let (zoom, has_more) = (&mut self.zoom, self.has_more);
+        let (zoom, has_more, has_way) = (&mut self.zoom, self.has_more, self.has_way);
         let mut pressed = Pressed::default();
         let mut output = self.context.run_ui(input, |ui| {
             if !has_more {
+                let on_way = if has_way {
+                    zoom.show_way(ui)
+                } else {
+                    Pressed::default()
+                };
                 pressed = zoom.show(ui, &BTreeSet::new());
+                if on_way != Pressed::default() {
+                    pressed = on_way;
+                }
                 return;
             }
             let row = Vec2::new(ui.available_width(), MORE);
