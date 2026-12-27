@@ -2,13 +2,13 @@
 
 A click is for reading: what you click on the map is open in the diff, with its lines in view.
 
-**A Function** of the current Step that is folded opens, with its File if that is folded too, and its first line comes to the top. Every other change stays as it is, folded or not, also those in the same File.
+**A Function** of the current Step that is folded opens, with its File if that is folded too, and its first line comes to the top. Every other change stays as it was by itself. So if you folded the File with everything in it open, its other changes are open again with it, as with Space, and after `Fold all` they stay folded.
 
 **A File** of the current Step that is folded opens, and its path comes to the top. Its changes are folded or open as they were, so after `Fold all` you see the list of them. If its only change is `All of this file`, its lines are there, since the two fold as one.
 
 **Return** does the same with what is selected, so that it can be done without a mouse. A click or Return on what is open folds nothing. Space folds a Function and opens it again, as before.
 
-**The arrows, Page Up and Page Down** select and open nothing. The row of a folded Function comes to the top, or the path of its File. You pass over many Blocks on the way to one, and each would undo what you folded.
+**The arrows, Page Up and Page Down** move the selection and open nothing. The row of a folded Function comes to the top, or the path of its File. You pass over many Blocks on the way to one, and each would undo what you folded.
 
 **A Package, or a Block of another Step**, opens nothing when it is clicked. Return or a double click on a File or a Function of another Step goes there, where everything is open.
 

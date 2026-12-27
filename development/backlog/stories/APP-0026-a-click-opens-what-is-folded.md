@@ -21,9 +21,9 @@ blocked_by_oq: []
 acceptance:
   - "A click on a folded Function of the current Step on the map selects it, opens its change, and its File if that is folded, and brings its first line to the top of the diff. The map and the bar say that it is open"
   - "A click on a File of the current Step that is folded opens the File and brings its path to the top. Its changes are folded or open as they were; one whose only change is All of this file shows its lines"
-  - "Return does the same as the click with what is selected. Every other change and File stays as it was, and a click on what is open folds nothing"
-  - "The arrow keys, Page Up and Page Down on the map select and open nothing, and neither does a click on a Package or on a Block of another Step"
-  - "Space folds what a click opened, and opens it again, as before"
+  - "Return does the same as the click with what is selected. Every other change and File stays folded or open by itself as it was, and a click on what is open folds nothing"
+  - "Moving the selection on the map with the arrow keys, Page Up or Page Down opens nothing, and neither does a click on a Package or on a Block of another Step"
+  - "Space folds a Function that a click opened, and opens it again, as before"
   - "With Whole file on, the diff goes to the first line of what was opened once its lines are read"
 tasks:
   - "The click, from the map to the diff"
