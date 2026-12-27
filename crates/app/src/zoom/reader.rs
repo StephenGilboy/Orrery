@@ -2,22 +2,34 @@
 //! that floor (D-149).
 
 use egui::accesskit::{self, Role};
-use egui::{Rect, Response, Ui, UiBuilder, WidgetInfo};
-use service::world::{FLOOR_DEPTH, FLOOR_WIDTH, World};
+use egui::{Id, Rect, Response, Ui, UiBuilder, WidgetInfo};
+use service::api::queries::Side;
+use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, World};
 
 use super::camera::{Camera, Lie, Pane, rounded};
 use super::here::Way;
 use super::names::Names;
-use super::things::on_the_system;
+use super::pins::Pins;
+use super::things::{Stands, on_the_system};
 use super::{outline, words};
+
+/// What a reader is told of.
+pub(super) struct Told<'a> {
+    pub(super) world: &'a World,
+    /// The System's name.
+    pub(super) system: &'a str,
+    pub(super) names: &'a Names,
+    /// The Commit that is shown.
+    pub(super) side: Side,
+    pub(super) selected: Option<&'a BlockId>,
+    pub(super) pins: Pins<'a>,
+}
 
 /// Says what the map shows, whether or not the pane has room to show it.
 pub(super) fn tell(
     ui: &mut Ui,
     map: &Response,
-    world: &World,
-    system: &str,
-    names: &Names,
+    told: &Told<'_>,
     camera: &Camera,
     pane: Option<Pane>,
 ) {
@@ -27,37 +39,63 @@ pub(super) fn tell(
         return;
     }
     let in_pane = pane.unwrap_or_else(|| Pane::without_room(map.rect));
-    let Some(way) = Way::to(world, camera, &in_pane) else {
+    let Some(way) = Way::to(told.world, camera, &in_pane) else {
         return;
     };
-    let here = way.here(world, &in_pane);
-    let mut text = |name: &str, words: String, place: Rect| {
+    let here = way.here(told.world, &in_pane);
+    let mut part = |name: (&str, usize), role, place: Option<Rect>| {
         let part = UiBuilder::new()
             .id_salt(name)
             .max_rect(map.rect)
             .accessibility_parent(map.id)
-            .accessibility_role(Role::Label);
+            .accessibility_role(role);
         let id = ui.new_child(part).unique_id();
-        ui.ctx().accesskit_node_builder(id, |node| {
-            // A reader says the value of a text, and not its label.
-            node.set_value(words);
-            node.set_bounds(bounds(place));
+        map.ctx.accesskit_node_builder(id, |node| {
+            node.set_bounds(bounds(place.unwrap_or(map.rect)));
         });
+        id
     };
-    let around = here.way.iter().map(|stands| names.on_the_way(*stands));
-    text("way", words::way(system, around), map.rect);
-    let is_empty = match here.thing() {
-        None => on_the_system(world).is_empty(),
-        Some(thing) => thing.inside().is_empty(),
+    // A reader says the value of a text, and not its label.
+    let say = |id: Id, words: String| {
+        map.ctx
+            .accesskit_node_builder(id, |node| node.set_value(words));
     };
-    if is_empty {
+    let mut active = part(("way", 0), Role::Label, None);
+    let names = here.way.iter().map(|it| told.names.on_the_way(*it));
+    say(active, words::way(told.system, names));
+    let on = match here.thing() {
+        None => on_the_system(told.world),
+        Some(thing) => thing.inside(),
+    };
+    if on.is_empty() {
         let place = pane.and_then(|pane| in_view(&pane, here.lie));
-        text(
-            "empty",
-            words::on_empty(here.thing()),
-            place.unwrap_or(map.rect),
-        );
+        let line = part(("empty", 0), Role::Label, place);
+        say(line, words::on_empty(here.thing()));
     }
+    for (i, thing) in on.into_iter().enumerate() {
+        let place = pane.map(|pane| around(&pane, here.lie, thing));
+        let item = part(("thing", i), Role::ListBoxOption, place);
+        let is_selected = told.selected == Some(&thing.thing().id);
+        if is_selected {
+            active = item;
+        }
+        map.ctx.accesskit_node_builder(item, |node| {
+            node.set_label(words::thing(thing, told.side, &told.pins));
+            node.set_selected(is_selected);
+        });
+    }
+    map.ctx.accesskit_node_builder(map.id, |node| {
+        node.set_active_descendant(active.accesskit_id());
+    });
+}
+
+/// Around the solid of a thing on a floor that lies so.
+fn around(pane: &Pane, lie: Lie, thing: Stands<'_>) -> Rect {
+    let place = thing.thing().place;
+    let corners = outline::of_top(thing).into_iter().flat_map(|part| {
+        [0.0, place.height].map(|up| rounded(lie.on_thing(pane, place, part, up)))
+    });
+    Rect::from_points(&corners.collect::<Vec<_>>())
 }
 
 /// Around what is in the pane of a floor that lies so.

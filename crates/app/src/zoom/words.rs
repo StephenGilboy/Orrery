@@ -1,16 +1,99 @@
 //! What the map says in words of our own (D-149). `development/design/pull-request-view.md` lists
 //! them.
 
-use service::world::LeftOut;
+use service::api::StepNumber;
+use service::api::queries::Side;
+use service::map::FunctionEdit;
+use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
 
 use super::names::LETTERS;
+use super::pins::{Look, Pins};
 use super::things::Stands;
+use crate::look::words::{after_a_name, function};
 use crate::panels::letters::told;
 
 /// Where you are: in the System, and in these things.
 pub(super) fn way(system: &str, things: impl Iterator<Item = String>) -> String {
     let things = things.map(|name| format!(" › {}", start(&name)));
     format!("You are in {}{}", start(system), things.collect::<String>())
+}
+
+/// What a reader hears of a thing: what it is, what happened to it, and what else others see on the
+/// map with this Commit shown.
+pub(super) fn thing(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> String {
+    let thing = stands.thing();
+    let mut parts = vec![kind_and_name(stands)];
+    parts.extend(what_happened(stands));
+    parts.extend(match pins.look(&thing.id, &thing.steps) {
+        Look::Other => steps(&thing.steps),
+        Look::Current | Look::LeftOut => Some("in this step".to_owned()),
+    });
+    if pins.look(&thing.id, &thing.steps) == Look::LeftOut {
+        parts.push("folded".to_owned());
+    }
+    if stands.is_lacking(side) {
+        parts.push("not in this version".to_owned());
+    }
+    parts.join(", ")
+}
+
+/// The kind says as much as the name of the shared packages and the root do.
+fn kind_and_name(stands: Stands<'_>) -> String {
+    let (kind, name) = match stands {
+        Stands::Group(group) => match group.kind {
+            GroupKind::Application => ("application", group.name.as_str()),
+            GroupKind::Library => ("library", group.name.as_str()),
+            GroupKind::Alone => ("package", group.name.as_str()),
+            GroupKind::Shared => return "shared packages".to_owned(),
+            GroupKind::Root => return "root".to_owned(),
+        },
+        Stands::File(file) => {
+            let kind = match file.kind {
+                Kind::Code => "file of code",
+                Kind::Tests => "file of tests",
+                Kind::PaperTrail => "document",
+            };
+            (kind, file.path.as_str())
+        }
+        Stands::Function(function) => {
+            let kind = if function.is_test { "test" } else { "function" };
+            (kind, function.name.as_str())
+        }
+    };
+    format!("{kind} {}", start(name))
+}
+
+/// None if nothing did, or if nobody can say what: of a File that is no longer text only the base
+/// has the Functions (D-140).
+fn what_happened(stands: Stands<'_>) -> Option<String> {
+    let thing = stands.thing();
+    let is_group = matches!(stands, Stands::Group(_));
+    let words = match (thing.presence, thing.changed) {
+        (Presence::OnlyBase | Presence::OnlyHead, Changed::Nothing) if !is_group => return None,
+        (Presence::OnlyHead, _) => "new",
+        (Presence::OnlyBase, _) => "removed",
+        (Presence::InBoth, Changed::Nothing) => return None,
+        (Presence::InBoth, Changed::Code) if !is_group => {
+            return Some(after_a_name(function(FunctionEdit::Body)));
+        }
+        (Presence::InBoth, _) => match stands {
+            Stands::Function(it) if !it.is_test => {
+                return Some(after_a_name(function(FunctionEdit::DocOnly)));
+            }
+            _ => "changed",
+        },
+    };
+    Some(words.to_owned())
+}
+
+/// The Steps that you aren't in. None if there are none.
+fn steps(steps: &[StepNumber]) -> Option<String> {
+    let numbers: Vec<_> = steps.iter().map(ToString::to_string).collect();
+    match numbers.as_slice() {
+        [] => None,
+        [one] => Some(format!("in step {one}")),
+        [first @ .., last] => Some(format!("in steps {} and {last}", first.join(", "))),
+    }
 }
 
 /// The start of a name, with the number of each character that can't be seen (D-95).

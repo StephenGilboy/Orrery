@@ -147,6 +147,12 @@ impl Lie {
         ]
     }
 
+    /// Where a point of a thing on it is on screen, given in parts of its sides, at this height.
+    pub(super) fn on_thing(self, pane: &Pane, thing: Place, [x, y]: Point, up: f64) -> Point {
+        let (x, y) = (thing.x + x * thing.width, thing.y + y * thing.depth);
+        self.at(pane, [x, y, up])
+    }
+
     /// Whether the middle of the pane is on the ground of a thing on it.
     pub(super) fn is_over(self, thing: Place) -> bool {
         let is_in = |at: f64, from: f64, length: f64| (from..=from + length).contains(&at);

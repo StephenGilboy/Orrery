@@ -2,12 +2,13 @@
 //! takes.
 //!
 //! ```text
-//! zoom CHECKOUT COMMIT EMPTY_FOLDER frames|moving|window [THING [SIZE]]
+//! zoom CHECKOUT COMMIT EMPTY_FOLDER frames|told|moving|window [THING [SIZE]]
 //! ```
 //!
 //! `frames` draws without a window and leaves out what the graphics card and its driver do.
-//! `moving` does the same while the camera goes from there to half as near and back, over and over,
-//! 60 frames each way.
+//! `told` does the same for someone with a screen reader, who is told of all things on that floor.
+//! `moving` does it without one, while the camera goes from there to half as near and back, over
+//! and over, 60 frames each way.
 //! `window` opens one, draws without a rest for as long as it is open, and measures all of a frame
 //! but the wait for the screen. What is kept of the checkout goes into the folder, and not where
 //! the app keeps it. THING is an id such as `group:named:fermata`, and the System without one. It
@@ -53,10 +54,11 @@ fn main() -> Result<(), String> {
     };
     let zoom = open(checkout, commit, data, thing.clone(), size)?;
     match how {
-        "frames" => frames(zoom, None),
-        "moving" => frames(zoom, Some((thing, size))),
+        "frames" => frames(zoom, None, false),
+        "told" => frames(zoom, None, true),
+        "moving" => frames(zoom, Some((thing, size)), false),
         "window" => window(zoom)?,
-        _ => return Err(missing(&["frames, moving or window"])),
+        _ => return Err(missing(&["frames, told, moving or window"])),
     }
     Ok(())
 }
@@ -65,7 +67,7 @@ fn main() -> Result<(), String> {
 fn missing(what: &[&str]) -> String {
     let what = what.join(", ");
     format!(
-        "missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER frames|moving|window [THING [SIZE]]"
+        "missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER frames|told|moving|window [THING [SIZE]]"
     )
 }
 
@@ -100,7 +102,8 @@ fn open(
     service
         .open_pull_request(&head.map_err(text)?)
         .map_err(text)?;
-    let name = Path::new(checkout).file_name().unwrap_or_default();
+    let folder = Path::new(checkout).canonicalize().map_err(text)?;
+    let name = folder.file_name().unwrap_or_default();
     let name = name.to_string_lossy();
     let world = service.world().map_err(text)?.world;
     println!("{}", count(&world));
@@ -124,9 +127,13 @@ fn count(world: &World) -> String {
     )
 }
 
-/// Measures frames that stand still, or that move in front of this thing from this size.
-fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>) {
+/// Measures frames that stand still, or that move in front of this thing from this size, with a
+/// screen reader or without.
+fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>, is_told: bool) {
     let context = Context::default();
+    if is_told {
+        context.enable_accesskit();
+    }
     context.set_fonts(look::fonts());
     let mut input = RawInput {
         screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, PANE)),
@@ -135,7 +142,7 @@ fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>) {
     let viewport = input.viewports.entry(input.viewport_id).or_default();
     viewport.native_pixels_per_point = Some(PIXELS_PER_POINT);
     let mut times = [vec![], vec![], vec![]];
-    let (mut corners, mut rows) = (0, 0);
+    let (mut corners, mut rows, mut told) = (0, 0, 0);
     for frame in 0..FIRST + FRAMES {
         if let Some((thing, size)) = &moving {
             let way = (frame % (2 * WAY)).abs_diff(WAY) as f64 / WAY as f64;
@@ -147,6 +154,8 @@ fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>) {
         let start = Instant::now();
         let mut output = context.run_ui(input.clone(), |ui| zoom.show(ui, &BTreeSet::new()));
         let shown = start.elapsed();
+        let tree = output.platform_output.accesskit_update.as_ref();
+        told = tree.map_or(0, |tree| tree.nodes.len());
         let shapes = std::mem::take(&mut output.shapes);
         let is_text = |it: &&ClippedShape| matches!(it.shape, Shape::Text(_));
         rows = shapes.iter().filter(is_text).count();
@@ -158,7 +167,7 @@ fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>) {
             times.push(took);
         }
     }
-    println!("{corners} corners of triangles, {rows} rows of letters");
+    println!("{corners} corners of triangles, {rows} rows of letters, {told} nodes for a reader");
     for (what, times) in ["shapes", "triangles", "both"].iter().zip(times) {
         println!("{what}: {}", summary(times));
     }
