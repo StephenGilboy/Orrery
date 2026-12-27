@@ -8,8 +8,9 @@ use super::diff::{Pressed, SIZE};
 use super::draw::{self, Look, fit, plain, write};
 use super::letters::{Letters, told_start};
 use super::scroll::ROW;
+use super::words::Named;
 use super::{DiffPane, Read, words};
-use crate::look;
+use crate::look::{self, pictures};
 
 /// What stays free at the sides, above it and below it.
 const SIDE: f32 = 12.0;
@@ -96,13 +97,13 @@ pub(super) fn show(
     if has_choice {
         let row = Rect::from_min_size(pos2(inside.min.x, top), vec2(inside.width(), ROW));
         // Each has an id of its own, so that the first is said also where the second stood (D-118).
-        if let Some([name, said]) = choice.only_name() {
-            let id = write_name(&mut part(ui, row, "name"), letters, name, said);
+        if let Some(named) = choice.only_name() {
+            let id = write_name(&mut part(ui, row, "name"), letters, named);
             ui.ctx().accesskit_node_builder(id, |node| {
                 node.set_live(Live::Polite);
             });
-        } else if let Some(name) = diff.selected.as_ref().and_then(|id| choice.name_of(id)) {
-            write_name(&mut part(ui, row, "selected"), letters, name, "");
+        } else if let Some(named) = diff.selected.as_ref().and_then(|id| choice.name_of(id)) {
+            write_name(&mut part(ui, row, "selected"), letters, named);
         }
         top += ROW + GAP;
     }
@@ -112,9 +113,22 @@ pub(super) fn show(
 /// What two texts together can be wider than each by itself, since egui rounds both.
 const ROUNDED: f32 = 1.0;
 
-/// A name in the letters and colours of its own row (D-112), with what is said of it. Gives the
-/// id of its text.
-fn write_name(ui: &mut Ui, letters: &mut Letters, name: &str, said: &str) -> Id {
+/// A name in the letters and colours of its own row (D-112), after its picture and with what is
+/// said of it. Gives the id of its text.
+fn write_name(ui: &mut Ui, letters: &mut Letters, named: &Named) -> Id {
+    let Named {
+        picture,
+        name,
+        said,
+    } = named;
+    let row = ui.max_rect();
+    draw::picture(
+        ui,
+        *picture,
+        row.min + vec2(0.0, (ROW - pictures::SIZE) / 2.0),
+    );
+    let beside = row.with_min_x(row.min.x + draw::BESIDE_PICTURE);
+    let ui = &mut ui.new_child(UiBuilder::new().max_rect(beside));
     let width = ui.available_width();
     let said_job = plain(said, look::code(SIZE), look::SECONDARY_TEXT);
     let left = width - ui.painter().layout_job(said_job).size().x - ROUNDED;
@@ -125,7 +139,7 @@ fn write_name(ui: &mut Ui, letters: &mut Letters, name: &str, said: &str) -> Id 
     let line = write(
         ui,
         fit(job, width, 1),
-        &format!("{}{said}", told_start(name)),
+        &format!("{} {}{said}", picture.name(), told_start(name)),
     );
     line.id
 }

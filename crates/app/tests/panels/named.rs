@@ -15,9 +15,19 @@ fn four() -> Making {
 const NAMES: [&str; 4] = [
     "Claims::one_0",
     "Claims::one_1",
-    "routed.rs, outside any function",
+    "routed.rs, rest of the file",
     "whole.rs, all of this file",
 ];
+
+/// The same in the tree.
+fn told(name: &str) -> String {
+    let what = if name.contains(".rs") {
+        "file"
+    } else {
+        "function"
+    };
+    format!("{what} {name}")
+}
 
 impl Window {
     /// What stands in the row, which is between the last buttons and the diff. A text there is in
@@ -67,7 +77,7 @@ fn next_change_names_each_in_the_words_of_its_own_row_at_once() {
         // It is the one to come, while the lines of the one before are still there.
         assert_eq!(window.sentence(), READING);
         assert_eq!(window.name().as_deref(), Some(name));
-        assert!(window.tells(name), "{name}: {:?}", window.diff());
+        assert!(window.tells(&told(name)), "{name}: {:?}", window.diff());
         window.serve_diff(&making);
         assert_eq!(window.sentence(), "Showing 1 of 4 changes");
         assert_eq!(window.name().as_deref(), Some(name));
@@ -142,7 +152,7 @@ mod selected {
             ] {
                 window.select_on_map(Some(block));
                 assert_eq!(window.name().as_deref(), Some(name));
-                assert!(window.tells(name));
+                assert!(window.tells(&told(name)));
             }
             // A File and a Function of Step 2, and what is in no Step, as a Package.
             let other = file("tests/other.rs");
@@ -179,7 +189,7 @@ mod selected {
             let mut nodes = window.harness.root().children_recursive();
             let row = window.row();
             let is_it = |node: &Node<'_>| {
-                node.value().as_deref() == Some(NAMES[0]) && row.contains(node.rect().center())
+                node.value() == Some(told(NAMES[0])) && row.contains(node.rect().center())
             };
             nodes.find(is_it).unwrap().accesskit_node().id()
         };
@@ -237,7 +247,7 @@ mod selected {
         assert_eq!(window.color_of(&name), look::TEXT);
         let room = window.row().shrink2(egui::vec2(12.0, 0.0));
         assert!(room.contains_rect(window.place_of(&name)));
-        assert!(window.tells(&at), "the tree has all of it");
+        assert!(window.tells(&told(&at)), "the tree has all of it");
     }
 
     #[test]
@@ -311,7 +321,7 @@ fn a_long_name_loses_its_start_and_what_is_said_of_a_file_is_whole() {
         assert!(room.max.x - place.max.x < 8.0, "{place} in {room}");
         // The tree has all of it.
         let whole = format!("start{long}{}", end.trim_start_matches('x'));
-        assert!(window.tells(&whole));
+        assert!(window.tells(&told(&whole)));
     }
 }
 
@@ -356,9 +366,9 @@ mod security {
         assert!(window.row().contains_rect(place) && place.height() < 18.0);
         let told = window.told().into_iter();
         let told = told
-            .filter(|told| told.starts_with("xx"))
+            .filter(|told| told.starts_with("function xx"))
             .map(|told| told.len());
-        assert!(told.max().unwrap() < 10_010);
+        assert!(told.max().unwrap() < 10_020);
     }
 
     /// Its colour tells that all of it is a name.

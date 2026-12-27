@@ -451,7 +451,8 @@ mod security {
             let first = window.checkbox(&window.boxes()[0].0.clone()).rect();
             assert_eq!(first.height(), 2.0 * ROW, "{name:?}");
             let row = window.row_at(first.min.y + ROW / 2.0);
-            let pieces = row[..row.len() - 1].iter().map(|(text, _)| text.as_str());
+            let pieces = row.iter().map(|(text, _)| text.as_str());
+            let pieces = pieces.filter(|text| *text != "+1 −1");
             let shown = name
                 .replace('\n', "[U+000A]")
                 .replace('\u{202e}', "[U+202E]")

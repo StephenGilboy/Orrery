@@ -1,5 +1,8 @@
 //! Fonts and colours: the one table of both, from `development/design/pull-request-view.md`.
 
+pub mod pictures;
+pub(crate) mod words;
+
 use std::sync::Arc;
 
 use egui::{Color32, FontData, FontDefinitions, FontFamily, FontId};
@@ -54,6 +57,13 @@ pub const ADDED_TEXT: Color32 = Color32::from_rgb(0x0C, 0x5A, 0x2A);
 pub const REMOVED: Color32 = Color32::from_rgb(0xFB, 0xE3, 0xDF);
 /// The text of a removed line.
 pub const REMOVED_TEXT: Color32 = Color32::from_rgb(0x8A, 0x1C, 0x0E);
+
+/// The page of a File.
+pub const FILE: Color32 = Color32::from_rgb(0xD6, 0xE0, 0xEC);
+/// Its folded corner.
+pub const FILE_CORNER: Color32 = Color32::from_rgb(0x9A, 0xA1, 0xAA);
+/// The block of a Function.
+pub const FUNCTION: Color32 = Color32::from_rgb(0x2A, 0x9D, 0x8F);
 
 const TITLES: &str = "titles";
 const SEMIBOLD: &str = "semibold";

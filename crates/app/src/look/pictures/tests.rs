@@ -1,0 +1,139 @@
+use egui::vec2;
+
+use super::*;
+
+const KINDS: [Kind; 3] = [Kind::Code, Kind::Tests, Kind::PaperTrail];
+
+/// Every picture there is.
+fn all() -> Vec<Picture> {
+    let of = |is_gone| {
+        let pages = KINDS.map(|kind| Picture::Page { kind, is_gone });
+        pages.into_iter().chain([Picture::Block { is_gone }])
+    };
+    [false, true].into_iter().flat_map(of).collect()
+}
+
+/// The points of each shape, with its fill and its line.
+fn drawn(shapes: &[Shape]) -> Vec<(Vec<Pos2>, Color32, Stroke)> {
+    let stroke = |of: &egui::epaint::PathStroke| match of.color {
+        egui::epaint::ColorMode::Solid(color) => Stroke::new(of.width, color),
+        egui::epaint::ColorMode::UV(_) => panic!("a colour that changes along the line"),
+    };
+    let its = shapes.iter().map(|shape| match shape {
+        Shape::Path(path) => (path.points.clone(), path.fill, stroke(&path.stroke)),
+        Shape::LineSegment { points, stroke } => (points.to_vec(), Color32::TRANSPARENT, *stroke),
+        other => panic!("{other:?}"),
+    });
+    its.collect()
+}
+
+fn level(picture: Picture) -> Vec<(Vec<Pos2>, Color32, Stroke)> {
+    drawn(&picture.shapes(Pos2::ZERO, vec2(SIZE, 0.0), vec2(0.0, SIZE)))
+}
+
+#[test]
+fn a_file_and_a_function_have_the_picture_of_what_happened_to_them() {
+    let from = service::api::RepoPath::new("a").unwrap();
+    for kind in KINDS {
+        for (status, is_gone) in [
+            (FileStatus::Added, false),
+            (FileStatus::Modified, false),
+            (FileStatus::Renamed { from: from.clone() }, false),
+            (FileStatus::Deleted, true),
+        ] {
+            let expected = Picture::Page { kind, is_gone };
+            assert_eq!(Picture::of_file(kind, &status), expected);
+            assert_eq!(expected.name(), "file");
+        }
+    }
+    for (edit, is_gone) in [
+        (FunctionEdit::Added, false),
+        (FunctionEdit::Signature, false),
+        (FunctionEdit::Body, false),
+        (FunctionEdit::DocOnly, false),
+        (FunctionEdit::Removed, true),
+    ] {
+        let expected = Picture::Block { is_gone };
+        assert_eq!(Picture::of_function(edit), expected);
+        assert_eq!(expected.name(), "function");
+    }
+}
+
+/// The points alone, without any colour.
+#[test]
+fn no_two_have_the_same_shapes() {
+    let points = |picture| {
+        let its = level(picture).into_iter();
+        its.map(|(points, ..)| points).collect::<Vec<_>>()
+    };
+    let all = all();
+    for (i, one) in all.iter().enumerate() {
+        for other in &all[..i] {
+            assert_ne!(points(*one), points(*other), "{one:?} and {other:?}");
+        }
+    }
+}
+
+#[test]
+fn only_what_is_gone_has_dashes_and_no_fill() {
+    for picture in all() {
+        let (Picture::Page { is_gone, .. } | Picture::Block { is_gone }) = picture;
+        let its = level(picture);
+        let has_fill = its
+            .iter()
+            .any(|(_, fill, _)| [FILE, FUNCTION, FILE_CORNER].contains(fill));
+        assert_eq!(has_fill, !is_gone, "{picture:?}");
+        let short = its.iter().filter(|(points, ..)| {
+            points.len() == 2 && points[0].distance(points[1]) < DASH[0] + 0.01
+        });
+        assert_eq!(short.count() > 5, is_gone, "{picture:?}");
+    }
+}
+
+#[test]
+fn each_keeps_to_its_square_also_on_a_slanted_floor() {
+    let corner = pos2(100.0, 50.0);
+    for (right, down) in [
+        (vec2(16.0, 0.0), vec2(0.0, 16.0)),
+        (vec2(64.0, 0.0), vec2(-12.8, 51.2)),
+        (vec2(8.0, 2.0), vec2(-3.0, 6.0)),
+    ] {
+        let area = right.x * down.y - right.y * down.x;
+        for picture in all() {
+            let its = drawn(&picture.shapes(corner, right, down));
+            for (points, _, stroke) in its {
+                // As thick as on a level one of this size.
+                assert!(stroke.width <= 1.61 * right.length() / SIZE, "{picture:?}");
+                for at in points {
+                    let its = at - corner;
+                    let x = (its.x * down.y - its.y * down.x) / area;
+                    let y = (its.y * right.x - its.x * right.y) / area;
+                    let is_in = |part: f32| (-0.001..=1.001).contains(&part);
+                    assert!(is_in(x) && is_in(y), "{picture:?}: {x} {y}");
+                }
+            }
+        }
+    }
+}
+
+/// It means that something was changed, and none of these says that.
+#[test]
+fn none_has_the_orange_of_a_change() {
+    let ours = [
+        FILE,
+        FILE_CORNER,
+        FUNCTION,
+        SECONDARY_TEXT,
+        Color32::WHITE,
+        Color32::TRANSPARENT,
+    ];
+    for picture in all() {
+        for (_, fill, stroke) in level(picture) {
+            assert!(ours.contains(&fill), "{picture:?}");
+            assert!(
+                stroke.is_empty() || ours.contains(&stroke.color),
+                "{picture:?}"
+            );
+        }
+    }
+}

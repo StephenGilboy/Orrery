@@ -29,7 +29,7 @@ use service::api::queries::{ReadError, StepDiff};
 use service::api::{DiffGaps, PullRequestId, PullRequestState, StateError};
 use service::map::BlockId;
 
-use answers::{CALLS, Made, Making, pull_request_565};
+use answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565};
 use changes::{after, step, wanted};
 
 /// The window of the design page.
@@ -1380,7 +1380,7 @@ mod the_diff_pane {
         let window = window_with(&making);
         let expected = [
             "Showing all 2 changes",
-            "src/a.rs",
+            "file src/a.rs",
             " // 2",
             " // 3",
             " // 4",
@@ -1397,7 +1397,7 @@ mod the_diff_pane {
             " // 14",
             " // 15",
             " // 16",
-            "src/b.rs",
+            "file src/b.rs",
             " // 1",
             "+more",
         ];
@@ -1444,13 +1444,19 @@ mod the_diff_pane {
         let fits = window_with(&adding(&[&line])).diff();
         assert_eq!(fits.len(), 4, "the path, its change and two lines");
         let more = window_with(&adding(&[&format!("{line}x")])).diff();
-        assert_eq!(more, ["src/lib.rs", "All of this file, +1 −0", missing]);
+        assert_eq!(
+            more,
+            ["file src/lib.rs", "All of this file, +1 −0", missing]
+        );
         // As many letters, but one of them has two bytes.
         let more = window_with(&adding(&[&format!("{}é", &line[1..])])).diff();
-        assert_eq!(more, ["src/lib.rs", "All of this file, +1 −0", missing]);
-        // The name of a Function counts too: 3 here, and 16 more. So do the lines around it, of
-        // which the last is below the pane.
-        let line = &line[..10_000_000 - 10 - (3 + 16) - (10 + 16) - 16 - (1 + 16)];
+        assert_eq!(
+            more,
+            ["file src/lib.rs", "All of this file, +1 −0", missing]
+        );
+        // The name of a Function counts too, 3 here, and the 16 of what happened to it, and 16
+        // more. So do the lines around it, of which the last is below the pane.
+        let line = &line[..10_000_000 - 10 - (3 + 16 + 16) - (10 + 16) - 16 - (1 + 16)];
         for (more, count) in [("", 4), ("x", 3)] {
             let rows = [" fn one() {", &format!("+{line}{more}"), " }"];
             let made = Made::new("src/lib.rs", 2, &[(1, &rows)]).function("one", "fn one() {");
@@ -1535,7 +1541,7 @@ mod the_diff_pane {
         let first = first_row(&window);
         let top = top(&window);
         assert!(top > BAR + 60.0 && first < top + 5.0, "{first} below {top}");
-        let path = |window: &Window| window.diff().iter().any(|told| told == CALLS);
+        let path = |window: &Window| window.diff().iter().any(|told| told == CALLS_TOLD);
         window.press(Key::ArrowUp);
         assert_eq!(first_row(&window), first);
         assert!(path(&window));
@@ -1568,7 +1574,10 @@ mod the_diff_pane {
         window.read(making.diff(2));
         assert_eq!(window.focused().as_deref(), Some("Diff of Step 2 of 3"));
         assert_eq!(first_row(&window), first);
-        assert_eq!(window.diff()[1], making.diff(2).files[0].path.as_str());
+        assert_eq!(
+            window.diff()[1],
+            format!("file {}", making.diff(2).files[0].path)
+        );
     }
 
     #[test]
@@ -1581,7 +1590,10 @@ mod the_diff_pane {
         window.press(Key::PageDown);
         window.press(Key::ArrowDown);
         window.read(making.diff(2));
-        assert_eq!(window.diff()[1], making.diff(2).files[0].path.as_str());
+        assert_eq!(
+            window.diff()[1],
+            format!("file {}", making.diff(2).files[0].path)
+        );
     }
 
     #[test]

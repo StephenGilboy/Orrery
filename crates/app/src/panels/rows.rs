@@ -12,6 +12,7 @@ use service::api::{ChangeInFile, ChangedPart, DiffLine, LineCount, LineMark, NoH
 use service::map::BlockId;
 
 use super::words;
+use crate::look::words as happened;
 
 /// How many letters of a Step are shown at most, each beyond ASCII counted by its bytes (D-95).
 pub(super) const LETTERS: usize = 10_000_000;
@@ -19,8 +20,6 @@ pub(super) const LETTERS: usize = 10_000_000;
 const LINE: usize = 16;
 /// What a tab is drawn as.
 pub(super) const TAB: &str = "    ";
-/// Between the name of a change and what happened to it.
-pub(super) const BESIDE: &str = "  ";
 
 /// Whatever takes rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +34,8 @@ pub(super) enum Item {
     /// Says that the code of the File couldn't be read in full, and that all its changed lines
     /// are here, if they are.
     InPart { file: usize, has_all_lines: bool },
-    /// The name of a change of a File, and what happened to it.
+    /// The name of a change of a File, and in rows of their own the words for what happened to it.
+    /// Without a name it has the words alone.
     Change { file: usize, change: usize },
     /// A line of a File, in one of its runs.
     Line {
@@ -73,8 +73,13 @@ pub(super) struct Row {
 pub(super) struct Widths {
     /// That of a line, beside its number and its sign.
     pub line: f32,
-    /// That of a change, beside its checkbox and its lines.
+    /// That of the name of a change, beside its picture and its number of lines, and of the words
+    /// where they stand in place of a name.
     pub change: f32,
+    /// That of the words under a name.
+    pub words: f32,
+    /// That of a path and of what is said of its File, beside its picture.
+    pub path: f32,
     /// That of all else.
     pub other: f32,
 }
@@ -115,10 +120,15 @@ impl Rows {
                 rows.push(diff, Item::Space, widths, &mut sizes);
             }
             rows.push(diff, Item::Path(file), widths, &mut sizes);
-            let happened = words::happened(&its.status);
+            let happened = happened::file(&its.status);
             let paths = its.path.as_str().len() + happened.as_ref().map_or(0, String::len);
-            let names = (0..its.changes.len()).map(|change| words::change(&its.changes, change).0);
-            let names: usize = names.map(|name| name.len() + LINE).sum();
+            let names = (0..its.changes.len()).map(|change| words::change(&its.changes, change));
+            // Without a name the words are short, and counted with the line.
+            let names = names.map(|(name, words)| match name {
+                "" => LINE,
+                _ => name.len() + words.len() + LINE,
+            });
+            let names: usize = names.sum();
             // Both sentences count, also where one is left out: which it is goes by what is left.
             let in_part = if its.is_read_in_full {
                 0
@@ -184,13 +194,23 @@ impl Rows {
 
     fn push(&mut self, diff: &StepDiff, item: Item, widths: Widths, sizes: &mut Sizes<'_>) {
         self.items.push((self.starts.len(), item));
+        if let Item::Change { file, change } = item {
+            let changes = diff.files.get(file).map_or(&[][..], |file| &file.changes);
+            let (name, words) = words::change(changes, change);
+            if !name.is_empty() {
+                sizes.wrap(name, 0, widths.change, &mut self.starts);
+                sizes.wrap(words, name.len(), widths.words, &mut self.starts);
+                return;
+            }
+        }
         let width = match item {
             Item::Line { .. } => widths.line,
             Item::Change { .. } => widths.change,
+            Item::Path(_) | Item::Happened(_) | Item::InPart { .. } => widths.path,
             _ => widths.other,
         };
         let text = self.text(diff, item);
-        sizes.wrap(&text, width, &mut self.starts);
+        sizes.wrap(&text, 0, width, &mut self.starts);
     }
 
     /// How many there are.
@@ -290,7 +310,7 @@ impl Rows {
             }
             Item::Happened(file) => {
                 let file = diff.files.get(file);
-                let happened = file.and_then(|file| words::happened(&file.status));
+                let happened = file.and_then(|file| happened::file(&file.status));
                 happened.unwrap_or_default().into()
             }
             Item::InPart { has_all_lines, .. } => words::read_in_part(has_all_lines).into(),
@@ -303,10 +323,8 @@ impl Rows {
                 let Some(file) = diff.files.get(file) else {
                     return "".into();
                 };
-                match words::change(&file.changes, change) {
-                    ("", words) => words.into(),
-                    (name, words) => format!("{name}{BESIDE}{words}").into(),
-                }
+                let (name, words) = words::change(&file.changes, change);
+                format!("{name}{words}").into()
             }
             Item::Missing { added, removed, .. } => words::missing(added, removed).into(),
             Item::Line { file, .. } => {
@@ -446,10 +464,11 @@ impl<'a> Sizes<'a> {
         }
     }
 
-    /// Adds the byte at which each row of the text starts. A row ends after a blank that follows
+    /// Adds the byte at which each row of the text starts, if the text starts at this one of its
+    /// item. A row ends after a blank that follows
     /// a word, or anywhere if it has none. One letter that is wider than a row has its own.
-    fn wrap(&mut self, text: &str, width: f32, starts: &mut Vec<usize>) {
-        starts.push(0);
+    fn wrap(&mut self, text: &str, begins: usize, width: f32, starts: &mut Vec<usize>) {
+        starts.push(begins);
         let mut start = 0;
         let mut used = 0.0;
         // After the last blank, and how wide the row is up to there.
@@ -461,7 +480,7 @@ impl<'a> Sizes<'a> {
             while used + its > width && at > start {
                 let whole = (at, used);
                 let (end, before) = blank.take().filter(|_| !is_blank).unwrap_or(whole);
-                starts.push(end);
+                starts.push(begins + end);
                 start = end;
                 used -= before;
                 has_word = false;

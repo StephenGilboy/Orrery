@@ -2227,7 +2227,7 @@ mod the_selection {
         }
     }
 
-    /// The longest words there are. The design page promises both widths.
+    /// The longest words there are. The design page promises the narrower width.
     #[test]
     fn the_longest_state_is_whole_below_the_map_and_so_is_the_end_of_the_name() {
         let edit = FunctionEdit::Signature;
@@ -2237,13 +2237,17 @@ mod the_selection {
         };
         let words =
             ", how it is called, or what it gives back, changed, test, hidden, in this step";
-        for (width, least) in [(280.0, 20), (LEAST, 5)] {
+        for (width, least) in [(280.0, 60), (160.0, 20)] {
             let mut scene = scenes::one_block(state);
             let name = format!("{}the_end", "x".repeat(300));
             scene.blocks[0].label = Label::new(PlateName::Functions, "x", &name);
-            let mut window = window_at(scene, step(1, &["a.rs"]), [width, 840.0], 1.0);
-            let id = window.harness.state().strata.selected().cloned();
-            window.hide(&[id.unwrap()]);
+            scene.blocks[0].plate = PlateName::Functions;
+            scene.plates[0].name = PlateName::Functions;
+            let id = scene.blocks[0].id.clone();
+            let mut window = window_at(scene, step(1, &["b.rs"]), [width, 840.0], 1.0);
+            window.hide(&[id]);
+            let place = window.place_of(&window.items()[0].0);
+            window.click(place, 1);
             let texts = texts(&window);
             let mut below = texts.iter().filter(|(text, _)| text.ends_with(words));
             let (text, place) = below.next().unwrap();
