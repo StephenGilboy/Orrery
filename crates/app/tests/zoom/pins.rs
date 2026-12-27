@@ -430,6 +430,7 @@ fn things_are_told_apart_in_one_colour() {
         thing.steps.clear();
         thing.changed = service::world::Changed::Nothing;
     };
+    world.steps.clear();
     for group in &mut world.groups {
         plain(&mut group.thing);
         group
