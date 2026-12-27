@@ -324,17 +324,61 @@ fn a_dashed_thing_is_clicked_on_its_top() {
 /// Its head stands in front of what is behind its thing.
 #[test]
 fn a_pin_belongs_to_its_thing() {
-    let hand = on_the_system();
-    let heads = hand.shapes().iter().filter_map(|shape| match shape {
-        Shape::Rect(rect) if rect.fill == look::CHANGED_EDGE => Some(rect.rect.center()),
-        _ => None,
-    });
+    let heads = |camera: &Camera| {
+        let hand = hand(&OF_565, camera.clone());
+        let heads = hand.shapes().iter().filter_map(|shape| match shape {
+            Shape::Rect(rect) if rect.fill == look::CHANGED_EDGE => Some(rect.rect),
+            _ => None,
+        });
+        heads.collect::<Vec<_>>()
+    };
+    let camera = on("system:");
+    let gone = heads(&camera).into_iter();
+    let gone = gone.map(|head| clicked(&OF_565, camera.clone(), head.center()).gone_into);
+    let gone: Vec<_> = gone.collect();
     // That of the System's floor and those on the cubes.
-    let mut gone: Vec<_> = heads
-        .map(|at| clicked(&OF_565, on("system:"), at).gone_into)
-        .collect();
-    gone.sort();
     assert!(gone.contains(&None) && gone.contains(&Some(id(COUNTERPOINT))));
+
+    // The one at the corner of the floor you are on sticks out over the System's.
+    let camera = Camera {
+        size: 0.8,
+        ..on(COUNTERPOINT)
+    };
+    let heads = heads(&camera);
+    let leftmost = heads.iter().min_by(|a, b| a.left().total_cmp(&b.left()));
+    let at = leftmost.unwrap().left_center() + vec2(2.0, 0.0);
+    let (_, screen) = solids(&OF_565, &camera, PANE);
+    assert!(screen.is_on_system(at));
+    assert_eq!(clicked(&OF_565, camera.clone(), at), Pressed::default());
+    let beside = at - vec2(4.0, 0.0);
+    let pressed = clicked(&OF_565, camera, beside);
+    assert_eq!(pressed.gone_into, Some(id("system:")));
+}
+
+/// Also where others beside them have no room for theirs.
+#[test]
+fn each_name_belongs_to_its_own_thing() {
+    let camera = on(COUNTERPOINT);
+    let hand = hand(&OF_565, camera.clone());
+    let group = OF_565
+        .groups
+        .iter()
+        .find(|it| it.thing.id == id(COUNTERPOINT));
+    let ids = group.unwrap().files.iter().map(|file| &file.thing.id);
+    let mut named = 0;
+    for shape in hand.shapes() {
+        let Shape::Text(text) = shape else { continue };
+        let ends = format!("/{}", text.galley.text());
+        let mut its = ids.clone().filter(|id| id.to_string().ends_with(&ends));
+        let (Some(it), None) = (its.next(), its.next()) else {
+            continue;
+        };
+        named += 1;
+        let at = text.visual_bounding_rect().center();
+        let pressed = clicked(&OF_565, camera.clone(), at);
+        assert_eq!(pressed.gone_into.as_ref(), Some(it));
+    }
+    assert!(named > 1 && named < group.unwrap().files.len(), "{named}");
 }
 
 #[test]
