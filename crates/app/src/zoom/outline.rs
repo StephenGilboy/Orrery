@@ -1,6 +1,6 @@
 //! Outlines on screen: of a thing's top, around its solid, and cut off at the edge of the pane.
 
-use egui::Rect;
+use egui::{Pos2, Rect};
 
 use super::camera::Point;
 use super::things::Stands;
@@ -74,6 +74,13 @@ pub(super) fn around(mut points: Vec<Point>) -> Vec<Point> {
 /// Above zero if the way from `a` over `b` to `c` turns clockwise on screen.
 pub(super) fn turn(a: Point, b: Point, c: Point) -> f64 {
     (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+}
+
+/// Whether a point is in an area without dents, whose outline runs clockwise on screen.
+pub(super) fn holds(area: &[Point], point: Pos2) -> bool {
+    let point = [point.x.into(), point.y.into()];
+    let mut sides = area.iter().zip(area.iter().cycle().skip(1));
+    sides.all(|(from, to)| turn(*from, *to, point) >= 0.0)
 }
 
 /// What of an area without dents is in this rectangle. Empty if nothing is.

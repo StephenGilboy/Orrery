@@ -130,6 +130,14 @@ impl Screen {
         pos2(x as f32, y as f32)
     }
 
+    /// Whether the middle of the pane is on the ground of a solid.
+    pub fn is_over(&self, solid: &Solid) -> bool {
+        let ground = solid.with_all_corners().outline;
+        [0, 1]
+            .iter()
+            .all(|axis| (ground[0][*axis]..=ground[2][*axis]).contains(&self.camera[*axis]))
+    }
+
     /// Whether some of a solid may be in a pane of this size.
     pub fn shows(&self, solid: &Solid, pane: Vec2) -> bool {
         let low = solid.outline.iter().map(|corner| self.at(*corner, 0.0));

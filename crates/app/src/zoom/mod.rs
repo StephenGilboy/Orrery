@@ -4,13 +4,16 @@
 //! It draws the World it is given and works out nothing about the change (D-11).
 
 mod camera;
+mod here;
 mod looks;
 mod names;
 mod outline;
 mod paint;
 mod pins;
+mod reader;
 mod scene;
 mod things;
+mod words;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -22,6 +25,7 @@ use service::world::{BlockId, World};
 
 use crate::look;
 use camera::Pane;
+use here::Way;
 use names::Names;
 use pins::Pins;
 
@@ -30,6 +34,8 @@ pub use camera::Camera;
 /// The map of one Pull request.
 pub struct Zoom {
     world: Arc<World>,
+    /// The System's name.
+    system: String,
     camera: Camera,
     side: Side,
     step: StepNumber,
@@ -39,9 +45,10 @@ pub struct Zoom {
 
 impl Zoom {
     /// The map of this World with all of the System in the pane, as it is after the change, and in
-    /// the first Step.
-    pub fn new(world: Arc<World>) -> Self {
+    /// the first Step. The World doesn't have the System's name.
+    pub fn new(world: Arc<World>, system: &str) -> Self {
         Self {
+            system: system.to_owned(),
             names: Names::new(&world),
             world,
             camera: Camera::in_front_of(BlockId::system()),
@@ -82,10 +89,23 @@ impl Zoom {
     /// Draws the map in all the room there is. `left_out` are the things in which every change of
     /// the current Step is left out: Functions, Files, groups and the System (FU-0119).
     pub fn show(&mut self, ui: &mut Ui, left_out: &BTreeSet<BlockId>) {
-        let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let (rect, map) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
-        let Some(pane) = Pane::new(rect) else {
+        let pane = Pane::new(rect);
+        reader::tell(
+            ui,
+            &map,
+            &self.world,
+            &self.system,
+            &self.names,
+            &self.camera,
+            pane,
+        );
+        let Some(pane) = pane else {
+            return;
+        };
+        let Some(way) = Way::to(&self.world, &self.camera, &pane) else {
             return;
         };
         let selected = self.selected.as_ref();
@@ -93,13 +113,17 @@ impl Zoom {
             current: self.step,
             left_out,
         };
-        let scene = scene::scene(&self.world, &self.camera, self.side, selected, pins, &pane);
-        let Some(scene) = scene else {
-            return;
-        };
+        let scene = scene::scene(&self.world, &way, self.side, selected, pins, &pane);
         paint::paint(&painter, scene.pieces);
         let names = &mut self.names;
-        let names = names.write(ui, rect, scene.named, &scene.solids, scene.selected);
+        let names = names.write(
+            ui,
+            rect,
+            scene.named,
+            &scene.solids,
+            scene.selected,
+            &scene.empty,
+        );
         paint::paint(&painter, names);
     }
 }

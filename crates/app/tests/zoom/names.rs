@@ -10,8 +10,8 @@ static OF_538: LazyLock<Arc<World>> = LazyLock::new(|| Arc::new(worlds::pull_req
 
 /// A row of a name on screen.
 #[derive(Debug, Clone)]
-struct Row {
-    text: String,
+pub struct Row {
+    pub text: String,
     at: Rect,
     size: f32,
     /// The parts of the text with a line under them, in the colour of the text.
@@ -20,7 +20,7 @@ struct Row {
     alpha: u8,
 }
 
-fn rows(shapes: &[Shape]) -> Vec<Row> {
+pub fn rows(shapes: &[Shape]) -> Vec<Row> {
     let row = |shape: &Shape| match shape {
         // The number of a pin is in another font.
         Shape::Text(TextShape { galley, .. }) if !is_a_name(galley) => None,
