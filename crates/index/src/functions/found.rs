@@ -47,12 +47,15 @@ impl Found {
         }
     }
 
-    /// Adds a Function under its name, or one more error if there is no room for that.
-    pub(super) fn add(&mut self, name: Option<&str>, rows: &Rows, is_test: bool) {
-        match name.and_then(|name| self.numbered(name)) {
-            Some(name) => self.functions.push(function(&name, rows, is_test)),
+    /// Adds a Function under its name, or one more error if there is no room for that. Gives the
+    /// name back with its number.
+    pub(super) fn add(&mut self, name: Option<&str>, rows: &Rows, is_test: bool) -> Option<String> {
+        let name = name.and_then(|name| self.numbered(name));
+        match &name {
+            Some(name) => self.functions.push(function(name, rows, is_test)),
             None => self.errors = self.errors.saturating_add(1),
         }
+        name
     }
 
     /// The name as it is for the first Function that has it, `name#2` for the second. A number

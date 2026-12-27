@@ -10,7 +10,7 @@ use service::open::Totals;
 use service::steps::StepNumber;
 
 use super::draw::{self, Look, ROUND, fit, plain, write};
-use super::letters::{told, told_lines, told_start};
+use super::letters::{told, told_start};
 use super::{Fonts, Panes, is_focus_lost, words};
 use crate::look;
 
@@ -388,34 +388,33 @@ fn explanation(panes: &mut Panes, ui: &mut Ui, stops: &mut Vec<Id>) {
 }
 
 /// Generated text in a frame of its own, so that none of it can be taken for what stands around
-/// it. It is no more than text: nothing in it can be clicked or get the focus.
+/// it. Its marks only change how it looks (D-126): nothing in it can be clicked or get the focus.
 fn write_narration(narration: &Narration, fonts: &mut Fonts, ui: &mut Ui) {
     let by = words::generated(narration.by().map(NarratorName::as_str));
     let width = ui.available_width();
     let inside = width - 2.0 * FRAME;
     let above = fonts.small.drawn(ui, &by, look::SECONDARY_TEXT);
     let above = ui.painter().layout_job(fit(above, inside, 1));
-    let text = fonts.text.text(ui, narration.text(), look::TEXT);
-    let text = ui.painter().layout_job(fit(text, inside, usize::MAX));
+    let text = fonts.explanation.lay_out(ui, narration.text(), inside);
 
     let gap = 6.0;
-    let height = above.size().y + gap + text.size().y + 2.0 * FRAME;
+    let height = above.size().y + gap + text.size.y + 2.0 * FRAME;
     let (room, frame) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let line = Stroke::new(1.0, look::SECONDARY_TEXT);
     ui.painter()
         .rect(room, ROUND, look::TILE, line, StrokeKind::Inside);
     let at = room.min + vec2(FRAME, FRAME);
     let text_at = at + vec2(0.0, above.size().y + gap);
-    let place = Rect::from_min_size(text_at, text.size());
+    let place = Rect::from_min_size(text_at, text.size);
     ui.painter().galley(at, above, look::SECONDARY_TEXT);
-    ui.painter().galley(text_at, text, look::TEXT);
+    let told_text = text.told.clone();
+    text.draw(ui, text_at);
 
     frame.widget_info(|| WidgetInfo::labeled(Role::Group, true, told(&by)));
     let of_frame = UiBuilder::new().accessibility_parent(frame.id);
     let inner = ui.new_child(of_frame);
     let label = inner.interact(place, frame.id.with("text"), Sense::hover());
-    let told = told_lines(narration.text());
-    label.widget_info(|| WidgetInfo::labeled(Role::Label, true, &told));
+    label.widget_info(|| WidgetInfo::labeled(Role::Label, true, &told_text));
 }
 
 /// Why the last command was refused, on one row or, in a narrow pane, on two.

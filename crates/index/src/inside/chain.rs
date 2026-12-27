@@ -1,0 +1,540 @@
+//! Chains: a value and all that is called on it (D-119, D-131).
+
+use std::mem::take;
+use std::ops::Range;
+
+use core_rules::inside::{Each, NotOpened, Symbol};
+use tree_sitter::Node;
+
+use super::grammar::{CallNode, Callee, Grammar, Link, ListCall, OnAValue};
+use super::steps::{Context, FoundWay, List, Name, Purpose, Rule, StepAt, Task};
+
+/// A call that was found, before its texts are known.
+#[derive(Clone)]
+pub(super) struct ChainCall {
+    pub(super) name: CallName,
+    /// The row and the bytes before it, where its name starts.
+    pub(super) place: (usize, usize),
+    /// Where its chain starts in the File.
+    pub(super) chain: usize,
+    /// Where it ends.
+    pub(super) end: usize,
+}
+
+/// What a call is called.
+#[derive(Clone)]
+pub(super) enum CallName {
+    /// The name or the path at this part of the File.
+    Path(Range<usize>),
+    /// What stands there, if there is no call and no closure in it.
+    Unnamed(Range<usize>),
+}
+
+impl ChainCall {
+    pub(super) fn of(call: &CallNode, chain: usize) -> Self {
+        let (name, at) = match call.callee {
+            Callee::Free(path) => (CallName::Path(path.byte_range()), path),
+            Callee::OnValue { name, .. } => (CallName::Path(name.byte_range()), name),
+            Callee::Unnamed(called) => (CallName::Unnamed(called.byte_range()), call.opening),
+        };
+        let at = at.start_position();
+        Self {
+            name,
+            place: (at.row, at.column),
+            chain,
+            end: call.node.end_byte(),
+        }
+    }
+}
+
+/// What a call is by its name and by how much it is given.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    List(ListCall),
+    /// It only wraps, unless a closure with a step is given to it.
+    Wrapper,
+    /// The same, but in a chain that ends in `?` not even then.
+    OkOr,
+    /// Nothing is given to it.
+    Reading,
+    Working,
+}
+
+/// A part of a chain, from its start on.
+struct Piece<'t> {
+    node: PieceNode<'t>,
+    /// Whether what it is given is read for the condition that the chain is in.
+    is_held: bool,
+    /// Whether it is an index with a list call as the next call.
+    is_of_next: bool,
+}
+
+enum PieceNode<'t> {
+    Call {
+        call: CallNode<'t>,
+        sort: Sort,
+        /// Where the `?` and `.await` directly around it end.
+        end: usize,
+    },
+    Index(Node<'t>),
+}
+
+impl Piece<'_> {
+    fn sort(&self) -> Option<Sort> {
+        match self.node {
+            PieceNode::Call { sort, .. } => Some(sort),
+            PieceNode::Index(_) => None,
+        }
+    }
+
+    fn is_list(&self) -> bool {
+        matches!(self.sort(), Some(Sort::List(_)))
+    }
+}
+
+/// A chain as the grammar has it, from its end to its start.
+struct Links<'t> {
+    calls: Vec<Linked<'t>>,
+    /// What it starts with, if that isn't a free call.
+    root: Option<Node<'t>>,
+    /// The Types in it.
+    apart: Vec<Node<'t>>,
+    is_awaited: bool,
+    /// The last `?`, and what it stands behind, if no call comes after it.
+    tried: Option<(Node<'t>, Node<'t>)>,
+}
+
+enum Linked<'t> {
+    Call(CallNode<'t>, usize),
+    Index(Node<'t>),
+}
+
+impl<'t> Links<'t> {
+    fn of<G: Grammar>(node: Node<'t>) -> Self {
+        let mut links = Self {
+            calls: vec![],
+            root: None,
+            apart: vec![],
+            is_awaited: false,
+            tried: None,
+        };
+        let mut has_call = false;
+        let mut end = None;
+        let mut next = Some(node);
+        while let Some(node) = next {
+            let here = node.end_byte();
+            next = match G::link(node) {
+                None => {
+                    links.root = Some(node);
+                    None
+                }
+                Some(Link::Call(call)) => {
+                    has_call = true;
+                    links.apart.extend(call.type_arguments);
+                    let on = match call.callee {
+                        Callee::Free(path) => {
+                            links.apart.push(path);
+                            None
+                        }
+                        Callee::OnValue { on, .. } => Some(on),
+                        Callee::Unnamed(called) => Some(called),
+                    };
+                    links
+                        .calls
+                        .push(Linked::Call(call, end.take().unwrap_or(here)));
+                    on
+                }
+                Some(Link::Try { on }) => {
+                    if !has_call && links.tried.is_none() {
+                        links.tried = Some((node, on));
+                    }
+                    end.get_or_insert(here);
+                    Some(on)
+                }
+                Some(Link::Await { on }) => {
+                    links.is_awaited = true;
+                    end.get_or_insert(here);
+                    Some(on)
+                }
+                Some(Link::Index { on, index }) => {
+                    links.calls.push(Linked::Index(index));
+                    end = None;
+                    Some(on)
+                }
+                Some(Link::Around { on, written_type }) => {
+                    links.apart.extend(written_type);
+                    end = None;
+                    Some(on)
+                }
+            };
+        }
+        links
+    }
+
+    fn calls(&self) -> impl DoubleEndedIterator<Item = &CallNode<'t>> {
+        self.calls.iter().filter_map(|linked| match linked {
+            Linked::Call(call, _) => Some(call),
+            Linked::Index(_) => None,
+        })
+    }
+}
+
+/// The calls between two list calls, or before the first or behind the last one.
+#[derive(Default)]
+struct Run {
+    calls: Vec<ChainCall>,
+    /// Those of them that work.
+    working: Vec<ChainCall>,
+    /// The steps of the closures given to them.
+    closures: Vec<StepAt>,
+    /// Where the last of them stands, with the `?` and `.await` around it.
+    bytes: Range<usize>,
+}
+
+/// The call that is being read.
+struct Given {
+    call: ChainCall,
+    sort: Sort,
+    bytes: Range<usize>,
+    /// Where the steps of its closures are.
+    closures: List,
+}
+
+/// A chain that is being read.
+pub(super) struct Chain<'t> {
+    context: Context,
+    whole: Range<usize>,
+    /// What is left of it, the next one last.
+    pieces: Vec<Piece<'t>>,
+    given: Option<Given>,
+    run: Run,
+    last_list: Option<StepAt>,
+    /// Whether the last list call is put in its list only after what is behind it was read, since
+    /// that belongs to it.
+    waits: bool,
+    tried: Option<(Range<usize>, Range<usize>)>,
+    has_ok_or: bool,
+    /// Whether it is a step though none of its calls works.
+    counts_anyway: bool,
+    /// Where the last part of it ended that belongs to the condition around it.
+    cut: Option<usize>,
+}
+
+impl<'t> Rule<'t> {
+    /// Starts to read a chain, or a value with something around it.
+    pub(super) fn chain<G: Grammar>(&mut self, node: Node<'t>, context: Context) {
+        let links = Links::of::<G>(node);
+        links.apart.iter().for_each(|it| self.apart(*it));
+        let root = links.root;
+        if links.calls().next().is_none() {
+            // What stands around a value changes nothing.
+            match root {
+                Some(root) if root != node => self.tasks.push(Task::Read(root, node, context)),
+                _ => self.value = None,
+            }
+            return;
+        }
+        let first = links.calls().next_back();
+        let is_on_self = first.is_some_and(
+            |first| matches!(first.callee, Callee::OnValue { on, .. } if G::is_self(on)),
+        );
+        let is_awaited = links.is_awaited;
+        let tried = links.tried;
+        let pieces = self.pieces::<G>(links);
+        let has_list = pieces.iter().any(Piece::is_list);
+        let sorts = |sort| pieces.iter().any(|piece| piece.sort() == Some(sort));
+        let has_ok_or = sorts(Sort::OkOr);
+        let first = pieces.iter().rev().find(|piece| piece.sort().is_some());
+        let starts_wrapped = first.is_some_and(|first| match &first.node {
+            PieceNode::Call { call, sort, .. } => {
+                matches!(call.callee, Callee::Free(_)) && *sort == Sort::Wrapper
+            }
+            PieceNode::Index(_) => false,
+        });
+        let decides = has_ok_or && tried.is_some() && !has_list && !sorts(Sort::Working);
+        let mut chain = Chain {
+            context,
+            whole: node.byte_range(),
+            pieces,
+            given: None,
+            run: Run::default(),
+            last_list: None,
+            waits: false,
+            tried: tried.map(|(node, on)| (node.byte_range(), on.byte_range())),
+            has_ok_or,
+            counts_anyway: !starts_wrapped
+                && (is_awaited || is_on_self || context.purpose == Purpose::Statement),
+            cut: None,
+        };
+        chain.hold(has_list, decides);
+        let is_held = chain.pieces.last().is_some_and(|first| first.is_held);
+        let part = chain.part(is_held, None);
+        self.tasks.push(Task::GoOn(Box::new(chain)));
+        if let Some(root) = root {
+            self.tasks.push(Task::Read(root, root, part));
+        }
+    }
+
+    /// What stands in the brackets of the indexes around a value is read, the first one first.
+    pub(super) fn indexes<G: Grammar>(&mut self, around: Node<'t>, context: Context) {
+        let part = Context {
+            purpose: Purpose::Part,
+            taker: None,
+            ..context
+        };
+        let links = Links::of::<G>(around);
+        let indexes = links.calls.iter().rev().filter_map(|linked| match linked {
+            Linked::Index(index) => Some(Task::Read(*index, *index, part)),
+            Linked::Call(..) => None,
+        });
+        self.in_order(indexes);
+    }
+
+    fn pieces<G: Grammar>(&self, links: Links<'t>) -> Vec<Piece<'t>> {
+        let name = |call: &CallNode| match call.callee {
+            Callee::Free(path) => Some(self.tokens.path(&path.byte_range())),
+            Callee::OnValue { name, .. } => Some(self.tokens.written(&name.byte_range())),
+            Callee::Unnamed(_) => None,
+        };
+        let is_over_many = links.root.is_some_and(G::is_range)
+            || links.calls().any(|call| match (call.callee, name(call)) {
+                (Callee::Free(_), Some(path)) => G::gives_many(path.as_str()),
+                (Callee::OnValue { .. }, Some(name)) => G::is_over_many(name.as_str()),
+                _ => false,
+            });
+        let sort = |call: &CallNode| match (call.callee, name(call)) {
+            (Callee::Free(_), Some(path)) if G::is_wrapper(path.as_str()) => Sort::Wrapper,
+            (Callee::OnValue { .. }, Some(name)) => match G::on_a_value(name.as_str()) {
+                OnAValue::ListAlways(kind) => Sort::List(kind),
+                OnAValue::List(kind) if is_over_many => Sort::List(kind),
+                OnAValue::Wrapper => Sort::Wrapper,
+                OnAValue::OkOr => Sort::OkOr,
+                _ if call.given == 0 => Sort::Reading,
+                _ => Sort::Working,
+            },
+            _ => Sort::Working,
+        };
+        let pieces = links.calls.into_iter().map(|linked| Piece {
+            node: match linked {
+                Linked::Call(call, end) => PieceNode::Call {
+                    sort: sort(&call),
+                    call,
+                    end,
+                },
+                Linked::Index(index) => PieceNode::Index(index),
+            },
+            is_held: false,
+            is_of_next: false,
+        });
+        pieces.collect()
+    }
+
+    /// Goes on with a chain until something has to be read first.
+    pub(super) fn go_on<G: Grammar>(&mut self, mut chain: Box<Chain<'t>>) -> Result<(), NotOpened> {
+        if let Some(given) = chain.given.take() {
+            self.settle(&mut chain, given)?;
+        }
+        let Some(piece) = chain.pieces.pop() else {
+            return self.finish(*chain);
+        };
+        match piece.node {
+            PieceNode::Index(index) => {
+                if piece.is_of_next {
+                    self.cut(&mut chain)?;
+                }
+                let part = chain.part(piece.is_held, None);
+                self.tasks.push(Task::GoOn(chain));
+                self.tasks.push(Task::Read(index, index, part));
+            }
+            PieceNode::Call { call, sort, end } => {
+                if matches!(sort, Sort::List(_)) {
+                    self.cut(&mut chain)?;
+                }
+                let closures = self.list();
+                chain.given = Some(Given {
+                    call: ChainCall::of(&call, chain.whole.start),
+                    sort,
+                    bytes: call.node.start_byte()..end,
+                    closures,
+                });
+                let part = chain.part(piece.is_held, Some(closures));
+                self.tasks.push(Task::GoOn(chain));
+                let arguments = call.arguments.into_iter();
+                self.in_order(arguments.map(|it| Task::Read(it, it, part)));
+            }
+        }
+        Ok(())
+    }
+
+    /// What a call is given has been read, so it is known what the call is.
+    fn settle(&mut self, chain: &mut Chain<'t>, given: Given) -> Result<(), NotOpened> {
+        let closures = take(&mut self.lists[given.closures]);
+        let Sort::List(kind) = given.sort else {
+            let works = match given.sort {
+                Sort::Working => true,
+                Sort::Wrapper => !closures.is_empty(),
+                Sort::OkOr => !closures.is_empty() && chain.tried.is_none(),
+                Sort::Reading | Sort::List(_) => false,
+            };
+            if works {
+                chain.run.working.push(given.call.clone());
+            }
+            chain.run.calls.push(given.call);
+            chain.run.closures.extend(closures);
+            chain.run.bytes = given.bytes;
+            return Ok(());
+        };
+        let symbol = match kind {
+            ListCall::Filter => Symbol::Funnel,
+            ListCall::Each => Symbol::Hexagon(Each::ListCall),
+            ListCall::Reduce => Symbol::Wedge,
+        };
+        let cut = chain.cut;
+        let region = self.region(cut.unwrap_or(given.bytes.start)..given.bytes.end);
+        self.regions[region].is_cut = cut.is_some();
+        let name = Name::Calls(vec![given.call.clone()]);
+        let step = self.step(symbol, name, region, chain.context.level)?;
+        let run = take(&mut chain.run);
+        self.give(step, run);
+        self.steps[step].calls.push(given.call);
+        let inside = self.steps[step].inside;
+        self.lists[inside].extend(closures);
+        chain.last_list = Some(step);
+        if !chain.waits || chain.pieces.iter().any(Piece::is_list) {
+            self.lists[chain.context.out].push(step);
+        }
+        Ok(())
+    }
+
+    /// The calls of a run and the steps of their closures belong to this step.
+    fn give(&mut self, step: StepAt, run: Run) {
+        let inside = self.steps[step].inside;
+        self.lists[inside].extend(run.closures);
+        self.steps[step].calls.extend(run.calls);
+    }
+
+    /// Before a list call. The run before it is a step if a call in it works, or belongs to the
+    /// condition. Otherwise it stays and goes to the list call.
+    fn cut(&mut self, chain: &mut Chain<'t>) -> Result<(), NotOpened> {
+        if chain.run.working.is_empty() {
+            return Ok(());
+        }
+        let run = take(&mut chain.run);
+        match chain.context.holder {
+            Some(holder) => {
+                chain.cut = Some(run.bytes.end);
+                self.give(holder, run);
+            }
+            None => {
+                let region = run.bytes.clone();
+                self.cube(chain.context, run, region)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn cube(&mut self, context: Context, run: Run, bytes: Range<usize>) -> Result<(), NotOpened> {
+        let region = self.region(bytes);
+        let name = Name::Calls(run.working.clone());
+        let step = self.step(Symbol::Cube, name, region, context.level)?;
+        self.give(step, run);
+        self.lists[context.out].push(step);
+        self.value = Some(step);
+        Ok(())
+    }
+
+    fn finish(&mut self, chain: Chain<'t>) -> Result<(), NotOpened> {
+        let Chain {
+            context,
+            whole,
+            mut run,
+            ..
+        } = chain;
+        self.value = None;
+        let works = !run.working.is_empty();
+        if let Some(step) = chain.last_list {
+            if chain.waits {
+                self.lists[context.out].push(step);
+            }
+            if !works {
+                let region = self.steps[step].region;
+                let bytes = &mut self.regions[region].bytes;
+                match context.holder {
+                    Some(_) => bytes.end = bytes.end.max(run.bytes.end),
+                    None => *bytes = whole,
+                }
+                self.give(step, run);
+                self.value = Some(step);
+                return Ok(());
+            }
+        }
+        match (works, context.holder, chain.tried) {
+            (false, holder, Some((tried, on))) if chain.has_ok_or => {
+                let region = self.region(holder.map_or(whole, |_| tried));
+                let name = Name::Written(on);
+                let step = self.step(Symbol::Diamond, name, region, context.level)?;
+                let steps = self.list();
+                self.lists[steps].append(&mut run.closures);
+                self.steps[step].ways.push(FoundWay {
+                    answer: Name::Word("none"),
+                    leaves: true,
+                    steps,
+                });
+                self.give(step, run);
+                self.lists[context.out].push(step);
+                self.value = Some(step);
+            }
+            (_, Some(holder), _) => self.give(holder, run),
+            (true, None, _) => self.cube(context, run, whole)?,
+            (false, None, _) if chain.counts_anyway => {
+                run.working.extend(run.calls.last().cloned());
+                self.cube(context, run, whole)?;
+            }
+            (false, None, _) => self.left_out.append(&mut run.calls),
+        }
+        Ok(())
+    }
+}
+
+impl Chain<'_> {
+    /// Says for each piece whether what it is given is read for the condition around the chain:
+    /// not in a run that a list call has, and not in a chain that is a diamond of its own.
+    fn hold(&mut self, has_list: bool, decides: bool) {
+        // From the end of the chain to its start.
+        let mut end = 0;
+        let mut is_last = true;
+        while end < self.pieces.len() {
+            let run = self.pieces[end..]
+                .iter()
+                .take_while(|piece| !piece.is_list());
+            let length = run.count();
+            let run = &mut self.pieces[end..end + length];
+            let works = run.iter().any(|piece| piece.sort() == Some(Sort::Working));
+            let has_calls = run.iter().any(|piece| piece.sort().is_some());
+            let is_held = works || (!decides && !(has_list && has_calls));
+            run.iter_mut().for_each(|piece| piece.is_held = is_held);
+            if !is_last {
+                // An index behind the last call of the run is a part of the list call behind it.
+                let behind = run.iter_mut().take_while(|piece| piece.sort().is_none());
+                behind.for_each(|piece| {
+                    piece.is_held = false;
+                    piece.is_of_next = true;
+                });
+            }
+            if is_last {
+                self.waits = has_list && length > 0 && !works;
+            }
+            is_last = false;
+            end += length + 1;
+        }
+    }
+
+    /// How something in the chain is read.
+    fn part(&self, is_held: bool, taker: Option<List>) -> Context {
+        Context {
+            holder: self.context.holder.filter(|_| is_held),
+            taker,
+            ..self.context.alone(Purpose::Part)
+        }
+    }
+}

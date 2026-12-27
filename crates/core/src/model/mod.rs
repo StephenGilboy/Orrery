@@ -4,6 +4,7 @@
 //! check, so a value that can't be right can't be made (D-66). A type with no rule has public
 //! fields. A list with no order of its own is sorted, so that equal contents are equal values.
 
+mod application;
 mod change;
 mod diff;
 mod error;
@@ -18,6 +19,7 @@ mod problem;
 mod snapshot;
 mod step;
 
+pub use application::{GroupId, GroupKind, PackageGroup, ShortName, group_packages};
 pub use change::{FileChange, FileStatus, Hunk};
 pub use diff::Diff;
 pub use error::ModelError;

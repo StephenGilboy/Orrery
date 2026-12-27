@@ -14,8 +14,13 @@ pub(in crate::panels) fn in_a_window(mut work: impl FnMut(&mut Ui)) {
     output.textures_delta.clear();
 }
 
-fn fonts() -> [FontId; 3] {
-    [look::code(11.5), look::text(14.0), look::title(23.0)]
+fn fonts() -> [FontId; 4] {
+    [
+        look::code(11.5),
+        look::text(14.0),
+        look::semibold(18.0),
+        look::title(23.0),
+    ]
 }
 
 /// Of how many pictures the text is made.
@@ -31,7 +36,7 @@ fn pictures(ui: &Ui, font: &FontId, text: String) -> usize {
 const FIRST: [char; 3] = ['a', 'ℂ', 'ḯ'];
 
 /// Every character that is drawn adds a picture between two letters.
-fn assert_each_is_seen(font: &FontId) {
+fn assert_each_is_seen(font: &FontId, least: usize) {
     in_a_window(|ui| {
         let mut letters = Letters::new(font.clone());
         let has = ui.fonts_mut(|fonts| fonts.characters(&font.family).clone());
@@ -48,7 +53,7 @@ fn assert_each_is_seen(font: &FontId) {
             }
         }
         // So that neither all nor none pass.
-        assert!(drawn > 3_000 && numbers > 200, "{drawn} and {numbers}");
+        assert!(drawn > 3_000 && numbers > least, "{drawn} and {numbers}");
     });
 }
 
@@ -56,17 +61,23 @@ fn assert_each_is_seen(font: &FontId) {
 
 #[test]
 fn every_character_of_the_code_font_that_is_not_a_number_is_seen_between_two_letters() {
-    assert_each_is_seen(&look::code(11.5));
+    assert_each_is_seen(&look::code(11.5), 200);
 }
 
 #[test]
 fn every_character_of_the_text_font_that_is_not_a_number_is_seen_between_two_letters() {
-    assert_each_is_seen(&look::text(14.0));
+    assert_each_is_seen(&look::text(14.0), 200);
+}
+
+#[test]
+fn every_character_of_the_semibold_font_that_is_not_a_number_is_seen_between_two_letters() {
+    // It has 26 pictures of its maker's own that the text font leaves blank.
+    assert_each_is_seen(&look::semibold(18.0), 180);
 }
 
 #[test]
 fn every_character_of_the_title_font_that_is_not_a_number_is_seen_between_two_letters() {
-    assert_each_is_seen(&look::title(23.0));
+    assert_each_is_seen(&look::title(23.0), 200);
 }
 
 #[test]
@@ -162,28 +173,6 @@ fn a_number_has_a_look_of_its_own_and_the_letters_around_it_do_not() {
             ("[U+4E2D]", true, true),
         ];
         assert_eq!(parts, expected);
-    });
-}
-
-#[test]
-fn in_a_text_of_several_lines_only_the_numbers_look_different() {
-    in_a_window(|ui| {
-        let mut letters = Letters::new(look::text(14.0));
-        let job = letters.text(ui, "One \u{202e} [U+202E]\r\n\tTwo", look::TEXT);
-        assert_eq!(job.text, "One [U+202E] [U+202E]\n    Two");
-        let others = |part: &&egui::text::LayoutSection| {
-            part.format != TextFormat::simple(look::text(14.0), look::TEXT)
-        };
-        let [number] = &job.sections.iter().filter(others).collect::<Vec<_>>()[..] else {
-            panic!("{:?}", job.sections);
-        };
-        assert_eq!(
-            (number.byte_range.start.0, number.byte_range.end.0),
-            (4, 12)
-        );
-        let format = &number.format;
-        assert_eq!(format.color, look::MAIN_BUTTON);
-        assert_eq!(format.underline.color, look::MAIN_BUTTON);
     });
 }
 
