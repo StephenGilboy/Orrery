@@ -385,7 +385,7 @@ mod walking {
         for (plate, words) in [
             (None, ", in this step"),
             (Some(Key::PageUp), "changed: tests"),
-            (Some(Key::PageDown), "body changed, in this step"),
+            (Some(Key::PageDown), "its code changed, in this step"),
         ] {
             let mut window = with(&state_565());
             window.panes_asked();
@@ -528,10 +528,10 @@ fn the_message_and_its_button_are_in_view_in_pull_request_565() {
 mod one_change {
     use super::*;
 
-    const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
-    const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
-    const CALL_ON_MAP: &str = "claims_for_call, doc comment changed, in this step";
-    const ROUTED_ON_MAP: &str = "claims_for_routed, body changed, in this step";
+    const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";
+    const ROUTED: &str = "function claims_for_routed, its code changed, +3 −8";
+    const CALL_ON_MAP: &str = "claims_for_call, only the comment above it changed, in this step";
+    const ROUTED_ON_MAP: &str = "claims_for_routed, its code changed, in this step";
 
     /// #565 with its diff, and the focus on `claims_for_call` on the map.
     fn on_call() -> Window {

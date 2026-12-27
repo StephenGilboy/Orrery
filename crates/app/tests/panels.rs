@@ -79,7 +79,6 @@ struct Shown {
     /// How wide the steps and the diff are.
     steps_width: f32,
     diff_width: f32,
-    /// How often the button of the problems was pressed.
     /// The Block that is selected on the map.
     selected: Option<BlockId>,
     /// The Blocks that the panes said to select there since the last time.

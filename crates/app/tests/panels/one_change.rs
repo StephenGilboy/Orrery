@@ -12,6 +12,7 @@ const READING: &str = "Reading the diff";
 
 #[path = "in_part.rs"]
 mod in_part;
+mod looks;
 mod named;
 mod place;
 mod selected;
