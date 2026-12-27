@@ -151,6 +151,7 @@ mod a_file {
         window.switch(FILE);
         let words = window.place_of("All of this file");
         for at in [words.center(), pos2(WINDOW[0] - 60.0, words.center().y)] {
+            window.focus("Fold all");
             window.click_at(at);
             assert!(!window.is_open(SECOND));
             assert!(
@@ -160,6 +161,7 @@ mod a_file {
                     .any(|told| told.contains("All of this"))
             );
             assert_eq!(open(&window, &making), [] as [usize; 0]);
+            assert_eq!(window.focused().as_deref(), Some(SECOND));
             window.switch(SECOND);
             assert_eq!(open(&window, &making), [ALL_OF_B]);
         }
@@ -169,6 +171,29 @@ mod a_file {
         assert_ne!(window.focused().as_deref(), Some("All of this file"));
         let stops = window.all_arrows().len();
         assert_eq!(stops, 2);
+    }
+
+    /// Such as a changed import above a changed Function.
+    #[test]
+    fn with_lines_outside_every_function_and_a_function_below_each_has_an_arrow() {
+        let mut made = functions("src/a.rs", "one", 1);
+        made.rows
+            .splice(0..0, ["+use b;".to_owned(), " ".to_owned()]);
+        let rows = made.functions[0].rows.clone();
+        made.functions[0].rows = rows.start + 2..rows.end + 2;
+        let making = Making::of(vec![made]);
+        let mut window = window_with(&making);
+        let told: Vec<_> = window.all_arrows().into_iter().map(|its| its.0).collect();
+        let [rest, function] = [
+            "Rest of the file, +1 −0",
+            "function one_0, its code changed, +1 −1",
+        ];
+        assert_eq!(told, ["file src/a.rs, +2 −1", rest, function]);
+        window.switch(rest);
+        assert_eq!(open(&window, &making), [1]);
+        window.switch(function);
+        assert_eq!(open(&window, &making), [] as [usize; 0]);
+        assert!(window.is_open("file src/a.rs, +2 −1"));
     }
 
     #[test]
@@ -208,6 +233,24 @@ mod a_file {
             "{before:?}"
         );
         assert_eq!(window.diff()[4], "file src/b.rs");
+        // Its rows are the File's, and a click on them is one on the File.
+        let row = window.arrow(FILE).rect();
+        let [moved, in_part] =
+            ["Moved from src/before.rs", "Orrery couldn't read all"].map(|text| {
+                let drawn = window.drawn();
+                let mut its = drawn.into_iter().filter(|(its, _)| its.starts_with(text));
+                its.next().unwrap().1
+            });
+        for (i, at) in [moved, in_part].into_iter().enumerate() {
+            assert!(row.contains_rect(at), "{row}, {at}");
+            window.click_at(at.center());
+            assert_eq!(window.is_open(FILE), i == 0);
+        }
+        let next = window.arrow(SECOND).rect();
+        assert!(
+            row.max.y < next.min.y,
+            "the empty row between them is of neither"
+        );
     }
 
     #[test]

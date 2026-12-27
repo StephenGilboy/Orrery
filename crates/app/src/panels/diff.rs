@@ -266,6 +266,8 @@ fn lines(
         let top_of = |row: usize| room.min.y + (row as f32 - first) * ROW - above;
         let in_view = first as usize..(view.max.y / ROW).ceil() as usize;
         let mut told_of = None;
+        // The File whose only change was clicked. Its one arrow gets the focus.
+        let mut clicked = None;
         for row in rows.get(diff, in_view) {
             let at = pos2(room.min.x, top_of(row.number));
             let place = Rect::from_min_size(at, vec2(room.width(), ROW));
@@ -283,10 +285,11 @@ fn lines(
                 shown.tell(ui, place);
             }
             // Its words are part of its File, which has the arrow.
-            if let Some(file) = shown.of_whole_file() {
+            if let Some((at, file)) = shown.of_whole_file() {
                 let id = pane_id.with(("all of the file", row.number));
                 let words = ui.interact(place, id, Sense::CLICK);
                 if words.clicked() {
+                    clicked = Some(at);
                     pressed.push(Pressed::Switch(Part::File(file)));
                     is_switched = true;
                 }
@@ -340,7 +343,7 @@ fn lines(
                 }
             });
             stops.push(arrow.id);
-            if arrow.clicked() {
+            if arrow.clicked() || clicked == Some(at) {
                 arrow.request_focus();
             }
             let is_pressed = draw::is_pressed(ui, &arrow);
@@ -493,14 +496,15 @@ impl Shown<'_> {
         }
     }
 
-    /// The File of these words if they are `All of this file`, which has no arrow of its own.
-    fn of_whole_file(&self) -> Option<BlockId> {
-        let Item::Change { file, .. } = self.row.item else {
+    /// The File of these words, and where it is among those of the Step, if they are `All of this
+    /// file`. They have no arrow of their own.
+    fn of_whole_file(&self) -> Option<(usize, BlockId)> {
+        let Item::Change { file: at, .. } = self.row.item else {
             return None;
         };
-        let file = self.diff.files.get(file)?;
+        let file = self.diff.files.get(at)?;
         let is_one = choice::is_one(file.changes.iter().map(|change| &change.part));
-        is_one.then(|| BlockId::file(&file.path))
+        is_one.then(|| (at, BlockId::file(&file.path)))
     }
 
     /// Puts the whole item into the accessibility tree.

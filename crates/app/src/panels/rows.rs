@@ -325,11 +325,16 @@ impl Rows {
         Some(*first..after.map_or(self.len(), |(first, _)| *first))
     }
 
-    /// Each File and each change that has an arrow, with its rows, in the order of the Step.
+    /// Each File and each change that has an arrow, with its rows, in the order of the Step. Those
+    /// of a File are its path and what is said of it.
     pub(super) fn arrows(&self) -> impl Iterator<Item = (Item, Range<usize>)> {
         self.arrows.iter().filter_map(|at| {
             let (_, item) = *self.items.get(*at)?;
-            Some((item, self.rows_of(*at)?))
+            let below = self.items.get(at + 1..)?.iter();
+            let said = below
+                .take_while(|(_, item)| matches!(item, Item::Happened(_) | Item::InPart { .. }));
+            let last = self.rows_of(at + said.count())?;
+            Some((item, self.rows_of(*at)?.start..last.end))
         })
     }
 
