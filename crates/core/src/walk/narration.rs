@@ -25,10 +25,7 @@ impl Narration {
     }
 
     fn written_by(text: String, by: Option<NarratorName>) -> Result<Self, WalkError> {
-        if text.chars().all(|c| c.is_whitespace() || c.is_control()) {
-            return Err(WalkError::EmptyNarration);
-        }
-        let characters = text.chars().count();
+        let characters = characters_of(&text).ok_or(WalkError::EmptyNarration)?;
         if characters > Self::LIMIT {
             return Err(WalkError::NarrationTooLong { characters });
         }
@@ -120,6 +117,13 @@ impl From<NarratorName> for String {
     fn from(name: NarratorName) -> Self {
         name.0
     }
+}
+
+/// How many characters a text has, a character being one Unicode scalar value. None if it is
+/// nothing but white space and control characters (D-82).
+pub(super) fn characters_of(text: &str) -> Option<usize> {
+    let blank = text.chars().all(|c| c.is_whitespace() || c.is_control());
+    (!blank).then(|| text.chars().count())
 }
 
 /// Control characters, Unicode's twelve bidirectional controls, which could turn the text around

@@ -12,11 +12,12 @@ use std::path::PathBuf;
 
 use super::{PullRequestState, Service};
 
+pub use core_rules::model::Side;
 pub use diff::{FileDiff, FileLines, StepDiff};
 pub use error::{CommitsError, ReadError};
 pub use last_run::LastRun;
 pub use scene::SceneAnswer;
-pub use source::{FunctionSource, Side};
+pub use source::FunctionSource;
 
 impl Service {
     /// The Pull request that is open now, and the checkout it is read from. Both are copied at

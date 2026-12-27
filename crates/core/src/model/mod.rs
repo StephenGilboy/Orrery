@@ -27,7 +27,7 @@ pub use file::{Content, FileEntry};
 pub use function::{
     Function, FunctionChange, FunctionEdit, FunctionId, FunctionLines, QualifiedName,
 };
-pub use ids::{BlobId, CommitId, PullRequestId, RepoPath};
+pub use ids::{BlobId, CommitId, PullRequestId, RepoPath, Side};
 pub use indexer::{Indexer, IndexerTag};
 pub use lines::{LineCount, LineNumber, LineRange};
 pub use package::{Package, PackageKind, PackageRoot, Packages};
