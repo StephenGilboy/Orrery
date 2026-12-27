@@ -20,8 +20,8 @@ use core_rules::model::{
     Side, StepContents, StepFile, StepKey,
 };
 use core_rules::walk::{
-    Event, EventKind, EventTime, LitUp, MapPlace, Narration, OpenedStep, OpenedSteps, Tour, View,
-    Walkthrough,
+    Annotation, AnnotationDraft, Event, EventKind, EventTime, LitUp, MapPlace, Narration,
+    OpenedStep, OpenedSteps, Tour, View, Walkthrough,
 };
 use proptest::prelude::*;
 use rusqlite::Connection;
@@ -129,6 +129,50 @@ fn narrated(at: &str, text: &str, by: &str) -> EventKind {
         key: key(at),
         narration: Narration::new(text.to_owned(), by).unwrap(),
     }
+}
+
+/// The same with these Annotations.
+fn annotated(at: &str, text: &str, annotations: Vec<AnnotationDraft>, by: &str) -> EventKind {
+    EventKind::NarrationSet {
+        key: key(at),
+        narration: Narration::with_annotations(text.to_owned(), annotations, by).unwrap(),
+    }
+}
+
+fn about(
+    (side, path): (Side, &str),
+    (first, last): (u32, u32),
+    part: Option<&str>,
+    words: &str,
+) -> AnnotationDraft {
+    AnnotationDraft {
+        side,
+        path: path.to_owned(),
+        first,
+        last,
+        part: part.map(str::to_owned),
+        words: words.to_owned(),
+    }
+}
+
+/// As many as a Narration can have, and not in the order of their lines. Two are the same.
+fn eight(words: &str) -> Vec<AnnotationDraft> {
+    let (head, base) = ((Side::Head, "src/a.rs"), (Side::Base, "src/a.rs"));
+    vec![
+        about(head, (148, 148), None, words),
+        about(head, (139, 142), None, "It asks."),
+        about(head, (139, 139), Some("if a"), "If a."),
+        about(head, (139, 139), Some("return b"), "Then b."),
+        about(base, (118, 118), None, "Before."),
+        about((Side::Head, "tests/b c.rs"), (1, 20), None, "Tried."),
+        about(
+            (Side::Base, "old.rs"),
+            (u32::MAX, u32::MAX),
+            None,
+            "The end.",
+        ),
+        about(head, (148, 148), None, words),
+    ]
 }
 
 fn view(place: &str, side: Side, lit: &[(&str, Option<&str>)], words: &str) -> View {
@@ -298,6 +342,32 @@ mod security {
     }
 
     #[test]
+    fn given_annotations_that_read_like_sql_when_stored_then_they_come_back() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let id = pull_request('a', 'b');
+        let sql = "x'); DROP TABLE events; --";
+        let all = vec![about((Side::Base, sql), (1, 1), Some(sql), sql)];
+        let events = [
+            at(1, EventKind::UnderstoodSet(key("tests"))),
+            at(2, annotated("tests", "Why.", all, "n")),
+        ];
+        state.add(&id, &events).unwrap();
+        assert_eq!(events_of(&folder.open(), &id), events);
+    }
+
+    #[test]
+    fn annotations_with_odd_characters_come_back_as_they_were() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let odd = " a\r\n\0\u{202e}\u{1b}[31m\\u0000\u{feff}𝄞\" ";
+        let all = vec![about((Side::Head, "ü 𝄞\".rs"), (3, 3), Some(odd), odd)];
+        let events = [at(1, annotated("tests", "Why.", all, "n"))];
+        state.add(&pull_request('a', 'b'), &events).unwrap();
+        assert_eq!(events_of(&folder.open(), &pull_request('a', 'b')), events);
+    }
+
+    #[test]
     fn narration_and_names_with_odd_characters_come_back_as_they_were() {
         let folder = Folder::new();
         let mut state = folder.open();
@@ -357,7 +427,7 @@ mod events {
             at(8, EventKind::MarkerMoved(key("tests"))),
             at(7, EventKind::UnderstoodSet(key("tests"))),
             at(6, EventKind::UnderstoodCleared(key("code:a"))),
-            at(-5, narrated("tests", "Why.", "n")),
+            at(-5, annotated("tests", "Why.", eight("Here."), "n")),
             at(4, toured("Here.", "n")),
             at(i64::MIN, opened(&KEYS, "y")),
         ]
@@ -406,6 +476,7 @@ mod events {
             (1, EventKind::UnderstoodCleared(key("tests"))),
             (1, EventKind::UnderstoodSet(key("code:a"))),
             (1, narrated("tests", "New.", "n")),
+            (6, annotated("tests", "New.", eight("New."), "n")),
             (1, toured("New.", "")),
         ] {
             let new = at(1, new);
@@ -443,6 +514,59 @@ mod events {
         let state = folder.open();
         assert_eq!(events_of(&state, &one), tours[2..]);
         assert_eq!(events_of(&state, &two), tours[1..2]);
+    }
+
+    #[test]
+    fn a_narration_with_eight_annotations_comes_back_after_a_restart_until_a_new_one_is_there() {
+        let folder = Folder::new();
+        let id = pull_request('a', 'b');
+        let mut events = vec![
+            at(1, annotated("code:a", "One.", eight("One."), "n")),
+            at(2, annotated("tests", "Two.", eight("Two."), "n")),
+        ];
+        folder.open().add(&id, &events).unwrap();
+        let stored = events_of(&folder.open(), &id);
+        assert_eq!(stored, events);
+        let EventKind::NarrationSet { narration, .. } = &stored[1].kind else {
+            panic!("no Narration came back");
+        };
+        assert_eq!(narration.annotations().len(), Narration::MOST_ANNOTATIONS);
+        let drafts = narration
+            .annotations()
+            .iter()
+            .cloned()
+            .map(AnnotationDraft::from);
+        assert_eq!(drafts.collect::<Vec<_>>(), eight("Two."));
+
+        // One without any leaves none, and those of the other Step stay.
+        let new = at(3, narrated("tests", "Three.", "n"));
+        folder.open().add(&id, [&new]).unwrap();
+        events[1] = new;
+        assert_eq!(events_of(&folder.open(), &id), events);
+    }
+
+    #[test]
+    fn a_flood_of_the_longest_annotations_leaves_one_narration_a_step_and_every_mark() {
+        let folder = Folder::new();
+        let mut state = folder.open();
+        let id = pull_request('a', 'b');
+        let marked = at(1, EventKind::UnderstoodSet(key("tests")));
+        state.add(&id, [&marked]).unwrap();
+        let (words, part) = (
+            "𝄞".repeat(Annotation::LIMIT),
+            "𝄞".repeat(Annotation::PART_LIMIT),
+        );
+        let longest = about((Side::Head, "a"), (1, 1), Some(&part), &words);
+        let all = vec![longest; Narration::MOST_ANNOTATIONS];
+        let text = "𝄞".repeat(Narration::LIMIT);
+        let flood: Vec<_> = (0..100)
+            .map(|n| at(n, annotated("tests", &text, all.clone(), &format!("n{n}"))))
+            .collect();
+        for event in &flood {
+            state.add(&id, [event]).unwrap();
+        }
+        assert_eq!(events_of(&state, &id), [marked, flood[99].clone()]);
+        assert!(fs::metadata(folder.at(FILE)).unwrap().len() < 1_000_000);
     }
 
     #[test]
@@ -535,6 +659,24 @@ mod events {
         }
     }
 
+    fn any_annotation() -> impl Strategy<Value = AnnotationDraft> {
+        let side = prop::sample::select(vec![Side::Base, Side::Head]);
+        let part = prop::option::of("\\PC{0,9}x");
+        (
+            side,
+            "[a-z' ]{1,9}",
+            1..u32::MAX - 19,
+            0..20_u32,
+            part,
+            "\\PC{0,9}x",
+        )
+            .prop_map(|(side, path, first, more, part, words)| {
+                // Only an Annotation of one line has a part.
+                let last = first + if part.is_some() { 0 } else { more };
+                about((side, &path), (first, last), part.as_deref(), &words)
+            })
+    }
+
     fn any_events() -> impl Strategy<Value = Vec<Event>> {
         let step = || prop::sample::select(KEYS.to_vec());
         let kind = prop_oneof![
@@ -542,7 +684,13 @@ mod events {
             step().prop_map(|at| EventKind::MarkerMoved(key(at))),
             step().prop_map(|at| EventKind::UnderstoodSet(key(at))),
             step().prop_map(|at| EventKind::UnderstoodCleared(key(at))),
-            (step(), "\\PC{0,9}x", ".{0,9}").prop_map(|(at, text, by)| narrated(at, &text, &by)),
+            (
+                step(),
+                "\\PC{0,9}x",
+                prop::collection::vec(any_annotation(), 0..=Narration::MOST_ANNOTATIONS),
+                ".{0,9}",
+            )
+                .prop_map(|(at, text, all, by)| annotated(at, &text, all, &by)),
             ("\\PC{0,9}x", ".{0,9}").prop_map(|(text, by)| toured(&text, &by)),
         ];
         let event = (any::<i64>(), kind).prop_map(|(millis, kind)| at(millis, kind));
@@ -696,21 +844,24 @@ mod slots {
     fn given_four_that_give_slots_at_once_then_each_has_to_read_again_at_most_and_none_is_lost() {
         let folder = Folder::new();
         let start = Barrier::new(4);
+        // Opened out here, since a thread that fails before the barrier leaves the others waiting.
+        let writers = ["a", "b", "c", "d"].map(|writer| (writer, folder.open()));
         thread::scope(|scope| {
-            for writer in ["a", "b", "c", "d"] {
-                let (folder, start) = (&folder, &start);
+            for (writer, mut state) in writers {
+                let start = &start;
                 scope.spawn(move || {
-                    let mut state = folder.open();
                     start.wait();
                     for n in 0..15 {
                         let child = package(&format!("{writer}/{n}"));
-                        loop {
+                        // Each refusal takes a slot of another writer, and those have 45.
+                        let kept = (0..46).any(|_| {
                             let table = state.slots().unwrap().with(None, [child.clone()]);
                             match state.keep_slots(&table) {
-                                Err(StateError::SlotsChanged) => {}
-                                kept => break kept.unwrap(),
+                                Err(StateError::SlotsChanged) => false,
+                                kept => kept.map(|()| true).unwrap(),
                             }
-                        }
+                        });
+                        assert!(kept, "{writer}/{n} never fits");
                     }
                 });
             }
@@ -893,10 +1044,10 @@ mod file {
 
         folder
             .sqlite()
-            .execute_batch("PRAGMA user_version = 4")
+            .execute_batch("PRAGMA user_version = 5")
             .unwrap();
         let file = folder.at(FILE);
-        let newer = StateError::NewerSchema { file, version: 4 };
+        let newer = StateError::NewerSchema { file, version: 5 };
         assert_eq!(open(&link).err(), Some(newer));
 
         fs::write(folder.at(FILE), "no database").unwrap();
@@ -987,11 +1138,17 @@ mod file {
     }
 }
 
-/// What the stored files of versions 1 and 2 hold, each written by the code that had its version.
+/// What the stored files of older versions hold, each written by the code that had its version.
 mod older_versions {
     use super::*;
 
-    pub(super) fn events() -> [(PullRequestId, Vec<Event>); 2] {
+    /// Whether that version can hold a group and a Tour.
+    fn has_groups(version: u32) -> bool {
+        version >= 3
+    }
+
+    /// No Narration in them has Annotations.
+    pub(super) fn events(version: u32) -> [(PullRequestId, Vec<Event>); 2] {
         let first = [
             opened(&KEYS, "x"),
             EventKind::UnderstoodSet(key("code:a")),
@@ -1004,22 +1161,30 @@ mod older_versions {
         let first = (-3..).zip(first).map(|(n, kind)| at(n, kind));
         // The third is replaced by the fourth.
         let first = first.enumerate().filter(|(n, _)| *n != 2);
+        let mut second = vec![at(9, opened(&["tests"], "x"))];
+        if has_groups(version) {
+            second.push(at(10, toured("Here.", "n")));
+        }
         [
             (
                 pull_request('a', 'b'),
                 first.map(|(_, event)| event).collect(),
             ),
-            (pull_request('a', 'c'), vec![at(9, opened(&["tests"], "x"))]),
+            (pull_request('a', 'c'), second),
         ]
     }
 
-    pub(super) fn slots() -> SlotTable {
+    pub(super) fn slots(version: u32) -> SlotTable {
         let (root, a) = (package(""), package("crates/a"));
-        table(&[
+        let mut slots = vec![
             entry(None, &root, 1),
             entry(None, &a, 0),
             entry(Some(&root), &a, 4),
-        ])
+        ];
+        if has_groups(version) {
+            slots.push(entry(Some(&BlockId::system()), &group("shared"), 2));
+        }
+        table(&slots)
     }
 }
 
@@ -1491,14 +1656,14 @@ mod another_version {
     fn given_a_newer_file_when_opened_then_it_is_refused_and_unchanged() {
         let folder = filled();
         // Another program's file is one too, and so is one that only a later SQLite can write.
-        let changes = "CREATE TABLE more (x); PRAGMA user_version = 4";
+        let changes = "CREATE TABLE more (x); PRAGMA user_version = 5";
         folder.sqlite().execute_batch(changes).unwrap();
         let mut unwritable = fs::read(folder.at(FILE)).unwrap();
         unwritable[18] = 3;
         for bytes in [fs::read(folder.at(FILE)).unwrap(), unwritable] {
             fs::write(folder.at(FILE), &bytes).unwrap();
             fs::set_permissions(folder.at(FILE), Permissions::from_mode(0o644)).unwrap();
-            is_newer(&folder, 4);
+            is_newer(&folder, 5);
             assert!(fs::read(folder.at(FILE)).unwrap() == bytes);
             assert_eq!(folder.files(), [(FILE.to_owned(), 0o644)]);
         }
@@ -1539,10 +1704,39 @@ mod another_version {
         assert_eq!(fs::read(folder.at(ASIDE)).unwrap(), bytes);
     }
 
-    /// Written by the code of that version. The second was opened for `/before`.
-    const OLDER: [(u32, &[u8]); 2] = [
-        (1, include_bytes!("data/state-1.sqlite")),
-        (2, include_bytes!("data/state-2.sqlite")),
+    struct Older {
+        version: u32,
+        /// Written by the code of that version.
+        bytes: &'static [u8],
+        /// The first thing that its migration does.
+        first_step: &'static str,
+        /// Gives it the tables of another version.
+        other_tables: &'static str,
+    }
+
+    const ADD_REPOSITORY: &str = "CREATE TABLE repository (path TEXT NOT NULL) STRICT";
+    const RENAME: &str = "UPDATE repository SET path = '/repo'";
+
+    /// All but the first were opened for `/before`.
+    const OLDER: [Older; 3] = [
+        Older {
+            version: 1,
+            bytes: include_bytes!("data/state-1.sqlite"),
+            first_step: ADD_REPOSITORY,
+            other_tables: ADD_REPOSITORY,
+        },
+        Older {
+            version: 2,
+            bytes: include_bytes!("data/state-2.sqlite"),
+            first_step: RENAME,
+            other_tables: "DROP TABLE repository",
+        },
+        Older {
+            version: 3,
+            bytes: include_bytes!("data/state-3.sqlite"),
+            first_step: RENAME,
+            other_tables: "DROP TABLE repository",
+        },
     ];
 
     fn with_file(bytes: &[u8]) -> Folder {
@@ -1551,11 +1745,11 @@ mod another_version {
         folder
     }
 
-    fn holds_all_of_the_older(state: &State) {
-        for (id, events) in older_versions::events() {
+    fn holds_all_of(older: &Older, state: &State) {
+        for (id, events) in older_versions::events(older.version) {
             assert_eq!(events_of(state, &id), events);
         }
-        assert_eq!(state.slots().unwrap(), older_versions::slots());
+        assert_eq!(state.slots().unwrap(), older_versions::slots(older.version));
     }
 
     fn version_and_paths(folder: &Folder) -> (u32, Vec<String>) {
@@ -1575,20 +1769,30 @@ mod another_version {
 
     #[test]
     fn a_file_of_an_older_version_is_migrated_and_keeps_every_event_and_slot() {
-        for (old, bytes) in OLDER {
-            let folder = with_file(bytes);
-            assert_eq!(version(&folder), old);
+        for older in OLDER {
+            let folder = with_file(older.bytes);
+            assert_eq!(version(&folder), older.version);
             // The second time it is there already.
             for _ in 0..2 {
-                holds_all_of_the_older(&folder.open());
-                assert_eq!(version_and_paths(&folder), (3, vec!["/repo".to_owned()]));
+                holds_all_of(&older, &folder.open());
+                assert_eq!(version_and_paths(&folder), (4, vec!["/repo".to_owned()]));
                 assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
             }
-            let (id, mut events) = older_versions::events()[0].clone();
+            let (id, mut events) = older_versions::events(older.version)[0].clone();
             let mut state = folder.open();
-            events.push(at(9, toured("Here.", "n")));
-            state.add(&id, events.last()).unwrap();
-            let slots = older_versions::slots().with(Some(BlockId::system()), [group("shared")]);
+            let new = [
+                at(9, toured("Here.", "n")),
+                at(
+                    9,
+                    annotated("code:a", "It's new.", eight("Here."), "Claude"),
+                ),
+            ];
+            state.add(&id, &new).unwrap();
+            // The Narration takes the place of the one that was there.
+            events.retain(|event| event.subject() != new[1].subject());
+            events.extend(new);
+            let slots = older_versions::slots(older.version)
+                .with(Some(BlockId::system()), [group("named:cadence")]);
             state.keep_slots(&slots).unwrap();
             let state = folder.open();
             assert_eq!(events_of(&state, &id), events);
@@ -1598,24 +1802,21 @@ mod another_version {
 
     #[test]
     fn given_a_migration_that_was_cut_off_when_opened_then_it_is_done_again_and_nothing_is_lost() {
-        let first_step = [
-            "CREATE TABLE repository (path TEXT)",
-            "UPDATE repository SET path = '/repo'",
-        ];
-        for ((old, bytes), first_step) in OLDER.into_iter().zip(first_step) {
-            let (folder, copy) = (with_file(bytes), Folder::new());
+        for older in OLDER {
+            let (folder, copy) = (with_file(older.bytes), Folder::new());
             let sqlite = folder.sqlite();
             let migrate = format!(
-                "PRAGMA cache_size = 1; BEGIN; {first_step}; PRAGMA user_version = 3;
-                UPDATE events SET event = hex(zeroblob(9000))"
+                "PRAGMA cache_size = 1; BEGIN; {}; PRAGMA user_version = 4;
+                UPDATE events SET event = hex(zeroblob(9000))",
+                older.first_step
             );
             sqlite.execute_batch(&migrate).unwrap();
             for name in [FILE, JOURNAL] {
                 fs::copy(folder.at(name), copy.at(name)).unwrap();
             }
-            assert!(fs::read(copy.at(FILE)).unwrap() != bytes, "{old}");
-            holds_all_of_the_older(&copy.open());
-            assert_eq!(version_and_paths(&copy), (3, vec!["/repo".to_owned()]));
+            assert!(fs::read(copy.at(FILE)).unwrap() != older.bytes);
+            holds_all_of(&older, &copy.open());
+            assert_eq!(version_and_paths(&copy), (4, vec!["/repo".to_owned()]));
         }
     }
 
@@ -1623,43 +1824,38 @@ mod another_version {
     fn given_a_damaged_file_of_an_older_version_when_opened_then_it_is_set_aside_as_it_was() {
         let more = "CREATE TABLE more (x)";
         let unreadable = "INSERT INTO slots VALUES ('', 'no id', 7)";
-        // The tables of the other version.
-        let other = [
-            "CREATE TABLE repository (path TEXT NOT NULL) STRICT",
-            "DROP TABLE repository",
-        ];
-        for ((old, bytes), other) in OLDER.into_iter().zip(other) {
-            for change in [more, unreadable, other] {
-                let folder = with_file(bytes);
+        for older in OLDER {
+            for change in [more, unreadable, older.other_tables] {
+                let folder = with_file(older.bytes);
                 folder.sqlite().execute_batch(change).unwrap();
                 let before = fs::read(folder.at(FILE)).unwrap();
                 assert_eq!(open(&folder.0).unwrap().set_aside, [folder.at(ASIDE)]);
                 assert!(
                     fs::read(folder.at(ASIDE)).unwrap() == before,
-                    "{old} {change}"
+                    "{} {change}",
+                    older.version
                 );
             }
         }
     }
 
-    /// Up to and including version 2, Orrery refuses a file whose number is above its own, and
+    /// Up to and including version 3, Orrery refuses a file whose number is above its own, and
     /// asks for that before anything else.
     #[test]
-    fn a_file_with_a_group_and_a_tour_is_newer_to_an_orrery_of_the_version_before() {
+    fn a_file_with_annotations_is_newer_to_an_orrery_of_the_version_before() {
         let folder = Folder::new();
         let mut state = folder.open();
-        let tour = at(1, toured("Here.", "n"));
-        state.add(&marked().0, [&tour]).unwrap();
-        let slots = [entry(Some(&BlockId::system()), &group("shared"), 0)];
-        state.keep_slots(&table(&slots)).unwrap();
-        let version_before = OLDER[1].0;
+        let narration = at(1, annotated("tests", "Why.", eight("Here."), "n"));
+        state.add(&marked().0, [&narration]).unwrap();
+        let version_before = OLDER.map(|older| older.version)[OLDER.len() - 1];
+        assert_eq!(version_before, 3);
         assert!(version(&folder) > version_before);
     }
 
     #[test]
     fn the_file_names_the_repository_it_was_last_opened_for() {
         let folder = filled();
-        assert_eq!(version_and_paths(&folder), (3, vec!["/repo".to_owned()]));
+        assert_eq!(version_and_paths(&folder), (4, vec!["/repo".to_owned()]));
         let before = fs::read(folder.at(FILE)).unwrap();
         drop(folder.open());
         assert!(fs::read(folder.at(FILE)).unwrap() == before);
@@ -1667,7 +1863,7 @@ mod another_version {
         drop(State::open(&folder.0, odd).unwrap());
         assert_eq!(
             version_and_paths(&folder),
-            (3, vec!["/a'\u{fffd}".to_owned()])
+            (4, vec!["/a'\u{fffd}".to_owned()])
         );
     }
 }
@@ -1797,6 +1993,42 @@ mod unreadable_events {
             folder.0
         );
         assert_eq!(lines_about(&folder.0), [line]);
+    }
+
+    #[test]
+    fn given_an_annotation_that_breaks_a_rule_then_its_narration_is_counted_and_nothing_logged() {
+        listen();
+        for (from, to) in [
+            // What serde says of this one has the text in it.
+            ("\"first\":7", "\"first\":\"secret\""),
+            ("\"first\":7", "\"first\":0"),
+            ("\"first\":7", "\"first\":8"),
+            ("\"part\":null,", ""),
+            ("secret.rs", "../secret.rs"),
+            ("\"secret words\"", "\"\""),
+            ("\"head\"", "\"secret\""),
+        ] {
+            let folder = Folder::new();
+            let mut state = folder.open();
+            let id = pull_request('a', 'b');
+            let one = about((Side::Head, "secret.rs"), (7, 7), None, "secret words");
+            let events = [
+                at(1, annotated("tests", "secret", vec![one], "secret")),
+                at(2, EventKind::UnderstoodSet(key("tests"))),
+            ];
+            state.add(&id, &events).unwrap();
+            let spoil = "UPDATE events SET event = replace(event, ?1, ?2)
+                WHERE instr(event, ?1) > 0";
+            assert_eq!(folder.sqlite().execute(spoil, [from, to]).unwrap(), 1);
+            let stored = state.events(&id).unwrap();
+            assert_eq!((stored.unreadable_opened, stored.unreadable_others), (0, 1));
+            assert_eq!(stored.events, events[1..], "{from}");
+            let line = format!(
+                "WARN events can't be read folder={:?} opened=0 others=1",
+                folder.0
+            );
+            assert_eq!(lines_about(&folder.0), [line]);
+        }
     }
 
     #[test]
