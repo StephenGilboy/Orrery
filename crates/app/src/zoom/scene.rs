@@ -78,7 +78,8 @@ pub(super) enum Piece {
     Pin { pin: Pin, there: f32 },
     /// What the name of the selected thing stands on.
     Ground(Rect),
-    /// One row of a name, from its upper left corner.
+    /// One row of a name from its upper left corner, or all of the line on an empty floor from the
+    /// middle of its upper edge.
     Text { at: Pos2, job: LayoutJob },
 }
 

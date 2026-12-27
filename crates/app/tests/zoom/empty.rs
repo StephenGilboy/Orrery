@@ -107,6 +107,7 @@ fn an_empty_group_says_how_many_files_are_left_out() {
             0,
             "No files drawn here: 12 files of tests didn't change",
         ),
+        (2, 0, "No files drawn here: 2 files of tests didn't change"),
         (0, 1, "No files drawn here: 1 file didn't change"),
         (0, 3, "No files drawn here: 3 files didn't change"),
         (
@@ -131,6 +132,7 @@ fn an_empty_file_says_how_many_tests_are_left_out() {
     for (count, words) in [
         (0, NO_FUNCTIONS),
         (1, "No functions drawn here: 1 test didn't change"),
+        (2, "No functions drawn here: 2 tests didn't change"),
         (12, "No functions drawn here: 12 tests didn't change"),
     ] {
         assert_eq!(said(&with_same_tests(count), its), words);
@@ -195,15 +197,15 @@ fn it_stands_in_the_middle_of_its_floor() {
 #[test]
 fn it_goes_with_the_part_of_the_floor_that_is_in_view() {
     let pane = Rect::from_min_size(Pos2::ZERO, PANE);
-    let document = "function:app/src/both.rs//changes";
+    let function = "function:app/src/both.rs//changes";
     let (mut there, mut whole, mut gone) = (0, 0, 0);
     for size in [0.6, 1.0, 1.7, 4.0] {
         for x in [-10.0, 0.0, 20.0, 50.0, 80.0, 100.0, 110.0] {
             for y in [-10.0, 0.0, 30.0, 60.0, 70.0] {
-                let on = id(document);
+                let on = id(function);
                 let camera = Camera { on, x, y, size };
                 let shapes = shapes(&mut zoom(&EDITED, camera.clone(), Side::Head), PANE);
-                let floor = floor(&EDITED, &camera, document, PANE);
+                let floor = floor(&EDITED, &camera, function, PANE);
                 let lines = lines(&shapes);
                 let lines: Vec<_> = lines
                     .iter()
@@ -233,10 +235,6 @@ fn it_goes_with_the_part_of_the_floor_that_is_in_view() {
                 }
                 let middle = around_what_is_in(&floor, pane).center();
                 assert!(at.center().distance(middle) < 1.0, "{line:?} {middle}");
-                for pin in pins::pins(&shapes) {
-                    let shared = (pin.head | Rect::from_pos(pin.foot)).intersect(at);
-                    assert!(shared.width() < 0.5 || shared.height() < 0.5, "{pin:?}");
-                }
             }
         }
     }
@@ -244,6 +242,36 @@ fn it_goes_with_the_part_of_the_floor_that_is_in_view() {
         there > 120 && whole > 20 && gone > 5,
         "{there} {whole} {gone}"
     );
+}
+
+/// Only the front left corner of the floor is in the pane here, and that is where the pin stands.
+/// Without the pin the line would have room.
+#[test]
+fn it_keeps_off_the_pin() {
+    let function = "function:app/src/both.rs//changes";
+    let mut without = EDITED.clone();
+    for group in &mut Arc::make_mut(&mut without).groups {
+        for function in group.files.iter_mut().flat_map(|it| &mut it.functions) {
+            function.thing.steps.clear();
+        }
+    }
+    for (y, size) in [(105.0, 0.75), (120.0, 0.6)] {
+        let count = |world: &Arc<World>| {
+            let on = id(function);
+            let camera = Camera {
+                on,
+                x: -60.0,
+                y,
+                size,
+            };
+            let pane = vec2(580.0, 300.0);
+            let floor = floor(&EDITED, &camera, function, pane);
+            let lines = lines_at(world, camera, pane);
+            let on_it = |line: &&Line| inside(&floor, line.at().center()) > 0.0;
+            lines.iter().filter(on_it).count()
+        };
+        assert_eq!([count(&without), count(&EDITED)], [1, 0], "{y} {size}");
+    }
 }
 
 /// The rectangle around the part of a floor that is in the pane, from many points of both.
