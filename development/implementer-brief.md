@@ -32,8 +32,8 @@ Changed from Polyphony's `requirements/development.md` to fit Orrery (D-38).
 - When you estimate a pull request, count test cases, not rules. Tests have often come to two to three times the first guess.
 
 **Looking at it in the real program**
-- In a cloud container the program runs on a virtual screen. As root: `apt-get install mesa-vulkan-drivers xdotool libxkbcommon-x11-0 openbox xvfb imagemagick`. Start `Xvfb` and `openbox`, and set `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` and an `ORRERY_DATA_FOLDER` of your own. The first release build takes about four minutes.
-- To open a Pull request without the folder chooser, which only macOS has, put `recent.json` in that data folder: `{"repository":"/path","pull_request":{"base":"<40 hex>","head":"<40 hex>"}}`.
+- In a cloud container the program runs on a virtual screen. As root: `apt-get update && apt-get install mesa-vulkan-drivers xdotool libxkbcommon-x11-0 openbox xvfb imagemagick`. Start `Xvfb` and `openbox`, and set `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` and an absolute `ORRERY_DATA_FOLDER` of your own. `run.sh` is for the Mac only. Here it is `cargo build --release --locked -p app`, about four minutes the first time, then `target/release/orrery` with `DISPLAY` set.
+- To open a Pull request without the folder chooser, which only macOS has, put `recent.json` in that data folder: `{"repository":"/path","pull_request":{"base":"<40 hex>","head":"<40 hex>"}}`, in lowercase. Only `head` chooses what opens, but `base` has to be there.
 - `xdotool` moves the mouse and presses keys, and `import -window root` takes a picture.
 
 **Logging**
