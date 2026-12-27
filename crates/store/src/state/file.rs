@@ -37,8 +37,7 @@ const FIRST: Schema = Schema {
     version: 1,
     parts: &[EVENTS, EVENTS_BY_PULL_REQUEST, EVENTS_BY_SUBJECT, SLOTS],
 };
-/// A change to a table or to the JSON of an event is a new version, with a migration (D-84).
-const SCHEMA: Schema = Schema {
+const SECOND: Schema = Schema {
     version: 2,
     parts: &[
         EVENTS,
@@ -47,6 +46,12 @@ const SCHEMA: Schema = Schema {
         SLOTS,
         REPOSITORY,
     ],
+};
+/// Its slots can have a group and its events can be a Tour, which the version before can't read.
+/// Whatever that can't read is a new version, with a migration (D-84, D-144).
+const SCHEMA: Schema = Schema {
+    version: 3,
+    parts: SECOND.parts,
 };
 
 /// What a file that is there turns out to be.
@@ -120,22 +125,26 @@ fn judge(
     if version > i64::from(SCHEMA.version) {
         return Ok(Found::Newer(version));
     }
-    let is_first = version == i64::from(FIRST.version);
-    let schema = if is_first { &FIRST } else { &SCHEMA };
-    if let Some(fault) = file::fault(&mut connection, file, schema)? {
+    let older = [FIRST, SECOND]
+        .into_iter()
+        .find(|schema| version == i64::from(schema.version));
+    let schema = older.unwrap_or(SCHEMA);
+    if let Some(fault) = file::fault(&mut connection, file, &schema)? {
         return Ok(Found::Unusable(fault));
     }
     if !has_readable_slots(&connection)? {
         return Ok(Found::Unusable(Fault::Damaged));
     }
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if is_first {
+    if schema.version < SECOND.version {
         transaction.execute_batch(REPOSITORY)?;
-        transaction.pragma_update(None, "user_version", SCHEMA.version)?;
         name_repository(&transaction, repository)?;
     } else {
         let rename = "UPDATE repository SET path = ?1 WHERE path != ?1";
         transaction.execute(rename, [repository])?;
+    }
+    if schema.version < SCHEMA.version {
+        transaction.pragma_update(None, "user_version", SCHEMA.version)?;
     }
     transaction.commit()?;
     Ok(Found::Sound(connection))
