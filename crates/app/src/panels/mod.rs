@@ -323,7 +323,7 @@ impl Panes {
     /// given until they can be others.
     pub fn folded_things(&mut self) -> Arc<BTreeSet<BlockId>> {
         let changes = self.diff.choice.folded();
-        if !self.folded.is_of(&self.state, changes) {
+        if !self.folded.is_of(changes) {
             self.folded = Folded::of(&self.state, changes);
         }
         self.folded.things()

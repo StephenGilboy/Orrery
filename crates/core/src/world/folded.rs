@@ -30,7 +30,7 @@ pub fn folded_things(world: &World, step: &Step, folded: &BTreeSet<BlockId>) -> 
     let groups = world.groups.iter();
     let groups = groups.filter(|group| is_of(&closed, group) && !is_of(&open, group));
     all.extend(groups.map(|group| group.thing.id.clone()));
-    if open.is_empty() && !closed.is_empty() {
+    if open.is_empty() {
         all.insert(BlockId::system());
     }
     all.append(&mut closed);
