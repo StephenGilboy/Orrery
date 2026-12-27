@@ -33,7 +33,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [CORE-0014](../stories/CORE-0014-the-system-in-place.md) | Every Application, File and Function has one place | CORE-0013, CORE-0008 |
 | [CORE-0015](../stories/CORE-0015-views-and-tours.md) | What Claude may show on the map, and a Tour of it | CORE-0004 |
 | [CORE-0016](../stories/CORE-0016-annotations.md) | A few lines with words of their own, as part of a Narration | CORE-0015 |
-| [CORE-0017](../stories/CORE-0017-questions-about-lines.md) | What you ask about lines, and what is answered. Starts when Stephen says so (D-155) | CORE-0016 |
+| [CORE-0017](../stories/CORE-0017-questions-about-lines.md) | What you ask about lines, and what is answered. Comes after Zoom 1 (D-155) | CORE-0016, IDX-0007, MCP-0005, PLAT-0010 |
 | [CORE-0018](../stories/CORE-0018-an-explanation-newer-than-your-mark.md) | An explanation set after your mark says so, and the mark stays (D-156) | CORE-0016, APP-0018 |
 
 ### Milestone 1b: show what it reaches
