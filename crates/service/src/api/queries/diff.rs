@@ -187,7 +187,7 @@ impl Reading<'_> {
         let head = read(&self.opened.head, Some(change.path()))?;
         let runs = match self.by {
             By::File(extent) => diff_lines(file, &base, &head, hidden, extent)?,
-            By::Change => diff_lines_by_change(file, &base, &head)?,
+            By::Change => diff_lines_by_change(file, &base, &head, &[])?.runs,
         };
         self.left = left.checked_sub(cost(&runs));
         Ok(match self.left {

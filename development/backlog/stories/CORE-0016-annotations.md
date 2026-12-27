@@ -3,6 +3,7 @@ id: CORE-0016
 context: core
 epic: CORE
 title: Annotations of a Narration
+status: done
 type: domain
 wave: 20
 branch: story/CORE-0016-annotations
