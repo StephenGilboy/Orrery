@@ -5,8 +5,8 @@ use core_rules::change::kinds::KindRules;
 use core_rules::map::SlotTable;
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Function, FunctionId,
-    FunctionLines, Hunk, LineCount, LineRange, Package, PackageKind, Packages, PullRequestId,
-    QualifiedName, RepoPath, Snapshot,
+    FunctionLines, Hunk, LineCount, LineNumber, LineRange, Package, PackageKind, Packages,
+    PullRequestId, QualifiedName, RepoPath, Snapshot,
 };
 use core_rules::steps::steps_of;
 use core_rules::world::{Opened, World, place_world};
@@ -78,6 +78,8 @@ pub enum Edit {
     Same,
     /// Both, and its lines changed.
     Changed,
+    /// Both, and the comment above a Function changed, which is its first line.
+    Comment,
     /// The head alone.
     Added,
     /// The base alone.
@@ -89,6 +91,7 @@ pub enum Edit {
 pub struct MadeFile {
     pub path: String,
     pub edit: Edit,
+    /// Those with a name that begins with `test_` are tests, in a File of code too.
     pub functions: Vec<(String, Edit)>,
 }
 
@@ -224,6 +227,13 @@ fn lines(place: usize) -> LineRange {
     LineRange::new(first, first + count - 1).unwrap()
 }
 
+/// The first of these lines, which is a comment where that is what changed, and all others.
+fn comment_and_code(place: usize) -> (LineRange, LineRange) {
+    let [first, last] = [lines(place).first(), lines(place).last()].map(LineNumber::get);
+    let range = |first, last| LineRange::new(first, last).unwrap();
+    (range(first, first), range(first + 1, last))
+}
+
 /// How many lines a File has, in each Commit that has it.
 fn length(file: &MadeFile) -> u64 {
     100 * u64::try_from(file.functions.len().div_ceil(4).max(1)).unwrap()
@@ -236,7 +246,7 @@ fn change(file: &MadeFile) -> FileChange {
     let status = match file.edit {
         Edit::Added => FileStatus::Added,
         Edit::Removed => FileStatus::Deleted,
-        Edit::Same | Edit::Changed => FileStatus::Modified,
+        Edit::Same | Edit::Changed | Edit::Comment => FileStatus::Modified,
     };
     // As many lines go as come, so that what is below them stays where it is.
     let hunk = |range: LineRange| {
@@ -245,7 +255,14 @@ fn change(file: &MadeFile) -> FileChange {
     };
     let functions = file.functions.iter().enumerate();
     let changed = functions.filter(|(_, (_, edit))| *edit != Edit::Same);
-    let mut hunks: Vec<_> = changed.map(|(place, _)| hunk(lines(place))).collect();
+    let changed = changed.map(|(place, (_, edit))| {
+        hunk(if *edit == Edit::Comment {
+            comment_and_code(place).0
+        } else {
+            lines(place)
+        })
+    });
+    let mut hunks: Vec<_> = changed.collect();
     if is_new || is_gone {
         let last = u32::try_from(length(file)).unwrap();
         hunks = vec![hunk(LineRange::new(1, last).unwrap())];
@@ -314,13 +331,18 @@ impl<'a> Commits<'a> {
         let functions = there.iter().flat_map(|file| {
             let its = file.functions.iter().enumerate();
             let its = its.filter(|(_, (_, edit))| *edit != missing);
-            its.map(|(place, (name, _))| Function {
+            its.map(|(place, (name, edit))| Function {
                 id: FunctionId {
                     path: path(&file.path),
                     name: QualifiedName::new(name).unwrap(),
                 },
-                lines: FunctionLines::new(None, None, Some(lines(place))).unwrap(),
-                is_test: false,
+                lines: if *edit == Edit::Comment {
+                    let (comment, code) = comment_and_code(place);
+                    FunctionLines::new(Some(comment), None, Some(code)).unwrap()
+                } else {
+                    FunctionLines::new(None, None, Some(lines(place))).unwrap()
+                },
+                is_test: name.starts_with("test_"),
             })
         });
         Snapshot::new(
