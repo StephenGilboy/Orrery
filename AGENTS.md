@@ -2,7 +2,9 @@
 
 Orrery is built by coding agents, the way Polyphony is built (D-30). Stephen is the human in the loop: he performs the gates and decides anything in `requirements/`, money, credentials and accounts, the licence, taste in what he will look at, repository settings and anything that cannot be undone. `development/plan.md` is the approved plan, and `development/orchestrator.md` says where things stand now.
 
-`check.sh`, `scoreboard.py`, `backlog-lint.py` and `changed-scope.py` exist. The other scripts under `development/scripts/` are named here before they do, and arrive with the Platform stories. Until the merge script exists (PLAT-0004), follow "Before the merge script exists" in `development/orchestrator.md`.
+`check.sh`, `scoreboard.py`, `backlog-lint.py`, `changed-scope.py` and `build-merge-message.py` exist. The other scripts under `development/scripts/` are named here before they do, and arrive with the Platform stories. Until the merge script exists (PLAT-0004), follow "Before the merge script exists" in `development/orchestrator.md`.
+
+`new-worktree.sh` exists too: it gives a story its own folder and branch (D-109).
 
 ## How a story gets built
 
@@ -37,7 +39,7 @@ You get one story id.
 
 Note every place where the story disagrees with what is now true. The current state wins, and the plan says how.
 
-**Plan.** Work on the story's branch in its own worktree. Copy `development/backlog/plans/TEMPLATE.md` to `development/backlog/plans/<ID>.md` and fill it in. Keep it short enough to review in a few minutes. Under `## Approach`, estimate the hand-written code plus tests (generated files, lockfiles, the plan and the notes don't count). The budget is about 400 lines per pull request, and past about 1,000 a reviewer looks hard at whether it should be one. Over budget, the plan splits the build into a chain of small pull requests: by acceptance group, not by layer, so each is a complete test-first slice that passes the gate and can merge on its own. A story that needs more than three goes back to be split. Commit the plan as `plan(<ID>): implementation plan`, open a draft pull request and wait for plan review.
+**Plan.** Work on the story's branch in its own worktree: `development/scripts/new-worktree.sh <ID>` makes both and prints the folder. A session that was given its branch in a clone of its own, such as one in the cloud, doesn't need it. Copy `development/backlog/plans/TEMPLATE.md` to `development/backlog/plans/<ID>.md` and fill it in. Keep it short enough to review in a few minutes. Under `## Approach`, estimate the hand-written code plus tests (generated files, lockfiles, the plan and the notes don't count). The budget is about 400 lines per pull request, and past about 1,000 a reviewer looks hard at whether it should be one. Over budget, the plan splits the build into a chain of small pull requests: by acceptance group, not by layer, so each is a complete test-first slice that passes the gate and can merge on its own. A story that needs more than three goes back to be split. Commit the plan as `plan(<ID>): implementation plan`, open a draft pull request and wait for plan review.
 
 **Plan review response.** On CHANGES, revise the plan and commit `plan(<ID>): ...` again. On APPROVE, apply the plan's story changes to the story file in one commit, `backlog(<ID>): story updated from approved plan`. If the plan needs an engineering decision, add it as its own file under `development/decisions/` in that commit, with its reason and its way back; ask the Orchestrator for the number (D-37). If it needs one that is Stephen's, say so and stop: the Orchestrator takes it to him.
 
