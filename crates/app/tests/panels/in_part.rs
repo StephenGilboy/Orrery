@@ -29,7 +29,8 @@ fn it_stands_once_under_the_path_in_the_colour_of_secondary_text_and_wraps() {
         1
     );
 
-    let drawn = window.drawn();
+    let mut drawn = window.drawn();
+    drawn.retain(|(text, _)| !text.is_empty());
     let path = drawn.iter().position(|(text, _)| text == CALLS).unwrap();
     // As many rows as the sentence needs come below the path.
     let mut left = AND_WHOLE;
@@ -73,7 +74,7 @@ fn a_file_read_in_full_and_the_other_steps_say_nothing_of_it() {
 fn it_stays_with_changes_hidden_and_is_no_stop_for_the_focus() {
     let making = in_part();
     let mut window = window_with(&making);
-    for name in [CALL, "claims_for_routed"] {
+    for name in [CALL, ROUTED] {
         window.switch(name);
         window.serve_diff(&making);
         assert!(window.diff().contains(&AND_WHOLE.to_owned()));
