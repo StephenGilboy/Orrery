@@ -16,6 +16,7 @@ use core_rules::model::{
 };
 use core_rules::steps::steps_of;
 use core_rules::walk::{EventTime, OpenedSteps, Walkthrough};
+use core_rules::world::{Changed, World};
 use service::api::{DiffGaps, Message, PullRequestState};
 use service::open::{CoreRun, GitRun, IndexRun, OpenRun, OpenedPullRequest, Summary, Totals};
 use service::snapshot::{FileCount, SnapshotRun};
@@ -265,6 +266,11 @@ impl Making {
                 plates: vec![],
                 blocks: vec![],
             },
+            world: Arc::new(World {
+                changed: Changed::Nothing,
+                steps: vec![],
+                groups: vec![],
+            }),
             base,
             head,
             read_in_part: BTreeSet::new(),

@@ -308,6 +308,7 @@ mod security {
         let before = repository.contents().unwrap();
         let world = World::at(&repository, &head);
         world.service.scene().unwrap();
+        world.service.world().unwrap();
         world.service.last_run().unwrap();
         world.text(Side::Head, LOANS, "fee").unwrap();
         world.text(Side::Head, LOANS, "tax").unwrap_err();
@@ -359,6 +360,7 @@ mod security {
         world.service.find_commit(ends.head.as_str()).unwrap();
         world.service.find_commit("#5").unwrap_err();
         world.service.scene().unwrap();
+        world.service.world().unwrap();
         world.service.last_run().unwrap();
         assert_eq!(world.text(Side::Head, "one.rs", "one").unwrap(), text);
         world.text(Side::Base, "one.rs", "one").unwrap_err();
@@ -960,6 +962,7 @@ mod at_the_same_time {
             let open = &fixture.head;
             assert_eq!(&service.pull_request().unwrap().id().head, open);
             assert_eq!(&service.scene().unwrap().pull_request.head, open);
+            assert_eq!(&service.world().unwrap().pull_request.head, open);
             assert_eq!(&service.last_run().unwrap().pull_request.head, open);
             let fee = service.function_source(Side::Head, &function(LOANS, "fee"));
             assert_eq!(&fee.unwrap().pull_request.head, open);

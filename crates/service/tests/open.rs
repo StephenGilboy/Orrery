@@ -16,6 +16,7 @@ use core_rules::model::{
     RepoPath,
 };
 use core_rules::steps::Step;
+use core_rules::world::{Changed, Presence};
 use git::commits::{CommitError, Heading};
 use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
 use git::repo::{ByteCount, RepoError};
@@ -72,7 +73,7 @@ fn two(base: &[FixtureFile], head: &[FixtureFile]) -> (Fixture, CommitId) {
     (repository, head)
 }
 
-/// The slots that are stored, by the id of the Package.
+/// The slots that are stored, by the id of the Package or the group.
 fn slots(folder: &Folder) -> Vec<(String, u32)> {
     let state = State::open(&folder.0, Path::new("the checkout"))
         .unwrap()
@@ -465,6 +466,7 @@ mod run {
         assert_eq!(second.base, first.base);
         assert_eq!(second.head, first.head);
         assert_eq!(second.scene, first.scene);
+        assert_eq!(second.world, first.world);
     }
 
     /// Of the base 20 contents come from the cache, and of the head 21.
@@ -646,13 +648,14 @@ mod errors {
         let checkout = fixture.repository.folder().to_owned();
         open_pull_request(&checkout, &fixture.head, &folder.0).unwrap();
         let before = slots(&folder);
-        assert_eq!(before.len(), 5);
+        // Five Packages and three groups.
+        assert_eq!(before.len(), 8);
 
-        // Each of these has a Package that no slot is for.
+        // Each of these has a Package and a group that no slot is for.
         let package = |name: &str| {
             FixtureFile::file(
                 &format!("crates/{name}/Cargo.toml"),
-                "[package]\nname = \"x\"\n",
+                "[package]\nname = \"x-core\"\n",
             )
         };
         let with = |name: &str| [files_of_head(), vec![package(name)]].concat();
@@ -681,11 +684,11 @@ mod errors {
         gives(&checkout, &unknown, OpenError::Repo(not_known));
         let no_checkout = RepoError::NotARepository(folder.0.clone());
         gives(&folder.0, &empty, OpenError::Repo(no_checkout));
-        // The Commits do have a Package to give a slot to.
+        // The Commits do have both to give a slot to.
         let later = [with("a"), vec![FixtureFile::file("new.md", "new\n")]].concat();
         let later = fixture.repository.commit(&[&empty], "later", &later);
         open_pull_request(&checkout, &later.unwrap(), &folder.0).unwrap();
-        assert_eq!(slots(&folder).len(), 6);
+        assert_eq!(slots(&folder).len(), 10);
     }
 }
 
@@ -767,12 +770,12 @@ mod map {
         let open = |head| open_pull_request(fixture.repository.folder(), head, &folder.0).unwrap();
 
         let first = places(&open(&fixture.head).scene);
-        assert_eq!(slots(&folder).len(), 5);
+        assert_eq!(slots(&folder).len(), 8);
         let mut second = places(&open(&later).scene);
         assert!(second.remove("package:crates/archive").is_some());
         assert_eq!(second, first);
         let stored = slots(&folder);
-        assert_eq!(stored.len(), 6);
+        assert_eq!(stored.len(), 9);
         assert!(stored.contains(&("package:crates/archive".to_owned(), 5)));
 
         // Without the stored slots they would have moved.
@@ -802,9 +805,10 @@ mod map {
             assert_eq!(given.summary, usual.summary);
             assert_eq!(given.steps, usual.steps);
             assert_eq!(given.scene, usual.scene);
+            assert_eq!(given.world, usual.world);
         }
         assert_eq!(fs::read(&aside).unwrap(), b"no database");
-        assert_eq!(slots(&folder).len(), 5);
+        assert_eq!(slots(&folder).len(), 8);
 
         fs::write(folder.0.join("state.sqlite"), "nor this").unwrap();
         let second = aside.with_file_name("state.damaged-2.sqlite");
@@ -833,6 +837,7 @@ mod map {
         };
         assert_eq!(given.warnings, [OpenWarning::StateUnusable(newer)]);
         assert_eq!(given.scene, usual.scene);
+        assert_eq!(given.world, usual.world);
         assert_eq!(given.steps, usual.steps);
         assert!(fs::read(&file).unwrap() == bytes);
     }
@@ -851,6 +856,7 @@ mod map {
         let nowhere = folder.0.join("nowhere");
         let given = open_pull_request(fixture.repository.folder(), &head, &nowhere).unwrap();
         assert_eq!(given.scene, usual.scene);
+        assert_eq!(given.world, usual.world);
         assert_eq!(given.steps, usual.steps);
         let [OpenWarning::StateUnusable(error)] = given.warnings.as_slice() else {
             unreachable!("{:?}", given.warnings);
@@ -859,8 +865,9 @@ mod map {
         let lines = lines_about(&head);
         assert_eq!(lines.len(), 7);
         let reason = format!("{:?}", error.to_string());
-        let line =
-            format!("WARN the slots of the Packages can't be kept commit={head} reason={reason}");
+        let line = format!(
+            "WARN the slots of the Packages and the groups can't be kept commit={head} reason={reason}"
+        );
         assert_eq!(lines[6], line);
     }
 }
@@ -913,6 +920,23 @@ mod missing_functions {
             let names = snapshot.functions().iter().map(|f| f.id.name.as_str());
             assert_eq!(names.collect::<Vec<_>>(), compared);
         }
+        // Nor does the World say of any that it is only in one Commit, or changed.
+        let files = opened.world.groups.iter().flat_map(|group| &group.files);
+        let drawn = files.map(|file| {
+            let functions = file.functions.iter();
+            let functions = functions.map(|f| (f.name.as_str(), f.thing.presence, f.thing.changed));
+            (file.path.as_str(), functions.collect::<Vec<_>>())
+        });
+        let functions_of = |name| match compared.contains(&name) {
+            true => vec![(name, Presence::InBoth, Changed::Code)],
+            false => vec![],
+        };
+        let mut expected = [
+            (new_path, functions_of("f")),
+            ("other.rs", functions_of("g")),
+        ];
+        expected.sort_by_key(|(path, _)| *path);
+        assert_eq!(drawn.collect::<Vec<_>>(), expected);
         // The File is told by its path in the head, whichever side lacks them.
         let in_part = opened.read_in_part.iter().map(RepoPath::as_str);
         let expected = (functions.len() == 1).then_some(new_path);
