@@ -51,7 +51,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
-| Notes beside the code | APP | You write a question for Claude or a note for the backlog beside code, and Claude's answer stands there. It needs the state file, the service and two or three tools of the Narrator too | D-135, and `development/design/comments-on-code.md` | How you point at code on the map of Zoom 1, and what the second walk says |
+| Notes beside the code | APP | You write a question for Claude or a note for the backlog beside code, and Claude's answer stands there. It needs the state file, the service and two or three tools of the Narrator too | D-135, and `development/design/comments-on-code.md` | How you point at code on the map of Zoom 1, and what came of the walk of #259 |
 
 ### Milestone 1b: show what it reaches
 
