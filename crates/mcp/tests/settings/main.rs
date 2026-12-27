@@ -367,19 +367,21 @@ fn the_lines_to_paste_are_as_people_write_them() {
     assert_eq!(lines(&world.check(others)), format!("{entry},"));
 }
 
-/// The page for Stephen, and what it must share with the program and with D-56.
+/// The page for Stephen, and what it must share with the program and with D-126.
 #[test]
 fn the_page_says_what_the_program_and_the_decision_say() {
     let page = include_str!("../../../../development/connect-claude.md");
     let decision =
-        include_str!("../../../../development/decisions/D-0056-what-you-say-to-claude.md");
+        include_str!("../../../../development/decisions/D-0126-an-explanation-to-remember.md");
     let message = |text: &str| -> Vec<String> {
         let quotes = text.lines().filter_map(|line| line.strip_prefix("> "));
         quotes.map(str::to_owned).collect()
     };
+    // The first of the two quotes there is what you say. It is one line, and the next line is ours.
     let said = message(decision);
-    assert_eq!(said.len(), 1);
-    assert!(said[0].starts_with("Explain the pull request that is open in Orrery."));
+    let mut from = decision.lines().skip_while(|line| !line.starts_with("> "));
+    assert_eq!(from.nth(1), Some(""));
+    assert!(said[0].starts_with("Explain the pull request that is open in Orrery, "));
     assert_eq!(message(page).last(), Some(&said[0]));
     let open = r#"if pgrep -a -x Claude > /dev/null; then echo "The Claude app is still open"; "#;
     let copy = r#"elif [ -e "$copy" ]; then echo "There is a copy already: see step 1"; "#;
