@@ -11,10 +11,11 @@ paths:
   - "crates/core/src/world/**"
   - "crates/core/src/map/**"
   - "crates/core/src/lib.rs"
+  - "crates/core/src/model/application.rs"
   - "crates/core/tests/world.rs"
   - "crates/core/tests/world/**"
 depends_on: [CORE-0013, CORE-0008]
-decisions: [D-11, D-32, D-61, D-84, D-122, D-124, D-136, D-137]
+decisions: [D-11, D-32, D-61, D-84, D-122, D-124, D-136, D-137, D-140]
 blocked_by_oq: []
 acceptance:
   - "A written Pull request like #565, with fourteen groups, two of them opened up in the test, gives each group, area, File and Function the place, size and height that D-137 gives, as written in the test"
@@ -25,6 +26,7 @@ acceptance:
   - "Every thing says whether its code changed, only something else in it did, or nothing, and which Steps it holds, also for what lies inside it"
   - "For any generated pair of Snapshots, no two things on a floor overlap, none reaches past it, each drawn File is in one group and each drawn Function in its File"
   - "With 10,000 Files and 100,000 Functions the time grows no faster than n log n, measured in the test's own bound"
+  - "Snapshots of other Commits, Steps of another Diff, and a Diff that contradicts the Snapshots are refused, each with its own error"
 tasks:
   - "The groups and their slots"
   - "Areas and Files"
@@ -36,9 +38,9 @@ The map can show the whole System and not only what changed: every Application, 
 
 ## Interface
 ```rust
-pub fn place_world(change: &Change<'_>, groups: &[PackageGroup], steps: &Steps, slots: &SlotTable) -> Result<(World, SlotTable), MapError>;
+pub fn place_world(opened: &Opened<'_>, slots: &SlotTable) -> Result<(World, SlotTable), WorldError>;
 ```
-A `World` is a tree of floors with what stands on them, in units of 100 by 60 (D-122). The names are the builder's to improve.
+`Opened` is the two Snapshots, the Diff, the Steps and the rules for Kinds. The groups are made inside, from the two Snapshots. A `World` is a tree of floors with what stands on them, in units of 100 by 60 (D-122).
 
 ## Notes
 - The Scene of slice 1a and `lay_out` stay until APP-0021 takes them out.

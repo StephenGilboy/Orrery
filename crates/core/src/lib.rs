@@ -6,3 +6,4 @@ pub mod map;
 pub mod model;
 pub mod steps;
 pub mod walk;
+pub mod world;
