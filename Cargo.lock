@@ -177,6 +177,7 @@ dependencies = [
  "git",
  "image",
  "log",
+ "objc2-app-kit 0.3.2",
  "proptest",
  "rfd",
  "serde_json",

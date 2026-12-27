@@ -1,5 +1,6 @@
 //! What a press, a click and a key do (D-150).
 
+use egui::accesskit::Action;
 use egui::{
     Event, EventFilter, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
     Response, Ui, Vec2,
@@ -118,6 +119,15 @@ impl Zoom {
                     modifiers,
                     ..
                 } if has_focus && !held(modifiers) => self.typed(key, pane, &mut pressed),
+                // What a reader presses gives the map the focus, so that Escape leads out again.
+                Event::AccessKitActionRequest(asked) if asked.action == Action::Click => {
+                    let mut items = self.items.iter();
+                    let item = items.find(|(node, _)| *node == asked.target_node);
+                    if let Some((_, id)) = item.cloned() {
+                        map.request_focus();
+                        self.chosen(&id, &mut pressed);
+                    }
+                }
                 _ => {}
             }
         }
@@ -250,10 +260,16 @@ impl Zoom {
     /// Goes into what is seen at this point, or selects nothing on the floor you are on.
     fn clicked(&mut self, at: Pos2, pressed: &mut Pressed) {
         let seen = self.seen_at(at).cloned();
-        self.selected = None;
-        if let Some(id) = seen.filter(|id| Some(id) != self.here().as_ref()) {
-            self.go_to_as_pressed(&id, pressed);
+        match seen.filter(|id| Some(id) != self.here().as_ref()) {
+            Some(id) => self.chosen(&id, pressed),
+            None => self.selected = None,
         }
+    }
+
+    /// Goes to this thing, or to the System, and selects nothing.
+    pub(super) fn chosen(&mut self, id: &BlockId, pressed: &mut Pressed) {
+        self.selected = None;
+        self.go_to_as_pressed(id, pressed);
     }
 
     fn typed(&mut self, key: Key, pane: Option<&Pane>, pressed: &mut Pressed) {
