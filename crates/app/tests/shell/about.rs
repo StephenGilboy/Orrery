@@ -10,9 +10,9 @@ use service::open::OpenWarning;
 use super::answers::{Making, pull_request_565};
 use super::changes::{after, step};
 use super::open::{state_565, with, with_map};
-use super::opening::{DIAGNOSTICS, PICK};
+use super::opening::{DIAGNOSTICS, PICK, ROW_129};
 use super::scenes;
-use super::window::{PaneAsk, Window};
+use super::window::{PaneAsk, Window, commits};
 
 const ABOUT: &str = "About this pull request";
 const TITLE: &str = "Signed claims are for one call";
@@ -192,6 +192,15 @@ mod what_it_says {
         for part in ["Summary", "One.", "Other", "Two."] {
             assert!(told.contains(part), "{part}: {told}");
         }
+    }
+
+    #[test]
+    fn a_heading_with_no_text_is_there_and_nothing_under_it() {
+        let window = with(&described("Why\n\nTests\nThree."));
+        assert_eq!(window.names(Role::Heading), [TITLE, "Why", "Tests"]);
+        let below = window.told().into_iter().skip_while(|told| told != TOTALS);
+        assert_eq!(below.collect::<Vec<_>>(), [TOTALS, "Three."]);
+        assert_eq!(window.count_silent(), 0);
     }
 
     #[test]
@@ -676,8 +685,12 @@ mod scrolling_and_the_focus {
     use super::*;
 
     fn long() -> PullRequestState {
+        said(&long_message())
+    }
+
+    fn long_message() -> String {
         let lines: Vec<_> = (0..300).map(|line| format!("Line {line}.\n")).collect();
-        described(&lines.concat())
+        format!("{TITLE} (#565)\n\n{}", lines.concat())
     }
 
     #[test]
@@ -771,6 +784,29 @@ mod scrolling_and_the_focus {
         window.press(Key::Escape);
         window.click(ABOUT);
         assert_eq!(window.title_in_view(), at);
+    }
+
+    #[test]
+    fn another_pull_request_begins_at_its_top() {
+        let mut window = with(&long());
+        window.resize([1440.0, 400.0]);
+        let title = window.title_in_view();
+        window.focus_view();
+        window.press(Key::PageDown);
+        assert_ne!(window.title_in_view(), title);
+        window.press(Key::Escape);
+        window.click(PICK);
+        let asked = window.list_asked();
+        window.list(asked, Ok(commits(30)));
+        let asked = window.open_row(ROW_129);
+        let another = Making {
+            title: long_message(),
+            head: 'c',
+            ..pull_request_565()
+        };
+        let another = with_map(another.state(), scenes::pull_request_565());
+        window.pull_request(asked, Ok(another));
+        assert_eq!(window.title_in_view(), title);
     }
 
     #[test]

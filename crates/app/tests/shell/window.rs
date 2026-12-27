@@ -663,6 +663,13 @@ impl Window {
         labels.filter_map(|node| node.value()).collect()
     }
 
+    /// How many texts there are for a screen reader that say nothing.
+    pub fn count_silent(&self) -> usize {
+        let nodes = self.harness.root().children_recursive();
+        let labels = nodes.filter(|node| node.accesskit_node().role() == Role::Label);
+        labels.filter(|node| name_of(node).is_none()).count()
+    }
+
     pub fn tells(&self, text: &str) -> bool {
         self.told().iter().any(|told| told == text)
     }
