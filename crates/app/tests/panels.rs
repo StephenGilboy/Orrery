@@ -406,11 +406,14 @@ fn with_packages(count: usize) -> Making {
     }
 }
 
-/// With the map's place left dark.
+/// With the map's place left dark, and as if a changed File had a name that is refused.
 #[test]
 fn given_pull_request_565_with_a_narration_when_drawn_then_both_panes_match_the_stored_image() {
     let making = Making {
-        problems: 2,
+        gaps: DiffGaps {
+            refused_changed: true,
+            renames_cut_short: false,
+        },
         ..pull_request_565()
     };
     let state = after(&making.state(), Command::SetUnderstood(step(1)));
