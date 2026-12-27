@@ -61,8 +61,7 @@ impl Zoom {
 
     /// Makes this Step the one you are in. One that the World lacks changes nothing.
     pub fn go_to(&mut self, step: StepNumber) {
-        let mut groups = self.world.groups.iter();
-        if groups.any(|group| group.thing.steps.contains(&step)) {
+        if self.world.steps.contains(&step) {
             self.step = step;
         }
     }

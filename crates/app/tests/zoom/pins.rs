@@ -1,7 +1,7 @@
 //! The pins on what the Pull request changed: where they stand, how they look and what they say.
 
 use app::look;
-use egui::epaint::TextShape;
+use egui::epaint::{ColorMode, TextShape};
 use service::api::StepNumber;
 
 use super::*;
@@ -67,6 +67,12 @@ pub fn pins(shapes: &[Shape]) -> Vec<Pin> {
                     "{place} in {head:?}"
                 );
                 assert!(place.center().distance(head.rect.center()) < 1.0);
+                let colour = match look {
+                    Look::Filled | Look::Grey => look::MAP,
+                    Look::Ring => look::CHANGED,
+                };
+                let its = galley.job.sections[0].format.color;
+                assert!(is_near(its, colour.gamma_multiply(there)), "{its:?}");
                 galley.text().to_owned()
             }
             _ => String::new(),
@@ -258,6 +264,7 @@ fn a_head_grows_with_its_number() {
         for group in &mut world.groups {
             group.thing.steps = vec![step(number)];
         }
+        world.steps = vec![step(number)];
         let mut zoom = Zoom::new(Arc::new(world));
         let pins = pins(&shapes(&mut zoom, PANE));
         assert_eq!(pins.len(), 15);
@@ -373,6 +380,37 @@ fn a_pin_is_there_as_long_as_its_head_is() {
         let its = pins.iter().find(|pin| pin.foot.distance(foot) < 0.1);
         assert_eq!(its.is_some(), is_there, "{under}");
     }
+}
+
+/// At a size of 0.44 a thing is open to 0.15625, and none of what is inside is there yet.
+#[test]
+fn the_sign_of_what_is_missing_fades_with_its_solid() {
+    let camera = Camera {
+        size: 0.44,
+        ..on("file:app/src/old.rs")
+    };
+    let (all, screen) = solids(&EDITED, &camera, PANE);
+    let its = all.iter().find(|it| it.id == camera.on).unwrap();
+    let outline = its.with_all_corners().outline;
+    let middle = [0, 1].map(|axis| (outline[0][axis] + outline[2][axis]) / 2.0);
+    let middle = screen.at(middle, its.height);
+    // Its edge is further away than this, and the dashes of its floor are no paths.
+    let around = Rect::from_center_size(middle, vec2(90.0, 90.0));
+    let shapes = shapes(&mut zoom(&EDITED, camera, Side::Head), PANE);
+    let lines = shapes.iter().filter_map(|shape| match shape {
+        Shape::Path(path) if path.points.iter().all(|at| around.contains(*at)) => {
+            match path.stroke.color {
+                ColorMode::Solid(colour) => Some(colour),
+                ColorMode::UV(_) => None,
+            }
+        }
+        _ => None,
+    });
+    let lines: Vec<_> = lines.collect();
+    let faded = look::CHANGED_EDGE.gamma_multiply(1.0 - 0.15625);
+    // Three for code.
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(lines.iter().all(|it| is_near(*it, faded)), "{lines:?}");
 }
 
 /// No colour is needed to know a cube, the three kinds of sheet and a block. All that is filled

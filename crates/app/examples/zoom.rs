@@ -156,7 +156,7 @@ fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>) {
             times.push(took);
         }
     }
-    println!("{corners} corners of triangles, {rows} rows of names");
+    println!("{corners} corners of triangles, {rows} rows of letters");
     for (what, times) in ["shapes", "triangles", "both"].iter().zip(times) {
         println!("{what}: {}", summary(times));
     }

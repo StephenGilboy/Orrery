@@ -142,9 +142,7 @@ pub(super) fn scene<'a>(
         names: 1.0,
     };
     drawing.floor(lie, Some(0), on_the_system(world), &[], there);
-    let steps = world.groups.iter().flat_map(|group| &group.thing.steps);
-    let steps: Vec<_> = steps.copied().collect();
-    drawing.pin_at_floor(lie, all, &BlockId::system(), &steps, 1.0);
+    drawing.pin_at_floor(lie, all, &BlockId::system(), &world.steps, 1.0);
     Some(Scene {
         pieces: drawing.pieces,
         named: drawing.named,
