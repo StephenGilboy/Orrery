@@ -11,11 +11,11 @@ paths:
   - "crates/store/src/state/**"
   - "crates/store/tests/**"
 depends_on: [CORE-0014, CORE-0015, STO-0002]
-decisions: [D-32, D-79, D-84, D-137, D-139]
+decisions: [D-32, D-50, D-79, D-84, D-137, D-139, D-140, D-142, D-144]
 blocked_by_oq: []
 acceptance:
   - "A slot of a group under the System, and an event with a Tour, are kept and read back equal, beside the slots of Packages and the events of slice 1a"
-  - "The state file has a new version; a file of the version before is migrated in one transaction with every slot and event kept, and one that is cut off in it is whole when it is opened again"
+  - "The state file has a new version; a file of any version before is migrated in one transaction with every slot and event kept, and one that is cut off in it is whole when it is opened again"
   - "An Orrery of the version before refuses the new file as newer and leaves it as it is, as shown with a file made by this one and the version check of the last"
   - "Of the Tours of a Pull request only the newest is kept"
 tasks:
