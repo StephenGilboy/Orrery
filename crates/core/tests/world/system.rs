@@ -2,7 +2,7 @@
 
 use super::*;
 use core_rules::model::GroupKind;
-use core_rules::world::{Group, Place, Presence, World, place_world};
+use core_rules::world::Presence;
 
 /// The Packages of Polyphony at c9588bc, as folder and name without its scope.
 const POLYPHONY: [(&str, &str); 34] = [
@@ -44,7 +44,8 @@ const POLYPHONY: [(&str, &str); 34] = [
 
 /// A World of these two Commits, on this table.
 fn world(base: &Snapshot, head: &Snapshot, slots: &SlotTable) -> (World, SlotTable) {
-    place_world(base, head, slots)
+    let pull_request = read_me(base.clone(), head.clone());
+    place_world(&pull_request.opened(), slots).unwrap()
 }
 
 /// The World of one Commit, with a Worker in each of these folders under `workers/`.
@@ -72,18 +73,9 @@ fn slot_of(slots: &SlotTable, child: &BlockId) -> Option<u32> {
     slots.slot(Some(&BlockId::system()), child).map(Slot::get)
 }
 
-fn find<'a>(world: &'a World, id: &BlockId) -> &'a Group {
-    let mut groups = world.groups.iter();
-    groups.find(|group| group.thing.id == *id).unwrap()
-}
-
 fn assert_place(place: Place, expected: [f64; 5], what: &str) {
     let found = [place.x, place.y, place.width, place.depth, place.height];
-    let is_right = found
-        .iter()
-        .zip(expected)
-        .all(|(one, other)| is_near(*one, other));
-    assert!(is_right, "{what}: {found:?} is not {expected:?}");
+    assert_near(&found, &expected, what);
 }
 
 #[test]
