@@ -4,16 +4,17 @@ use egui::accesskit::{Live, Role};
 use egui::{
     Align2, Color32, FontId, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
-use service::api::LineMark;
 use service::api::queries::{FileDiff, StepDiff};
+use service::api::{ChangeInFile, LineMark};
 use service::map::{BlockId, Kind};
 
-use super::draw::{BESIDE_PICTURE, BOX, Look, fit, focus_ring_at, write};
+use super::choice::Part;
+use super::draw::{ARROW, BESIDE_PICTURE, Look, fit, focus_ring_at, write};
 use super::letters::{Letters, told, told_start};
 use super::place::Kept;
 use super::rows::{self, Item, LETTERS, Row, Rows, Widths};
 use super::scroll::ROW;
-use super::{DiffPane, Panes, Read, Target, bar, draw, is_focus_lost, words};
+use super::{DiffPane, Panes, Read, Target, bar, choice, draw, is_focus_lost, words};
 use crate::look::{
     self,
     pictures::{self, Picture},
@@ -26,8 +27,8 @@ pub(super) const SIZE: f32 = 11.5;
 const NUMBER: f32 = 10.0;
 /// What stays free at the sides, and between a number, its sign and the text.
 const SIDE: f32 = 5.0;
-/// How far the rows of a change are set in from those of its File.
-const SET_IN: f32 = 24.0;
+/// Where the picture of a File stands, beside its arrow.
+const PAGE: f32 = SIDE + ARROW + SIDE;
 /// How wide the bar is at the left of what is selected on the map.
 const BAR: f32 = 3.0;
 
@@ -47,28 +48,27 @@ struct Columns {
     number: f32,
     sign: f32,
     text: f32,
-    /// Where a path starts, beside its picture.
+    /// Where a path starts, beside its picture. The picture of a change stands under it, and the
+    /// words of one without a picture.
     path: f32,
-    /// Where the picture of a change stands, beside its checkbox if it has one, and the words of
-    /// one without a picture.
-    picture: f32,
     /// Where the name of a change starts.
     name: f32,
-    has_boxes: bool,
     widths: Widths,
 }
 
 impl Columns {
-    fn new(ui: &Ui, letters: &mut Letters, diff: &StepDiff, has_boxes: bool, width: f32) -> Self {
+    fn new(ui: &Ui, letters: &mut Letters, diff: &StepDiff, width: f32) -> Self {
         let digit = ui.fonts_mut(|fonts| fonts.glyph_width(&look::code(NUMBER), '0'));
         let number = SIDE + rows::digits(diff) as f32 * digit;
         let sign = number + SIDE;
         let text = sign + letters.width(ui, '+').unwrap_or_default() + SIDE / 2.0;
-        let path = SIDE + BESIDE_PICTURE;
-        let picture = SIDE + SET_IN + if has_boxes { BOX + SIDE } else { 0.0 };
-        let name = picture + BESIDE_PICTURE;
+        let path = PAGE + BESIDE_PICTURE;
+        let name = path + BESIDE_PICTURE;
         let files = diff.files.iter();
-        let all = files.flat_map(|file| (0..file.changes.len()).map(move |at| lines_of(file, at)));
+        let all = files.flat_map(|file| {
+            let changes = (0..file.changes.len()).map(move |at| lines_of(file, at));
+            changes.chain(lines_of_all(file))
+        });
         let longest = all.max_by_key(|lines| lines.chars().count());
         let lines = letters.length(ui, &longest.unwrap_or_default());
         Self {
@@ -76,14 +76,13 @@ impl Columns {
             sign,
             text,
             path,
-            picture,
             name,
-            has_boxes,
             widths: Widths {
                 line: width - text - SIDE / 2.0,
                 change: width - name - lines - 3.0 * SIDE,
                 words: width - name - SIDE,
-                path: width - path - SIDE,
+                path: width - path - lines - 3.0 * SIDE,
+                under_path: width - path - SIDE,
                 other: width - 2.0 * SIDE,
             },
         }
@@ -94,12 +93,14 @@ impl Columns {
 pub(super) enum Pressed {
     /// Try to read the diff again.
     Again,
-    /// Hide this change, or show it again.
-    Switch(BlockId),
-    /// Show this change alone.
+    /// Fold this, or open it again.
+    Switch(Part),
+    /// Open this change alone.
     Only(BlockId),
-    /// Show every change.
-    All,
+    /// Fold every change.
+    FoldAll,
+    /// Open every change and every File.
+    UnfoldAll,
     /// Show the whole File around the changes, or only the lines near them.
     WholeFile,
 }
@@ -180,8 +181,8 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
 }
 
 /// Lays out what is in view, and nothing else, and gives the places of the rows that stand for the
-/// Block selected on the map. But every checkbox is there for Tab and for a screen reader, whether
-/// or not it is in view.
+/// Block selected on the map. But every arrow is there for Tab and for a screen reader, whether or
+/// not it is in view.
 fn lines(
     pane: &mut DiffPane,
     letters: &mut Letters,
@@ -211,10 +212,11 @@ fn lines(
     };
     let fitted = pane.rows.take().filter(|_| is_fitted);
     let mut fitted = fitted.unwrap_or_else(|| {
-        let columns = Columns::new(&ui, letters, diff, pane.choice.is_there(), room.width());
+        let columns = Columns::new(&ui, letters, diff, room.width());
         let mut measure = |c| letters.width(&ui, c);
         let shown = rows::Shown {
-            hidden: pane.choice.hidden(),
+            folded: pane.choice.folded(),
+            folded_files: pane.choice.folded_files(),
             is_by_change: *is_by_change,
         };
         Fitted {
@@ -250,7 +252,7 @@ fn lines(
     }
     let selected = pane.selected.as_ref();
     let kind = pane.choice.kind();
-    let choice = pane.choice.is_there().then_some(&pane.choice);
+    let choice = &pane.choice;
     let mut in_focus = None;
     let mut is_switched = false;
     let area = pane.scroll.area(&mut ui, "diff pane");
@@ -264,6 +266,8 @@ fn lines(
         let top_of = |row: usize| room.min.y + (row as f32 - first) * ROW - above;
         let in_view = first as usize..(view.max.y / ROW).ceil() as usize;
         let mut told_of = None;
+        // The File whose only change was clicked. Its one arrow gets the focus.
+        let mut clicked = None;
         for row in rows.get(diff, in_view) {
             let at = pos2(room.min.x, top_of(row.number));
             let place = Rect::from_min_size(at, vec2(room.width(), ROW));
@@ -273,71 +277,97 @@ fn lines(
                 row: &row,
                 columns: fitted.columns,
                 kind,
-                is_selected: selected.is_some_and(|id| rows::is_of(diff, row.item, id)),
+                is_selected: selected.is_some_and(|id| rows.is_of(diff, row.item, id)),
             };
             shown.draw(ui, letters, place);
             marked.extend(shown.is_selected.then_some(place));
             if told_of.replace(row.first) != Some(row.first) {
                 shown.tell(ui, place);
             }
+            // Its words are part of its File, which has the arrow.
+            if let Some((at, file)) = shown.of_whole_file() {
+                let id = pane_id.with(("all of the file", row.number));
+                let words = ui.interact(place, id, Sense::CLICK);
+                if words.clicked() {
+                    clicked = Some(at);
+                    pressed.push(Pressed::Switch(Part::File(file)));
+                    is_switched = true;
+                }
+            }
         }
-        // The File of the last checkbox, and its path for the tree.
+        // The File of the last arrow of a change, and its path for the tree.
         let mut path = (None, String::new());
-        for (i, (item, its)) in rows.changes().enumerate() {
-            let Some(choice) = choice else {
-                break;
+        for (item, its) in rows.arrows() {
+            let (at, change) = match item {
+                Item::Path(file) => (file, None),
+                Item::Change { file, change } => (file, Some(change)),
+                _ => continue,
             };
-            let Item::Change { file, change } = item else {
+            let Some(file) = diff.files.get(at) else {
                 continue;
             };
-            let at = Some(file);
-            let Some(file) = diff.files.get(file) else {
-                continue;
+            let part = match change {
+                None => Part::File(BlockId::file(&file.path)),
+                Some(change) => match file.changes.get(change) {
+                    Some(change) => Part::Change(change.id.clone()),
+                    None => continue,
+                },
             };
-            let Some(id) = file.changes.get(change).map(|change| &change.id) else {
-                continue;
+            let is_open = match &part {
+                Part::File(id) => !choice.folded_files().contains(id),
+                Part::Change(id) => !choice.folded().contains(id),
             };
             let place = room
                 .with_min_y(top_of(its.start))
                 .with_max_y(top_of(its.end));
-            let is_shown = !choice.hidden().contains(id);
-            let checkbox = ui.interact(place, pane_id.with(i), Sense::click());
-            checkbox.widget_info(|| {
-                let mut told = told_change(file, change);
-                if selected.is_some_and(|id| rows::is_of(diff, item, id)) {
+            // It keeps the focus when others go.
+            let arrow = ui.interact(place, pane_id.with((at, change)), Sense::click());
+            arrow.widget_info(|| {
+                let mut told = match change {
+                    Some(change) => told_change(file, change),
+                    None => told_file(file),
+                };
+                if selected.is_some_and(|id| rows.is_of(diff, item, id)) {
                     told.push_str(words::SELECTED);
                 }
-                WidgetInfo::selected(Role::CheckBox, true, is_shown, told)
+                WidgetInfo::labeled(Role::Button, true, told)
             });
-            // Two Files can have changes of the same name.
-            ui.ctx().accesskit_node_builder(checkbox.id, |node| {
-                if path.0 != at {
-                    path = (at, told_path(file));
+            ui.ctx().accesskit_node_builder(arrow.id, |node| {
+                node.set_expanded(is_open);
+                // Two Files can have changes of the same name.
+                if change.is_some() {
+                    if path.0 != Some(at) {
+                        path = (Some(at), told_path(file));
+                    }
+                    node.set_description(path.1.as_str());
                 }
-                node.set_description(path.1.as_str());
             });
-            stops.push(checkbox.id);
-            if checkbox.clicked() {
-                checkbox.request_focus();
+            stops.push(arrow.id);
+            if arrow.clicked() || clicked == Some(at) {
+                arrow.request_focus();
             }
-            let is_pressed = draw::is_pressed(ui, &checkbox);
-            if is_pressed {
-                pressed.push(Pressed::Switch(id.clone()));
-                is_switched = true;
-            }
+            let is_pressed = draw::is_pressed(ui, &arrow);
             // One can keep the focus and be scrolled away.
-            if is_pressed || checkbox.gained_focus() {
+            if is_pressed || arrow.gained_focus() {
                 in_focus = Some([its.start, its.end].map(|row| row as f32 * ROW));
             }
             if place.intersects(room) {
-                let middle = place.left_top() + vec2(SIDE + SET_IN + BOX / 2.0, ROW / 2.0);
-                draw::tick_box(ui, middle, is_shown);
-                focus_ring_at(ui, &checkbox, place.shrink(2.0));
+                let middle = if change.is_some() {
+                    PAGE + pictures::SIZE / 2.0
+                } else {
+                    SIDE + ARROW / 2.0
+                };
+                draw::arrow(ui, place.left_top() + vec2(middle, ROW / 2.0), is_open);
+                focus_ring_at(ui, &arrow, place.shrink(2.0));
+            }
+            if is_pressed {
+                pressed.push(Pressed::Switch(part));
+                is_switched = true;
             }
         }
     });
     pane.scroll.drawn(&output);
-    // It is remembered until you scroll or press a checkbox, which stays where it is then (D-108).
+    // It is remembered until you scroll or press an arrow, which stays where it is then (D-108).
     let offset = pane.scroll.at();
     if offset != before {
         // You scrolled while the lines to go to are still being read.
@@ -413,6 +443,12 @@ impl Shown<'_> {
                 );
             }
         }
+        let is_first = row.number == row.first;
+        let write_lines = |lines: &str| {
+            let end = place.width() - SIDE;
+            let font = look::code(SIZE);
+            write(end, Align2::RIGHT_CENTER, lines, font, look::SECONDARY_TEXT);
+        };
         let text = self.rows.text(self.diff, row.item);
         // Where a name ends in the text. What happened to it is no part of it.
         let mut name_ends = 0;
@@ -421,26 +457,27 @@ impl Shown<'_> {
             left = self.columns.path;
             let file = self.diff.files.get(file);
             let file = file.filter(|_| matches!(row.item, Item::Path(_)));
-            picture = file.map(|file| (SIDE, Picture::of_file(self.kind, &file.status)));
+            picture = file.map(|file| (PAGE, Picture::of_file(self.kind, &file.status)));
+            if let Some(lines) = file.filter(|_| is_first).and_then(lines_of_all) {
+                write_lines(&lines);
+            }
         }
         if let Item::Change { file, change } = row.item
             && let Some(file) = self.diff.files.get(file)
         {
             let its = file.changes.get(change).and_then(words::picture);
-            picture = its.map(|its| (self.columns.picture, its));
+            picture = its.map(|its| (self.columns.path, its));
             left = if picture.is_some() {
                 self.columns.name
             } else {
-                self.columns.picture
+                self.columns.path
             };
             name_ends = words::change(&file.changes, change).0.len();
-            if row.number == row.first {
-                let lines = lines_of(file, change);
-                let end = place.width() - SIDE;
-                write(end, Align2::RIGHT_CENTER, &lines, look::code(SIZE), color);
+            if is_first {
+                write_lines(&lines_of(file, change));
             }
         }
-        if let Some((x, picture)) = picture.filter(|_| row.number == row.first) {
+        if let Some((x, picture)) = picture.filter(|_| is_first) {
             let above = (ROW - pictures::SIZE) / 2.0;
             draw::picture(ui, picture, place.min + vec2(x, above));
         }
@@ -459,21 +496,34 @@ impl Shown<'_> {
         }
     }
 
+    /// The File of these words, and where it is among those of the Step, if they are `All of this
+    /// file`. They have no arrow of their own.
+    fn of_whole_file(&self) -> Option<(usize, BlockId)> {
+        let Item::Change { file: at, .. } = self.row.item else {
+            return None;
+        };
+        let file = self.diff.files.get(at)?;
+        let is_one = choice::is_one(file.changes.iter().map(|change| &change.part));
+        is_one.then(|| (at, BlockId::file(&file.path)))
+    }
+
     /// Puts the whole item into the accessibility tree.
     fn tell(&self, ui: &Ui, place: Rect) {
         if let Item::Change { file, change } = self.row.item {
-            // It has a checkbox otherwise, which tells it.
-            if !self.columns.has_boxes
+            if self.of_whole_file().is_some()
                 && let Some(file) = self.diff.files.get(file)
             {
                 self.tell_this(ui, place, &told_change(file, change));
             }
+            // Any other has an arrow, which tells it.
             return;
         }
-        if let Item::Path(file) = self.row.item
-            && let Some(file) = self.diff.files.get(file)
-        {
-            self.tell_this(ui, place, &told_path(file));
+        if let Item::Path(file) = self.row.item {
+            if let Some(file) = self.diff.files.get(file)
+                && file.changes.is_empty()
+            {
+                self.tell_this(ui, place, &told_path(file));
+            }
             return;
         }
         let text = self.rows.text(self.diff, self.row.item);
@@ -512,6 +562,20 @@ fn told_change(file: &FileDiff, change: usize) -> String {
             format!("function {}, {words}, {lines}", told_start(name))
         }
     }
+}
+
+/// The same for what is before the path of a File: its number of lines too, if they are counted.
+fn told_file(file: &FileDiff) -> String {
+    let path = told_path(file);
+    lines_of_all(file).map_or(path.clone(), |lines| format!("{path}, {lines}"))
+}
+
+/// How many lines all changes of a File have. None if they aren't counted, as in a binary one.
+fn lines_of_all(file: &FileDiff) -> Option<String> {
+    let changes = file.changes.iter();
+    let added = changes.clone().map(ChangeInFile::added).sum();
+    let removed = changes.map(ChangeInFile::removed).sum();
+    (!file.changes.is_empty()).then(|| words::lines(added, removed))
 }
 
 /// How many lines a change has.

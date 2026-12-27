@@ -13,7 +13,7 @@ const COPY: &str = "Copy the message";
 /// Where the message goes.
 const SEND: &str = "Send this to Claude in the Claude app:";
 /// The sentence of the bar above the diff.
-const SHOWING: &str = "Showing all 2 changes";
+const SHOWING: &str = "2 changes, none folded";
 
 fn narrated(state: &PullRequestState, text: &str, by: &str) -> PullRequestState {
     let command = Command::SetNarration {
@@ -543,8 +543,8 @@ mod without_lines {
         let panes = &mut window.harness.state_mut().panes;
         panes.read(&wanted(&id, 1), Err(ReadError::NotOpen));
         window.focus_diff();
-        // The three buttons and the checkbox of the bar are before it.
-        for _ in 0..5 {
+        // The four buttons and the checkbox of the bar are before it.
+        for _ in 0..6 {
             window.press(Key::Tab);
         }
         assert_eq!(window.focused().as_deref(), Some("Try again"));

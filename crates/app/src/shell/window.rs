@@ -155,7 +155,7 @@ fn show_map_and_diff(
 ) {
     let pressed = window
         .map
-        .show(&mut pane(ui, map, "map"), window.panes.hidden());
+        .show(&mut pane(ui, map, "map"), window.panes.folded());
     if !pressed.switched.is_empty() {
         for change in &pressed.switched {
             window.panes.switch(change);

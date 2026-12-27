@@ -68,7 +68,8 @@ const WHOLE: &str = "All of this file";
 
 /// Every change of whole Files.
 pub(in crate::panels) const ALL: Shown<'_> = Shown {
-    hidden: &BTreeSet::new(),
+    folded: &BTreeSet::new(),
+    folded_files: &BTreeSet::new(),
     is_by_change: false,
 };
 
@@ -87,6 +88,7 @@ pub(in crate::panels) fn rows_of(diff: &StepDiff, width: f32, letters: usize) ->
         change: 1_000.0,
         words: 1_000.0,
         path: 1_000.0,
+        under_path: 1_000.0,
         other: 1_000.0,
     };
     Rows::new(diff, ALL, widths, letters, &mut width_of)
@@ -154,6 +156,7 @@ fn each_kind_of_row_has_a_width_of_its_own() {
         change: 7.0,
         words: 5.0,
         path: 9.0,
+        under_path: 8.0,
         other: 11.0,
     };
     let rows = Rows::new(&diff, ALL, widths, LETTERS, &mut width_of);
@@ -161,7 +164,7 @@ fn each_kind_of_row_has_a_width_of_its_own() {
     assert_eq!(told[..3], ["abcdefghi", "j", "New file"]);
     let said = told.iter().position(|row| row == "abcdefg").unwrap();
     assert_eq!(told[3..said].concat(), AND_WHOLE);
-    assert!(told[3..said].iter().all(|row| row.len() <= 9));
+    assert!(told[3..said].iter().all(|row| row.len() <= 8));
     let words = [
         "abcdefg", "h", "New ", "funct", "ion", "Rest of", " the ", "file",
     ];
@@ -200,6 +203,7 @@ fn the_words_under_a_name_start_a_row_whatever_the_width() {
             change: 0.0,
             words: 60.0,
             path: 60.0,
+            under_path: 60.0,
             other: 1.0,
         };
         widths.change = width as f32;
@@ -235,7 +239,7 @@ fn the_files_come_in_order_with_their_paths_runs_and_ends() {
             lines: FileLines::TooMuch,
             ..file("three.rs", &[])
         },
-        // Every change of it is hidden.
+        // Every change of it is folded.
         file("four.rs", &[]),
     ]);
     let missing = "Lines are missing here: +12 −3. This step has more than can be shown at once.";
@@ -348,7 +352,7 @@ fn every_changed_line_is_said_to_be_here_unless_the_file_says_that_some_are_not(
     let runs = || file("a", &[&["+a"]]).lines;
     for (lines, expected) in [
         (runs(), AND_WHOLE),
-        // Every change of it is hidden.
+        // Every change of it is folded.
         (FileLines::Runs(vec![]), AND_WHOLE),
         (FileLines::NoHunks(NoHunks::Renamed), AND_WHOLE),
         (FileLines::NoHunks(NoHunks::Mode), AND_WHOLE),
@@ -370,14 +374,14 @@ fn every_changed_line_is_said_to_be_here_unless_the_file_says_that_some_are_not(
 
 /// Also after a File that took all the room for letters.
 #[test]
-fn a_file_with_every_change_hidden_has_all_its_lines_wherever_it_stands() {
+fn a_file_with_every_change_folded_has_all_its_lines_wherever_it_stands() {
     let second = in_part(by_change("b.rs", &[("two", [1, 0], &[&["+b"]])]));
     let first = by_change("a.rs", &[("one", [1, 0], &[&["+a"]])]);
     let diff = diff(vec![first, second]);
-    for (hidden, said) in [(&[][..], IN_PART), (&["two"], AND_WHOLE)] {
-        let told = told_of(&diff, hidden, BY_CHANGE, 1);
+    for (folded, said) in [(&[][..], IN_PART), (&["two"], AND_WHOLE)] {
+        let told = told_of(&diff, folded, BY_CHANGE, 1);
         let at = told.iter().position(|row| row == "b.rs").unwrap();
-        assert_eq!(told[at + 1], said, "{hidden:?}");
+        assert_eq!(told[at + 1], said, "{folded:?}");
     }
 }
 
@@ -460,8 +464,8 @@ fn a_line_has_its_number_in_the_head_or_in_the_base_if_it_is_removed() {
 }
 
 /// The Files that say how many lines are missing, with what they say.
-fn missing(diff: &StepDiff, hidden: &[&str], letters: usize) -> Vec<(usize, u64, u64)> {
-    let hidden = hidden
+fn missing(diff: &StepDiff, folded: &[&str], letters: usize) -> Vec<(usize, u64, u64)> {
+    let folded = folded
         .iter()
         .map(|path| BlockId::file(&RepoPath::new(path).unwrap()));
     let widths = Widths {
@@ -469,10 +473,11 @@ fn missing(diff: &StepDiff, hidden: &[&str], letters: usize) -> Vec<(usize, u64,
         change: 100.0,
         words: 100.0,
         path: 100.0,
+        under_path: 100.0,
         other: 100.0,
     };
     let shown = Shown {
-        hidden: &hidden.collect(),
+        folded: &folded.collect(),
         ..ALL
     };
     let rows = Rows::new(diff, shown, widths, letters, &mut width_of);
@@ -488,7 +493,7 @@ fn missing(diff: &StepDiff, hidden: &[&str], letters: usize) -> Vec<(usize, u64,
 }
 
 #[test]
-fn a_file_with_every_change_hidden_never_says_that_lines_are_missing() {
+fn a_file_with_every_change_folded_never_says_that_lines_are_missing() {
     let diff = diff(vec![
         file("one", &[&["+abcd"]]),
         file("two", &[]),
@@ -525,10 +530,10 @@ fn id(name: &str) -> BlockId {
 }
 
 /// The name of a Function, how many lines it adds and removes, and its runs.
-type Made<'a> = (&'a str, [u64; 2], &'a [&'a [&'a str]]);
+pub(in crate::panels) type Made<'a> = (&'a str, [u64; 2], &'a [&'a [&'a str]]);
 
 /// A File with these Functions.
-fn by_change(path: &str, changes: &[Made<'_>]) -> FileDiff {
+pub(in crate::panels) fn by_change(path: &str, changes: &[Made<'_>]) -> FileDiff {
     let mut its = file(path, &[]);
     let mut all = Vec::new();
     its.changes.clear();
@@ -555,8 +560,8 @@ fn by_change(path: &str, changes: &[Made<'_>]) -> FileDiff {
 }
 
 /// All rows but those of what happened to a change.
-fn told_of(diff: &StepDiff, hidden: &[&str], shown: Shown<'_>, letters: usize) -> Vec<String> {
-    let rows = rows_with(diff, hidden, shown, letters);
+fn told_of(diff: &StepDiff, folded: &[&str], shown: Shown<'_>, letters: usize) -> Vec<String> {
+    let rows = rows_with(diff, folded, shown, letters);
     let mut told = told(diff, &rows);
     told.retain(|row| row != "Its code changed" && row != "New function");
     told
@@ -564,13 +569,13 @@ fn told_of(diff: &StepDiff, hidden: &[&str], shown: Shown<'_>, letters: usize) -
 
 pub(in crate::panels) fn rows_with(
     diff: &StepDiff,
-    hidden: &[&str],
+    folded: &[&str],
     shown: Shown<'_>,
     letters: usize,
 ) -> Rows {
-    let hidden = hidden.iter().map(|name| id(name)).collect();
+    let folded = folded.iter().map(|name| id(name)).collect();
     let shown = Shown {
-        hidden: &hidden,
+        folded: &folded,
         ..shown
     };
     let widths = Widths {
@@ -578,6 +583,7 @@ pub(in crate::panels) fn rows_with(
         change: 1_000.0,
         words: 1_000.0,
         path: 1_000.0,
+        under_path: 1_000.0,
         other: 1_000.0,
     };
     Rows::new(diff, shown, widths, letters, &mut width_of)
@@ -603,9 +609,9 @@ const NO_NEWLINE: &str = "No newline at the end of the file";
 const UNCHANGED: &str = "No line of it changed.";
 
 #[test]
-fn by_change_the_lines_of_each_are_right_under_it_and_a_hidden_one_has_none() {
+fn by_change_the_lines_of_each_are_right_under_it_and_a_folded_one_has_none() {
     let diff = three();
-    let told = |hidden: &[&str]| told_of(&diff, hidden, BY_CHANGE, LETTERS);
+    let told = |folded: &[&str]| told_of(&diff, folded, BY_CHANGE, LETTERS);
     let one = ["a.rs", "one", "a", "b", "(gap)", "c", "d"];
     let last = ["(space)", "b.rs", "four", "g"];
     let of_three = ["three", "e", "f", NO_NEWLINE];
@@ -619,11 +625,11 @@ fn by_change_the_lines_of_each_are_right_under_it_and_a_hidden_one_has_none() {
     assert_eq!(told(&["one", "two", "three", "four"]), names);
 }
 
-/// There the lines are those of the answer, whatever is hidden.
+/// There the lines are those of the answer, whatever is folded.
 #[test]
 fn of_whole_files_the_lines_stand_once_below_all_changes() {
     let diff = three();
-    let told = |hidden: &[&str]| told_of(&diff, hidden, ALL, LETTERS);
+    let told = |folded: &[&str]| told_of(&diff, folded, ALL, LETTERS);
     let lines = ["a", "b", "(gap)", "c", "d", "(gap)", "e", "f", NO_NEWLINE];
     let last = ["(space)", "b.rs", "four", "g"];
     let names = ["a.rs", "one", "three", "two"];
@@ -655,7 +661,7 @@ fn where_lines_are_missing_it_is_said_once_and_only_a_change_without_any_has_non
             } else {
                 diff = three();
             }
-            let told = |hidden: &[&str]| cut(told_of(&diff, hidden, shown, letters));
+            let told = |folded: &[&str]| cut(told_of(&diff, folded, shown, letters));
             let all = missing("+3 −1");
             let expected = ["a.rs", "one", "three", "two", UNCHANGED, &all];
             assert_eq!(told(&[]), expected);
@@ -673,13 +679,13 @@ fn where_lines_are_missing_it_is_said_once_and_only_a_change_without_any_has_non
     }
 }
 
-/// Hidden lines take no room by change, so with fewer changes shown more Files have theirs.
+/// Folded lines take no room by change, so with fewer changes shown more Files have theirs.
 #[test]
 fn by_change_only_the_lines_that_are_shown_count_as_letters() {
     let file = |path, name, line: &str| by_change(path, &[(name, [1, 0], &[&[line]])]);
     let diff = diff(vec![file("a", "one", "+abcdef"), file("b", "two", "+a")]);
-    let is_there = |hidden: &[&str], letters| {
-        let told = told_of(&diff, hidden, BY_CHANGE, letters);
+    let is_there = |folded: &[&str], letters| {
+        let told = told_of(&diff, folded, BY_CHANGE, letters);
         [
             told.contains(&"abcdef".to_owned()),
             told.contains(&"a".to_owned()) && told.last().unwrap() == "a",
@@ -716,6 +722,123 @@ fn a_change_is_found_by_its_first_changed_line_or_else_by_its_own_row() {
     let found = ["one", "two", "three", "four"].map(|name| row(&rows, name));
     assert_eq!(found, ["b", "two", "e", "g"]);
     assert_eq!(rows.first_of(&diff, &id("none")), None);
+}
+
+/// A File that a change of [`three`] is in is folded, and with it each of its changes.
+fn with_folded_file(folded: &[&str], shown: Shown<'_>, letters: usize) -> Rows {
+    let its = ["one", "two", "three"];
+    let shown = Shown {
+        folded_files: &[id("a.rs")].into(),
+        ..shown
+    };
+    rows_with(&three(), &[&its, folded].concat(), shown, letters)
+}
+
+#[test]
+fn a_folded_file_has_only_its_path_and_what_is_said_of_it() {
+    let mut diff = three();
+    diff.files[0].status = FileStatus::Added;
+    diff.files[0].is_read_in_full = false;
+    let folded = ["one", "two", "three"].map(id).into();
+    for is_by_change in [true, false] {
+        let shown = Shown {
+            folded: &folded,
+            folded_files: &[id("a.rs")].into(),
+            is_by_change,
+        };
+        for is_too_much in [false, true] {
+            if is_too_much {
+                diff.files[0].lines = FileLines::TooMuch;
+            }
+            let widths = Widths {
+                line: 1_000.0,
+                change: 1_000.0,
+                words: 1_000.0,
+                path: 1_000.0,
+                under_path: 1_000.0,
+                other: 1_000.0,
+            };
+            let rows = Rows::new(&diff, shown, widths, LETTERS, &mut width_of);
+            // Folded lines count as being there, but not those that nobody has.
+            let in_part = if is_too_much { IN_PART } else { AND_WHOLE };
+            let expected = [
+                "a.rs",
+                "New file",
+                in_part,
+                "(space)",
+                "b.rs",
+                "four",
+                "Its code changed",
+                "g",
+            ];
+            assert_eq!(told(&diff, &rows), expected, "{is_by_change}");
+        }
+        diff.files[0].lines = three().files.swap_remove(0).lines;
+    }
+}
+
+/// Its names and its lines take no room, so more Files have their lines.
+#[test]
+fn of_a_folded_file_only_what_is_shown_counts_as_letters() {
+    let of_b = "b.rs".len() + "fourIts code changed".len() + 16 + (1 + 16);
+    let all = "a.rs".len() + of_b;
+    for shown in [BY_CHANGE, ALL] {
+        let is_there = |letters| {
+            let rows = with_folded_file(&[], shown, letters);
+            told(&three(), &rows).last().unwrap() == "g"
+        };
+        assert!(is_there(all) && !is_there(all - 1));
+    }
+}
+
+#[test]
+fn a_change_of_a_folded_file_is_found_at_its_path() {
+    let diff = three();
+    for shown in [BY_CHANGE, ALL] {
+        let rows = with_folded_file(&[], shown, LETTERS);
+        for name in ["one", "two", "three"] {
+            assert_eq!(rows.first_of(&diff, &id(name)), Some(0), "{name}");
+            assert_eq!(rows.of_block(&diff, &id(name)), Some(0), "{name}");
+            assert!(rows.is_of(&diff, Item::Path(0), &id(name)));
+            assert!(!rows.is_of(&diff, Item::Path(1), &id(name)));
+        }
+        assert_eq!(rows.of_block(&diff, &id("a.rs")), Some(0));
+        assert!(rows.first_of(&diff, &id("four")).unwrap() > 2);
+        assert!(!rows.is_of(&diff, Item::Path(1), &id("four")), "it is open");
+    }
+    let open = rows_with(&diff, &["one"], BY_CHANGE, LETTERS);
+    assert!(!open.is_of(&diff, Item::Path(0), &id("one")));
+}
+
+/// A File with only lines outside every function has one arrow for both, and one without a change
+/// has none.
+#[test]
+fn a_file_has_an_arrow_and_each_of_its_changes_unless_the_two_are_one() {
+    let alone = file("alone", &[&["+a"]]);
+    let mut empty = file("empty", &[]);
+    empty.changes.clear();
+    empty.lines = FileLines::NoHunks(NoHunks::Binary);
+    let mut both = by_change("both", &[("one", [1, 0], &[&["+b"]])]);
+    both.changes.extend(file("both", &[]).changes);
+    let mut diff = three();
+    diff.files.truncate(1);
+    diff.files.extend([alone, empty, both]);
+    let arrows = |rows: &Rows| rows.arrows().map(|(item, _)| item).collect::<Vec<_>>();
+    let change = |file, change| Item::Change { file, change };
+    let of_first = [Item::Path(0), change(0, 0), change(0, 1), change(0, 2)];
+    let others = [Item::Path(1), Item::Path(3), change(3, 0), change(3, 1)];
+    let rows = rows_with(&diff, &[], BY_CHANGE, LETTERS);
+    assert_eq!(arrows(&rows), [of_first, others].concat());
+    for (item, its) in rows.arrows() {
+        let first = rows.get(&diff, its.clone()).next().unwrap();
+        assert_eq!((first.item, first.number), (item, its.start));
+    }
+    let shown = Shown {
+        folded_files: &[id("a.rs"), id("both")].into(),
+        ..BY_CHANGE
+    };
+    let rows = rows_with(&diff, &["one", "two", "three", "both"], shown, LETTERS);
+    assert_eq!(arrows(&rows), [0, 1, 3].map(Item::Path));
 }
 
 /// Text with what is hard about it: blanks, wide letters, letters of another font beside each
@@ -776,6 +899,7 @@ fn no_row_is_drawn_wider_than_the_pane_but_for_one_letter_that_is() {
                 change: 1_000.0,
                 words: 1_000.0,
                 path: 1_000.0,
+                under_path: 1_000.0,
                 other: 1_000.0,
             };
             let rows = Rows::new(&diff, ALL, widths, LETTERS, &mut |c| letters.width(ui, c));

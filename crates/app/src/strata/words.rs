@@ -20,13 +20,13 @@ pub(super) fn plate(name: PlateName, is_empty: bool) -> String {
     }
 }
 
-/// The full name of a Block and its state, such as `claims_for_routed, its code changed, hidden`.
-pub(super) fn name_and_state(block: &Block, is_of_the_step: bool, is_hidden: bool) -> String {
+/// The full name of a Block and its state, such as `claims_for_routed, its code changed, folded`.
+pub(super) fn name_and_state(block: &Block, is_of_the_step: bool, is_folded: bool) -> String {
     let name = marks::as_numbers(block.label.full());
     let state = state(block.state);
     let step = if is_of_the_step { ", in this step" } else { "" };
-    let hidden = if is_hidden { ", hidden" } else { "" };
-    format!("{name}, {state}{hidden}{step}")
+    let folded = if is_folded { ", folded" } else { "" };
+    format!("{name}, {state}{folded}{step}")
 }
 
 fn state(state: BlockState) -> String {

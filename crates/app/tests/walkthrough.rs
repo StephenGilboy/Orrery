@@ -58,7 +58,7 @@ fn you_open_it_walk_its_steps_mark_each_and_find_all_of_it_again_after_a_restart
 }
 
 #[test]
-fn a_change_hidden_on_the_map_is_gone_from_the_diff_until_all_are_shown() {
+fn a_change_folded_on_the_map_has_no_lines_in_the_diff_until_all_are_opened() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.draws(WEEKS));
@@ -71,11 +71,28 @@ fn a_change_hidden_on_the_map_is_gone_from_the_diff_until_all_are_shown() {
         window.press(Key::ArrowRight);
     }
     window.press(Key::Space);
-    window.until(|window| window.tells("Showing 1 of 2 changes"));
+    window.until(|window| window.tells("2 changes, 1 folded"));
     window.until(|window| !window.draws(WEEKS));
-    assert!(window.on_map().contains("hidden"), "{}", window.on_map());
-    window.click("Show all");
-    window.until(|window| window.tells("Showing all 2 changes") && window.draws(WEEKS));
+    assert!(window.on_map().contains("folded"), "{}", window.on_map());
+    window.click("Unfold all");
+    window.until(|window| window.tells("2 changes, none folded") && window.draws(WEEKS));
+}
+
+/// What you fold is about what you look at, and no part of what Claude reads (D-130).
+#[test]
+fn whatever_is_folded_the_narrator_reads_the_same() {
+    let world = World::opened();
+    let mut window = world.start_on_step_1();
+    window.until(|window| window.draws(WEEKS));
+    let mut claude = world.claude();
+    let before = claude.reads_everything();
+    assert!(before.iter().any(|answer| answer.contains(WEEKS)));
+    window.click("Fold all");
+    window.until(|window| window.tells("2 changes, all folded") && !window.draws(WEEKS));
+    assert_eq!(claude.reads_everything(), before);
+    window.click("Whole file");
+    window.until(|window| !window.tells("Reading the diff"));
+    assert_eq!(claude.reads_everything(), before);
 }
 
 #[test]
@@ -114,7 +131,7 @@ fn return_on_a_function_of_another_step_leads_to_its_lines() {
     let told = window.told();
     let bar = told
         .iter()
-        .position(|told| told == "Showing all 10 changes");
+        .position(|told| told == "10 changes, none folded");
     let name = selected.split(',').next().unwrap();
     assert!(told[bar.unwrap() + 1].contains(name), "{told:?}");
 }
@@ -268,7 +285,7 @@ fn of_many_diffs_asked_in_a_row_the_last_one_is_shown() {
         window.click("Whole file");
         window.click("Next change");
     }
-    window.click("Show all");
+    window.click("Unfold all");
     window.click("Whole file");
     window.until(|window| {
         // A line that is far from any change.
@@ -706,6 +723,24 @@ mod world {
             let mut answer = String::new();
             self.stream.read_line(&mut answer).unwrap();
             serde_json::from_str(&answer).unwrap()
+        }
+
+        /// All that it can read of the Pull request and its Steps, as it comes.
+        pub fn reads_everything(&mut self) -> Vec<String> {
+            let steps = (1..=3).map(|step| json!({"message": "step", "step": step}));
+            let all = [
+                json!({"message": "pull_request"}),
+                json!({"message": "steps"}),
+            ];
+            let all = all.into_iter().chain(steps);
+            all.map(|message| {
+                writeln!(self.stream.get_mut(), "{message}").unwrap();
+                let mut answer = String::new();
+                self.stream.read_line(&mut answer).unwrap();
+                assert!(answer.contains("\"answer\""), "{answer}");
+                answer
+            })
+            .collect()
         }
 
         /// Moves the Marker, and gives whether that was accepted.

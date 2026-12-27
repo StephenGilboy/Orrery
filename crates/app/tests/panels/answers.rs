@@ -437,3 +437,15 @@ pub fn pull_request_565() -> Making {
         head: 'b',
     }
 }
+
+/// What an arrow says, but for the arrow of a File without how many lines were added and removed.
+pub fn without_lines(told: &str) -> String {
+    let Some((name, lines)) = told
+        .rsplit_once(", +")
+        .filter(|_| told.starts_with("file "))
+    else {
+        return told.to_owned();
+    };
+    let selected = lines.find(", ").map_or("", |at| &lines[at..]);
+    format!("{name}{selected}")
+}

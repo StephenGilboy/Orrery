@@ -3,6 +3,7 @@ id: APP-0018
 context: app
 epic: APP
 title: Fold the changes
+status: done
 type: shell
 wave: 20
 branch: story/APP-0018-fold-the-changes

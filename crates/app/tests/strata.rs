@@ -23,10 +23,10 @@ const CALLS: &str = "crates/counterpoint/src/calls.rs";
 /// The map pane of the design page, which is 580 of a window of 1440 by 900.
 const PANE: [f32; 2] = [580.0, 840.0];
 
-/// What the window holds: the map, which changes are hidden, and what it said was pressed.
+/// What the window holds: the map, which changes are folded, and what it said was pressed.
 struct Shown {
     strata: Strata,
-    hidden: BTreeSet<BlockId>,
+    folded: BTreeSet<BlockId>,
     activated: Vec<BlockId>,
     switched: Vec<BlockId>,
 }
@@ -87,7 +87,7 @@ fn window_at(scene: Scene, step: CurrentStep, size: [f32; 2], pixels_per_point: 
             in_all_of_the_window,
             Shown {
                 strata: Strata::new(scene, step),
-                hidden: BTreeSet::new(),
+                folded: BTreeSet::new(),
                 activated: vec![],
                 switched: vec![],
             },
@@ -103,7 +103,7 @@ fn in_all_of_the_window(ui: &mut egui::Ui, shown: &mut Shown) {
     let all = ui.ctx().content_rect();
     ui.scope_builder(egui::UiBuilder::new().max_rect(all), |ui| {
         ui.set_clip_rect(all);
-        let pressed = shown.strata.show(ui, &shown.hidden);
+        let pressed = shown.strata.show(ui, &shown.folded);
         shown.activated.extend(pressed.activated);
         shown.switched.extend(pressed.switched);
     });
@@ -736,15 +736,15 @@ mod names {
     }
 
     #[test]
-    fn a_name_stands_without_comment_where_both_have_no_room_and_never_without_removed_or_hidden() {
-        let texts = |edit, is_hidden, depth| {
+    fn a_name_stands_without_comment_where_both_have_no_room_and_never_without_removed_or_folded() {
+        let texts = |edit, is_folded, depth| {
             let state = BlockState::Function {
                 edit,
                 is_test: false,
             };
             let mut window = named_on(Functions, state, "bach", [400.0, depth]);
-            if is_hidden {
-                window.hide(&[scenes::file_id("a.rs")]);
+            if is_folded {
+                window.fold(&[scenes::file_id("a.rs")]);
             }
             ["bach", "comment\nbach"].map(|text| size_of(&window, text).is_some())
         };
@@ -753,29 +753,29 @@ mod names {
         for stage in [[false, false], [true, false], [false, true]] {
             assert!(comment.contains(&stage), "{comment:?}");
         }
-        for (edit, is_hidden) in [
+        for (edit, is_folded) in [
             (FunctionEdit::Removed, false),
             (FunctionEdit::Removed, true),
             (FunctionEdit::DocOnly, true),
         ] {
-            let all = depths.map(|depth| texts(edit, is_hidden, depth));
-            assert_eq!(all, [[false; 2]; 7], "{edit:?}, {is_hidden}");
+            let all = depths.map(|depth| texts(edit, is_folded, depth));
+            assert_eq!(all, [[false; 2]; 7], "{edit:?}, {is_folded}");
         }
     }
 
     #[test]
-    fn a_hidden_function_has_the_word_on_one_line_above_its_name() {
+    fn a_folded_function_has_the_word_on_one_line_above_its_name() {
         for (edit, word) in [
-            (FunctionEdit::Body, "hidden"),
-            (FunctionEdit::DocOnly, "hidden"),
-            (FunctionEdit::Removed, "removed, hidden"),
+            (FunctionEdit::Body, "folded"),
+            (FunctionEdit::DocOnly, "folded"),
+            (FunctionEdit::Removed, "removed, folded"),
         ] {
             let state = BlockState::Function {
                 edit,
                 is_test: false,
             };
             let mut window = named_on(Functions, state, "bach", [400.0, 70.0]);
-            window.hide(&[scenes::file_id("a.rs")]);
+            window.fold(&[scenes::file_id("a.rs")]);
             let mut shapes = window.harness.output().shapes.iter();
             let color = shapes.find_map(|clipped| match &clipped.shape {
                 egui::Shape::Text(text) if text.galley.text() == format!("{word}\nbach") => {
@@ -925,18 +925,18 @@ mod the_look_of_a_block {
     };
     const UNTOUCHED: BlockState = BlockState::Package(PackageState::Untouched);
 
-    /// How a Function that changed or was removed is drawn while its change is hidden.
-    const HIDDEN: [FunctionEdit; 2] = [FunctionEdit::Body, FunctionEdit::Removed];
+    /// How a Function that changed or was removed is drawn while its change is folded.
+    const FOLDED: [FunctionEdit; 2] = [FunctionEdit::Body, FunctionEdit::Removed];
 
     fn picture(state: BlockState) -> RgbaImage {
         let mut window = window_reading(scenes::one_block(state), PANE);
         without_the_texts_around(&window.harness.render().unwrap(), 1)
     }
 
-    /// The same while the change with its id is hidden.
-    fn hidden(state: BlockState) -> RgbaImage {
+    /// The same while the change with its id is folded.
+    fn folded(state: BlockState) -> RgbaImage {
         let mut window = window_reading(scenes::one_block(state), PANE);
-        window.hide(&["a.rs"].map(scenes::file_id));
+        window.fold(&["a.rs"].map(scenes::file_id));
         without_the_texts_around(&window.harness.render().unwrap(), 1)
     }
 
@@ -956,7 +956,7 @@ mod the_look_of_a_block {
             assert!(areas(&picture(state), top, 500) >= 1, "{state:?}");
         }
         assert_eq!(areas(&picture(REMOVED), look::UNTOUCHED, 1), 0);
-        let [changed, removed] = HIDDEN.map(|edit| hidden(function(edit, false)));
+        let [changed, removed] = FOLDED.map(|edit| folded(function(edit, false)));
         let top = Color32::from_rgb(0x33, 0x44, 0x5C);
         assert!(areas(&changed, top, 500) >= 1);
         assert_eq!(areas(&removed, top, 1), 0);
@@ -987,12 +987,12 @@ mod the_look_of_a_block {
     #[test]
     fn the_ten_looks_differ_in_grey_too() {
         let looks = [CODE, TESTS, PAPER_TRAIL, REMOVED, UNTOUCHED].map(picture);
-        let hidden = HIDDEN.map(|edit| hidden(function(edit, false)));
+        let folded = FOLDED.map(|edit| folded(function(edit, false)));
         // The changed ones in another Step, and those of a comment alone.
         let elsewhere = |state| map(scenes::one_block(state), PANE);
         let comment = function(FunctionEdit::DocOnly, false);
         let more = [elsewhere(CODE), picture(comment), elsewhere(comment)];
-        let looks = looks.into_iter().chain(hidden).chain(more);
+        let looks = looks.into_iter().chain(folded).chain(more);
         let grey: Vec<_> = looks
             .map(|look| image::imageops::grayscale(&look))
             .collect();
@@ -1009,10 +1009,10 @@ mod the_look_of_a_block {
     #[test]
     fn the_looks_side_by_side_in_grey_match_the_stored_image() {
         // The upper sheet and the first four of the lowest are in the Step, and the last two of
-        // those are hidden. The sheet between has the Functions of another Step.
+        // those are folded. The sheet between has the Functions of another Step.
         let plates = [PlateName::Packages, PlateName::Files, PlateName::Functions];
         let mut scene = scenes::empty_sheets(&plates);
-        let [body, removed] = HIDDEN.map(|edit| function(edit, false));
+        let [body, removed] = FOLDED.map(|edit| function(edit, false));
         let comment = function(FunctionEdit::DocOnly, false);
         let rows = [
             (
@@ -1039,7 +1039,7 @@ mod the_look_of_a_block {
             }
         }
         let mut window = window_reading(scene, PANE);
-        window.hide(&["Functions 2", "Functions 3"].map(scenes::file_id));
+        window.fold(&["Functions 2", "Functions 3"].map(scenes::file_id));
         let picture = window.harness.render().unwrap();
         let grey = image::DynamicImage::from(image::imageops::grayscale(&picture)).to_rgba8();
         assert_matches_stored(&grey, window.is_the_gates_driver, "looks-in-grey");
@@ -1101,21 +1101,21 @@ mod the_look_of_a_block {
         }
         let cut =
             |picture: RgbaImage| image::imageops::crop_imm(&picture, 200, 306, 180, 100).to_image();
-        let hidden = |edit, is_test| cut(hidden(function(edit, is_test)));
-        let [changed, removed] = HIDDEN.map(|edit| hidden(edit, false));
+        let folded = |edit, is_test| cut(folded(function(edit, is_test)));
+        let [changed, removed] = FOLDED.map(|edit| folded(edit, false));
         for edit in [
             FunctionEdit::Added,
             FunctionEdit::Signature,
             FunctionEdit::DocOnly,
         ] {
-            assert!(hidden(edit, false) == changed, "{edit:?}");
-            assert!(hidden(edit, true) == changed, "{edit:?}, a test");
+            assert!(folded(edit, false) == changed, "{edit:?}");
+            assert!(folded(edit, true) == changed, "{edit:?}, a test");
         }
-        assert!(hidden(FunctionEdit::Removed, true) == removed);
+        assert!(folded(FunctionEdit::Removed, true) == removed);
         // The id of a File is that of its lines outside every Function too.
         for state in [CODE, REMOVED, UNTOUCHED] {
             assert!(
-                cut(super::the_look_of_a_block::hidden(state)) == block(state),
+                cut(super::the_look_of_a_block::folded(state)) == block(state),
                 "{state:?}"
             );
         }
@@ -1207,9 +1207,9 @@ impl Window {
         self.harness.run();
     }
 
-    /// The changes with these ids are hidden now, and no other.
-    fn hide(&mut self, ids: &[BlockId]) {
-        self.harness.state_mut().hidden = ids.iter().cloned().collect();
+    /// The changes with these ids are folded now, and no other.
+    fn fold(&mut self, ids: &[BlockId]) {
+        self.harness.state_mut().folded = ids.iter().cloned().collect();
         self.harness.run();
     }
 
@@ -1470,7 +1470,7 @@ mod the_current_step {
     }
 
     #[test]
-    fn a_change_of_the_comment_alone_is_called_so_unless_it_is_hidden() {
+    fn a_change_of_the_comment_alone_is_called_so_unless_it_is_folded() {
         for number in 1..=3 {
             let texts = texts(&at_step(number));
             let of = |name: &str| -> Vec<String> {
@@ -1483,12 +1483,12 @@ mod the_current_step {
         }
         let mut window = focused(scenes::pull_request_565(), step_of_565(1));
         window.press(Key::PageDown);
-        window.hide(&[window.harness.state().strata.selected().cloned().unwrap()]);
+        window.fold(&[window.harness.state().strata.selected().cloned().unwrap()]);
         let texts = texts(&window);
         assert!(
             texts
                 .iter()
-                .any(|(text, _)| text == "hidden\nclaims_for_call")
+                .any(|(text, _)| text == "folded\nclaims_for_call")
         );
         assert!(!texts.iter().any(|(text, _)| text.contains("comment\n")));
     }
@@ -1503,17 +1503,17 @@ mod the_current_step {
         };
         // From a Block with room for word and name to one with room for no letter.
         for depth in [60.0, 24.0, 12.0] {
-            let told = |edit, number: &[&str], is_hidden| {
+            let told = |edit, number: &[&str], is_folded| {
                 let mut scene = scenes::one_block(function(edit));
                 [scene.blocks[0].width, scene.blocks[0].depth] = [200.0, depth];
                 let mut window = window_at(scene, step(1, number), PANE, 3.0);
-                if is_hidden {
-                    window.hide(&[scenes::file_id("a.rs")]);
+                if is_folded {
+                    window.fold(&[scenes::file_id("a.rs")]);
                 }
                 let has_number = !grounds(&window).is_empty();
                 let picture = window.harness.render().unwrap();
                 let picture = without_the_texts_around(&picture, 3);
-                let lines = [look::CHANGED_EDGE, look::BROKEN_EDGE, look::HIDDEN_EDGE];
+                let lines = [look::CHANGED_EDGE, look::BROKEN_EDGE, look::FOLDED_EDGE];
                 let pixels = |line: &Color32| {
                     let of_it = |pixel: &&image::Rgba<u8>| pixel.0 == line.to_array();
                     picture.pixels().filter(of_it).count()
@@ -1524,14 +1524,14 @@ mod the_current_step {
             let (here, elsewhere) = (&["b.rs"][..], &[][..]);
             let body = told(FunctionEdit::Body, here, false);
             let comment = told(FunctionEdit::DocOnly, here, false);
-            let hidden = told(FunctionEdit::Body, here, true);
+            let folded = told(FunctionEdit::Body, here, true);
             let body_elsewhere = told(FunctionEdit::Body, elsewhere, false);
             let comment_elsewhere = told(FunctionEdit::DocOnly, elsewhere, false);
             let removed = told(FunctionEdit::Removed, elsewhere, false);
             let numbers = [
                 body,
                 comment,
-                hidden,
+                folded,
                 body_elsewhere,
                 comment_elsewhere,
                 removed,
@@ -1544,8 +1544,8 @@ mod the_current_step {
                 assert!(4 * long > 5 * removed.1, "{depth}: {long} and {removed:?}");
             }
             assert!(
-                removed.1 > 2 * hidden.1,
-                "{depth}: {removed:?} and {hidden:?}"
+                removed.1 > 2 * folded.1,
+                "{depth}: {removed:?} and {folded:?}"
             );
         }
     }
@@ -1637,10 +1637,10 @@ mod the_current_step {
             "Functions: claims_for_call, only the comment above it changed, in this step"
         );
         window.press(Key::ArrowRight);
-        window.hide(&[window.harness.state().strata.selected().cloned().unwrap()]);
+        window.fold(&[window.harness.state().strata.selected().cloned().unwrap()]);
         assert_eq!(
             below(&window, "Functions: "),
-            "Functions: claims_for_routed, its code changed, hidden, in this step"
+            "Functions: claims_for_routed, its code changed, folded, in this step"
         );
         window.press(Key::PageUp);
         window.press(Key::PageUp);
@@ -1653,7 +1653,7 @@ mod the_current_step {
             below(&window, "Packages: "),
             "Packages: counterpoint, changed: code, tests, in this step"
         );
-        window.hide(&[]);
+        window.fold(&[]);
         window.harness.state_mut().strata.go_to(step_of_565(3));
         window.harness.run();
         window.press(Key::PageDown);
@@ -1935,9 +1935,9 @@ mod the_selection {
         assert_eq!(window.harness.state().activated, []);
     }
 
-    /// Nothing else on the map moves or changes when a change is hidden.
+    /// Nothing else on the map moves or changes when a change is folded.
     #[test]
-    fn a_hidden_function_keeps_its_place_and_says_so_everywhere() {
+    fn a_folded_function_keeps_its_place_and_says_so_everywhere() {
         let mut window = at_calls();
         window.press(Key::PageDown);
         let places = |window: &Window| -> Vec<_> {
@@ -1948,14 +1948,14 @@ mod the_selection {
         let before = (places(&window), window.items());
         let call = window.harness.state().strata.selected().cloned().unwrap();
         // The lines outside every Function have the id of the File.
-        window.hide(&[call, file_id(CALLS)]);
+        window.fold(&[call, file_id(CALLS)]);
         assert_eq!(places(&window), before.0);
-        let words = "claims_for_call, only the comment above it changed, hidden, in this step";
+        let words = "claims_for_call, only the comment above it changed, folded, in this step";
         assert_eq!(window.selected(), words);
         let texts: Vec<_> = texts(&window).into_iter().map(|(text, _)| text).collect();
         assert!(texts.contains(&format!("Functions: {words}")), "{texts:?}");
         assert!(
-            texts.contains(&"hidden\nclaims_for_call".to_owned()),
+            texts.contains(&"folded\nclaims_for_call".to_owned()),
             "{texts:?}"
         );
         assert!(texts.contains(&"calls.rs".to_owned()), "{texts:?}");
@@ -1966,7 +1966,7 @@ mod the_selection {
             .filter(|(now, before)| now != before)
             .collect();
         assert_eq!(changed.len(), 1, "{changed:?}");
-        window.hide(&[]);
+        window.fold(&[]);
         let words = "claims_for_call, only the comment above it changed, in this step";
         assert_eq!(window.selected(), words);
     }
@@ -2236,7 +2236,7 @@ mod the_selection {
             is_test: true,
         };
         let words =
-            ", how it is called, or what it gives back, changed, test, hidden, in this step";
+            ", how it is called, or what it gives back, changed, test, folded, in this step";
         for (width, least) in [(280.0, 60), (160.0, 20)] {
             let mut scene = scenes::one_block(state);
             let name = format!("{}the_end", "x".repeat(300));
@@ -2245,7 +2245,7 @@ mod the_selection {
             scene.plates[0].name = PlateName::Functions;
             let id = scene.blocks[0].id.clone();
             let mut window = window_at(scene, step(1, &["b.rs"]), [width, 840.0], 1.0);
-            window.hide(&[id]);
+            window.fold(&[id]);
             let place = window.place_of(&window.items()[0].0);
             window.click(place, 1);
             let texts = texts(&window);

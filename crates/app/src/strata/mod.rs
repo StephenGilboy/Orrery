@@ -30,7 +30,7 @@ use crate::look;
 use camera::Camera;
 use front::Front;
 use legend::Legend;
-use looks::{Look, is_hidden};
+use looks::{Look, is_folded};
 use selection::{Selection, Way};
 use step::InStep;
 use view::{Map, View};
@@ -52,7 +52,7 @@ const NAME: f32 = 10.0;
 const SIZES: [f32; 3] = [12.0, 10.0, 8.0];
 
 /// What the keys do, below the map.
-const KEYS: &str = "Arrows move   Page Up, Page Down plate   Shift+arrows turn   + − zoom   Space hide   \
+const KEYS: &str = "Arrows move   Page Up, Page Down plate   Shift+arrows turn   + − zoom   Space fold   \
     0 first view";
 
 /// The Step that the Marker is on.
@@ -60,7 +60,8 @@ const KEYS: &str = "Arrows move   Page Up, Page Down plate   Shift+arrows turn  
 pub struct CurrentStep {
     /// Its number in the list of the Steps.
     pub number: StepNumber,
-    /// The Files Blocks it holds.
+    /// The Files Blocks it holds, in the order of the diff: the selection goes to the first of them
+    /// that is on the map.
     pub files: Vec<BlockId>,
 }
 
@@ -99,7 +100,8 @@ pub struct Strata {
 }
 
 impl Strata {
-    /// The map of this Scene, with the first Files Block of the current Step selected.
+    /// The map of this Scene, with the first File of the current Step selected that
+    /// is on it.
     pub fn new(scene: Scene, step: CurrentStep) -> Self {
         let mut selection = Selection::default();
         selection.start(&scene, &step.files);
@@ -136,8 +138,8 @@ impl Strata {
     }
 
     /// Draws the map in all the room there is and takes its keys and clicks. The Blocks of
-    /// these changes are drawn as hidden. [`set_up`] has to be called before.
-    pub fn show(&mut self, ui: &mut Ui, hidden: &BTreeSet<BlockId>) -> Pressed {
+    /// these changes are drawn as folded. [`set_up`] has to be called before.
+    pub fn show(&mut self, ui: &mut Ui, folded: &BTreeSet<BlockId>) -> Pressed {
         let (all, map) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let legend = Legend::new(ui.painter(), all.width());
         let pane = Rect::from_min_max(
@@ -163,7 +165,7 @@ impl Strata {
             let of_pane = painter.with_clip_rect(pane);
             let blocks = scene.blocks.iter();
             let looks: Vec<_> = blocks
-                .map(|block| Look::of(block, &self.step, hidden))
+                .map(|block| Look::of(block, &self.step, folded))
                 .collect();
             let outlines = labels::outlines(&of_pane, scene, camera, &looks);
             painter.add(picture::of(
@@ -200,9 +202,9 @@ impl Strata {
             camera.as_ref(),
             &self.step,
             selected,
-            hidden,
+            folded,
         );
-        self.write_below(ui, all.with_min_y(pane.max.y), hidden);
+        self.write_below(ui, all.with_min_y(pane.max.y), folded);
 
         let selected = self.selection.id();
         Pressed {
@@ -380,12 +382,12 @@ impl Strata {
     }
 
     /// The Plate, the full name and the state of the selected Block, and the keys.
-    fn write_below(&self, ui: &mut Ui, room: Rect, hidden: &BTreeSet<BlockId>) {
+    fn write_below(&self, ui: &mut Ui, room: Rect, folded: &BTreeSet<BlockId>) {
         let mut blocks = self.scene.blocks.iter();
         let block = blocks.find(|block| Some(&block.id) == self.selection.id());
         let [plate, words] = block.map_or([String::new(), words::NOTHING.to_owned()], |block| {
             let words =
-                words::name_and_state(block, self.step.has(block), is_hidden(block, hidden));
+                words::name_and_state(block, self.step.has(block), is_folded(block, folded));
             [format!("{}: ", block.plate), words]
         });
         let room = room.shrink2(vec2(16.0, 6.0));
