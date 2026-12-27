@@ -242,6 +242,7 @@ fn narrate(step: u32, text: &str) -> Command {
     Command::SetNarration {
         step: number(step),
         text: text.to_owned(),
+        annotations: vec![],
         by: "secretname".to_owned(),
     }
 }
