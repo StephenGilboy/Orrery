@@ -1,11 +1,12 @@
 //! What holds for any two Snapshots and the Diff between them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use super::changed::things;
 use super::*;
-use core_rules::map::BlockId;
-use core_rules::model::{Hunk, Kind, group_packages};
-use core_rules::world::{Presence, Rectangle};
+use core_rules::model::{FunctionChange, FunctionEdit, Kind, group_packages};
+use core_rules::steps::StepNumber;
+use core_rules::world::{Changed, Presence, Rectangle};
 use proptest::prelude::*;
 
 /// Where a File can be. Some are in no Package, and one Package is in another.
@@ -223,6 +224,12 @@ struct Expected {
     group: BlockId,
     is_drawn: bool,
     is_of_tests: bool,
+    /// What changed in it.
+    changed: Changed,
+    /// Its Functions by name, and what changed in each.
+    functions: BTreeMap<String, Changed>,
+    /// Its tests that didn't change.
+    tests_left_out: usize,
 }
 
 fn expected(of: &PullRequest) -> Vec<Expected> {
@@ -267,7 +274,45 @@ fn expected(of: &PullRequest) -> Vec<Expected> {
         let functions = [of_side(base, &old), of_side(head, &new)].concat();
         let is_test_file = of.rules.kind_of(&at) == Kind::Tests;
         let has_code = !is_test_file && functions.iter().any(|f| !f.is_test);
+        let step = of.steps.holding(&at);
+        let of_step = step.map(|step| {
+            let mut files = step.files().iter();
+            files
+                .find(|file| *file.change().path() == at)
+                .unwrap()
+                .functions()
+        });
+        let what = |change: &FunctionChange| match change.edit() {
+            FunctionEdit::DocOnly => Changed::NotCode,
+            _ if change.is_test() || of.rules.kind_of(&at) != Kind::Code => Changed::NotCode,
+            _ => Changed::Code,
+        };
+        // As it is in the head, if that has it.
+        let newest: BTreeMap<_, _> = functions.iter().map(|f| (&f.id.name, f)).collect();
+        let mut drawn = BTreeMap::new();
+        let mut tests_left_out = 0;
+        for (name, function) in newest {
+            let mut changes = of_step.iter().flat_map(|of| of.changes());
+            let change = changes.find(|change| change.id().name == *name);
+            if change.is_none() && (is_test_file || function.is_test) {
+                tests_left_out += 1;
+            } else {
+                drawn.insert(name.to_string(), change.map_or(Changed::Nothing, what));
+            }
+        }
+        let is_outside = of_step.is_some_and(|of| {
+            of.added_outside().get() + of.removed_outside().get() > 0
+                && step.unwrap().key().kind() == Kind::Code
+        });
+        let is_code = is_outside || drawn.values().any(|changed| *changed == Changed::Code);
         Expected {
+            changed: match (step, is_code) {
+                (None, _) => Changed::Nothing,
+                (_, true) => Changed::Code,
+                _ => Changed::NotCode,
+            },
+            functions: drawn,
+            tests_left_out,
             presence,
             group: BlockId::group(group.unwrap().id()),
             is_drawn: has_code || change(&at).is_some(),
@@ -297,6 +342,10 @@ proptest! {
             assert_apart(FLOOR, &areas);
             let files: Vec<_> = group.files.iter().map(|file| edges(file.thing.place)).collect();
             assert_apart(FLOOR, &files);
+            for file in &group.files {
+                let functions = file.functions.iter().map(|one| edges(one.thing.place));
+                assert_apart(FLOOR, &functions.collect::<Vec<_>>());
+            }
         }
     }
 
@@ -333,5 +382,51 @@ proptest! {
                 prop_assert!(is_within(edges(file.thing.place), edges_of(area.rectangle)));
             }
         }
+    }
+
+    #[test]
+    fn every_function_is_drawn_once_or_counted_and_says_what_changed(pull_request in any_pull_request()) {
+        let world = pull_request.world().unwrap();
+        let expected = expected(&pull_request);
+        for file in world.groups.iter().flat_map(|group| &group.files) {
+            let expected = expected.iter().find(|one| one.path == file.path).unwrap();
+            let functions = file.functions.iter();
+            let found: BTreeMap<_, _> = functions.map(|one| (one.name.to_string(), one.thing.changed)).collect();
+            prop_assert_eq!(found.len(), file.functions.len());
+            prop_assert_eq!(&found, &expected.functions);
+            prop_assert_eq!(file.tests_left_out, expected.tests_left_out);
+            prop_assert_eq!(file.thing.changed, expected.changed);
+        }
+    }
+
+    #[test]
+    fn every_level_has_what_its_insides_have(pull_request in any_pull_request()) {
+        let world = pull_request.world().unwrap();
+        let ids: BTreeSet<_> = things(&world).iter().map(|thing| &thing.id).collect();
+        prop_assert_eq!(ids.len(), things(&world).len());
+        for thing in things(&world) {
+            prop_assert_eq!(thing.steps.is_empty(), thing.changed == Changed::Nothing);
+        }
+        let mut of_all = BTreeSet::new();
+        for group in &world.groups {
+            let most = group.files.iter().map(|file| file.thing.changed).max();
+            prop_assert_eq!(group.thing.changed, most.unwrap_or(Changed::Nothing));
+            let steps: BTreeSet<StepNumber> = group.files.iter().flat_map(|file| file.thing.steps.clone()).collect();
+            prop_assert_eq!(&group.thing.steps, &Vec::from_iter(steps.clone()));
+            of_all.extend(steps);
+            for file in &group.files {
+                let step = pull_request.steps.holding(&file.path).map(|step| step.number());
+                prop_assert_eq!(&file.thing.steps, &Vec::from_iter(step));
+                for one in &file.functions {
+                    prop_assert!(one.thing.changed <= file.thing.changed);
+                    prop_assert!(one.thing.steps.is_empty() || one.thing.steps == file.thing.steps);
+                }
+            }
+        }
+        prop_assert_eq!(&world.steps, &Vec::from_iter(of_all));
+        let every: Vec<_> = pull_request.steps.as_slice().iter().map(|step| step.number()).collect();
+        prop_assert_eq!(&world.steps, &every);
+        let most = world.groups.iter().map(|group| group.thing.changed).max();
+        prop_assert_eq!(Some(world.changed), most);
     }
 }

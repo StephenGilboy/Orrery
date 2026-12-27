@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Opened, Presence, WorldError};
 use crate::model::{FileChange, FileStatus, Function, Kind, PackageRoot, RepoPath};
+use crate::steps::{ChangedFile, StepNumber};
 
 /// One File of the two Commits together.
 pub(super) struct PairedFile<'a> {
@@ -11,10 +12,10 @@ pub(super) struct PairedFile<'a> {
     pub(super) kind: Kind,
     /// The folder of the Package it is in, in the same Commit as the path.
     pub(super) package: &'a PackageRoot,
-    /// Whether the Diff has it.
-    pub(super) is_changed: bool,
+    /// Its Step, and what is in there of it. None if the Diff doesn't have it.
+    pub(super) step: Option<(StepNumber, &'a ChangedFile)>,
     /// Its Functions in the base and in the head.
-    functions: [&'a [Function]; 2],
+    pub(super) functions: [&'a [Function]; 2],
 }
 
 /// Why a File isn't drawn.
@@ -29,7 +30,7 @@ impl PairedFile<'_> {
     /// as one of tests first (D-140).
     pub(super) fn left_out(&self) -> Option<LeftOutAs> {
         let mut functions = self.functions.into_iter().flatten().peekable();
-        if self.is_changed {
+        if self.step.is_some() {
             None
         } else if self.kind == Kind::Tests {
             Some(LeftOutAs::Tests)
@@ -46,14 +47,14 @@ impl PairedFile<'_> {
 /// Every File of the two Commits once, by path.
 ///
 /// A File of the head goes with the one of the base that the Diff names, or with the one at its
-/// path if the Diff doesn't have it.
+/// path if the Diff doesn't have it. The Steps have to be the whole Diff.
 pub(super) fn pair_files<'a>(opened: &Opened<'a>) -> Result<Vec<PairedFile<'a>>, WorldError> {
     let Opened {
         base,
         head,
         diff,
+        steps,
         rules,
-        ..
     } = *opened;
     let changes = || diff.files().iter();
     let by_path: BTreeMap<_, _> = changes().map(|change| (change.path(), change)).collect();
@@ -62,7 +63,13 @@ pub(super) fn pair_files<'a>(opened: &Opened<'a>) -> Result<Vec<PairedFile<'a>>,
         refuse_unless_it_fits(opened, change, &by_path, &used)?;
     }
 
-    let file = |old: Option<&'a RepoPath>, new: Option<&'a RepoPath>, is_changed| {
+    let mut of_steps = BTreeMap::new();
+    for step in steps.as_slice() {
+        let files = step.files().iter();
+        of_steps.extend(files.map(|file| (file.change().path(), (step.number(), file))));
+    }
+
+    let file = |old: Option<&'a RepoPath>, new: Option<&'a RepoPath>| {
         let (path, side) = match (old, new) {
             (_, Some(path)) => (path, head),
             (Some(path), None) => (path, base),
@@ -75,15 +82,15 @@ pub(super) fn pair_files<'a>(opened: &Opened<'a>) -> Result<Vec<PairedFile<'a>>,
             presence: Presence::of(old.is_some(), new.is_some()),
             kind: rules.kind_of(path),
             package: side.packages().of(path).root(),
-            is_changed,
+            step: of_steps.get(path).copied(),
             functions: [in_base, in_head],
         })
     };
     let of_head = head.files().iter().filter_map(|entry| {
         let path = entry.path();
         match by_path.get(path) {
-            Some(change) => file(change.base_path(), Some(path), true),
-            None => file(base.file(path).map(|entry| entry.path()), Some(path), false),
+            Some(change) => file(change.base_path(), Some(path)),
+            None => file(base.file(path).map(|entry| entry.path()), Some(path)),
         }
     });
     let only_in_base = base.files().iter().filter_map(|entry| {
@@ -92,7 +99,7 @@ pub(super) fn pair_files<'a>(opened: &Opened<'a>) -> Result<Vec<PairedFile<'a>>,
         let is_deleted = change.is_some_and(|change| *change.status() == FileStatus::Deleted);
         let is_elsewhere = used.contains(path) || head.file(path).is_some();
         (is_deleted || !is_elsewhere)
-            .then(|| file(Some(path), None, is_deleted))
+            .then(|| file(Some(path), None))
             .flatten()
     });
     let mut files: Vec<_> = of_head.chain(only_in_base).collect();
