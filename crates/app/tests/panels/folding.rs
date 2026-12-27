@@ -101,6 +101,34 @@ mod a_file {
         }
     }
 
+    /// Beside the path stands the number of its lines, and beside what happened to it nothing.
+    #[test]
+    fn what_happened_to_it_has_the_whole_width() {
+        let mut made = Made::counted("src/a.rs", 0, 1_000);
+        let from = path("src/a/folder/with/a/rather/long/name/a.rs");
+        let told = format!("Moved from {from}");
+        made.status = FileStatus::Renamed { from };
+        let window = window_with(&Making::of(vec![made]));
+        let row = window.place_of(&told);
+        let lines = window.place_of("+1000 −0");
+        assert!(
+            row.height() < 20.0 && row.max.x > lines.min.x,
+            "{row}, {lines}"
+        );
+    }
+
+    #[test]
+    fn it_keeps_the_focus_when_something_above_it_is_folded() {
+        let making = eight();
+        let mut window = window_with(&making);
+        window.arrow(SECOND).focus();
+        window.harness.run();
+        window.space_on_the_map(&ids(&making)[0]);
+        assert_eq!(window.focused().as_deref(), Some(SECOND));
+        window.press(Key::Space);
+        assert_eq!(open(&window, &making), [1, 2, 3, 4, 5, 6]);
+    }
+
     #[test]
     fn with_the_focus_on_one_of_its_changes_the_file_gets_it_or_the_pane() {
         let making = eight();
@@ -222,6 +250,10 @@ mod the_bar {
         let mut window = window_with(&making);
         let places = |window: &Window| NAMES.map(|name| window.button(name).rect());
         let before = places(&window);
+        // The two of a row are side by side, and the upper ones stand at the right end.
+        let [fold, unfold, previous, next] = before;
+        assert_eq!(unfold.min.x - fold.max.x, next.min.x - previous.max.x);
+        assert_eq!(unfold.max.x, window.whole_box().rect().max.x);
         let dim = |window: &Window| [window.is_dim("Fold all"), window.is_dim("Unfold all")];
         assert_eq!(dim(&window), [false, true]);
         let names: Vec<_> = window.arrows().into_iter().map(|its| its.0).collect();
@@ -311,11 +343,33 @@ mod the_bar {
         }
     }
 
+    /// Two hundred lines take more room than the two of each change.
+    #[test]
+    fn a_path_that_would_reach_the_number_of_its_lines_goes_on_below() {
+        let path = "src/just/as/long/as/it/may.rs";
+        let making = Making::of(vec![functions(path, "one", 100)]);
+        let mut window = window(making.state());
+        window.harness.state_mut().diff_width = 300.0;
+        window.harness.run();
+        window.read(making.diff(1));
+        let lines = window.place_of("+100 −100");
+        let [start, end] = ["src/just/as/long/as/it/may", ".rs"].map(|part| window.place_of(part));
+        assert!(start.max.x < lines.min.x, "{start}, {lines}");
+        assert!(end.min.y > start.max.y, "{start}, {end}");
+    }
+
     #[test]
     fn everything_has_room_in_a_narrow_pane_with_anything_folded() {
-        for width in [440.0, 300.0, 212.0] {
+        let sizes = [
+            (440.0, 3),
+            (300.0, 3),
+            (212.0, 3),
+            (300.0, 100),
+            (212.0, 100),
+        ];
+        for (width, changes) in sizes {
             let making = Making::of(vec![
-                functions("src/a/rather/long/path/to/one.rs", "one", 3),
+                functions("src/a/rather/long/path/to/one.rs", "one", changes),
                 Made::counted("src/another/rather/long/path.rs", 0, 1_000),
             ]);
             let mut window = window(making.state());
@@ -342,6 +396,12 @@ mod the_bar {
                         }
                     }
                 }
+                // It stands beside the first row of the path and no other.
+                let its = window.drawn();
+                let numbers = its
+                    .iter()
+                    .filter(|(text, _)| *text == format!("+{changes} −{changes}"));
+                assert_eq!(numbers.count(), 1, "{width}");
                 let (name, _, _) = window.all_arrows().swap_remove(1);
                 window.switch(&name);
                 window.focus("Fold all");
@@ -407,27 +467,6 @@ mod the_map {
         window.switch(&name);
         assert!(marked(&window)[0].starts_with("function one_2, "));
         assert_eq!(marked(&window).len(), 1);
-    }
-}
-
-/// Any choice but these gives up where the diff is about to go.
-#[test]
-fn folding_a_file_or_all_before_the_lines_are_there_leaves_the_diff_where_it_is() {
-    let making = eight();
-    for name in [FILE, "Fold all"] {
-        let mut window = window_with(&making);
-        window.whole(&making);
-        window.click("Previous change");
-        window.click("Unfold all");
-        window.serve_diff(&making);
-        window.asks();
-        window.click("Previous change");
-        window.button(name).click_accesskit();
-        window.harness.run();
-        window.button("Unfold all").click_accesskit();
-        window.harness.run();
-        window.serve_diff(&making);
-        assert_eq!(window.diff()[1], "file src/a.rs", "{name}");
     }
 }
 

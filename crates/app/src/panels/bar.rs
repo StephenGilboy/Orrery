@@ -123,8 +123,8 @@ fn sentences(changes: usize) -> Vec<String> {
     let numbers = ('0'..='9').map(|digit| digit.to_string().repeat(digits));
     let some = numbers.map(|number| words::some_folded(&number, changes));
     let ends = [0, changes].map(|folded| words::folded(folded, changes));
-    let all = some.chain(ends).filter(|_| changes > 0);
-    all.chain([words::READING.to_owned()]).collect()
+    let reading = words::READING.to_owned();
+    some.chain(ends).chain([reading]).collect()
 }
 
 /// What two texts together can be wider than each by itself, since egui rounds both.
@@ -189,4 +189,24 @@ fn in_rows(widths: &[f32], last: usize, room: Rect, top: &mut f32) -> Vec<Rect> 
     }
     *top += draw::SMALL + GAP;
     places
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whichever letter is the widest.
+    #[test]
+    fn nothing_that_it_says_is_wider_than_the_room_it_keeps_for_it() {
+        for widest in ('0'..='9').chain("aelnoR".chars()) {
+            let width = |text: &str| text.len() + 9 * text.matches(widest).count();
+            for changes in [1, 2, 10, 999, 1000] {
+                let kept = sentences(changes).iter().map(|text| width(text)).max();
+                let said = (0..=changes).map(|folded| words::folded(folded, changes));
+                for text in said.chain([words::READING.to_owned()]) {
+                    assert!(Some(width(&text)) <= kept, "{text}, wide {widest}");
+                }
+            }
+        }
+    }
 }

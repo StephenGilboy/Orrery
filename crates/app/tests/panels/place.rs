@@ -480,18 +480,20 @@ fn an_arrow_that_is_pressed_in_a_scrolled_diff_stays_where_it_is_too() {
 #[test]
 fn an_arrow_that_is_pressed_out_of_view_comes_into_view() {
     let making = long();
-    for key in [Key::Space, Key::Enter] {
+    // The pane begins with a line under it, or with one under the change below it.
+    for (key, times) in [(Key::Space, 25), (Key::Enter, 25), (Key::Space, 65)] {
         let mut window = window_with(&making);
         let name = window.arrows()[1].0.clone();
         window.arrow(&name).focus();
         window.harness.run();
-        window.press_at_once(Key::ArrowDown, 25);
+        window.press_at_once(Key::ArrowDown, times);
         assert!(window.arrow(&name).rect().max.y < window.below_the_bar());
         window.press(key);
         window.serve_diff(&making);
         assert_eq!(window.are_open(), [true, false, true]);
         let place = window.arrow(&name).rect();
         assert!(place.min.y >= window.below_the_bar() - 0.5, "{place}");
+        assert!(place.max.y <= WINDOW[1], "{place}");
     }
 }
 
@@ -768,9 +770,15 @@ fn whatever_is_folded_or_opened_the_line_at_the_top_stays_or_the_next_one_is_the
             ..wanted(making.state().id(), 1)
         }));
         let place = |line: Line| all.iter().position(|its| *its == line).unwrap();
-        let is_at_the_end = now
-            .last()
-            .is_none_or(|last| after.iter().any(|(line, _)| line == last));
+        // By change a folded one at the end has its row there, and no line.
+        let (folded, is_whole) = choices[1];
+        let is_at_the_end = if !is_whole && folded >> (ids.len() - 1) & 1 == 1 {
+            let (last, _) = window.arrows().pop().unwrap();
+            window.arrow(&last).rect().max.y <= 330.0
+        } else {
+            now.last()
+                .is_none_or(|last| after.iter().any(|(line, _)| line == last))
+        };
         let is_by_change = choices.iter().all(|(_, is_whole)| !is_whole);
         let its_change = its_change.filter(|_| is_by_change);
         let is_folded = its_change.is_some_and(|change| choices[1].0 >> change & 1 == 1);
@@ -790,7 +798,7 @@ fn whatever_is_folded_or_opened_the_line_at_the_top_stays_or_the_next_one_is_the
                     prop_assert_eq!(window.change_at_top(), its_change);
                 }
                 counts[0] += 1;
-            } else if !is_at_the_end {
+            } else if !is_at_the_end && !now.is_empty() {
                 let (there, y) = after[0];
                 prop_assert_eq!(y, 0.0);
                 let [from, to] = [place(*line), place(there)];

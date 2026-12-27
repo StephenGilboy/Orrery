@@ -712,24 +712,29 @@ mod choosing {
 
     /// Going to a change is given up by any other choice.
     #[test]
-    fn unfold_all_or_an_arrow_before_the_lines_are_there_leaves_the_diff_where_it_is() {
-        let making = eight();
-        for (is_failed, is_all) in [(false, true), (true, true), (false, false)] {
-            let mut window = window_with(&making);
-            window.whole(&making);
-            window.click("Previous change");
-            if is_failed {
-                let wanted = window.asks().pop().unwrap();
-                window.fail(&wanted);
+    fn the_bar_or_an_arrow_before_the_lines_are_there_leaves_the_diff_where_it_is() {
+        let making = Making::of(vec![functions("src/a.rs", "one", 40)]);
+        for is_failed in [false, true] {
+            for name in [Some("Unfold all"), Some("Fold all"), None] {
+                let mut window = window_with(&making);
+                window.whole(&making);
+                window.click("Previous change");
+                if is_failed {
+                    let wanted = window.asks().pop().unwrap();
+                    window.fail(&wanted);
+                }
+                if let Some(name) = name {
+                    window.click(name);
+                } else if is_failed {
+                    // Then nothing has an arrow.
+                    continue;
+                } else {
+                    let (first, _) = window.arrows().swap_remove(0);
+                    window.switch(&first);
+                }
+                window.serve_diff(&making);
+                assert_eq!(window.diff()[1], "file src/a.rs", "{is_failed}, {name:?}");
             }
-            if is_all {
-                window.click("Unfold all");
-            } else {
-                let (first, _) = window.arrows().swap_remove(0);
-                window.switch(&first);
-            }
-            window.serve_diff(&making);
-            assert_eq!(window.diff()[1], "file src/a.rs", "{is_failed}, {is_all}");
         }
     }
 

@@ -777,16 +777,18 @@ fn a_folded_file_has_only_its_path_and_what_is_said_of_it() {
     }
 }
 
-/// Its names take no room, so more Files have their lines.
+/// Its names and its lines take no room, so more Files have their lines.
 #[test]
 fn of_a_folded_file_only_what_is_shown_counts_as_letters() {
     let of_b = "b.rs".len() + "fourIts code changed".len() + 16 + (1 + 16);
     let all = "a.rs".len() + of_b;
-    let is_there = |letters| {
-        let rows = with_folded_file(&[], BY_CHANGE, letters);
-        told(&three(), &rows).last().unwrap() == "g"
-    };
-    assert!(is_there(all) && !is_there(all - 1));
+    for shown in [BY_CHANGE, ALL] {
+        let is_there = |letters| {
+            let rows = with_folded_file(&[], shown, letters);
+            told(&three(), &rows).last().unwrap() == "g"
+        };
+        assert!(is_there(all) && !is_there(all - 1));
+    }
 }
 
 #[test]
