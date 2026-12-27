@@ -17,6 +17,8 @@ mod names;
 mod pins;
 #[path = "zoom/told.rs"]
 mod told;
+#[path = "zoom/way.rs"]
+mod way;
 mod worlds;
 
 use std::collections::{BTreeMap, BTreeSet};
