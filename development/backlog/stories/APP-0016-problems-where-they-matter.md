@@ -19,7 +19,7 @@ paths:
   - "crates/app/tests/**"
   - development/design/pull-request-view.md
 depends_on: [APP-0015]
-decisions: [D-15, D-44, D-94, D-103, D-112, D-128]
+decisions: [D-15, D-44, D-94, D-103, D-112, D-128, D-143]
 blocked_by_oq: []
 acceptance:
   - "The steps pane has no button for problems, whatever the Repository has"
@@ -31,8 +31,8 @@ acceptance:
 security:
   - "Given a File whose name has the words of a problem or of our sentences, when the Pull request opens, then what is said is the same as with any other name"
 tasks:
-  - "What the service says: which Files were read in part, and what may be missing from the diff"
-  - "The sentences in both panes and the diagnostics, the button away, the design page and the stored images"
+  - "A File that was read in part says so in the diff: what the service says, and the sentence"
+  - "What may be missing from the diff, in the steps pane and the diagnostics; the button away, the design page and the stored images"
 ---
 
 ## Intent

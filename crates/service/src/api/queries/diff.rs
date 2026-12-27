@@ -40,6 +40,9 @@ pub struct FileDiff {
     pub status: FileStatus,
     /// Its changes, each with the id to hide it by. Those that are hidden are here too.
     pub changes: Vec<ChangeInFile>,
+    /// Whether all of its code could be read, in both Commits. If not, a Function of it may be
+    /// missing among the changes and on the map (D-143).
+    pub is_read_in_full: bool,
     /// Its lines, or why they aren't here.
     pub lines: FileLines,
 }
@@ -98,6 +101,7 @@ impl Service {
             Ok(FileDiff {
                 path: file.change().path().clone(),
                 status: file.change().status().clone(),
+                is_read_in_full: !state.opened.read_in_part.contains(file.change().path()),
                 lines: reading.lines_of(file, changes.len(), &hidden)?,
                 changes,
             })

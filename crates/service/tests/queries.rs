@@ -261,6 +261,32 @@ fn while_held_back(
 mod security {
     use super::*;
 
+    /// The words of a problem and of the window, as names of Files.
+    #[test]
+    fn given_a_name_with_our_own_words_then_only_what_was_read_says_whether_it_was_read_in_full() {
+        let names = [
+            "Orrery couldn't read all of this file's code, so a function may be missing on the map..rs",
+            "places in it could not be parsed.rs",
+            "plain.rs",
+        ];
+        for is_broken in [false, true] {
+            let more = if is_broken { ")\n" } else { "" };
+            let files = |own: &str| {
+                names.map(|name| FixtureFile::file(name, format!("fn {own}() {{}}\n{more}")))
+            };
+            let (fixture, ends) = change(&files("one"), &files("two"));
+            let diff = World::at(&fixture, &ends.head).diff(1, &[], Extent::Context);
+            let files = diff.unwrap().files;
+            let given = files
+                .iter()
+                .map(|it| (it.path.as_str(), it.is_read_in_full));
+            assert_eq!(
+                given.collect::<Vec<_>>(),
+                names.map(|name| (name, !is_broken))
+            );
+        }
+    }
+
     #[test]
     fn given_every_query_answered_and_refused_then_nothing_in_the_repository_has_changed() {
         let (fixture, ids) = line_of(3);
@@ -1174,6 +1200,47 @@ mod diff {
         assert!(diff.files[..7].iter().all(|file| file.changes.is_empty()));
         // The limit takes no reason away.
         assert_eq!(world.within(1, 0, &[]), expected(FileLines::TooMuch));
+    }
+
+    /// Which Files of the Step were read in full. The hidden ones and those beyond the limit say so
+    /// too, and one that was moved says it at its new path, whichever side it is about.
+    #[test]
+    fn each_file_says_whether_its_code_was_read_in_full() {
+        let long = "// The same in both, so that a moved File is seen as one.\n".repeat(9);
+        let broken = format!("fn c() {{}}\n)\n{long}");
+        let sound = format!("fn c() {{}}\n{long}");
+        let base = [
+            FixtureFile::file("a.rs", "fn a() {}\n"),
+            FixtureFile::file("b.rs", "fn b() {}\n)\n"),
+            FixtureFile::file("old.rs", &broken),
+        ];
+        let head = [
+            FixtureFile::file("a.rs", "fn a2() {}\n"),
+            FixtureFile::file("b.rs", "fn b2() {}\n"),
+            FixtureFile::file("moved.rs", &sound),
+        ];
+        let (fixture, ends) = change(&base, &head);
+        let world = World::at(&fixture, &ends.head);
+        let read = |hidden: &[&str], limit| {
+            let limit = ByteCount::new(limit);
+            let service = &world.service;
+            let diff = service.diff_within(step(1), &ids(hidden), Extent::Context, limit);
+            let files = diff.unwrap().files.into_iter();
+            let files = files.map(|file| (file.path.to_string(), file.is_read_in_full));
+            files.collect::<Vec<_>>()
+        };
+        let expected = [("a.rs", true), ("b.rs", false), ("moved.rs", false)];
+        let expected = expected.map(|(path, is_in_full)| (path.to_owned(), is_in_full));
+        assert_eq!(read(&[], u64::MAX), expected);
+        assert_eq!(read(&[], 0), expected);
+        let diff = world.diff(1, &[], Extent::Context).unwrap();
+        let all: Vec<_> = diff.files[1]
+            .changes
+            .iter()
+            .map(|it| it.id.to_string())
+            .collect();
+        let all: Vec<_> = all.iter().map(String::as_str).collect();
+        assert_eq!(read(&all, u64::MAX), expected);
     }
 
     #[test]

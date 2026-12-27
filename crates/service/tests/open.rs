@@ -328,6 +328,54 @@ mod answer {
         );
     }
 
+    /// In the base alone, in the head alone, in both, and moved with one of each.
+    #[test]
+    fn a_file_of_the_diff_is_read_in_part_if_one_of_its_sides_was() {
+        let long = "// The same in both, so that a moved File is seen as one.\n".repeat(9);
+        let sound = |path, own: &str| FixtureFile::file(path, format!("fn {own}() {{}}\n{long}"));
+        let broken =
+            |path, own: &str| FixtureFile::file(path, format!("fn {own}() {{}}\n)\n{long}"));
+        let base = [
+            broken("base.rs", "a"),
+            broken("both.rs", "b"),
+            broken("gone.rs", "gone"),
+            sound("head.rs", "c"),
+            broken("moved-1.rs", "d"),
+            sound("moved-2.rs", "e"),
+            sound("sound.rs", "f"),
+            broken("untouched.rs", "g"),
+        ];
+        let head = [
+            sound("base.rs", "a2"),
+            broken("both.rs", "b2"),
+            broken("head.rs", "c2"),
+            sound("moved-to-1.rs", "d"),
+            broken("moved-to-2.rs", "e"),
+            FixtureFile::file("new.rs", "fn new() {}\n)\n"),
+            sound("sound.rs", "f2"),
+            broken("untouched.rs", "g"),
+        ];
+        let (repository, head) = two(&base, &head);
+        let folder = Folder::new();
+        for _ in 0..2 {
+            let opened = open_pull_request(repository.folder(), &head, &folder.0).unwrap();
+            let steps = opened.steps.as_slice().iter();
+            let all: Vec<_> = steps.flat_map(files).collect();
+            assert_eq!(all.len(), 8, "{all:?}");
+            let expected = [
+                "base.rs",
+                "both.rs",
+                "gone.rs",
+                "head.rs",
+                "moved-to-1.rs",
+                "moved-to-2.rs",
+                "new.rs",
+            ];
+            let given = opened.read_in_part.iter().map(RepoPath::as_str);
+            assert_eq!(given.collect::<Vec<_>>(), expected);
+        }
+    }
+
     #[test]
     fn given_no_cache_then_the_answer_is_complete_and_has_one_problem() {
         let fixture = PullRequestFixture::new().unwrap();
@@ -812,6 +860,10 @@ mod missing_functions {
             let names = snapshot.functions().iter().map(|f| f.id.name.as_str());
             assert_eq!(names.collect::<Vec<_>>(), compared);
         }
+        // The File is told by its path in the head, whichever side lacks them.
+        let in_part = opened.read_in_part.iter().map(RepoPath::as_str);
+        let expected = (functions.len() == 1).then_some(new_path);
+        assert_eq!(in_part.collect::<Vec<_>>(), expected.as_slice());
         // Their problems stay with them.
         let told = snapshots
             .into_iter()

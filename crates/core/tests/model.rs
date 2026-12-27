@@ -503,6 +503,36 @@ mod changes {
         assert_eq!(diff(turned).unwrap(), one);
     }
 
+    /// The base side of a File is looked for in the first set, and its head side in the second.
+    #[test]
+    fn a_diff_finds_its_files_by_the_path_that_each_has_on_a_side() {
+        let diff = diff(vec![
+            change_at("added", FileStatus::Added),
+            change_at("deleted", FileStatus::Deleted),
+            change_at("changed", FileStatus::Modified),
+            change_at("to", renamed("from")),
+        ])
+        .unwrap();
+        let set = |paths: &[&str]| paths.iter().map(|text| path(text)).collect();
+        let found = |base: &[&str], head: &[&str]| {
+            let found = diff.files_in(&set(base), &set(head)).into_iter();
+            found.map(|path| path.to_string()).collect::<Vec<_>>()
+        };
+        let all = ["added", "changed", "deleted", "from", "other", "to"];
+        assert_eq!(found(&[], &[]), [""; 0]);
+        assert_eq!(found(&["other"], &["other"]), [""; 0]);
+        // The one that was moved is told by its path in the head, whichever side it is found by.
+        assert_eq!(found(&all, &[]), ["changed", "deleted", "to"]);
+        assert_eq!(found(&["from"], &[]), ["to"]);
+        // A File of the base that has the path of one added or moved to is another one.
+        assert_eq!(found(&["added", "to"], &[]), [""; 0]);
+        assert_eq!(found(&[], &all), ["added", "changed", "to"]);
+        // What is there at the old path in the head is no File of this Diff.
+        assert_eq!(found(&[], &["from", "deleted"]), [""; 0]);
+        assert_eq!(found(&["changed"], &["changed"]), ["changed"]);
+        assert_eq!(found(&all, &all), ["added", "changed", "deleted", "to"]);
+    }
+
     #[test]
     fn a_diff_gives_its_problems_in_one_order() {
         let problem = |what: &str, place: &str, count: u32| Problem {

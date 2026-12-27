@@ -10,6 +10,8 @@ const CALL: &str = "claims_for_call, doc comment changed, +7 −6";
 const ROUTED: &str = "claims_for_routed, body changed, +3 −8";
 const READING: &str = "Reading the diff";
 
+#[path = "in_part.rs"]
+mod in_part;
 mod named;
 mod place;
 mod selected;

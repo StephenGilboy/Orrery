@@ -7,13 +7,14 @@ mod run;
 mod slots;
 mod summary;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use core_rules::change::functions::leave_out_unread;
 use core_rules::change::kinds::KindRules;
 use core_rules::map::{Change, Scene, lay_out};
-use core_rules::model::{CommitId, FunctionChange, Indexer, Snapshot};
+use core_rules::model::{CommitId, FunctionChange, Indexer, RepoPath, Snapshot};
 use core_rules::steps::{Steps, StepsError, steps_of};
 use git::repo::Repository;
 use store::cache::{Cache, CacheError};
@@ -44,6 +45,9 @@ pub struct OpenedPullRequest {
     pub base: Snapshot,
     /// The Commit it ends with, likewise.
     pub head: Snapshot,
+    /// The Files of its Diff whose code could not be read in full in one of the two Commits, by
+    /// their paths in the Diff. A Function of theirs may be missing (D-143).
+    pub read_in_part: BTreeSet<RepoPath>,
     /// What it took.
     pub run: OpenRun,
     /// What went wrong beside it.
@@ -117,6 +121,7 @@ fn open(
     let (made, duration) = stage("core", head, || {
         let rules = KindRules::default();
         let summary = Summary::of(pull_request, &diff, [&base.snapshot, &new.snapshot], &rules);
+        let read_in_part = diff.files_in(&base.read_in_part, &new.read_in_part);
         let (base, new) = leave_out_unread(
             &diff,
             (base.snapshot, &base.without_functions),
@@ -139,9 +144,19 @@ fn open(
             kind_of: &|path| rules.kind_of(path),
         };
         let (scene, warnings) = with_slots(data, checkout, |slots| lay_out(&change, slots))?;
-        Ok((summary, base, new, steps, functions.len(), scene, warnings))
+        let functions = functions.len();
+        Ok((
+            summary,
+            base,
+            new,
+            read_in_part,
+            steps,
+            functions,
+            scene,
+            warnings,
+        ))
     })?;
-    let (summary, base, new, steps, functions, scene, warnings) = made;
+    let (summary, base, new, read_in_part, steps, functions, scene, warnings) = made;
     let core = CoreRun {
         duration,
         steps: steps.as_slice().len(),
@@ -163,6 +178,7 @@ fn open(
         scene,
         base,
         head: new,
+        read_in_part,
         run: OpenRun { git, index, core },
         warnings,
     })

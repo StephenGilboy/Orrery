@@ -347,7 +347,9 @@ impl Shown<'_> {
             (_, Some(LineMark::Added { .. })) => (look::ADDED, look::ADDED_TEXT),
             (_, Some(LineMark::Removed { .. })) => (look::REMOVED, look::REMOVED_TEXT),
             (Item::Path(_), _) => (look::TILE, look::TEXT),
-            (Item::Happened(_) | Item::Change { .. }, _) => (look::TILE, look::SECONDARY_TEXT),
+            (Item::Happened(_) | Item::InPart { .. } | Item::Change { .. }, _) => {
+                (look::TILE, look::SECONDARY_TEXT)
+            }
             (Item::Line { .. }, _) => (look::PANE, look::TEXT),
             _ => (look::PANE, look::SECONDARY_TEXT),
         };

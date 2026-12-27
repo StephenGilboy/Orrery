@@ -13,6 +13,8 @@ pub(super) struct Gathered {
     pub(super) functions: Vec<Function>,
     pub(super) problems: Vec<Problem>,
     pub(super) without_functions: BTreeSet<RepoPath>,
+    /// Those too, and the Files with a place that could not be parsed.
+    pub(super) read_in_part: BTreeSet<RepoPath>,
     /// What Functions and the problems of Files may still take.
     left: u64,
     /// How many Files did not fit into that.
@@ -26,6 +28,7 @@ impl Gathered {
             functions: Vec::new(),
             problems,
             without_functions: BTreeSet::new(),
+            read_in_part: BTreeSet::new(),
             left: limit.get(),
             left_out: 0,
         }
@@ -48,10 +51,14 @@ impl Gathered {
             let entry =
                 FileEntry::new((*path).clone(), blob.clone(), file.content(), file.lines())?;
             self.files.push(entry);
+            if problems > 0 {
+                self.read_in_part.insert((*path).clone());
+            }
             let cost = size + problems * FOR_EACH + times * path.as_str().len() as u64;
             let Some(left) = self.left.checked_sub(cost) else {
                 self.left_out += 1;
                 self.without_functions.insert((*path).clone());
+                self.read_in_part.insert((*path).clone());
                 continue;
             };
             self.left = left;

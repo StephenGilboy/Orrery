@@ -48,6 +48,7 @@ pub(in crate::panels) fn file(path: &str, runs: &[&[&str]]) -> FileDiff {
                 removed: LineCount::new(3),
             },
         }],
+        is_read_in_full: true,
         lines: FileLines::Runs(runs.collect()),
     }
 }
@@ -232,6 +233,84 @@ fn the_first_file_that_does_not_fit_and_those_after_it_are_without_lines() {
     let more = "moved from 0123456789".len();
     assert_eq!(has_lines(&moved, all + more), [true, true, true]);
     assert_eq!(has_lines(&moved, all + more - 1), [true, true, false]);
+}
+
+/// The same File, not read in full.
+fn in_part(file: FileDiff) -> FileDiff {
+    FileDiff {
+        is_read_in_full: false,
+        ..file
+    }
+}
+
+const IN_PART: &str = "Orrery couldn't read all of this file's code, so a function may be missing \
+    on the map.";
+const AND_WHOLE: &str = "Orrery couldn't read all of this file's code, so a function may be \
+    missing on the map. Every changed line is here.";
+
+#[test]
+fn a_file_read_in_part_says_so_below_what_happened_to_it_and_above_its_changes() {
+    let mut moved = in_part(file("to.rs", &[&["+a"], &["+b"]]));
+    let from = RepoPath::new("from.rs").unwrap();
+    moved.status = FileStatus::Renamed { from };
+    let diff = diff(vec![file("one.rs", &[&["+c"]]), moved]);
+    let expected = [
+        "one.rs",
+        WHOLE,
+        "c",
+        "(space)",
+        "to.rs",
+        "moved from from.rs",
+        AND_WHOLE,
+        WHOLE,
+        "a",
+        "(gap)",
+        "b",
+    ];
+    assert_eq!(told(&diff, &rows_of(&diff, 100.0, LETTERS)), expected);
+}
+
+#[test]
+fn every_changed_line_is_said_to_be_here_unless_the_file_says_that_some_are_not() {
+    let runs = || file("a", &[&["+a"]]).lines;
+    for (lines, expected) in [
+        (runs(), AND_WHOLE),
+        // Every change of it is hidden.
+        (FileLines::Runs(vec![]), AND_WHOLE),
+        (FileLines::NoHunks(NoHunks::Renamed), AND_WHOLE),
+        (FileLines::NoHunks(NoHunks::Mode), AND_WHOLE),
+        (FileLines::NoHunks(NoHunks::Empty), AND_WHOLE),
+        (FileLines::NoHunks(NoHunks::Binary), IN_PART),
+        (FileLines::NoHunks(NoHunks::TooLarge), IN_PART),
+        (FileLines::NoHunks(NoHunks::Link), IN_PART),
+        (FileLines::NoHunks(NoHunks::Submodule), IN_PART),
+        (FileLines::TooMuch, IN_PART),
+    ] {
+        let mut its = in_part(file("a", &[]));
+        its.lines = lines.clone();
+        let diff = diff(vec![its]);
+        let told = told(&diff, &rows_of(&diff, 100.0, LETTERS));
+        assert_eq!(told[1], expected, "{lines:?}");
+        assert_eq!(told[2], WHOLE);
+    }
+}
+
+/// Both sentences count, whether or not the second is there, or the answer would depend on itself.
+#[test]
+fn the_sentences_of_a_file_read_in_part_count_as_letters() {
+    let diff = diff(vec![
+        in_part(file("one", &[&["+abcd"]])),
+        in_part(file("two", &[&["+a"]])),
+    ]);
+    let all = (3 + 16 + 20) + (3 + 16 + 17) + 2 * AND_WHOLE.len();
+    let said = |letters| {
+        let told = told(&diff, &rows_of(&diff, 100.0, letters));
+        let said = told.into_iter().filter(|row| row.starts_with("Orrery"));
+        said.collect::<Vec<_>>()
+    };
+    assert_eq!(said(all), [AND_WHOLE, AND_WHOLE]);
+    assert_eq!(said(all - 1), [AND_WHOLE, IN_PART]);
+    assert_eq!(said(3 + 16 + 20 + AND_WHOLE.len() - 1), [IN_PART, IN_PART]);
 }
 
 #[test]

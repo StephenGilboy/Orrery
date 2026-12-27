@@ -39,6 +39,9 @@ pub struct ReadSnapshot {
     /// The Files whose Functions are not in the Snapshot though there may be some. To the Core
     /// they look like Files without Functions, so their Function changes would be wrong (FU-0051).
     pub without_functions: BTreeSet<RepoPath>,
+    /// The Files whose code could not be read in full, so that a Function may be missing: those
+    /// above, and those with a place that could not be parsed (D-143).
+    pub read_in_part: BTreeSet<RepoPath>,
     /// What it took.
     pub run: SnapshotRun,
 }
@@ -122,6 +125,7 @@ pub fn read_snapshot_with(
     Ok(ReadSnapshot {
         snapshot,
         without_functions: gathered.without_functions,
+        read_in_part: gathered.read_in_part,
         run,
     })
 }
