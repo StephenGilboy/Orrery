@@ -20,7 +20,7 @@ Kind is one of: decision, task, gate, taste, access.
 | 2026-12-26 | How Polyphony's Packages are grouped on the first level of the zoom (open question 6) | decision | 2026-12-26 |
 | 2026-12-26 | How the zoomed map looks, on a trial of #565 in the browser | taste | 2026-12-26 |
 | 2026-12-26 | HUMAN-04: walk #565 in the app and say from memory what changed; not passed | gate | 2026-12-26 |
-| 2026-12-26 | HUMAN-03: add Orrery to the Claude app and try it, by `development/connect-claude.md`. Step 7 passed that day; step 8, the last look and deleting the copy, is open | task | |
+| 2026-12-26 | HUMAN-03: add Orrery to the Claude app and try it, by `development/connect-claude.md`. Step 7 passed on the first day, step 8 a day later | task | 2026-12-27 |
 | 2026-12-27 | HUMAN-04 again: walk #259 in the app and say from memory what changed; passed | gate | 2026-12-27 |
 | 2026-12-27 | Draw the new map with egui's own shapes and not with wgpu directly (D-28, D-147) | decision | 2026-12-27 |
 | 2026-12-27 | When the questions from the diff are built: after the notes, after the new map or after Zoom 1 (D-155) | decision | 2026-12-27 |
