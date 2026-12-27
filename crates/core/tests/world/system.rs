@@ -419,6 +419,8 @@ fn a_group_is_as_high_as_its_share_of_the_lines_of_the_largest() {
         assert!(is_near(found[1], 4.5), "{found:?}");
     }
     assert_eq!(heights(&[], &[]), [1.2, 1.2]);
+    let one_line = [("workers/a/x.rs", 1)];
+    assert_eq!(heights(&one_line, &one_line), [4.5, 1.2]);
 }
 
 #[test]
@@ -493,4 +495,33 @@ fn the_floor_in_a_thing_lies_a_little_in_from_the_left_and_the_back() {
         "{floor:?}"
     );
     assert!(is_near(floor.scale, 0.1455), "{floor:?}");
+}
+
+#[test]
+fn the_lines_of_all_packages_of_a_group_count() {
+    let rows = [
+        ("lib/a", "a-core"),
+        ("lib/b", "b"),
+        ("workers/a", "a"),
+        ("workers/c", "c"),
+    ];
+    let files = [
+        ("lib/a/x.rs", 30),
+        ("workers/a/x.ts", 20),
+        ("workers/c/x.ts", 100),
+    ];
+    let (base, head) = (snapshot('b', &rows, &files), snapshot('e', &rows, &files));
+    let (world, _) = world(&base, &head, &SlotTable::default());
+    let height = find(&world, &named("a")).thing.place.height;
+    assert!(is_near(height, 2.85), "{height}");
+}
+
+#[test]
+fn a_package_with_another_name_in_the_head_is_in_the_group_of_that_name() {
+    let base = snapshot('b', &[("workers/x", "before")], &[]);
+    let head = snapshot('e', &[("workers/x", "after")], &[]);
+    let (world, slots) = world(&base, &head, &SlotTable::default());
+    let thing = &find(&world, &named("after")).thing;
+    assert_eq!(thing.presence, Presence::InBoth);
+    assert_eq!(slot_of(&slots, &named("before")), None);
 }
