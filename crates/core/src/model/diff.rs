@@ -12,6 +12,19 @@ pub struct Diff {
     pull_request: PullRequestId,
     files: Vec<FileChange>,
     problems: Vec<Problem>,
+    gaps: DiffGaps,
+}
+
+/// What a Diff may lack or say in another way. It goes with its problems, whose words are for
+/// people alone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffGaps {
+    /// An entry whose name is refused isn't the same in both Commits, so what changed there is
+    /// missing.
+    pub refused_changed: bool,
+    /// The search for renames was cut short, so a File that was moved may be there as one that was
+    /// deleted and one that was added.
+    pub renames_cut_short: bool,
 }
 
 impl Diff {
@@ -35,7 +48,14 @@ impl Diff {
             pull_request,
             files,
             problems,
+            gaps: DiffGaps::default(),
         })
+    }
+
+    /// The same with these gaps. A new one has none.
+    #[must_use]
+    pub fn with_gaps(self, gaps: DiffGaps) -> Self {
+        Self { gaps, ..self }
     }
 
     /// The two Commits it lies between.
@@ -67,6 +87,11 @@ impl Diff {
     pub fn problems(&self) -> &[Problem] {
         &self.problems
     }
+
+    /// What it may lack.
+    pub fn gaps(&self) -> DiffGaps {
+        self.gaps
+    }
 }
 
 #[derive(Deserialize)]
@@ -74,12 +99,14 @@ struct RawDiff {
     pull_request: PullRequestId,
     files: Vec<FileChange>,
     problems: Vec<Problem>,
+    gaps: DiffGaps,
 }
 
 impl TryFrom<RawDiff> for Diff {
     type Error = ModelError;
 
     fn try_from(raw: RawDiff) -> Result<Self, ModelError> {
-        Self::new(raw.pull_request, raw.files, raw.problems)
+        let diff = Self::new(raw.pull_request, raw.files, raw.problems)?;
+        Ok(diff.with_gaps(raw.gaps))
     }
 }

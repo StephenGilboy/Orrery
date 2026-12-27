@@ -14,4 +14,4 @@ pub use blob::Blob;
 pub use error::RepoError;
 pub use objects::ByteCount;
 pub use open::Repository;
-pub use tree::{FileMode, Tree, TreeFile};
+pub use tree::{FileMode, LeftOut, Tree, TreeFile};

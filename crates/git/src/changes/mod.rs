@@ -9,10 +9,11 @@ mod lines;
 mod pairs;
 mod renames;
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 use core_rules::model::{
-    CommitId, Content, Diff, FileChange, FileStatus, Hunk, Problem, PullRequestId,
+    CommitId, Content, Diff, DiffGaps, FileChange, FileStatus, Hunk, Problem, PullRequestId,
 };
 
 use crate::repo::{Blob, ByteCount, FileMode, Repository, Tree, TreeFile};
@@ -67,6 +68,7 @@ impl Repository {
     ) -> Result<Diff, DiffError> {
         let (old, new) = (self.tree(base)?, self.tree(head)?);
         let mut problems = problems_of(&old, &new);
+        let refused_changed = old.left_out != new.left_out;
         let pairs = pairs::changed(old.files, new.files);
         let (pairs, complete) = renames::join(self, pairs, limits)?;
         if !complete {
@@ -89,15 +91,20 @@ impl Repository {
             base: base.clone(),
             head: head.clone(),
         };
-        Ok(Diff::new(pull_request, files, problems)?)
+        let gaps = DiffGaps {
+            refused_changed,
+            renames_cut_short: !complete,
+        };
+        Ok(Diff::new(pull_request, files, problems)?.with_gaps(gaps))
     }
 }
 
-/// The entries that either Commit leaves out, each once if both leave it out alike.
+/// Why either Commit leaves out an entry, once if both do, also if what is in it changed.
 fn problems_of(old: &Tree, new: &Tree) -> Vec<Problem> {
-    let only_old = old.problems.iter();
-    let only_old = only_old.filter(|problem| new.problems.binary_search(problem).is_err());
-    new.problems.iter().chain(only_old).cloned().collect()
+    let [old, new] = [old, new].map(|tree| tree.left_out.iter().map(|entry| &entry.problem));
+    let in_new: BTreeSet<_> = new.clone().collect();
+    let only_old = old.filter(|problem| !in_new.contains(problem));
+    new.chain(only_old).cloned().collect()
 }
 
 /// One Diff in the making, and what it may still take.

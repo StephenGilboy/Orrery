@@ -372,10 +372,8 @@ impl Panes {
         }
     }
 
-    /// Draws the steps pane in all the room there is, and takes its keys and clicks. Gives whether
-    /// you want to see the problems of the Repository, which the window has.
-    #[must_use]
-    pub fn show_steps(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> bool {
+    /// Draws the steps pane in all the room there is, and takes its keys and clicks.
+    pub fn show_steps(&mut self, ui: &mut Ui, ask: &mut dyn Ask) {
         self.take_escape(ui);
         let view = &mut self.steps.view;
         view.is_right_spent &= ui.input(|input| input.key_down(Key::ArrowRight));
@@ -395,7 +393,6 @@ impl Panes {
         for command in pressed.commands {
             self.send(ask, command);
         }
-        pressed.is_problems
     }
 
     /// Draws the title and the description of the Pull request in all the room there is, and takes

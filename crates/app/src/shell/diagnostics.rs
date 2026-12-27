@@ -90,6 +90,9 @@ pub(super) fn show(shell: &mut Shell, ui: &mut Ui, room: Rect) -> Option<Press> 
             let job = plain(&count, look::text(14.0), look::TEXT);
             write(&mut ui, fit(job, width, 1), &count);
             if !last.problems.is_empty() {
+                let about = words::about_problems(last.gaps);
+                let job = plain(&about, look::text(14.0), look::SECONDARY_TEXT);
+                write(&mut ui, fit(job, width, usize::MAX), &about);
                 problems(&mut ui, fonts, scroll, &last.problems);
             }
         }

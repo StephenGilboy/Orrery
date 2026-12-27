@@ -3,6 +3,7 @@ id: APP-0016
 context: app
 epic: APP
 title: Problems only where they matter
+status: done
 type: shell
 wave: 18
 branch: story/APP-0016-problems-where-they-matter

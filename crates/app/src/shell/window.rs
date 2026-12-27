@@ -129,7 +129,7 @@ pub(super) fn show(
         }
     }
     let [steps, map, diff] = places(below);
-    let is_problems = window.panes.show_steps(&mut pane(ui, steps, "steps"), ask);
+    window.panes.show_steps(&mut pane(ui, steps, "steps"), ask);
     if window.panes.is_about() {
         let mut place = pane(ui, map.union(diff), "about");
         window.panes.show_about(&mut place, ask);
@@ -137,7 +137,7 @@ pub(super) fn show(
         show_map_and_diff(window, ui, map, diff, ask);
     }
     shell.is_whole_file = window.panes.is_whole_file();
-    if draw::is_pressed(ui, &diagnostics) || is_problems {
+    if draw::is_pressed(ui, &diagnostics) {
         Some(Press::ToDiagnostics)
     } else {
         // `Close` was in its place, and the key can still be down.
