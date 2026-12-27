@@ -210,3 +210,9 @@ fn table(parent: Option<BlockId>, children: impl IntoIterator<Item = (BlockId, u
 fn is_near(one: f64, other: f64) -> bool {
     (one - other).abs() <= 1e-9 * one.abs().max(1.0)
 }
+
+/// The left, the back, the width, the depth and the height.
+fn assert_place(place: Place, expected: [f64; 5], what: &str) {
+    let found = [place.x, place.y, place.width, place.depth, place.height];
+    assert_near(&found, &expected, what);
+}

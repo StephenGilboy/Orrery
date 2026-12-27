@@ -452,23 +452,53 @@ fn counterpoint_and_cadence_of_a_pull_request_like_565_are_laid_out_whole() {
             [77.085, 28.2, 18.33, 10.998],
         ),
     ];
+    let five = [
+        [6.1, 2.0],
+        [33.3, 2.0],
+        [60.5, 2.0],
+        [6.1, 30.0],
+        [33.3, 30.0],
+    ];
     let paths: Vec<&str> = expected
         .iter()
         .map(|(at, _)| *at)
         .chain(["edge/workers/cadence/src/index.ts"])
         .collect();
-    let changes = [("crates/counterpoint/001.rs", FileStatus::Modified)];
-    let pull_request = PullRequest::new(
-        coded('b', &rows, &paths),
-        coded('e', &rows, &paths),
-        &changes,
-    );
-    let world = pull_request.world().unwrap();
+    // One Function in each, but five in the one that changed.
+    let calls = "crates/counterpoint/001.rs";
+    let functions: Vec<_> = paths
+        .iter()
+        .map(|at| (*at, "f", false))
+        .chain(["g", "h", "i", "j"].map(|name| (calls, name, false)))
+        .collect();
+    let sizes: Vec<_> = paths.iter().map(|at| (*at, 10_000)).collect();
+    let commit = |digit| having(&snapshot(digit, &rows, &sizes), &functions);
+    let changes = [(calls, FileStatus::Modified)];
+    let world = PullRequest::new(commit('b'), commit('e'), &changes)
+        .world()
+        .unwrap();
+
     let group = find(&world, &named("counterpoint"));
+    let grounds = group.areas.iter().map(|area| area.rectangle);
+    let grounds: Vec<_> = grounds.map(|on| [on.x, on.y, on.width, on.depth]).collect();
+    assert_eq!(grounds.len(), 3);
+    for (found, expected) in grounds.iter().zip([
+        [1.3, 1.3, 48.4, 57.4],
+        [50.3, 1.3, 48.4, 22.6],
+        [50.3, 24.5, 48.4, 34.2],
+    ]) {
+        assert_near(found, &expected, "area");
+    }
     assert_eq!(group.files.len(), expected.len());
     for (file, (at, place)) in group.files.iter().zip(expected) {
         assert_eq!(file.path.as_str(), at);
         assert_near(&flat(file.thing.place), &place, at);
+        let functions: Vec<_> = file.functions.iter().map(|one| one.thing.place).collect();
+        let expected = &five[..if at == calls { 5 } else { 1 }];
+        assert_eq!(functions.len(), expected.len(), "{at}");
+        for (place, [x, y]) in functions.iter().zip(expected) {
+            assert_place(*place, [*x, *y, 17.0, 10.2, 1.04975], at);
+        }
     }
     let cadence = find(&world, &named("cadence"));
     assert_eq!(cadence.files.len(), 1);

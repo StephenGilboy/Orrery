@@ -73,11 +73,6 @@ fn slot_of(slots: &SlotTable, child: &BlockId) -> Option<u32> {
     slots.slot(Some(&BlockId::system()), child).map(Slot::get)
 }
 
-fn assert_place(place: Place, expected: [f64; 5], what: &str) {
-    let found = [place.x, place.y, place.width, place.depth, place.height];
-    assert_near(&found, &expected, what);
-}
-
 #[test]
 fn the_fourteen_groups_of_polyphony_stand_row_by_row_each_as_high_as_its_code_asks() {
     let names: Vec<String> = POLYPHONY
