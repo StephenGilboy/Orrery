@@ -29,6 +29,8 @@ fn the_system_fills_its_pane_with_a_little_room_around_it() {
     for (width, height, cube) in [
         (580.0, 600.0, 73.018),
         (900.0, 500.0, 113.304),
+        // Its height decides here.
+        (900.0, 300.0, 81.25),
         (280.0, 840.0, 35.25),
     ] {
         let pane = pane(width, height);

@@ -191,6 +191,51 @@ fn a_thing_opens_bit_by_bit() {
     assert_matches_stored(&OF_565, camera, Side::Head, "opening");
 }
 
+/// At a size of 0.44 it is open to 0.15625: 0.469 of its floor is there, and nothing on it yet.
+#[test]
+fn a_floor_comes_before_what_stands_on_it() {
+    let its = id("group:named:counterpoint");
+    let camera = Camera {
+        size: 0.44,
+        ..Camera::in_front_of(its.clone())
+    };
+    let shapes = shapes(&zoom(&OF_565, camera.clone(), Side::Head), PANE);
+    let (all, screen) = solids(&OF_565, &camera, PANE);
+    let of_it = all.iter().find(|it| it.id == its).unwrap();
+    let floor: Vec<_> = of_it.outline.iter().map(|at| screen.at(*at, 0.0)).collect();
+    let mut fills = shapes.iter().filter_map(|shape| match shape {
+        Shape::Path(path) if path.fill != Color32::TRANSPARENT => Some(path),
+        _ => None,
+    });
+    let near = |path: &&PathShape| (0..4).all(|i| path.points[i].distance(floor[i]) < 0.1);
+    let fill = fills.find(near).unwrap().fill;
+    assert_eq!(
+        fill,
+        Color32::from_rgb(0x18, 0x2C, 0x4C).gamma_multiply(0.46875)
+    );
+    // The cubes in the pane, and no sheet.
+    assert!(meshes(&shapes).all(|mesh| mesh.calc_bounds().width() > 100.0));
+}
+
+/// Of a sheet the corner is cut, and of its floor it isn't. A Function can stand there.
+#[test]
+fn a_file_is_there_as_long_as_you_are_in_it() {
+    let files = OF_565.groups.iter().flat_map(|group| &group.files);
+    let large = files.max_by_key(|file| file.functions.len()).unwrap();
+    let floor = Color32::from_rgb(0x12, 0x38, 0x3C);
+    for function in &large.functions {
+        for size in [1.5, 3.0, 10.0] {
+            let camera = Camera {
+                size,
+                ..Camera::in_front_of(function.thing.id.clone())
+            };
+            let shapes = shapes(&zoom(&OF_565, camera, Side::Head), PANE);
+            let is_floor = |shape: &Shape| matches!(shape, Shape::Path(path) if path.fill == floor);
+            assert!(shapes.iter().any(is_floor), "{} {size}", function.name);
+        }
+    }
+}
+
 /// What the other Commit alone has is a dashed outline: four Files, and then the floors of these
 /// with their Functions.
 #[test]
@@ -356,6 +401,9 @@ fn what_the_world_lacks_changes_nothing() {
         with(|it| it.size = f64::NAN),
         with(|it| it.x = f64::INFINITY),
         with(|it| it.y = f64::NAN),
+        // From so near there is nothing to see, and egui can't draw with numbers so large.
+        with(|it| it.size = 1e200),
+        with(|it| it.x = -1e200),
     ] {
         zoom.look_from(camera.clone());
         assert_eq!(shapes(&zoom, PANE), before, "{camera:?}");
@@ -512,8 +560,19 @@ fn with_taller_cubes(mut world: Arc<World>, times: f64) -> Arc<World> {
 /// Those behind a cube and those next to it, all of which it hides in part.
 #[test]
 fn tall_cubes_hide_what_is_behind_them() {
-    let world = with_taller_cubes(OF_565.clone(), 10.0);
+    let mut world = with_taller_cubes(OF_565.clone(), 10.0);
     is_in_order(&world, Camera::in_front_of(BlockId::system())).unwrap();
+    // A group that keeps its slot can stand behind one that comes before it in the list.
+    Arc::make_mut(&mut world).groups.reverse();
+    is_in_order(&world, Camera::in_front_of(BlockId::system())).unwrap();
+    // The floor begins below the pane, and the first cubes stand up into it.
+    let above = Camera {
+        y: -80.0,
+        ..Camera::in_front_of(BlockId::system())
+    };
+    let shapes = shapes(&zoom(&world, above.clone(), Side::Head), PANE);
+    assert!(meshes(&shapes).count() > 0);
+    is_in_order(&world, above).unwrap();
 }
 
 proptest! {
@@ -527,7 +586,7 @@ proptest! {
     fn what_is_drawn_last_is_what_is_in_front(
         packages in prop_oneof![1 => Just(vec![]), 4 => made()],
         group in any::<prop::sample::Index>(),
-        level in 0..3_usize,
+        level in 0..4_usize,
         x in 0.0..100.0,
         y in 0.0..60.0,
         // Half of them so far away that what the camera is on is a solid.
@@ -536,9 +595,12 @@ proptest! {
     ) {
         let world = with_taller_cubes(world(&packages), taller);
         let group = group.get(&world.groups);
-        let on = match (level, group.files.first()) {
-            (0, _) => BlockId::system(),
-            (2, Some(file)) => file.thing.id.clone(),
+        let file = group.files.first();
+        let function = file.and_then(|file| file.functions.last());
+        let on = match (level, file, function) {
+            (0, ..) => BlockId::system(),
+            (3, _, Some(function)) => function.thing.id.clone(),
+            (2 | 3, Some(file), _) => file.thing.id.clone(),
             _ => group.thing.id.clone(),
         };
         is_in_order(&world, Camera { on, x, y, size })?;

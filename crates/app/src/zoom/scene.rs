@@ -170,8 +170,11 @@ impl<'a> Drawing<'a> {
         };
         let (low, top) = (level(0.0), level(place.height));
         let silhouette = outline::around([low.clone(), top.clone()].concat());
-        // Its solid can be out of the pane while its floor is in it, but only as far as this goes.
-        (!outline::cut(silhouette.clone(), self.pane()).is_empty()).then(|| Seen {
+        // The corners of its floor are neither cut nor round.
+        let floor = corners(0.0, 0.0, 1.0, 1.0);
+        let floor = floor.map(|part| self.on_thing(lie, place, part, 0.0));
+        let is_in_pane = |of: &[Point]| !outline::cut(of.to_vec(), self.pane()).is_empty();
+        (is_in_pane(&silhouette) || is_in_pane(&floor)).then(|| Seen {
             stands,
             parts,
             top,

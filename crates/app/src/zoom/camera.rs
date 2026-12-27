@@ -16,6 +16,10 @@ const FREE: f64 = 40.0;
 const BEGINS_TO_OPEN: f64 = 0.34;
 const IS_OPEN: f64 = 0.74;
 
+/// The largest number in a camera. All that can be seen has far smaller ones, and egui can't draw
+/// with far larger ones.
+const LARGEST: f64 = 1e6;
+
 /// The place that is in the middle of the pane, and from how near it is seen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Camera {
@@ -40,9 +44,10 @@ impl Camera {
         }
     }
 
-    /// Whether something can be seen with it.
+    /// Whether something can be seen with it, and egui can draw it.
     pub(super) fn is_possible(&self) -> bool {
-        [self.x, self.y, self.size].iter().all(|it| it.is_finite()) && self.size > 0.0
+        let numbers = [self.x, self.y, self.size];
+        numbers.iter().all(|it| it.abs() <= LARGEST) && self.size > 0.0
     }
 }
 
