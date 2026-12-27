@@ -28,6 +28,7 @@ use camera::Pane;
 use here::Way;
 use names::Names;
 use pins::Pins;
+use reader::Told;
 
 pub use camera::Camera;
 
@@ -93,25 +94,25 @@ impl Zoom {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
         let pane = Pane::new(rect);
-        reader::tell(
-            ui,
-            &map,
-            &self.world,
-            &self.system,
-            &self.names,
-            &self.camera,
-            pane,
-        );
+        let selected = self.selected.as_ref();
+        let pins = Pins {
+            current: self.step,
+            left_out,
+        };
+        let told = Told {
+            world: &self.world,
+            system: &self.system,
+            names: &self.names,
+            side: self.side,
+            selected,
+            pins,
+        };
+        reader::tell(ui, &map, &told, &self.camera, pane);
         let Some(pane) = pane else {
             return;
         };
         let Some(way) = Way::to(&self.world, &self.camera, &pane) else {
             return;
-        };
-        let selected = self.selected.as_ref();
-        let pins = Pins {
-            current: self.step,
-            left_out,
         };
         let scene = scene::scene(&self.world, &way, self.side, selected, pins, &pane);
         paint::paint(&painter, scene.pieces);

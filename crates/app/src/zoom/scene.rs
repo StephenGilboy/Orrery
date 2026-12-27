@@ -5,13 +5,13 @@ use egui::text::LayoutJob;
 use egui::{Color32, Pos2, Rect, Vec2};
 use service::api::StepNumber;
 use service::api::queries::Side;
-use service::world::{Area, BlockId, Changed, FLOOR_DEPTH, FLOOR_WIDTH, Place, Presence, World};
+use service::world::{Area, BlockId, Changed, FLOOR_DEPTH, FLOOR_WIDTH, Place, World};
 
 use super::camera::{Lie, Pane, Point, openness, rounded};
 use super::here::Way;
 use super::names::{Named, Of};
 use super::pins::{Pin, Pins};
-use super::things::{Stands, on_the_system};
+use super::things::{Stands, back_to_front, on_the_system};
 use super::{looks, outline, words};
 use crate::look;
 use crate::look::pictures::Picture;
@@ -152,7 +152,7 @@ pub(super) fn scene<'a>(
         things: 1.0,
         names: 1.0,
     };
-    let on = on_the_system(world);
+    let on = back_to_front(on_the_system(world));
     drawing.say_if_empty(lie, all, &on, None, there);
     drawing.floor(lie, Some(0), on, &[], there);
     drawing.pin_at_floor(lie, all, &BlockId::system(), &world.steps, 1.0);
@@ -299,15 +299,15 @@ impl<'a> Drawing<'a> {
     }
 
     /// A point of a thing, given in parts of its sides, at this height.
-    fn on_thing(&self, lie: Lie, at: Place, [x, y]: [f64; 2], up: f64) -> Point {
-        lie.at(self.pane, [at.x + x * at.width, at.y + y * at.depth, up])
+    fn on_thing(&self, lie: Lie, at: Place, part: [f64; 2], up: f64) -> Point {
+        lie.on_thing(self.pane, at, part, up)
     }
 
     /// The floor in a thing and what stands on it.
     fn open(&mut self, lie: Lie, depth: Option<usize>, it: &Seen<'a>, there: There) {
         let (stands, open) = (it.stands, it.openness);
         let thing = stands.thing();
-        let is_lacking = self.is_lacking(thing.presence);
+        let is_lacking = stands.is_lacking(self.side);
         let is_changed = thing.changed == Changed::Code;
         let edge = Edge {
             colour: match (is_changed, is_lacking) {
@@ -343,7 +343,7 @@ impl<'a> Drawing<'a> {
             Stands::Group(group) => group.areas.as_slice(),
             Stands::File(_) | Stands::Function(_) => &[],
         };
-        let on = stands.inside();
+        let on = back_to_front(stands.inside());
         self.say_if_empty(lie, thing.place, &on, Some(stands), there);
         self.floor(inside, next, on, areas, there);
         self.pin_at_floor(lie, thing.place, &thing.id, &thing.steps, pin);
@@ -449,18 +449,10 @@ impl<'a> Drawing<'a> {
         self.pieces.push(piece);
     }
 
-    /// Whether the shown Commit lacks it.
-    fn is_lacking(&self, presence: Presence) -> bool {
-        match self.side {
-            Side::Base => presence == Presence::OnlyHead,
-            Side::Head => presence == Presence::OnlyBase,
-        }
-    }
-
     fn solid(&mut self, lie: Lie, it: &Seen<'_>, there: f64) {
         let (thing, fill) = (it.stands.thing(), looks::top(it.stands));
         let is_changed = thing.changed == Changed::Code;
-        if self.is_lacking(thing.presence) {
+        if it.stands.is_lacking(self.side) {
             let edge = Edge {
                 colour: if is_changed { look::CHANGED_EDGE } else { fill },
                 width: LACKING,
