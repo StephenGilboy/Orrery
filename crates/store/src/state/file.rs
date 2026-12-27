@@ -47,10 +47,15 @@ const SECOND: Schema = Schema {
         REPOSITORY,
     ],
 };
-/// Its slots can have a group and its events can be a Tour, which the version before can't read.
-/// Whatever that can't read is a new version, with a migration (D-84, D-144).
-const SCHEMA: Schema = Schema {
+/// Its slots can have a group and its events can be a Tour.
+const THIRD: Schema = Schema {
     version: 3,
+    parts: SECOND.parts,
+};
+/// Its Narrations can have Annotations, which the version before would leave out without a word.
+/// Whatever that can't read in full is a new version, with a migration (D-84, D-144).
+const SCHEMA: Schema = Schema {
+    version: 4,
     parts: SECOND.parts,
 };
 
@@ -125,7 +130,7 @@ fn judge(
     if version > i64::from(SCHEMA.version) {
         return Ok(Found::Newer(version));
     }
-    let older = [FIRST, SECOND]
+    let older = [FIRST, SECOND, THIRD]
         .into_iter()
         .find(|schema| version == i64::from(schema.version));
     let schema = older.unwrap_or(SCHEMA);
