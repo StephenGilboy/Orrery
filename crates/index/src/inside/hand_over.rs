@@ -5,7 +5,7 @@ use std::mem::take;
 
 use core_rules::inside::{
     Call, CodeText, Column, InnerNumber, InnerStep, Input, Inside, InsideError, InsideParts,
-    NotOpened, Place,
+    NotOpened, Place, Way,
 };
 use core_rules::model::{LineNumber, LineRange};
 use tree_sitter::Node;
@@ -95,6 +95,12 @@ impl Writer<'_> {
         for (place, &at) in order.iter().enumerate().rev() {
             let found = &rule.steps[at];
             let region = self.texts.region(found.region);
+            let ways = found.ways.iter().map(|way| Way {
+                answer: self.name(&way.answer),
+                leaves: way.leaves,
+                steps: of(way.steps, &mut done),
+            });
+            let ways = ways.collect();
             let bound_to = found.bound_to.as_ref();
             let calls = found.calls.iter().map(|call| self.call(call));
             done[at] = Some(InnerStep {
@@ -107,7 +113,7 @@ impl Writer<'_> {
                 may_leave: region.may_leave,
                 calls: calls.collect::<Option<_>>()?,
                 uses: BTreeSet::new(),
-                ways: vec![],
+                ways,
                 inside: of(found.inside, &mut done),
             });
         }
@@ -116,6 +122,7 @@ impl Writer<'_> {
 
     fn name(&self, name: &Name) -> CodeText {
         match name {
+            Name::Written(bytes) => self.tokens.written(bytes),
             Name::Word(word) => CodeText::new(word),
             Name::Calls(calls) => match &calls[..] {
                 [call] => self.call_name(&call.name),
@@ -152,14 +159,18 @@ impl Writer<'_> {
     }
 }
 
-/// The steps in the order of their numbers: a step, then those inside it.
+/// The steps in the order of their numbers: a step, those inside it, those of its ways.
 fn in_order(rule: &Rule) -> Vec<StepAt> {
     let mut order = vec![];
     let mut next: Vec<StepAt> = rule.lists[0].iter().rev().copied().collect();
     while let Some(at) = next.pop() {
         order.push(at);
         let step = &rule.steps[at];
-        next.extend(rule.lists[step.inside].iter().rev());
+        let lists = [step.inside].into_iter();
+        let lists = lists.chain(step.ways.iter().map(|way| way.steps));
+        let start = next.len();
+        next.extend(lists.flat_map(|list| rule.lists[list].iter().copied()));
+        next[start..].reverse();
     }
     order
 }
