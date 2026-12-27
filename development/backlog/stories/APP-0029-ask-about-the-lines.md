@@ -4,7 +4,7 @@ context: app
 epic: APP
 title: Ask Claude about the lines you select
 type: shell
-wave: 27
+wave: 29
 branch: story/APP-0029-ask-about-the-lines
 model_tier: top
 paths:

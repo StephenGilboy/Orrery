@@ -93,11 +93,11 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 23 | MCP-0006 Claude writes Annotations | SVC-0012 and MCP-0003 merged | no |
 | 24 | APP-0024 A Tour on the map | APP-0022, APP-0023, APP-0028 and SVC-0011 merged | no |
 | 24 | APP-0028 The new map goes along with the code | APP-0022, APP-0023 and APP-0027 merged | no |
-| 24 | CORE-0017 Questions about lines | CORE-0016 merged | no |
 | 25 | MCP-0005 Claude moves the map | APP-0024 and MCP-0003 merged | no |
-| 25 | STO-0005 Questions in the state file | CORE-0017 and STO-0004 merged | no |
-| 26 | SVC-0013 Questions over the socket | STO-0005 and SVC-0012 merged | no |
-| 27 | APP-0029 Ask Claude about the lines you select | APP-0027 and SVC-0013 merged | no |
-| 27 | MCP-0007 Claude listens for your questions | MCP-0006 and SVC-0013 merged | no |
+| 26 | CORE-0017 Questions about lines | CORE-0016, IDX-0007, MCP-0005 and PLAT-0010 merged | no |
+| 27 | STO-0005 Questions in the state file | CORE-0017 and STO-0004 merged | no |
+| 28 | SVC-0013 Questions over the socket | STO-0005 and SVC-0012 merged | no |
+| 29 | APP-0029 Ask Claude about the lines you select | APP-0027 and SVC-0013 merged | no |
+| 29 | MCP-0007 Claude listens for your questions | MCP-0006 and SVC-0013 merged | no |
 
 <!-- backlog-lint:end -->
