@@ -50,6 +50,7 @@ impl Making {
                 path: change.path().clone(),
                 status: change.status().clone(),
                 changes: changes_in(file),
+                is_read_in_full: !made.is_some_and(|made| made.is_in_part),
                 lines,
             }
         });

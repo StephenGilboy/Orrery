@@ -312,7 +312,7 @@ mod contents {
             ]
         );
         assert_eq!(problems(snapshot), [""; 0]);
-        assert!(given.without_functions.is_empty());
+        assert!(given.without_functions.is_empty() && given.read_in_part.is_empty());
         // Of the 13 contents, 4 are Rust or TypeScript and small enough. The 4 manifests are
         // read once more.
         assert_eq!(numbers(&given.run), [15, 17, 4, 0]);
@@ -380,6 +380,32 @@ mod contents {
         // What could be parsed is there, so nothing is missing without a word.
         assert_eq!(given.snapshot.functions().len(), 4);
         assert!(given.without_functions.is_empty());
+        // Neither the entry that was left out nor the manifest is a File read in part.
+        let expected = BTreeSet::from([path("one.rs"), path("three.rs")]);
+        assert_eq!(given.read_in_part, expected);
+    }
+
+    #[test]
+    fn a_file_of_which_a_place_cant_be_parsed_is_read_in_part_also_from_the_cache() {
+        let (mut fixture, folder) = (Fixture::new().unwrap(), Folder::new());
+        let files = [
+            ("binary.rs", &b"fn f() {}\n)\n\0"[..]),
+            ("broken.rs", b"fn f() {}\n)\n"),
+            ("broken.ts", b"function f() {}\n)\n"),
+            ("copy/broken.rs", b"fn f() {}\n)\n"),
+            ("other.py", b"def f(:\n)\n"),
+            ("sound.rs", b"fn f() {}\n"),
+        ];
+        let files = files.map(|(path, text)| FixtureFile::file(path, text));
+        let commit = fixture.commit(&[], "six", &files).unwrap();
+        let repository = Repository::open(fixture.folder()).unwrap();
+        let expected = ["broken.rs", "broken.ts", "copy/broken.rs"].map(path);
+        for parsed in [4, 0] {
+            let given = read_snapshot(&repository, &commit, &mut folder.cache()).unwrap();
+            assert_eq!(given.run.parsed.get(), parsed);
+            assert_eq!(given.read_in_part, BTreeSet::from(expected.clone()));
+            assert!(given.without_functions.is_empty());
+        }
     }
 
     #[test]
@@ -555,6 +581,7 @@ mod what_is_parsed {
             assert_eq!(problems(&given.snapshot), expected);
             let expected = BTreeSet::from([path("a.rs"), path("b.rs")]);
             assert_eq!(given.without_functions, expected);
+            assert_eq!(given.read_in_part, expected);
             assert_eq!(numbers(&given.run), [3, read, 1, cached]);
         }
 
@@ -563,6 +590,7 @@ mod what_is_parsed {
         assert_eq!(given.snapshot.functions().len(), 4);
         assert_eq!(problems(&given.snapshot), [""; 0]);
         assert!(given.without_functions.is_empty());
+        assert!(given.read_in_part.is_empty());
         assert_eq!(numbers(&given.run), [3, 1, 1, 1]);
     }
 
@@ -766,6 +794,9 @@ mod security_limits {
             // The paths of one blob are taken in their order.
             let last = path(files.last().unwrap().0);
             assert_eq!(less.without_functions, BTreeSet::from([last.clone()]));
+            let mut in_part = whole.read_in_part.clone();
+            in_part.insert(last.clone());
+            assert_eq!(less.read_in_part, in_part);
             let others = whole.snapshot.functions().iter();
             let others: Vec<_> = others.filter(|f| f.id.path != last).cloned().collect();
             assert_eq!(less.snapshot.functions(), others);
@@ -1228,11 +1259,13 @@ mod batches {
             ] {
                 prop_assert_eq!(&given.snapshot, &whole.snapshot);
                 prop_assert_eq!(&given.without_functions, &whole.without_functions);
+                prop_assert_eq!(&given.read_in_part, &whole.read_in_part);
             }
             let without = read(&commit, &mut Cache::open(&folder.0.join("nowhere")), batch);
             prop_assert_eq!(without.snapshot.files(), whole.snapshot.files());
             prop_assert_eq!(without.snapshot.functions(), whole.snapshot.functions());
             prop_assert_eq!(&without.without_functions, &whole.without_functions);
+            prop_assert_eq!(&without.read_in_part, &whole.read_in_part);
             let problems = without.snapshot.problems().len();
             prop_assert_eq!(problems, whole.snapshot.problems().len() + 1);
         }

@@ -1,6 +1,7 @@
 //! What the service would answer, made here from Files written down line by line. The Core makes
 //! the Steps from them, so the answers can't drift from what it does.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::ops::Range;
 use std::sync::Arc;
@@ -28,6 +29,8 @@ pub struct Made {
     /// Its lines in the base and in the head together: each starts with a space, `-` or `+`.
     pub rows: Vec<String>,
     pub functions: Vec<MadeFunction>,
+    /// Whether its code couldn't be read in full.
+    pub is_in_part: bool,
 }
 
 /// A Function of a File, by its rows there.
@@ -63,6 +66,7 @@ impl Made {
             content: Content::Text,
             rows,
             functions: vec![],
+            is_in_part: false,
         }
     }
 
@@ -259,6 +263,7 @@ impl Making {
             },
             base,
             head,
+            read_in_part: BTreeSet::new(),
             run: no_run(),
             warnings: vec![],
         };

@@ -205,6 +205,7 @@ mod tests {
     fn whatever_has_rows_is_found_where_it_is() {
         let long = "word ".repeat(20);
         let mut added = file("a", &[&[&format!("+{long}")]]);
+        added.is_read_in_full = false;
         added.status = service::api::FileStatus::Added;
         let mut without = file("b", &[]);
         without.lines = FileLines::NoHunks(NoHunks::Binary);
@@ -220,6 +221,7 @@ mod tests {
         let of_all: Vec<_> = rows.items().iter().map(|(_, item)| *item).collect();
         let is_there = |is: fn(&Item) -> bool| assert!(of_all.iter().any(is), "{of_all:?}");
         is_there(|item| matches!(item, Item::Happened(_)));
+        is_there(|item| matches!(item, Item::InPart { .. }));
         is_there(|item| matches!(item, Item::NoLines(..)));
         is_there(|item| matches!(item, Item::Missing { .. }));
         is_there(|item| *item == Item::NoNewline);
