@@ -11,8 +11,9 @@ use tree_sitter::{Node, Tree};
 
 use super::grammar::is_comment;
 
-/// After so many parses the Function is given up.
-const MOST_PARSES: usize = 8;
+/// After so many parses the Function is given up. Real Files need one, and each can take as long as
+/// that of the Indexer.
+const MOST_PARSES: usize = 3;
 
 /// The File parsed again, and the parts that were taken out for that, in order.
 pub(super) struct Mended {
@@ -148,7 +149,7 @@ impl<'a> Search<'a> {
             let node = cursor.node();
             let is_in = node.start_byte() < within.end && node.end_byte() > within.start;
             if is_in && !is_comment(node) {
-                search.look_at(node);
+                search.look_at(node, &around);
                 if cursor.goto_first_child() {
                     around.push(node);
                     continue;
@@ -187,26 +188,26 @@ impl<'a> Search<'a> {
     }
 
     /// Looks for a `!` or type arguments around something that can't stand there without brackets.
-    fn look_at(&mut self, node: Node) {
+    fn look_at(&mut self, node: Node, around: &[Node]) {
         match node.kind() {
             "non_null_expression" => {
-                let sign = node.child(node.child_count().saturating_sub(1));
-                // The grammar puts one in to get past an error. That one has no bytes.
-                let sign = sign.filter(|sign| !sign.is_missing());
-                if let (Some(sign), Some(on)) = (sign, node.named_child(0))
+                if let Some(on) = node.named_child(0)
                     && (!stands_alone(on) || is_new_without_brackets(on))
                 {
-                    self.taken.push(sign.byte_range());
+                    self.take_out(node, around);
                 }
             }
-            "call_expression" => {
+            "call_expression" | "instantiation_expression" => {
                 let called = node.child_by_field_name("function");
                 if called.is_some_and(|called| called.kind() == "import") {
                     self.imports.push(node.byte_range());
                 }
-                self.type_arguments(node, called);
+                let on = called.or_else(|| node.named_child(0));
+                if on.is_some_and(|on| !stands_alone(on) && on.kind() != "instantiation_expression")
+                {
+                    self.take_out(node, around);
+                }
             }
-            "instantiation_expression" => self.type_arguments(node, node.named_child(0)),
             "template_string" => {
                 self.maybe_types
                     .extend(self.closed.take().map(|it| it.bytes));
@@ -218,13 +219,17 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn type_arguments(&mut self, node: Node, on: Option<Node>) {
-        let types = node.child_by_field_name("type_arguments");
-        if let (Some(types), Some(on)) = (types, on)
-            && !stands_alone(on)
-            && on.kind() != "instantiation_expression"
-        {
-            self.taken.push(types.byte_range());
+    /// Takes out the `!` or the type arguments of this, and of all that is called or read on it:
+    /// what the first is misread for, the others are too.
+    fn take_out(&mut self, node: Node, around: &[Node]) {
+        let mut inner = node;
+        self.taken.extend(sign_of(node));
+        for outer in around.iter().rev() {
+            if !is_chain(*outer) || outer.start_byte() != inner.start_byte() {
+                break;
+            }
+            self.taken.extend(sign_of(*outer));
+            inner = *outer;
         }
     }
 
@@ -347,6 +352,29 @@ impl<'a> Search<'a> {
             .get(first)
             .is_some_and(|gone| gone.start < part.end)
     }
+}
+
+/// The `!` or the type arguments of a part of a chain.
+fn sign_of(node: Node) -> Option<Range<usize>> {
+    let sign = match node.kind() {
+        "non_null_expression" => node.child(node.child_count().saturating_sub(1)),
+        _ => node.child_by_field_name("type_arguments"),
+    };
+    // The grammar puts a `!` in to get past an error. That one has no bytes.
+    sign.filter(|sign| !sign.is_missing())
+        .map(|sign| sign.byte_range())
+}
+
+/// Whether it is one of what stands behind a value in a chain, so that it starts where that does.
+fn is_chain(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "non_null_expression"
+            | "call_expression"
+            | "instantiation_expression"
+            | "member_expression"
+            | "subscript_expression"
+    )
 }
 
 /// Whether a `!` or type arguments can stand right behind it.

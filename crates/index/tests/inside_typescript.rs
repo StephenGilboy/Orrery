@@ -515,6 +515,15 @@ mod misread {
     }
 
     #[test]
+    fn all_signs_of_one_chain_are_read_together() {
+        let signs = "!.x".repeat(100);
+        let body = format!("const r = a + b{signs}.c<T>(d)!.e<U>(f){signs}.g(h);");
+        check(&body, &["cube c · e · g (c, e, g)"]);
+        let body = format!("const r = await b{signs}[0]!.c<T>(d)!.e<U>(f);");
+        check(&body, &["cube c · e = r (c, e)"]);
+    }
+
+    #[test]
     fn a_tagged_template_with_type_arguments() {
         for types in ["T", "A<B>", "A, B", "T[]", "{ a: string }", "A | B"] {
             check(
