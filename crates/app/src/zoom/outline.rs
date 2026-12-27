@@ -120,6 +120,39 @@ pub(super) fn cut_line([from, to]: [Point; 2], rect: Rect) -> Option<[Point; 2]>
     (first < last).then(|| [between(from, to, first), between(from, to, last)])
 }
 
+/// The outline this far around an area without dents, whose own runs clockwise on screen.
+pub(super) fn grown(area: &[Point], by: f64) -> Vec<Point> {
+    let count = area.len();
+    // To the outside of the side that ends in this corner, with a length of 1.
+    let outside = |i: usize| {
+        let (from, to) = (area[(i + count - 1) % count], area[i % count]);
+        let way = [to[0] - from[0], to[1] - from[1]];
+        let length = way[0].hypot(way[1]);
+        [way[1] / length, -way[0] / length]
+    };
+    let corner = |i: usize| {
+        let (one, other) = (outside(i), outside(i + 1));
+        let both = 1.0 + one[0] * other[0] + one[1] * other[1];
+        [0, 1].map(|axis| area[i][axis] + by * (one[axis] + other[axis]) / both)
+    };
+    (0..count).map(corner).collect()
+}
+
+/// The point of an area's outline that is nearest to this one.
+pub(super) fn nearest(area: &[Point], point: Point) -> Point {
+    let sides = area.iter().zip(area.iter().cycle().skip(1));
+    let on_side = |(from, to): (&Point, &Point)| {
+        let way = [to[0] - from[0], to[1] - from[1]];
+        let along = (point[0] - from[0]) * way[0] + (point[1] - from[1]) * way[1];
+        let length = way[0] * way[0] + way[1] * way[1];
+        between(*from, *to, (along / length).clamp(0.0, 1.0))
+    };
+    let far = |at: &Point| (at[0] - point[0]).hypot(at[1] - point[1]);
+    let all = sides.map(on_side);
+    all.min_by(|one, other| far(one).total_cmp(&far(other)))
+        .unwrap_or(point)
+}
+
 fn between(from: Point, to: Point, part: f64) -> Point {
     [0, 1].map(|axis| from[axis] + (to[axis] - from[axis]) * part)
 }

@@ -2,7 +2,7 @@
 //! is on, outwards and inwards, so that it stays exact however deep that floor is (D-138, D-147).
 
 use egui::{Pos2, Rect, pos2};
-use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, Floor, Place};
+use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, Floor, Place, Thing};
 
 /// How far a step to the front goes to the left on screen, and how far down.
 const LEFT: f64 = 0.2;
@@ -76,6 +76,12 @@ impl Pane {
     /// is the same in every pane.
     pub(super) fn without_room(rect: Rect) -> Self {
         Self { rect, unit: 1.0 }
+    }
+
+    /// A point of the screen, given from the middle of it.
+    pub(super) fn off_middle(&self, [x, y]: Point) -> Point {
+        let middle = self.rect.center();
+        [x - f64::from(middle.x), y - f64::from(middle.y)]
     }
 
     /// How wide a thing is that fills it, in points.
@@ -157,6 +163,50 @@ impl Lie {
     pub(super) fn is_over(self, thing: Place) -> bool {
         let is_in = |at: f64, from: f64, length: f64| (from..=from + length).contains(&at);
         is_in(self.x, thing.x, thing.width) && is_in(self.y, thing.y, thing.depth)
+    }
+
+    /// The same after this way on screen of everything that is on it.
+    pub(super) fn moved(self, [right, down]: Point) -> Self {
+        let front = down / DOWN;
+        Self {
+            x: self.x - (right + LEFT * front) / self.scale,
+            y: self.y - front / self.scale,
+            ..self
+        }
+    }
+
+    /// The same as many times as large. This point of the screen stays where it is, given from the
+    /// middle of the pane.
+    pub(super) fn enlarged(self, times: f64, around: Point) -> Self {
+        // From here there on the screen, and as far back once all is larger.
+        let there = self.moved(around.map(|it| -it));
+        let larger = Self {
+            scale: self.scale * times,
+            ..there
+        };
+        larger.moved(around)
+    }
+
+    /// The camera that sees this floor so, which is in this thing or is the System's.
+    pub(super) fn camera(self, pane: &Pane, of: Option<&Thing>) -> Camera {
+        let (on, size) = match of {
+            Some(thing) => {
+                let around = self.scale / thing.place.floor().scale;
+                (thing.id.clone(), thing.place.width * around / pane.width())
+            }
+            None => (BlockId::system(), self.scale / pane.unit),
+        };
+        Camera {
+            on,
+            x: self.x,
+            y: self.y,
+            size,
+        }
+    }
+
+    /// The point of the floor that is in the middle of the pane.
+    pub(super) fn middle(self) -> Point {
+        [self.x, self.y]
     }
 
     /// How wide a thing on it is, as a part of its width when it fills the pane.

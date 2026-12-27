@@ -1,13 +1,16 @@
 //! What a press, a click and a key do (D-150).
 
 use egui::{
-    Event, EventFilter, Key, Modifiers, MouseWheelSource, PointerButton, Pos2, Response, Ui,
+    Event, EventFilter, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2,
+    Response, Ui, Vec2,
 };
-use service::world::BlockId;
+use service::api::queries::Side;
+use service::world::{BlockId, World};
 
-use super::camera::Pane;
+use super::arrows::{self, Arrow};
+use super::camera::{Camera, Pane, Point};
 use super::here::{Way, around};
-use super::{Pressed, Zoom, outline};
+use super::{Pressed, Zoom, hand, outline};
 
 /// A press so soon after a click and so near to it is part of a double click. These are egui's own
 /// numbers, which it looks at only when the button comes up again. A press that goes farther than
@@ -15,20 +18,32 @@ use super::{Pressed, Zoom, outline};
 const AGAIN_WITHIN: f64 = 0.3;
 const AGAIN_AS_NEAR: f32 = 6.0;
 
+/// So many points is a line of the wheel, and so many are a factor of e.
+const LINE: f32 = 50.0;
+const WHEEL: f64 = 200.0;
+/// How many times as large all gets with `+`.
+const BY_KEY: f64 = 1.25;
+
 /// What has to be kept from one frame to the next to know a double click.
 #[derive(Debug, Default)]
 pub(super) struct Clicks {
     /// When and where the last one was.
     last: Option<(f64, Pos2)>,
-    /// Whether the last press was part of a double one.
+    /// Whether the last press of the first button was part of a double one.
     is_again: bool,
-    /// Where the button went down on the map, while it is held and until it is dragged.
-    pressed: Option<Pos2>,
+}
+
+/// The button of the pointer, pressed on the map.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Held {
+    /// Where it went down, and once it is a drag where that is by now.
+    at: Pos2,
+    is_drag: bool,
 }
 
 impl Zoom {
     /// Takes what was pressed since the last frame. It means what was on screen then.
-    pub(super) fn take_input(&mut self, ui: &Ui, map: &Response) -> Pressed {
+    pub(super) fn take_input(&mut self, ui: &Ui, map: &Response, pane: Option<&Pane>) -> Pressed {
         let mut pressed = Pressed::default();
         let (events, now) = ui.input(|input| (input.events.clone(), input.time));
         let has_focus = map.has_focus();
@@ -41,7 +56,16 @@ impl Zoom {
             };
             ui.memory_mut(|memory| memory.set_focus_lock_filter(map.id, filter));
         }
+        // The button came up while the map wasn't shown.
+        let is_up = |event: &Event| {
+            matches!(event, Event::PointerButton { button, pressed, .. }
+                if *button == PointerButton::Primary && !pressed)
+        };
+        if !ui.input(|input| input.pointer.primary_down()) && !events.iter().any(is_up) {
+            self.held = None;
+        }
         let is_over = map.hovered() || map.is_pointer_button_down_on();
+        let pointer = ui.input(|input| input.pointer.latest_pos());
         for event in events {
             match event {
                 Event::PointerButton {
@@ -51,44 +75,170 @@ impl Zoom {
                     ..
                 } => {
                     let is_first = button == PointerButton::Primary;
-                    self.clicks.pressed = None;
                     if is_down && is_over {
-                        self.clicks.is_again = self.is_again(now, pos);
-                        if !self.clicks.is_again {
+                        if is_first {
+                            self.clicks.is_again = self.is_again(now, pos);
+                            self.held = Some(Held {
+                                at: pos,
+                                is_drag: false,
+                            });
+                        }
+                        if !is_first || !self.clicks.is_again {
                             self.moving = None;
                         }
-                        self.clicks.pressed = Some(pos);
-                    } else if !is_down && is_first && map.clicked_by(PointerButton::Primary) {
-                        self.clicks.last = Some((now, pos));
-                        if !self.clicks.is_again {
-                            map.request_focus();
-                            self.clicked(pos, &mut pressed);
+                    } else if !is_down && is_first {
+                        self.held = None;
+                        if map.clicked_by(PointerButton::Primary) {
+                            self.clicks.last = Some((now, pos));
+                            if !self.clicks.is_again {
+                                map.request_focus();
+                                self.clicked(pos, &mut pressed);
+                            }
                         }
                     }
                 }
-                Event::PointerMoved(to) => {
-                    let is_far = |from: &mut Pos2| from.distance(to) > AGAIN_AS_NEAR;
-                    if self.clicks.pressed.take_if(is_far).is_some() {
-                        self.moving = None;
-                    }
+                Event::PointerMoved(to) => self.dragged(to, pane),
+                Event::MouseWheel {
+                    unit,
+                    delta,
+                    source,
+                    ..
+                } if is_over => {
+                    let points = match unit {
+                        MouseWheelUnit::Point => 1.0,
+                        MouseWheelUnit::Line => LINE,
+                        MouseWheelUnit::Page => map.rect.height(),
+                    };
+                    self.rolled(delta * points, source, pointer, pane);
                 }
-                Event::MouseWheel { delta, source, .. } if is_over && delta != egui::Vec2::ZERO => {
-                    // macOS sends this after the fingers are lifted, for a second or more.
-                    if source != MouseWheelSource::Momentum {
-                        self.moving = None;
-                    }
-                }
-                Event::Zoom(times) if is_over && times != 1.0 => self.moving = None,
+                Event::Zoom(times) if is_over => self.zoomed(times.into(), pointer, pane),
                 Event::Key {
                     key,
                     pressed: true,
                     modifiers,
                     ..
-                } if has_focus && !held(modifiers) => self.typed(key, &mut pressed),
+                } if has_focus && !held(modifiers) => self.typed(key, pane, &mut pressed),
                 _ => {}
             }
         }
         pressed
+    }
+
+    /// Whether the map is under a button that has gone some way.
+    pub(super) fn is_dragged(&self) -> bool {
+        self.held.is_some_and(|held| held.is_drag)
+    }
+
+    /// What was to be clicked at this point when it was last drawn.
+    pub(super) fn seen_at(&self, at: Pos2) -> Option<&BlockId> {
+        let mut seen = self.hits.iter().rev();
+        let seen = seen.find(|hit| outline::holds(&hit.outline, at));
+        seen.map(|hit| &hit.of)
+    }
+
+    /// Ends a move where it is and puts the camera there.
+    fn by_hand(&mut self, pane: Option<&Pane>, to: impl FnOnce(&World, &Camera, &Pane) -> Camera) {
+        self.moving = None;
+        if let Some(pane) = pane {
+            self.camera = to(&self.world, &self.camera, pane);
+        }
+    }
+
+    /// The pointer goes there, and what is on screen with it if it is held.
+    fn dragged(&mut self, to: Pos2, pane: Option<&Pane>) {
+        let Some(held) = &mut self.held else {
+            return;
+        };
+        if !held.is_drag && held.at.distance(to) <= AGAIN_AS_NEAR {
+            return;
+        }
+        let by = to - held.at;
+        *held = Held {
+            at: to,
+            is_drag: true,
+        };
+        self.by_hand(pane, |world, camera, pane| {
+            hand::moved(world, camera, pane, point(by))
+        });
+    }
+
+    /// Two fingers move the map, and a wheel zooms.
+    fn rolled(
+        &mut self,
+        by: Vec2,
+        source: MouseWheelSource,
+        pointer: Option<Pos2>,
+        pane: Option<&Pane>,
+    ) {
+        // macOS sends momentum after the fingers are lifted, for a second or more.
+        if source == MouseWheelSource::Momentum {
+            if self.is_momentum_old {
+                return;
+            }
+        } else {
+            self.is_momentum_old = false;
+        }
+        if by == Vec2::ZERO {
+            return;
+        }
+        // Also a wheel that is only turned sideways, which zooms nothing.
+        self.moving = None;
+        match source {
+            MouseWheelSource::Trackpad | MouseWheelSource::Momentum => {
+                self.by_hand(pane, |world, camera, pane| {
+                    hand::moved(world, camera, pane, point(by))
+                });
+            }
+            MouseWheelSource::Wheel | MouseWheelSource::Unknown => {
+                self.zoomed((f64::from(by.y) / WHEEL).exp(), pointer, pane);
+            }
+        }
+    }
+
+    /// Everything gets as many times as large around the pointer.
+    fn zoomed(&mut self, times: f64, pointer: Option<Pos2>, pane: Option<&Pane>) {
+        if times == 1.0 || times.is_nan() {
+            return;
+        }
+        self.by_hand(pane, |world, camera, pane| {
+            let around = pointer.map_or([0.0; 2], |at| point(at - pane.rect.center()));
+            hand::nearer(world, camera, pane, times, around)
+        });
+    }
+
+    /// And here around the selected thing, or else the middle of the pane.
+    fn zoomed_by_key(&mut self, times: f64, pane: Option<&Pane>) {
+        let selected = self.selected.clone();
+        self.by_hand(pane, |world, camera, pane| {
+            let middle = selected.and_then(|id| hand::middle_of(world, camera, pane, &id));
+            hand::nearer(world, camera, pane, times, middle.unwrap_or_default())
+        });
+    }
+
+    /// Selects the next thing that way on the floor you are on, or without one that is selected
+    /// there the nearest one, and brings it into the pane.
+    fn selects_next(&mut self, arrow: Arrow, pane: Option<&Pane>, pressed: &mut Pressed) {
+        self.moving = None;
+        let next = pane.and_then(|pane| {
+            let way = Way::to(&self.world, &self.camera, pane)?;
+            let here = way.here(&self.world, pane);
+            let on = here.on(&self.world);
+            let selected = self.selected.as_ref();
+            let from = on.iter().position(|it| Some(&it.thing().id) == selected);
+            let places: Vec<_> = on.iter().map(|it| it.thing().place).collect();
+            let next = match from {
+                Some(from) => arrows::next(&places, places[from], arrow),
+                None => arrows::nearest(&places, here.lie.middle()),
+            }?;
+            let next = on[next];
+            let camera = hand::showing(&self.world, &self.camera, pane, here.lie, next);
+            Some((next.thing().id.clone(), camera))
+        });
+        if let Some((id, camera)) = next {
+            self.camera = camera;
+            self.selected = Some(id.clone());
+            pressed.selected = Some(id);
+        }
     }
 
     fn is_again(&self, now: f64, at: Pos2) -> bool {
@@ -99,16 +249,14 @@ impl Zoom {
 
     /// Goes into what is seen at this point, or selects nothing on the floor you are on.
     fn clicked(&mut self, at: Pos2, pressed: &mut Pressed) {
-        let mut seen = self.hits.iter().rev();
-        let seen = seen.find(|hit| outline::holds(&hit.outline, at));
-        let seen = seen.map(|hit| hit.of.clone());
+        let seen = self.seen_at(at).cloned();
         self.selected = None;
         if let Some(id) = seen.filter(|id| Some(id) != self.here().as_ref()) {
             self.go_to_as_pressed(&id, pressed);
         }
     }
 
-    fn typed(&mut self, key: Key, pressed: &mut Pressed) {
+    fn typed(&mut self, key: Key, pane: Option<&Pane>, pressed: &mut Pressed) {
         match key {
             Key::Enter => {
                 self.moving = None;
@@ -130,6 +278,20 @@ impl Zoom {
                 }
                 self.go_to_as_pressed(&out.unwrap_or_else(BlockId::system), pressed);
             }
+            Key::Num0 => self.go_to_as_pressed(&BlockId::system(), pressed),
+            Key::Plus | Key::Equals => self.zoomed_by_key(BY_KEY, pane),
+            Key::Minus => self.zoomed_by_key(1.0 / BY_KEY, pane),
+            Key::B => {
+                self.moving = None;
+                self.side = match self.side {
+                    Side::Base => Side::Head,
+                    Side::Head => Side::Base,
+                };
+            }
+            Key::ArrowLeft => self.selects_next(Arrow::Left, pane, pressed),
+            Key::ArrowRight => self.selects_next(Arrow::Right, pane, pressed),
+            Key::ArrowUp => self.selects_next(Arrow::Back, pane, pressed),
+            Key::ArrowDown => self.selects_next(Arrow::Front, pane, pressed),
             _ => {}
         }
     }
@@ -152,4 +314,8 @@ impl Zoom {
 /// Whether a key is held with which the others are egui's or the window's.
 fn held(modifiers: Modifiers) -> bool {
     modifiers.ctrl || modifiers.alt || modifiers.command || modifiers.mac_cmd
+}
+
+fn point(way: Vec2) -> Point {
+    [way.x.into(), way.y.into()]
 }
