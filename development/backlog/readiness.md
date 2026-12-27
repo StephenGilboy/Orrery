@@ -62,7 +62,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 16 | CORE-0013 Packages in Applications | CORE-0001 merged | yes |
 | 17 | APP-0015 About this pull request | APP-0014 merged | no |
 | 17 | CORE-0011 The inside of a Function, before and after | CORE-0010 merged | no |
-| 17 | CORE-0014 The whole System in place | CORE-0013 and CORE-0008 merged | no |
+| 17 | CORE-0014 The whole System in place | CORE-0013 and CORE-0008 merged | yes |
 | 17 | CORE-0015 Views and Tours | CORE-0004 merged | no |
 | 17 | IDX-0004 The steps inside a Rust Function | CORE-0010 and IDX-0001 merged | no |
 | 18 | APP-0016 Problems only where they matter | APP-0015 merged | no |

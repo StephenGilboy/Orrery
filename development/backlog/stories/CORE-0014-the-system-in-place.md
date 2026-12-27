@@ -3,6 +3,7 @@ id: CORE-0014
 context: core
 epic: CORE
 title: The whole System in place
+status: done
 type: domain
 wave: 17
 branch: story/CORE-0014-the-system-in-place
