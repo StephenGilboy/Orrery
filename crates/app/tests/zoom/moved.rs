@@ -132,9 +132,12 @@ fn another_button_changes_nothing_of_a_drag() {
     let from = pos2(100.0, 500.0);
     hand.presses(from);
     let on_floor = screen(&hand, &OF_565).floor_at(from);
-    for (is_down, by) in [(true, 20.0), (false, 40.0)] {
-        hand.frame(vec![other(from, is_down)]);
-        let to = from + vec2(by, 0.0);
+    let mut to = from + vec2(20.0, 0.0);
+    over(&mut hand, to);
+    for is_down in [true, false] {
+        hand.frame(vec![other(to, is_down)]);
+        // So little that a new drag wouldn't have begun.
+        to.x += 2.0;
         over(&mut hand, to);
         assert!(is_at(screen(&hand, &OF_565).at(on_floor, 0.0), to));
     }
@@ -145,6 +148,15 @@ fn another_button_changes_nothing_of_a_drag() {
     assert!(hand.zoom.is_moving());
     hand.frame(vec![other(at, true)]);
     assert!(!hand.zoom.is_moving());
+
+    // Nor does it drag by itself.
+    let mut hand = on_the_system();
+    let from = pos2(100.0, 500.0);
+    let before = hand.zoom.camera().clone();
+    over(&mut hand, from);
+    hand.frame(vec![other(from, true)]);
+    over(&mut hand, from + vec2(50.0, 0.0));
+    assert_eq!(*hand.zoom.camera(), before);
 }
 
 #[test]
@@ -897,6 +909,26 @@ fn nothing_is_under_the_pointer_beside_the_map_or_during_a_drag() {
 }
 
 /// egui draws again after anything was pressed, and with that the name goes along.
+/// What goes on under the row above the map isn't under the pointer there, and gains no name.
+#[test]
+fn a_pointer_beside_the_map_changes_no_name() {
+    let mut hand = hand(&OF_565, on(COUNTERPOINT));
+    hand.has_more = true;
+    for y in [50.0, 55.0] {
+        hand.zoom.look_from(Camera {
+            y,
+            size: 2.0,
+            ..on(COUNTERPOINT)
+        });
+        over(&mut hand, pos2(5.0, 5.0));
+        let before = texts(&hand);
+        for i in 0..14 {
+            over(&mut hand, pos2(100.0 + 34.0 * i as f32, 10.0));
+            assert_eq!(texts(&hand), before);
+        }
+    }
+}
+
 #[test]
 fn after_the_map_moved_another_thing_is_under_the_pointer() {
     let mut hand = on_the_system();
