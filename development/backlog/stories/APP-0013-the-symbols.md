@@ -4,7 +4,7 @@ context: app
 epic: APP
 title: The symbols
 type: shell
-wave: 21
+wave: 22
 branch: story/APP-0013-the-symbols
 model_tier: mid
 paths:
@@ -12,7 +12,7 @@ paths:
   - crates/app/src/lib.rs
   - "crates/app/examples/**"
   - "crates/app/tests/**"
-depends_on: [APP-0019, SVC-0009]
+depends_on: [APP-0025, SVC-0009]
 decisions: [D-11, D-28, D-80, D-119, D-120, D-121, D-122, D-136, D-137, D-138]
 blocked_by_oq: []
 acceptance:

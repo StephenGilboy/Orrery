@@ -5,3 +5,4 @@ pub mod panels;
 pub mod shell;
 pub mod strata;
 pub mod wire;
+pub mod zoom;
