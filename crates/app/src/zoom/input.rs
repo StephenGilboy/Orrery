@@ -10,7 +10,8 @@ use super::here::{Way, around};
 use super::{Pressed, Zoom, outline};
 
 /// A press so soon after a click and so near to it is part of a double click. These are egui's own
-/// numbers, which it looks at only when the button comes up again.
+/// numbers, which it looks at only when the button comes up again. A press that goes farther than
+/// that is a drag.
 const AGAIN_WITHIN: f64 = 0.3;
 const AGAIN_AS_NEAR: f32 = 6.0;
 
@@ -21,6 +22,8 @@ pub(super) struct Clicks {
     last: Option<(f64, Pos2)>,
     /// Whether the last press was part of a double one.
     is_again: bool,
+    /// Where the button went down on the map, while it is held and until it is dragged.
+    pressed: Option<Pos2>,
 }
 
 impl Zoom {
@@ -48,17 +51,25 @@ impl Zoom {
                     ..
                 } => {
                     let is_first = button == PointerButton::Primary;
+                    self.clicks.pressed = None;
                     if is_down && is_over {
                         self.clicks.is_again = self.is_again(now, pos);
                         if !self.clicks.is_again {
                             self.moving = None;
                         }
+                        self.clicks.pressed = Some(pos);
                     } else if !is_down && is_first && map.clicked_by(PointerButton::Primary) {
                         self.clicks.last = Some((now, pos));
                         if !self.clicks.is_again {
                             map.request_focus();
                             self.clicked(pos, &mut pressed);
                         }
+                    }
+                }
+                Event::PointerMoved(to) => {
+                    let is_far = |from: &mut Pos2| from.distance(to) > AGAIN_AS_NEAR;
+                    if self.clicks.pressed.take_if(is_far).is_some() {
+                        self.moving = None;
                     }
                 }
                 Event::MouseWheel { delta, source, .. } if is_over && delta != egui::Vec2::ZERO => {

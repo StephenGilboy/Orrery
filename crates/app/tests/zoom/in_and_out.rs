@@ -317,8 +317,18 @@ fn a_dashed_thing_is_clicked_on_its_top() {
         let hand = hand(&EDITED, camera.clone());
         top_of(&hand, &EDITED, "file:app/src/old.rs")
     };
-    let pressed = clicked(&EDITED, camera, at);
+    let pressed = clicked(&EDITED, camera.clone(), at);
     assert_eq!(pressed.gone_into, Some(id("file:app/src/old.rs")));
+
+    // Just under its front edge there would be its side, if it had one.
+    let (all, screen) = solids(&EDITED, &camera, PANE);
+    let it = all.iter().find(|it| it.id == id("file:app/src/old.rs"));
+    let top = screen.top(it.unwrap());
+    let front = top[3] + (top[4] - top[3]) / 2.0;
+    let pressed = clicked(&EDITED, camera.clone(), front - vec2(0.0, 1.0));
+    assert_eq!(pressed.gone_into, Some(id("file:app/src/old.rs")));
+    let pressed = clicked(&EDITED, camera, front + vec2(0.0, 1.0));
+    assert_eq!(pressed, Pressed::default());
 }
 
 /// Its head stands in front of what is behind its thing.
@@ -544,9 +554,14 @@ fn a_press_or_the_wheel_ends_a_move_where_it_is() {
     let turned = wheel(MouseWheelSource::Wheel, vec2(0.0, 1.0));
     hand.frame(vec![turned]);
     assert!(!hand.zoom.is_moving());
-    let mut hand = under_way();
-    hand.frame(vec![over, Event::Zoom(1.1)]);
-    assert!(!hand.zoom.is_moving());
+    let fingers = wheel(MouseWheelSource::Trackpad, vec2(1.0, 0.0));
+    let other = button_of(PointerButton::Secondary, at, true);
+    for event in [fingers, Event::Zoom(1.1), Event::Zoom(0.9), other] {
+        let mut hand = under_way();
+        hand.time += 0.3;
+        hand.frame(vec![over.clone(), event.clone()]);
+        assert!(!hand.zoom.is_moving(), "{event:?}");
+    }
 }
 
 /// The fingers are gone, and macOS goes on for a while.
@@ -639,6 +654,36 @@ fn a_double_click_is_one_click() {
     hand.frame(twice.into());
     hand.arrives();
     assert_eq!(*hand.zoom.camera(), on(COUNTERPOINT));
+}
+
+/// Four clicks a quarter of a second apart. The last ones are long after the first.
+#[test]
+fn each_click_of_many_counts_from_the_one_before() {
+    let mut hand = on_the_system();
+    let at = top_of(&hand, &OF_565, "group:named:antiphon");
+    let mut gone = vec![];
+    for _ in 0..4 {
+        gone.push(hand.clicks(at).gone_into);
+        hand.time += 0.25 - 2.0 * FRAME;
+    }
+    assert_eq!(gone, [Some(id("group:named:antiphon")), None, None, None]);
+}
+
+/// The second press of a double click ends the move as soon as it is dragged.
+#[test]
+fn a_double_click_that_is_dragged_ends_the_move() {
+    let mut hand = under_way();
+    let at = top_of(&on_the_system(), &OF_565, "group:named:antiphon");
+    let mut again = on_the_system();
+    again.clicks(at);
+    again.presses(at);
+    again.frame(vec![Event::PointerMoved(at + vec2(5.0, 0.0))]);
+    assert!(again.zoom.is_moving(), "that is not far enough");
+    again.frame(vec![Event::PointerMoved(at + vec2(7.0, 0.0))]);
+    assert!(!again.zoom.is_moving());
+    // The pointer alone ends nothing.
+    hand.frame(vec![Event::PointerMoved(at + vec2(50.0, 0.0))]);
+    assert!(hand.zoom.is_moving());
 }
 
 #[test]
@@ -792,5 +837,71 @@ fn during_a_move_a_reader_hears_of_its_end() {
             .iter()
             .any(|(_, words)| words == "You are in Polyphony › Counterpoint › calls.rs");
         assert!(is_told);
+    }
+}
+
+/// Something that can be done to the map.
+#[derive(Debug, Clone)]
+enum Done {
+    Clicks(f32, f32),
+    Presses(f32, f32),
+    LetsGo(f32, f32),
+    Types(Key),
+    Waits(u8),
+    Resizes(f32, f32),
+}
+
+fn done() -> impl Strategy<Value = Done> {
+    let part = || 0.0..1.0_f32;
+    let side = || prop_oneof![1.0..60.0_f32, 60.0..1500.0_f32];
+    let key = prop::sample::select(vec![Key::Escape, Key::Enter]);
+    prop_oneof![
+        4 => (part(), part()).prop_map(|(x, y)| Done::Clicks(x, y)),
+        1 => (part(), part()).prop_map(|(x, y)| Done::Presses(x, y)),
+        1 => (part(), part()).prop_map(|(x, y)| Done::LetsGo(x, y)),
+        2 => key.prop_map(Done::Types),
+        3 => (0..60_u8).prop_map(Done::Waits),
+        1 => (side(), side()).prop_map(|(x, y)| Done::Resizes(x, y)),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        failure_persistence: None,
+        ..ProptestConfig::with_cases(48)
+    })]
+
+    #[test]
+    fn whatever_is_pressed_some_of_the_system_is_in_the_pane(
+        packages in prop_oneof![1 => Just(vec![]), 4 => made()],
+        all in prop::collection::vec(done(), 40),
+    ) {
+        let world = world(&packages);
+        let mut hand = hand(&world, on("system:"));
+        for it in all {
+            let at = |x: f32, y: f32| pos2(x * hand.pane.x, y * hand.pane.y);
+            match it {
+                Done::Clicks(x, y) => drop(hand.clicks_alone(at(x, y))),
+                Done::Presses(x, y) => drop(hand.presses(at(x, y))),
+                Done::LetsGo(x, y) => drop(hand.lets_go(at(x, y))),
+                Done::Types(key) => drop(hand.types(key)),
+                Done::Waits(frames) => (0..frames).for_each(|_| hand.waits()),
+                Done::Resizes(x, y) => {
+                    hand.pane = vec2(x, y);
+                    hand.waits();
+                }
+            }
+            let camera = hand.zoom.camera();
+            let numbers = [camera.x, camera.y, camera.size];
+            prop_assert!(numbers.iter().all(|it| it.is_finite()), "{camera:?}");
+            prop_assert!(camera.size > 0.0);
+            // In a pane without room for the map there is nothing to see.
+            if hand.pane.y > 41.0 {
+                let (_, screen) = solids(&world, camera, hand.pane);
+                let room = (hand.pane / 4.0).min(Vec2::splat(40.0));
+                let pane = Rect::from_min_size(Pos2::ZERO, hand.pane);
+                prop_assert!(screen.shows_system(pane.shrink2(room)), "{camera:?}");
+            }
+        }
     }
 }
