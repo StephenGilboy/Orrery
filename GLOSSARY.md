@@ -46,6 +46,8 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Marker | Where you are in a Walkthrough, shown on the map and in the step list. |
 | Understood | Your mark that a Step is understood. Only you set it. |
 | Narration | The plain-language explanation of a Step. Always labelled as generated. |
+| Annotation | A few lines of a File of a Step with a sentence or two on what they do. A Narration can have up to 8, shown at its lines, which you go through with Next and Back (D-153). |
+| Question | What you ask Claude about some lines of a Step, with Claude's answer, if there is one. It keeps the Annotations at those lines, and can be a reply to an answer. Only you write it (D-155). |
 | Narrator | Whatever writes Narration. In version one, the Claude app. |
 | Path | The route of one request through the code, as an ordered list of Stops. Later slice. |
 | Stop | One Function on a Path. |

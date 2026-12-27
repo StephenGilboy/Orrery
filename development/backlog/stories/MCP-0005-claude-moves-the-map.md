@@ -39,7 +39,7 @@ You can ask Claude to walk you through a change, or to show you something, and t
 Three more tools in `crates/mcp/src/tools.rs`.
 
 ## Notes
-- D-126, if it is merged by then, has the form of a Narration. Tour and Narration shouldn't tell the same thing twice: the Tour says what is where, the Narration what the Step changes.
+- D-126, if it is merged by then, has the form of a Narration. Tour and Narration shouldn't tell the same thing twice: the Tour says what is where, the Narration what the Step changes, and its Annotations (D-153) how the lines do it. So a View has no lines, and the words of `set_tour` say so.
 - Try the descriptions with the real Claude app before the last review, on #565 and on one other Pull request, and put what came out in the notes. A Tour that names wrong places is refused with which one it was, so Claude can mend it.
 - `development/connect-claude.md` gets one line on asking for a Tour. Stephen has to allow the new tools in the Claude app once.
 
