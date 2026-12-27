@@ -27,7 +27,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Slot | The numbered place on the System's Floor that an Application, a Library or another cube there keeps from one Pull request to the next (D-137). |
 | View | One place shown on the map by the Narrator: where, before or after, what is lit up, and a sentence or two. Always labelled as generated. From Zoom 1 (D-139). |
 | Tour | A list of Views that you go through with Next and Back. A Tour shows where things are, and a Walkthrough is your own way through the Steps. From Zoom 1 (D-139). |
-| Weight | A measure shown as height: the lines of code of a group of Packages. |
+| Weight | A measure shown as height: the lines of code of a group of Packages, or the lines of a Function. |
 | World | The whole System with everything in its place, as the map shows it and the Core hands it to the interface to draw: the groups of Packages, their Files and their Functions, each on the Floor of what it is in. The Core makes it once for a Pull request, from both Commits. From Zoom 1 (D-137, D-140). |
 | Floor | What you stand on when you have gone into something on the map: a rectangle of 100 by 60 in units of its own, with what is inside standing on it. From Zoom 1 (D-122, D-137). |
 | Pull request | Two Commits, a base and a head, plus the message that came with the head. |

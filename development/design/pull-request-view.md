@@ -156,7 +156,7 @@ The board has none of them. D-97 has the words and why each is as it is.
 
 ## Type
 
-The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for code, paths and counts. All three are under the SIL Open Font License. In an explanation Inter SemiBold stands out (D-126). Text is 13 to 14.5, in an explanation 15, titles 23, diff lines 11.5 on an 18 line, labels on the map 11.
+The board uses Space Grotesk for titles, Inter for text and JetBrains Mono for code, paths and counts. All three are under the SIL Open Font License. In an explanation Inter SemiBold stands out (D-126). Text is 13 to 14.5, in an explanation 15, titles 23, diff lines 11.5 on an 18 line, names on the map 13 to 10.
 
 ## On the board and not in the window
 

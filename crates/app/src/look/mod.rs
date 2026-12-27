@@ -130,3 +130,6 @@ pub fn code(size: f32) -> FontId {
 pub fn title(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(TITLES.into()))
 }
+
+#[cfg(test)]
+mod tests;
