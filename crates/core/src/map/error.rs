@@ -6,7 +6,8 @@ use crate::model::{CommitId, FunctionId, RepoPath};
 /// Why there is no layout, or no slot table to make one from.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum MapError {
-    /// An id is `package:`, `file:` or `function:` and what it names (D-68).
+    /// An id is `package:`, `file:`, `function:` or `group:` and what it names, or `system:`
+    /// (D-68, D-140).
     #[error("{0:?} is not the id of a Block")]
     NotABlockId(String),
     /// A slot table gives one child two slots under one parent.
