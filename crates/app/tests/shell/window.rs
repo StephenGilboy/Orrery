@@ -164,6 +164,17 @@ pub fn commit(id: u64, subject: &str) -> HistoryEntry {
     }
 }
 
+/// A key that isn't up again would count as held down.
+fn down_and_up(key: Key) -> [egui::Event; 2] {
+    [true, false].map(|pressed| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    })
+}
+
 /// How it is called: a label by its text, anything else by its name.
 fn name_of(node: &Node<'_>) -> Option<String> {
     node.accesskit_node().label().or(node.value())
@@ -262,6 +273,13 @@ impl Window {
         let events = [egui::Event::PointerMoved(at), button(true), button(false)];
         self.harness.input_mut().events.extend(events);
         self.harness.step();
+    }
+
+    /// Clicks here and presses this key, all in one frame.
+    pub fn click_at_with(&mut self, at: egui::Pos2, key: Key) {
+        self.harness.input_mut().events.extend(down_and_up(key));
+        self.click_at(at);
+        self.run();
     }
 
     /// The rows of the diff whose Block is selected on the map, by their words before that.
@@ -567,18 +585,7 @@ impl Window {
 
     /// Presses these in one frame, as in a window that is slow.
     pub fn press_at_once(&mut self, keys: &[Key]) {
-        let event = |key, pressed| egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        };
-        // A key that isn't up again would count as held down.
-        let events = keys
-            .iter()
-            .map(|key| [true, false].map(|is| event(*key, is)));
-        let events = events.flatten();
+        let events = keys.iter().flat_map(|key| down_and_up(*key));
         self.harness.input_mut().events.extend(events);
         self.harness.run();
     }

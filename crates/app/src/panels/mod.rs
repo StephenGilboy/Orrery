@@ -333,6 +333,13 @@ impl Panes {
         }
     }
 
+    /// Opens the File or the Function of the current Step that you clicked on the map, if it is
+    /// folded, and goes to its lines (D-152). A Function opens with its File. A File has the same
+    /// changes folded as before.
+    pub fn open(&mut self, block: &BlockId) {
+        self.select(block);
+    }
+
     /// Goes to the lines of this Block, also if it is in another Step, where the Marker has to go
     /// first. Nothing happens if it is neither a File nor a Function.
     pub fn go_to(&mut self, block: &BlockId, ask: &mut dyn Ask) {

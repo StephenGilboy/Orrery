@@ -36,6 +36,14 @@ impl Window {
         self.harness.state_mut().panes.switch(change);
         self.harness.run();
     }
+
+    /// A click on the map.
+    fn click_on_the_map(&mut self, block: &BlockId) {
+        let shown = self.harness.state_mut();
+        shown.selected = Some(block.clone());
+        shown.panes.open(block);
+        self.harness.run();
+    }
 }
 
 mod a_file {
@@ -489,6 +497,115 @@ mod the_map {
         assert_eq!(window.sentence(), "1 change, folded");
         window.space_on_the_map(&ids(&making)[0]);
         assert_eq!(open(&window, &making), [0]);
+    }
+
+    /// The first line of a Function of [`eight`] is at the top, by its number in the File.
+    fn assert_at_its_first_line(window: &Window, function: usize) {
+        assert_eq!(window.first(), (selected::first_line(function), 0.0));
+    }
+
+    #[test]
+    fn a_click_on_a_folded_function_opens_it_alone_and_brings_its_first_line() {
+        let making = eight();
+        let mut window = window_with(&making);
+        let ids = ids(&making);
+        window.click("Fold all");
+        window.asks();
+        window.click_on_the_map(&ids[4]);
+        assert_eq!(open(&window, &making), [4]);
+        assert_at_its_first_line(&window, 4);
+        window.click_on_the_map(&ids[2]);
+        assert_eq!(open(&window, &making), [2, 4]);
+        assert_at_its_first_line(&window, 2);
+        // Again it folds nothing, and Space does.
+        window.click_on_the_map(&ids[2]);
+        assert_eq!(open(&window, &making), [2, 4]);
+        window.space_on_the_map(&ids[2]);
+        assert_eq!(open(&window, &making), [4]);
+        assert_eq!(window.asks(), [], "the lines are there");
+    }
+
+    #[test]
+    fn a_click_on_a_function_opens_its_file_and_the_others_in_it_are_as_they_were() {
+        let making = eight();
+        let mut window = window_with(&making);
+        let ids = ids(&making);
+        window.space_on_the_map(&ids[1]);
+        window.space_on_the_map(&ids[3]);
+        window.switch(FILE);
+        window.switch(SECOND);
+        window.click_on_the_map(&ids[3]);
+        assert!(window.is_open(FILE) && !window.is_open(SECOND));
+        assert_eq!(open(&window, &making), [0, 2, 3, 4, 5, 6]);
+        assert_at_its_first_line(&window, 3);
+    }
+
+    #[test]
+    fn a_click_on_a_folded_file_opens_it_with_its_changes_as_they_were() {
+        let making = eight();
+        let mut window = window_with(&making);
+        let [first, second] = ["src/a.rs", "src/b.rs"].map(|at| BlockId::file(&path(at)));
+        window.space_on_the_map(&ids(&making)[1]);
+        window.switch(FILE);
+        window.switch(SECOND);
+        window.click_on_the_map(&first);
+        assert_eq!(open(&window, &making), [0, 2, 3, 4, 5, 6]);
+        assert!(window.at_the_top().starts_with("file src/a.rs"));
+        // All of this file is one with it.
+        window.click_on_the_map(&second);
+        assert_eq!(open(&window, &making), [0, 2, 3, 4, 5, 6, ALL_OF_B]);
+        assert!(window.at_the_top().starts_with("file src/b.rs"));
+        window.click_on_the_map(&second);
+        assert!(window.is_open(SECOND));
+    }
+
+    /// Those lines have the id of the File, and what is on the map is the File.
+    #[test]
+    fn a_click_on_a_file_leaves_its_lines_outside_every_function_folded() {
+        let mut made = functions("src/a.rs", "one", 1);
+        made.rows
+            .splice(0..0, ["+use b;".to_owned(), " ".to_owned()]);
+        let rows = made.functions[0].rows.clone();
+        made.functions[0].rows = rows.start + 2..rows.end + 2;
+        let making = Making::of(vec![made]);
+        let mut window = window_with(&making);
+        let file = BlockId::file(&path("src/a.rs"));
+        window.switch("Rest of the file, +1 −0");
+        window.click_on_the_map(&file);
+        assert_eq!(open(&window, &making), [1]);
+        window.switch(&format!("file src/a.rs, +2 −1{}", selected::SELECTED));
+        assert_eq!(open(&window, &making), [] as [usize; 0]);
+        window.click_on_the_map(&file);
+        assert_eq!(open(&window, &making), [1]);
+    }
+
+    #[test]
+    fn with_whole_file_on_a_click_goes_to_the_first_line_once_it_is_read() {
+        let making = eight();
+        let mut window = window_with(&making);
+        window.whole(&making);
+        window.click("Fold all");
+        window.serve_diff(&making);
+        window.asks();
+        let fifth = ids(&making).swap_remove(4);
+        window.click_on_the_map(&fifth);
+        assert_eq!(window.asks().len(), 1);
+        window.serve_diff(&making);
+        assert_eq!(open(&window, &making), [4]);
+        assert_at_its_first_line(&window, 4);
+        window.click_on_the_map(&fifth);
+        assert_eq!(window.asks(), [], "nothing was folded");
+    }
+
+    #[test]
+    fn a_click_on_what_is_not_of_the_step_opens_nothing_and_leaves_the_diff() {
+        let making = eight();
+        let mut window = window_with(&making);
+        window.click("Fold all");
+        let before = window.diff();
+        window.click_on_the_map(&BlockId::file(&path("src/c.rs")));
+        assert_eq!(open(&window, &making), [] as [usize; 0]);
+        assert_eq!(window.diff(), before);
     }
 
     /// A Function in a folded File is selected at the path, since that stands for it.

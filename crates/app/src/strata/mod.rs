@@ -70,6 +70,8 @@ pub struct CurrentStep {
 pub struct Pressed {
     /// The Block that you selected with a key or a click, also if it was selected before.
     pub selected: Option<BlockId>,
+    /// The Block that a click selected, also if a key selected another one after it.
+    pub clicked: Option<BlockId>,
     /// The Block that Return or a double click was on, if there was one.
     pub activated: Option<BlockId>,
     /// The Functions Blocks that Space was on, one for each press.
@@ -80,6 +82,7 @@ pub struct Pressed {
 #[derive(Default)]
 struct Did {
     is_selected: bool,
+    clicked: Option<BlockId>,
     is_activated: bool,
     switched: Vec<BlockId>,
 }
@@ -209,6 +212,7 @@ impl Strata {
         let selected = self.selection.id();
         Pressed {
             selected: selected.filter(|_| did.is_selected).cloned(),
+            clicked: did.clicked,
             activated: selected.filter(|_| did.is_activated).cloned(),
             switched: did.switched,
         }

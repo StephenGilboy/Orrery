@@ -10,7 +10,7 @@ use super::answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565};
 use super::changes::{after, step, wanted};
 use super::open::{state_565, with, with_map};
 use super::scenes;
-use super::window::{PaneAsk, Window};
+use super::window::{PaneAsk, SELECTED, Window};
 
 /// The two changes of Step 1, each with its first changed line.
 const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";
@@ -182,6 +182,110 @@ mod from_the_map {
         window.click_at(at);
         assert!(window.on_map().unwrap().starts_with("claims_for_call"));
         assert_at(&window, CALL, CALL_LINE);
+    }
+
+    /// Where the two Functions and their File are on the map, while everything is folded.
+    fn all_folded() -> (Window, [Pos2; 3]) {
+        let mut window = low();
+        let names = ["claims_for_call,", "claims_for_routed", "calls.rs, "];
+        let at = names.map(|name| window.click_on_map(name));
+        window.click("Fold all");
+        window.wait();
+        window.panes_asked();
+        assert_eq!(folded(&window), [true, true]);
+        (window, at)
+    }
+
+    /// Whether each of the two is folded, on the map and in the diff.
+    fn folded(window: &Window) -> [bool; 2] {
+        let its = [
+            ("claims_for_call, only the comment above it changed", CALL),
+            ("claims_for_routed, its code changed", ROUTED),
+        ];
+        its.map(|(words, row)| {
+            let is_folded = window.map_tells(&format!("{words}, folded, in this step"));
+            assert_eq!(window.is_open(row), !is_folded, "{words}");
+            is_folded
+        })
+    }
+
+    #[test]
+    fn a_click_on_a_folded_function_opens_it_and_space_folds_it_again() {
+        let (mut window, [_, routed, _]) = all_folded();
+        window.click_at(routed);
+        assert_at(&window, ROUTED, ROUTED_LINE);
+        window.wait();
+        assert_eq!(folded(&window), [true, false]);
+        assert!(window.tells("2 changes, 1 folded"));
+        window.press(Key::Space);
+        assert_eq!(folded(&window), [true, true]);
+        // Two quick clicks open it as one does.
+        window.click_at(routed);
+        window.click_at(routed);
+        window.wait();
+        assert_eq!(folded(&window), [true, false]);
+        assert_eq!(window.panes_asked(), []);
+    }
+
+    #[test]
+    fn return_opens_what_is_selected_and_the_arrows_open_nothing() {
+        let (mut window, [_, _, file]) = all_folded();
+        window.click_at(file);
+        window.wait();
+        assert_eq!(folded(&window), [true, true], "the list of its changes");
+        for key in [Key::PageDown, Key::ArrowRight, Key::ArrowLeft] {
+            window.press(key);
+            assert_eq!(folded(&window), [true, true], "{key:?}");
+        }
+        assert_at(&window, CALL, "claims_for_call");
+        window.press(Key::Enter);
+        assert_eq!(folded(&window), [false, true]);
+        assert_at(&window, CALL, CALL_LINE);
+        window.press(Key::Enter);
+        assert_eq!(folded(&window), [false, true]);
+    }
+
+    #[test]
+    fn a_click_on_a_folded_file_brings_its_path_and_its_changes_as_they_were() {
+        let (mut window, [call, _, file]) = all_folded();
+        window.click_at(call);
+        window.wait();
+        let path = format!("{CALLS_TOLD}, +10 −14");
+        assert_eq!(window.expanded(&path), Some(true));
+        window.click(&path);
+        assert_eq!(window.expanded(&format!("{path}{SELECTED}")), Some(false));
+        window.click_at(file);
+        window.wait();
+        assert_eq!(window.expanded(&format!("{path}{SELECTED}")), Some(true));
+        assert_eq!(folded(&window), [false, true]);
+        assert_at(&window, CALLS_TOLD, CALLS);
+    }
+
+    #[test]
+    fn a_click_on_a_package_or_a_block_of_another_step_opens_nothing() {
+        let mut window = low();
+        let at = [", test", "counterpoint-wasm, "].map(|name| window.click_on_map(name));
+        window.click("Fold all");
+        for at in at {
+            window.click_at(at);
+            window.wait();
+            assert_eq!(folded(&window), [true, true]);
+            assert_eq!(window.marked(), Vec::<String>::new());
+        }
+        assert_eq!(window.panes_asked(), []);
+    }
+
+    /// The map takes the click first, so the key counts last.
+    #[test]
+    fn a_click_and_a_key_in_one_frame_count_one_after_the_other() {
+        let (mut window, [call, routed, _]) = all_folded();
+        window.click_at_with(routed, Key::Space);
+        assert_eq!(folded(&window), [true, true]);
+        window.wait();
+        window.click_at_with(call, Key::ArrowRight);
+        assert_eq!(folded(&window), [false, true]);
+        assert!(window.on_map().unwrap().starts_with("claims_for_routed"));
+        assert_at(&window, ROUTED, "claims_for_routed");
     }
 
     #[test]

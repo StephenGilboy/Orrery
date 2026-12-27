@@ -18,4 +18,4 @@ Changes D-111, where a hidden change stayed hidden however it was selected, and 
 
 *Why:* Stephen, after he used the folding for the first time: “I think when I click on a folded fuction I'd want it to select and unfold in the text view pane.” In his window the Function was selected on the map and its row had the bar, and he still had to click a second time to read it. That a File does the same, that Return does, and that the arrows don't, are our choices.
 
-*Way back:* `Panes::open` in `app::panels` is the only place that opens. If the window calls `Panes::select` in place of it, a click selects as before. Nothing is stored.
+*Way back:* `Panes::open` in `app::panels` is the only place that opens. If the window and `Panes::go_to` call `Panes::select` in place of it, a click and Return select as before. Nothing is stored.
