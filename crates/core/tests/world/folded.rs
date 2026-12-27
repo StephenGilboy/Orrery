@@ -56,11 +56,11 @@ fn old(at: &str) -> &str {
 
 /// These Files with the lines of each that changed. The one of [`RENAMED`] only got its name.
 fn pull_request(files: &[(&str, &[u32])]) -> PullRequest {
-    let base: Vec<_> = files.iter().map(|(at, _)| old(*at)).collect();
+    let base: Vec<_> = files.iter().map(|(at, _)| old(at)).collect();
     let head: Vec<_> = files.iter().map(|(at, _)| *at).collect();
     let (base, head) = (commit('b', &base), commit('e', &head));
     let change = |(at, lines): &(&str, &[u32])| {
-        let status = match old(*at) {
+        let status = match old(at) {
             same if same == *at => FileStatus::Modified,
             old => renamed(old),
         };
