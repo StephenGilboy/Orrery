@@ -3,6 +3,7 @@ id: STO-0004
 context: store
 epic: STO
 title: Annotations in the state file
+status: done
 type: domain
 wave: 21
 branch: story/STO-0004-annotations-in-the-state-file
