@@ -1,5 +1,5 @@
-//! The row of the bar that names the only change that is open (D-112), or else what is selected on
-//! the map (D-118).
+//! The row of the bar that names the only change that is open (D-112), or else what the diff was last
+//! led to (D-118, D-158).
 
 use super::*;
 
@@ -53,9 +53,10 @@ impl Window {
         text
     }
 
-    /// Selects this on the map, or nothing.
-    fn select_on_map(&mut self, block: Option<&BlockId>) {
-        self.harness.state_mut().selected = block.cloned();
+    /// Leads the diff to this from the map, or to the System.
+    fn lead_to(&mut self, block: Option<&BlockId>) {
+        let to = block.cloned().unwrap_or_else(BlockId::system);
+        self.harness.state_mut().panes.select(&to);
         // One frame is enough.
         self.harness.step();
     }
@@ -85,12 +86,13 @@ fn next_change_names_each_in_the_words_of_its_own_row_at_once() {
     }
     window.click("Previous change");
     assert_eq!(window.name().as_deref(), Some(NAMES[2]));
+    // With all of them open it is still the one that the diff was led to, whose File it is here.
     window.click("Unfold all");
-    assert_eq!(window.name(), None);
+    assert_eq!(window.name().as_deref(), Some("crates/a/src/routed.rs"));
 }
 
 #[test]
-fn with_nothing_selected_it_is_there_whenever_exactly_one_is_open() {
+fn led_to_nothing_it_is_there_whenever_exactly_one_is_open() {
     let making = four();
     let mut window = window_with(&making);
     let boxes: Vec<_> = window.arrows().into_iter().map(|(name, _)| name).collect();
@@ -122,7 +124,7 @@ fn it_has_the_colours_of_the_row_of_the_change() {
     assert_eq!(colors.next(), Some(vec![look::TEXT, look::SECONDARY_TEXT]));
 }
 
-mod selected {
+mod led_to {
     use super::*;
 
     const ROUTED: &str = "crates/a/src/routed.rs";
@@ -132,7 +134,7 @@ mod selected {
     }
 
     #[test]
-    fn with_none_or_several_open_it_is_what_is_selected_whether_folded_or_not() {
+    fn with_none_or_several_open_it_is_what_the_diff_was_led_to_whether_folded_or_not() {
         let mut making = four();
         making.files.push(functions("tests/other.rs", "two", 2));
         assert_eq!(making.state().walkthrough.steps().len(), 2);
@@ -151,7 +153,7 @@ mod selected {
                 (&ids[1], NAMES[1]),
                 (&file("whole.rs"), "whole.rs"),
             ] {
-                window.select_on_map(Some(block));
+                window.lead_to(Some(block));
                 assert_eq!(window.name().as_deref(), Some(name));
                 assert!(window.tells(&told(name)));
             }
@@ -159,25 +161,25 @@ mod selected {
             let other = file("tests/other.rs");
             let none = file("no.rs");
             for none in [None, Some(&other), Some(&of_step_2), Some(&none)] {
-                window.select_on_map(none);
+                window.lead_to(none);
                 assert_eq!(window.name(), None);
             }
         }
     }
 
     #[test]
-    fn with_one_shown_it_is_that_one_whatever_is_selected() {
+    fn with_one_shown_it_is_that_one_wherever_the_diff_was_led() {
         let making = four();
         let ids = ids(&making);
         let mut window = window_with(&making);
         window.click("Previous change");
         for block in [&ids[0], &file(ROUTED), &file("whole.rs"), &file("no.rs")] {
-            window.select_on_map(Some(block));
+            window.lead_to(Some(block));
             assert_eq!(window.name().as_deref(), Some(NAMES[3]));
         }
         window.click("Unfold all");
         assert_eq!(window.name(), None);
-        window.select_on_map(Some(&ids[1]));
+        window.lead_to(Some(&ids[1]));
         assert_eq!(window.name().as_deref(), Some(NAMES[1]));
     }
 
@@ -194,7 +196,7 @@ mod selected {
             };
             nodes.find(is_it).unwrap().accesskit_node().id()
         };
-        window.select_on_map(Some(&ids(&making)[0]));
+        window.lead_to(Some(&ids(&making)[0]));
         let selected = id(&window);
         window.click("Next change");
         assert_eq!(window.name().as_deref(), Some(NAMES[0]));
@@ -206,11 +208,11 @@ mod selected {
         let making = eight();
         let ids = ids(&making);
         let mut window = window(making.state());
-        window.select_on_map(Some(&ids[0]));
+        window.lead_to(Some(&ids[0]));
         assert_eq!(window.name().as_deref(), Some("one_0"));
         let wanted = window.harness.state().asked.last.clone().unwrap();
         window.fail(&wanted);
-        window.select_on_map(Some(&ids[1]));
+        window.lead_to(Some(&ids[1]));
         assert_eq!(window.name().as_deref(), Some("one_1"));
         window.click("Try again");
         window.serve_diff(&making);
@@ -231,7 +233,7 @@ mod selected {
         };
         let before = places(&window);
         for block in [&file(ROUTED), &ids(&making)[0]] {
-            window.select_on_map(Some(block));
+            window.lead_to(Some(block));
             assert_eq!(places(&window), before);
         }
     }
@@ -242,7 +244,7 @@ mod selected {
         let at = format!("start/{folder}end.rs");
         let making = Making::of(vec![functions(&at, "one", 2)]);
         let mut window = window_with(&making);
-        window.select_on_map(Some(&file(&at)));
+        window.lead_to(Some(&file(&at)));
         let name = window.name().unwrap();
         assert!(name.starts_with('…') && name.ends_with("a_folder/end.rs"));
         assert_eq!(window.color_of(&name), look::TEXT);
@@ -258,9 +260,9 @@ mod selected {
         moved.status = FileStatus::Renamed { from };
         let making = Making::of(vec![functions("src/a.rs", "one", 2), moved]);
         let mut window = window_with(&making);
-        window.select_on_map(Some(&file("src/new.rs")));
+        window.lead_to(Some(&file("src/new.rs")));
         assert_eq!(window.name().as_deref(), Some("src/new.rs"));
-        window.select_on_map(Some(&file("src/old.rs")));
+        window.lead_to(Some(&file("src/old.rs")));
         assert_eq!(window.name(), None);
     }
 
@@ -269,7 +271,7 @@ mod selected {
         let making = Making::of(vec![functions("src/a.rs", "one", 1)]);
         let mut window = window_with(&making);
         let before = window.drawn();
-        window.select_on_map(Some(&ids(&making)[0]));
+        window.lead_to(Some(&ids(&making)[0]));
         assert_eq!(window.drawn(), before);
     }
 }

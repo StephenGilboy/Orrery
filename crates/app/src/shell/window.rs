@@ -1,15 +1,15 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
+use std::collections::BTreeSet;
+
 use egui::{Id, Rect, Ui, UiBuilder};
 use service::api::{PullRequestId, PullRequestState};
-use service::map::BlockId;
 use service::open::OpenWarning;
-use service::steps::StepNumber;
 
 use super::bar::{self, Facts};
 use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
 use crate::panels::{Panes, draw};
-use crate::strata::{CurrentStep, Pressed, Strata};
+use crate::zoom::Zoom;
 
 /// How wide the steps are at the most, and how much of a narrow window they take.
 const STEPS: f32 = 420.0;
@@ -17,6 +17,8 @@ const OF_ALL: f32 = 0.4;
 /// How the map and the diff share the rest.
 const MAP: f32 = 580.0;
 const DIFF: f32 = 440.0;
+/// How high what is written below the map is. Without room for the map it goes.
+const BELOW: f32 = 97.0;
 
 /// What is shown of the Pull request that is open.
 pub(super) struct Window {
@@ -25,16 +27,16 @@ pub(super) struct Window {
     pub(super) warnings: Vec<OpenWarning>,
     facts: Facts,
     pub(super) panes: Panes,
-    map: Strata,
-    /// The Step that the map is on.
-    step: StepNumber,
+    pub(super) map: Zoom,
 }
 
 impl Window {
     pub(super) fn new(state: PullRequestState, is_whole_file: bool) -> Self {
         let summary = &state.opened.summary;
         let number = summary.message.number;
-        let map = Strata::new(state.opened.scene.clone(), current_step(&state));
+        // Its Repository, which has the System's name, can still be opening.
+        let mut map = Zoom::new(state.opened.world.clone(), "");
+        map.go_to(state.walkthrough.marker());
         Self {
             id: summary.id.clone(),
             warnings: warnings::sorted(&state.opened.warnings),
@@ -43,36 +45,18 @@ impl Window {
                 commits: words::commits(&summary.id),
             },
             map,
-            step: state.walkthrough.marker(),
             panes: Panes::new(state).with_whole_file(is_whole_file),
         }
     }
 
-    /// Shows the state as it is now, if it is of this Pull request. The map goes along only when
-    /// the Marker is on another Step, so that what you selected on it stays when a Narration comes.
+    /// Shows the state as it is now, if it is of this Pull request. Where the map is and what you
+    /// selected on it stays (D-158).
     pub(super) fn update(&mut self, state: PullRequestState) {
         if state.id() != &self.id {
             return;
         }
-        let step = state.walkthrough.marker();
-        if std::mem::replace(&mut self.step, step) != step {
-            self.map.go_to(current_step(&state));
-        }
-        if let Some(block) = self.panes.update(state) {
-            self.map.select(&block);
-        }
-    }
-}
-
-fn current_step(state: &PullRequestState) -> CurrentStep {
-    let number = state.walkthrough.marker();
-    let mut steps = state.opened.steps.as_slice().iter();
-    let step = steps.find(|step| step.number() == number);
-    let files = step.map_or(&[][..], |step| step.files());
-    let files = files.iter().map(|file| BlockId::file(file.change().path()));
-    CurrentStep {
-        number,
-        files: files.collect(),
+        self.map.go_to(state.walkthrough.marker());
+        self.panes.update(state);
     }
 }
 
@@ -145,7 +129,7 @@ pub(super) fn show(
     }
 }
 
-/// Draws the two, each of which leads to the other (D-111).
+/// Draws the two, each of which leads to the other (D-158).
 fn show_map_and_diff(
     window: &mut Window,
     ui: &mut Ui,
@@ -153,31 +137,31 @@ fn show_map_and_diff(
     diff: Rect,
     ask: &mut dyn AskShell,
 ) {
-    let pressed = window
-        .map
-        .show(&mut pane(ui, map, "map"), window.panes.folded());
-    // The map takes a click before the keys of the same frame.
-    if let Some(block) = &pressed.clicked {
-        window.panes.open(block);
+    // Nothing on it is folded yet (APP-0021).
+    let folded = BTreeSet::new();
+    let mut place = pane(ui, map, "way");
+    place.set_clip_rect(map.intersect(ui.clip_rect()));
+    let by_way = window.map.show_way(&mut place);
+    let left = map.with_min_y(place.min_rect().max.y.min(map.max.y));
+    let below = if left.height() > BELOW { BELOW } else { 0.0 };
+    let [on_it, below] = left.split_top_bottom_at_y(left.max.y - below).into();
+    let by_hand = window.map.show(&mut pane(ui, on_it, "map"), &folded);
+    for pressed in [by_way, by_hand] {
+        match pressed.gone_into {
+            Some(id) if pressed.is_out => window.panes.select(&id),
+            Some(id) => window.panes.open(&id),
+            None => {}
+        }
     }
-    for change in &pressed.switched {
-        window.panes.switch(change);
+    if below.is_positive() {
+        let mut place = pane(ui, below, "below the map");
+        if let Some(id) = window.map.show_below(&mut place, &folded) {
+            window.panes.go_to(&id, ask);
+        }
     }
-    if let Some(block) = &pressed.selected {
-        window.panes.select(block);
-    }
-    if let Some(block) = &pressed.activated {
-        window.panes.go_to(block, ask);
-    }
-    if pressed != Pressed::default() {
-        // The map is drawn already, and a press can have opened or folded something on it.
-        ui.ctx().request_repaint();
-    }
-    let selected = window.map.selected();
-    let mut place = pane(ui, diff, "diff");
-    if let Some(change) = window.panes.show_diff(&mut place, selected, ask) {
-        // The next frame draws it on the map. It is no press there, so the diff stays.
-        window.map.select(&change);
+    if let Some(change) = window.panes.show_diff(&mut pane(ui, diff, "diff"), ask) {
+        // The next frame goes there. It is no press on the map, so the diff stays.
+        window.map.go_into(&change);
     }
 }
 

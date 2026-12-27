@@ -79,15 +79,13 @@ struct Shown {
     /// How wide the steps and the diff are.
     steps_width: f32,
     diff_width: f32,
-    /// The Block that is selected on the map.
-    selected: Option<BlockId>,
-    /// The Blocks that the panes said to select there since the last time.
-    to_select: Vec<BlockId>,
+    /// The changes that the panes said to go to on the map since the last time.
+    went_to: Vec<BlockId>,
 }
 
 impl Shown {
     fn update(&mut self, state: PullRequestState) {
-        self.to_select.extend(self.panes.update(state));
+        self.panes.update(state);
     }
 }
 
@@ -122,8 +120,7 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 covered: 0.0,
                 steps_width: STEPS,
                 diff_width: DIFF,
-                selected: None,
-                to_select: vec![],
+                went_to: vec![],
             },
         );
     let mut window = Window {
@@ -153,9 +150,8 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         .with_max_x(all.max.x);
     if all.width() > STEPS {
         ui.scope_builder(UiBuilder::new().max_rect(diff), |ui| {
-            let selected = shown.selected.as_ref();
-            let went_to = shown.panes.show_diff(ui, selected, &mut shown.asked);
-            shown.to_select.extend(went_to);
+            let went_to = shown.panes.show_diff(ui, &mut shown.asked);
+            shown.went_to.extend(went_to);
         });
     }
     if shown.has_a_button_beside {

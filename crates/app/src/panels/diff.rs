@@ -29,7 +29,7 @@ const NUMBER: f32 = 10.0;
 const SIDE: f32 = 5.0;
 /// Where the picture of a File stands, beside its arrow.
 const PAGE: f32 = SIDE + ARROW + SIDE;
-/// How wide the bar is at the left of what is selected on the map.
+/// How wide the bar is at the left of what the diff was last led to.
 const BAR: f32 = 3.0;
 
 /// The rows of a diff for one size of the pane.
@@ -181,8 +181,8 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
 }
 
 /// Lays out what is in view, and nothing else, and gives the places of the rows that stand for the
-/// Block selected on the map. But every arrow is there for Tab and for a screen reader, whether or
-/// not it is in view.
+/// thing that the diff was last led to. But every arrow is there for Tab and for a screen reader,
+/// whether or not it is in view.
 fn lines(
     pane: &mut DiffPane,
     letters: &mut Letters,
@@ -250,7 +250,7 @@ fn lines(
     for key in pane.keys.drain(..) {
         pane.scroll.press(key);
     }
-    let selected = pane.selected.as_ref();
+    let led_to = pane.led_to.as_ref();
     let kind = pane.choice.kind();
     let choice = &pane.choice;
     let mut in_focus = None;
@@ -277,10 +277,10 @@ fn lines(
                 row: &row,
                 columns: fitted.columns,
                 kind,
-                is_selected: selected.is_some_and(|id| rows.is_of(diff, row.item, id)),
+                is_marked: led_to.is_some_and(|id| rows.is_of(diff, row.item, id)),
             };
             shown.draw(ui, letters, place);
-            marked.extend(shown.is_selected.then_some(place));
+            marked.extend(shown.is_marked.then_some(place));
             if told_of.replace(row.first) != Some(row.first) {
                 shown.tell(ui, place);
             }
@@ -327,8 +327,8 @@ fn lines(
                     Some(change) => told_change(file, change),
                     None => told_file(file),
                 };
-                if selected.is_some_and(|id| rows.is_of(diff, item, id)) {
-                    told.push_str(words::SELECTED);
+                if led_to.is_some_and(|id| rows.is_of(diff, item, id)) {
+                    told.push_str(words::ON_THE_MAP);
                 }
                 WidgetInfo::labeled(Role::Button, true, told)
             });
@@ -391,8 +391,8 @@ struct Shown<'a> {
     columns: Columns,
     /// That of every File of the Step.
     kind: Kind,
-    /// Whether it stands for the Block that is selected on the map.
-    is_selected: bool,
+    /// Whether it stands for what the diff was last led to.
+    is_marked: bool,
 }
 
 impl Shown<'_> {
@@ -538,8 +538,8 @@ impl Shown<'_> {
     fn tell_this(&self, ui: &Ui, place: Rect, told: &str) {
         let id = ui.scope_id().with(self.row.first);
         let response = ui.interact(place, id, Sense::hover());
-        let more = if self.is_selected {
-            words::SELECTED
+        let more = if self.is_marked {
+            words::ON_THE_MAP
         } else {
             ""
         };

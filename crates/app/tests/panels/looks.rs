@@ -440,7 +440,11 @@ mod the_bar {
         }
         window.click("Unfold all");
         window.serve_diff(&making);
-        window.harness.state_mut().selected = Some(BlockId::file(&path("src/a.rs")));
+        window
+            .harness
+            .state_mut()
+            .panes
+            .select(&BlockId::file(&path("src/a.rs")));
         window.harness.run();
         let row = window.button("Next change").rect().max.y + NAME / 2.0;
         let its = window.row_at(row);
@@ -491,7 +495,11 @@ mod the_bar {
 
             // In a window of its own its path is in the bar first.
             let mut window = window_with(&making);
-            window.harness.state_mut().selected = Some(BlockId::file(&path(at)));
+            window
+                .harness
+                .state_mut()
+                .panes
+                .select(&BlockId::file(&path(at)));
             window.harness.run();
             let bar = window.button("Next change").rect().max.y;
             assert!((bar..bar + NAME).contains(&window.place_of(at).center().y));
@@ -521,7 +529,11 @@ mod the_bar {
         let making = Making::of(vec![file_with(FileStatus::Deleted), kept]);
         let mut window = window_with(&making);
         for (name, is_gone) in [("src/a.rs", true), ("src/b.rs", false)] {
-            window.harness.state_mut().selected = Some(BlockId::file(&path(name)));
+            window
+                .harness
+                .state_mut()
+                .panes
+                .select(&BlockId::file(&path(name)));
             window.harness.run();
             let row = window.button("Next change").rect().max.y + NAME / 2.0;
             let its = window.row_at(row);

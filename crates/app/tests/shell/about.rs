@@ -9,9 +9,8 @@ use service::open::OpenWarning;
 
 use super::answers::{Making, pull_request_565};
 use super::changes::{after, step};
-use super::open::{state_565, with, with_map};
+use super::open::{state_565, with};
 use super::opening::{DIAGNOSTICS, PICK, ROW_129};
-use super::scenes;
 use super::window::{PaneAsk, Window, commits};
 
 const ABOUT: &str = "About this pull request";
@@ -35,7 +34,7 @@ fn said(message: &str) -> PullRequestState {
         title: message.to_owned(),
         ..pull_request_565()
     };
-    with_map(making.state(), scenes::pull_request_565())
+    making.state()
 }
 
 fn move_to(number: u32) -> Command {
@@ -392,7 +391,7 @@ mod folding {
             head: 'c',
             ..pull_request_565()
         };
-        let another = with_map(another.state(), scenes::pull_request_565());
+        let another = another.state();
         window.pull_request(asked, Ok(another));
         assert_eq!(open(&window), [false; 3]);
     }
@@ -610,9 +609,10 @@ mod going_away {
     fn the_map_and_the_diff_come_back_as_they_were_left() {
         let mut window = with(&state_565());
         window.serve_diff();
-        window.tab_to("Map");
-        window.press(Key::PageDown);
+        window.go_into("library Counterpoint");
+        window.select("calls.rs");
         window.press(Key::Plus);
+        window.focus("function claims_for_call, only the comment above it changed, +7 −6");
         window.press(Key::Space);
         window.tab_to("Diff of Step 1 of 3");
         window.press(Key::ArrowDown);
@@ -976,7 +976,7 @@ mod scrolling_and_the_focus {
             head: 'c',
             ..pull_request_565()
         };
-        let another = with_map(another.state(), scenes::pull_request_565());
+        let another = another.state();
         window.pull_request(asked, Ok(another));
         assert_eq!(window.title_in_view(), title);
     }

@@ -138,6 +138,7 @@ fn each_part_of_the_way_goes_there() {
             let pressed = hand.clicks(place.center());
             let expected = Pressed {
                 gone_into: Some(id(there)),
+                is_out: true,
                 selected: None,
             };
             assert_eq!(pressed, expected);
