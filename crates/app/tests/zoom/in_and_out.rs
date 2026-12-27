@@ -1,0 +1,693 @@
+//! In with a click and out with Escape. Where things are to be clicked is worked out by
+//! `by_hand.rs`.
+
+use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase};
+
+use super::hand::{FRAME, Hand, button, pressed, pressed_with};
+use super::*;
+
+const COUNTERPOINT: &str = "group:named:counterpoint";
+
+fn calls() -> String {
+    format!("file:{}", worlds::CALLS)
+}
+
+fn claims() -> String {
+    format!("function:{}//claims_for_routed", worlds::CALLS)
+}
+
+fn hand(world: &Arc<World>, camera: Camera) -> Hand {
+    Hand::on(zoom(world, camera, Side::Head), PANE)
+}
+
+fn on_the_system() -> Hand {
+    hand(&OF_565, on("system:"))
+}
+
+/// The middle of a thing's top from where the map is seen now.
+fn top_of(hand: &Hand, world: &World, thing: &str) -> Pos2 {
+    let (all, screen) = solids(world, hand.zoom.camera(), hand.pane);
+    let it = all.iter().find(|it| it.id == id(thing)).unwrap();
+    let corners = it.with_all_corners().outline;
+    let middle = [0, 1].map(|axis| (corners[0][axis] + corners[2][axis]) / 2.0);
+    screen.at(middle, it.height)
+}
+
+fn wheel(source: MouseWheelSource, delta: Vec2) -> Event {
+    Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta,
+        phase: TouchPhase::Move,
+        source,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// Clicks on this and waits until it is there.
+fn goes_into(hand: &mut Hand, thing: &str) {
+    let at = top_of(hand, &OF_565, thing);
+    let pressed = hand.clicks_alone(at);
+    assert_eq!(pressed.gone_into, Some(id(thing)));
+    hand.arrives();
+    assert_eq!(*hand.zoom.camera(), on(thing));
+}
+
+#[test]
+fn a_click_goes_in_and_escape_comes_out() {
+    let mut hand = on_the_system();
+    let way = [COUNTERPOINT.to_owned(), calls(), claims()];
+    for thing in &way {
+        goes_into(&mut hand, thing);
+        assert_eq!(hand.zoom.selected(), None);
+    }
+    let out = [&way[1], &way[0], "system:"];
+    for (around, from) in out.iter().zip(way.iter().rev()) {
+        let pressed = hand.types(Key::Escape);
+        assert_eq!(pressed.gone_into, Some(id(around)));
+        assert_eq!(pressed.selected, Some(id(from)));
+        hand.arrives();
+        assert_eq!(*hand.zoom.camera(), on(around));
+        assert_eq!(hand.zoom.selected(), Some(&id(from)));
+    }
+    // And in again, to what is selected.
+    let pressed = hand.types(Key::Enter);
+    assert_eq!(
+        (pressed.gone_into, pressed.selected),
+        (Some(id(COUNTERPOINT)), None)
+    );
+    hand.arrives();
+    assert_eq!(*hand.zoom.camera(), on(COUNTERPOINT));
+    assert_eq!(hand.zoom.selected(), None);
+}
+
+/// What is drawn after a move is what would be drawn if the map had always been there.
+#[test]
+fn it_is_drawn_where_it_arrives() {
+    let mut hand = on_the_system();
+    goes_into(&mut hand, COUNTERPOINT);
+    let expected = shapes(&mut zoom(&OF_565, on(COUNTERPOINT), Side::Head), PANE);
+    let (drawn, expected): (Vec<_>, Vec<_>) =
+        (meshes(hand.shapes()).collect(), meshes(&expected).collect());
+    assert!(drawn.len() > 50);
+    assert_eq!(drawn, expected);
+}
+
+#[test]
+fn escape_three_times_as_fast_as_you_can() {
+    for at_once in [false, true] {
+        let mut hand = on_the_system();
+        hand.zoom.look_from(on(&claims()));
+        // A click on the floor that the map is on, for the focus.
+        hand.clicks(pos2(290.0, 300.0));
+        if at_once {
+            hand.frame(vec![pressed(Key::Escape); 3]);
+        } else {
+            (0..3).for_each(|_| drop(hand.types(Key::Escape)));
+        }
+        assert_eq!(hand.last().gone_into, Some(id("system:")));
+        hand.arrives();
+        assert_eq!(*hand.zoom.camera(), on("system:"));
+        assert_eq!(hand.zoom.selected(), Some(&id(COUNTERPOINT)));
+    }
+}
+
+/// After a drag or the wheel the camera can be on something else than what you see.
+#[test]
+fn escape_counts_from_where_you_are() {
+    let far = Camera {
+        size: 0.2,
+        ..on(&calls())
+    };
+    let mut hand = hand(&OF_565, far);
+    hand.clicks(pos2(290.0, 590.0));
+    hand.zoom.look_from(Camera {
+        size: 0.2,
+        ..on(&calls())
+    });
+    // At a fifth of its size a File is closed, and its application is open.
+    let pressed = hand.types(Key::Escape);
+    assert_eq!(pressed.gone_into, Some(id("system:")));
+    assert_eq!(pressed.selected, Some(id(COUNTERPOINT)));
+}
+
+/// There it shows all of the System again, and leaves what is selected.
+#[test]
+fn escape_on_the_systems_floor_shows_all_of_it() {
+    let mut hand = on_the_system();
+    hand.clicks(pos2(5.0, 5.0));
+    hand.zoom.select(Some(id("group:named:fugue")));
+    hand.zoom.look_from(Camera {
+        x: 12.0,
+        size: 1.3,
+        ..on("system:")
+    });
+    let pressed = hand.types(Key::Escape);
+    assert_eq!(
+        (pressed.gone_into, pressed.selected),
+        (Some(id("system:")), None)
+    );
+    hand.arrives();
+    assert_eq!(*hand.zoom.camera(), on("system:"));
+    assert_eq!(hand.zoom.selected(), Some(&id("group:named:fugue")));
+}
+
+#[test]
+fn return_does_nothing_without_a_selection() {
+    let mut hand = on_the_system();
+    hand.clicks(pos2(5.0, 5.0));
+    let before = hand.zoom.camera().clone();
+    assert_eq!(hand.types(Key::Enter), Pressed::default());
+    hand.waits();
+    assert_eq!(*hand.zoom.camera(), before);
+}
+
+/// They are for the window, or for egui.
+#[test]
+fn keys_with_another_one_held_and_without_the_focus_do_nothing() {
+    let mut hand = on_the_system();
+    hand.zoom.look_from(on(COUNTERPOINT));
+    assert_eq!(hand.types(Key::Escape), Pressed::default());
+    hand.clicks(pos2(290.0, 590.0));
+    hand.zoom.look_from(on(COUNTERPOINT));
+    for modifiers in [
+        Modifiers::CTRL,
+        Modifiers::ALT,
+        Modifiers::COMMAND,
+        Modifiers::MAC_CMD,
+    ] {
+        let pressed = hand.frame(vec![pressed_with(Key::Enter, modifiers)]);
+        assert_eq!(pressed, Pressed::default(), "{modifiers:?}");
+    }
+    assert!(!hand.zoom.is_moving());
+}
+
+#[test]
+fn escape_and_the_arrows_keep_the_focus_and_tab_does_not() {
+    let mut hand = on_the_system();
+    hand.above = 30.0;
+    hand.waits();
+    hand.clicks(pos2(5.0, 400.0));
+    let map = hand.focus();
+    assert!(map.is_some());
+    for key in [
+        Key::Escape,
+        Key::ArrowUp,
+        Key::ArrowLeft,
+        Key::ArrowDown,
+        Key::ArrowRight,
+        Key::Escape,
+    ] {
+        hand.types(key);
+        hand.waits();
+        assert_eq!(hand.focus(), map, "{key:?}");
+    }
+    hand.types(Key::Tab);
+    hand.waits();
+    assert_ne!(hand.focus(), map);
+}
+
+/// A white line around the pane, as on the old map.
+#[test]
+fn the_focus_can_be_seen() {
+    let mut hand = on_the_system();
+    let has_line = |hand: &Hand| {
+        hand.shapes().iter().any(|shape| {
+            matches!(shape, Shape::Rect(rect)
+                if rect.stroke.color == look::SELECTED && rect.rect.size() == PANE)
+        })
+    };
+    assert!(!has_line(&hand));
+    hand.clicks(pos2(5.0, 5.0));
+    hand.waits();
+    assert!(has_line(&hand));
+}
+
+/// What a click at this place does from here.
+fn clicked(world: &Arc<World>, camera: Camera, at: Pos2) -> Pressed {
+    let mut hand = hand(world, camera);
+    hand.zoom.select(Some(world.groups[0].thing.id.clone()));
+    let pressed = hand.clicks(at);
+    let is_kept = hand.zoom.selected().is_some();
+    assert_eq!(is_kept, false, "a click that goes nowhere takes it away");
+    pressed
+}
+
+#[test]
+fn a_click_on_the_floor_you_are_on_leaves_nothing_selected() {
+    // The corner of the pane beside the System, its floor between two cubes, and a File's floor.
+    let between = {
+        let (_, screen) = solids(&OF_565, &on("system:"), PANE);
+        screen.at([50.0, 18.0], 0.0)
+    };
+    for (camera, at) in [
+        (on("system:"), pos2(3.0, 3.0)),
+        (on("system:"), between),
+        (on("file:GLOSSARY.md"), pos2(290.0, 320.0)),
+    ] {
+        assert_eq!(
+            clicked(&OF_565, camera, at),
+            Pressed::default(),
+            "{at:?} should be on the floor"
+        );
+    }
+}
+
+/// The floor of the application shows beside the File, and that of the System beside both.
+#[test]
+fn a_click_on_a_floor_further_out_goes_there() {
+    let camera = on("file:GLOSSARY.md");
+    let (all, screen) = solids(&OF_565, &camera, PANE);
+    let of = |thing: &str| {
+        let it = all.iter().find(|it| it.id == id(thing)).unwrap();
+        it.with_all_corners().outline
+    };
+    let (file, root) = (of("file:GLOSSARY.md"), of("group:root"));
+    // Just to the right of the File, on the floor of what holds it.
+    let beside = screen.at([file[2][0] + (root[2][0] - file[2][0]) * 0.01, file[0][1]], 0.0);
+    let pressed = clicked(&OF_565, camera.clone(), beside);
+    assert_eq!(pressed.gone_into, Some(id("group:root")));
+
+    let group = on(COUNTERPOINT);
+    let (all, screen) = solids(&OF_565, &group, PANE);
+    let its = all.iter().find(|it| it.id == id(COUNTERPOINT)).unwrap();
+    let corner = its.outline[1];
+    let beside = screen.at([corner[0] + 0.1, corner[1] + 0.2], 0.0);
+    let pressed = clicked(&OF_565, group, beside);
+    assert_eq!(pressed.gone_into, Some(id("system:")));
+}
+
+#[test]
+fn a_thing_is_clicked_as_a_solid_until_it_is_half_open() {
+    for (size, camera_after) in [(0.53, Some(COUNTERPOINT)), (0.55, None)] {
+        let camera = Camera {
+            size,
+            ..on(COUNTERPOINT)
+        };
+        // Between two sheets, where its floor is.
+        let (all, screen) = solids(&OF_565, &camera, PANE);
+        let its = all.iter().find(|it| it.id == id(COUNTERPOINT)).unwrap();
+        let [x, y] = its.outline[0];
+        let bare = screen.at([x + 0.12, y + 0.12], 0.0);
+        let pressed = clicked(&OF_565, camera, bare);
+        assert_eq!(pressed.gone_into, camera_after.map(id), "{size}");
+    }
+}
+
+#[test]
+fn a_dashed_thing_is_clicked_on_its_top() {
+    let camera = on("group:alone:app");
+    let at = {
+        let hand = hand(&EDITED, camera.clone());
+        top_of(&hand, &EDITED, "file:app/src/old.rs")
+    };
+    let pressed = clicked(&EDITED, camera, at);
+    assert_eq!(pressed.gone_into, Some(id("file:app/src/old.rs")));
+}
+
+/// Its head stands in front of what is behind its thing.
+#[test]
+fn a_pin_belongs_to_its_thing() {
+    let hand = on_the_system();
+    let heads = hand.shapes().iter().filter_map(|shape| match shape {
+        Shape::Rect(rect) if rect.fill == look::CHANGED_EDGE => Some(rect.rect.center()),
+        _ => None,
+    });
+    // That of the System's floor and those on the cubes.
+    let mut gone: Vec<_> = heads
+        .map(|at| clicked(&OF_565, on("system:"), at).gone_into)
+        .collect();
+    gone.sort();
+    assert!(gone.contains(&None) && gone.contains(&Some(id(COUNTERPOINT))));
+}
+
+#[test]
+fn a_name_belongs_to_its_thing_and_that_of_an_area_to_none() {
+    let text_at = |camera: &Camera, name: &str| {
+        let hand = hand(&OF_565, camera.clone());
+        let mut texts = hand.shapes().iter().filter_map(|shape| match shape {
+            Shape::Text(text) if text.galley.text() == name => {
+                Some(text.visual_bounding_rect().center())
+            }
+            _ => None,
+        });
+        texts.next().unwrap()
+    };
+    let camera = on("system:");
+    let at = text_at(&camera, "Fugue");
+    assert_eq!(
+        clicked(&OF_565, camera, at).gone_into,
+        Some(id("group:named:fugue"))
+    );
+    let camera = on(COUNTERPOINT);
+    let at = text_at(&camera, "counterpoint-wasm");
+    assert_eq!(clicked(&OF_565, camera, at), Pressed::default());
+    let camera = on("file:GLOSSARY.md");
+    let at = text_at(&camera, "No functions drawn here");
+    assert_eq!(clicked(&OF_565, camera, at), Pressed::default());
+}
+
+/// The ground of the selected thing's name covers what is under it.
+#[test]
+fn the_name_of_the_selected_thing_goes_there_too() {
+    let mut hand = on_the_system();
+    hand.zoom.select(Some(id("group:named:fugue")));
+    hand.waits();
+    let mut grounds = hand.shapes().iter().filter_map(|shape| match shape {
+        Shape::Rect(rect) if rect.fill == look::MAP && rect.rect.size() != PANE => {
+            Some(rect.rect)
+        }
+        _ => None,
+    });
+    let ground = grounds.next_back().unwrap();
+    let pressed = hand.clicks(ground.left_top() + vec2(3.0, 3.0));
+    assert_eq!(pressed.gone_into, Some(id("group:named:fugue")));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        failure_persistence: None,
+        ..ProptestConfig::with_cases(96)
+    })]
+
+    /// What a ray through the point meets first, or else the floor there.
+    #[test]
+    fn a_click_goes_into_what_is_seen_there(
+        packages in prop_oneof![1 => Just(vec![]), 4 => made()],
+        group in any::<prop::sample::Index>(),
+        level in 0..3_usize,
+        x in 0.0..100.0,
+        y in 0.0..60.0,
+        size in prop_oneof![0.1..0.34, 0.34..2.5],
+        taller in prop_oneof![Just(1.0), 1.0..15.0],
+        points in prop::collection::vec((0.0..580.0_f32, 0.0..600.0_f32), 8),
+    ) {
+        let world = with_taller_cubes(world(&packages), taller);
+        let group = group.get(&world.groups);
+        let on = match (level, group.files.first()) {
+            (0, _) => BlockId::system(),
+            (2, Some(file)) => file.thing.id.clone(),
+            _ => group.thing.id.clone(),
+        };
+        let camera = Camera { on, x, y, size };
+        let mut hand = hand(&world, camera.clone());
+        let covered: Vec<_> = hand.shapes().iter().filter_map(|shape| match shape {
+            Shape::Text(text) => Some(text.visual_bounding_rect().expand(6.0)),
+            Shape::Rect(rect) if rect.rect.size() != PANE => Some(rect.rect.expand(1.0)),
+            Shape::Circle(circle) => Some(circle.visual_bounding_rect()),
+            _ => None,
+        }).collect();
+        let (all, screen) = solids(&world, &camera, PANE);
+        let (closed, floors) = by_openness(&world, &all);
+        for (x, y) in points {
+            let at = pos2(x, y);
+            // Names and pins have tests of their own.
+            if covered.iter().any(|it| it.contains(at)) {
+                continue;
+            }
+            let Some(solid) = seen_at(at, (&[], &closed), &screen) else {
+                continue;
+            };
+            let floor = floors.iter().rev().find(|it| screen.is_on_ground(at, it));
+            let seen = solid.or(floor.copied()).map(|it| it.id.clone());
+            let here = floors.iter().rev().find(|it| screen.is_over(it));
+            let system = Some(BlockId::system());
+            let here = here.map(|it| it.id.clone()).or(system.clone());
+            let seen = seen.or_else(|| system.filter(|_| screen.is_on_system(at)));
+            let expected = seen.filter(|it| Some(it) != here.as_ref());
+            hand.zoom.look_from(camera.clone());
+            hand.waits();
+            let gone = hand.clicks_alone(at).gone_into;
+            prop_assert_eq!(gone, expected, "at {}", at);
+        }
+    }
+}
+
+/// The solids that stand on something open and are less than half open themselves, and the ones
+/// that are more, from the outermost on.
+fn by_openness<'a>(world: &World, all: &'a [Solid]) -> (Vec<&'a Solid>, Vec<&'a Solid>) {
+    let mut all = all.iter();
+    let (mut closed, mut floors) = (vec![], vec![]);
+    let mut add = |is_on_open: bool, solid: &'a Solid| {
+        let is_open = is_on_open && solid.size > 0.54;
+        if is_open {
+            floors.push(solid);
+        } else if is_on_open {
+            closed.push(solid);
+        }
+        is_open
+    };
+    for group in &world.groups {
+        let is_open = add(true, all.next().unwrap());
+        for file in &group.files {
+            let is_open = add(is_open, all.next().unwrap());
+            for _ in &file.functions {
+                add(is_open, all.next().unwrap());
+            }
+        }
+    }
+    (closed, floors)
+}
+
+/// Starts a move of more than half a second and lets some frames of it pass.
+fn under_way() -> Hand {
+    let mut hand = on_the_system();
+    let at = top_of(&hand, &OF_565, "group:named:antiphon");
+    hand.clicks(at);
+    (0..12).for_each(|_| hand.waits());
+    assert!(hand.zoom.is_moving());
+    hand
+}
+
+/// Where the map is after this and one more frame, and where it was before.
+fn stops_with(hand: &mut Hand, events: Vec<Event>) -> bool {
+    let before = hand.zoom.camera().clone();
+    hand.frame(events);
+    let during = hand.zoom.camera().clone();
+    hand.waits();
+    before == during && during == *hand.zoom.camera()
+}
+
+#[test]
+fn a_press_or_the_wheel_ends_a_move_where_it_is() {
+    let at = pos2(100.0, 500.0);
+    let over = Event::PointerMoved(at);
+    let mut hand = under_way();
+    hand.time += 0.3;
+    hand.frame(vec![over.clone()]);
+    assert!(hand.zoom.is_moving());
+    assert!(stops_with(&mut hand, vec![button(at, true)]));
+
+    let mut hand = under_way();
+    hand.frame(vec![over.clone()]);
+    let fingers = wheel(MouseWheelSource::Trackpad, vec2(0.0, 0.0));
+    assert!(!stops_with(&mut hand, vec![fingers]), "they only rest");
+    let turned = wheel(MouseWheelSource::Wheel, vec2(0.0, 1.0));
+    hand.frame(vec![turned]);
+    assert!(!hand.zoom.is_moving());
+    let mut hand = under_way();
+    hand.frame(vec![over, Event::Zoom(1.1)]);
+    assert!(!hand.zoom.is_moving());
+}
+
+/// The fingers are gone, and macOS goes on for a while.
+#[test]
+fn what_comes_after_the_fingers_are_lifted_ends_nothing() {
+    let mut hand = under_way();
+    hand.frame(vec![Event::PointerMoved(pos2(100.0, 500.0))]);
+    let rolls = wheel(MouseWheelSource::Momentum, vec2(0.0, 9.0));
+    assert!(!stops_with(&mut hand, vec![rolls]));
+    hand.arrives();
+    assert_eq!(*hand.zoom.camera(), on("group:named:antiphon"));
+}
+
+#[test]
+fn a_press_or_a_wheel_beside_the_map_ends_nothing() {
+    let mut hand = on_the_system();
+    hand.above = 30.0;
+    hand.waits();
+    hand.zoom.go_into(&id("group:named:antiphon"));
+    let above = pos2(200.0, 10.0);
+    hand.frame(vec![Event::PointerMoved(above)]);
+    hand.waits();
+    let turned = wheel(MouseWheelSource::Wheel, vec2(0.0, 9.0));
+    hand.frame(vec![button(above, true), turned]);
+    hand.frame(vec![button(above, false)]);
+    assert!(hand.zoom.is_moving());
+    // Nor does a key while something else has the focus.
+    hand.types(Key::Escape);
+    assert!(hand.zoom.is_moving());
+}
+
+/// Goes in once, whether or not the move is over when the second click comes.
+#[test]
+fn a_double_click_is_one_click() {
+    for (reduced, clicks) in [(false, 2), (true, 2), (false, 3), (true, 3)] {
+        let mut hand = on_the_system();
+        hand.zoom.reduce_motion(reduced);
+        let at = top_of(&hand, &OF_565, COUNTERPOINT);
+        for _ in 0..clicks {
+            hand.clicks(at);
+            hand.waits();
+        }
+        hand.arrives();
+        assert_eq!(*hand.zoom.camera(), on(COUNTERPOINT), "{reduced} {clicks}");
+    }
+    // All of it in one slow frame.
+    let mut hand = on_the_system();
+    let at = top_of(&hand, &OF_565, COUNTERPOINT);
+    hand.frame(vec![Event::PointerMoved(at)]);
+    let twice = [true, false, true, false].map(|is_down| button(at, is_down));
+    hand.frame(twice.into());
+    hand.arrives();
+    assert_eq!(*hand.zoom.camera(), on(COUNTERPOINT));
+}
+
+#[test]
+fn a_press_that_is_no_double_click_ends_the_move() {
+    for (later, by, ends) in [
+        (0.25, 0.0, false),
+        (0.25, 5.0, false),
+        (0.25, 7.0, true),
+        (0.35, 0.0, true),
+    ] {
+        let mut hand = on_the_system();
+        let far = "group:named:antiphon";
+        let at = top_of(&hand, &OF_565, far);
+        hand.clicks(at);
+        hand.waits();
+        hand.time += later - 2.0 * FRAME;
+        let at = at + vec2(by, 0.0);
+        hand.frame(vec![Event::PointerMoved(at), button(at, true)]);
+        assert_eq!(hand.zoom.is_moving(), !ends, "{later} {by}");
+    }
+}
+
+#[test]
+fn with_less_motion_it_is_there_in_the_next_frame() {
+    let mut hand = on_the_system();
+    hand.zoom.reduce_motion(true);
+    let at = top_of(&hand, &OF_565, COUNTERPOINT);
+    hand.clicks(at);
+    assert_eq!(*hand.zoom.camera(), on(COUNTERPOINT));
+    assert!(!hand.zoom.is_moving());
+    // Also if it is asked for on the way.
+    let mut hand = under_way();
+    hand.zoom.reduce_motion(true);
+    hand.waits();
+    assert_eq!(*hand.zoom.camera(), on("group:named:antiphon"));
+}
+
+/// Or a window that draws only when it is asked to would stop on the way.
+#[test]
+fn a_moving_map_asks_for_the_next_frame_and_a_still_one_does_not() {
+    let mut hand = under_way();
+    let mut frames = 0;
+    while hand.zoom.is_moving() {
+        assert!(hand.asks_again());
+        hand.waits();
+        frames += 1;
+    }
+    assert!(frames > 5);
+    (0..5).for_each(|_| hand.waits());
+    assert!(!hand.asks_again());
+}
+
+/// Two applications on both sides of the System, and a File in one from the other's front.
+#[test]
+fn a_move_is_as_long_as_its_path_and_has_no_jumps() {
+    let mut hand = on_the_system();
+    hand.zoom.look_from(on("group:named:fermata"));
+    hand.zoom.go_into(&id(&calls()));
+    hand.waits();
+    let (all, _) = solids(&OF_565, hand.zoom.camera(), PANE);
+    assert!(all.len() > 100);
+    // The size of the System from frame to frame: out first, and then in.
+    let system = |hand: &Hand| {
+        let (all, _) = solids(&OF_565, hand.zoom.camera(), PANE);
+        all[0].size
+    };
+    let mut sizes = vec![system(&hand)];
+    let start = hand.time;
+    while hand.zoom.is_moving() {
+        hand.waits();
+        sizes.push(system(&hand));
+    }
+    let took = hand.time - start;
+    assert!((0.35..=2.2 + 2.0 * FRAME).contains(&took), "{took}");
+    let lowest = sizes.iter().copied().fold(f64::INFINITY, f64::min);
+    assert!(lowest < 0.7 * sizes[0], "it goes out, to {lowest}");
+    assert!(sizes.windows(2).all(|two| (two[1] / two[0]).ln().abs() < 0.35));
+    assert_eq!(*hand.zoom.camera(), on(&calls()));
+}
+
+#[test]
+fn what_the_world_lacks_is_not_gone_into() {
+    let mut hand = on_the_system();
+    hand.zoom.go_into(&id("group:named:nobody"));
+    hand.waits();
+    assert!(!hand.zoom.is_moving());
+    assert_eq!(*hand.zoom.camera(), on("system:"));
+}
+
+/// The window asks for it by itself, and `show` tells only what the reader did.
+#[test]
+fn a_move_from_outside_is_not_told_back() {
+    let mut hand = on_the_system();
+    hand.zoom.select(Some(id("group:named:fugue")));
+    hand.zoom.go_into(&id(COUNTERPOINT));
+    assert_eq!(hand.frame(vec![]), Pressed::default());
+    assert_eq!(hand.zoom.selected(), None);
+    hand.arrives();
+    assert_eq!(*hand.zoom.camera(), on(COUNTERPOINT));
+}
+
+/// The ids and the words of what a reader hears.
+fn told(hand: &Hand) -> Vec<(egui::accesskit::NodeId, String)> {
+    let nodes = hand.tree().nodes.iter();
+    let words = nodes.filter_map(|(id, node)| {
+        let words = node.value().or(node.label())?;
+        Some((*id, words.to_owned()))
+    });
+    words.collect()
+}
+
+/// By its place in the list the third thing of one floor would be the third of the next.
+#[test]
+fn a_reader_knows_a_thing_by_the_thing() {
+    let mut hand = on_the_system();
+    let before = told(&hand);
+    hand.zoom.look_from(on(COUNTERPOINT));
+    hand.waits();
+    let after = told(&hand);
+    let mut same = before.iter().filter(|one| {
+        let its = after.iter().find(|other| other.0 == one.0);
+        its.is_some()
+    });
+    // The list itself and the text of where you are.
+    let same: Vec<_> = same.by_ref().map(|(_, words)| words.as_str()).collect();
+    assert_eq!(same.len(), 2, "{same:?}");
+    assert!(same.contains(&"Map") && same.contains(&"You are in Polyphony"));
+
+    // The same things in another order are the same things.
+    let mut turned = OF_565.clone();
+    Arc::make_mut(&mut turned).groups.reverse();
+    let other = told(&Hand::on(zoom(&turned, on("system:"), Side::Head), PANE));
+    assert_eq!(before.len(), other.len());
+    assert!(before.iter().all(|one| other.contains(one)));
+}
+
+/// And not of each floor on the way.
+#[test]
+fn during_a_move_a_reader_hears_of_its_end() {
+    let mut hand = on_the_system();
+    hand.zoom.look_from(on("group:named:fermata"));
+    hand.zoom.go_into(&id(&calls()));
+    for _ in 0..20 {
+        hand.waits();
+        assert!(hand.zoom.is_moving());
+        let is_told = told(&hand)
+            .iter()
+            .any(|(_, words)| words == "You are in Polyphony › Counterpoint › calls.rs");
+        assert!(is_told);
+    }
+}

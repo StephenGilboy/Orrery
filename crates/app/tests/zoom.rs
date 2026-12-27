@@ -5,6 +5,10 @@
 mod by_hand;
 #[path = "zoom/empty.rs"]
 mod empty;
+#[path = "zoom/hand.rs"]
+mod hand;
+#[path = "zoom/in_and_out.rs"]
+mod in_and_out;
 #[path = "zoom/names.rs"]
 mod names;
 #[path = "zoom/pins.rs"]
@@ -18,7 +22,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use app::look;
-use app::zoom::{Camera, Zoom};
+use app::zoom::{Camera, Pressed, Zoom};
 use by_hand::{Solid, solids};
 use core_rules::model::GroupKind;
 use core_rules::world::World;

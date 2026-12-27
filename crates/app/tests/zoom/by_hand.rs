@@ -138,6 +138,27 @@ impl Screen {
             .all(|axis| (ground[0][*axis]..=ground[2][*axis]).contains(&self.camera[*axis]))
     }
 
+    /// The place on the System's floor that is seen at this point if nothing stands there.
+    pub fn floor_at(&self, point: Pos2) -> [f64; 2] {
+        let front = (f64::from(point.y) - self.middle[1]) / 0.8 / self.scale;
+        let right = (f64::from(point.x) - self.middle[0]) / self.scale + 0.2 * front;
+        [self.camera[0] + right, self.camera[1] + front]
+    }
+
+    /// Whether this point is on the ground of a solid.
+    pub fn is_on_ground(&self, point: Pos2, solid: &Solid) -> bool {
+        let (ground, at) = (solid.with_all_corners().outline, self.floor_at(point));
+        [0, 1]
+            .iter()
+            .all(|axis| (ground[0][*axis]..=ground[2][*axis]).contains(&at[*axis]))
+    }
+
+    /// And whether it is on the System's floor.
+    pub fn is_on_system(&self, point: Pos2) -> bool {
+        let [x, y] = self.floor_at(point);
+        (0.0..=100.0).contains(&x) && (0.0..=60.0).contains(&y)
+    }
+
     /// Whether some of a solid may be in a pane of this size.
     pub fn shows(&self, solid: &Solid, pane: Vec2) -> bool {
         let low = solid.outline.iter().map(|corner| self.at(*corner, 0.0));
