@@ -115,6 +115,17 @@ impl Zoom {
                 }
                 Event::Zoom(times) if is_over => self.zoomed(times.into(), pointer, pane),
                 Event::Key {
+                    key: Key::Space,
+                    pressed: true,
+                    repeat,
+                    modifiers,
+                    ..
+                } if has_focus && !held(modifiers) => {
+                    if !repeat {
+                        pressed.switched.extend(self.function_named());
+                    }
+                }
+                Event::Key {
                     key,
                     pressed: true,
                     modifiers,
@@ -310,6 +321,15 @@ impl Zoom {
             Key::ArrowDown => self.selects_next(Arrow::Front, pane, pressed),
             _ => {}
         }
+    }
+
+    /// What the words below the map are about, if it is a Function.
+    fn function_named(&self) -> Option<BlockId> {
+        let named = self.named()?;
+        let stands = things::way_to(&self.world, &named)?.pop();
+        stands
+            .is_some_and(|it| matches!(it, Stands::Function(_)))
+            .then_some(named)
     }
 
     fn go_to_as_pressed(&mut self, id: &BlockId, pressed: &mut Pressed) {

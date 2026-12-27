@@ -11,6 +11,7 @@ pub(crate) mod draw;
 mod explanation;
 pub(crate) mod letters;
 mod marks;
+mod on_map;
 mod place;
 mod rows;
 pub(crate) mod scroll;
@@ -18,6 +19,7 @@ mod steps;
 pub(crate) mod words;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
@@ -32,6 +34,7 @@ use choice::Choice;
 use diff::Pressed;
 use explanation::Explanation;
 use letters::Letters;
+use on_map::Folded;
 use place::Kept;
 use scroll::Scroll;
 
@@ -82,6 +85,7 @@ pub struct Panes {
     fonts: Fonts,
     steps: StepsPane,
     diff: DiffPane,
+    folded: Folded,
     about: About,
 }
 
@@ -232,6 +236,7 @@ impl Panes {
         };
         Self {
             about: About::new(&state),
+            folded: Folded::of(&state, diff.choice.folded()),
             state,
             is_waiting: false,
             going: None,
@@ -312,6 +317,16 @@ impl Panes {
     /// The changes of the current Step that are folded, also those of a folded File.
     pub fn folded(&self) -> &BTreeSet<BlockId> {
         self.diff.choice.folded()
+    }
+
+    /// The things on the map in which all that the current Step changed is folded. The same one is
+    /// given until they can be others.
+    pub fn folded_things(&mut self) -> Arc<BTreeSet<BlockId>> {
+        let changes = self.diff.choice.folded();
+        if !self.folded.is_of(&self.state, changes) {
+            self.folded = Folded::of(&self.state, changes);
+        }
+        self.folded.things()
     }
 
     /// Folds this change of the current Step, or opens it and its File. The diff goes on to where

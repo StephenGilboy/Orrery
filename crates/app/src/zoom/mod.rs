@@ -57,6 +57,10 @@ pub struct Pressed {
     pub is_out: bool,
     /// The thing that a key selected.
     pub selected: Option<BlockId>,
+    /// The Function that Space was pressed on, once for each press (D-158): the selected one, or
+    /// the one you are in or are going to. Whether its change can be folded is for the caller to
+    /// say.
+    pub switched: Vec<BlockId>,
 }
 
 /// A move, and when it began, once that is known.
@@ -277,7 +281,7 @@ impl Zoom {
     /// Beside a File or a Function that changed in another Step stands a button for going to that
     /// Step. It gives the thing when it is pressed, and the map takes the focus.
     pub fn show_below(&mut self, ui: &mut Ui, left_out: &BTreeSet<BlockId>) -> Option<BlockId> {
-        let named = self.selected.clone().or_else(|| self.going_or_here())?;
+        let named = self.named()?;
         let stands = things::way_to(&self.world, &named)?.pop();
         let pins = Pins {
             current: self.step,
@@ -297,6 +301,12 @@ impl Zoom {
         let is_pressed = below::show(ui, &line, elsewhere.copied());
         self.takes_focus |= is_pressed;
         is_pressed.then_some(named)
+    }
+
+    /// The thing that the words below the map are about: the selected one, or else the one you are
+    /// in or are going to.
+    fn named(&self) -> Option<BlockId> {
+        self.selected.clone().or_else(|| self.going_or_here())
     }
 
     /// The thing under the pointer. None while anything moves.
