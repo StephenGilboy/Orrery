@@ -14,7 +14,7 @@ paths:
   - "crates/app/src/panels/**"
   - "crates/app/tests/**"
   - development/design/pull-request-view.md
-depends_on: [CORE-0004, APP-0018]
+depends_on: [CORE-0016, APP-0018]
 decisions: [D-49, D-50, D-82, D-95, D-112, D-126, D-156]
 blocked_by_oq: []
 acceptance:
@@ -43,7 +43,7 @@ A Step's mark says that you understood it with the explanation that stood beside
 ## Notes
 - Nothing new is stored. The order of the events tells it, and the store keeps that order when it replaces an event of the same subject (`ORDER BY id`, and a new row for each). A test that folds all events and one that folds what the store keeps have to agree.
 - `WalkStep` is built only in `core::walk`, so a new field breaks no test elsewhere.
-- CORE-0016 and APP-0027 change the same files in `core::walk` and `app::panels`, and can't be built beside this one (D-41). Which comes first doesn't matter. Annotations come with their Narration in one event, so they need no rule of their own here.
+- It comes right after CORE-0016, which changes the same files in `core::walk` and `app::panels`. APP-0027 does too, and can't be built beside this one (D-41). Annotations come with their Narration in one event, so they need no rule of their own here.
 - `Row::draw` in `panels/steps.rs` cuts the words before the counts if there is no room, so in a narrow one `New explanation: ` can lose its end. The frame and the screen reader still have all of it. Today it draws words there only for a Step with a Package, so those of tests and paper trail are a new case.
 - An explanation can arrive just before you press Understood. The mark is then the newer one, though you may not have read the text. For a Marker that moves then, D-106 counts what was drawn before the press. The plan says whether an explanation needs the same.
 - What the tools say of it is MCP-0008's.

@@ -4,7 +4,7 @@ context: mcp
 epic: MCP
 title: Claude is told what the window tells you
 type: security
-wave: 22
+wave: 24
 branch: story/MCP-0008-what-claude-is-told
 model_tier: mid
 paths:
@@ -13,7 +13,7 @@ paths:
   - "crates/service/tests/**"
   - "development/rehearsal/**"
   - "development/threat-model.md"
-depends_on: [CORE-0018, MCP-0003, APP-0016]
+depends_on: [CORE-0018, MCP-0006, APP-0016]
 decisions: [D-20, D-53, D-96, D-99, D-126, D-128, D-143, D-156]
 blocked_by_oq: []
 acceptance:
@@ -46,7 +46,7 @@ In `service::socket`: `StepState` says whether its Narration is newer than the m
 - When all changed lines are there is what the window asks too: `is_missing` and `is_unshown` in `crates/app/src/panels/rows.rs`, and D-143 for a File that was only moved, got another mode or is empty.
 - `development/rehearsal/rehearse.py` knows the records of today, in `steps_of`, `STEPS_TEXT` and `files_of_step`, and has to learn the new ones.
 - `content.rs`, `log.rs`, `server/main.rs` and `server/security.rs` in `crates/mcp/tests` hold the records of the problems. What they guard, that text from the Repository can't pass for a record, is still held for the records that stay.
-- MCP-0006 changes the same tools and `set_narration`'s description too, from `Where to look` on, and SVC-0012 the same files of the socket. Neither can be built beside this one (D-41). Which comes first doesn't matter: D-154 and D-156 change different sentences.
+- It comes after MCP-0006, which changes the same tools and `set_narration`'s description from `Where to look` on, and SVC-0012, which changes the same files of the socket. D-154 and D-156 change different sentences.
 - The names that the window shows for `(root)` and the others come from the Package, as in `Content::package`.
 
 ## Out of scope

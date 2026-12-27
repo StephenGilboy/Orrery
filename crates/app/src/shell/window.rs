@@ -9,7 +9,7 @@ use service::steps::StepNumber;
 use super::bar::{self, Facts};
 use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
 use crate::panels::{Panes, draw};
-use crate::strata::{CurrentStep, Strata};
+use crate::strata::{CurrentStep, Pressed, Strata};
 
 /// How wide the steps are at the most, and how much of a narrow window they take.
 const STEPS: f32 = 420.0;
@@ -156,18 +156,22 @@ fn show_map_and_diff(
     let pressed = window
         .map
         .show(&mut pane(ui, map, "map"), window.panes.folded());
-    if !pressed.switched.is_empty() {
-        for change in &pressed.switched {
-            window.panes.switch(change);
-        }
-        // The map is drawn already.
-        ui.ctx().request_repaint();
+    // The map takes a click before the keys of the same frame.
+    if let Some(block) = &pressed.clicked {
+        window.panes.open(block);
+    }
+    for change in &pressed.switched {
+        window.panes.switch(change);
     }
     if let Some(block) = &pressed.selected {
         window.panes.select(block);
     }
     if let Some(block) = &pressed.activated {
         window.panes.go_to(block, ask);
+    }
+    if pressed != Pressed::default() {
+        // The map is drawn already, and a press can have opened or folded something on it.
+        ui.ctx().request_repaint();
     }
     let selected = window.map.selected();
     let mut place = pane(ui, diff, "diff");

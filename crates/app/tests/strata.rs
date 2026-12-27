@@ -27,6 +27,7 @@ const PANE: [f32; 2] = [580.0, 840.0];
 struct Shown {
     strata: Strata,
     folded: BTreeSet<BlockId>,
+    clicked: Vec<BlockId>,
     activated: Vec<BlockId>,
     switched: Vec<BlockId>,
 }
@@ -88,6 +89,7 @@ fn window_at(scene: Scene, step: CurrentStep, size: [f32; 2], pixels_per_point: 
             Shown {
                 strata: Strata::new(scene, step),
                 folded: BTreeSet::new(),
+                clicked: vec![],
                 activated: vec![],
                 switched: vec![],
             },
@@ -104,6 +106,7 @@ fn in_all_of_the_window(ui: &mut egui::Ui, shown: &mut Shown) {
     ui.scope_builder(egui::UiBuilder::new().max_rect(all), |ui| {
         ui.set_clip_rect(all);
         let pressed = shown.strata.show(ui, &shown.folded);
+        shown.clicked.extend(pressed.clicked);
         shown.activated.extend(pressed.activated);
         shown.switched.extend(pressed.switched);
     });
@@ -1984,10 +1987,30 @@ mod the_selection {
         assert!(window.map().accesskit_node().is_focused_in_tree());
         assert_eq!(window.harness.state().activated, []);
 
-        let before = window.selected();
+        let before = (window.selected(), window.harness.state().clicked.clone());
         window.click(egui::pos2(300.0, 800.0), 2);
-        assert_eq!(window.selected(), before);
+        let after = (window.selected(), window.harness.state().clicked.clone());
+        assert_eq!(after, before);
         assert_eq!(window.harness.state().activated, []);
+    }
+
+    /// Also if it was selected before. A key that selects is no click, and neither is Return.
+    #[test]
+    fn a_click_gives_its_block_and_a_key_gives_none() {
+        let mut window = at_calls();
+        for key in [Key::PageDown, Key::ArrowRight, Key::Enter, Key::Space] {
+            window.press(key);
+        }
+        assert_eq!(window.harness.state().clicked, []);
+        let routed = window.harness.state().strata.selected().cloned().unwrap();
+        let at = window.place_of(&window.selected());
+        for count in 1..=3 {
+            // Quick clicks are one choice, whether there are two or three.
+            window.click(at, count);
+            let expected = vec![routed.clone(); count];
+            assert_eq!(window.harness.state().clicked, expected);
+            window.harness.run_steps(40);
+        }
     }
 
     #[test]
@@ -2006,6 +2029,10 @@ mod the_selection {
         window.harness.run();
         let words = "claims_for_routed, its code changed, in this step";
         assert_eq!(window.selected(), words);
+        // The one that was clicked is still told, and not the one beside it.
+        let shown = window.harness.state();
+        assert_eq!(shown.clicked.len(), 1);
+        assert_ne!(shown.clicked.first(), shown.strata.selected());
     }
 
     #[test]

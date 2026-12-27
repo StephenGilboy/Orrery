@@ -25,6 +25,7 @@ The story files are what counts. They were cut from the drafts in `development/p
 | [APP-0016](../stories/APP-0016-problems-where-they-matter.md) | Problems only where they matter | APP-0015 |
 | [APP-0017](../stories/APP-0017-files-and-functions-you-can-tell-apart.md) | Files and functions that you can tell apart | APP-0016 |
 | [APP-0018](../stories/APP-0018-fold-the-changes.md) | Fold the changes | APP-0017 |
+| [APP-0026](../stories/APP-0026-a-click-opens-what-is-folded.md) | A click on the map opens what is folded | APP-0018 |
 
 ## Later chunks
 
@@ -40,8 +41,11 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [APP-0022](../stories/APP-0022-the-code-of-where-you-are.md) | The code of the Function you are in, changed or not | APP-0021 |
 | [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols of the steps inside a Function | APP-0025, SVC-0009 |
 | [APP-0023](../stories/APP-0023-into-a-function.md) | From the map into a Function and its steps | APP-0013, APP-0021 |
-| [APP-0024](../stories/APP-0024-the-tour-on-the-map.md) | Claude moves the map, and leaves a Tour | APP-0022, APP-0023, SVC-0011 |
+| [APP-0024](../stories/APP-0024-the-tour-on-the-map.md) | Claude moves the map, and leaves a Tour | APP-0022, APP-0023, APP-0028, SVC-0011 |
 | [APP-0025](../stories/APP-0025-the-zoom-in-words.md) | The zoom in words, and floors with nothing on them | APP-0019 |
+| [APP-0027](../stories/APP-0027-go-through-the-code.md) | From an explanation through its code, a few lines at a time. Needs nothing of the new map | APP-0018, SVC-0012 |
+| [APP-0028](../stories/APP-0028-annotations-on-the-new-map.md) | The new map goes along | APP-0022, APP-0023, APP-0027 |
+| [APP-0029](../stories/APP-0029-ask-about-the-lines.md) | You ask about the lines you select, and the answer stands there. Needs nothing of the new map; when it is built is Stephen's (D-155) | APP-0027, SVC-0013 |
 
 ### After the gate of Zoom 1: notes beside the code
 
