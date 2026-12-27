@@ -171,9 +171,8 @@ fn floor(world: &World, camera: &Camera, thing: &str, pane: Vec2) -> [Pos2; 4] {
 /// How far inside of an outline a point is, at least.
 fn inside(outline: &[Pos2; 4], point: Pos2) -> f32 {
     let sides = (0..4).map(|at| (outline[at], outline[(at + 1) % 4]));
-    let far = sides.map(|(from, to)| (to - from).normalized().rot90().dot(point - from));
-    far.map(|it| it.abs() * it.signum() * -1.0)
-        .fold(f32::INFINITY, f32::min)
+    let far = sides.map(|(from, to)| (to - from).normalized().rot90().dot(from - point));
+    far.fold(f32::INFINITY, f32::min)
 }
 
 /// In front of the whole floor its middle is that of the floor.
@@ -292,6 +291,13 @@ fn it_has_the_room_that_its_floor_gives() {
     let (rows, size) = found[2].unwrap();
     assert!(rows == 3 && (10.0..13.0).contains(&size), "{found:?}");
     assert_eq!(found[3], None);
+    // From so near all of this pane is floor, and there is room for many rows, but not in three.
+    let near = |world: &_, on: Camera| {
+        let camera = Camera { size: 8.0, ..on };
+        lines_at(world, camera, vec2(100.0, 600.0))
+    };
+    assert_eq!(near(&world, on("group:alone:app")).len(), 0);
+    assert_eq!(near(&OF_565, on(GLOSSARY)).len(), 1);
 }
 
 /// It comes with the names inside: from a size of 0.54 on, and all of it at 0.74.
@@ -303,17 +309,13 @@ fn it_comes_while_the_thing_opens() {
             ..on(GLOSSARY)
         };
         let lines = lines_at(&OF_565, camera, PANE);
-        lines.first().map_or(0.0, |line| line.there)
+        lines.first().map(|line| line.there)
     };
-    // How open it is: 0.5, then 0.71825 at 0.6, twice that less 1 being there.
-    for (size, there) in [
-        (0.5, 0.0),
-        (0.54, 0.0),
-        (0.6, 0.43650),
-        (0.74, 1.0),
-        (1.0, 1.0),
-    ] {
-        assert!((at(size) - there).abs() < 0.01, "{size}: {}", at(size));
+    assert_eq!([0.44, 0.5, 0.53].map(at), [None; 3]);
+    // How open it is at 0.6: 0.71825, and twice that less 1 is there.
+    for (size, there) in [(0.6, 0.43650), (0.74, 1.0), (1.0, 1.0)] {
+        let its = at(size).unwrap();
+        assert!((its - there).abs() < 0.01, "{size}: {its}");
     }
 }
 
@@ -344,4 +346,53 @@ fn a_document_says_that_no_function_is_drawn() {
 fn a_system_without_groups_is_a_floor_with_a_line() {
     let camera = Camera::in_front_of(BlockId::system());
     assert_matches_stored(zoom(&nothing(), camera, Side::Head), "nothing");
+}
+
+/// The table of `development/design/pull-request-view.md`.
+#[test]
+fn the_design_page_has_the_words() {
+    let page = include_str!("../../../../development/design/pull-request-view.md");
+    let counts = [(0, 0), (12, 0), (0, 3), (12, 3)];
+    let groups =
+        counts.map(|(tests, others)| said(&without_files(tests, others), "group:alone:app"));
+    let files = [0, 12].map(|count| said(&with_same_tests(count), "file:app/tests/all.rs"));
+    let system = said(&nothing(), "system:");
+    let function = said(&EDITED, "function:app/src/both.rs//changes");
+    for words in groups.iter().chain(&files).chain([&system, &function]) {
+        assert!(page.contains(&format!("`{words}`")), "the page has {words}");
+    }
+}
+
+/// The line gets room before the names. By hand a small sheet stands right behind a large one here,
+/// closer than the Core puts them, so that its name would hang over what is in view of that floor.
+#[test]
+fn it_comes_before_the_names_of_others() {
+    let mut world = names::with_small_sheets();
+    let files = &mut Arc::make_mut(&mut world).groups[0].files;
+    let large = files
+        .iter()
+        .find(|it| it.path.as_str().ends_with("large0.rs"));
+    let large = large.unwrap().thing.clone();
+    let small = &mut files[0].thing.place;
+    small.x = large.place.x + 1.0;
+    small.y = large.place.y - small.depth;
+    let seen = |y: f64| {
+        let on = large.id.clone();
+        let camera = Camera {
+            on,
+            x: 50.0,
+            y,
+            size: 0.62,
+        };
+        let shapes = shapes(&mut zoom(&world, camera, Side::Head), PANE);
+        let mut names = names::rows(&shapes);
+        names.retain(|name| name.text.contains("small0"));
+        (lines(&shapes).len(), names.len())
+    };
+    // The back edge is in the middle of the pane, and then near its lower end.
+    assert_eq!(seen(0.0).1, 1);
+    let unit = 0.94 * f64::from(PANE.x) / 112.0 * 0.62 * 0.97;
+    let up = (f64::from(PANE.y) / 2.0 - 34.0) / 0.8 / unit;
+    // Its line and that of the large sheet beside it.
+    assert_eq!(seen(-up), (2, 0));
 }
