@@ -181,6 +181,8 @@ impl Zoom {
         if by == Vec2::ZERO {
             return;
         }
+        // Also a wheel that is only turned sideways, which zooms nothing.
+        self.moving = None;
         match source {
             MouseWheelSource::Trackpad | MouseWheelSource::Momentum => {
                 self.by_hand(pane, |world, camera, pane| {

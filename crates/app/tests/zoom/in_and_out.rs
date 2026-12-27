@@ -546,7 +546,9 @@ fn a_press_or_the_wheel_ends_a_move_where_it_is() {
     assert!(!hand.zoom.is_moving());
     let fingers = wheel(MouseWheelSource::Trackpad, vec2(1.0, 0.0));
     let other = button_of(PointerButton::Secondary, at, true);
-    for event in [fingers, Event::Zoom(1.1), Event::Zoom(0.9), other] {
+    // It zooms nothing.
+    let sideways = wheel(MouseWheelSource::Wheel, vec2(30.0, 0.0));
+    for event in [fingers, sideways, Event::Zoom(1.1), Event::Zoom(0.9), other] {
         let mut hand = under_way();
         hand.time += 0.3;
         hand.frame(vec![over.clone(), event.clone()]);
@@ -846,6 +848,22 @@ enum Done {
     Resizes(f32, f32),
 }
 
+/// The camera's numbers are finite, and some of the System's floor is in the pane.
+fn is_in_view(hand: &Hand, world: &World) -> Result<(), TestCaseError> {
+    let camera = hand.zoom.camera();
+    let numbers = [camera.x, camera.y, camera.size];
+    prop_assert!(numbers.iter().all(|it| it.is_finite()), "{camera:?}");
+    prop_assert!(camera.size > 0.0);
+    // In a pane without room for the map there is nothing to see.
+    if hand.pane.y > 41.0 {
+        let (_, screen) = solids(world, camera, hand.pane);
+        let room = (hand.pane / 4.0).min(Vec2::splat(40.0));
+        let pane = Rect::from_min_size(Pos2::ZERO, hand.pane);
+        prop_assert!(screen.shows_system(pane.shrink2(room)), "{camera:?}");
+    }
+    Ok(())
+}
+
 fn done() -> impl Strategy<Value = Done> {
     let part = || 0.0..1.0_f32;
     let side = || prop_oneof![1.0..60.0_f32, 60.0..1500.0_f32];
@@ -909,24 +927,22 @@ proptest! {
                 }
                 Done::Turns(source, x, y) => drop(hand.frame(vec![wheel(source, vec2(x, y))])),
                 Done::Pinches(times) => drop(hand.frame(vec![Event::Zoom(times)])),
-                Done::Waits(frames) => (0..frames).for_each(|_| hand.waits()),
+                // Also on the way, but not in each frame, for the time it takes.
+                Done::Waits(frames) => {
+                    for frame in 0..frames {
+                        hand.waits();
+                        if frame % 6 == 0 {
+                            is_in_view(&hand, &world)?;
+                        }
+                    }
+                }
                 Done::Resizes(x, y) => {
                     // egui gives no parts of points.
                     hand.pane = vec2(x, y).round();
                     hand.waits();
                 }
             }
-            let camera = hand.zoom.camera();
-            let numbers = [camera.x, camera.y, camera.size];
-            prop_assert!(numbers.iter().all(|it| it.is_finite()), "{camera:?}");
-            prop_assert!(camera.size > 0.0);
-            // In a pane without room for the map there is nothing to see.
-            if hand.pane.y > 41.0 {
-                let (_, screen) = solids(&world, camera, hand.pane);
-                let room = (hand.pane / 4.0).min(Vec2::splat(40.0));
-                let pane = Rect::from_min_size(Pos2::ZERO, hand.pane);
-                prop_assert!(screen.shows_system(pane.shrink2(room)), "{camera:?}");
-            }
+            is_in_view(&hand, &world)?;
         }
     }
 }

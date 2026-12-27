@@ -149,6 +149,15 @@ fn another_button_changes_nothing_of_a_drag() {
     hand.frame(vec![other(at, true)]);
     assert!(!hand.zoom.is_moving());
 
+    // Nor is it after one.
+    hand.time += 1.0;
+    hand.zoom.look_from(on("system:"));
+    hand.clicks(at);
+    hand.clicks(at);
+    assert!(hand.zoom.is_moving());
+    hand.frame(vec![other(at, true)]);
+    assert!(!hand.zoom.is_moving());
+
     // Nor does it drag by itself.
     let mut hand = on_the_system();
     let from = pos2(100.0, 500.0);
@@ -365,6 +374,35 @@ fn a_drag_out_of_sight_goes_straight_back_as_far_as_it_takes() {
         assert!(back.dot(way) > 0.0, "{by}");
         let beside = (back.x * way.y - back.y * way.x) / way.length();
         assert!(beside.abs() < 0.5, "{by}: {beside}");
+    }
+}
+
+/// The path is that to a place, whatever the pane is, and doesn't know that it got smaller.
+#[test]
+fn a_move_keeps_some_of_the_system_in_a_pane_that_got_smaller() {
+    for (pane, by) in [
+        (vec2(120.0, 600.0), vec2(490.0, 0.0)),
+        (vec2(580.0, 90.0), vec2(0.0, 500.0)),
+    ] {
+        let camera = Camera {
+            size: 0.7,
+            ..on("system:")
+        };
+        let mut hand = hand(&OF_565, camera);
+        let from = pos2(290.0, 300.0) - by / 2.0;
+        hand.presses(from);
+        hand.lets_go(from + by);
+        hand.zoom.go_into(&id(COUNTERPOINT));
+        (0..5).for_each(|_| hand.waits());
+        hand.pane = pane;
+        while hand.zoom.is_moving() {
+            hand.waits();
+            assert!(
+                screen(&hand, &OF_565).shows_system(room(pane)),
+                "{pane} {by}"
+            );
+        }
+        assert_eq!(*hand.zoom.camera(), on(COUNTERPOINT));
     }
 }
 
