@@ -7,10 +7,11 @@ use service::api::StepNumber;
 use service::api::queries::Side;
 use service::world::{Area, BlockId, Changed, FLOOR_DEPTH, FLOOR_WIDTH, Place, Presence, World};
 
-use super::camera::{Camera, Lie, Pane, Point, openness, rounded};
+use super::camera::{Lie, Pane, Point, openness, rounded};
+use super::here::Way;
 use super::names::{Named, Of};
 use super::pins::{Pin, Pins};
-use super::things::{Stands, on_the_system, way_to};
+use super::things::{Stands, on_the_system};
 use super::{looks, outline, words};
 use crate::look;
 use crate::look::pictures::Picture;
@@ -112,21 +113,18 @@ pub(super) struct Empty {
     pub(super) there: f64,
 }
 
-/// Everything there is at this place of the camera. Nothing if the World lacks what it is in.
+/// Everything there is on the way to the camera and beside it.
 pub(super) fn scene<'a>(
     world: &'a World,
-    camera: &Camera,
+    way: &'a Way<'a>,
     side: Side,
     selected: Option<&'a BlockId>,
     pins: Pins<'a>,
     pane: &'a Pane,
-) -> Option<Scene<'a>> {
-    let way = way_to(world, &camera.on)?;
-    let places: Vec<_> = way.iter().map(|stands| stands.thing().place).collect();
+) -> Scene<'a> {
     let mut drawing = Drawing {
         pane,
         side,
-        lies: Lie::all(pane, &places, camera),
         way,
         id: selected,
         pins,
@@ -136,7 +134,7 @@ pub(super) fn scene<'a>(
         solids: vec![],
         empty: vec![],
     };
-    let lie = drawing.lies[0];
+    let lie = way.system();
     let all = Place {
         x: 0.0,
         y: 0.0,
@@ -158,13 +156,13 @@ pub(super) fn scene<'a>(
     drawing.say_if_empty(lie, all, &on, None, there);
     drawing.floor(lie, Some(0), on, &[], there);
     drawing.pin_at_floor(lie, all, &BlockId::system(), &world.steps, 1.0);
-    Some(Scene {
+    Scene {
         pieces: drawing.pieces,
         named: drawing.named,
         selected: drawing.selected,
         solids: drawing.solids,
         empty: drawing.empty,
-    })
+    }
 }
 
 /// How much of what stands on a floor is there, and how much of its names.
@@ -185,8 +183,7 @@ struct Drawing<'a> {
     pane: &'a Pane,
     side: Side,
     /// The things that the camera is in, and how the floors on the way to it lie.
-    way: Vec<Stands<'a>>,
-    lies: Vec<Lie>,
+    way: &'a Way<'a>,
     /// Of the selected thing.
     id: Option<&'a BlockId>,
     pins: Pins<'a>,
@@ -341,12 +338,7 @@ impl<'a> Drawing<'a> {
         if there.things <= 0.0 {
             return;
         }
-        // On the way to the camera the floors are worked out from its own, and exact.
-        let on_the_way = depth.and_then(|depth| Some((depth, self.way.get(depth)?)));
-        let on_the_way = on_the_way.filter(|(_, way)| way.thing().id == thing.id);
-        let next = on_the_way.map(|(depth, _)| depth + 1);
-        let known = next.and_then(|depth| self.lies.get(depth).copied());
-        let inside = known.unwrap_or_else(|| lie.inside(thing.place.floor()));
+        let (inside, next) = self.way.into(lie, depth, stands);
         let areas = match stands {
             Stands::Group(group) => group.areas.as_slice(),
             Stands::File(_) | Stands::Function(_) => &[],

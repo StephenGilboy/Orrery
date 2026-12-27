@@ -72,6 +72,12 @@ impl Pane {
         (unit > 0.0).then_some(Self { rect, unit })
     }
 
+    /// One with no room, for what has to be known of a map that isn't drawn: how open a thing is
+    /// is the same in every pane.
+    pub(super) fn without_room(rect: Rect) -> Self {
+        Self { rect, unit: 1.0 }
+    }
+
     /// How wide a thing is that fills it, in points.
     fn width(&self) -> f64 {
         FLOOR_WIDTH * self.unit
@@ -139,6 +145,12 @@ impl Lie {
             f64::from(middle.x) + right - LEFT * front,
             f64::from(middle.y) + DOWN * front - up * self.scale,
         ]
+    }
+
+    /// Whether the middle of the pane is on the ground of a thing on it.
+    pub(super) fn is_over(self, thing: Place) -> bool {
+        let is_in = |at: f64, from: f64, length: f64| (from..=from + length).contains(&at);
+        is_in(self.x, thing.x, thing.width) && is_in(self.y, thing.y, thing.depth)
     }
 
     /// How wide a thing on it is, as a part of its width when it fills the pane.

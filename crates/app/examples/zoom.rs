@@ -100,9 +100,11 @@ fn open(
     service
         .open_pull_request(&head.map_err(text)?)
         .map_err(text)?;
+    let name = Path::new(checkout).file_name().unwrap_or_default();
+    let name = name.to_string_lossy();
     let world = service.world().map_err(text)?.world;
     println!("{}", count(&world));
-    let mut zoom = Zoom::new(world);
+    let mut zoom = Zoom::new(world, &name);
     zoom.select(Some(thing.clone()));
     zoom.look_from(Camera {
         size,
