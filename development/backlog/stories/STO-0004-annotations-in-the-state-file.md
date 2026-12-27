@@ -11,7 +11,7 @@ paths:
   - "crates/store/src/state/**"
   - "crates/store/tests/**"
 depends_on: [CORE-0016, STO-0003]
-decisions: [D-32, D-50, D-79, D-84, D-144, D-153]
+decisions: [D-32, D-50, D-79, D-84, D-144, D-153, D-157]
 blocked_by_oq: []
 acceptance:
   - "A Narration with eight Annotations is kept and read back equal after the file is opened again"
