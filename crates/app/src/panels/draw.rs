@@ -70,7 +70,7 @@ pub(crate) enum Look {
 }
 
 /// The height of a small button.
-pub(super) const SMALL: f32 = 24.0;
+pub(crate) const SMALL: f32 = 24.0;
 /// The height of the letters of a small button, and what is free beside them.
 const IN_SMALL: (f32, f32) = (13.0, 20.0);
 
@@ -101,7 +101,7 @@ pub(super) fn button_letters(ui: &Ui, shown: &str) -> f32 {
 }
 
 /// A button that is no higher than a row of text needs.
-pub(super) fn small_button(ui: &mut Ui, name: &str, look: Look) -> Response {
+pub(crate) fn small_button(ui: &mut Ui, name: &str, look: Look) -> Response {
     let text = |color| plain(name, look::text(IN_SMALL.0), color);
     button_with(ui, name, text, look, |text| {
         vec2(text.x + IN_SMALL.1, SMALL)
@@ -109,7 +109,7 @@ pub(super) fn small_button(ui: &mut Ui, name: &str, look: Look) -> Response {
 }
 
 /// How wide a small button with this name is.
-pub(super) fn small_width(ui: &Ui, name: &str) -> f32 {
+pub(crate) fn small_width(ui: &Ui, name: &str) -> f32 {
     let text = plain(name, look::text(IN_SMALL.0), look::TEXT);
     ui.painter().layout_job(text).size().x + IN_SMALL.1
 }

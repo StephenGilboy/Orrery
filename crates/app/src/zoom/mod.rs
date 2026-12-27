@@ -10,11 +10,13 @@ mod here;
 mod input;
 mod journey;
 mod looks;
+mod motion;
 mod names;
 mod outline;
 mod paint;
 mod pins;
 mod reader;
+mod row;
 mod scene;
 mod things;
 mod words;
@@ -22,12 +24,14 @@ mod words;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use egui::accesskit::NodeId;
 use egui::{Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
 use service::api::queries::Side;
 use service::world::{BlockId, World};
 
 use crate::look;
+use crate::panels::letters::Letters;
 use camera::Pane;
 use here::Way;
 use input::{Clicks, Held};
@@ -35,9 +39,11 @@ use journey::Journey;
 use names::Names;
 use pins::Pins;
 use reader::Told;
+use row::{Chosen, Part};
 use scene::Hit;
 
 pub use camera::Camera;
+pub use motion::wants_less_motion;
 
 /// Where the reader's own hand went.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -75,6 +81,12 @@ pub struct Zoom {
     is_momentum_old: bool,
     /// How large the pane was, once it is known.
     size: Option<Vec2>,
+    /// What a reader can press, as it was last told.
+    items: Vec<(NodeId, BlockId)>,
+    /// Whether the map takes the focus once it is drawn, since a part of the way was pressed.
+    takes_focus: bool,
+    /// For the row above the map.
+    letters: Letters,
 }
 
 impl Zoom {
@@ -96,6 +108,9 @@ impl Zoom {
             held: None,
             is_momentum_old: false,
             size: None,
+            items: vec![],
+            takes_focus: false,
+            letters: Letters::new(look::code(row::SIZE)),
         }
     }
 
@@ -191,7 +206,7 @@ impl Zoom {
         // Of the floors on the way nobody has to hear.
         let moving = self.moving.as_ref();
         let to = moving.map_or(&self.camera, |moving| moving.journey.end());
-        reader::tell(ui, &map, &told, to, pane);
+        self.items = reader::tell(ui, &map, &told, to, pane);
         self.hits.clear();
         if let Some(pane) = pane {
             self.draw(ui, rect, &pane, pins, hovered.as_ref());
@@ -200,9 +215,47 @@ impl Zoom {
             let name = words::start(&names::whole(hovered));
             map.clone().on_hover_text_at_pointer(name);
         }
+        // Not before, or the key that pressed a button would be one of the map's as well.
+        if std::mem::take(&mut self.takes_focus) {
+            map.request_focus();
+        }
         if map.has_focus() {
             let line = Stroke::new(1.0, look::SELECTED);
             painter.rect_stroke(rect, 0, line, StrokeKind::Inside);
+        }
+        pressed
+    }
+
+    /// Draws the row for above the map, as wide as there is room: the way to where you are with a
+    /// button for each part, and one for each Commit. The window calls it before `show`.
+    pub fn show_way(&mut self, ui: &mut Ui) -> Pressed {
+        let mut pressed = Pressed::default();
+        // Where the map is and how open a thing is doesn't depend on the pane.
+        let pane = Pane::without_room(Rect::ZERO);
+        let Some(way) = Way::to(&self.world, &self.camera, &pane) else {
+            return pressed;
+        };
+        let here = way.here(&self.world, &pane);
+        let is_lacking = here.thing().is_some_and(|it| it.is_lacking(self.side));
+        let part = |id, name: &str, whole: &str| Part {
+            id,
+            name: words::start(name),
+            whole: words::start(whole),
+        };
+        let mut parts = vec![part(BlockId::system(), &self.system, &self.system)];
+        parts.extend(here.way.iter().map(|it| {
+            let id = it.thing().id.clone();
+            part(id, &self.names.on_the_way(*it), &names::whole(*it))
+        }));
+        // In a place of its own, or the map after it would be another one to egui with each part.
+        let row = |ui: &mut Ui| row::show(ui, &mut self.letters, &parts, is_lacking, self.side);
+        match ui.scope(row).inner {
+            Some(Chosen::Part(id)) => {
+                self.chosen(&id, &mut pressed);
+                self.takes_focus = true;
+            }
+            Some(Chosen::Side(side)) => self.side = side,
+            None => {}
         }
         pressed
     }

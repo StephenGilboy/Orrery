@@ -79,9 +79,10 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 20 | IDX-0007 What each step uses, in TypeScript | IDX-0005 and IDX-0006 merged | no |
 | 20 | PLAT-0010 The inside of real Functions on Polyphony | PLAT-0003 and SVC-0008 merged | no |
 | 20 | SVC-0009 An open Function with its places | SVC-0008 and CORE-0012 merged | no |
-| 21 | APP-0020 Going in and out on the map | APP-0019 and APP-0025 merged | no |
+| 21 | APP-0020 Going in and out on the map | APP-0019 and APP-0025 merged | yes |
 | 21 | APP-0025 The zoom in words, and floors with nothing on them | APP-0019 merged | yes |
 | 21 | APP-0026 A click on the map opens what is folded | APP-0018 merged | yes |
+| 21 | CORE-0018 An explanation that is newer than your mark | CORE-0016 and APP-0018 merged | no |
 | 21 | STO-0004 Annotations in the state file | CORE-0016 and STO-0003 merged | no |
 | 21 | SVC-0011 Views, Tours and where you are | CORE-0015, STO-0003, SVC-0009, SVC-0010 and SVC-0004 merged | no |
 | 22 | APP-0013 The symbols | APP-0025 and SVC-0009 merged | no |
@@ -94,6 +95,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 24 | APP-0024 A Tour on the map | APP-0022, APP-0023, APP-0028 and SVC-0011 merged | no |
 | 24 | APP-0028 The new map goes along with the code | APP-0022, APP-0023 and APP-0027 merged | no |
 | 24 | CORE-0017 Questions about lines | CORE-0016 merged | no |
+| 24 | MCP-0008 Claude is told what the window tells you | CORE-0018, MCP-0006 and APP-0016 merged | no |
 | 25 | MCP-0005 Claude moves the map | APP-0024 and MCP-0003 merged | no |
 | 25 | STO-0005 Questions in the state file | CORE-0017 and STO-0004 merged | no |
 | 26 | SVC-0013 Questions over the socket | STO-0005 and SVC-0012 merged | no |

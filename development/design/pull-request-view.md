@@ -214,6 +214,8 @@ The new map (D-136, D-138, D-147) isn't in the window yet. These are its words (
 | In a File, by its name on the map | `You are in Polyphony › Counterpoint › calls.rs`, or `You are in Polyphony › app › a/lib.rs` where another has that name |
 | In a Function, by its whole name | `You are in Polyphony › app › a/lib.rs › ScopeClaims::new` |
 
+If the shown Commit doesn't have that thing, `, not in this version` follows. The reader says all of it by itself when it changes. During a move it is where the move ends.
+
 **After that comes each thing on that floor**, in the pane or not, in the order in which the World has them. A comma stands between its parts.
 
 | Part | Words |
@@ -229,4 +231,30 @@ The new map (D-136, D-138, D-147) isn't in the window yet. These are its words (
 | A grey pin | `folded` |
 | A dashed outline | `not in this version` |
 
-So `test call_rules_apply, removed, in step 2, not in this version`. The reader is on the selected thing if it stands on this floor, and else on where you are.
+So `test call_rules_apply, removed, in step 2, not in this version`. The reader is on the selected thing if it stands on this floor, and else on where you are. Pressing a thing goes into it.
+
+## Going in and out on the new map
+
+The rules and their reasons are in D-150. The map isn't in the window yet.
+
+**The row above the map** has a button for each part of the way to where you are, `Polyphony › Counterpoint › calls.rs › claims_for_routed`, in the letters of code, 13 high. A press goes there, and resting the pointer on one shows its whole name. If the shown Commit doesn't have the last one, `not in this version` follows in the colour of secondary text. At the right are `Before` and `After`, and the shown one is filled. Where there is little room the longest names are cut first, with `…`; if they would get narrower than 48 points, all but the names goes to a second row.
+
+| With the pointer | |
+| --- | --- |
+| Click a thing, its pin or its name | Goes into it |
+| Click the floor around the one you are on | Goes out to that |
+| Click the floor you are on | Nothing is selected any more |
+| Drag, or two fingers | Moves the map |
+| The wheel, or a pinch | Zooms around the pointer |
+| Rest on a thing | Its whole name shows |
+
+| With the keys | |
+| --- | --- |
+| Arrows | Select the next thing that way |
+| Return | Goes into the selected thing |
+| Escape | Goes out |
+| `+` and `−` | Zoom around the selected thing, or around the middle |
+| `0` | Shows the whole System |
+| `B` | Before, or after |
+
+The selected thing has a white line around it. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs along the edge of the pane.

@@ -429,16 +429,20 @@ fn names_and_pins(hand: &Hand) -> Vec<Rect> {
         Shape::Text(text) => Some(text.visual_bounding_rect().expand(6.0)),
         _ => None,
     });
-    let rows: Vec<_> = rows.collect();
-    let both = rows.iter().zip(rows.iter().skip(1));
-    let both = both.filter(|(one, next)| one.intersects(**next));
-    let both = both.map(|(one, next)| one.union(*next));
+    let mut names: Vec<Rect> = vec![];
+    for row in rows {
+        match names.last_mut() {
+            Some(name) if name.intersects(row) => *name = name.union(row),
+            _ => names.push(row),
+        }
+    }
     let others = hand.shapes().iter().filter_map(|shape| match shape {
         Shape::Rect(rect) if rect.rect.size() != PANE => Some(rect.rect.expand(1.0)),
         Shape::Circle(circle) => Some(circle.visual_bounding_rect()),
         _ => None,
     });
-    both.chain(rows.iter().copied()).chain(others).collect()
+    names.extend(others);
+    names
 }
 
 /// Beside the short second row of a name.

@@ -30,6 +30,8 @@ image = { version = "=0.25.10", default-features = false, features = ["png"] }
 index = { path = "crates/index" }
 # With its fields for the numbers and names of a line (D-79).
 log = { version = "=0.4.35", features = ["kv"] }
+# Whether macOS says to reduce motion, for macOS only (D-150). `eframe` and `rfd` bring it already.
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 # The system's folder chooser, for macOS only: on Linux it would start a program (D-97).
 rfd = { version = "=0.18.0", default-features = false }

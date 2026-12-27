@@ -3,6 +3,7 @@ id: APP-0020
 context: app
 epic: APP
 title: Going in and out on the map
+status: done
 type: shell
 wave: 21
 branch: story/APP-0020-in-and-out
@@ -10,6 +11,7 @@ model_tier: top
 paths:
   - "crates/app/src/zoom/**"
   - "crates/app/src/lib.rs"
+  - "crates/app/src/panels/draw.rs"
   - "crates/app/Cargo.toml"
   - "crates/app/examples/**"
   - "crates/app/tests/**"

@@ -31,7 +31,7 @@ The name of an area and the line on an empty floor count as the floor. What is d
 
 **The row above the map** has a button for each part of the way there, `not in this version` where that is so, and `Before` and `After`. Names are cut first, the longest first. Where they would get narrower than 48 points, the rest goes to a second row.
 
-**For a reader** the text that says where you are is said when it changes, and during a move it is that of the end. An item can be pressed, which goes in.
+**For a reader** the text that says where you are is said when it changes, and during a move it is that of the end. An item can be pressed, which goes in. Of `Before` and `After` the shown one is told as pressed.
 
 `objc2-app-kit` is a new dependency of ours, on macOS alone, for the one question whether to reduce motion. `eframe` and `rfd` bring it already.
 
