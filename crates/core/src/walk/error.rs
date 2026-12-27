@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use super::{LitUp, Narration, View};
+use super::{LitUp, Narration, Tour, View};
 use crate::model::StepKey;
 use crate::steps::StepNumber;
 
@@ -20,8 +20,8 @@ pub enum WalkError {
         /// How many it has.
         characters: usize,
     },
-    /// Every Narration was generated, and its JSON has to say so.
-    #[error("a Narration does not say that it was generated")]
+    /// Every Narration and every Tour was generated, and its JSON has to say so.
+    #[error("it does not say that it was generated")]
     NotGenerated,
     /// A stored name is one that [`NarratorName::new`](super::NarratorName::new) leaves as it is.
     #[error("it is not the name of a Narrator")]
@@ -61,5 +61,14 @@ pub enum WalkError {
     LabelTooLong {
         /// How many it has.
         characters: usize,
+    },
+    /// A Tour has at least one View.
+    #[error("the Tour has no Views")]
+    NoViews,
+    /// A Tour has at most [`Tour::MOST_VIEWS`] Views.
+    #[error("the Tour has {views} Views, and {max} is the most", max = Tour::MOST_VIEWS)]
+    TooManyViews {
+        /// How many it has.
+        views: usize,
     },
 }
