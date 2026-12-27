@@ -9,6 +9,7 @@ mod summary;
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use core_rules::change::functions::leave_out_unread;
@@ -16,6 +17,7 @@ use core_rules::change::kinds::KindRules;
 use core_rules::map::{Change, Scene, lay_out};
 use core_rules::model::{CommitId, FunctionChange, Indexer, RepoPath, Snapshot};
 use core_rules::steps::{Steps, StepsError, steps_of};
+use core_rules::world::{Opened, World, place_world};
 use git::repo::Repository;
 use store::cache::{Cache, CacheError};
 
@@ -40,6 +42,8 @@ pub struct OpenedPullRequest {
     pub steps: Steps,
     /// The map, with each Package at its slot.
     pub scene: Scene,
+    /// The whole System, with each group of Packages at its slot. A copy of this shares it (D-145).
+    pub world: Arc<World>,
     /// The Commit it starts from. A changed File whose Functions one of the two Commits lacks has
     /// none in either, because its Steps and the map were made without them.
     pub base: Snapshot,
@@ -58,7 +62,7 @@ pub struct OpenedPullRequest {
 ///
 /// Takes the folder of the checkout, and the one that holds the files that are kept of this
 /// Repository, which has to be there. Nothing is written into the checkout. A slot is given to
-/// each Package that had none, but only if all else went well.
+/// each Package and each group that had none, but only if all else went well.
 ///
 /// Each stage writes one line to the log when it is done, or one warning if it fails.
 pub fn open_pull_request(
@@ -143,7 +147,18 @@ fn open(
             functions: &functions,
             kind_of: &|path| rules.kind_of(path),
         };
-        let (scene, warnings) = with_slots(data, checkout, |slots| lay_out(&change, slots))?;
+        let opened = Opened {
+            base: &base,
+            head: &new,
+            diff: &diff,
+            steps: &steps,
+            rules: &rules,
+        };
+        let ((scene, world), warnings) = with_slots(data, checkout, |slots| {
+            let (scene, slots) = lay_out(&change, slots)?;
+            let (world, slots) = place_world(&opened, &slots)?;
+            Ok::<_, OpenError>(((scene, world), slots))
+        })?;
         let functions = functions.len();
         Ok((
             summary,
@@ -153,10 +168,11 @@ fn open(
             steps,
             functions,
             scene,
+            Arc::new(world),
             warnings,
         ))
     })?;
-    let (summary, base, new, read_in_part, steps, functions, scene, warnings) = made;
+    let (summary, base, new, read_in_part, steps, functions, scene, world, warnings) = made;
     let core = CoreRun {
         duration,
         steps: steps.as_slice().len(),
@@ -168,7 +184,7 @@ fn open(
         // The store has logged a file that it set aside.
         if let OpenWarning::StateUnusable(error) = warning {
             let reason = error.to_string();
-            log::warn!(commit:% = head, reason:?; "the slots of the Packages can't be kept");
+            log::warn!(commit:% = head, reason:?; "the slots of the Packages and the groups can't be kept");
         }
     }
 
@@ -176,6 +192,7 @@ fn open(
         summary,
         steps,
         scene,
+        world,
         base,
         head: new,
         read_in_part,
