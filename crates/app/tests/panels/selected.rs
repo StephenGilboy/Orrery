@@ -378,10 +378,14 @@ mod while_the_diff_is_read {
                 window.harness.run();
                 window.press(Key::ArrowDown);
             }
-            // One row down is the first change, and three rows the second.
-            let at = usize::from(!by_wheel);
             window.serve_diff(&making);
-            assert_eq!(window.at_the_top(), window.boxes()[at].0);
+            // One row down is the first change, and three rows its first line.
+            let expected = if by_wheel {
+                window.boxes()[0].0.clone()
+            } else {
+                " fn one_0() {".to_owned()
+            };
+            assert_eq!(window.at_the_top(), expected);
         }
         // At the start Up moves nothing.
         let mut window = selected(&making, 5);
@@ -483,16 +487,19 @@ mod while_the_diff_is_read {
     }
 
     #[test]
-    fn previous_change_hidden_with_space_leads_to_the_path_of_its_file() {
-        let making = Making::of(vec![functions(A, "one", 9), functions(B, "two", 40)]);
+    fn a_change_that_is_hidden_when_its_lines_come_leads_to_its_own_row() {
+        let making = Making::of(vec![functions(A, "one", 40), functions(B, "two", 9)]);
         let mut window = window_with(&making);
-        window.click("Previous change");
-        let last = ids(&making).pop().unwrap();
-        window.harness.state_mut().panes.switch(&last);
+        window.whole(&making);
+        for _ in 0..3 {
+            window.click("Next change");
+        }
+        let third = ids(&making).swap_remove(2);
+        window.harness.state_mut().panes.switch(&third);
         window.harness.run();
         window.serve_diff(&making);
         assert!(window.ticks().iter().all(|is| !is));
-        assert_eq!(window.at_the_top(), format!("file {B}"));
+        assert_eq!(window.at_the_top(), window.boxes()[2].0);
     }
 
     #[test]

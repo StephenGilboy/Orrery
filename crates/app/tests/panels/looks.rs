@@ -298,6 +298,9 @@ mod rows {
             window.harness.state_mut().diff_width = width;
             window.harness.run();
             window.read(making.diff(1));
+            // Without the lines of the first the rows of both are in view.
+            let (first, _) = window.boxes().swap_remove(0);
+            window.switch(&first);
             let drawn = window.drawn();
             let counts = drawn.iter().filter(|(text, _)| text == "+123 −123");
             let counts: Vec<_> = counts.map(|(_, at)| *at).collect();

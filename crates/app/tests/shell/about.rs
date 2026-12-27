@@ -613,7 +613,6 @@ mod going_away {
         window.press(Key::PageDown);
         window.press(Key::Plus);
         window.press(Key::Space);
-        window.serve_diff();
         window.tab_to("Diff of Step 1 of 3");
         window.press(Key::ArrowDown);
         let drawn = |window: &Window| {

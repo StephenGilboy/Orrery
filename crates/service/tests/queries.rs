@@ -1237,6 +1237,17 @@ mod diff {
         assert!(diff.files[..7].iter().all(|file| file.changes.is_empty()));
         // The limit takes no reason away.
         assert_eq!(world.within(1, 0, &[]), expected(FileLines::TooMuch));
+
+        // By change it is the same.
+        let lines =
+            |diff: StepDiff| -> Vec<_> { diff.files.into_iter().map(|file| file.lines).collect() };
+        let by_change = world.service.diff_by_change(step(1)).unwrap();
+        assert_eq!(lines(by_change), files);
+        let without = world
+            .service
+            .diff_by_change_within(step(1), ByteCount::new(0))
+            .unwrap();
+        assert_eq!(lines(without), expected(FileLines::TooMuch));
     }
 
     /// Which Files of the Step were read in full. The hidden ones and those beyond the limit say so

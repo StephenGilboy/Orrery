@@ -16,7 +16,7 @@ mod understood;
 use std::path::{Path, PathBuf};
 
 use app::look;
-use app::panels::{Ask, DiffAsk, Panes};
+use app::panels::{Ask, AskedLines, DiffAsk, Panes};
 use core_rules::walk::{Command, WalkError};
 use egui::accesskit::{Live, Role, Toggled};
 use egui::{Key, Modifiers, Rect, Stroke, Theme, UiBuilder, pos2};

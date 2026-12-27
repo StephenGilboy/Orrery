@@ -31,7 +31,7 @@ pub(super) fn show(
 ) -> f32 {
     let choice = &diff.choice;
     let is_whole_file = diff.is_whole_file;
-    let is_reading = diff.is_reading && matches!(diff.diff, Read::Done(..));
+    let is_reading = diff.is_reading && matches!(diff.diff, Read::Done { .. });
     let has_choice = choice.is_there();
     let count = if has_choice {
         words::showing(choice.shown(), choice.count())

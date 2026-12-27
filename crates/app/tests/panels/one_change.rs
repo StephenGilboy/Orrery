@@ -52,12 +52,20 @@ fn ids(making: &Making) -> Vec<BlockId> {
     changes.map(|change| change.id).collect()
 }
 
-/// Which changes of Step 1 the last diff that was asked for shows.
+/// How many rows are between these two places.
+fn rows_between(above: Rect, below: Rect) -> f32 {
+    (below.min.y - above.max.y) / 18.0
+}
+
+/// How many rows the lines of `claims_for_call` take in #565.
+const LINES_OF_CALL: f32 = 25.0;
+
+/// Which changes of Step 1 are shown.
 fn shown(window: &Window, making: &Making) -> Vec<usize> {
-    let asked = window.harness.state().asked.last.as_ref().unwrap();
+    let hidden = window.harness.state().panes.hidden();
     let ids = ids(making);
-    assert!(asked.hidden.iter().all(|id| ids.contains(id)));
-    let shown = (0..ids.len()).filter(|i| !asked.hidden.contains(&ids[*i]));
+    assert!(hidden.iter().all(|id| ids.contains(id)));
+    let shown = (0..ids.len()).filter(|i| !hidden.contains(&ids[*i]));
     shown.collect()
 }
 
@@ -107,6 +115,13 @@ impl Window {
     fn switch(&mut self, name: &str) {
         self.checkbox(name).click_accesskit();
         self.harness.run();
+    }
+
+    /// `Whole file` is pressed, and the service answers. From then on each choice is read anew.
+    fn whole(&mut self, making: &Making) {
+        self.switch(WHOLE);
+        self.serve_diff(making);
+        self.asks();
     }
 
     fn is_whole(&self) -> bool {
@@ -167,7 +182,19 @@ mod what_stands_there {
         let path = window.place_of(CALLS);
         assert_eq!(row(CALL).min.y, window.top() + 18.0);
         assert!(path.max.y <= row(CALL).min.y + 1.0);
-        assert_eq!(row(ROUTED).min.y, row(CALL).max.y);
+        // The lines of each are right under it.
+        assert_eq!(rows_between(row(CALL), row(ROUTED)), LINES_OF_CALL);
+        let is_there = |text: &str, above: Rect, below: f32| {
+            let drawn = window.drawn().into_iter();
+            let mut its = drawn.filter(|(its, _)| its.starts_with(text));
+            let (_, at) = its.next().unwrap();
+            assert!(its.next().is_none(), "{text}");
+            at.min.y > above.max.y - 1.0 && at.max.y < below + 1.0
+        };
+        let of_call = "/// They carry every Scope of the token";
+        assert!(is_there(of_call, row(CALL), row(ROUTED).min.y));
+        let of_routed = "/// Crate-private, so no caller can";
+        assert!(is_there(of_routed, row(ROUTED), WINDOW[1]));
         // The name and the lines are in its first row, and what happened to it in the next.
         let its = row(ROUTED);
         let name = window.place_of("claims_for_routed");
@@ -386,6 +413,7 @@ mod what_stands_there {
             names.map(|name| window.button(name).rect())
         };
         // Among them is one in which one sentence has room beside the button and the other hasn't.
+        window.whole(&making);
         for width in (200..260).step_by(5) {
             window.harness.state_mut().diff_width = width as f32;
             let (told, _) = window.boxes().swap_remove(0);
@@ -414,17 +442,46 @@ mod what_stands_there {
 mod choosing {
     use super::*;
 
+    /// The lines of all changes are there, so nothing is read for it (D-130).
     #[test]
-    fn clearing_a_checkbox_hides_the_change_and_the_same_again_shows_it() {
+    fn clearing_a_checkbox_hides_the_change_at_once_and_the_same_again_shows_it() {
         let making = pull_request_565();
         let mut window = window_with(&making);
         let all = window.diff();
         window.asks();
+        let is_of_call = |told: &String| told.contains("called Tool");
+        assert!(all.iter().any(is_of_call));
+
+        window.checkbox(CALL).click_accesskit();
+        window.harness.step();
+        window.harness.step();
+        assert_eq!(shown(&window, &making), [1]);
+        assert_eq!(window.ticks(), [false, true]);
+        assert_eq!(window.sentence(), "Showing 1 of 2 changes");
+        assert!(!window.diff().iter().any(is_of_call));
+        let row = |name| window.checkbox(name).rect();
+        assert_eq!(row(ROUTED).min.y, row(CALL).max.y);
+
+        window.switch(CALL);
+        assert_eq!(window.diff(), all);
+        assert_eq!(window.ticks(), [true, true]);
+        assert_eq!(window.asks(), []);
+        assert_eq!(window.asked(), [], "no command is sent for it");
+    }
+
+    /// The lines of a whole File stand once below all its changes, and are marked anew.
+    #[test]
+    fn with_the_whole_file_the_checkbox_follows_at_once_and_the_lines_when_they_are_read() {
+        let making = pull_request_565();
+        let mut window = window_with(&making);
+        window.whole(&making);
+        let all = window.diff();
+        let row = |window: &Window, name| window.checkbox(name).rect();
+        assert_eq!(row(&window, ROUTED).min.y, row(&window, CALL).max.y);
 
         window.switch(CALL);
         assert_eq!(shown(&window, &making), [1]);
         assert_eq!(window.asks().len(), 1);
-        // The checkbox follows at once, and the lines are those of before.
         assert_eq!(window.ticks(), [false, true]);
         assert_eq!(window.sentence(), READING);
         assert_eq!(window.diff()[1..], all[1..]);
@@ -432,12 +489,7 @@ mod choosing {
         window.serve_diff(&making);
         assert_eq!(window.ticks(), [false, true]);
         assert_eq!(window.sentence(), "Showing 1 of 2 changes");
-        assert!(
-            !window
-                .diff()
-                .iter()
-                .any(|told| told.contains("called Tool"))
-        );
+        assert_ne!(window.diff(), all);
 
         window.switch(CALL);
         window.serve_diff(&making);
@@ -445,6 +497,49 @@ mod choosing {
         assert_eq!(window.ticks(), [true, true]);
         assert_eq!(window.asks().len(), 1);
         assert_eq!(window.asked(), [], "no command is sent for it");
+    }
+
+    /// What comes then is the whole File with this choice, and no answer to another one.
+    #[test]
+    fn a_change_hidden_while_the_whole_file_is_read_is_hidden_in_it() {
+        let making = pull_request_565();
+        let mut window = window_with(&making);
+        window.asks();
+        window.switch(WHOLE);
+        window.switch(CALL);
+        // Those that are there follow at once.
+        let row = |window: &Window, name| window.checkbox(name).rect();
+        assert_eq!(row(&window, ROUTED).min.y, row(&window, CALL).max.y);
+        let asks = window.asks();
+        let [all, one] = &asks[..] else {
+            panic!("two are asked for: {asks:?}")
+        };
+        window.answer(all, &making);
+        assert_eq!(window.sentence(), READING);
+        window.answer(one, &making);
+        assert_eq!(window.sentence(), "Showing 1 of 2 changes");
+        assert_eq!(window.ticks(), [false, true]);
+        let hidden = ids(&making)[..1].iter().cloned().collect();
+        assert_eq!(one.lines, AskedLines::WholeFile { hidden });
+        assert!(window.diff().len() > 30, "it is the whole File");
+    }
+
+    /// They stand as their answer has them, and not as `Whole file` is ticked.
+    #[test]
+    fn while_the_whole_file_is_read_the_lines_that_are_there_stay_under_their_change() {
+        let making = pull_request_565();
+        let mut window = window_with(&making);
+        window.switch(WHOLE);
+        window.switch(ROUTED);
+        assert_eq!(window.sentence(), READING);
+        let [call, routed] = [CALL, ROUTED].map(|name| window.checkbox(name).rect());
+        assert_eq!(rows_between(call, routed), LINES_OF_CALL);
+        // And the other way round: those of a whole File stand below all changes.
+        window.serve_diff(&making);
+        window.switch(WHOLE);
+        window.switch(ROUTED);
+        let [call, routed] = [CALL, ROUTED].map(|name| window.checkbox(name).rect());
+        assert_eq!(rows_between(call, routed), 0.0);
     }
 
     #[test]
@@ -526,24 +621,36 @@ mod choosing {
         let making = eight();
         let mut window = window_with(&making);
         window.click("Previous change");
-        assert_eq!(window.diff()[1], "file src/a.rs", "it waits for the lines");
-        window.serve_diff(&making);
-        assert_eq!(window.diff()[1], "+line");
+        assert_eq!(window.diff()[1], "+line", "its lines are there");
         let first = window.place_of("11");
         assert!((first.min.y - window.top()).abs() < 5.0, "{first}");
 
         // What is there of the seventh fits in the pane, in the first frame already.
-        window.click("Previous change");
-        let shown = window.harness.state_mut();
-        let wanted = shown.asked.last.clone().unwrap();
-        shown.panes.read(&wanted, Ok(making.answer(&wanted)));
+        window.button("Previous change").click();
+        window.harness.step();
         window.harness.step();
         assert_eq!(window.diff()[1], "file src/a.rs");
         window.harness.run();
         assert_eq!(window.diff()[1], "file src/a.rs");
         // Where you scroll to then is yours.
         window.click("Next change");
+        assert_eq!(window.diff()[1], "+line");
+        window.press(Key::PageUp);
+        assert_eq!(window.diff()[1], "file src/a.rs");
+        window.harness.run();
+        assert_eq!(window.diff()[1], "file src/a.rs");
+    }
+
+    #[test]
+    fn with_the_whole_file_next_waits_for_the_lines() {
+        let making = eight();
+        let mut window = window_with(&making);
+        window.whole(&making);
+        window.click("Previous change");
+        assert_eq!(window.diff()[1], "file src/a.rs");
         window.serve_diff(&making);
+        assert_eq!(window.diff()[1], "+line");
+        window.press(Key::PageUp);
         window.press(Key::PageUp);
         assert_eq!(window.diff()[1], "file src/a.rs");
         window.harness.run();
@@ -553,13 +660,15 @@ mod choosing {
     #[test]
     fn only_the_lines_of_shown_changes_are_said_to_be_missing() {
         let making = pull_request_565();
-        let mut window = window_with(&making);
-        window.switch(CALL);
-        let wanted = window.harness.state().asked.last.clone().unwrap();
-        let mut diff = making.answer(&wanted);
+        let mut window = window(making.state());
+        let mut diff = making.diff(1);
         diff.files[0].lines = FileLines::TooMuch;
         window.read(diff);
+        assert!(window.diff()[2].starts_with("Lines are missing here: +10 −14."));
+        window.switch(CALL);
         assert!(window.diff()[2].starts_with("Lines are missing here: +3 −8."));
+        window.switch(ROUTED);
+        assert_eq!(window.diff(), ["Showing 0 of 2 changes", CALLS_TOLD]);
     }
 
     /// Going to a change is given up by any other choice.
@@ -568,6 +677,7 @@ mod choosing {
         let making = eight();
         for (is_failed, is_all) in [(false, true), (true, true), (false, false)] {
             let mut window = window_with(&making);
+            window.whole(&making);
             window.click("Previous change");
             if is_failed {
                 let wanted = window.asks().pop().unwrap();
@@ -588,6 +698,7 @@ mod choosing {
     fn after_a_failure_try_again_still_goes_to_the_change() {
         let making = eight();
         let mut window = window_with(&making);
+        window.whole(&making);
         window.click("Previous change");
         let wanted = window.asks().pop().unwrap();
         window.fail(&wanted);
@@ -597,19 +708,27 @@ mod choosing {
     }
 
     #[test]
-    fn a_change_without_a_line_leads_to_the_path_of_its_file() {
-        let making = eight();
-        let mut window = window_with(&making);
-        window.click("Previous change");
-        let wanted = window.harness.state().asked.last.clone().unwrap();
-        let mut diff = making.answer(&wanted);
-        diff.files[1].lines = FileLines::TooMuch;
+    fn a_change_without_its_lines_leads_to_its_own_row() {
+        let mut making = eight();
         // Under it there are rows enough to scroll.
-        let mut more = making.diff(1).files.remove(1);
-        more.changes.clear();
-        diff.files.push(more);
+        making.files.push(Made::counted("src/c.rs", 0, 100));
+        let mut window = window(making.state());
+        let mut diff = making.diff(1);
+        diff.files[1].lines = FileLines::TooMuch;
         window.read(diff);
-        assert_eq!(window.diff()[1], "file src/b.rs");
+        for _ in 0..8 {
+            window.click("Next change");
+        }
+        window.harness.state_mut().panes.switch(&ids(&making)[8]);
+        window.harness.run();
+        let boxes = window.harness.query_all_by_role(Role::CheckBox);
+        let its = boxes.filter(|node| {
+            let of = node.accesskit_node().description();
+            of.as_deref() == Some("file src/b.rs")
+        });
+        let its: Vec<_> = its.map(|node| node.rect().min.y).collect();
+        assert_eq!(its, [window.top()]);
+        assert!(window.diff()[1].starts_with("Lines are missing here: +100 "));
     }
 }
 
@@ -621,7 +740,7 @@ mod late_answers {
         let making = pull_request_565();
         for is_first_late in [false, true] {
             let mut window = window_with(&making);
-            window.asks();
+            window.whole(&making);
             window.switch(CALL);
             window.switch(ROUTED);
             let asks = window.asks();
@@ -638,7 +757,13 @@ mod late_answers {
                 assert_eq!(window.sentence(), READING);
                 window.answer(last, &making);
             }
-            assert_eq!(window.diff(), ["Showing 0 of 2 changes", CALLS_TOLD]);
+            assert_eq!(window.sentence(), "Showing 0 of 2 changes");
+            let mut alone = window_with(&making);
+            alone.switch(CALL);
+            alone.switch(ROUTED);
+            alone.whole(&making);
+            assert_eq!(window.diff(), alone.diff());
+            assert_ne!(window.diff(), before);
         }
     }
 
@@ -646,17 +771,18 @@ mod late_answers {
     fn the_first_of_two_answers_to_the_same_choice_counts_and_a_late_failure_does_nothing() {
         let making = pull_request_565();
         let mut window = window_with(&making);
+        window.whole(&making);
         window.switch(CALL);
         window.switch(ROUTED);
         window.switch(ROUTED);
         let asks = window.asks();
-        assert_eq!(asks.len(), 4);
-        assert_eq!(asks[1], asks[3]);
-        window.answer(&asks[1], &making);
+        assert_eq!(asks.len(), 3);
+        assert_eq!(asks[0], asks[2]);
+        window.answer(&asks[0], &making);
         let its = window.diff();
         assert_eq!(window.sentence(), "Showing 1 of 2 changes");
+        window.fail(&asks[1]);
         window.fail(&asks[2]);
-        window.fail(&asks[3]);
         assert_eq!(window.diff(), its);
     }
 
@@ -664,6 +790,7 @@ mod late_answers {
     fn a_failure_says_why_below_the_bar_and_another_choice_reads_again() {
         let making = pull_request_565();
         let mut window = window_with(&making);
+        window.whole(&making);
         window.switch(CALL);
         let wanted = window.asks().pop().unwrap();
         window.fail(&wanted);
@@ -681,6 +808,24 @@ mod late_answers {
         assert_eq!(window.diff(), ["Showing all 2 changes", READING]);
         window.serve_diff(&making);
         assert_eq!(window.ticks(), [true, true]);
+    }
+
+    /// By change the lines of all are asked for, so a failure is there whatever you choose.
+    #[test]
+    fn after_a_failure_by_change_another_choice_is_kept_for_try_again() {
+        let making = pull_request_565();
+        let mut window = window(making.state());
+        let wanted = window.asks().pop().unwrap();
+        window.fail(&wanted);
+        window.click("Next change");
+        let said = window.diff();
+        assert_eq!(said[0], "Showing 1 of 2 changes");
+        assert!(said[1].starts_with("The diff can't be read: "));
+        assert_eq!(window.asks(), []);
+        window.click("Try again");
+        assert_eq!(window.asks(), [wanted]);
+        window.serve_diff(&making);
+        assert_eq!(window.ticks(), [true, false]);
     }
 
     #[test]
@@ -729,12 +874,12 @@ mod how_long_it_lasts {
             ..making
         };
         making.files.push(Made::counted("other/c.rs", 1, 1));
-        for is_answered in [true, false] {
+        for is_whole in [true, false] {
             let mut window = window_with(&making);
             window.click("Previous change");
-            if is_answered {
-                window.serve_diff(&making);
-                assert_eq!(window.diff()[1], "+line");
+            assert_eq!(window.diff()[1], "+line");
+            if is_whole {
+                window.whole(&making);
             }
             window.asks();
             let away = after(&making.state(), move_to(2));
@@ -742,10 +887,20 @@ mod how_long_it_lasts {
             shown.update(away);
             shown.update(making.state());
             window.harness.run();
-            assert_eq!(window.asked_for(), [1]);
+            // By change it is the one that was asked for last, and all of its lines are there.
+            assert_eq!(window.asks().len(), usize::from(is_whole));
+            if is_whole {
+                window.serve_diff(&making);
+            }
             assert_eq!(window.ticks(), [true; 8]);
-            window.serve_diff(&making);
+            assert_eq!(window.sentence(), "Showing all 8 changes");
             assert_eq!(window.diff()[1], "file src/a.rs");
+            // And under each change are its lines again.
+            let mut fresh = window_with(&making);
+            if is_whole {
+                fresh.whole(&making);
+            }
+            assert_eq!(window.diff(), fresh.diff());
         }
     }
 
@@ -833,7 +988,8 @@ mod keys {
             window.press(Key::Tab);
             window.hold(key, 30);
             assert_eq!(shown(&window, &making), [] as [usize; 0]);
-            assert_eq!(window.asks().len(), 4);
+            // When it was opened, the whole File, and that with all shown.
+            assert_eq!(window.asks().len(), 3);
         }
     }
 

@@ -92,7 +92,6 @@ mod from_the_map {
         assert_at(&window, ROUTED, ROUTED_LINE);
         // Hidden in the frame in which it is selected, it brings its own row.
         window.press_at_once(&[Key::ArrowLeft, Key::Space]);
-        window.serve_diff();
         assert_at(&window, CALL, "claims_for_call");
         assert!(!window.is_ticked(CALL));
     }
@@ -592,16 +591,13 @@ mod from_the_diff {
             go_on(&mut window, name);
             let name = words.split(',').next().unwrap();
             let function = name.strip_prefix("function ").unwrap();
-            // Before its lines are there, too.
             assert!(window.on_map().unwrap().starts_with(function));
-            window.serve_diff();
             assert_at(&window, words, line);
         }
         // Nor does it change what comes next that something else is selected.
         window.tab_to("Map");
         window.press(Key::PageUp);
         go_on(&mut window, "Next change");
-        window.serve_diff();
         assert_at(&window, ROUTED, ROUTED_LINE);
         assert_eq!(window.asked(), []);
     }
@@ -623,7 +619,6 @@ mod from_the_diff {
             window.on_map(),
             Some(of_tests("changed: tests, in this step"))
         );
-        window.serve_diff_of(&making);
         assert_eq!(window.at_the_top(), "// outside");
         // The next press on the map is one, and brings the path.
         window.tab_to("Map");
@@ -638,7 +633,6 @@ mod from_the_diff {
         let selected = window.on_map();
         window.tab_to(ROUTED);
         window.press(Key::Space);
-        window.serve_diff();
         assert_eq!(window.on_map(), selected);
         window.click("Show all");
         assert_eq!(window.on_map(), selected);
