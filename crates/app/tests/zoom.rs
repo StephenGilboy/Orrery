@@ -3,6 +3,8 @@
 
 #[path = "zoom/by_hand.rs"]
 mod by_hand;
+#[path = "zoom/names.rs"]
+mod names;
 mod worlds;
 
 use std::collections::BTreeMap;
@@ -76,12 +78,14 @@ fn zoom(world: &Arc<World>, camera: Camera, side: Side) -> Zoom {
 }
 
 /// What egui is given to draw, without what is behind it all.
-fn shapes(zoom: &Zoom, pane: Vec2) -> Vec<Shape> {
+fn shapes(zoom: &mut Zoom, pane: Vec2) -> Vec<Shape> {
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, pane)),
         ..RawInput::default()
     };
-    let mut output = Context::default().run_ui(input, |ui| zoom.show(ui));
+    let context = Context::default();
+    context.set_fonts(look::fonts());
+    let mut output = context.run_ui(input, |ui| zoom.show(ui));
     let shapes = std::mem::take(&mut output.shapes);
     output.drop_without_applying_deltas();
     shapes.into_iter().skip(1).map(|it| it.shape).collect()
@@ -116,8 +120,7 @@ fn covers(mesh: &Mesh, point: Pos2) -> bool {
 /// Compares every pixel with the stored image, those that smooth an edge too (FU-0020). What was
 /// drawn is left in the folder for that. Another driver than the gate's smooths edges its own way,
 /// so there nothing is compared.
-fn assert_matches_stored(world: &Arc<World>, camera: Camera, side: Side, name: &str) {
-    let zoom = zoom(world, camera, side);
+fn assert_matches_stored(mut zoom: Zoom, name: &str) {
     let state = create_render_state(
         default_wgpu_setup(),
         egui_wgpu::RendererOptions::PREDICTABLE,
@@ -166,19 +169,19 @@ fn assert_matches_stored(world: &Arc<World>, camera: Camera, side: Side, name: &
 #[test]
 fn the_system_is_cubes() {
     let camera = Camera::in_front_of(BlockId::system());
-    assert_matches_stored(&OF_565, camera, Side::Head, "system");
+    assert_matches_stored(zoom(&OF_565, camera, Side::Head), "system");
 }
 
 #[test]
 fn an_application_is_its_packages_with_their_files() {
     let camera = on("group:named:counterpoint");
-    assert_matches_stored(&OF_565, camera, Side::Head, "application");
+    assert_matches_stored(zoom(&OF_565, camera, Side::Head), "application");
 }
 
 #[test]
 fn a_file_is_its_functions() {
     let camera = on(&format!("file:{}", worlds::CALLS));
-    assert_matches_stored(&OF_565, camera, Side::Head, "file");
+    assert_matches_stored(zoom(&OF_565, camera, Side::Head), "file");
 }
 
 /// The solid fades while the floor and what stands on it come.
@@ -188,7 +191,7 @@ fn a_thing_opens_bit_by_bit() {
         size: 0.54,
         ..on("group:named:counterpoint")
     };
-    assert_matches_stored(&OF_565, camera, Side::Head, "opening");
+    assert_matches_stored(zoom(&OF_565, camera, Side::Head), "opening");
 }
 
 /// At a size of 0.44 it is open to 0.15625: 0.469 of its floor is there, and nothing on it yet.
@@ -199,7 +202,7 @@ fn a_floor_comes_before_what_stands_on_it() {
         size: 0.44,
         ..Camera::in_front_of(its.clone())
     };
-    let shapes = shapes(&zoom(&OF_565, camera.clone(), Side::Head), PANE);
+    let shapes = shapes(&mut zoom(&OF_565, camera.clone(), Side::Head), PANE);
     let (all, screen) = solids(&OF_565, &camera, PANE);
     let of_it = all.iter().find(|it| it.id == its).unwrap();
     let floor: Vec<_> = of_it.outline.iter().map(|at| screen.at(*at, 0.0)).collect();
@@ -229,7 +232,7 @@ fn a_file_is_there_as_long_as_you_are_in_it() {
                 size,
                 ..Camera::in_front_of(function.thing.id.clone())
             };
-            let shapes = shapes(&zoom(&OF_565, camera, Side::Head), PANE);
+            let shapes = shapes(&mut zoom(&OF_565, camera, Side::Head), PANE);
             let is_floor = |shape: &Shape| matches!(shape, Shape::Path(path) if path.fill == floor);
             assert!(shapes.iter().any(is_floor), "{} {size}", function.name);
         }
@@ -248,7 +251,10 @@ fn before_and_after_differ_in_what_is_dashed() {
     };
     for (camera, name) in [(on("group:alone:app"), "files"), (near, "functions")] {
         for (side, when) in [(Side::Base, "before"), (Side::Head, "after")] {
-            assert_matches_stored(&EDITED, camera.clone(), side, &format!("{name}-{when}"));
+            assert_matches_stored(
+                zoom(&EDITED, camera.clone(), side),
+                &format!("{name}-{when}"),
+            );
         }
     }
 }
@@ -268,7 +274,7 @@ fn nothing_moves_between_before_and_after() {
             (Side::Base, &["new.rs", "comes"][..]),
             (Side::Head, &["old.rs", "goes", "README.md"]),
         ] {
-            let shapes = shapes(&zoom(&EDITED, camera.clone(), side), PANE);
+            let shapes = shapes(&mut zoom(&EDITED, camera.clone(), side), PANE);
             let mut seen = 0;
             for it in &all {
                 let id = it.id.to_string();
@@ -306,7 +312,7 @@ fn has_dashes_at(shapes: &[Shape], outline: &[Pos2]) -> bool {
 fn a_thing_that_is_missing_opens_to_dashes() {
     let camera = on("file:app/src/new.rs");
     let fills = |side| {
-        let shapes = shapes(&zoom(&EDITED, camera.clone(), side), PANE);
+        let shapes = shapes(&mut zoom(&EDITED, camera.clone(), side), PANE);
         let is_filled = |shape: &&Shape| match shape {
             Shape::Path(PathShape { fill, .. }) => *fill != Color32::TRANSPARENT,
             _ => false,
@@ -340,7 +346,7 @@ fn what_is_missing_is_dashed_in_its_own_colour() {
         // The floor of an open one lies on the ground.
         let up = if camera.on == it.id { 0.0 } else { it.height };
         let corner = screen.at(it.outline[0], up);
-        let shapes = shapes(&zoom(&EDITED, camera, Side::Head), PANE);
+        let shapes = shapes(&mut zoom(&EDITED, camera, Side::Head), PANE);
         shapes.iter().any(|shape| match shape {
             Shape::LineSegment { points, stroke } => {
                 points[0].distance(corner) < 0.1 && stroke.color == colour
@@ -370,7 +376,7 @@ fn a_changed_document_is_not_orange() {
         on(file),
     ] {
         // Near enough that no other thing is in the pane.
-        let shapes = shapes(&zoom(&OF_565, camera, Side::Head), PANE);
+        let shapes = shapes(&mut zoom(&OF_565, camera, Side::Head), PANE);
         let lines = shapes.iter().filter_map(|shape| match shape {
             Shape::Path(path) => Some(path.stroke.color.clone()),
             _ => None,
@@ -385,9 +391,8 @@ fn a_changed_document_is_not_orange() {
 #[test]
 fn what_the_world_lacks_changes_nothing() {
     let start = on("group:named:counterpoint");
-    let zoom = zoom(&OF_565, start.clone(), Side::Head);
-    let before = shapes(&zoom, PANE);
-    let mut zoom = zoom;
+    let mut zoom = zoom(&OF_565, start.clone(), Side::Head);
+    let before = shapes(&mut zoom, PANE);
     let with = |change: fn(&mut Camera)| {
         let mut camera = Camera::in_front_of(BlockId::system());
         change(&mut camera);
@@ -406,10 +411,10 @@ fn what_the_world_lacks_changes_nothing() {
         with(|it| it.x = -1e200),
     ] {
         zoom.look_from(camera.clone());
-        assert_eq!(shapes(&zoom, PANE), before, "{camera:?}");
+        assert_eq!(shapes(&mut zoom, PANE), before, "{camera:?}");
     }
     zoom.look_from(Camera::in_front_of(BlockId::system()));
-    assert_ne!(shapes(&zoom, PANE), before);
+    assert_ne!(shapes(&mut zoom, PANE), before);
 }
 
 #[test]
@@ -419,20 +424,20 @@ fn what_cannot_be_seen_is_not_drawn() {
         x: 5000.0,
         ..Camera::in_front_of(BlockId::system())
     };
-    assert_eq!(shapes(&zoom(&OF_565, away, Side::Head), PANE), []);
+    assert_eq!(shapes(&mut zoom(&OF_565, away, Side::Head), PANE), []);
     // A cube is 15 of 100 wide, so here less than a point, and here a little more.
     for (size, cubes) in [(0.0136, 0), (0.0138, 14)] {
         let camera = Camera {
             size,
             ..Camera::in_front_of(BlockId::system())
         };
-        let shapes = shapes(&zoom(&OF_565, camera, Side::Head), PANE);
+        let shapes = shapes(&mut zoom(&OF_565, camera, Side::Head), PANE);
         assert_eq!(meshes(&shapes).count(), cubes, "{size}");
     }
     // No room for a map.
     let whole = Camera::in_front_of(BlockId::system());
     assert_eq!(
-        shapes(&zoom(&OF_565, whole, Side::Head), vec2(300.0, 30.0)),
+        shapes(&mut zoom(&OF_565, whole, Side::Head), vec2(300.0, 30.0)),
         []
     );
 }
@@ -523,7 +528,7 @@ fn seen_at<'a>(
 
 /// The solid that is drawn last at each of 900 points is the one you see there.
 fn is_in_order(world: &Arc<World>, camera: Camera) -> Result<(), TestCaseError> {
-    let shapes = shapes(&zoom(world, camera.clone(), Side::Head), PANE);
+    let shapes = shapes(&mut zoom(world, camera.clone(), Side::Head), PANE);
     let (all, screen) = solids(world, &camera, PANE);
     let (mut opening, mut whole) = standing(world, &all);
     opening.retain(|it| screen.shows(it, PANE));
@@ -570,7 +575,7 @@ fn tall_cubes_hide_what_is_behind_them() {
         y: -80.0,
         ..Camera::in_front_of(BlockId::system())
     };
-    let shapes = shapes(&zoom(&world, above.clone(), Side::Head), PANE);
+    let shapes = shapes(&mut zoom(&world, above.clone(), Side::Head), PANE);
     assert!(meshes(&shapes).count() > 0);
     is_in_order(&world, above).unwrap();
 }

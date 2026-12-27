@@ -1,11 +1,13 @@
 //! What is drawn, as a list in the order it is drawn in (D-147). It knows nothing of how it gets to
 //! the screen: that is [`super::paint`] alone.
 
+use egui::text::LayoutJob;
 use egui::{Color32, Pos2, Rect};
 use service::api::queries::Side;
-use service::world::{Area, Changed, FLOOR_DEPTH, FLOOR_WIDTH, Place, Presence, World};
+use service::world::{Area, BlockId, Changed, FLOOR_DEPTH, FLOOR_WIDTH, Place, Presence, World};
 
 use super::camera::{Camera, Lie, Pane, Point, openness, rounded};
+use super::names::{Named, Of};
 use super::things::{Stands, on_the_system, way_to};
 use super::{looks, outline};
 use crate::look;
@@ -53,6 +55,10 @@ pub(super) enum Piece {
         width: f32,
         colour: Color32,
     },
+    /// What the name of the selected thing stands on.
+    Ground(Rect),
+    /// One row of a name, from its upper left corner.
+    Text { at: Pos2, job: LayoutJob },
 }
 
 /// One face of a solid.
@@ -62,18 +68,37 @@ pub(super) struct Face {
     pub(super) fill: Color32,
 }
 
-/// Everything that is drawn for this place of the camera. Nothing if the World lacks what it is in.
-pub(super) fn pieces(world: &World, camera: &Camera, side: Side, pane: &Pane) -> Vec<Piece> {
-    let Some(way) = way_to(world, &camera.on) else {
-        return vec![];
-    };
+/// What is drawn, but for the names.
+pub(super) struct Scene<'a> {
+    pub(super) pieces: Vec<Piece>,
+    /// What can have a name, from the back to the front.
+    pub(super) named: Vec<Named<'a>>,
+    /// The selected thing, if any of it is there.
+    pub(super) selected: Option<Named<'a>>,
+    /// The outlines of the solids that a name keeps off: those that are more there than not.
+    pub(super) solids: Vec<Vec<Point>>,
+}
+
+/// Everything there is at this place of the camera. Nothing if the World lacks what it is in.
+pub(super) fn scene<'a>(
+    world: &'a World,
+    camera: &Camera,
+    side: Side,
+    selected: Option<&'a BlockId>,
+    pane: &'a Pane,
+) -> Option<Scene<'a>> {
+    let way = way_to(world, &camera.on)?;
     let places: Vec<_> = way.iter().map(|stands| stands.thing().place).collect();
     let mut drawing = Drawing {
         pane,
         side,
         lies: Lie::all(pane, &places, camera),
         way,
+        id: selected,
         pieces: vec![],
+        named: vec![],
+        selected: None,
+        solids: vec![],
     };
     let lie = drawing.lies[0];
     let all = Place {
@@ -89,8 +114,24 @@ pub(super) fn pieces(world: &World, camera: &Camera, side: Side, pane: &Pane) ->
         is_dashed: false,
     };
     drawing.ground(lie, all, Some(look::SHEET), &edge, 1.0);
-    drawing.floor(lie, Some(0), on_the_system(world), &[], 1.0);
-    drawing.pieces
+    let there = There {
+        things: 1.0,
+        names: 1.0,
+    };
+    drawing.floor(lie, Some(0), on_the_system(world), &[], there);
+    Some(Scene {
+        pieces: drawing.pieces,
+        named: drawing.named,
+        selected: drawing.selected,
+        solids: drawing.solids,
+    })
+}
+
+/// How much of what stands on a floor is there, and how much of its names.
+#[derive(Clone, Copy)]
+struct There {
+    things: f64,
+    names: f64,
 }
 
 /// The edge of a floor.
@@ -106,7 +147,12 @@ struct Drawing<'a> {
     /// The things that the camera is in, and how the floors on the way to it lie.
     way: Vec<Stands<'a>>,
     lies: Vec<Lie>,
+    /// Of the selected thing.
+    id: Option<&'a BlockId>,
     pieces: Vec<Piece>,
+    named: Vec<Named<'a>>,
+    selected: Option<Named<'a>>,
+    solids: Vec<Vec<Point>>,
 }
 
 /// A thing with its outlines on screen.
@@ -133,26 +179,53 @@ impl<'a> Drawing<'a> {
         lie: Lie,
         depth: Option<usize>,
         on: Vec<Stands<'a>>,
-        areas: &[Area],
-        there: f64,
+        areas: &'a [Area],
+        there: There,
     ) {
         let seen: Vec<_> = on.into_iter().filter_map(|it| self.seen(lie, it)).collect();
         let most_open = seen.iter().map(|it| it.openness).fold(0.0, f64::max);
         let calm = 1.0 - 0.7 * most_open;
-        for Area { rectangle: at, .. } in areas {
+        for area in areas {
+            let at = area.rectangle;
             let corners = corners(at.x, at.y, at.width, at.depth);
             let outline = corners.map(|[x, y]| lie.at(self.pane, [x, y, 0.0]));
-            self.flat(outline.into(), looks::AREA, there * calm);
+            self.flat(outline.into(), looks::AREA, there.things * calm);
+            self.name(Named {
+                of: Of::Area(area),
+                at: outline[0],
+                width: at.width * lie.scale,
+                there: there.names * calm,
+            });
         }
         for it in seen {
             let open = it.openness;
+            let beside = if open > 0.0 { 1.0 } else { calm };
+            let front = self.on_thing(lie, it.stands.thing().place, [0.5, 1.0], 0.0);
+            self.name(Named {
+                of: Of::Thing(it.stands),
+                at: front,
+                width: it.width,
+                there: there.names * beside * (1.0 - 2.0 * open).max(0.0),
+            });
             if open > 0.0 {
                 self.open(lie, depth, &it, there);
             }
             if open < 1.0 {
-                let beside = if open > 0.0 { 1.0 } else { calm };
-                self.solid(lie, &it, there * (1.0 - open) * beside);
+                self.solid(lie, &it, there.things * (1.0 - open) * beside);
             }
+            if open < 0.5 {
+                self.solids.push(it.silhouette);
+            }
+        }
+    }
+
+    /// Keeps what has a name now, and the selected thing whatever it has.
+    fn name(&mut self, named: Named<'a>) {
+        let is_it = |stands: Stands<'_>| self.id == Some(&stands.thing().id);
+        if matches!(named.of, Of::Thing(stands) if is_it(stands)) {
+            self.selected = Some(named);
+        } else if named.there > 0.0 {
+            self.named.push(named);
         }
     }
 
@@ -191,7 +264,7 @@ impl<'a> Drawing<'a> {
     }
 
     /// The floor in a thing and what stands on it.
-    fn open(&mut self, lie: Lie, depth: Option<usize>, it: &Seen<'a>, there: f64) {
+    fn open(&mut self, lie: Lie, depth: Option<usize>, it: &Seen<'a>, there: There) {
         let (stands, open) = (it.stands, it.openness);
         let thing = stands.thing();
         let is_lacking = self.is_lacking(thing.presence);
@@ -210,9 +283,18 @@ impl<'a> Drawing<'a> {
             is_dashed: is_lacking,
         };
         let fill = (!is_lacking).then(|| looks::floor(stands));
-        self.ground(lie, thing.place, fill, &edge, there * (3.0 * open).min(1.0));
-        let there = there * (1.7 * open - 0.3).clamp(0.0, 1.0);
-        if there <= 0.0 {
+        self.ground(
+            lie,
+            thing.place,
+            fill,
+            &edge,
+            there.things * (3.0 * open).min(1.0),
+        );
+        let there = There {
+            things: there.things * (1.7 * open - 0.3).clamp(0.0, 1.0),
+            names: there.names * (2.0 * open - 1.0).max(0.0),
+        };
+        if there.things <= 0.0 {
             return;
         }
         // On the way to the camera the floors are worked out from its own, and exact.

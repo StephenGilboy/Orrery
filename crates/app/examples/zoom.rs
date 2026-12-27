@@ -42,7 +42,7 @@ fn main() -> Result<(), String> {
     };
     let zoom = open(checkout, commit, data, thing)?;
     match how {
-        "frames" => frames(&zoom),
+        "frames" => frames(zoom),
         "window" => window(zoom)?,
         _ => return Err(missing(&["frames or window"])),
     }
@@ -98,7 +98,7 @@ fn count(world: &World) -> String {
     )
 }
 
-fn frames(zoom: &Zoom) {
+fn frames(mut zoom: Zoom) {
     let context = Context::default();
     context.set_fonts(look::fonts());
     let mut input = RawInput {
