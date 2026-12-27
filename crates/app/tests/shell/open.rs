@@ -71,6 +71,7 @@ fn narrated(state: &PullRequestState, text: &str) -> PullRequestState {
     let narration = Command::SetNarration {
         step: state.walkthrough.marker(),
         text: text.to_owned(),
+        annotations: vec![],
         by: "Claude".to_owned(),
     };
     after(state, narration)

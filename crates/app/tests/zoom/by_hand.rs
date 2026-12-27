@@ -138,6 +138,11 @@ impl Screen {
             .all(|axis| (ground[0][*axis]..=ground[2][*axis]).contains(&self.camera[*axis]))
     }
 
+    /// The way on screen from what is so high above a place to that place.
+    pub fn up(&self, height: f64) -> Vec2 {
+        vec2(0.0, (height * self.scale) as f32)
+    }
+
     /// The place on the System's floor that is seen at this point if nothing stands there.
     pub fn floor_at(&self, point: Pos2) -> [f64; 2] {
         let front = (f64::from(point.y) - self.middle[1]) / 0.8 / self.scale;

@@ -955,6 +955,7 @@ mod how_long_it_lasts {
         window.someone_else_does(Command::SetNarration {
             step: step(1),
             text: "It changes the claims.".to_owned(),
+            annotations: vec![],
             by: "Claude".to_owned(),
         });
         assert_eq!((window.diff(), window.are_open()), before);

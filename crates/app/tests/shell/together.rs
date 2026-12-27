@@ -523,6 +523,7 @@ mod to_another_step {
             let narration = Command::SetNarration {
                 step: step(1),
                 text: "Here it is.".to_owned(),
+                annotations: vec![],
                 by: "Claude".to_owned(),
             };
             window.answer(|shell, _| shell.update(after(&state, narration)));

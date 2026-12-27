@@ -3,7 +3,9 @@
 //!
 //! It draws the World it is given and works out nothing about the change (D-11).
 
+mod arrows;
 mod camera;
+mod hand;
 mod here;
 mod input;
 mod journey;
@@ -20,7 +22,7 @@ mod words;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use egui::{Rect, Sense, Stroke, StrokeKind, Ui};
+use egui::{Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
 use service::api::queries::Side;
 use service::world::{BlockId, World};
@@ -28,7 +30,7 @@ use service::world::{BlockId, World};
 use crate::look;
 use camera::Pane;
 use here::Way;
-use input::Clicks;
+use input::{Clicks, Held};
 use journey::Journey;
 use names::Names;
 use pins::Pins;
@@ -68,6 +70,11 @@ pub struct Zoom {
     /// What was to be clicked when it was last drawn.
     hits: Vec<Hit>,
     clicks: Clicks,
+    held: Option<Held>,
+    /// Whether what a trackpad goes on to send began before the last move did.
+    is_momentum_old: bool,
+    /// How large the pane was, once it is known.
+    size: Option<Vec2>,
 }
 
 impl Zoom {
@@ -86,6 +93,9 @@ impl Zoom {
             selected: None,
             hits: vec![],
             clicks: Clicks::default(),
+            held: None,
+            is_momentum_old: false,
+            size: None,
         }
     }
 
@@ -152,11 +162,19 @@ impl Zoom {
     /// the System (FU-0119).
     pub fn show(&mut self, ui: &mut Ui, left_out: &BTreeSet<BlockId>) -> Pressed {
         let (rect, map) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        let pressed = self.take_input(ui, &map);
-        self.moves_on(ui);
+        let pane = Pane::new(rect);
+        if self
+            .size
+            .replace(rect.size())
+            .is_some_and(|size| size != rect.size())
+        {
+            self.keeps_in(pane.as_ref());
+        }
+        let pressed = self.take_input(ui, &map, pane.as_ref());
+        self.moves_on(ui, pane.as_ref());
+        let hovered = self.hovered(ui, &map);
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
-        let pane = Pane::new(rect);
         let selected = self.selected.as_ref();
         let pins = Pins {
             current: self.step,
@@ -176,7 +194,11 @@ impl Zoom {
         reader::tell(ui, &map, &told, to, pane);
         self.hits.clear();
         if let Some(pane) = pane {
-            self.draw(ui, rect, &pane, pins);
+            self.draw(ui, rect, &pane, pins, hovered.as_ref());
+        }
+        if let Some(hovered) = hovered.and_then(|id| things::way_to(&self.world, &id)?.pop()) {
+            let name = words::start(&names::whole(hovered));
+            map.clone().on_hover_text_at_pointer(name);
         }
         if map.has_focus() {
             let line = Stroke::new(1.0, look::SELECTED);
@@ -185,7 +207,29 @@ impl Zoom {
         pressed
     }
 
-    fn draw(&mut self, ui: &Ui, rect: Rect, pane: &Pane, pins: Pins<'_>) {
+    /// The thing under the pointer. None while anything moves.
+    fn hovered(&self, ui: &Ui, map: &Response) -> Option<BlockId> {
+        if self.is_moving() || self.is_dragged() || !map.hovered() {
+            return None;
+        }
+        let at = ui.input(|input| input.pointer.hover_pos())?;
+        self.seen_at(at).cloned()
+    }
+
+    fn keeps_in(&mut self, pane: Option<&Pane>) {
+        if let Some(pane) = pane {
+            self.camera = hand::kept_in(&self.world, self.camera.clone(), pane);
+        }
+    }
+
+    fn draw(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        pane: &Pane,
+        pins: Pins<'_>,
+        hovered: Option<&BlockId>,
+    ) {
         let Some(way) = Way::to(&self.world, &self.camera, pane) else {
             return;
         };
@@ -193,7 +237,7 @@ impl Zoom {
         let selected = self.selected.as_ref();
         let mut scene = scene::scene(&self.world, &way, self.side, selected, pins, pane);
         paint::paint(&painter, std::mem::take(&mut scene.pieces));
-        let names = self.names.write(ui, rect, &mut scene);
+        let names = self.names.write(ui, rect, &mut scene, hovered);
         paint::paint(&painter, names);
         self.hits = scene.hits;
     }
@@ -207,11 +251,12 @@ impl Zoom {
         };
         let began = None;
         self.moving = Some(Moving { journey, began });
+        self.is_momentum_old = true;
         true
     }
 
     /// Goes on with a move, if there is one.
-    fn moves_on(&mut self, ui: &Ui) {
+    fn moves_on(&mut self, ui: &Ui, pane: Option<&Pane>) {
         let Some(moving) = &mut self.moving else {
             return;
         };
@@ -222,6 +267,7 @@ impl Zoom {
             self.moving = None;
         } else {
             self.camera = moving.journey.at(gone);
+            self.keeps_in(pane);
         }
         ui.ctx().request_repaint();
     }

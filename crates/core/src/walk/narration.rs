@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use super::WalkError;
+use super::{Annotation, AnnotationDraft, WalkError};
 
-/// The explanation of a Step in plain language. It was always generated, and says so.
+/// The explanation of a Step in plain language, with [`Annotation`]s for what is said about a few
+/// lines at a time. It was always generated, and says so.
 ///
 /// Its text can hold anything. The window reads a few marks in it, such as `**`, and shows any
 /// other markup and every link as typed (D-126). It is never logged.
@@ -10,6 +11,7 @@ use super::WalkError;
 #[serde(try_from = "RawNarration", into = "RawNarration")]
 pub struct Narration {
     text: String,
+    annotations: Vec<Annotation>,
     by: Option<NarratorName>,
 }
 
@@ -17,24 +19,61 @@ impl Narration {
     /// The most characters it can have, a character being one Unicode scalar value (D-20).
     pub const LIMIT: usize = 4000;
 
-    /// Keeps the text as it is. `by` is what the writer calls itself; see [`NarratorName::new`].
+    /// The most Annotations it can have.
+    pub const MOST_ANNOTATIONS: usize = 8;
+
+    /// One without Annotations. Keeps the text as it is.
+    /// `by` is what the writer calls itself; see [`NarratorName::new`].
     ///
     /// Refuses a text of nothing but white space and control characters, and one over the limit.
     pub fn new(text: String, by: &str) -> Result<Self, WalkError> {
-        Self::written_by(text, NarratorName::new(by))
+        Self::with_annotations(text, Vec::new(), by)
     }
 
-    fn written_by(text: String, by: Option<NarratorName>) -> Result<Self, WalkError> {
+    /// The same with Annotations, whose order is kept.
+    ///
+    /// Refuses what [`Self::new`] does, then too many Annotations, and then the first that
+    /// [`Annotation::new`] refuses, with its number.
+    pub fn with_annotations(
+        text: String,
+        annotations: Vec<AnnotationDraft>,
+        by: &str,
+    ) -> Result<Self, WalkError> {
+        Self::written_by(text, annotations, NarratorName::new(by))
+    }
+
+    fn written_by(
+        text: String,
+        drafts: Vec<AnnotationDraft>,
+        by: Option<NarratorName>,
+    ) -> Result<Self, WalkError> {
         let characters = characters_of(&text).ok_or(WalkError::EmptyNarration)?;
         if characters > Self::LIMIT {
             return Err(WalkError::NarrationTooLong { characters });
         }
-        Ok(Self { text, by })
+        if drafts.len() > Self::MOST_ANNOTATIONS {
+            return Err(WalkError::TooManyAnnotations {
+                annotations: drafts.len(),
+            });
+        }
+        let annotations = drafts.into_iter().zip(1..).map(|(draft, number)| {
+            Annotation::new(draft).map_err(|why| WalkError::Annotation { number, why })
+        });
+        Ok(Self {
+            text,
+            annotations: annotations.collect::<Result<_, _>>()?,
+            by,
+        })
     }
 
     /// What it says.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// What it says about a few lines at a time, in the order in which to read it.
+    pub fn annotations(&self) -> &[Annotation] {
+        &self.annotations
     }
 
     /// Who wrote it. None if they gave no name that can be seen.
@@ -56,6 +95,10 @@ struct RawNarration {
     #[serde(deserialize_with = "Option::deserialize")]
     by: Option<NarratorName>,
     generated: bool,
+    // Left out if there are none, so that such a Narration is written as it was before there were
+    // Annotations (D-157).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    annotations: Vec<AnnotationDraft>,
 }
 
 impl TryFrom<RawNarration> for Narration {
@@ -65,7 +108,7 @@ impl TryFrom<RawNarration> for Narration {
         if !raw.generated {
             return Err(WalkError::NotGenerated);
         }
-        Self::written_by(raw.text, raw.by)
+        Self::written_by(raw.text, raw.annotations, raw.by)
     }
 }
 
@@ -75,6 +118,7 @@ impl From<Narration> for RawNarration {
             generated: narration.is_generated(),
             text: narration.text,
             by: narration.by,
+            annotations: narration.annotations.into_iter().map(Into::into).collect(),
         }
     }
 }

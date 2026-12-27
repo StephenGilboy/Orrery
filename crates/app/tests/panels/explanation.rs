@@ -19,6 +19,7 @@ fn narrated(state: &PullRequestState, text: &str, by: &str) -> PullRequestState 
     let command = Command::SetNarration {
         step: step(1),
         text: text.to_owned(),
+        annotations: vec![],
         by: by.to_owned(),
     };
     after(state, command)
@@ -247,6 +248,7 @@ fn when_the_button_goes_away_the_list_gets_the_focus_and_the_arrows_still_work()
     waiting.someone_else_does(Command::SetNarration {
         step: step(1),
         text: "Here it is.".to_owned(),
+        annotations: vec![],
         by: "Claude".to_owned(),
     });
     assert_eq!(waiting.focused().as_deref(), Some("Steps"));

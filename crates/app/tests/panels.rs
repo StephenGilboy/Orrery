@@ -440,6 +440,7 @@ fn given_pull_request_565_with_a_narration_when_drawn_then_both_panes_match_the_
             scopes: [required.clone()].into(),\n```\n- `claims_for_routed`: the filter is \
             gone.\n- Skip the rest.\n\n1. The pass is `claims`."
             .to_owned(),
+        annotations: vec![],
         by: "Claude".to_owned(),
     };
     let mut window = window(after(&state, narration));
@@ -1014,6 +1015,7 @@ mod waiting {
         let narration = |step| Command::SetNarration {
             step,
             text: "Understood. Press Next step.".to_owned(),
+            annotations: vec![],
             by: "Claude".to_owned(),
         };
         let commands = [
@@ -1503,6 +1505,7 @@ mod the_diff_pane {
         window.someone_else_does(Command::SetNarration {
             step: step(1),
             text: "It changes the claims.".to_owned(),
+            annotations: vec![],
             by: "Claude".to_owned(),
         });
         assert_eq!(window.asked_for(), [] as [u32; 0]);

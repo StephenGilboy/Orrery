@@ -436,6 +436,7 @@ fn lines_are_joined_in_the_view_and_a_narration_has_its_own() {
     let narration = Command::SetNarration {
         step: step(1),
         text: "Five\nsix".to_owned(),
+        annotations: vec![],
         by: "Claude".to_owned(),
     };
     let window = with(&after(&state, narration));
@@ -640,6 +641,7 @@ mod going_away {
         let narration = Command::SetNarration {
             step: step(1),
             text: "What it is.".to_owned(),
+            annotations: vec![],
             by: "Claude".to_owned(),
         };
         window.answer(|shell, _| shell.update(after(&state, narration)));
