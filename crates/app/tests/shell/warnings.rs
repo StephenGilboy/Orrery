@@ -548,7 +548,7 @@ fn every_button_is_whole_in_the_smallest_window() {
         window.press_with(Modifiers::COMMAND, key);
     }
     assert_eq!(window.zoom().to_bits(), 1.0_f32.to_bits());
-    assert_eq!(window.assert_buttons_whole(), 9);
+    assert_eq!(window.assert_buttons_whole(), 10);
     let steps = window.part(Role::ListBox, "Map").min.x;
     for name in ["Back", "Next step", "Understood"] {
         let button = window.button(name).rect();

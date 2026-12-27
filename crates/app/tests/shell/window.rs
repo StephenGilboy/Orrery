@@ -162,6 +162,11 @@ pub fn commit(id: u64, subject: &str) -> HistoryEntry {
     }
 }
 
+/// How it is called: a label by its text, anything else by its name.
+fn name_of(node: &Node<'_>) -> Option<String> {
+    node.accesskit_node().label().or(node.value())
+}
+
 impl Window {
     /// Answers with this on the Shell, and draws until all is still.
     pub fn answer(&mut self, answer: impl FnOnce(&mut Shell, &mut dyn AskShell)) {
@@ -284,6 +289,107 @@ impl Window {
             rows.then(a.min.x.total_cmp(&b.min.x))
         });
         its.into_iter().map(|(text, _, _)| text.clone()).collect()
+    }
+
+    /// Whether there is one with this role and name.
+    pub fn has(&self, role: Role, name: &str) -> bool {
+        !self.places(role, name).is_empty()
+    }
+
+    /// Where those with this role and name are.
+    pub fn places(&self, role: Role, name: &str) -> Vec<Rect> {
+        let nodes = self.harness.query_all_by_role(role);
+        let is_it = |node: &Node<'_>| name_of(node).as_deref() == Some(name);
+        nodes.filter(is_it).map(|node| node.rect()).collect()
+    }
+
+    /// The names of those with this role.
+    pub fn names(&self, role: Role) -> Vec<String> {
+        let nodes = self.harness.query_all_by_role(role);
+        nodes.filter_map(|node| name_of(&node)).collect()
+    }
+
+    /// Whether the button is on, if it is one that can be.
+    pub fn toggled(&self, button: &str) -> Option<egui::accesskit::Toggled> {
+        self.button(button).accesskit_node().toggled()
+    }
+
+    pub fn is_disabled(&self, button: &str) -> bool {
+        self.button(button).accesskit_node().is_disabled()
+    }
+
+    /// Gives the first button of this name the focus.
+    pub fn focus(&mut self, button: &str) {
+        let mut its = self.harness.query_all_by_role(Role::Button);
+        let button = its.find(|node| name_of(node).as_deref() == Some(button));
+        button.unwrap().focus();
+        drop(its);
+        self.harness.run();
+    }
+
+    /// Gives the view of the description the focus.
+    pub fn focus_view(&mut self) {
+        let view = self
+            .harness
+            .get_by_role_and_label(Role::Group, "About this pull request");
+        view.focus();
+        self.harness.run();
+    }
+
+    /// What has the focus, with its role.
+    pub fn focused_role(&self) -> Option<(Role, String)> {
+        let mut nodes = self.harness.root().children_recursive();
+        let focused = nodes.find(|node| node.is_focused())?;
+        Some((focused.accesskit_node().role(), name_of(&focused)?))
+    }
+
+    /// The colour of the shape that fills this place.
+    pub fn fill_at(&self, place: Rect) -> Option<Color32> {
+        let shapes = self.harness.output().shapes.iter();
+        let mut fills = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.rect == place => Some(rect.fill),
+            _ => None,
+        });
+        fills.next()
+    }
+
+    /// Where this is drawn, whole or without its end, and whether that is missing.
+    pub fn drawn_with(&self, text: &str) -> Vec<(Rect, bool)> {
+        let its = self
+            .galleys()
+            .into_iter()
+            .filter(|(_, galley)| galley.text() == text);
+        its.map(|(place, galley)| (place, galley.elided)).collect()
+    }
+
+    /// Every text that is drawn, as egui has it laid out.
+    pub fn galleys(&self) -> Vec<(Rect, std::sync::Arc<egui::Galley>)> {
+        let shapes = self.harness.output().shapes.iter();
+        let text = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => {
+                let place = text.galley.rect.translate(text.pos.to_vec2());
+                Some((place, text.galley.clone()))
+            }
+            _ => None,
+        });
+        text.collect()
+    }
+
+    /// One frame with these.
+    pub fn frame(&mut self, events: impl IntoIterator<Item = egui::Event>) {
+        self.harness.input_mut().events.extend(events);
+        self.harness.step();
+    }
+
+    /// Draws until all is still.
+    pub fn run(&mut self) {
+        self.harness.run();
+    }
+
+    /// Answers with this on the Shell, and draws nothing yet.
+    pub fn answer_undrawn(&mut self, answer: impl FnOnce(&mut Shell, &mut dyn AskShell)) {
+        let shown = self.harness.state_mut();
+        answer(&mut shown.shell, &mut shown.notes);
     }
 
     /// How many frames were drawn.
@@ -612,6 +718,11 @@ impl Window {
     /// Turns the wheel over the rows, so that they go up by this.
     pub fn scroll_rows(&mut self, by: f32) {
         let at = self.harness.get_by_role(Role::ListBox).rect().center();
+        self.wheel(at, by);
+    }
+
+    /// Turns the wheel here, so that what is there goes up by this.
+    pub fn wheel(&mut self, at: egui::Pos2, by: f32) {
         self.harness.hover_at(at);
         self.harness.run();
         self.harness.event(egui::Event::MouseWheel {

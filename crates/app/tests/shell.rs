@@ -2,6 +2,8 @@
 //! written in the test. The real service is in walkthrough.rs.
 #![cfg(test)]
 
+#[path = "shell/about.rs"]
+mod about;
 #[path = "panels/answers.rs"]
 mod answers;
 #[path = "panels/changes.rs"]
