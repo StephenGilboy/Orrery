@@ -78,7 +78,7 @@ impl Writer<'_> {
                 .takes
                 .iter()
                 .map(|(name, written_type)| Input {
-                    name: written(*name),
+                    name: self.tokens.name(&name.byte_range()),
                     written_type: written_type.map(written),
                 })
                 .collect(),

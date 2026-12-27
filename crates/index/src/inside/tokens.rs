@@ -12,6 +12,7 @@ use super::grammar::{Grammar, TokenKind, is_comment};
 const LONGEST_WITHOUT_TYPES: usize = 1_000;
 
 /// One token.
+#[derive(Clone)]
 pub(super) struct Token {
     /// Where it stands in the File.
     pub(super) bytes: Range<usize>,
@@ -79,11 +80,30 @@ impl<'a> Tokens<'a> {
         tokens
     }
 
-    /// Those of a Function that was read after these parts were taken out. What each token in them
-    /// is for a name is known from before; for all others the later tree is right.
+    /// Those of a Function that was read after these parts were taken out. The tokens in them are
+    /// known from before, and all others from the later tree.
     pub(super) fn again<G: Grammar>(self, read: Node, taken: &[Range<usize>]) -> Self {
-        let is_in = |token: &Token| is_taken(taken, token);
-        let before = self.all.into_iter().filter(is_in).collect();
+        let mut before: Vec<Token> = vec![];
+        for token in self.all.into_iter().filter(|token| is_taken(taken, token)) {
+            // The grammar may have had these for signs of comparisons, and `>>` for one.
+            match self.source.get(token.bytes.clone()) {
+                Some(b"<") => before.push(Token {
+                    kind: TokenKind::Opening,
+                    ..token
+                }),
+                Some(b">" | b">>" | b">>>") => {
+                    if let Some(comma) = before.last_mut() {
+                        comma.is_needless = comma.kind == TokenKind::Comma;
+                    }
+                    before.extend(token.bytes.clone().map(|at| Token {
+                        bytes: at..at + 1,
+                        kind: TokenKind::Closing,
+                        ..token.clone()
+                    }));
+                }
+                _ => before.push(token),
+            }
+        }
         Self::with_taken::<G>(read, self.source, taken, before)
     }
 
@@ -314,7 +334,7 @@ impl<'a> Tokens<'a> {
     }
 
     /// The tokens that lie in this part of the File.
-    fn exactly(&self, bytes: &Range<usize>) -> Range<usize> {
+    pub(super) fn exactly(&self, bytes: &Range<usize>) -> Range<usize> {
         let first = self
             .all
             .partition_point(|token| token.bytes.start < bytes.start);

@@ -47,7 +47,7 @@ pub(super) fn mend(
         parses += 1;
         for part in &found.taken {
             for byte in text.get_mut(part.clone()).unwrap_or_default() {
-                if !matches!(byte, b'\n' | b'\r') {
+                if *byte != b'\n' {
                     *byte = b' ';
                 }
             }

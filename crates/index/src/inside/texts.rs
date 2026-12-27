@@ -169,8 +169,8 @@ impl Texts {
     /// The part of a text from the start of a chain to the end of a call in it. It is of the
     /// region that the end of the call is in, from its start if the chain starts before it.
     pub(super) fn of_call(&self, chain: usize, end: usize, tokens: &Tokens) -> CodeText {
-        let first = tokens.within(&(chain..end)).start;
-        let last = tokens.within(&(chain..end)).end.saturating_sub(1);
+        let call = tokens.exactly(&(chain..end));
+        let (first, last) = (call.start, call.end.saturating_sub(1));
         let nothing = || CodeText::new("");
         let Some((region, place)) = self.places.get(last) else {
             return nothing();

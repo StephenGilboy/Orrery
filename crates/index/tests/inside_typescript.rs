@@ -716,7 +716,7 @@ mod misread {
             calls,
             [
                 "2:19 first await db . first < T > ( a )",
-                "3:19 c b ! . c ! ( d ) !",
+                "3:19 c b ! . c ! ( d )",
                 "3:10 g g ( a + … )",
                 "4:0 import import ( a )",
                 "5:1 super ! super ( a )",
@@ -747,6 +747,72 @@ mod misread {
         check_texts("g(await a(1)!);", &["await a ( 1 ) !", "g ( … )"]);
         let opened = inside("const n = await b(\n1\n) /* c */ !;");
         assert_eq!(texts(&opened), ["2-4 await b ( 1 ) !"]);
+    }
+
+    #[test]
+    fn a_call_has_the_same_text_whether_a_sign_behind_it_was_taken_out_or_not() {
+        for body in ["x(a(1)!);", "x(b + a(1)!);", "x(-a(1)! .c);"] {
+            let opened = inside(body);
+            let step = opened.steps().iter().find(|step| step.name.as_str() == "a");
+            let text = step.unwrap().calls[0].text.as_str();
+            assert_eq!(text.trim_start_matches("- "), "a ( 1 )", "{body}");
+        }
+    }
+
+    #[test]
+    fn another_layout_of_types_that_were_taken_out_changes_no_name_and_no_text() {
+        for (one, other) in [
+            ("sql<T>`x`", "sql<\n  T\n>`x`"),
+            ("sql<A<B>, C>`x`", "sql<\n  A<\n    B\n  >,\n  C,\n>`x`"),
+            (
+                "sql<C, A<B<D>>>`x`",
+                "sql<\n  C,\n  A<\n    B<\n      D\n    >\n  >\n>`x`",
+            ),
+            ("wire<import(\"m\").T>(a)", "wire<\n  import(\"m\").T\n>(a)"),
+            (
+                "wire<C, A<import(\"m\").T>>(a)",
+                "wire<\n  C,\n  A<\n    import(\"m\").T\n  >,\n>(a)",
+            ),
+            (
+                "wire<A<B<import(\"m\").T>>>(a)",
+                "wire<\n  A<\n    B<\n      import(\"m\").T\n    >\n  >\n>(a)",
+            ),
+            ("sql<A<B>>`x`", "sql<\n  A<\n    B\n  >\n>`x`"),
+            (
+                "sql<A<B<C>>>`x`",
+                "sql<\n  A<\n    B<\n      C\n    >\n  >\n>`x`",
+            ),
+            (
+                "wire<typeof import(\"x\")>(a)",
+                "wire<\n  typeof import(\"x\"),\n>(a)",
+            ),
+            ("-f<T>(a)", "-f<\n  T,\n>(\n  a,\n)"),
+        ] {
+            let one = inside(&format!("const {{ a = {one} }} = load(1);\ng(-b!, {one});"));
+            let other = inside(&format!(
+                "const {{ a = {other} }} = load(1);\ng(-b!, {other});"
+            ));
+            assert_eq!(written(&one), written(&other));
+            assert_eq!(one.text(), other.text());
+        }
+        check(
+            "const { a = sql< T >`x` } = load(1);",
+            &["cube load = { a = sql<T>`x` } (load)", "left out: sql"],
+        );
+    }
+
+    #[test]
+    fn what_is_taken_out_keeps_the_lines_of_all_others() {
+        let opened = inside("const r = await db.first<{\n  a: string;\r\n}>(x);\ng(1);");
+        assert_eq!(
+            texts(&opened),
+            [
+                "2-4 await db . first < { a : string ; } > ( x )",
+                "5-5 g ( 1 )"
+            ]
+        );
+        let line = |step: &InnerStep| step.calls[0].place.line.get();
+        assert_eq!(line(&opened.steps()[1]), 5);
     }
 
     #[test]
@@ -963,6 +1029,8 @@ mod what_goes_in_and_out {
     fn this_goes_in_once_if_the_body_names_it() {
         check_signature("function f(a) { this.b(); }", &["this", "a"], None);
         check_signature("function f() { x.map(() => this.b); }", &["this"], None);
+        check_signature("function f() { x(open && this!.b(1)); }", &["this"], None);
+        check_signature("async function f() { await this<T>(1); }", &["this"], None);
         check_signature("function f() { const g = () => this.b; }", &["this"], None);
         check_signature(
             "function f(a, this: T) { this.b(); }",
