@@ -2137,6 +2137,20 @@ mod in_a_condition {
             &["cube idx (idx)", "wedge count (iter, count)"],
             "diamond xs[idx(b)].iter().count() > 0",
         );
+        check_condition(
+            "rows(a)[i(1)][j(2)].count() > 0",
+            &["cube i (i)", "cube j (j)", "wedge count (count)"],
+            "diamond rows(a)[i(1)][j(2)].count() > 0 (rows)",
+        );
+        check_texts(
+            "if rows(a)[i(1)][j(2)].count() > 0 {}",
+            &[
+                "i ( 1 )",
+                "j ( 2 )",
+                "… [ … ] [ … ] . count ( )",
+                "rows ( a ) … > 0",
+            ],
+        );
         // Behind the list call it belongs to the diamond, and so before a call that does.
         check_condition(
             "xs.iter().max()[idx(b)]",
@@ -2267,7 +2281,7 @@ mod nothing_is_missing {
 
     /// What can stand where an expression can. `E` is one more of them, `@` starts a call that
     /// has to be found, and `$` one that must not be.
-    const EXPRESSIONS: [&str; 54] = [
+    const EXPRESSIONS: [&str; 56] = [
         "a",
         "1",
         "self.b",
@@ -2283,6 +2297,8 @@ mod nothing_is_missing {
         "xs.@iter().@map(E).@go(E).@any(E)",
         "xs.@iter().@max().@ok_or(E)?",
         "(E)[E].@iter().@count()",
+        "@f(E)[E].@count()",
+        "@f(E)[E][E].@count()",
         "@f(E)[E].@iter().@max()[E].@go(E).@iter().@any(E)",
         "(E).@ok_or_else(|| E)?",
         "(E).@map_err(|e| E)?.b.@len()",
@@ -2841,14 +2857,22 @@ mod security {
 
     #[test]
     fn given_text_that_would_take_gigabytes_when_it_is_opened_then_it_is_given_up() {
+        // The texts of IDX-0001's test.
+        let costly = ";-".repeat(10_000);
         for text in [
-            ";-",
-            "(;",
-            "[;r#\"x \" y \"#",
-            ";-/*x x x x x /* x */ x x*/",
+            format!("/*{}*/{costly}", "x ".repeat(100_000)),
+            format!("{}{costly}", "fn g() { a(1, 2); }\n".repeat(10_000)),
+            costly,
+            ";-                    ".repeat(10_000),
+            ";-/*x x x x x /* x */ x x*/".repeat(10_000),
+            ";-//x x x x x x x x x x\n".repeat(10_000),
+            "(;".repeat(10_000),
+            "[;r#\"x \" y \"#".repeat(10_000),
+            "r#\"".repeat(100_000),
         ] {
-            let source = format!("fn f() {{}}\n{}", text.repeat(10_000));
-            assert_eq!(open(source, "f"), Err(NotOpened::NotUnderstood), "{text}");
+            let start: String = text.chars().take(30).collect();
+            let opened = open(format!("fn f() {{}}\n{text}"), "f");
+            assert_eq!(opened, Err(NotOpened::NotUnderstood), "{start}");
         }
     }
 
