@@ -464,10 +464,10 @@ mod on_the_way {
         window.focus(FILE);
         window.press(Key::Space);
         window.tab_to("Map");
-        window.frame([key(Key::Escape)]);
+        window.frame(both_ways(Key::Escape));
         frames(&mut window, 2);
         // A second one goes out of the File.
-        window.frame([key(Key::Escape)]);
+        window.frame(both_ways(Key::Escape));
         for _ in 0..4 {
             window.wait();
         }
@@ -479,19 +479,20 @@ mod on_the_way {
         assert_eq!(window.expanded(&opened), Some(true));
     }
 
-    fn key(key: Key) -> Event {
-        Event::Key {
+    /// The key goes down and up.
+    fn both_ways(key: Key) -> [Event; 2] {
+        [true, false].map(|pressed| Event::Key {
             key,
             physical_key: None,
-            pressed: true,
+            pressed,
             repeat: false,
             modifiers: egui::Modifiers::NONE,
-        }
+        })
     }
 
-    /// Whether the map takes its time for this.
-    fn moves(window: &mut Window, event: Event) -> bool {
-        window.frame([event]);
+    /// Whether the map takes its time for this key.
+    fn moves(window: &mut Window, key: Key) -> bool {
+        window.frame(both_ways(key));
         window.frame([]);
         let before = window.written_on_map();
         frames(window, 2);
@@ -509,13 +510,13 @@ mod on_the_way {
         for _ in 0..3 {
             window.wait();
         }
-        let [out, back] = [Key::Escape, Key::Enter].map(key);
-        assert!(moves(&mut window, out.clone()));
+        let [out, back] = [Key::Escape, Key::Enter];
+        assert!(moves(&mut window, out));
         window.moves_less(true);
         window.frame([Event::WindowFocused(false)]);
-        assert!(moves(&mut window, back.clone()), "nobody has asked yet");
+        assert!(moves(&mut window, back), "nobody has asked yet");
         window.frame([Event::WindowFocused(true)]);
-        assert!(!moves(&mut window, out.clone()));
+        assert!(!moves(&mut window, out));
         // Also while something else is shown.
         window.moves_less(false);
         window.click("Diagnostics");
@@ -529,7 +530,7 @@ mod on_the_way {
         let asked = window.open_row(ROW_128);
         window.pull_request(asked, Ok(state_565()));
         window.tab_to("Map");
-        assert!(!moves(&mut window, key(Key::ArrowDown)) && !moves(&mut window, key(Key::Enter)));
+        assert!(!moves(&mut window, Key::ArrowDown) && !moves(&mut window, Key::Enter));
         assert_ne!(window.here(), IN_THE_SYSTEM);
     }
 }
@@ -818,6 +819,34 @@ mod to_another_step {
                 assert_there(&window, EDITED);
             }
         }
+    }
+
+    /// The map gets the focus while Return is still down.
+    #[test]
+    fn return_that_stays_down_on_the_button_goes_into_nothing() {
+        let (_, state, mut window) = on(EDITED);
+        window.panes_asked();
+        let here = window.here();
+        window.press(Key::Tab);
+        window.hold(Key::Enter, 9);
+        let walk = PaneAsk::Walk(state.id().clone(), move_to(2));
+        assert_eq!(window.panes_asked(), [walk]);
+        assert_eq!(window.focused().as_deref(), Some("Map"));
+        assert_eq!(window.here(), here);
+    }
+
+    #[test]
+    fn if_the_narrator_goes_there_first_the_map_takes_the_focus_of_the_button() {
+        let (_, state, mut window) = on(EDITED);
+        window.press(Key::Tab);
+        assert_eq!(window.focused().as_deref(), Some(GO));
+        arrive(&mut window, &state, 2, false);
+        assert_eq!(window.focused().as_deref(), Some("Map"));
+        // From anywhere else it takes nothing.
+        let (_, state, mut window) = on(EDITED);
+        window.tab_to("Steps");
+        arrive(&mut window, &state, 2, false);
+        assert_eq!(window.focused().as_deref(), Some("Steps"));
     }
 
     /// What you go into, or press the button for, while the Marker is on its way.

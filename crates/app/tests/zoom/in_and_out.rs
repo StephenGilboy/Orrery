@@ -116,27 +116,28 @@ fn it_says_whether_you_go_out() {
 /// The one that the words below the map are about, whether its change can be folded or not.
 #[test]
 fn space_is_on_the_function_that_is_selected_or_that_you_are_in_or_going_to() {
-    let switched = |ids: &[&str]| Pressed {
-        switched: ids.iter().map(|text| id(text)).collect(),
+    let switched = |text: &str| Pressed {
+        switched: vec![id(text)],
         ..Pressed::default()
     };
-    let mut hand = Hand::at(&OF_565, "system:");
+    let mut hand = on_the_system();
+    hand.clicks_for_focus(pos2(5.0, 5.0));
     assert_eq!(hand.types(Key::Space), Pressed::default());
-    for thing in [COUNTERPOINT, CALLS] {
-        hand.selects(thing);
+    for thing in [COUNTERPOINT.to_owned(), calls()] {
+        hand.zoom.select(Some(id(&thing)));
         assert_eq!(hand.types(Key::Space), Pressed::default());
         hand.types(Key::Enter);
         assert_eq!(hand.types(Key::Space), Pressed::default(), "{thing}");
-        hand.settles();
+        hand.arrives();
         assert_eq!(hand.types(Key::Space), Pressed::default(), "{thing}");
     }
-    hand.selects(ROUTED);
-    assert_eq!(hand.types(Key::Space), switched(&[ROUTED]));
+    hand.zoom.select(Some(id(&claims())));
+    assert_eq!(hand.types(Key::Space), switched(&claims()));
     hand.types(Key::Enter);
     // On its way there, and once it is there.
-    assert_eq!(hand.types(Key::Space), switched(&[ROUTED]));
-    hand.settles();
-    assert_eq!(hand.types(Key::Space), switched(&[ROUTED]));
+    assert_eq!(hand.types(Key::Space), switched(&claims()));
+    hand.arrives();
+    assert_eq!(hand.types(Key::Space), switched(&claims()));
 }
 
 /// A key counts from where the map is going, and a click from where its press stopped it.
@@ -293,14 +294,14 @@ fn escape_and_the_arrows_keep_the_focus_and_tab_does_not() {
     assert_ne!(hand.focus(), map);
 }
 
-/// A white line around the pane, as on the old map.
+/// A white line around the pane, a little inside, since what is beside the map is white as well.
 #[test]
 fn the_focus_can_be_seen() {
     let mut hand = on_the_system();
     let has_line = |hand: &Hand| {
         hand.shapes().iter().any(|shape| {
             matches!(shape, Shape::Rect(rect)
-                if rect.stroke.color == look::SELECTED && rect.rect.size() == PANE)
+                if rect.stroke.color == look::SELECTED && rect.rect.size() == PANE - vec2(4.0, 4.0))
         })
     };
     assert!(!has_line(&hand));

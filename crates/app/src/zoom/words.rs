@@ -28,7 +28,7 @@ pub(super) fn way(system: &str, things: impl Iterator<Item = String>, is_lacking
 /// What a reader hears of a thing: what it is, what happened to it, and what else others see on the
 /// map with this Commit shown.
 pub(super) fn thing(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> String {
-    let Line { kind, rest } = line(stands, side, pins);
+    let Line { kind, rest } = heard(stands, side, pins);
     format!("{kind}{rest}")
 }
 
@@ -50,6 +50,15 @@ pub(super) fn system(name: &str) -> Line {
 
 /// The same words as those of [`thing`], and what in it isn't drawn.
 pub(super) fn line(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
+    let mut line = heard(stands, side, pins);
+    if let Some((them, count)) = left_out(stands) {
+        let are = if count == 1 { "isn't" } else { "aren't" };
+        line.rest += &format!(", {them} didn't change and {are} drawn");
+    }
+    line
+}
+
+fn heard(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
     let thing = stands.thing();
     let (kind, name) = kind_and_name(stands);
     let mut parts = vec![name];
@@ -63,10 +72,6 @@ pub(super) fn line(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
     }
     if stands.is_lacking(side) {
         parts.push(NOT_HERE.to_owned());
-    }
-    if let Some((them, count)) = left_out(stands) {
-        let are = if count == 1 { "isn't" } else { "aren't" };
-        parts.push(format!("{them} didn't change and {are} drawn"));
     }
     Line {
         kind: kind.map(|kind| format!("{kind} ")).unwrap_or_default(),

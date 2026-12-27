@@ -139,6 +139,7 @@ fn each_part_of_the_way_goes_there() {
             let expected = Pressed {
                 gone_into: Some(id(there)),
                 is_out: true,
+                switched: Vec::new(),
                 selected: None,
             };
             assert_eq!(pressed, expected);

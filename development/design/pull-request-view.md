@@ -9,7 +9,7 @@ What the window looks like in slice 1a. Taken from the board “Pull request wal
 
 **Steps pane**, top to bottom: the title. Under it what may be missing from the diff, if anything (D-128), and the button “About this pull request”, which shows the description in the room of the map and the diff (D-127). “Step 1 of 3” and “Understood 0 of 3” over a bar with one segment per Step. The step list, each row with its number, its title and what it holds, the current one tinted. The Narration, under a “generated” label, or the message of D-126 with a button that copies it. At the bottom the buttons “Back”, “Next step” (the main one) and “Understood”.
 
-**Map pane**, top to bottom: the row with the way to where you are, 40 high, or 72 where it needs two rows; the map; and 84 for the words for one thing and the keys. All of the System is on the map when a Pull request opens, and nothing is selected. In a low pane the map gets less first, and without room for it the words below go. The map is described from “The new map in words” on (D-136, D-158).
+**Map pane**, top to bottom: the row with the way to where you are, 40 high, or 72 where it needs two rows; the map; and 97 for the words for one thing and the keys. All of the System is on the map when a Pull request opens, and nothing is selected. In a low pane the map gets less first, and without room for it the words below go. The map is described from “The new map in words” on (D-136, D-158).
 
 **Diff pane:** for each File of the Step its path, then each of its changes with its own lines right under it, and a gap where lines are left out (D-130). The sign has a column of its own. The pane holds about 58 characters of a line; a longer line wraps in full, and only its first row has the sign and the line numbers. Above it a bar that stays in view says how many changes are folded and has “Fold all”, “Unfold all”, “Previous change”, “Next change” and “Whole file”. An arrow before each File and before each change folds it away and opens it again (D-130). A File has the picture of a page before its path and a Function a green block before its name, and what happened to either stands under it, in the same words here and on the map (D-146). [An older mock-up](one-change-at-a-time.png) has checkboxes that hide a change in place of the arrows (D-73), and the words from before D-146.
 
@@ -255,14 +255,15 @@ The rules and their reasons are in D-150.
 | Arrows | Select the next thing that way |
 | Return | Goes into the selected thing |
 | Escape | Goes out |
+| Space | Folds the change of the Function that the words below the map name, or opens it |
 | `+` and `−` | Zoom around the selected thing, or around the middle |
 | `0` | Shows the whole System |
 | `B` | Before, or after |
 
-The selected thing has a white line around it. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs along the edge of the pane.
+The selected thing has a white line around it. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs around the pane, 2 inside its edge.
 
-**Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
+**Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. After them stands what isn't drawn in a group or a File, such as `12 files of tests and 3 other files didn't change and aren't drawn` or `1 test didn't change and isn't drawn`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
 
 At their right stands the button `Go to step 2`, if the thing is a File or a Function that changed in another Step than the one you are in. In a narrow pane it is below them.
 
-The last line has the keys, 11 high: `Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after`.
+At the bottom are the keys, 11 high, on two rows where one is too narrow: `Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after`.

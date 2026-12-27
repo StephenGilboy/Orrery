@@ -114,6 +114,13 @@ impl Zoom {
                     self.rolled(delta * points, source, pointer, pane);
                 }
                 Event::Zoom(times) if is_over => self.zoomed(times.into(), pointer, pane),
+                // A key that is still down went in, or pressed the button that gave the map the
+                // focus.
+                Event::Key {
+                    key: Key::Enter,
+                    repeat: true,
+                    ..
+                } => {}
                 Event::Key {
                     key: Key::Space,
                     pressed: true,

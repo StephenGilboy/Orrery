@@ -45,13 +45,13 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [APP-0025](../stories/APP-0025-the-zoom-in-words.md) | The zoom in words, and floors with nothing on them | APP-0019 |
 | [APP-0027](../stories/APP-0027-go-through-the-code.md) | From an explanation through its code, a few lines at a time. Needs nothing of the new map | APP-0018, SVC-0012 |
 | [APP-0028](../stories/APP-0028-annotations-on-the-new-map.md) | The new map goes along | APP-0022, APP-0023, APP-0027 |
-| [APP-0029](../stories/APP-0029-ask-about-the-lines.md) | You ask about the lines you select, and the answer stands there. Needs nothing of the new map; when it is built is Stephen's (D-155) | APP-0027, SVC-0013 |
+| [APP-0029](../stories/APP-0029-ask-about-the-lines.md) | You ask about the lines you select, and the answer stands there. It comes after Zoom 1 (D-155) | APP-0027, SVC-0013 |
 
-### After the gate of Zoom 1: notes beside the code
+### After the gate of Zoom 1: notes for the backlog
 
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
-| Notes beside the code | APP | You write a question for Claude or a note for the backlog beside code, and Claude's answer stands there. It needs the state file, the service and two or three tools of the Narrator too | D-135, and `development/design/comments-on-code.md` | How you point at code on the map of Zoom 1, and what came of the walk of #259 |
+| Notes for the backlog | APP | Beside a question you can write a note for the backlog, and Claude files those on the list where you say. It needs the state file, the service and a tool of the Narrator too | The second part of D-135, and D-155, whose note it uses | Whether it is missed once questions are there |
 
 ### Milestone 1b: show what it reaches
 

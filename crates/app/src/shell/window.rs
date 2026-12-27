@@ -1,7 +1,5 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
-use std::sync::Arc;
-
 use egui::{Id, Rect, Ui, UiBuilder};
 use service::api::{PullRequestId, PullRequestState};
 use service::open::OpenWarning;
@@ -18,7 +16,7 @@ const OF_ALL: f32 = 0.4;
 const MAP: f32 = 580.0;
 const DIFF: f32 = 440.0;
 /// How high what is written below the map is. Without room for the map it goes.
-const BELOW: f32 = 84.0;
+const BELOW: f32 = 97.0;
 
 /// What is shown of the Pull request that is open.
 pub(super) struct Window {
@@ -159,17 +157,11 @@ fn show_map_and_diff(
         let mut place = pane(ui, below, "below the map");
         if let Some(id) = window.map.show_below(&mut place, &folded) {
             window.panes.go_to(&id, ask);
-            // The map takes the focus when it is drawn next.
-            ui.ctx().request_repaint();
         }
     }
     if let Some(change) = window.panes.show_diff(&mut pane(ui, diff, "diff"), ask) {
         // The next frame goes there. It is no press on the map, so the diff stays.
         window.map.go_into(&change);
-    }
-    if !Arc::ptr_eq(&folded, &window.panes.folded_things()) {
-        // The map is drawn already.
-        ui.ctx().request_repaint();
     }
 }
 

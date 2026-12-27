@@ -4,11 +4,12 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::NodeT;
 use service::api::StepNumber;
 
+use super::empty::{with_same_tests, without_files};
 use super::told::PAGE;
 use super::*;
 
 /// How large the window has it.
-const SIZE: Vec2 = Vec2::new(580.0, 84.0);
+const SIZE: Vec2 = Vec2::new(580.0, 97.0);
 const KEYS: &str = "Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after";
 
 /// What is drawn and told there.
@@ -131,7 +132,13 @@ fn of_the_system_it_says_that_it_is_all_of_it() {
         assert_eq!(below.words, "Polyphony, the whole system");
         assert_eq!(below.button, None);
     }
-    for words in ["polyphony, the whole system", "Go to step 2", KEYS] {
+    for words in [
+        "polyphony, the whole system",
+        "12 files of tests and 3 other files didn't change and aren't drawn",
+        "1 test didn't change and isn't drawn",
+        "Go to step 2",
+        KEYS,
+    ] {
         assert!(PAGE.contains(&format!("`{words}`")), "the page has {words}");
     }
 }
@@ -225,9 +232,11 @@ fn the_words_are_as_large_as_there_is_room_and_end_with_what_happened() {
                 );
                 assert!(!places[at + 1..].iter().any(|other| other.intersects(*one)));
             }
-            // Of our own words only the last keys can be cut, and no name has lost its end.
-            let mut others = below.texts.iter().filter(|text| text.0 != KEYS);
-            assert!(others.all(|(.., is_cut)| !is_cut));
+            // The keys are whole on two rows, unless those are too narrow. No name has lost its end.
+            let cut = below.texts.iter().filter(|text| text.3);
+            let cut: Vec<_> = cut.map(|text| text.0.as_str()).collect();
+            let expected = if width < 300.0 { vec![KEYS] } else { vec![] };
+            assert_eq!(cut, expected, "in {width}");
         }
     }
 }
@@ -272,7 +281,7 @@ fn odd_names_are_written_with_numbers_and_an_end() {
 fn a_place_of_any_size_is_drawn_in() {
     for size in [
         [1.0, 1.0],
-        [40.0, 84.0],
+        [40.0, 97.0],
         [580.0, 20.0],
         [100.0, 40.0],
         [30.0, 300.0],
@@ -281,6 +290,7 @@ fn a_place_of_any_size_is_drawn_in() {
             let mut zoom = zoom(&OF_565, on(thing), Side::Head);
             let mut harness = Harness::builder()
                 .with_size(size)
+                .with_context_setup(|context| context.set_fonts(look::fonts()))
                 .build_ui(|ui| drop(zoom.show_below(ui, &BTreeSet::new())));
             harness.run();
         }
