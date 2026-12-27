@@ -42,6 +42,14 @@ fn it_stands_once_under_the_path_in_the_colour_of_secondary_text_and_wraps() {
         assert_eq!(place.center().y.round(), (below + 18.0).round(), "{text}");
         assert!(place.max.x <= WINDOW[0]);
         assert_eq!(window.color_of(text), look::SECONDARY_TEXT);
+        // It belongs to the File and not to its lines, so it has the tile's background.
+        let shapes = window.harness.output().shapes.iter();
+        let mut behind = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.rect.height() == 18.0 => Some(rect),
+            _ => None,
+        });
+        let behind = behind.find(|rect| rect.rect.contains(place.center()));
+        assert_eq!(behind.unwrap().fill, look::TILE);
         (left, below) = (rest, place.center().y);
     }
     assert_eq!(left, "", "{drawn:?}");
