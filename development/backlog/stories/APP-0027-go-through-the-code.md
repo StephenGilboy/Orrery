@@ -3,6 +3,7 @@ id: APP-0027
 context: app
 epic: APP
 title: Notes at the lines of an explanation
+status: done
 type: shell
 wave: 23
 branch: story/APP-0027-go-through-the-code
