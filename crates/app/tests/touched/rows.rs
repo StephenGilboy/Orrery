@@ -461,6 +461,12 @@ mod what_is_open {
         assert_eq!(way(2, &of_step_2), std::slice::from_ref(&core));
         assert_eq!(way(2, &core), std::slice::from_ref(&core));
         assert_eq!(way(2, &package("(root)")), [package("(root)")]);
+        // Of the second File of a Step, and of the second Step of a Package.
+        let gone = function("crates/core/src/b.rs", "gone");
+        let of_b = [gone.clone(), file("crates/core/src/b.rs"), core.clone()];
+        assert_eq!(way(2, &gone), of_b);
+        let [tests, of_step_4] = [file("crates/core/tests/c.rs"), of_step("crates/core", 4)];
+        assert_eq!(way(2, &tests), [tests.clone(), of_step_4, core.clone()]);
         assert_eq!(way(2, &function(MAP, "third")), []);
         assert_eq!(way(2, &file("crates/core/src/z.rs")), []);
         // The first of them that has a row.
