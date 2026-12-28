@@ -513,6 +513,30 @@ fn each_reason_to_refuse_has_words_of_its_own() {
                 "The narration has more than 4,000 characters, and nothing changed. Shorten it.",
             ),
             (
+                Reason::TooManyAnnotations,
+                "An annotation of the narration is wrong, and nothing changed.",
+            ),
+            (
+                Reason::AnnotationWords,
+                "An annotation of the narration is wrong, and nothing changed.",
+            ),
+            (
+                Reason::AnnotationLines,
+                "An annotation of the narration is wrong, and nothing changed.",
+            ),
+            (
+                Reason::AnnotationNotInStep,
+                "An annotation of the narration is wrong, and nothing changed.",
+            ),
+            (
+                Reason::AnnotationPart,
+                "An annotation of the narration is wrong, and nothing changed.",
+            ),
+            (
+                Reason::AnnotationPartNotOnce,
+                "An annotation of the narration is wrong, and nothing changed.",
+            ),
+            (
                 Reason::LineTooLong,
                 "This is more than Orrery takes in one message. Nothing changed.",
             ),

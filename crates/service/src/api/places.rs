@@ -1,16 +1,16 @@
-//! Whether an Annotation is about lines of its Step (D-159).
+//! Whether an Annotation is about lines of its Step, and where these are (D-159).
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use core_rules::model::{PullRequestId, Side};
 use core_rules::steps::ChangedFile;
-use core_rules::walk::{Annotation, AnnotationError, Characters, Narration};
+use core_rules::walk::{Annotation, AnnotationError, Narration};
 use git::repo::{RepoError, Repository};
 
 use super::commands::CommandError;
-use super::queries::bytes_of;
-use super::{Command, Service, WalkError};
+use super::queries::{AnnotationPlace, Explained, ReadError, bytes_of};
+use super::{Command, Service, StepNumber, WalkError};
 use crate::open::OpenedPullRequest;
 
 /// Finds the lines of Annotations in the Files of one Step. Each side of a File is read once, and
@@ -27,12 +27,31 @@ struct Places<'a, F> {
     read: HashMap<(Side, usize), Vec<u8>>,
 }
 
-/// A place in the Files of the Step, and the characters of the part if there is one.
-type Place = (usize, Option<Characters>);
+impl<'a, F: Fn()> Places<'a, F> {
+    /// None if there is no such Step.
+    fn new(
+        checkout: &'a Path,
+        opened: &'a OpenedPullRequest,
+        step: StepNumber,
+        reading: F,
+    ) -> Option<Self> {
+        let mut steps = opened.steps.as_slice().iter();
+        let found = steps.find(|other| other.number() == step)?;
+        Some(Self {
+            checkout,
+            opened,
+            files: found.files(),
+            reading,
+            repository: None,
+            read: HashMap::new(),
+        })
+    }
 
-impl<F: Fn()> Places<'_, F> {
     /// Where it stands, or what is wrong with it. Fails if its File can't be read.
-    fn of(&mut self, one: &Annotation) -> Result<Result<Place, AnnotationError>, RepoError> {
+    fn of(
+        &mut self,
+        one: &Annotation,
+    ) -> Result<Result<AnnotationPlace, AnnotationError>, RepoError> {
         let Some(file) = one.lines().file_in(self.files) else {
             return Ok(Err(AnnotationError::NotInStep));
         };
@@ -42,7 +61,9 @@ impl<F: Fn()> Places<'_, F> {
             self.read.insert(key, bytes);
         }
         let bytes = self.read.get(&key).map_or(&[][..], Vec::as_slice);
-        Ok(one.stands_in(bytes).map(|part| (file, part)))
+        Ok(one
+            .stands_in(bytes)
+            .map(|part| AnnotationPlace { file, part }))
     }
 
     fn bytes(&mut self, one: &Annotation) -> Result<Vec<u8>, RepoError> {
@@ -83,21 +104,27 @@ impl Service {
         };
         let open = self.open_now().ok().filter(|(_, state)| state.id() == of);
         let (checkout, state) = open.ok_or(CommandError::NotOpen)?;
-        let mut steps = state.opened.steps.as_slice().iter();
-        let found = steps.find(|other| other.number() == *step);
-        let found = found.ok_or(WalkError::UnknownStep(*step))?;
-        let mut places = Places {
-            checkout: &checkout,
-            opened: &state.opened,
-            files: found.files(),
-            reading,
-            repository: None,
-            read: HashMap::new(),
-        };
+        let places = Places::new(&checkout, &state.opened, *step, reading);
+        let mut places = places.ok_or(WalkError::UnknownStep(*step))?;
         Narration::checked(text.clone(), annotations.clone(), by, |one| {
             let place = places.of(one).map_err(CommandError::Unread)?;
             Ok::<_, CommandError>(place.map(|_| ()))
         })?;
         Ok(())
+    }
+
+    /// What is said about a Step of the open Pull request, and where. An Annotation can only lack
+    /// a place if it was stored by another program, or by an Orrery that made other Steps.
+    pub fn explained(&self, step: StepNumber) -> Result<Explained, ReadError> {
+        let (checkout, state) = self.open_now()?;
+        let unknown = || ReadError::UnknownStep(step);
+        let places = Places::new(&checkout, &state.opened, step, || ());
+        let mut places = places.ok_or_else(unknown)?;
+        let walked = state.walkthrough.step(step).ok_or_else(unknown)?;
+        let narration = walked.narration();
+        let annotations = narration.map_or(&[][..], Narration::annotations).iter();
+        let annotations = annotations.map(|one| Ok((one.clone(), places.of(one)?.ok())));
+        let annotations = annotations.collect::<Result<_, ReadError>>()?;
+        Ok(Explained { state, annotations })
     }
 }

@@ -119,7 +119,7 @@ fn the_longest_narration_is_taken_however_it_is_escaped() {
                 "The narration has more than 4,000 characters, and nothing changed. Shorten it.",
             ),
             (
-                "x".repeat(70_000),
+                "x".repeat(140_000),
                 "This is more than Orrery takes in one message. Nothing changed.",
             ),
             (

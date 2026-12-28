@@ -154,10 +154,10 @@ fn refused_by_the_system(error: &io::Error) -> Result<Reply, AskError> {
     match error.kind() {
         ErrorKind::NotFound | ErrorKind::ConnectionRefused => Err(AskError::NotRunning),
         // Linux says so if too many wait already.
-        ErrorKind::WouldBlock => Ok(Reply::Refused(Refusal {
-            reason: Reason::Busy,
-            words: error.to_string(),
-        })),
+        ErrorKind::WouldBlock => Ok(Reply::Refused(Refusal::new(
+            Reason::Busy,
+            error.to_string(),
+        ))),
         _ => Err(unreachable(error)),
     }
 }

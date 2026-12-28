@@ -3,12 +3,14 @@ use std::collections::BTreeSet;
 use core_rules::change::lines::Extent;
 use core_rules::model::{FunctionId, PullRequestId};
 use core_rules::steps::StepNumber;
-use core_rules::walk::{Command, WalkError};
+use core_rules::walk::{AnnotationError, Command, WalkError};
 use git::repo::ByteCount;
 use serde::{Deserialize, Serialize};
 
 use super::Message;
-use super::answer::{Answer, ChangedAnswer, PullRequestAnswer, StepAnswer, StepState, StepsAnswer};
+use super::answer::{
+    AnnotationInStep, Answer, ChangedAnswer, PullRequestAnswer, StepAnswer, StepState, StepsAnswer,
+};
 use crate::api::commands::CommandError;
 use crate::api::queries::ReadError;
 use crate::api::{PullRequestState, Service};
@@ -35,6 +37,20 @@ pub struct Refusal {
     /// For a reader. It can hold what the sender itself wrote, ids, and paths: of the checkout, of
     /// the data folder and of a File. It holds no other text from the Repository.
     pub words: String,
+    /// Which Annotation is meant, counted from 1, if it is refused for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotation: Option<usize>,
+}
+
+impl Refusal {
+    /// One that isn't for an Annotation.
+    pub fn new(reason: Reason, words: impl Into<String>) -> Self {
+        Self {
+            reason,
+            words: words.into(),
+            annotation: None,
+        }
+    }
 }
 
 /// The kinds of refusal.
@@ -61,6 +77,19 @@ pub enum Reason {
     NarrationEmpty,
     /// The Narration has too many characters.
     NarrationTooLong,
+    /// The Narration has too many Annotations.
+    TooManyAnnotations,
+    /// The words of an Annotation have nothing that can be seen, or too many characters.
+    AnnotationWords,
+    /// An Annotation has no lines, or too many.
+    AnnotationLines,
+    /// An Annotation names lines that no File of the Step with changed lines has on that side.
+    AnnotationNotInStep,
+    /// An Annotation has a part and more than one line, or its part has nothing that can be seen
+    /// or too many characters.
+    AnnotationPart,
+    /// The part of an Annotation isn't in its line exactly once.
+    AnnotationPartNotOnce,
     /// It can't be stored, so it would be gone after a restart.
     NotKept,
     /// Something that is needed for it can't be read.
@@ -72,10 +101,8 @@ pub enum Reason {
 /// What it reads and changes, and what it refuses, is up to the [`Service`].
 pub fn reply_to(service: &Service, line: &[u8]) -> Reply {
     let message = serde_json::from_slice(line);
-    let message = message.map_err(|error| Refusal {
-        reason: Reason::NotAMessage,
-        words: error.to_string(),
-    });
+    let message = message
+        .map_err(|error: serde_json::Error| Refusal::new(Reason::NotAMessage, error.to_string()));
     match message.and_then(|message| answer(service, message)) {
         Ok(answer) => Reply::Answer(answer),
         Err(refusal) => Reply::Refused(refusal),
@@ -95,13 +122,13 @@ fn answer(service: &Service, message: Message) -> Result<Answer, Refusal> {
             pull_request,
             step,
             text,
+            annotations,
             by,
         } => {
             let command = Command::SetNarration {
                 step,
                 text,
-                // No message has any before SVC-0012.
-                annotations: Vec::new(),
+                annotations: annotations.into_iter().map(Into::into).collect(),
                 by,
             };
             Answer::Changed(walk(service, &pull_request, step, command)?)
@@ -129,14 +156,21 @@ fn read_step(
     let nothing = BTreeSet::new();
     let diff = service.diff_within(number, &nothing, Extent::Context, LINES_LIMIT)?;
     meanwhile();
-    let state = open_in(service)?;
+    let explained = service.explained(diff.step);
+    let state = match &explained {
+        Ok(explained) => explained.state.clone(),
+        Err(_) => open_in(service)?,
+    };
+    // Another one can also be why it wasn't explained.
     if diff.pull_request != *state.id() {
-        return Err(Refusal {
-            reason: Reason::OpenedMeanwhile,
-            words: "another Pull request was opened while the Step was read".to_owned(),
-        });
+        let words = "another Pull request was opened while the Step was read";
+        return Err(Refusal::new(Reason::OpenedMeanwhile, words));
     }
-    Ok(StepAnswer::of(step_in(&state, diff.step)?, diff))
+    let explained = explained?;
+    let step = step_in(&state, diff.step)?;
+    let annotations = explained.annotations.iter();
+    let annotations = annotations.map(|(one, place)| AnnotationInStep::of(one, *place));
+    Ok(StepAnswer::of(step, annotations.collect(), diff))
 }
 
 fn walk(
@@ -171,8 +205,7 @@ impl From<ReadError> for Refusal {
                 Reason::Failed
             }
         };
-        let words = error.to_string();
-        Self { reason, words }
+        Self::new(reason, error.to_string())
     }
 }
 
@@ -184,14 +217,38 @@ impl From<CommandError> for Refusal {
             CommandError::Refused(WalkError::UnknownStep(_)) => Reason::UnknownStep,
             CommandError::Refused(WalkError::EmptyNarration) => Reason::NarrationEmpty,
             CommandError::Refused(WalkError::NarrationTooLong { .. }) => Reason::NarrationTooLong,
-            // The others are about stored events, Annotations and Tours, and no message has either
-            // of those yet.
+            CommandError::Refused(WalkError::TooManyAnnotations { .. }) => {
+                Reason::TooManyAnnotations
+            }
+            CommandError::Refused(WalkError::Annotation { why, .. }) => reason_of(*why),
+            // The others are about stored events and Tours, and no message has either yet.
             CommandError::Refused(_) | CommandError::Unread(_) | CommandError::NoToursYet => {
                 Reason::Failed
             }
         };
-        let words = error.to_string();
-        Self { reason, words }
+        let annotation = match &error {
+            CommandError::Refused(WalkError::Annotation { number, .. }) => Some(*number),
+            _ => None,
+        };
+        let refusal = Self::new(reason, error.to_string());
+        Self {
+            annotation,
+            ..refusal
+        }
+    }
+}
+
+fn reason_of(why: AnnotationError) -> Reason {
+    match why {
+        AnnotationError::EmptyWords | AnnotationError::WordsTooLong { .. } => {
+            Reason::AnnotationWords
+        }
+        AnnotationError::NoLines | AnnotationError::TooManyLines { .. } => Reason::AnnotationLines,
+        AnnotationError::NotAPath | AnnotationError::NotInStep => Reason::AnnotationNotInStep,
+        AnnotationError::PartOfSeveralLines
+        | AnnotationError::EmptyPart
+        | AnnotationError::PartTooLong { .. } => Reason::AnnotationPart,
+        AnnotationError::PartNotOnce => Reason::AnnotationPartNotOnce,
     }
 }
 
@@ -200,6 +257,8 @@ impl From<CommandError> for Refusal {
 #[cfg(feature = "fixtures")]
 mod tests {
     use std::path::Path;
+
+    use git::fixtures::FixtureFile;
 
     use super::*;
     use crate::fixtures::{PullRequestFixture, files_of_base, files_of_head};
@@ -217,6 +276,11 @@ mod tests {
             .repository
             .commit(&beside, "beside", &files_of_head());
         let beside = beside.unwrap();
+        // It has one Step, so there is no third in it.
+        let more = FixtureFile::file("crates/lending/src/more.rs", "fn more() {}\n");
+        let short = [files_of_base(), vec![more]].concat();
+        let base = [&fixture.base];
+        let short = fixture.repository.commit(&base, "short", &short).unwrap();
         let folder = fixture.repository.folder().join("data");
         let service = Service::new(DataFolder::at(Path::new(&folder)).unwrap(), || ());
         let checkout = fixture.repository.folder();
@@ -237,5 +301,11 @@ mod tests {
         let second = read(&open_later).unwrap().pull_request;
         assert_ne!(second, *first.id());
         assert_eq!(second.head, later);
+
+        service.open_pull_request(&fixture.head).unwrap();
+        let third = StepNumber::new(3).unwrap();
+        let open_short = || drop(service.open_pull_request(&short).unwrap());
+        let refusal = read_step(&service, third, open_short).unwrap_err();
+        assert_eq!(refusal.reason, Reason::OpenedMeanwhile);
     }
 }

@@ -209,10 +209,10 @@ fn answer(service: &Service, stream: &UnixStream, closed: &AtomicBool) -> io::Re
         }
         let reply = match line {
             Line::Whole(line) => reply_to(service, &line),
-            Line::TooLong => Reply::Refused(Refusal {
-                reason: Reason::LineTooLong,
-                words: format!("a line can have {LINE_LIMIT} bytes, and this one has more"),
-            }),
+            Line::TooLong => Reply::Refused(Refusal::new(
+                Reason::LineTooLong,
+                format!("a line can have {LINE_LIMIT} bytes, and this one has more"),
+            )),
         };
         write(stream, &reply)?;
     }
@@ -223,10 +223,7 @@ fn answer(service: &Service, stream: &UnixStream, closed: &AtomicBool) -> io::Re
 /// that is new holds more than this.
 fn refuse(stream: &UnixStream) {
     let words = format!("{CONNECTIONS} programs are connected already, and no more can be");
-    let busy = Reply::Refused(Refusal {
-        reason: Reason::Busy,
-        words,
-    });
+    let busy = Reply::Refused(Refusal::new(Reason::Busy, words));
     // It may be gone.
     let _ = write(stream, &busy);
 }

@@ -356,6 +356,8 @@ impl Tool {
                     pull_request: pull_request.into(),
                     step: number(step)?,
                     text,
+                    // The tool takes them with MCP-0006.
+                    annotations: Vec::new(),
                     by: writer(client),
                 };
                 (message, first())
@@ -444,6 +446,15 @@ const fn refused(reason: Reason) -> &'static str {
         Reason::NarrationEmpty => "The narration is empty, and nothing changed.",
         Reason::NarrationTooLong => {
             "The narration has more than 4,000 characters, and nothing changed. Shorten it."
+        }
+        // Of the Annotations, which no call has before MCP-0006.
+        Reason::TooManyAnnotations
+        | Reason::AnnotationWords
+        | Reason::AnnotationLines
+        | Reason::AnnotationNotInStep
+        | Reason::AnnotationPart
+        | Reason::AnnotationPartNotOnce => {
+            "An annotation of the narration is wrong, and nothing changed."
         }
         Reason::LineTooLong => "This is more than Orrery takes in one message. Nothing changed.",
         Reason::NotKept => {
