@@ -30,6 +30,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Weight | A measure shown as height: the lines of code of a group of Packages, or the lines of a Function. |
 | World | The whole System with everything in its place, as the map shows it and the Core hands it to the interface to draw: the groups of Packages, their Files and their Functions, each on the Floor of what it is in. The Core makes it once for a Pull request, from both Commits. From Zoom 1 (D-137, D-140). |
 | Floor | What you stand on when you have gone into something on the map: a rectangle of 100 by 60 in units of its own, with what is inside standing on it. From Zoom 1 (D-122, D-137). |
+| Band | A part of the Floor of a diamond, for one of its ways: the answer at its left end, then the steps on that way. The steps of its condition have one before the others. From Zoom 1 (D-122, D-161). |
 | Pull request | Two Commits, a base and a head, plus the message that came with the head. |
 | Diff | The Files and Hunks that differ between base and head. |
 | Hunk | One run of removed and added lines in one File. |

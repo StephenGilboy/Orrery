@@ -87,8 +87,10 @@ impl From<MapPlace> for String {
     }
 }
 
-/// The way to a step inside a Function, as one or more numbers from 1. What each of them counts
-/// is not settled here (D-142, FU-0110).
+/// The way to a step inside a Function, as one or more numbers from 1: the first counts the steps
+/// of the Function's first level, and each other one the steps right inside the step before it, in
+/// the list of the two Commits. Those of a diamond's condition come first, then those of its ways,
+/// way by way (D-161).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InnerPath(Vec<NonZeroU32>);
 
@@ -99,6 +101,12 @@ impl InnerPath {
             return Err(WalkError::NotAPlace);
         }
         Ok(Self(numbers))
+    }
+
+    /// The way to the step with this number inside another, or on the first level.
+    pub(crate) fn below(outer: Option<&Self>, number: NonZeroU32) -> Self {
+        let outer = outer.map(Self::numbers).unwrap_or_default();
+        Self([outer, &[number]].concat())
     }
 
     /// The numbers, from the outside in.

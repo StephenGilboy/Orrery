@@ -17,3 +17,5 @@
 *Why:* It is the arrangement that Stephen chose in the pictures for D-80, made into a rule that needs no taste for each Function. One size of cell on a floor keeps the names in line. The rows fit the numbers in D-119: 99 of 100 Functions have at most 22 steps at their first level, which is six columns by four rows.
 
 *Way back:* Numbers and one function in the Core. Nothing about the inside of a Function is in the slot table.
+
+**Amended by D-161** (2026-12-28): which steps have a floor, how the band of a condition counts, and what the last band says, in “A step that has steps inside”.

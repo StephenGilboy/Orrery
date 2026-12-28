@@ -10,6 +10,7 @@ mod error;
 mod number;
 mod opener;
 mod order;
+mod place;
 mod step;
 mod text;
 
@@ -23,6 +24,9 @@ pub use compare::{
 pub use error::InsideError;
 pub use number::{InnerNumber, InputNumber, ListedInput, ListedStep, Source};
 pub use opener::{NotOpened, Opener};
+pub use place::{
+    Band, BandKind, End, Line, PlacedInside, PlacedStep, Sheet, StepFloor, place_inside,
+};
 pub use step::{Each, InnerStep, Symbol, Way};
 pub use text::CodeText;
 
