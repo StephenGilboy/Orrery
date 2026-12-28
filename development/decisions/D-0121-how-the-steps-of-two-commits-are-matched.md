@@ -27,3 +27,5 @@ A Function in one Commit only has all its steps in that one. A renamed Function 
 *Why:* Before and after have to lie at the same places, or nothing can be compared by eye: turning #565 on and off should change the funnel and the cube and leave the rest where it was. Wrong matches do more harm than missing ones, so a pair needs the same symbol and name, but for a diamond or loop that stands alone.
 
 *Way back:* One function in the Core, which hands out one list. Nothing is stored.
+
+**Amended by D-160** (2026-12-28): between which matches rule 3 looks, and that a loop's first word counts, in “Matching”; that ways and what goes in are matched wherever they stand, which “Order” doesn't hold for; how the calls that were left out are matched, and when something else changed, in “The rest”.

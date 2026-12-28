@@ -5,6 +5,7 @@
 
 mod call;
 mod check;
+mod compare;
 mod error;
 mod number;
 mod opener;
@@ -15,8 +16,11 @@ mod text;
 use crate::model::LineRange;
 
 pub use call::{Call, Column, Place};
+pub use compare::{
+    Change, Compared, ComparedInside, ComparedStep, ComparedWay, Sides, StepInCommit, compare,
+};
 pub use error::InsideError;
-pub use number::{InnerNumber, InputNumber, Source};
+pub use number::{InnerNumber, InputNumber, ListedStep, Source};
 pub use opener::{NotOpened, Opener};
 pub use step::{Each, InnerStep, Symbol, Way};
 pub use text::CodeText;
