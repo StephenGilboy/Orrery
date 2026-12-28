@@ -1,7 +1,7 @@
 ---
 id: FU-0153
 picked_up_by: "IDX-0006"
-status: "open"
+status: "done: IDX-0006"
 ---
 
 What an opened Function weighs counts the lines of what is used in its list (D-171). On the floor there can be fewer, since several to the ways that one band stands for become one (D-161). The code review of #229 counted those on the floor instead, and no test failed. No Indexer gives such lines yet, so nothing real depends on it before IDX-0006.

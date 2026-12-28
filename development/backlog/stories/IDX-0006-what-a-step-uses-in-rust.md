@@ -3,6 +3,7 @@ id: IDX-0006
 context: index
 epic: IDX
 title: What each step uses, in Rust
+status: done
 type: shell
 wave: 19
 branch: story/IDX-0006-what-a-step-uses-in-rust

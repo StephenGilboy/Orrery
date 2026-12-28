@@ -242,7 +242,7 @@ impl OpenedFunction {
 
 #[cfg(test)]
 mod tests {
-    use core_rules::inside::{InnerStep, InputNumber, InsideParts, Source};
+    use core_rules::inside::{InnerStep, InputNumber, InsideParts, Source, Way};
     use core_rules::model::LineRange;
 
     use super::*;
@@ -300,6 +300,35 @@ mod tests {
         assert_eq!(of(in_part), ([2, 0], size(30, 2, 3)));
         let refused = Sides::Head((Err(NotOpened::NoBody), 20));
         assert_eq!(of(refused), ([0, 0], size(20, 0, 0)));
+    }
+
+    /// On the floor the lines to all ways that one band stands for are one (D-161).
+    #[test]
+    fn a_size_has_the_lines_of_use_in_the_list_and_not_those_on_the_floor() {
+        let mut steps = inside(10).steps().to_vec();
+        let ways = std::mem::take(&mut steps[0].inside)
+            .into_iter()
+            .map(|step| Way {
+                answer: CodeText::new(&format!("a{}", step.number)),
+                leaves: false,
+                steps: vec![step],
+            });
+        steps[0].ways = ways.collect();
+        steps[0].symbol = Symbol::Diamond;
+        let parts = InsideParts {
+            takes: inside(1).takes().to_vec(),
+            gives: None,
+            steps,
+            left_out: vec![],
+            text: CodeText::new("a"),
+        };
+        let function = Inside::new(LineRange::new(1, 1).unwrap(), parts).unwrap();
+        let read = Read::of(Sides::Head((Ok(function), 1)));
+        let OpenedFunction::Whole(InsideInPlace { list, placed }) = read.function else {
+            panic!("it opens");
+        };
+        assert_eq!((list.uses.len(), placed.lines.len()), (55, 45));
+        assert_eq!(read.size.uses, 55);
     }
 
     /// The numbers are ones that a list which doubles its room goes past.
