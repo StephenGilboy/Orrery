@@ -139,7 +139,6 @@ struct Fields {
     path: String,
     first: u32,
     last: u32,
-    #[serde(default)]
     part: Option<String>,
     words: String,
 }
