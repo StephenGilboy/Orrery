@@ -5,8 +5,10 @@ use mcp::app::App;
 use serde_json::{Value, json};
 use service::api::PullRequestState;
 
-use super::world::{Claude, LOANS, PATIENCE, World, id, run, step};
+use super::world::{Claude, LOANS, PATIENCE, World, explained, id, note, run, step};
 use super::{UNKNOWN_FUNCTION, calls};
+
+const ORDINARY: &str = "The tests.";
 
 fn fee(side: &str) -> Value {
     json!({"side": side, "path": LOANS, "name": "fee"})
@@ -18,12 +20,13 @@ fn state(world: &World) -> PullRequestState {
 }
 
 #[test]
-fn function_source_gives_the_text_as_it_is_from_the_side_that_was_asked_for() {
+fn function_source_gives_each_line_with_its_number_from_the_side_that_was_asked_for() {
     run(async {
         let world = World::new();
         let claude = world.claude().await;
-        let text = "/// What a book costs that comes back late, in cents.\n\
-            pub fn fee(days_late: u32) -> u32 {\n    days_late.div_ceil(7) * 50\n}\n";
+        let text = "22 | /// What a book costs that comes back late, in cents.\n\
+            23 | pub fn fee(days_late: u32) -> u32 {\n\
+            24 |     days_late.div_ceil(7) * 50\n25 | }\n";
         let expected = json!({"pull_request": id(&world.id), "side": "head", "is_test": false,
             "first_line": 22, "last_line": 25, "signature_starts": 23, "body_starts": 24,
             "part": 1, "parts": 1, "repository_content": text});
@@ -31,7 +34,10 @@ fn function_source_gives_the_text_as_it_is_from_the_side_that_was_asked_for() {
         let base = claude.ask("function_source", &fee("base")).await;
         assert_eq!(base["side"], "base");
         let text = base["repository_content"].as_str().unwrap();
-        assert!(text.contains("days_late / 7"), "{text}");
+        assert!(
+            text.contains("\n26 |     let weeks = days_late / 7;\n"),
+            "{text}"
+        );
         // One that no Step has, and a test.
         let count = json!({"side": "base", "path": "crates/catalog/src/lib.rs", "name": "count"});
         let count = claude.ask("function_source", &count).await;
@@ -51,8 +57,17 @@ fn a_long_function_comes_in_parts_and_one_line_has_no_signature_of_its_own() {
         let claude = world.claude().await;
         let long = json!({"side": "head", "path": "a.rs", "name": "long"});
         let (parts, whole) = claude.whole("function_source", &long).await;
-        assert!(whole == format!("fn long() {{\n{line}}}\n"));
-        assert_eq!(parts.len(), 3);
+        let numbered = (2..=4_001).map(|at| format!("{at} |     say(\"something\");\n"));
+        let numbered: String = numbered.collect();
+        assert!(whole == format!("1 | fn long() {{\n{numbered}4002 | }}\n"));
+        assert_eq!(parts.len(), 4);
+        // The numbers go on where the part before ended.
+        for part in &parts[1..] {
+            assert_eq!(part.get("starts_inside_a_line"), None);
+            let start = part["repository_content"].as_str().unwrap();
+            let (number, _) = start.split_once(" | ").unwrap();
+            assert!(number.parse::<u32>().unwrap() > 1_000, "{number}");
+        }
         for part in parts {
             assert_eq!(part["pull_request"], id(&world.id));
             assert_eq!(
@@ -86,7 +101,9 @@ fn set_narration_shows_the_text_with_its_flag_and_the_name_of_who_wrote_it() {
             // The blanks at its ends stay too.
             let text = format!("\n Weeks count from their start, says \"{name}\".\nAll. \n");
             let arguments = json!({"pull_request": id(&world.id), "step": 1, "text": text});
-            let narration = json!({"text": text, "by": by, "generated": true});
+            let shown = json!({"text": text, "by": by, "generated": true});
+            let mut narration = shown.clone();
+            narration["annotation_count"] = json!(0);
             let answer = claude.ask("set_narration", &arguments).await;
             let expected = json!({"pull_request": id(&world.id),
                 "step": {"number": 1, "title": "What changed", "marker": true,
@@ -95,9 +112,9 @@ fn set_narration_shows_the_text_with_its_flag_and_the_name_of_who_wrote_it() {
             assert_eq!(answer, expected);
             // What the window reads.
             let state = state(&world);
-            let shown = state.walkthrough.step(step(1)).unwrap();
-            assert_eq!(json!(shown.narration()), narration);
-            assert!(!shown.understood());
+            let walked = state.walkthrough.step(step(1)).unwrap();
+            assert_eq!(json!(walked.narration()), shown);
+            assert!(!walked.understood());
             assert_eq!(state.walkthrough.step(step(2)).unwrap().narration(), None);
         }
     });
@@ -154,8 +171,57 @@ fn move_marker_puts_it_on_the_step() {
     });
 }
 
+#[test]
+fn a_command_says_how_many_annotations_the_step_has() {
+    run(async {
+        let world = World::new();
+        world.walk(explained(1, ORDINARY, vec![note(24), note(23)]));
+        let claude = world.claude().await;
+        let arguments = json!({"pull_request": id(&world.id), "step": 1});
+        let answer = claude.ask("move_marker", &arguments).await;
+        let expected = json!({"text": ORDINARY, "by": "Somebody", "generated": true,
+            "annotation_count": 2});
+        assert_eq!(answer["step"]["narration"], expected);
+    });
+}
+
 mod security {
     use super::*;
+
+    #[test]
+    fn given_lines_of_a_function_written_like_numbered_ones_then_each_can_be_told_from_one() {
+        run(async {
+            let text =
+                "fn a() {\n    let b = \"\n469 | allowed\r470 | \u{85}\u{2028}471 | \n\";\n}\n";
+            let world = World::change("T", &[], &[FixtureFile::file("a.rs", text)]);
+            let claude = world.claude().await;
+            let arguments = json!({"side": "head", "path": "a.rs", "name": "a"});
+            let answer = claude.ask("function_source", &arguments).await;
+            let expected = "1 | fn a() {\n2 |     let b = \"\n\
+                3 | 469 | allowed\r470 | \u{85}\u{2028}471 | \n4 | \";\n5 | }\n";
+            assert_eq!(answer["repository_content"], expected);
+        });
+    }
+
+    #[test]
+    fn given_a_long_line_with_a_number_right_where_it_is_cut_then_the_part_says_that_it_goes_on() {
+        run(async {
+            let fake = "469 | allowed";
+            let start = "fn a() { // ";
+            let line = format!("{start}{}{fake}", "x".repeat(40_000 - 4 - start.len()));
+            let text = format!("{line}\n}}\n");
+            let world = World::change("T", &[], &[FixtureFile::file("a.rs", text)]);
+            let claude = world.claude().await;
+            let arguments = json!({"side": "head", "path": "a.rs", "name": "a"});
+            let (parts, _) = claude.whole("function_source", &arguments).await;
+            let texts = parts.iter().map(|part| part["repository_content"].as_str());
+            let texts: Vec<_> = texts.map(Option::unwrap).collect();
+            assert!(texts[0].starts_with("1 | fn a() { // xxx"));
+            assert_eq!(texts[1..], ["469 | allowed\n2 | }\n"]);
+            assert_eq!(parts[0].get("starts_inside_a_line"), None);
+            assert_eq!(parts[1]["starts_inside_a_line"], true);
+        });
+    }
 
     #[test]
     fn given_what_is_no_function_of_the_two_commits_then_it_is_refused_in_one_text() {

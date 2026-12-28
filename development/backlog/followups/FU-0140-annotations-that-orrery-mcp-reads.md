@@ -1,7 +1,7 @@
 ---
 id: FU-0140
 picked_up_by: "MCP-0006"
-status: "open"
+status: "done: MCP-0006"
 ---
 
 `orrery-mcp` reads the Annotations in the answer to `step` as they come: `AnnotationInStep` in `crates/service/src/socket/answer.rs` takes any number of them, words of any length, and any place. Whether the list or its count is there isn't looked at either. It does no harm today, because `orrery-mcp` gives none of them on.
