@@ -31,7 +31,7 @@ pub(super) enum Origin {
     /// All that is in another flow.
     Flow(FlowAt),
     /// A value that a part of this step gave to a name, such as its condition. For all that is read
-    /// for the step it is what is in the flow.
+    /// for the step it is what is in the flow. The step itself has that from the part.
     Held(StepAt, FlowAt),
 }
 
@@ -134,7 +134,7 @@ impl<'a> Finder<'a> {
                         self.go_to(flow, &mut waiting);
                         continue;
                     }
-                    Origin::Held(holder, flow) if self.is_read_for(step, read_for, holder) => {
+                    Origin::Held(holder, flow) if self.is_read_for(read_for, holder) => {
                         self.go_to(flow, &mut waiting);
                         continue;
                     }
@@ -167,11 +167,8 @@ impl<'a> Finder<'a> {
         }
     }
 
-    /// Whether the step is that one or is read for it.
-    fn is_read_for(&mut self, step: StepAt, mut read_for: Option<LaterAt>, other: StepAt) -> bool {
-        if step == other {
-            return true;
-        }
+    /// Whether a step that is read for this one is read for that other one.
+    fn is_read_for(&mut self, mut read_for: Option<LaterAt>, other: StepAt) -> bool {
         while let Some(later) = read_for {
             self.moves += 1;
             let later = &self.flows.later[later];

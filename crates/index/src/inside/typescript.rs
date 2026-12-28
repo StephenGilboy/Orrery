@@ -383,7 +383,10 @@ impl Grammar for TypeScript<'_> {
 
     /// The first name of a path.
     fn name_called<'t>(&self, mut path: Node<'t>) -> Option<Node<'t>> {
-        while matches!(path.kind(), "member_expression" | "non_null_expression") {
+        while matches!(
+            path.kind(),
+            "member_expression" | "non_null_expression" | "parenthesized_expression"
+        ) {
             path = parts(path).into_iter().next()?;
         }
         matches!(self.form(path), Form::Name).then_some(path)
@@ -788,7 +791,6 @@ fn is_type(kind: &str) -> bool {
                 | "type_query"
                 | "interface_declaration"
                 | "type_alias_declaration"
-                | "nested_type_identifier"
         )
 }
 

@@ -374,9 +374,6 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 };
                 let names = self.grammar.assigned(left);
                 let gives = self.flows.flow_of(Origin::Step(gives));
-                if !is_value && binds {
-                    self.only_write_to(&names);
-                }
                 self.tasks.push(Task::Give(names, gives));
                 if !is_value {
                     self.tasks.push(Task::Read(left, left, left_context));
@@ -543,10 +540,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 }
                 let from = self.flows.flow();
                 let is_value = self.grammar.is_assignment_a_value();
-                let beside = match when {
-                    None if is_value => Some(self.flows.flow()),
-                    _ => None,
-                };
+                let beside = when.is_none().then(|| self.flows.flow());
                 if let Some(beside) = beside {
                     held = held.into(beside);
                     if binds {
@@ -812,10 +806,6 @@ impl<'t, G: Grammar> Rule<'t, G> {
         may_stop: bool,
         context: Context,
     ) {
-        let context = Context {
-            purpose: Purpose::Part,
-            ..context
-        };
         let names = self.grammar.assigned(left);
         let from = self.flows.flow();
         self.flow_into(context.flow, Origin::Flow(from));

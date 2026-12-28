@@ -2747,6 +2747,18 @@ mod what_a_step_uses {
         check("f<a>(1 as a, <T>b);", &["f: b"]);
         check("f(1 as typeof a);", &["f:"]);
         check("type A = a.B; f((x: a.B) => 1);", &["f:"]);
+        for text in [
+            "type A = a.B;",
+            "type A = typeof a;",
+            "interface A { b: typeof a; }",
+            "let x: a.B, y: typeof a;",
+            "g<typeof a>;",
+            "1 as a.B;",
+            "class A { b = a; }",
+            "function g() { return a; }",
+        ] {
+            check(&format!("f(() => {{ {text} }});"), &["f:"]);
+        }
         check("function g(x) { h(a, x); }", &[]);
         check("class A { a = b; c() { f(a); } }", &[]);
         check("super.go(1);", &["go:"]);
@@ -2804,6 +2816,7 @@ mod what_a_step_uses {
         );
         check("a`x`;", &["a: a"]);
         check("a!(b);", &["a: a, b"]);
+        check("new (a!).B(b);", &["new (a!).B: a, b"]);
     }
 
     #[test]
@@ -2871,6 +2884,38 @@ mod what_a_step_uses {
         );
     }
 
+    /// So a name that gets a value in one of them leads to that alone behind it.
+    #[test]
+    fn all_parts_of_what_is_no_condition_run() {
+        for part in [
+            "[a, (m = b)]",
+            "{ a, b: (m = b) }",
+            "a + (m = b)",
+            "(a, (m = b))",
+            "`${a}${(m = b)}`",
+        ] {
+            check(
+                &format!("let m = f(1); if (({part}).c) {{ }} g(m);"),
+                &[
+                    "f:",
+                    &format!("({part}).c: a, b"),
+                    &format!("g: ({part}).c"),
+                ],
+            );
+        }
+        assert_eq!(
+            used_in(
+                "a.tsx",
+                "let m = f(1); if (h(<A b={a} c={(m = b)}/>)) { } g(m);"
+            ),
+            [
+                "f:",
+                "h(<A b={a} c={(m = b)}/>): a, b",
+                "g: h(<A b={a} c={(m = b)}/>)"
+            ]
+        );
+    }
+
     #[test]
     fn a_name_means_something_only_in_its_block_and_hides_a_farther_one() {
         check(
@@ -2913,6 +2958,7 @@ mod what_a_step_uses {
         for item in [
             "class a {}",
             "function a() {}",
+            "function* a() {}",
             "enum a { B }",
             "abstract class a {}",
         ] {
@@ -3010,8 +3056,7 @@ mod what_a_step_uses {
             );
             check(&format!("const {pattern} = a.b; g(x);"), &["g: a"]);
             let source = format!("function t({pattern}: T) {{ g(x); }}");
-            let input = pattern.replace(", [b]", ", [b]");
-            assert_eq!(used(&open(source, "t").unwrap()), [format!("g: {input}")]);
+            assert_eq!(used(&open(source, "t").unwrap()), [format!("g: {pattern}")]);
         }
         // Neither a key nor what a default names is bound.
         check("const { a: x, y = b } = f(1); g(a, b);", &["f:", "g: a, b"]);
