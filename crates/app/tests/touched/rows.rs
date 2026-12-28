@@ -2,8 +2,9 @@
 
 use std::collections::BTreeSet;
 
+use app::look::pictures::Picture;
 use app::touched::{Key, Opened, Row, Rows, rows, way_to};
-use core_rules::model::{PackageRoot, QualifiedName};
+use core_rules::model::{Kind, PackageRoot, QualifiedName};
 use core_rules::touched::Touched;
 use proptest::prelude::*;
 use service::map::BlockId;
@@ -169,6 +170,54 @@ mod what_stands_there {
         );
     }
 
+    /// Of each row that a Step has or another: its picture and the Step to go to for it.
+    #[test]
+    fn a_file_and_a_function_have_their_picture_and_the_step_to_go_to() {
+        let touched = touched(EVERY_KIND);
+        let mut opened = Opened::default();
+        for its in ["crates/core", "(root)"] {
+            opened.set(package(its), true);
+        }
+        opened.set(of_step("(root)", 5), true);
+        opened.set(of_step("crates/core", 4), true);
+        let rows = rows(&touched, step(2), &opened);
+        let its = |key: &Key| match &rows.all[rows.place(key).unwrap()] {
+            Row::Thing(thing) => (thing.picture, thing.elsewhere.map(|step| step.get())),
+            other => panic!("{other:?}"),
+        };
+        let page = |kind, is_gone| Some(Picture::Page { kind, is_gone });
+        let block = |is_gone| Some(Picture::Block { is_gone });
+        let code = "crates/core/src/b.rs";
+        for (key, expected) in [
+            (package("crates/core"), (None, None)),
+            (package("tools"), (None, None)),
+            (of_step("crates/core", 4), (None, None)),
+            (file(code), (page(Kind::Code, false), None)),
+            (function(code, "called"), (block(false), None)),
+            (function(code, "gone"), (block(true), None)),
+            (
+                file("crates/core/tests/c.rs"),
+                (page(Kind::Tests, true), Some(4)),
+            ),
+            (file("docs/a.md"), (page(Kind::PaperTrail, false), Some(5))),
+        ] {
+            assert_eq!(its(&key), expected, "{key:?}");
+        }
+        let rows = at_first(&touched, 3);
+        assert!(rows.place(&function(code, "gone")).is_none());
+        let mut opened = Opened::default();
+        for key in [
+            package("crates/core"),
+            of_step("crates/core", 2),
+            file(code),
+        ] {
+            opened.set(key, true);
+        }
+        let rows = super::rows(&touched, step(3), &opened);
+        let gone = &rows.all[rows.place(&function(code, "gone")).unwrap()];
+        assert!(matches!(gone, Row::Thing(thing) if thing.elsewhere == Some(step(2))));
+    }
+
     /// A Package can also be new or changed and have lost Files, and `(root)` have nothing else
     /// (FU-0175).
     #[test]
@@ -264,6 +313,10 @@ mod what_is_open {
         // You had opened it, but its Step has come since: when that goes it is closed.
         let there = go(&mut opened, 5);
         assert_eq!(open(&there, keys()), [no, None, yes, None]);
+        // And so is the row of what the Step has, which you had opened too.
+        opened.set(package("crates/core"), true);
+        let there = rows(&touched, step(5), &opened);
+        assert_eq!(is_open(&there, &of_step("crates/core", 2)), no);
     }
 
     #[test]
@@ -446,6 +499,16 @@ mod limits {
                 "1,006 more are not shown",
             ]
         );
+        // What counts the rest of the Step's Functions is one of its own rows, and stays as they do.
+        let text = "package both a a\n".to_owned()
+            + &(0..1_998)
+                .map(|at| format!("file 2 code added 1 0 a/{at:04}\n"))
+                .collect::<String>()
+            + ROOT
+            + &functions(1, "b.rs", 501);
+        let rows = all(&at_first(&touched(&text), 1));
+        let end = &rows[rows.len() - 2..];
+        assert_eq!(end, ["    1 more function", "503 more are not shown"]);
         // With more than 2,000 of its own it has the first of them, and the others have none.
         let mut text = "package both a a\nfile 2 code added 1 0 a/a.rs\n".to_owned() + ROOT;
         for at in 0..5 {
