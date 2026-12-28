@@ -6,14 +6,14 @@ use core_rules::inside::Sides;
 use core_rules::world::{Presence, function_in_commits};
 use proptest::prelude::*;
 
-const NO_PACKAGE: [(&str, &str); 0] = [];
-
 /// A Commit with these Files, and in them these Functions.
 fn commit(digit: char, files: &[&str], functions: &[(&str, &str)]) -> Snapshot {
     let files: Vec<_> = files.iter().map(|at| (*at, 10_000)).collect();
-    let functions: Vec<_> = functions.iter().map(|(at, name)| (*at, *name, false));
-    let functions: Vec<_> = functions.collect();
-    having(&snapshot(digit, &NO_PACKAGE, &files), &functions)
+    let functions = functions.iter().map(|(at, name)| (*at, *name, false));
+    having(
+        &snapshot(digit, &[], &files),
+        &functions.collect::<Vec<_>>(),
+    )
 }
 
 fn id(at: &str, name: &str) -> BlockId {
@@ -58,7 +58,7 @@ fn it_is_given_as_each_commit_has_it() {
         &[("a.rs", FileStatus::Modified)],
     );
     let found = function_in_commits(&id("a.rs", "g"), &of.base, &of.head, &of.steps);
-    let line = |function: &Function| function.lines.first().get();
+    let line = |function: &'_ Function| function.lines.first().get();
     assert_eq!(
         found.map(|found| found.map(line)),
         Some(Sides::Both { base: 2, head: 3 })
