@@ -18,7 +18,7 @@ blocked_by_oq: []
 acceptance:
   - "A written Pull request like #710 gives the folders in order, in each the Packages that were touched and then the names of the others, and (root) last; each Package has the name of its folder, and that of its manifest if it is another"
   - "In a Package stand its changed Files of code in the order of their paths, each with its Function changes in the order of the diff, and then those of tests and documents, by Step and without Functions"
-  - "Each File and each Function change is there exactly once, with its Step, what happened and its lines, and the lines of a Package and of a row of tests are the sum of those of their Files"
+  - "Each File and each Function change is there exactly once, with its Step, what happened and its lines, and the lines of a Package, and of what it has of each Step, are the sum of those of their Files"
   - "A Package that only one Commit has says which; a File that moved from one Package to another stands in the one of the head, with its old path"
   - "A Repository without a workspace gives (root) alone and nothing that wasn't touched; one with a single Package beside the root, which wasn't touched, names it"
   - "A Diff and Steps of two different Pull requests are refused"

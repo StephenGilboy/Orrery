@@ -24,7 +24,7 @@ It is always a Function of the same File, or of the old path of a renamed one, s
 | A new check before it can end the call first | The check has the outline, and that way says that it leaves (D-119). The step has nothing: it does what it did, and the check is what changed |
 | Only its place among its neighbours is another | One step went and one came (D-121, rule 1) |
 
-The third row is a choice. In `publishing`, `signAndSwap` runs only after a yes now, and nothing marks it. Marking all that comes after a new check would make most of a Function orange again. When the way of a value through a Function is planned, the check has to say on that way too that the call can end there.
+The third row is a choice. In `publishing`, `signAndSwap` runs only after a yes now, and nothing marks it. Marking all that comes after a new check would make most of a Function orange again. On the map and at each stop the check says `can end here` (D-184).
 
 **What isn't drawn.** D-121 promises that a changed body never looks unchanged, and D-176 says so in words, but only for a Function that both Commits have. The same holds here. If no sheet, step, way or line differs, and the bodies do, a left-out call came or went, or the signature differs in more than the name, then `something that isn't drawn here changed` follows the words. If only the name and the doc comment differ, nothing follows.
 
@@ -40,7 +40,7 @@ The third row is a choice. In `publishing`, `signAndSwap` runs only after a yes 
 
 A name in these words is shown as any other name from the Repository is (D-95).
 
-Answers open question 7 for what moves within a File. Changes D-121, where a renamed Function is two, D-146 and D-149 in the words above, D-164, where an id means the same name in both Commits, and D-176 for what isn't drawn. D-47 stays: Functions are matched by name, and this comes after.
+Answers open question 7 for what moves within a File. Changes D-121, where a renamed Function is two, D-146 and D-149 in the words above, D-150 for the row above the map, D-164, where an id means the same name in both Commits, and D-176 for what isn't drawn. D-47 stays: Functions are matched by name, and this comes after.
 
 *What was measured.* `core::inside::compare` was run on `publishPage` at 8453d0a and `publishing` at 4740416, with nothing changed in it. Of the 18 steps on the floor 14 are the same. New are `nextPageIndexQuestion`, `generationOf`, `gate` and `stop !== undefined`, and `gate` among what goes in. By hand, those are the two new lines and the new input, and nothing else.
 

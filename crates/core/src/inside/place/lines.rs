@@ -97,7 +97,8 @@ impl Hidden {
         merged(uses.iter().filter(has_place).map(|used| self.line(used)))
     }
 
-    fn line(&self, used: &Use) -> Line {
+    /// Where a line starts and ends, whether or not that is in the same band.
+    pub(super) fn line(&self, used: &Use) -> Line {
         let step = |step| match self.behind.get(&step) {
             Some(diamond) => End::More(*diamond),
             None => End::Step(step),

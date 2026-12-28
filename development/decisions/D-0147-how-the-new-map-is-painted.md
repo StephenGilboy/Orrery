@@ -42,3 +42,5 @@ Amends D-71 for the zoom, and D-138, where the selected thing's name had no limi
 *Way back:* What is drawn is a list of our own, in points and in order, and `zoom/paint.rs` alone gives it to egui. A wgpu pipeline replaces that file. The rest are constants. Nothing is stored.
 
 **Amended by D-174** (2026-12-28): where a pin stands on a diamond and a hexagon, how wide a name's rows are inside a Function, and a dashed opening for a funnel.
+
+**Amended by D-177** (2026-12-28): a part of a Function has a name from 26 points of width on.

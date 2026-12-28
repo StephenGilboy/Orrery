@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use service::api::commands::{CommandError, OpenPullRequestError, OpenRepositoryError};
-use service::api::inside::{InsideAnswer, OpenFunctionError};
+use service::api::inside::OpenFunctionError;
 use service::api::queries::{CommitsError, LastRun, ReadError, StepDiff};
 use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
 use service::socket::SocketError;
@@ -15,6 +15,7 @@ use super::{
     words,
 };
 use crate::panels::DiffAsk;
+use crate::zoom::ReadInside;
 
 impl Shell {
     /// Opens what was open when Orrery ended last: this Repository, and then the Pull request
@@ -249,12 +250,13 @@ impl Shell {
     }
 
     /// Takes the answer to [`AskShell::inside`]. It counts if it is of the open Pull request and you
-    /// went into no other Function since.
+    /// went into no other Function since. It comes with the Pull request that was open when it was
+    /// read.
     pub fn inside(
         &mut self,
         of: &PullRequestId,
         function: &BlockId,
-        answer: Result<InsideAnswer, OpenFunctionError>,
+        answer: Result<(PullRequestId, ReadInside), OpenFunctionError>,
     ) {
         let open = self.pull_request.as_mut();
         if let Some(open) = open.filter(|open| open.window.id == *of) {

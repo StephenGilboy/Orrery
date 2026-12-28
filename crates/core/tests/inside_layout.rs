@@ -760,7 +760,12 @@ mod lines_without_a_place {
     }
 }
 
-/// What the Function's own floor says of a change that is further in or in what is used.
+/// The lines on the Function's own floor.
+fn on_its_floor(placed: &PlacedInside) -> Vec<Line> {
+    placed.lines_by_floor().remove(&None).unwrap_or_default()
+}
+
+/// What each floor says of a change that is further in or in what is used.
 mod signs_on_the_floor {
     use super::*;
 
@@ -828,19 +833,22 @@ mod signs_on_the_floor {
     }
 
     #[test]
-    fn what_changed_within_a_step_is_seen_on_it_however_deep() {
+    fn what_changed_within_a_step_is_seen_on_all_that_hold_it() {
         let deep = |inner: Vec<InnerStep>| {
             let way = way("yes", vec![holding(inner)]);
             taking(vec![cube("a"), diamond(vec![], vec![way])])
         };
         let none = deep(vec![cube("b")]);
         assert_eq!(both_ways(&none, &none), (vec![], vec![]));
-        assert_eq!(both_ways(&none, &deep(cubes(0))), (vec![2], vec![]));
-        assert_eq!(both_ways(&none, &deep(vec![cube("c")])), (vec![2], vec![]));
+        assert_eq!(both_ways(&none, &deep(cubes(0))), (vec![2, 3], vec![]));
+        assert_eq!(
+            both_ways(&none, &deep(vec![cube("c")])),
+            (vec![2, 3], vec![])
+        );
         // Only what that step uses, from outside, from the way beside it or from what it is in.
         for giver in [input(2), from_step(1), from_step(3)] {
             let other = deep(vec![using("b", &[giver])]);
-            assert_eq!(both_ways(&none, &other), (vec![2], vec![]));
+            assert_eq!(both_ways(&none, &other), (vec![2, 3], vec![4]));
         }
     }
 
@@ -881,11 +889,11 @@ mod signs_on_the_floor {
         // Way 9 has step 11, and way 7 step 9.
         assert_eq!(
             both_ways(&none, &of(&[from_step(3)], &[])),
-            (vec![1], vec![])
+            (vec![1, 2], vec![])
         );
         assert_eq!(
             both_ways(&none, &of(&[], &[from_step(11)])),
-            (vec![1], vec![12])
+            (vec![1, 2], vec![12])
         );
         assert_eq!(
             both_ways(&none, &of(&[], &[from_step(9)])),
@@ -899,7 +907,10 @@ mod signs_on_the_floor {
             taking(vec![outer, using("behind", behind)])
         };
         let none = of(&[]);
-        assert_eq!(both_ways(&none, &of(&[from_step(11)])), (vec![1], vec![12]));
+        assert_eq!(
+            both_ways(&none, &of(&[from_step(11)])),
+            (vec![1, 2], vec![12])
+        );
         assert_eq!(both_ways(&none, &of(&[from_step(9)])), (vec![], vec![12]));
     }
 
@@ -910,16 +921,52 @@ mod signs_on_the_floor {
         let user = holding(vec![using("a", &users), using("b", &[from_step(12)])]);
         let whole = taking(vec![nine, user]);
         let placed = place_inside(&both_of(whole.clone(), whole.clone()));
-        assert_eq!(rows(&placed.lines_on_floor()), ["= i3 to 12", "= 1 to 12"]);
+        assert_eq!(rows(&on_its_floor(&placed)), ["= i3 to 12", "= 1 to 12"]);
 
         // One line in each Commit between the same two, but from different steps in there.
         let from = |giver| taking(vec![holding(cubes(2)), using("c", &[from_step(giver)])]);
-        let lines = |base, head| rows(&place_inside(&both_of(base, head)).lines_on_floor());
+        let lines = |base, head| rows(&on_its_floor(&place_inside(&both_of(base, head))));
         assert_eq!(lines(from(2), from(3)), ["= 1 to 4"]);
         assert_eq!(lines(from(2), from(2)), ["= 1 to 4"]);
         let without = taking(vec![holding(cubes(2)), cube("c")]);
         assert_eq!(lines(from(2), without.clone()), ["- 1 to 4"]);
         assert_eq!(lines(without, from(2)), ["+ 1 to 4"]);
+    }
+
+    /// Way 9 has a step with two in it, and begins to use the step in way 1.
+    #[test]
+    fn each_floor_has_the_lines_between_what_stands_on_it() {
+        let of = |ninth: &[Source]| {
+            let mut nine = ways(9);
+            nine[0].steps = vec![
+                cube("first"),
+                holding(vec![cube("a"), using("b", &[from_step(6)])]),
+            ];
+            nine[1].steps = vec![using("second", &[from_step(3), from_step(5), input(1)])];
+            nine[8].steps = vec![using("ninth", ninth)];
+            taking(vec![cube("before"), diamond(vec![cube("asked")], nine)])
+        };
+        let list = both_of(of(&[]), of(&[from_step(4)]));
+        let placed = place_inside(&list);
+        let lines = placed.lines_by_floor();
+        let lines: Vec<_> = lines
+            .iter()
+            .map(|(floor, lines)| (floor.map(ListedStep::get), rows(lines)))
+            .collect();
+        let expected = [
+            (None, vec!["= i1 to 2"]),
+            // The step that is asked is 3, those of way 1 are 4 and 5, with 6 and 7 inside it, and
+            // that of way 2 is 8.
+            (Some(2), vec!["= 3 to 8", "= 5 to 8", "+ 4 to more 2"]),
+            (Some(5), vec!["= 6 to 7"]),
+        ];
+        let expected = expected.map(|(floor, rows)| {
+            (
+                floor,
+                rows.into_iter().map(str::to_owned).collect::<Vec<_>>(),
+            )
+        });
+        assert_eq!(lines, expected);
     }
 
     #[test]
@@ -940,7 +987,7 @@ mod signs_on_the_floor {
             "= 5 to 7",
             "+ 6 to 7",
         ];
-        assert_eq!(rows(&placed.lines_on_floor()), expected);
+        assert_eq!(rows(&on_its_floor(&placed)), expected);
         assert_eq!(
             of(claims_for_routed(), claims_after_565()),
             (vec![], vec![])
@@ -1016,7 +1063,7 @@ mod too_many_inputs {
         let list = both_of(using(500), using(501));
         let placed = place_inside(&list);
         assert_eq!(rows(&placed.lines), ["- i500 to 1"]);
-        assert_eq!(rows(&placed.lines_on_floor()), ["- i500 to 1"]);
+        assert_eq!(rows(&on_its_floor(&placed)), ["- i500 to 1"]);
         let list = both_of(taking(501, None), using(501));
         let placed = place_inside(&list);
         assert_eq!(
@@ -1399,15 +1446,14 @@ fn check(list: &ComparedInside) {
     check_signs(list, &placed, &hidden);
 }
 
-/// The table of D-174, read slowly.
+/// The table of D-174, read slowly for each step with a place and each floor.
 fn check_signs(
     list: &ComparedInside,
     placed: &PlacedInside,
     hidden: &BTreeMap<ListedStep, ListedStep>,
 ) {
     fn all_in<'a>(step: &'a ComparedStep, all: &mut Vec<&'a ComparedStep>) {
-        let of_ways = step.ways.iter().flat_map(|way| &way.steps);
-        for inner in step.inside.iter().chain(of_ways) {
+        for inner in inside(step) {
             all.push(inner);
             all_in(inner, all);
         }
@@ -1417,19 +1463,25 @@ fn check_signs(
         .filter(|it| it.presence != Presence::InBoth)
         .collect();
     let (mut within, mut in_use) = (BTreeSet::new(), BTreeSet::new());
-    let mut held = BTreeMap::new();
-    for top in &list.steps {
+    let mut lines = BTreeMap::new();
+    let own: Vec<_> = list.steps.iter().collect();
+    add_lines(list, hidden, None, &own, &mut lines);
+    let mut all = own.clone();
+    own.iter().for_each(|step| all_in(step, &mut all));
+    for step in all {
+        if hidden.contains_key(&step.number) {
+            continue;
+        }
+        add_lines(list, hidden, Some(step.number), &inside(step), &mut lines);
         let mut inner = vec![];
-        all_in(top, &mut inner);
+        all_in(step, &mut inner);
         let numbers: BTreeSet<_> = inner.iter().map(|it| it.number).collect();
-        held.insert(top.number, top.number);
-        held.extend(numbers.iter().map(|number| (*number, top.number)));
-        let change = top.step.change();
+        let change = step.step.change();
         if matches!(change, Change::OnlyBase | Change::OnlyHead) {
             continue;
         }
         let steps = inner.iter().any(|it| it.step.change() != Change::Same);
-        let ways = inner.iter().copied().chain([top]).flat_map(|it| &it.ways);
+        let ways = inner.iter().copied().chain([step]).flat_map(|it| &it.ways);
         let ways = ways
             .into_iter()
             .any(|way| way.leaves.change() != Change::Same);
@@ -1439,21 +1491,52 @@ fn check_signs(
             Giver::Input(_) => false,
         });
         if steps || ways || uses || gives {
-            within.insert(top.number);
+            within.insert(step.number);
         }
-        if change == Change::Same && changed.iter().any(|it| it.user == top.number) {
-            in_use.insert(top.number);
+        if change == Change::Same && changed.iter().any(|it| it.user == step.number) {
+            in_use.insert(step.number);
         }
     }
     assert_eq!(placed.changed_within(list), within);
     assert_eq!(placed.changed_in_use(list), in_use);
+    assert_eq!(placed.lines_by_floor(), lines);
+}
 
+fn inside(step: &ComparedStep) -> Vec<&ComparedStep> {
+    let of_ways = step.ways.iter().flat_map(|way| &way.steps);
+    step.inside.iter().chain(of_ways).collect()
+}
+
+/// Reads the lines on the floor in this step, or on the Function's own, on which these steps are.
+fn add_lines(
+    list: &ComparedInside,
+    hidden: &BTreeMap<ListedStep, ListedStep>,
+    floor: Option<ListedStep>,
+    on_it: &[&ComparedStep],
+    all: &mut BTreeMap<Option<ListedStep>, Vec<Line>>,
+) {
+    fn hold(step: &ComparedStep, end: End, held: &mut BTreeMap<ListedStep, End>) {
+        held.insert(step.number, end);
+        for inner in inside(step) {
+            hold(inner, end, held);
+        }
+    }
+    let mut held = BTreeMap::new();
+    for step in on_it {
+        let end = match hidden.get(&step.number) {
+            Some(diamond) => End::More(*diamond),
+            None => End::Step(step.number),
+        };
+        hold(step, end, &mut held);
+    }
     let mut lines: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
     for used in &list.uses {
-        let to = End::Step(held[&used.user]);
         let from = match used.giver {
-            Giver::Input(input) => End::Input(input),
-            Giver::Step(step) => End::Step(held[&step]),
+            Giver::Input(input) => floor.is_none().then_some(End::Input(input)),
+            Giver::Step(step) => held.get(&step).copied(),
+        };
+        let (Some(from), Some(to)) = (from, held.get(&used.user).copied()) else {
+            continue;
         };
         if from != to {
             let presence = match used.presence {
@@ -1473,7 +1556,10 @@ fn check_signs(
             _ => Presence::OnlyHead,
         },
     });
-    assert_eq!(placed.lines_on_floor(), lines.collect::<Vec<_>>());
+    let lines: Vec<_> = lines.collect();
+    if !lines.is_empty() {
+        all.insert(floor, lines);
+    }
 }
 
 proptest! {

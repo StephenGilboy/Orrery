@@ -40,3 +40,7 @@ Adds to D-138, D-147 and D-149, and changes D-138 for Escape during a move.
 *Why:* The path and its times are those of the trial that Stephen liked. A move takes a third of a second or more, so a second Escape would almost always come during the first, go out of the same thing again and be lost, and the press of a double click would leave you between two places. All things of today's map open, so a click goes in, and the keys select.
 
 *Way back:* Constants and one module each in `app::zoom`. Nothing is stored.
+
+**Amended by D-177** (2026-12-28): the row above the map leaves out parts of a long way, and `B` leads out of a step to the Function if the other Commit has no steps to show.
+
+**Amended by D-182 and D-183** (2026-12-28): the row above the map, `0`, Escape and zooming out on the map of one Function, and the old name of a moved Function in place of `not in this version`.

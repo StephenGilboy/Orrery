@@ -18,7 +18,7 @@
 - **Until you have been at a note** of this Step, the one button of every note is `Start at 1 of 7`, and it goes to note 1. If there is only one note it is `Start here`. After that it is `Go on from here`, as today.
 - **At the last note** `Next` is `Back to 1`, and it isn't dim. `Go through the code` goes to note 1 as before.
 
-Changes D-153 and D-167, where `Next` ends at the last note and every note that you aren't at has `Go on from here`; D-95, where another Step always starts at the top; and D-158 for `Next change`.
+Changes D-153 and D-167, where `Next` ends at the last note and every note that you aren't at has `Go on from here`; D-95, where another Step always starts at the top; D-158 for `Next change`, and D-150 for the row above the map, `0`, Escape and zooming out.
 
 *Why:* In #710 note 7 stands at the top of the first File. Stephen started there and “was lost at how to move to the next item until I realized order was based on position in the file”. Numbering the notes by their place would give up the order in which the code runs, which is what helped at two walks, and the numbers would no longer be those of what Claude wrote. Opening at note 1 each time would throw away your place when you look something up in another Step. There was no way from a function in the diff to its map but to find it on the big one.
 

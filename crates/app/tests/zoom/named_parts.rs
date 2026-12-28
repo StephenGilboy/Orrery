@@ -11,7 +11,8 @@ use super::in_and_out::claims;
 use super::inside::{SLANTED, SYMBOLS, from, function, made, outline_of, same, whole};
 use super::insides::{input, text};
 use super::names::{Row, rows};
-use super::uses::{middle, parts, whole_claims};
+use super::selecting::selects;
+use super::uses::{parts, whole_claims};
 use super::*;
 
 /// What is written on the floor of this Function.
@@ -190,7 +191,9 @@ fn a_name_gives_way_in_this_order() {
         .map(|(rows, size)| (rows.join("|"), *size))
         .collect();
     let expected = [
-        ("", 0.0),
+        ("alpha…", 10.0),
+        ("alpha_…", 10.0),
+        ("alpha_b…", 10.0),
         ("alpha_be…", 10.0),
         ("alpha_|beta_gamma", 10.0),
         ("alpha_|beta_gamma", 11.0),
@@ -232,7 +235,7 @@ fn what_stands_below_a_name_is_whole_if_a_smaller_size_does_that() {
     }
 }
 
-/// By D-147 what is narrower than 40 has a name only if it changed, and then all of it.
+/// By D-177 what is narrower than 26 has a name only if it changed, and then all of it.
 #[test]
 fn a_narrow_part_has_its_whole_name_if_it_changed_and_never_a_cut_one() {
     let named = |name: &str, changes: bool, size: f64| -> Vec<String> {
@@ -255,18 +258,18 @@ fn a_narrow_part_has_its_whole_name_if_it_changed_and_never_a_cut_one() {
     let mut head = base.clone();
     head.steps[4].uses = [input(1)].into();
     let camera = Camera {
-        size: 0.8,
+        size: 0.6,
         ..on(&claims())
     };
     let rows = written(camera, &whole(base, head), Side::Head);
     assert_eq!(rows.iter().filter(|row| row.text == "f").count(), 1);
-    // Each is 8.4 of 100 wide: 33 points, and 49.
+    // Each is 8.4 of 100 wide: 24 points, and 27.
     let long = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz";
-    assert_eq!(named("f", false, 0.8), [""; 0]);
-    assert_eq!(named("f", true, 0.8), ["f"; 6]);
-    assert_eq!(named(long, true, 0.8), [""; 0]);
+    assert_eq!(named("f", false, 0.6), [""; 0]);
+    assert_eq!(named("f", true, 0.6), ["f"; 6]);
+    assert_eq!(named(long, true, 0.6), [""; 0]);
     for changes in [false, true] {
-        assert_eq!(named("f", changes, 1.2), ["f"; 6]);
+        assert_eq!(named("f", changes, 0.68), ["f"; 6]);
         let cut = named(long, changes, 1.2);
         assert!(
             cut.len() == 6 && cut.iter().all(|it| it.ends_with('…')),
@@ -376,7 +379,7 @@ fn what_goes_in_has_its_type_at_the_pointer() {
         (4, "scopes = filter"),
         (8, "Result<ScopeClaims, CounterpointError>"),
     ] {
-        hand.clicks(middle(parts()[part]));
+        selects(&mut hand, parts()[part]);
         hand.frame(vec![Event::PointerMoved(pos2(1.0, 1.0))]);
         hand.waits();
         let on_ground = rows(hand.shapes()).into_iter().rev().take(1);

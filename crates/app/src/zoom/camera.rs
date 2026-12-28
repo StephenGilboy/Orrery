@@ -2,7 +2,19 @@
 //! is on, outwards and inwards, so that it stays exact however deep that floor is (D-138, D-147).
 
 use egui::{Pos2, Rect, pos2};
-use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, Floor, Place, Thing};
+use service::api::inside::InnerPath;
+use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, Floor, Place};
+
+use super::things::{Holds, On};
+
+/// The System's floor.
+pub(super) const SYSTEM: Place = Place {
+    x: 0.0,
+    y: 0.0,
+    width: FLOOR_WIDTH,
+    depth: FLOOR_DEPTH,
+    height: 0.0,
+};
 
 /// How far a step to the front goes to the left on screen, and how far down.
 const LEFT: f64 = 0.2;
@@ -25,6 +37,8 @@ const LARGEST: f64 = 1e6;
 pub struct Camera {
     /// The thing on whose floor it is, or the System.
     pub on: BlockId,
+    /// The step in that Function on whose floor it is, if it is in one.
+    pub step: Option<InnerPath>,
     /// Where on that floor, from its left edge.
     pub x: f64,
     /// And from its back edge.
@@ -36,11 +50,25 @@ pub struct Camera {
 impl Camera {
     /// The one that has all of this thing in the pane, or all of the System.
     pub fn in_front_of(id: BlockId) -> Self {
+        Self::in_front(id.into())
+    }
+
+    /// The same for a step too.
+    pub(super) fn in_front(On { thing, step }: On) -> Self {
         Self {
-            on: id,
+            on: thing,
+            step,
             x: FLOOR_WIDTH / 2.0,
             y: FLOOR_DEPTH / 2.0,
             size: 1.0,
+        }
+    }
+
+    /// What it is on the floor of.
+    pub(super) fn on(&self) -> On {
+        On {
+            thing: self.on.clone(),
+            step: self.step.clone(),
         }
     }
 
@@ -165,6 +193,22 @@ impl Lie {
         is_in(self.x, thing.x, thing.width) && is_in(self.y, thing.y, thing.depth)
     }
 
+    /// Whether the ground of a thing on it holds all of the pane. It is known from where the pane is
+    /// on the floor and not from where the corners of the ground are on screen, which are too far
+    /// away to be exact many floors further out.
+    pub(super) fn covers(self, pane: &Pane, thing: Place) -> bool {
+        let corners = [
+            pane.rect.left_top(),
+            pane.rect.right_top(),
+            pane.rect.right_bottom(),
+            pane.rect.left_bottom(),
+        ];
+        corners.into_iter().all(|corner| {
+            let way = pane.off_middle([corner.x.into(), corner.y.into()]);
+            self.moved(way.map(|it| -it)).is_over(thing)
+        })
+    }
+
     /// The same after this way on screen of everything that is on it.
     pub(super) fn moved(self, [right, down]: Point) -> Self {
         let front = down / DOWN;
@@ -187,17 +231,19 @@ impl Lie {
         larger.moved(around)
     }
 
-    /// The camera that sees this floor so, which is in this thing or is the System's.
-    pub(super) fn camera(self, pane: &Pane, of: Option<&Thing>) -> Camera {
-        let (on, size) = match of {
-            Some(thing) => {
-                let around = self.scale / thing.place.floor().scale;
-                (thing.id.clone(), thing.place.width * around / pane.width())
+    /// The camera that sees this floor so, which is in this or is the System's.
+    pub(super) fn camera(self, pane: &Pane, of: Option<Holds<'_>>) -> Camera {
+        let (On { thing, step }, size) = match of {
+            Some(it) => {
+                let place = it.place();
+                let around = self.scale / place.floor().scale;
+                (it.on(), place.width * around / pane.width())
             }
-            None => (BlockId::system(), self.scale / pane.unit),
+            None => (BlockId::system().into(), self.scale / pane.unit),
         };
         Camera {
-            on,
+            on: thing,
+            step,
             x: self.x,
             y: self.y,
             size,
