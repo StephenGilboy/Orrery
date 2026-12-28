@@ -1,6 +1,8 @@
 //! The map for someone who can't see it: one list, with a text that says where you are and what is on
 //! that floor (D-149).
 
+use std::iter;
+
 use egui::accesskit::{self, Action, Live, NodeId, Role};
 use egui::{Id, Rect, Response, Ui, UiBuilder, WidgetInfo};
 use service::api::queries::Side;
@@ -9,7 +11,7 @@ use service::world::{FLOOR_DEPTH, FLOOR_WIDTH, Place, World};
 use super::camera::{Camera, Lie, Pane, rounded};
 use super::here::Way;
 use super::names::Names;
-use super::parts::{Insides, Spot};
+use super::parts::{Band, Insides, Spot};
 use super::pins::Pins;
 use super::things::{Map, On};
 use super::{outline, words};
@@ -107,7 +109,7 @@ pub(super) fn tell(
         let id = &thing.thing().id;
         Item {
             name: map.id.with(("thing", id)),
-            spot: Spot::Thing(id.clone()),
+            spot: Some(Spot::Thing(id.clone())),
             words: words::thing(thing, told.side, &told.pins),
             place: thing.thing().place,
             outline: outline::of_top(thing),
@@ -115,25 +117,52 @@ pub(super) fn tell(
     });
     let parts = floor.into_iter().flat_map(|floor| {
         let On { thing, step } = &floor.on;
-        let parts = floor.parts.iter().enumerate();
-        parts.filter_map(move |(number, part)| {
+        let of_part = move |number: usize| {
+            let part = floor.parts.get(number)?;
             let line = words::part(floor, number, told.side)?;
-            let step = step.as_ref();
             Some(Item {
                 name: map.id.with(("part", thing, step, number)),
-                spot: Spot::Part(floor.on.clone(), number),
+                spot: Some(Spot::Part(floor.on.clone(), number)),
                 words: line.kind + &line.rest,
                 place: part.place,
                 outline: outline::of_symbol(part.kind.shape()),
             })
-        })
+        };
+        let of_band = move |(number, band): (usize, &Band)| Item {
+            name: map.id.with(("band", thing, step, number)),
+            spot: None,
+            words: words::told_band(band, told.side),
+            place: Place {
+                x: band.rectangle.x,
+                y: band.rectangle.y,
+                width: band.rectangle.width,
+                depth: band.rectangle.depth,
+                height: 0.0,
+            },
+            outline: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        };
+        let on_bands = floor.bands.iter().enumerate().flat_map(move |it| {
+            let parts = it.1.parts.clone();
+            iter::once(of_band(it)).chain(parts.filter_map(of_part))
+        });
+        let on_no_band = if floor.bands.is_empty() {
+            0..floor.parts.len()
+        } else {
+            0..0
+        };
+        on_bands.chain(on_no_band.filter_map(of_part))
     });
     let mut items = vec![];
     for it in things.chain(parts) {
         let place = pane.map(|pane| around(&pane, here.lie, &it));
+        let Some(spot) = it.spot else {
+            let band = part(it.name, Role::Label, place);
+            say(band, it.words);
+            continue;
+        };
         let item = part(it.name, Role::ListBoxOption, place);
-        let is_selected = told.selected == Some(&it.spot);
-        items.push((item.accesskit_id(), it.spot));
+        let is_selected = told.selected == Some(&spot);
+        items.push((item.accesskit_id(), spot));
         if is_selected {
             active = item;
         }
@@ -149,10 +178,11 @@ pub(super) fn tell(
     items
 }
 
-/// What a reader can press: a thing, or a part of a Function.
+/// What a reader is told of by itself: a thing or a part of a Function, which can be pressed, or a band
+/// of a diamond, which can't.
 struct Item {
     name: Id,
-    spot: Spot,
+    spot: Option<Spot>,
     words: String,
     place: Place,
     /// Of its top, in parts of its sides.

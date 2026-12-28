@@ -221,6 +221,18 @@ A step that both versions have gets a pin without a number if something changed 
 
 **Going into a step** with steps in it (D-177) is like going into a File. Its floor has the colour of its top, darkened, with an orange edge if the step itself changed, and the steps on it look as those on the Function's floor do. What stands beside it gets paler as it opens. Names of parts are there from 26 points of width on, and of those that changed from 16 on.
 
+**Going into a decision** (D-177) shows its ways as bands from the back to the front, each on lighter ground with a little free around it, and its steps in a row on it. At the left stands the answer that leads there, 13 to 10 high, and below it, paler, `leaves` if the way ends by leaving, or `empty` if nothing is done there. If a condition has steps of its own, they have the first band, which says `first`. With more than eight, the last band says `3 more`.
+
+| A band | Look | Words for a reader |
+| --- | --- | --- |
+| A way | Its answer, and `leaves` or `empty` | `way yes, leaves`, `way no, empty` |
+| The way is new, or was removed | An orange edge, and in the version without it orange dashes and no ground | `, new` or `, removed`, and `, not in this version` |
+| The way leaves in one version only | An orange edge, and in the version after it `leaves now` or `no longer leaves` in orange | `, changed` |
+| More ways than have a band | `3 more`, and with an orange edge `something in them changed` in orange | `3 more ways, something in them changed` |
+| What is done before it decides | `first` | `first, before it decides` |
+
+If there is no room for the second line below the first, it stands behind it, and if there is none for that either, the answer stands alone until you are nearer. A band can't be pressed. A reader hears it before the steps on it, and the arrow keys pass over it.
+
 A line leads over the floor from what gives a value to the step that uses it, with an arrow's head, for the selected part and the one under the pointer and for no other. It is white, or orange if only the shown version has it. At most 500 are drawn, first those of the selected part.
 
 **A reader hears** a list, `Map`. First in it is where you are, which is the floor that the middle of the view is on, in the deepest thing that is more than half open. On a floor with nothing on it the line above follows, also where the eye has none for lack of room.

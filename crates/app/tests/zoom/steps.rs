@@ -17,9 +17,10 @@ use super::inside::{
     whole, with, words_on,
 };
 use super::insides::{from_step, generated_lines, step, text};
+use super::names::rows;
 use super::selecting::selects;
 use super::told::{PAGE, items};
-use super::uses::{DECISION, FILTER, middle, parts, used, whole_claims};
+use super::uses::{FILTER, middle, parts, used, whole_claims};
 use super::way::{asks, buttons, told};
 use super::*;
 
@@ -27,13 +28,13 @@ const NOT_CODE: &str =
     "The steps in this version can't be shown. Orrery can't make sense of this function's code.";
 
 /// A step in there, by its numbers.
-fn path(numbers: &[u32]) -> InnerPath {
+pub fn path(numbers: &[u32]) -> InnerPath {
     let numbers = numbers.iter().map(|it| NonZeroU32::new(*it).unwrap());
     InnerPath::new(numbers.collect()).unwrap()
 }
 
 /// In front of the floor in this step.
-fn in_step(numbers: &[u32]) -> Camera {
+pub fn in_step(numbers: &[u32]) -> Camera {
     Camera {
         step: Some(path(numbers)),
         ..on(&claims())
@@ -41,14 +42,14 @@ fn in_step(numbers: &[u32]) -> Camera {
 }
 
 /// The map with this inside the Function, seen from here.
-fn at(camera: Camera, opened: &OpenedFunction, side: Side) -> Zoom {
+pub fn at(camera: Camera, opened: &OpenedFunction, side: Side) -> Zoom {
     let mut zoom = with(opened, side);
     zoom.look_from(camera);
     zoom
 }
 
 /// A Function with these steps, numbered as they come, and an output.
-fn of(steps: Vec<InnerStep>) -> InsideParts {
+pub fn of(steps: Vec<InnerStep>) -> InsideParts {
     fn number(steps: &mut [InnerStep], next: &mut u32) {
         for step in steps {
             step.number = InnerNumber::new(*next).unwrap();
@@ -67,18 +68,18 @@ fn of(steps: Vec<InnerStep>) -> InsideParts {
     parts
 }
 
-fn cube(name: &str) -> InnerStep {
+pub fn cube(name: &str) -> InnerStep {
     step(1, Symbol::Cube, name, 1)
 }
 
-fn using(name: &str, from: &[Source]) -> InnerStep {
+pub fn using(name: &str, from: &[Source]) -> InnerStep {
     InnerStep {
         uses: from.iter().copied().collect(),
         ..cube(name)
     }
 }
 
-fn holding(name: &str, inside: Vec<InnerStep>) -> InnerStep {
+pub fn holding(name: &str, inside: Vec<InnerStep>) -> InnerStep {
     InnerStep {
         inside,
         ..step(1, HEXAGON, name, 1)
@@ -119,7 +120,7 @@ fn on_step(at: usize, of: usize) -> Place {
 }
 
 /// These places, each on the floor in the one before, as a solid on the System's floor.
-fn within(places: &[Place]) -> Solid {
+pub fn within(places: &[Place]) -> Solid {
     let (function, _) = function(&on(&claims()));
     places.iter().fold(function, |around, place| {
         by_hand::on_floor_of(&around, *place, &SQUARE)
@@ -127,13 +128,13 @@ fn within(places: &[Place]) -> Solid {
 }
 
 /// Where the parts of the innermost of these are in front of it.
-fn there(places: &[Place], part: Place, outline: &[[f64; 2]]) -> Vec<Pos2> {
+pub fn there(places: &[Place], part: Place, outline: &[[f64; 2]]) -> Vec<Pos2> {
     let around = within(places);
     let solid = by_hand::on_floor_of(&around, part, outline);
     by_hand::in_front_of(&around, PANE).top(&solid)
 }
 
-fn middle_of(places: &[Place], part: Place) -> Pos2 {
+pub fn middle_of(places: &[Place], part: Place) -> Pos2 {
     let top = there(places, part, &SQUARE);
     top[0] + (top[2] - top[0]) / 2.0
 }
@@ -143,7 +144,7 @@ fn on_nested(side: Side) -> Hand {
 }
 
 /// The map in front of this with the focus on it and nothing selected.
-fn focused(camera: Camera, opened: &OpenedFunction, side: Side) -> Hand {
+pub fn focused(camera: Camera, opened: &OpenedFunction, side: Side) -> Hand {
     let mut hand = Hand::on(with(opened, side), PANE);
     hand.clicks_for_focus(pos2(3.0, 3.0));
     hand.zoom.look_from(camera);
@@ -153,14 +154,14 @@ fn focused(camera: Camera, opened: &OpenedFunction, side: Side) -> Hand {
 }
 
 /// Clicks here and is where that leads.
-fn goes(hand: &mut Hand, at: Pos2) -> Pressed {
+pub fn goes(hand: &mut Hand, at: Pos2) -> Pressed {
     let pressed = hand.clicks_alone(at);
     assert!(hand.zoom.is_moving());
     hand.arrives();
     pressed
 }
 
-fn words_below(hand: &mut Hand) -> String {
+pub fn words_below(hand: &mut Hand) -> String {
     below(&mut hand.zoom, SIZE).words
 }
 
@@ -191,7 +192,7 @@ fn a_click_goes_into_a_step_with_steps_and_each_of_them_has_its_place() {
     assert!(solid_at(hand.shapes(), &top).is_some());
 }
 
-/// One without steps is selected instead, and so is a decision, whose ways can't be drawn yet.
+/// One without steps is selected instead.
 #[test]
 fn return_goes_into_the_selected_step_if_it_has_steps() {
     let mut hand = on_nested(Side::Head);
@@ -205,12 +206,6 @@ fn return_goes_into_the_selected_step_if_it_has_steps() {
     // The arrows are for the floor you are on.
     hand.types(Key::ArrowRight);
     assert_eq!(words_below(&mut hand), "loop every");
-
-    let mut hand = Hand::on(with(&whole_claims(), Side::Head), PANE);
-    hand.clicks_for_focus(middle(parts()[DECISION]));
-    assert!(!hand.zoom.is_moving());
-    hand.types(Key::Enter);
-    assert!(!hand.zoom.is_moving());
 }
 
 #[test]
@@ -726,14 +721,14 @@ fn a_step_without_a_floor_is_not_looked_into() {
 
 // Deep floors.
 
-const DEEPEST: usize = 31;
+pub const DEEPEST: usize = 31;
 
 fn at_the_end() -> Camera {
     in_step(&[2; DEEPEST])
 }
 
 /// All numbers that are drawn or told.
-fn assert_all_near(hand: &Hand) {
+pub fn assert_all_near(hand: &Hand) {
     let pane = Rect::from_min_size(Pos2::ZERO, hand.pane).expand(2_000.0);
     let mut points = vec![];
     for shape in hand.shapes() {
@@ -862,6 +857,30 @@ fn the_row_leaves_out_what_is_far_from_you_if_there_is_no_room() {
     assert!(left[2] >= 1);
 }
 
+/// No more than has to go, be it one name, and at last all but the System and where you are.
+#[test]
+fn the_row_leaves_out_as_few_names_as_it_can() {
+    let opened = deep(1);
+    let left_out = |width: f32| {
+        let mut hand = Hand::on(at(in_step(&[2]), &opened, Side::Head), vec2(width, 600.0));
+        hand.has_way = true;
+        hand.waits();
+        let all: Vec<_> = buttons(&hand).into_iter().map(|it| it.0).collect();
+        all[1..all.len() - 3].join(" › ")
+    };
+    for (width, expected) in [
+        (350.0, "Counterpoint › calls.rs › claims_for_routed"),
+        (
+            320.0,
+            "1 more, up to Counterpoint › calls.rs › claims_for_routed",
+        ),
+        (240.0, "2 more, up to calls.rs › claims_for_routed"),
+        (50.0, "3 more, up to claims_for_routed"),
+    ] {
+        assert_eq!(left_out(width), expected, "{width}");
+    }
+}
+
 // What else there is on it.
 
 #[test]
@@ -909,7 +928,7 @@ fn space_in_a_step_is_for_its_function() {
 }
 
 /// The colour of the ground with exactly these corners.
-fn filled(shapes: &[Shape], corners: &[Pos2]) -> Option<Color32> {
+pub fn filled(shapes: &[Shape], corners: &[Pos2]) -> Option<Color32> {
     shapes.iter().find_map(|shape| match shape {
         Shape::Path(PathShape { points, fill, .. })
             if *fill != Color32::TRANSPARENT
@@ -965,6 +984,32 @@ fn a_selected_step_with_a_floor_has_its_line_around_the_solid() {
     selects(&mut hand, in_row(EACH, 3, false));
     assert_eq!(words_below(&mut hand), "loop each");
     assert_eq!(*hand.zoom.camera(), on(&claims()));
+}
+
+/// Its solid is gone then, and its name with it, but the line stays around its floor.
+#[test]
+fn an_open_step_keeps_its_line_and_not_its_name() {
+    for (size, expected) in [(0.3, Some(255)), (0.5, Some(75)), (0.6, None), (0.7, None)] {
+        let camera = Camera {
+            size,
+            ..in_step(&[2])
+        };
+        let shapes = shapes(&mut at(camera, &same(nested()), Side::Head), PANE);
+        let name = rows(&shapes).into_iter().find(|row| row.text == "each");
+        assert_eq!(name.map(|it| it.alpha), expected, "{size}");
+    }
+    let mut hand = focused(in_step(&[2]), &same(nested()), Side::Head);
+    hand.types(Key::Escape);
+    let mut moments = 0;
+    while hand.zoom.is_moving() {
+        hand.waits();
+        let mut lines = hand.shapes().iter().filter(|shape| {
+            matches!(shape, Shape::Path(path) if path.stroke.color == ColorMode::Solid(look::SELECTED))
+        });
+        assert!(lines.next().is_some(), "{moments}");
+        moments += 1;
+    }
+    assert!(moments > 5);
 }
 
 #[test]

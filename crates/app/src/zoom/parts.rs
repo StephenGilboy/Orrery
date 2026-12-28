@@ -4,15 +4,16 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::sync::Arc;
 
 use service::api::inside::{
-    Change, CodeText, Compared, ComparedStep, Each, End, InnerPath, InsideInPlace, Line,
+    BandKind, Change, CodeText, Compared, ComparedStep, Each, End, InnerPath, InsideInPlace, Line,
     ListedStep, NotOpened, OpenFunctionError, OpenedFunction, PlacedStep, Sheet, Sides, StepFloor,
     StepInCommit, Symbol,
 };
 use service::api::queries::Side;
-use service::world::{BlockId, Function, Place, Presence};
+use service::world::{BlockId, Function, Place, Presence, Rectangle};
 
 use super::things::On;
 use super::words::up_to;
@@ -191,10 +192,55 @@ pub(super) struct Floor {
     pub(super) parts: Vec<Part>,
     /// How many of them go in.
     first_step: usize,
+    /// Those of a diamond, from the back to the front.
+    pub(super) bands: Vec<Band>,
     /// The lines between the parts.
     uses: Vec<Used>,
     /// How many lines each of them has in the base and in the head.
     lines: Vec<[Lines; 2]>,
+}
+
+/// A piece of a diamond's floor.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Band {
+    pub(super) of: BandOf,
+    pub(super) rectangle: Rectangle,
+    /// Which of the parts stand on it.
+    pub(super) parts: Range<usize>,
+}
+
+/// What a band is for.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum BandOf {
+    /// What is done before the diamond decides.
+    Asked,
+    Way {
+        answer: CodeText,
+        change: Change,
+        /// Whether it ends by leaving, in the base and in the head.
+        leaves: [Option<bool>; 2],
+    },
+    /// The ways without a band, and whether something in them changed.
+    More { ways: usize, is_changed: bool },
+}
+
+impl Band {
+    /// Whether the Commit on this side lacks it.
+    pub(super) fn is_lacking(&self, side: Side) -> bool {
+        let BandOf::Way { change, .. } = &self.of else {
+            return false;
+        };
+        is_lacking(*change, side)
+    }
+
+    /// Whether it says that something changed.
+    pub(super) fn is_changed(&self) -> bool {
+        match self.of {
+            BandOf::Asked => false,
+            BandOf::Way { change, .. } => change != Change::Same,
+            BandOf::More { is_changed, .. } => is_changed,
+        }
+    }
 }
 
 fn is_lacking(change: Change, side: Side) -> bool {
@@ -269,6 +315,13 @@ impl Floor {
         for used in &mut self.uses {
             used.presence = Presence::InBoth;
         }
+        for band in &mut self.bands {
+            match &mut band.of {
+                BandOf::Asked => {}
+                BandOf::Way { change, .. } => *change = Change::Same,
+                BandOf::More { is_changed, .. } => *is_changed = false,
+            }
+        }
         self
     }
 
@@ -290,7 +343,7 @@ impl Floor {
 
     /// Whether nothing is said on it.
     pub(super) fn is_empty(&self) -> bool {
-        self.parts.is_empty()
+        self.parts.is_empty() && self.bands.is_empty()
     }
 
     /// The lines that this Commit has to and from this part.
@@ -314,12 +367,19 @@ impl Floor {
     }
 
     /// Each two parts that an arrow leads between in this Commit: from each step it has to the next
-    /// one, and then to what comes out.
+    /// one, and then to what comes out. In a diamond that is so on each band by itself.
     pub(super) fn arrows(&self, side: Side) -> Vec<[&Part; 2]> {
-        let flow = self.parts.iter().skip(self.first_step);
-        let flow: Vec<_> = flow.filter(|part| !part.is_lacking(side)).collect();
-        let pairs = flow.iter().zip(flow.iter().skip(1));
-        pairs.map(|(from, to)| [*from, *to]).collect()
+        let on_row = |row: Range<usize>| {
+            let parts = self.parts.get(row).unwrap_or_default().iter();
+            let flow: Vec<_> = parts.filter(|part| !part.is_lacking(side)).collect();
+            let pairs = flow.iter().zip(flow.iter().skip(1));
+            pairs.map(|(from, to)| [*from, *to]).collect::<Vec<_>>()
+        };
+        if self.bands.is_empty() {
+            return on_row(self.first_step..self.parts.len());
+        }
+        let bands = self.bands.iter();
+        bands.flat_map(|band| on_row(band.parts.clone())).collect()
     }
 }
 
@@ -334,17 +394,13 @@ struct Reading<'a> {
 
 impl Reading<'_> {
     fn part(&mut self, placed: &PlacedStep, listed: &ComparedStep) -> Part {
-        let opens = match &placed.floor {
-            Some(StepFloor::Steps(steps)) => {
-                self.floor_in(placed, steps, listed);
-                Some(On {
-                    thing: self.function.clone(),
-                    step: Some(placed.id.clone()),
-                })
+        let opens = placed.floor.as_ref().map(|floor| {
+            self.floor_in(placed, floor, listed);
+            On {
+                thing: self.function.clone(),
+                step: Some(placed.id.clone()),
             }
-            // Its ways can't be drawn yet.
-            Some(StepFloor::Bands(_)) | None => None,
-        };
+        });
         Part {
             is_changed_within: self.within.contains(&placed.number),
             is_changed_in_use: self.in_use.contains(&placed.number),
@@ -355,12 +411,42 @@ impl Reading<'_> {
 
     /// Reads the floor in a step and all that are in there. It calls itself, and the steps of a
     /// Function that opens are never too deep for that (D-120).
-    fn floor_in(&mut self, of: &PlacedStep, steps: &[PlacedStep], listed: &ComparedStep) {
-        let parts = steps.iter().zip(&listed.inside);
-        let parts = parts.map(|(placed, listed)| self.part(placed, listed));
-        let parts = parts.collect();
+    fn floor_in(&mut self, of: &PlacedStep, floor: &StepFloor, listed: &ComparedStep) {
+        let ways = listed.ways.iter().flat_map(|way| &way.steps);
+        let mut listed = listed.inside.iter().chain(ways);
+        let mut parts = vec![];
+        let mut bands = vec![];
+        match floor {
+            StepFloor::Steps(steps) => {
+                for (placed, listed) in steps.iter().zip(listed) {
+                    parts.push(self.part(placed, listed));
+                }
+            }
+            StepFloor::Bands(all) => {
+                for band in all {
+                    let begins = parts.len();
+                    // The steps without a place are the last ones.
+                    for (placed, listed) in band.steps.iter().zip(listed.by_ref()) {
+                        parts.push(self.part(placed, listed));
+                    }
+                    bands.push(Band {
+                        of: band_of(&band.kind),
+                        rectangle: band.rectangle,
+                        parts: begins..parts.len(),
+                    });
+                }
+            }
+        }
+        let numbers: Vec<_> = match floor {
+            StepFloor::Steps(steps) => steps.iter().map(|it| it.number).collect(),
+            StepFloor::Bands(bands) => {
+                let steps = bands.iter().flat_map(|band| &band.steps);
+                steps.map(|it| it.number).collect()
+            }
+        };
         let on_floor = |end| match end {
-            End::Step(step) => steps.binary_search_by_key(&step, |it| it.number).ok(),
+            End::Step(step) => numbers.binary_search(&step).ok(),
+            // A band says by itself that something in there changed.
             End::Input(_) | End::More(_) => None,
         };
         let floor = Floor {
@@ -370,10 +456,29 @@ impl Reading<'_> {
             },
             parts,
             first_step: 0,
+            bands,
             uses: used(self.lines.remove(&Some(of.number)), on_floor),
             lines: vec![],
         };
         self.steps.insert(of.id.clone(), floor);
+    }
+}
+
+fn band_of(kind: &BandKind) -> BandOf {
+    match kind {
+        BandKind::Asked => BandOf::Asked,
+        BandKind::Way { answer, leaves } => {
+            let sides = leaves.sides();
+            BandOf::Way {
+                answer: answer.clone(),
+                change: leaves.change(),
+                leaves: [sides.base().copied(), sides.head().copied()],
+            }
+        }
+        BandKind::More { ways, changed } => BandOf::More {
+            ways: ways.get() as usize,
+            is_changed: *changed,
+        },
     }
 }
 
@@ -436,6 +541,7 @@ impl Inside {
             on: id.clone().into(),
             parts,
             first_step,
+            bands: vec![],
             uses,
             lines: vec![],
         };

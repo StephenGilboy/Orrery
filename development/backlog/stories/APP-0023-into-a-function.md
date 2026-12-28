@@ -4,6 +4,7 @@ context: app
 epic: APP
 title: Into a Function in the window
 type: shell
+status: done
 wave: 23
 branch: story/APP-0023-into-a-function
 model_tier: mid
