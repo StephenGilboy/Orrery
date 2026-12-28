@@ -274,7 +274,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             Callee::Free(called) | Callee::Made { what: called, .. } => Some(called),
             _ => None,
         });
-        let called = called.and_then(|it| self.grammar.name_called(it));
+        let called = called.map_or(vec![], |it| self.grammar.names_called(it));
         let is_awaited = links.is_awaited;
         let tried = links.tried;
         let pieces = self.pieces(links, context.purpose);
@@ -288,8 +288,8 @@ impl<'t, G: Grammar> Rule<'t, G> {
         });
         let decides = has_ok_or && tried.is_some() && !has_list && !sorts(Sort::Working);
         let from = self.flows.flow();
-        if let Some(called) = called {
-            self.name(called, Some(from));
+        for name in called {
+            self.name(name, Some(from));
         }
         let run = Run::new(self.flows.later(None, context.read_for));
         let mut chain = Chain {

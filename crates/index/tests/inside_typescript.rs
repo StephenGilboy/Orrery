@@ -2817,6 +2817,13 @@ mod what_a_step_uses {
         check("a`x`;", &["a: a"]);
         check("a!(b);", &["a: a, b"]);
         check("new (a!).B(b);", &["new (a!).B: a, b"]);
+        // What is made is no step, whatever it is.
+        check("new a[b](c);", &["new a[b]: a, b, c"]);
+        check("new (a[b])(c);", &["new (a[b]): a, b, c"]);
+        check("new a.b[c].D(xs);", &["new a.b[c].D: a, c, xs"]);
+        check("new (f(a))(b);", &["new (f(a)): a, b"]);
+        check("new a[f(c)](b);", &["new a[f(c)]: a, b, c"]);
+        check("new (f((a) => a))(b);", &["new (f((a) => a)): b"]);
     }
 
     #[test]
@@ -2953,6 +2960,19 @@ mod what_a_step_uses {
         check(
             "switch (b) { case 1: const a = f(1); g(a); } h(a);",
             &["b: b", "f:", "g: f", "h: a"],
+        );
+        // What a `switch` asks stands outside its block, and what a `case` asks in it.
+        check(
+            "const x = f(1); switch (x) { case 1: const x = g(1); h(x); }",
+            &["f:", "x: f", "g:", "h: g"],
+        );
+        check(
+            "switch (p(a)) { case a: const a = g(1); h(a); }",
+            &["p(a): a", "g:", "h: g"],
+        );
+        check(
+            "switch (b) { case a: default: const a = f(1); g(a); }",
+            &["b: b", "f:", "g: f"],
         );
         // Classes and Functions have names too.
         for item in [
@@ -3199,6 +3219,18 @@ mod what_a_step_uses {
 
     #[test]
     fn a_name_assigned_in_a_condition_leads_to_that_step_behind_it() {
+        check(
+            "let m = f(1); if ((m += b) && xs.some(m)) { }",
+            &["f:", "some: b, xs, f", "(m += b) && xs.some(m): b, f, some"],
+        );
+        check(
+            "let m; if ((m = f(a)) && (xs.some(m) ? 1 : 2)) { }",
+            &[
+                "some: a, xs",
+                "xs.some(m): some",
+                "(m = f(a)) && (xs.some(m) ? 1 : 2): a, xs.some(m)",
+            ],
+        );
         check(
             "let m; while ((m = f(a)) !== null) { g(m); } h(m);",
             &[

@@ -647,7 +647,6 @@ impl<'t, G: Grammar> Rule<'t, G> {
             } => {
                 self.region(node.byte_range());
                 self.names.open_scope();
-                self.know_ahead(&names);
                 self.tasks.push(Task::CloseScope);
                 let step = self.decide(name, asks, ways, true, context)?;
                 let held = self.held_by(step, context);
@@ -666,9 +665,15 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     ]
                 });
                 let asks = Task::Read(asks, asks, held.into(from));
-                // A `let` in what it asks binds names for the rest of that.
-                let start = [Task::OpenScope(vec![], from), asks];
-                self.in_order(start.into_iter().chain(guards).chain([Task::CloseScope]));
+                // A `let` in what it asks binds names for the rest of that, and those of a `switch`
+                // mean nothing there yet.
+                let start = [
+                    Task::OpenScope(vec![], from),
+                    asks,
+                    Task::CloseScope,
+                    Task::KnowAhead(names),
+                ];
+                self.in_order(start.into_iter().chain(guards));
                 apart.into_iter().for_each(|it| self.apart(it));
             }
             Form::Loop {

@@ -381,15 +381,18 @@ impl Grammar for TypeScript<'_> {
         true
     }
 
-    /// The first name of a path.
-    fn name_called<'t>(&self, mut path: Node<'t>) -> Option<Node<'t>> {
-        while matches!(
-            path.kind(),
-            "member_expression" | "non_null_expression" | "parenthesized_expression"
-        ) {
-            path = parts(path).into_iter().next()?;
+    /// Also those in the brackets of an index, and in a call that isn't followed.
+    fn names_called<'t>(&self, path: Node<'t>) -> Vec<Node<'t>> {
+        let mut names = vec![];
+        let mut waiting = vec![path];
+        while let Some(node) = waiting.pop() {
+            match self.form(node) {
+                Form::Name => names.push(node),
+                Form::Nothing | Form::Apart | Form::Closure(_) => {}
+                _ => waiting.extend(parts(node)),
+            }
         }
-        matches!(self.form(path), Form::Name).then_some(path)
+        names
     }
 
     /// Also that of a class, which has one like a Type's.

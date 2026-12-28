@@ -31,9 +31,10 @@ pub(super) trait Grammar {
         false
     }
 
-    /// The name that is read of what a free call calls, if any.
-    fn name_called<'t>(&self, path: Node<'t>) -> Option<Node<'t>> {
-        matches!(self.form(path), Form::Name).then_some(path)
+    /// The names that are read of what a free call calls or what a `new` makes.
+    fn names_called<'t>(&self, path: Node<'t>) -> Vec<Node<'t>> {
+        let is_name = matches!(self.form(path), Form::Name);
+        is_name.then_some(path).into_iter().collect()
     }
 
     /// Whether a pattern binds a name like this one. If not, it stands for something else.
