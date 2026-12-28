@@ -47,7 +47,8 @@ impl PairedFile<'_> {
 /// Every File of the two Commits once, by path.
 ///
 /// A File of the head goes with the one of the base that the Diff names, or with the one at its
-/// path if the Diff doesn't have it. The Steps have to be the whole Diff.
+/// path if the Diff doesn't have it. The Steps have to be the whole Diff. `sides` has the same rule
+/// for one File.
 pub(super) fn pair_files<'a>(opened: &Opened<'a>) -> Result<Vec<PairedFile<'a>>, WorldError> {
     let Opened {
         base,

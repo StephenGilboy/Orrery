@@ -64,6 +64,14 @@ impl BlockId {
         matches!(self.0, Named::Function(..))
     }
 
+    /// The path and the name in the id of a Function. None for any other.
+    pub(crate) fn as_function(&self) -> Option<(&RepoPath, &QualifiedName)> {
+        match &self.0 {
+            Named::Function(path, name) => Some((path, name)),
+            _ => None,
+        }
+    }
+
     /// Reads the text of an id again. Refuses any other text.
     pub fn parse(text: &str) -> Result<Self, MapError> {
         named(text)
