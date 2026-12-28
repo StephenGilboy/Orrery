@@ -71,9 +71,18 @@ pub(in crate::api) fn bytes_of(
 }
 
 fn text_of(bytes: &[u8], lines: FunctionLines) -> String {
+    String::from_utf8_lossy(own_bytes(bytes, lines)).into_owned()
+}
+
+/// The lines of a Function in the bytes of its File, from the first of its doc comment to its last,
+/// with their newlines.
+pub(in crate::api) fn own_bytes(bytes: &[u8], lines: FunctionLines) -> &[u8] {
     let before = lines.first().get() - 1;
     let count = lines.last().get() - before;
-    let own = bytes.split_inclusive(|byte| *byte == b'\n');
-    let own = own.skip(before as usize).take(count as usize);
-    String::from_utf8_lossy(&own.collect::<Vec<_>>().concat()).into_owned()
+    let mut rows = bytes
+        .split_inclusive(|byte| *byte == b'\n')
+        .map(<[u8]>::len);
+    let start: usize = rows.by_ref().take(before as usize).sum();
+    let length: usize = rows.take(count as usize).sum();
+    bytes.get(start..start + length).unwrap_or_default()
 }

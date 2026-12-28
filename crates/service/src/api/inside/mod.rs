@@ -1,10 +1,13 @@
-//! The inside of a Function before and after, read when it is opened (D-120, D-164).
+//! The inside of a Function before and after, read when it is opened and then kept (D-120, D-164,
+//! D-165).
 
 mod error;
+mod kept;
 mod openers;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use core_rules::inside::compare;
 use core_rules::map::BlockId;
@@ -13,9 +16,11 @@ use core_rules::world::function_in_commits;
 use git::repo::Repository;
 
 use super::Service;
-use super::queries::bytes_of;
-use crate::open::OpenedPullRequest;
+use super::queries::{bytes_of, own_bytes};
+use crate::open::{OpenedPullRequest, ms};
+use kept::Size;
 
+pub(super) use kept::Kept;
 pub(super) use openers::Openers;
 
 pub use core_rules::inside::{
@@ -31,14 +36,15 @@ pub use error::OpenFunctionError;
 pub struct InsideAnswer {
     /// Of which Pull request.
     pub pull_request: PullRequestId,
-    /// What came of it.
+    /// What came of it. As long as it is kept, each answer about it shares the same one.
     pub function: Arc<OpenedFunction>,
 }
 
 /// What came of opening a Function in each Commit that has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenedFunction {
-    /// Its steps in each of them.
+    /// Its steps in each of them. One in a File that isn't text any more in one Commit is only in
+    /// the other for Orrery, and its steps look as if they had come or gone.
     Whole(ComparedInside),
     /// Both have it, and one couldn't be taken apart. The steps are those of the other, and all
     /// say that only this one has them. That doesn't mean that they came or went.
@@ -54,30 +60,54 @@ pub enum OpenedFunction {
     Refused(Sides<NotOpened>),
 }
 
+/// A Function that was read just now.
+struct Read {
+    function: OpenedFunction,
+    /// How many there are in the base and in the head.
+    steps: [usize; 2],
+    size: Size,
+}
+
 impl Service {
     /// The inside of the Function with this id on the map, before and after. Any Function that one
     /// of the two Snapshots has can be opened, whether it changed or not, and whether it is drawn
     /// or not.
     ///
-    /// It reads and parses the File in both Commits, which can take ten seconds for a File made
-    /// for it. So don't ask on a thread that has to answer.
+    /// The first time it reads and parses the File in both Commits, which can take ten seconds for
+    /// a File made for it. So don't ask on a thread that has to answer. After that the answer is
+    /// kept while the Pull request is open, until too many others were asked for (D-165). An error
+    /// is not kept.
+    ///
+    /// Each time it reads, it writes one line to the log.
     pub fn inside(&self, function: &BlockId) -> Result<InsideAnswer, OpenFunctionError> {
-        let open = self.open_now();
-        let (checkout, state) = open.map_err(|_| OpenFunctionError::NotOpen)?;
-        let opened = self.open_function(&checkout, &state.opened, function)?;
-        Ok(InsideAnswer {
+        let (open, kept) = {
+            let shown = self.shown();
+            (shown.open(), Arc::clone(&shown.functions))
+        };
+        let (checkout, state) = open.ok_or(OpenFunctionError::NotOpen)?;
+        let answer = |function| InsideAnswer {
             pull_request: state.id().clone(),
-            function: Arc::new(opened),
-        })
+            function,
+        };
+        if let Some(known) = kept.get(function) {
+            return Ok(answer(known));
+        }
+        let since = Instant::now();
+        let read = self.read_function(&checkout, &state.opened, function);
+        log(function, since, &read);
+        let read = read?;
+        let opened = Arc::new(read.function);
+        kept.keep(function.clone(), Arc::clone(&opened), read.size);
+        Ok(answer(opened))
     }
 
     /// Reads the Function in each Commit that has it and takes it apart. No lock is held.
-    fn open_function(
+    fn read_function(
         &self,
         checkout: &Path,
         opened: &OpenedPullRequest,
         id: &BlockId,
-    ) -> Result<OpenedFunction, OpenFunctionError> {
+    ) -> Result<Read, OpenFunctionError> {
         let (base, head) = (&opened.base, &opened.head);
         let found = function_in_commits(id, base, head, &opened.steps);
         let found = found.ok_or_else(|| OpenFunctionError::UnknownFunction(id.clone()))?;
@@ -86,13 +116,14 @@ impl Service {
             let FunctionId { path, name } = &function.id;
             let bytes = bytes_of(&repository, snapshot, path)?;
             let inside = self.0.opener.open(path, &bytes, name);
-            inside.ok_or(OpenFunctionError::NoThread)
+            let inside = inside.ok_or(OpenFunctionError::NoThread)?;
+            Ok::<_, OpenFunctionError>((inside, own_bytes(&bytes, function.lines).len()))
         };
         let file = |snapshot: &Snapshot, function: &Function| {
             let file = snapshot.file(&function.id.path)?;
             Some((file.path().clone(), file.blob().clone()))
         };
-        Ok(OpenedFunction::of(match found {
+        Ok(Read::of(match found {
             Sides::Base(old) => Sides::Base(take_apart(base, old)?),
             Sides::Head(new) => Sides::Head(take_apart(head, new)?),
             // Nothing in the File has changed, so it is read once.
@@ -117,6 +148,52 @@ impl Service {
     }
 }
 
+impl Read {
+    /// From what the Opener said of each side, and how many bytes the Function has there.
+    fn of(function: Sides<(Result<Inside, NotOpened>, usize)>) -> Self {
+        let [base, head] = [function.base(), function.head()].map(|side| {
+            let steps = side.and_then(|(inside, _)| Some(inside.as_ref().ok()?.in_order().count()));
+            (steps.unwrap_or(0), side.map_or(0, |(_, bytes)| *bytes))
+        });
+        let function = OpenedFunction::of(function.map(|(inside, _)| inside));
+        let uses = match &function {
+            OpenedFunction::Whole(inside) | OpenedFunction::InPart { inside, .. } => {
+                inside.uses.len()
+            }
+            OpenedFunction::Refused(_) => 0,
+        };
+        Self {
+            function,
+            steps: [base.0, head.0],
+            size: Size {
+                bytes: base.1 + head.1,
+                steps: base.0 + head.0,
+                uses,
+            },
+        }
+    }
+}
+
+/// The id is quoted, so that a path with a line break in it stays on the one line.
+fn log(id: &BlockId, since: Instant, read: &Result<Read, OpenFunctionError>) {
+    let (id, ms) = (id.to_string(), ms(since.elapsed()));
+    match read {
+        Ok(read) => {
+            let [base_steps, head_steps] = read.steps;
+            let outcome = match read.function {
+                OpenedFunction::Whole(_) => "opened",
+                OpenedFunction::InPart { .. } => "opened in part",
+                OpenedFunction::Refused(_) => "refused",
+            };
+            log::info!(function:? = id, ms, base_steps, head_steps, outcome; "a Function");
+        }
+        Err(error) => {
+            let reason = error.to_string();
+            log::info!(function:? = id, ms, outcome = "failed", reason:?; "a Function");
+        }
+    }
+}
+
 impl OpenedFunction {
     fn of(function: Sides<Result<Inside, NotOpened>>) -> Self {
         let in_part = |inside, missing, reason| Self::InPart {
@@ -136,5 +213,65 @@ impl OpenedFunction {
                 (Err(base), Err(head)) => Self::Refused(Sides::Both { base, head }),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core_rules::inside::{InnerStep, InputNumber, InsideParts, Source};
+    use core_rules::model::LineRange;
+
+    use super::*;
+
+    /// So many steps in a row, of which each uses what goes in and all before it.
+    fn inside(steps: u32) -> Inside {
+        let text = CodeText::new("a");
+        let lines = LineRange::new(1, 1).unwrap();
+        let step = |number| {
+            let above = (1..number).map(|above| Source::Step(InnerNumber::new(above).unwrap()));
+            let input = Source::Input(InputNumber::new(1).unwrap());
+            InnerStep {
+                number: InnerNumber::new(number).unwrap(),
+                symbol: Symbol::Cube,
+                name: text.clone(),
+                bound_to: None,
+                text: text.clone(),
+                lines,
+                may_leave: false,
+                calls: vec![],
+                uses: above.chain([input]).collect(),
+                ways: vec![],
+                inside: vec![],
+            }
+        };
+        let input = Input {
+            name: text.clone(),
+            written_type: None,
+        };
+        let parts = InsideParts {
+            takes: vec![input],
+            gives: None,
+            steps: (1..=steps).map(step).collect(),
+            left_out: vec![],
+            text: text.clone(),
+        };
+        Inside::new(lines, parts).unwrap()
+    }
+
+    #[test]
+    fn a_size_has_the_bytes_and_steps_of_both_commits_and_the_lines_of_use_in_the_answer() {
+        let size = |bytes, steps, uses| Size { bytes, steps, uses };
+        let of = |function| {
+            let read = Read::of(function);
+            (read.steps, read.size)
+        };
+        let both = |base, head| Sides::Both { base, head };
+        // The first use is in both Commits.
+        let whole = both((Ok(inside(1)), 10), (Ok(inside(2)), 20));
+        assert_eq!(of(whole), ([1, 2], size(30, 3, 3)));
+        let in_part = both((Ok(inside(2)), 10), (Err(NotOpened::TooDeep), 20));
+        assert_eq!(of(in_part), ([2, 0], size(30, 2, 3)));
+        let refused = Sides::Head((Err(NotOpened::NoBody), 20));
+        assert_eq!(of(refused), ([0, 0], size(20, 0, 0)));
     }
 }
