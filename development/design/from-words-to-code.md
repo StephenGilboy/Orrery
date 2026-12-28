@@ -125,7 +125,7 @@ Counted in the Steps of code, at the questions that decide what is different:
 | #259, large | Line 117 of `token.ts`, whether new tokens were given; the note at 118 says it | 7 | 0 |
 | #259, middle | None | 8 | 0 |
 | #565, both | None | 0, since 469 asks and 470 acts | 0 |
-| #695, large | Line 29 of `input.ts`, whether one of the three texts is wrong, which the note at 207 of `motif.ts` says; and 173 there, which only hands on what the setup said | 9 | 0 |
+| #695, large | Line 28 of `input.ts`, whether one of the three texts is wrong, which the note at 207 of `motif.ts` says; and 173 there, which only hands on what the setup said | 9 | 0 |
 | #695, middle | The same two | 8 | 1, line 206 of `motif.ts` |
 
 The lines that ask and act are 118, 140, 142, 148, 149 and 187 of `token.ts`, 272 of `index.ts`, and for the middle model 158 of `token.ts`; in #695 they are 17 and 18 of `input.ts`, 138 of `call.ts`, 186, 206 and 207 of the shared `motif.ts`, and 42, 44 and 62 of Repertoire's.
