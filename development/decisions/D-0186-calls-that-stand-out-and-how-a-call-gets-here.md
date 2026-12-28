@@ -4,10 +4,10 @@
 
 | What is known | Words | Colour of the cube |
 | --- | --- | --- |
-| A free call by a plain name that nothing in this Function binds, and the module that the call stands in has exactly one free Function of that name in this File | `in this file` | `#6880A0`, as today |
+| A free call by a plain name that nothing in this Function or in one around it binds, and the module that the call stands in has exactly one free Function of that name in this File | `in this file` | `#6880A0`, as today |
 | A call of a name that this Function binds once, to a closure or an inner function | `in this function` | `#6880A0` |
 | Claude's explanation names a Function for it (D-185), and that Function is there | `in asking.ts`, and in the card `by Claude` behind it | `#4A7AC4` |
-| A free call or a `new` by a plain name that an `import` or `use` of this File brings in, and that nothing in this Function binds. In Rust also a path that begins with such a name or with `crate` | `imported` | `#4A7AC4` |
+| A free call or a `new` by a plain name that an `import` or `use` of this File brings in, and that nothing in this Function or in one around it binds. In Rust also a path that begins with such a name or with `crate` | `imported` | `#4A7AC4` |
 | Anything else that is called | `a call` | `#4A7AC4` |
 | Nothing is called, such as a value put together | nothing | `#6880A0` |
 
@@ -26,7 +26,7 @@ Only cubes get words. Decisions, loops and list calls keep their shape and colou
 
 That is 28% in TypeScript and 68% in Rust, in all. A throwaway script counted them with the Indexer's steps and patterns in place of this rule. It errs towards not known: in Rust it took some parameters' and closures' names for more than one binding. Most of the rest are methods, which need the Type of a value, and steps with several calls. So in Rust the blues say little until 1b, and what Claude says of a call (D-185) matters more there.
 
-The Indexer says which row it is, because only it sees all that binds a name: a parameter, a `const { draft } = ctx`, the parameter of a closure, a `use` in a body. A method never counts as a free Function of its last name, and neither does a Function in another `mod` of the File. Where an imported name leads, and callers that are proven, come with milestone 1b, whose Indexer resolves names.
+The Indexer says which row it is, because only it sees all that binds a name: a parameter, a `const { draft } = ctx`, the parameter of a closure, a `use` in a body, and the same in a Function that this one stands in (D-83). A method never counts as a free Function of its last name, and neither does a Function in another `mod` of the File. Where an imported name leads, and callers that are proven, come with milestone 1b, whose Indexer resolves names.
 
 **The code of what is called.** At a step with a known Function the card has `Show publishPageIndex`, which puts its source under that of the Function you are in (APP-0022).
 

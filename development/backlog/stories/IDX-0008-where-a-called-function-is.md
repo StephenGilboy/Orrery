@@ -22,7 +22,7 @@ blocked_by_oq: []
 acceptance:
   - "In publishing of page-tools.ts of #710 ready, bytesFor and signAndSwap are in this File, with the name of the Function; publishPageIndex is imported; gate, a parameter, and recordListed, a method of ctx.store, are not known"
   - "In this Function: again in grantsPage.lockdown of #538, a closure bound once; a name bound twice there, or to anything but a closure or an inner function, is not known"
-  - "Never in this File and never imported: a name bound by const { draft } = ctx, by a closure's parameter, by a loop, by a match arm, by an inner function or by a use in the body, where the File has or imports the same name"
+  - "Never in this File and never imported: a name bound by const { draft } = ctx, by a closure's parameter, by a loop, by a match arm, by an inner function, by a use in the body, or by a parameter or a const of a Function that this one stands in, where the File has or imports the same name"
   - "Never in this File: a method of the same last name such as Store.get for get(), a Function of an inner or outer mod in Rust, one of two with the same name, self.x() and this.x(); a::b() and new A() are imported if a or A is or if a is crate, and otherwise not known"
   - "A step with several calls, and an operator with a call in it, is not known; one that calls nothing, a decision, a loop and a list call have no answer at all"
   - "Every answer for all Functions of Polyphony that says in this File names a Function that the File has; the share not known in #710, #565 and #538 is at most that of D-186 and is in the notes; and thirty of them picked at random are right when read by hand"

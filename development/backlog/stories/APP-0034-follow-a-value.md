@@ -18,9 +18,9 @@ depends_on: [CORE-0021, APP-0023]
 decisions: [D-94, D-95, D-138, D-150, D-158, D-174, D-175, D-176, D-184]
 blocked_by_oq: []
 acceptance:
-  - "On publishing of a built Pull request like #710 the inputs stand above the map with their Types, Follow slug is the main button, as the first with a plain Type, and 13 presses of Next go through the stops of CORE-0021 in order, each with the card of D-184; Back goes the same way back, and the last has From the start"
+  - "On publishing of a built Pull request like #710 the inputs stand above the map with their Types, Follow slug is the main button, as the first with a plain Type, and 13 presses of Next go through the stops of CORE-0021 in order, each with the card of D-184; Back goes the same way back, and the last has From the start and says that nothing after it uses slug by name"
   - "At each stop the steps that don't belong to the value are faint, the lines of the step are lit and in view beside the map in the whole Function, its added and removed lines are marked, and the names that count are lit more strongly"
-  - "A stop with steps further in has Go into it with their number; in there Next goes through that floor, and Escape and Back out come back to the same stop"
+  - "A stop with steps further in has Go into it with their number; in there Next goes through that floor, its last stop has Back out and doesn't say that nothing uses slug any more, and Escape and Back out come back to the same stop"
   - "B in the middle of a walk stays at the step, or goes to the last stop before it if the other version lacks it, or to the first; with gate, which the version before lacks, nothing is faint, the card says so, and B again comes back to the stop"
   - "A click on a lit step goes there and one on a faint step selects it, after which Next goes on from the stop you were at; a second click or Return goes into a step with a floor; without a value a click does what D-177 says"
   - "Every way has the words of D-184 for what it leaves, readR2 of #538 never says that r === null ends the call, a way that doesn't leave has only the names of its steps, also one that ends in panic!, and a step with a ? says can end the call, or can end this callback for one in an async block or a closure"

@@ -9,9 +9,9 @@ On the map of a Function (D-182) you pick one thing that goes in, and each press
 **The stops** are the steps that stand on the floor you are on, in the order of the code, those of them that belong to the value or have such a step inside. The others are faint. `Next` and `Back` go from one to the next, with `5 of 13` beside them. For `slug` there are 13 stops on the floor of `publishing`, which has 18 steps.
 
 - **Steps inside a step** are not gone through by `Next`. At a stop that has some of the value's in it the card has `Go into it: 3 steps with slug`. In there the walk goes on with the stops of that floor, and `Escape` or `Back out` comes back to the same stop outside. So the way through a Function stays short, and a loop is entered once and on purpose.
-- **Before and After** (`B`): the walk is through the version that is shown. You stay at your step, or if the other version lacks it, at the last stop before it, or at the first if there is none before. If that version doesn't have the input, as the one before lacks `gate` in `publishing`, or no step uses it there, nothing is faint, and the card says `gate doesn't go in here in the version before.` or `Nothing in this version uses gate.` `B` again brings you back to your stop.
+- **Before and After** (`B`): the walk is through the version that is shown. You stay at your step, or if the other version lacks it, at the last stop before it, or at the first if there is none before. If that version doesn't have the input, as the one before lacks `gate` in `publishing`, or no step uses it there, nothing is faint, and the card says `gate doesn't go in here in the version before.` or `… in the version after.`, or `Nothing in this version uses gate.` `B` again brings you back to your stop.
 - **A click on a lit step** goes to that stop. A click on a faint one selects it, and `Next` goes on from the stop you were at. Only a second click on the same step, or Return at it, goes into one that has a floor. That differs from D-177, where the first click goes in, and holds only while a value is followed. A press on the picked input ends following.
-- **At the last stop** `Next` is `From the start`.
+- **At the last stop** `Next` is `From the start`, and on a floor further in `Back out`, which goes to the stop you came from.
 
 **The card** below the map says, from the code alone:
 
@@ -21,20 +21,22 @@ On the map of a Function (D-182) you pick one thing that goes in, and each press
 | What it uses of the value | `next, made by publishPageIndex, from slug`. An input is `slug, goes in`. What a step gives without a name in the code is `the result of nextPageIndexQuestion` |
 | What it gives | The name in the code, if it has one |
 | A decision | The condition as written, and for each way what it does: one of the words below if it leaves, and then the names of the steps on it, such as `ends the call, with generationOf, nextRefusedAnswer`. A way that doesn't leave has only the names of its steps, after `can end inside` if one of them can end the call, and an empty one has `no steps`. It never says that it goes on: a way that ends in `panic!` or `process.exit(1)` doesn't, and Orrery can't know every call that never comes back |
-| Any other step with a `?` | `can end the call`, or `can end this callback` for one in an `async` block or a closure. The words of the table below would be too much, since a `?` leaves only sometimes |
+| Any step with a `?` in it, also a decision with one in its condition | `can end the call`, or `can end this callback` for one in an `async` block or a closure. The words of the table below would be too much, since a `?` leaves only sometimes |
 
 **How a way leaves.** The steps know today only that a way leaves (D-119). That isn't enough: of the steps of `readR2` in #538, `r === null` leads to a `continue`, which only skips one file. “The call ends here” would be wrong there. So the Core's type says which it is, and both Indexers fill it:
 
 | The way ends with | Words |
 | --- | --- |
-| `return` or `throw`, or a `?` in Rust, not in a closure | `ends the call` |
+| `return` or `throw`, or in Rust the `none` way of an `ok_or` before a `?`, not in a closure | `ends the call` |
 | the same in a closure or an `async` block | `ends this callback` |
 | `continue` | `goes on with the next round` |
 | `break` out of a loop | `leaves the loop` |
 | `break` out of a `switch` | `leaves the switch` |
 | `break` out of a labelled block | `leaves this block` |
 
-A `throw` in a `try` that has a `catch` there is `goes to the catch`, and a `return` in a `try` with a `finally` still ends the call. For a jump with a label the words are those of what it leaves. A step that isn't a decision can leave too, since a `?` can stand in any (`may_leave` in the Core), and has its own words in the card above. One in an `async` block or a closure stands on the same floor as its neighbours and must not be said to end the call. If a step can leave in more than one way, the one that leaves the most counts.
+A `throw` in a `try` that has a `catch` there is `goes to the catch`, and a `return` in a `try` with a `finally` still ends the call. A way whose last step merely has a `?`, such as `Some(x) => load(x)?`, doesn't leave, since that leaves only sometimes. It has `can end inside`, as in the card.
+
+For a jump with a label the words are those of what it leaves. A step that isn't a decision can leave too, since a `?` can stand in any (`may_leave` in the Core), and has its own words in the card above. One in an `async` block or a closure stands on the same floor as its neighbours and must not be said to end the call. If a step can leave in more than one way, the one that leaves the most counts.
 
 **On the map** a step that can end the call has `can end here` below its name, and one that has such a step further in has `can end inside`. It stands there whether or not a value is followed, and is said to a reader. This is what the new check in a moved Function gets (D-183).
 
@@ -42,7 +44,7 @@ A `throw` in a `try` that has a `catch` there is `goes to the catch`, and a `ret
 
 **Keys.** `N` and `P` are `Next` and `Back` while the map or its buttons have the focus. The arrows select as today. Tab goes from the row above the map to the inputs, the map, the card's button, `Back` and `Next`. A reader hears each stop once it is reached: `5 of 13, decision next.value.status.unchanged, can end here`, and then the card.
 
-**What it can't follow.** Names are followed, not what a value turns into elsewhere. A value put into a list or a field with a call, such as `entries.push(…)`, isn't followed out of it again (FU-0154). At the last stop the card says `Nothing after this uses slug by name.`, and not that slug goes no further.
+**What it can't follow.** Names are followed, not what a value turns into elsewhere. A value put into a list or a field with a call, such as `entries.push(…)`, isn't followed out of it again (FU-0154). At the last stop on the Function's own floor the card says `Nothing after this uses slug by name.`, and not that slug goes no further. On a floor further in it says nothing of the kind, since steps outside or the next round of a loop can still use it; the button is `Back out` there. For `Every step` it says nothing either.
 
 Changes D-119, D-125 and D-161 in what a way says of itself, and D-177 in the word `leaves` on a band and in what a click does while a value is followed. Adds to D-174, D-175 and D-182.
 
