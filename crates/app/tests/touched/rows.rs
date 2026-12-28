@@ -738,12 +738,12 @@ mod limits {
 
                 let mut left = for_others;
                 let mut expected = vec![];
-                for at in 0..whole.len() {
+                for (at, row) in whole.iter().enumerate() {
                     if is_first(at) {
-                        expected.push(its(&whole[at]));
+                        expected.push(its(row));
                     } else if left > 0 {
                         left -= 1;
-                        expected.push(its(&whole[at]));
+                        expected.push(its(row));
                     }
                 }
                 let missing = whole.len() - expected.len();
