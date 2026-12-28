@@ -187,7 +187,20 @@ How the map looks is in D-138 and D-147. These are its words (D-149).
 | The System without groups | `Nothing to show` |
 | A group without drawn Files | `No files drawn here`, `No files drawn here: 12 files of tests didn't change`, `No files drawn here: 3 files didn't change` or `No files drawn here: 12 files of tests and 3 other files didn't change` |
 | A File without drawn Functions | `No functions drawn here` or `No functions drawn here: 12 tests didn't change` |
-| A Function | `Nothing here yet` |
+| A Function | `Nothing here yet`, until its steps are known; `The steps in this version can't be shown` if they are only known in the other one; `No steps to show here` if nothing goes in, happens or comes out (D-175) |
+
+**On the floor in a Function** (D-174) stands what goes in at the left, as slanted sheets, then the steps in rows that are read like text, and at the right a slanted sheet for what comes out. Each kind of step has a shape of its own, which can be told without its colour:
+
+| Shape | What it stands for | Colour |
+| --- | --- | --- |
+| Slanted sheet | What goes in, and what comes out | `#9B82DC` |
+| Cube | A step | `#6880A0` |
+| Diamond | A decision | `#D66CA0` |
+| Funnel, narrower at its foot and open at its top | A filter step | `#54B8E2` |
+| Hexagon | A map step, or a loop | `#54B8E2` |
+| Wedge, which gets narrower to the right | A reduce step | `#54B8E2` |
+
+Arrows, `#7F9CC2`, lead on the floor from each step to the next one, and from the last to what comes out. An arrow to the next row is fainter. What came, went or changed has an orange outline, and what the shown version lacks is that outline alone, dashed, with a dashed opening for a funnel. If the other version's steps can't be shown, nothing is orange.
 
 **A reader hears** a list, `Map`. First in it is where you are, which is the floor that the middle of the view is on, in the deepest thing that is more than half open. On a floor with nothing on it the line above follows, also where the eye has none for lack of room.
 

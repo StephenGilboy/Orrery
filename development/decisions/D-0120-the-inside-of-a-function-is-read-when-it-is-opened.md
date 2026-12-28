@@ -13,3 +13,5 @@ This amends D-94, by which a query keeps nothing and writes no log line: opening
 **Amended by D-165** (2026-12-28): the answers that are kept may take 128 MB together by an estimate, but for the last one.
 
 **Amended by D-173** (2026-12-28): a Function with more than 100,000 lines of what is used in one Commit, or one whose lines take too long to find, isn't opened either.
+
+**Amended by D-174** (2026-12-28): the name of a part that is selected or under the pointer has up to 1,000 characters.

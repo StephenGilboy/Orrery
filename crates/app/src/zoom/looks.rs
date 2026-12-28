@@ -2,6 +2,7 @@
 
 use egui::Color32;
 
+use super::parts::Shape;
 use super::things::Stands;
 use crate::look;
 
@@ -13,6 +14,17 @@ const FILE_FLOOR: Color32 = Color32::from_rgb(0x34, 0x40, 0x52);
 const FUNCTION_FLOOR: Color32 = Color32::from_rgb(0x12, 0x38, 0x3C);
 /// The ground of a Package on the floor of its group. It lets the floor through.
 pub(super) const AREA: Color32 = Color32::from_rgba_unmultiplied_const(0xFF, 0xFF, 0xFF, 0x0D);
+
+/// What goes in and out of a Function.
+const SHEET: Color32 = Color32::from_rgb(0x9B, 0x82, 0xDC);
+const CUBE: Color32 = Color32::from_rgb(0x68, 0x80, 0xA0);
+const DIAMOND: Color32 = Color32::from_rgb(0xD6, 0x6C, 0xA0);
+/// A step that does something with each of many things.
+const ON_MANY: Color32 = Color32::from_rgb(0x54, 0xB8, 0xE2);
+/// The arrows from one step to the next.
+pub(super) const ARROW: Color32 = Color32::from_rgb(0x7F, 0x9C, 0xC2);
+/// How bright the opening of a funnel is.
+const OPENING: f32 = 0.42;
 
 /// The pin of what you left out.
 pub(super) const LEFT_OUT: Color32 = Color32::from_rgb(0x8E, 0x9B, 0xAB);
@@ -30,6 +42,21 @@ pub(super) fn top(of: Stands<'_>) -> Color32 {
         Stands::File(_) => look::FILE,
         Stands::Function(_) => look::FUNCTION,
     }
+}
+
+/// The top of a symbol.
+pub(super) fn symbol(shape: Shape) -> Color32 {
+    match shape {
+        Shape::Sheet => SHEET,
+        Shape::Cube => CUBE,
+        Shape::Diamond => DIAMOND,
+        Shape::Funnel | Shape::Hexagon | Shape::Wedge => ON_MANY,
+    }
+}
+
+/// The opening in the top of a funnel.
+pub(super) fn opening(top: Color32) -> Color32 {
+    shaded(top, OPENING)
 }
 
 /// The sign on the top of one.
