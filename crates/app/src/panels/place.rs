@@ -82,6 +82,8 @@ impl Numbers {
 /// The place at the top of the pane, until you scroll.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Kept {
+    /// The number of the note that is there. What is below it stands in for it.
+    note: Option<usize>,
     place: Place,
     /// How far the top of the pane is below the first row of the place.
     within: f32,
@@ -93,18 +95,38 @@ pub(super) struct Kept {
 impl Kept {
     /// What is at the top of a pane that is scrolled down so far.
     pub(super) fn at(rows: &Rows, diff: &StepDiff, offset: f32) -> Option<Self> {
-        let (place, first) = Place::at(rows, diff, (offset / ROW) as usize)?;
+        let from = rows.item_at((offset / ROW) as usize)?;
+        let mut items = rows.items().iter().enumerate().skip(from);
+        let (at, note) = items.find_map(|(at, (_, item))| match item {
+            Item::Note { note, .. } => Some((at, Some(*note))),
+            _ => Place::of(rows, diff, at).map(|_| (at, None)),
+        })?;
+        let (first, _) = *rows.items().get(at)?;
+        let place = (at..rows.items().len()).find_map(|at| Place::of(rows, diff, at))?;
         Some(Self {
+            note,
             place,
             within: offset - first as f32 * ROW,
             offset,
         })
     }
 
+    /// The number of the note at the top, if there is one.
+    pub(super) fn note(&self) -> Option<usize> {
+        self.note
+    }
+
+    /// The note with that number is another one now.
+    pub(super) fn forget_note(&mut self) {
+        if self.note.take().is_some() {
+            self.within = 0.0;
+        }
+    }
+
     /// How far to scroll down among these rows to have the same at the top. What stands in for a
     /// place that isn't there any more has its first row there.
     pub(super) fn top(&self, rows: &Rows, diff: &StepDiff) -> f32 {
-        let Some(found) = self.place.find(rows, diff) else {
+        let Some(found) = self.find(rows, diff) else {
             return self.offset;
         };
         let within = if !found.is_same {
@@ -116,6 +138,25 @@ impl Kept {
             (found.rows.len() as f32 - 1.0) * ROW
         };
         found.rows.start as f32 * ROW + within
+    }
+
+    fn find(&self, rows: &Rows, diff: &StepDiff) -> Option<Found> {
+        let Some(number) = self.note else {
+            return self.place.find(rows, diff);
+        };
+        let is_it =
+            |(_, item): &(usize, Item)| matches!(item, Item::Note { note, .. } if *note == number);
+        if let Some(at) = rows.items().iter().position(is_it) {
+            return Some(Found {
+                rows: rows.rows_of(at)?,
+                is_same: true,
+            });
+        }
+        let below = self.place.find(rows, diff)?;
+        Some(Found {
+            is_same: false,
+            ..below
+        })
     }
 }
 
@@ -129,16 +170,10 @@ pub(super) struct Found {
 }
 
 impl Place {
-    /// The place that a row belongs to, and the first row of it. What has none of its own, such as
-    /// a gap, goes by the line or the path after it. None if nothing comes after it.
-    pub(super) fn at(rows: &Rows, diff: &StepDiff, row: usize) -> Option<(Self, usize)> {
-        let from = rows.item_at(row)?;
-        (from..rows.items().len()).find_map(|at| Self::of(rows, diff, at))
-    }
-
-    /// That of one item, and its first row.
-    fn of(rows: &Rows, diff: &StepDiff, at: usize) -> Option<(Self, usize)> {
-        let (first, item) = *rows.items().get(at)?;
+    /// That of one item. None if it has none of its own, as a gap: that goes by the line or the
+    /// path after it.
+    fn of(rows: &Rows, diff: &StepDiff, at: usize) -> Option<Self> {
+        let (_, item) = *rows.items().get(at)?;
         let (file, what) = match item {
             Item::Path(file) => (file, What::Path),
             Item::Happened(file) => (file, What::Happened),
@@ -167,9 +202,9 @@ impl Place {
                 };
                 (file, what)
             }
-            Item::Space | Item::Gap | Item::NoNewline => return None,
+            Item::Space | Item::Gap | Item::NoNewline | Item::Note { .. } => return None,
         };
-        Some((Self { file, what }, first))
+        Some(Self { file, what })
     }
 
     /// The rows of the same item among these, or if it isn't there the row of what stands in for
@@ -271,7 +306,10 @@ fn change_of(item: Item) -> Option<usize> {
 
 /// Whether this can stand between two lines of a change, or is a line.
 fn is_among_lines(item: &Item) -> bool {
-    matches!(item, Item::Line { .. } | Item::Gap | Item::NoNewline)
+    matches!(
+        item,
+        Item::Line { .. } | Item::Gap | Item::NoNewline | Item::Note { .. }
+    )
 }
 
 #[cfg(test)]
@@ -316,6 +354,61 @@ mod tests {
         }
     }
 
+    fn number(file: &mut FileDiff, mut numbers: impl Iterator<Item = u32>) {
+        let FileLines::Runs(runs) = &mut file.lines else {
+            panic!("it has lines")
+        };
+        for line in runs.iter_mut().flat_map(|run| &mut run.lines) {
+            let number = LineNumber::new(numbers.next().unwrap()).unwrap();
+            match &mut line.mark {
+                LineMark::Added { new, .. } => *new = number,
+                LineMark::Removed { old, .. } => *old = number,
+                LineMark::Context { old, new } => (*old, *new) = (Some(number), number),
+            }
+        }
+    }
+
+    /// Before a path, between a change and its first line, and between two lines after a gap.
+    #[test]
+    fn with_notes_every_row_is_found_too_and_the_line_below_stands_in_for_one_that_is_gone() {
+        let mut diff = three();
+        for file in &mut diff.files {
+            number(file, 1..);
+        }
+        for shown in [BY_CHANGE, ALL] {
+            let without = rows_with(&diff, &[], shown, usize::MAX);
+            for before in 0..without.items().len() {
+                let mut rows = rows_with(&diff, &[], shown, usize::MAX);
+                let note = |note| Item::Note {
+                    note,
+                    is_shown: true,
+                };
+                rows.put_notes(&[(before, note(0), 3), (before, note(1), 2)]);
+                for row in 0..rows.len() {
+                    let offset = row as f32 * ROW + 5.0;
+                    let mut kept = Kept::at(&rows, &diff, offset).unwrap();
+                    assert_eq!(kept.top(&rows, &diff), offset, "{before}, {row}: {kept:?}");
+                    let at = rows.items()[rows.item_at(row).unwrap()].1;
+                    if let Item::Note { note, .. } = at {
+                        assert_eq!(kept.note(), Some(note));
+                        // The first line or the like at or below where it stood, from its top.
+                        let mut below = before..without.items().len();
+                        let below = below.find(|at| Place::of(&without, &diff, *at).is_some());
+                        let below = without.items()[below.unwrap()].0 as f32 * ROW;
+                        assert_eq!(kept.top(&without, &diff), below, "{before}, {row}");
+                        kept.forget_note();
+                        let after = rows.items()[before + 2..].iter();
+                        let mut after = after.zip(before + 2..);
+                        let after = after
+                            .find(|(_, at)| Place::of(&rows, &diff, *at).is_some())
+                            .unwrap();
+                        assert_eq!(kept.top(&rows, &diff), after.0.0 as f32 * ROW);
+                    }
+                }
+            }
+        }
+    }
+
     /// In both arrangements, though in a whole File lines come after the last change.
     #[test]
     fn the_sentence_that_no_line_changed_is_found_again_or_the_row_of_its_change() {
@@ -350,31 +443,18 @@ mod tests {
     /// As line 205 of #259, which stands above a line of another change and in a run of its own.
     #[test]
     fn a_line_in_a_run_without_a_changed_line_is_found_again_under_its_own_change() {
-        let numbered = |mut file: FileDiff, numbers: &[u32]| {
-            let FileLines::Runs(runs) = &mut file.lines else {
-                panic!("it has lines")
-            };
-            let lines = runs.iter_mut().flat_map(|run| &mut run.lines);
-            for (line, number) in lines.zip(numbers) {
-                let number = LineNumber::new(*number).unwrap();
-                match &mut line.mark {
-                    LineMark::Added { new, .. } => *new = number,
-                    LineMark::Removed { old, .. } => *old = number,
-                    LineMark::Context { old, new } => (*old, *new) = (Some(number), number),
-                }
-            }
-            diff(vec![file])
-        };
         let after: &[&[&str]] = &[&["+b", " c"]];
         let noted: &[&[&str]] = &[&[" a"], after[0]];
         let above: &[&[&str]] = &[&[" a", "+x"]];
-        let made = |token, revoke, numbers| {
+        let made = |token, revoke, numbers: Vec<u32>| {
             let changes = [("token", [1, 0], token), ("revoke", [1, 0], revoke)];
-            numbered(by_change("a.rs", &changes), numbers)
+            let mut file = by_change("a.rs", &changes);
+            number(&mut file, numbers.into_iter());
+            diff(vec![file])
         };
-        let with = made(noted, above, &[205, 206, 207, 205, 300]);
-        let without = made(after, above, &[206, 207, 205, 300]);
-        let gone = made(after, &[], &[206, 207]);
+        let with = made(noted, above, vec![205, 206, 207, 205, 300]);
+        let without = made(after, above, vec![206, 207, 205, 300]);
+        let gone = made(after, &[], vec![206, 207]);
 
         let rows = |diff| rows_with(diff, &[], BY_CHANGE, usize::MAX);
         let lines_of = |rows: &Rows, diff: &StepDiff, text: &str| -> Vec<f32> {
@@ -409,7 +489,7 @@ mod tests {
         let is_line = |(_, item): &(usize, Item)| matches!(item, Item::Line { .. });
         let at = rows.items().iter().position(is_line).unwrap();
         assert_eq!(rows.items()[at + 1].1, Item::NoNewline);
-        let (place, _) = Place::of(&rows, &diff, at).unwrap();
+        let place = Place::of(&rows, &diff, at).unwrap();
         let What::Line { numbers, .. } = place.what else {
             panic!("{place:?} is no line")
         };

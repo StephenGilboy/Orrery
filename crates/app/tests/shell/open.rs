@@ -965,6 +965,7 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     let mut window = with(&long.state());
     let whole = AskedLines::WholeFile {
         folded: BTreeSet::new(),
+        annotated: vec![],
     };
     let lines = |window: &mut Window| -> Vec<AskedLines> {
         let asked = window.panes_asked().into_iter();

@@ -188,6 +188,11 @@ impl Explanation {
         place(ui, self.made.insert(made))
     }
 
+    /// A line of text by itself, such as a note.
+    pub(super) fn line(&mut self, ui: &Ui, pieces: &[Piece]) -> LayoutJob {
+        self.text.line(ui, pieces)
+    }
+
     fn parts(&mut self, ui: &Ui, blocks: &[Block], width: f32) -> Vec<Part> {
         let mut parts = Vec::new();
         let mut free = None;
