@@ -1,6 +1,6 @@
 ---
 id: FU-0137
-picked_up_by: "SVC-0012"
+picked_up_by: "APP-0027"
 status: "open"
 ---
 
@@ -12,3 +12,5 @@ CORE-0016 found four things that other stories of the notes have to deal with (D
 - **What serde says can hold a text.** That a refusal holds nothing that was handed in is true of `AnnotationError`. If a number is a text, serde's own error quotes it (`invalid type: string "..."`). So SVC-0012 must not hand on or log serde's error for these fields.
 
 What settles it: the tests of SVC-0012 for the first two and the last, and an acceptance line of APP-0027 that is put right in its plan.
+
+SVC-0012 has settled the first two and the last (D-159). What is left is the line of APP-0027.

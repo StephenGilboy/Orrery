@@ -1,5 +1,6 @@
 use core_rules::model::{PullRequestId, QualifiedName, RepoPath};
 use core_rules::steps::StepNumber;
+use core_rules::walk::AnnotationDraft;
 use serde::{Deserialize, Serialize};
 
 use super::wire;
@@ -42,6 +43,10 @@ pub enum Message {
         step: StepNumber,
         /// What to say.
         text: String,
+        /// What to say about a few lines at a time, in the order in which to read it. The list
+        /// can be empty, but it has to be there.
+        #[serde(deserialize_with = "wire::annotations")]
+        annotations: Vec<NewAnnotation>,
         /// What the writer calls itself.
         by: String,
     },
@@ -54,4 +59,47 @@ pub enum Message {
         #[serde(with = "wire::step_number")]
         step: StepNumber,
     },
+}
+
+/// A few lines of a File of the Step with what to say about them. The values are taken as they come
+/// and looked at by the command, so that a refusal can name the first that is wrong (D-159).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewAnnotation {
+    /// In which of the two Commits the lines are.
+    #[serde(with = "wire::SideName")]
+    pub side: Side,
+    /// The path of their File there.
+    pub path: String,
+    /// The number of the first line.
+    pub first: u32,
+    /// The number of the last line, which can be the first.
+    pub last: u32,
+    /// The text of a part of the line, if only that is meant.
+    // Named, so that serde refuses a part that is missing and doesn't read it as none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub part: Option<String>,
+    /// What to say.
+    pub words: String,
+}
+
+impl From<NewAnnotation> for AnnotationDraft {
+    fn from(new: NewAnnotation) -> Self {
+        let NewAnnotation {
+            side,
+            path,
+            first,
+            last,
+            part,
+            words,
+        } = new;
+        Self {
+            side,
+            path,
+            first,
+            last,
+            part,
+            words,
+        }
+    }
 }

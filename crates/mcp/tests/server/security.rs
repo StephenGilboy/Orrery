@@ -233,6 +233,37 @@ fn given_something_else_at_the_socket_then_the_call_ends_in_time_and_the_server_
     });
 }
 
+#[test]
+fn given_a_narration_that_the_app_can_not_have_then_it_is_no_answer() {
+    run(async {
+        let told = |text: &str, generated: bool| {
+            let step = json!({"number": 1, "title": "t", "package": null, "marker": true,
+                "understood": false, "annotations": 0,
+                "narration": {"text": text, "by": "n", "generated": generated}});
+            let changed = json!({"pull_request": no_id(), "step": step});
+            format!("{}\n", json!({"answer": {"changed": changed}})).into_bytes()
+        };
+        let long = "x".repeat(4_001);
+        for (text, generated, is_told) in [
+            ("Text.", true, true),
+            ("Text.", false, false),
+            (" ", true, false),
+            (&long, true, false),
+        ] {
+            let app = Impostor::new(vec![told(text, generated)], true);
+            let claude = app.claude(PATIENCE).await;
+            let arguments = json!({"pull_request": no_id(), "step": 1});
+            if is_told {
+                let answer = claude.ask("move_marker", &arguments).await;
+                assert_eq!(answer["step"]["narration"]["text"], text);
+            } else {
+                let told = claude.told("move_marker", &arguments).await;
+                assert_eq!(told, no_answer("move_marker"), "{generated} {}", text.len());
+            }
+        }
+    });
+}
+
 /// Every tool, twice, against something that answers this to each.
 async fn all_give_no_answer(answer: Vec<u8>, closes: bool, limits: Limits) {
     let app = Impostor::new(vec![answer.clone()], closes);

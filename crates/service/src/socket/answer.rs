@@ -7,12 +7,12 @@ use core_rules::model::{
     RepoPath,
 };
 use core_rules::steps::{ChangedFile, Step, StepNumber};
-use core_rules::walk::{Narration, WalkStep};
+use core_rules::walk::{Annotation, Narration, NarratorName, WalkStep};
 use serde::{Deserialize, Serialize};
 
 use super::wire;
 use crate::api::PullRequestState;
-use crate::api::queries::{self, FileDiff, FunctionSource, Side, StepDiff};
+use crate::api::queries::{self, AnnotationPlace, FileDiff, FunctionSource, Side, StepDiff};
 use crate::open;
 
 /// What a [`Message`](super::Message) gets. Each says of which Pull request it is (D-53).
@@ -106,7 +106,22 @@ pub struct StepState {
     /// Whether you marked it so.
     pub understood: bool,
     /// The newest explanation of it, with its flag that it was generated.
-    pub narration: Option<Narration>,
+    pub narration: Option<NarrationInStep>,
+    /// How many Annotations that has. The answer to `step` has them.
+    pub annotations: usize,
+}
+
+/// An explanation without its Annotations. Whoever reads one refuses what the Core refuses, such as
+/// one that doesn't say that it was generated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Narration")]
+pub struct NarrationInStep {
+    /// What it says.
+    pub text: String,
+    /// What its writer calls itself.
+    pub by: Option<NarratorName>,
+    /// Whether it was generated, which is always so.
+    pub generated: bool,
 }
 
 /// A File of a Step, without its lines.
@@ -129,8 +144,39 @@ pub struct StepAnswer {
     pub pull_request: PullRequestId,
     /// The Step.
     pub step: StepState,
+    /// What its explanation says about a few lines at a time, in the order in which to read it.
+    pub annotations: Vec<AnnotationInStep>,
     /// Its Files, in its order.
     pub files: Vec<FileOfStep>,
+}
+
+/// What is said about a few lines of a File of the Step (D-159). No text in it is from the
+/// Repository: the File and the part are told by number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnotationInStep {
+    /// What it says. A program wrote it.
+    pub words: String,
+    /// In which of the two Commits the lines are.
+    #[serde(with = "wire::SideName")]
+    pub side: Side,
+    /// The number of the first line.
+    pub first: LineNumber,
+    /// The number of the last line.
+    pub last: LineNumber,
+    /// Which of the Step's Files has them, by its place in their list, from 0. None if the lines
+    /// or the part aren't there, which only one can have that was stored otherwise.
+    pub file: Option<usize>,
+    /// Which part of its line is meant. None if all of its lines are, or if there is no `file`.
+    pub part: Option<PartOfLine>,
+}
+
+/// Some characters of a line, both counted from 1. A character is one Unicode scalar value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartOfLine {
+    /// The first of them.
+    pub first: usize,
+    /// The last of them.
+    pub last: usize,
 }
 
 /// What changed in a File.
@@ -286,8 +332,36 @@ impl StepState {
             package: step.package().cloned(),
             marker: state.walkthrough.marker() == number,
             understood: walked.understood(),
-            narration: walked.narration().cloned(),
+            narration: walked.narration().cloned().map(Into::into),
+            annotations: walked.narration().map_or(0, |all| all.annotations().len()),
         })
+    }
+}
+
+impl From<Narration> for NarrationInStep {
+    fn from(narration: Narration) -> Self {
+        Self {
+            text: narration.text().to_owned(),
+            by: narration.by().cloned(),
+            generated: narration.is_generated(),
+        }
+    }
+}
+
+impl AnnotationInStep {
+    pub(super) fn of(annotation: &Annotation, place: Option<AnnotationPlace>) -> Self {
+        let lines = annotation.lines();
+        Self {
+            words: annotation.words().to_owned(),
+            side: lines.side,
+            first: lines.range.first(),
+            last: lines.range.last(),
+            file: place.map(|place| place.file),
+            part: place.and_then(|place| place.part).map(|part| PartOfLine {
+                first: part.first,
+                last: part.last,
+            }),
+        }
     }
 }
 
@@ -304,10 +378,11 @@ impl FileInStep {
 }
 
 impl StepAnswer {
-    pub(super) fn of(step: StepState, diff: StepDiff) -> Self {
+    pub(super) fn of(step: StepState, annotations: Vec<AnnotationInStep>, diff: StepDiff) -> Self {
         Self {
             pull_request: diff.pull_request,
             step,
+            annotations,
             files: diff.files.into_iter().map(FileOfStep::from).collect(),
         }
     }

@@ -2,8 +2,10 @@
 
 use core_rules::change::lines::NoHunks;
 use core_rules::model::{CommitId, PullRequestId};
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
+use super::message::NewAnnotation;
 use crate::api::queries::Side;
 
 /// The JSON that the id has in the state file takes unknown fields, and this one refuses them.
@@ -31,6 +33,15 @@ pub(super) enum NoHunksName {
     Renamed,
     Mode,
     Empty,
+}
+
+/// The words of the reader's own error would repeat what was sent, such as a text where a number
+/// belongs.
+pub(super) fn annotations<'de, D: Deserializer<'de>>(
+    from: D,
+) -> Result<Vec<NewAnnotation>, D::Error> {
+    let wrong = |_| D::Error::custom("annotations is no list of what set_narration takes there");
+    Vec::deserialize(from).map_err(wrong)
 }
 
 /// A Step goes by its number, and 0 is none.

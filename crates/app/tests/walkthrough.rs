@@ -755,7 +755,7 @@ mod world {
             let of = &self.id;
             self.says(
                 &json!({"message": "set_narration", "pull_request": of, "step": step,
-                "text": text, "by": "Claude"}),
+                "text": text, "by": "Claude", "annotations": []}),
             );
         }
     }

@@ -11,9 +11,10 @@ use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, ServiceExt};
 use serde::Serialize;
 use service::api::queries::Side;
-use service::api::{LineRange, Narration, PullRequestId, StepNumber};
+use service::api::{LineRange, PullRequestId, StepNumber};
 use service::socket::{
-    Answer, FunctionSourceAnswer, PullRequestAnswer, Reason, StepState, StepsAnswer, Totals,
+    Answer, FunctionSourceAnswer, NarrationInStep, PullRequestAnswer, Reason, StepState,
+    StepsAnswer, Totals,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -203,7 +204,7 @@ struct Now<'a> {
     marker: bool,
     understood: bool,
     /// With its flag that it was generated, and its writer's name.
-    narration: Option<&'a Narration>,
+    narration: Option<&'a NarrationInStep>,
 }
 
 impl<'a> Described<'a> {

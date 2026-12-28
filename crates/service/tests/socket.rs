@@ -2,6 +2,9 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
 
+#[path = "socket/annotations.rs"]
+mod annotations;
+
 use std::fs::{self, Permissions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::Shutdown;
@@ -25,8 +28,8 @@ use service::api::{
 use service::fixtures::PullRequestFixture;
 use service::folder::{DataFolder, FolderError};
 use service::socket::{
-    CONNECTIONS, LINE_LIMIT, Message, Reason, Refusal, Reply, Serving, Socket, SocketError,
-    path_in, reply_to,
+    CONNECTIONS, LINE_LIMIT, Message, NewAnnotation, Reason, Refusal, Reply, Serving, Socket,
+    SocketError, path_in, reply_to,
 };
 use store::state::State;
 
@@ -162,7 +165,7 @@ impl World {
             json!({"message": "step", "step": 1}),
             json!({"message": "function_source", "side": "head", "path": LOANS, "name": "fee"}),
             json!({"message": "set_narration", "pull_request": self.id(), "step": 1,
-                "text": "Weeks count from their start.", "by": "Claude"}),
+                "text": "Weeks count from their start.", "by": "Claude", "annotations": []}),
             json!({"message": "move_marker", "pull_request": self.id(), "step": 2}),
         ]
     }
@@ -199,7 +202,7 @@ fn step(number: u32) -> StepNumber {
 /// A Step as nobody has marked or explained it.
 fn untouched(number: u32, title: &str, package: &Value, marker: bool) -> Value {
     json!({"number": number, "title": title, "package": package, "marker": marker,
-        "understood": false, "narration": null})
+        "understood": false, "narration": null, "annotations": 0})
 }
 
 fn lending() -> Value {
@@ -326,10 +329,8 @@ mod security {
         for message in [&six[2], &six[4], &six[5]] {
             for number in [4, u32::MAX] {
                 let refusal = world.refused(&bytes(&with(message, "step", json!(number))));
-                let expected = Refusal {
-                    reason: Reason::UnknownStep,
-                    words: format!("there is no Step {number}"),
-                };
+                let expected =
+                    Refusal::new(Reason::UnknownStep, format!("there is no Step {number}"));
                 assert_eq!(refusal, expected);
             }
             for odd in [
@@ -361,10 +362,8 @@ mod security {
             let other = id(&PullRequestId { base, head });
             for message in [&six[4], &six[5]] {
                 let other = with(message, "pull_request", other.clone());
-                let expected = Refusal {
-                    reason: Reason::NotTheOpenOne,
-                    words: "that Pull request is not the open one".to_owned(),
-                };
+                let words = "that Pull request is not the open one";
+                let expected = Refusal::new(Reason::NotTheOpenOne, words);
                 assert_eq!(world.refused(&bytes(&other)), expected);
             }
         }
@@ -383,13 +382,7 @@ mod security {
         assert_eq!(refused(" \n\u{7}").words, "the Narration is empty");
         let long = refused(&"ä".repeat(4001));
         let words = "the Narration has 4001 characters, and 4000 is the most";
-        assert_eq!(
-            long,
-            Refusal {
-                reason: Reason::NarrationTooLong,
-                words: words.to_owned()
-            }
-        );
+        assert_eq!(long, Refusal::new(Reason::NarrationTooLong, words));
         let most = with(narration, "text", json!("ä".repeat(4000)));
         assert!(world.ask(&most)["answer"]["changed"].is_object());
     }
@@ -430,7 +423,8 @@ mod security {
         let source = json!({"message": "function_source", "side": "head", "path": "one.rs",
             "name": "one"});
         let narration = json!({"message": "set_narration", "pull_request": world.id(),
-            "step": 1, "text": "secret", "by": "secret"});
+            "step": 1, "text": "secret", "by": "secret", "annotations": [{"side": "head",
+            "path": "one.rs", "first": 1, "last": 1, "part": "secret", "words": "secret"}]});
         let mut messages = world.six();
         messages[3] = source;
         world.ask(&narration);
@@ -476,6 +470,7 @@ mod messages {
                 pull_request: world.id.clone(),
                 step: one,
                 text: "Weeks count from their start.".to_owned(),
+                annotations: vec![],
                 by: "Claude".to_owned(),
             },
             Message::MoveMarker {
@@ -488,6 +483,17 @@ mod messages {
             let read: Message = serde_json::from_value(written).unwrap();
             assert_eq!(read, *message);
         }
+        let annotation = NewAnnotation {
+            side: Side::Base,
+            path: LOANS.to_owned(),
+            first: 1,
+            last: 2,
+            part: None,
+            words: "Why.".to_owned(),
+        };
+        let written = json!({"side": "base", "path": LOANS, "first": 1, "last": 2, "part": null,
+            "words": "Why."});
+        assert_eq!(serde_json::to_value(annotation).unwrap(), written);
         let base = serde_json::to_value(function(Side::Base)).unwrap();
         assert_eq!(base["side"], "base");
         assert_eq!(
@@ -553,7 +559,7 @@ mod messages {
     fn a_write_answers_with_the_step_it_names_and_not_with_the_one_that_has_the_marker() {
         let world = World::new();
         let message = json!({"message": "set_narration", "pull_request": world.id(), "step": 2,
-            "text": "The tests.", "by": "Claude"});
+            "text": "The tests.", "by": "Claude", "annotations": []});
         let answer = world.ask(&message);
         let changed = &answer["answer"]["changed"]["step"];
         assert_eq!(changed["number"], 2, "{answer}");
@@ -708,6 +714,7 @@ mod answers {
             "generated": true});
         let state = untouched(1, "What changed", &lending(), true);
         assert_eq!(given["step"], with(&state, "narration", narration));
+        assert_eq!(given["annotations"], json!([]));
         assert_eq!(given["pull_request"], world.id());
         let [file] = &given["files"].as_array().unwrap()[..] else {
             unreachable!("{given}");
@@ -1563,12 +1570,12 @@ mod serving {
 
         #[test]
         fn given_a_line_over_the_limit_or_one_that_does_not_parse_then_the_connection_stays_open() {
-            assert_eq!(LINE_LIMIT, 65_536);
+            assert_eq!(LINE_LIMIT, 131_072);
             let world = World::new();
             let _serving = world.serve();
             let mut client = world.connect();
             let before = world.all();
-            let words = "a line can have 65536 bytes, and this one has more";
+            let words = "a line can have 131072 bytes, and this one has more";
             let too_long = json!({"refused": {"reason": "line_too_long", "words": words}});
             for length in [LINE_LIMIT - 1, LINE_LIMIT] {
                 client.send(&line_of(length));
@@ -1617,7 +1624,7 @@ mod serving {
             }
             client.send(b"overheard\n");
             assert_eq!(client.reason(), "not_a_message");
-            client.send(&"overheard".repeat(10_000).into_bytes());
+            client.send(&"overheard".repeat(20_000).into_bytes());
             client.send(b"\n");
             assert_eq!(client.reason(), "line_too_long");
             client.send(b"overheard");
@@ -1647,6 +1654,34 @@ mod serving {
             assert_eq!(narration, &json!("\u{1f4da}".repeat(4_000)));
         }
 
+        /// Each character takes twelve bytes.
+        #[test]
+        fn given_the_longest_annotations_all_escaped_too_then_they_fit_on_a_line() {
+            let book = "\u{1f4da}";
+            let (path, part) = (book.repeat(200), book.repeat(200));
+            let files = [FixtureFile::file(&path, format!("{part}\n"))];
+            let world = World::change(&[], &files);
+            let _serving = world.serve();
+            let one = json!({"side": "head", "path": path, "first": 1, "last": 1, "part": part,
+                "words": book.repeat(300)});
+            let message = json!({"message": "set_narration", "pull_request": world.id(), "step": 1,
+                "text": book.repeat(4_000), "by": book.repeat(100), "annotations": vec![one; 8]});
+            let line = message.to_string().replace(book, "\\ud83d\\udcda");
+            assert!(
+                (116_400..=LINE_LIMIT).contains(&line.len()),
+                "{}",
+                line.len()
+            );
+            let mut client = world.connect();
+            client.send(format!("{line}\n").as_bytes());
+            let answer = client.answer();
+            assert_eq!(answer["answer"]["changed"]["step"]["annotations"], 8);
+            let given = client.ask(&json!({"message": "step", "step": 1}));
+            let last = &given["answer"]["step"]["annotations"][7];
+            assert_eq!(last["words"], book.repeat(300));
+            assert_eq!(last["part"], json!({"first": 1, "last": 200}));
+        }
+
         #[test]
         fn given_a_whole_message_without_its_newline_when_its_sender_is_gone_then_nothing_changes()
         {
@@ -1674,6 +1709,9 @@ mod serving {
             for at in 0..1_000 {
                 let text = format!("{at} {}", "\u{1f4da}".repeat(3_900));
                 let message = with(&world.six()[4], "text", json!(text));
+                let one = json!({"side": "head", "path": LOANS, "first": at % 25 + 1,
+                    "last": at % 25 + 1, "part": null, "words": "\u{1f4da}".repeat(300)});
+                let message = with(&message, "annotations", json!(vec![one; 8]));
                 assert!(client.ask(&message)["answer"].is_object(), "{at}");
             }
             drop(serving);
