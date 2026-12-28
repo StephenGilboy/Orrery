@@ -1,6 +1,7 @@
 use std::mem;
 
 use super::matching::{Pair, by_key, in_order, merge};
+use super::uses::Listed;
 use super::{Change, Compared, Sides};
 use crate::inside::{Call, CodeText, Each, InnerNumber, InnerStep, ListedStep, Symbol, Way};
 use crate::model::LineRange;
@@ -24,7 +25,8 @@ pub struct ComparedStep {
     pub ways: Vec<ComparedWay>,
 }
 
-/// What one Commit has of a step, without its symbol and the steps inside it.
+/// What one Commit has of a step, without its symbol, the steps inside it and what it uses, which
+/// are in the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepInCommit {
     /// Its number in that Commit's [`Inside`](crate::inside::Inside).
@@ -57,32 +59,31 @@ pub struct ComparedWay {
 
 impl ComparedStep {
     /// Whether it, or something inside it, came, went or changed.
-    fn differs(&self) -> bool {
+    pub(super) fn differs(&self) -> bool {
         self.step.change() != Change::Same || self.changed_inside
     }
 }
 
 /// The list of one level, with all that is inside. It calls itself, and an
-/// [`Inside`](crate::inside::Inside) is never too deep for that. `next` is the number of the next
-/// step.
+/// [`Inside`](crate::inside::Inside) is never too deep for that. `listed` gives the numbers
+/// and keeps what each step uses.
 pub(super) fn compare(
     base: Vec<InnerStep>,
     head: Vec<InnerStep>,
-    next: &mut ListedStep,
+    listed: &mut Listed,
 ) -> Vec<ComparedStep> {
     let pairs = matched(&base, &head);
     let steps = merge(base, head, &pairs).into_iter();
-    steps.map(|sides| compare_step(sides, next)).collect()
+    steps.map(|sides| compare_step(sides, listed)).collect()
 }
 
-fn compare_step(mut sides: Sides<InnerStep>, next: &mut ListedStep) -> ComparedStep {
+fn compare_step(mut sides: Sides<InnerStep>, listed: &mut Listed) -> ComparedStep {
     let symbol = sides.either().symbol;
-    let number = *next;
-    *next = number.next();
+    let number = listed.step(&mut sides);
     let (base, head) = sides.take(|step| mem::take(&mut step.inside));
-    let inside = compare(base, head, next);
+    let inside = compare(base, head, listed);
     let (base, head) = sides.take(|step| mem::take(&mut step.ways));
-    let ways = compare_ways(base, head, next);
+    let ways = compare_ways(base, head, listed);
 
     let in_both = matches!(sides, Sides::Both { .. });
     let any_way = |way: &ComparedWay| {
@@ -101,7 +102,7 @@ fn compare_step(mut sides: Sides<InnerStep>, next: &mut ListedStep) -> ComparedS
 }
 
 /// Matches the ways by their answers, wherever they stand (D-160).
-fn compare_ways(base: Vec<Way>, head: Vec<Way>, next: &mut ListedStep) -> Vec<ComparedWay> {
+fn compare_ways(base: Vec<Way>, head: Vec<Way>, listed: &mut Listed) -> Vec<ComparedWay> {
     let answer = |way: &Way| way.answer.clone();
     let pairs = by_key(base.iter().map(answer), head.iter().map(answer));
     let ways = merge(base, head, &pairs).into_iter();
@@ -109,7 +110,7 @@ fn compare_ways(base: Vec<Way>, head: Vec<Way>, next: &mut ListedStep) -> Vec<Co
         let (base, head) = sides.take(|way| mem::take(&mut way.steps));
         ComparedWay {
             answer: sides.either().answer.clone(),
-            steps: compare(base, head, next),
+            steps: compare(base, head, listed),
             leaves: Compared::new(sides.map(|way| way.leaves), bool::eq),
         }
     });

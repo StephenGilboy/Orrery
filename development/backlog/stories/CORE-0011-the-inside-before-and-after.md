@@ -3,6 +3,7 @@ id: CORE-0011
 context: core
 epic: CORE
 title: The inside of a Function, before and after
+status: done
 type: domain
 wave: 17
 branch: story/CORE-0011-the-inside-before-and-after

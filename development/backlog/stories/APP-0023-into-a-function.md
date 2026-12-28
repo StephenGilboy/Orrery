@@ -14,7 +14,7 @@ paths:
   - "crates/app/tests/**"
   - "development/design/**"
 depends_on: [APP-0013, APP-0021]
-decisions: [D-80, D-119, D-120, D-121, D-136, D-138]
+decisions: [D-80, D-119, D-120, D-121, D-136, D-138, D-160]
 blocked_by_oq: []
 acceptance:
   - "Going into claims_for_routed in the window asks for its steps and shows them; until they are there its floor is empty and says so"
@@ -22,6 +22,7 @@ acceptance:
   - "Going into a step with steps inside opens them, and a diamond shows a band for each way; Escape goes out one level at a time"
   - "Before and after, by B or the buttons, change only what the change touched"
   - "A Function that can't be opened shows the reason in words, one sentence for each of CORE-0010's, with Try again where that can help"
+  - "Going into a Function in which something else changed, such as a constant that is given back, says in words that something changed which is none of its steps, and the pane beside it shows the changed lines"
   - "The number of calls that were left out is written at the edge of the floor, and pressing it lists them with their lines"
   - "Selecting a step says its name, its kind and what happened to it in the line under the map, and marks its lines in the pane beside it if they are shown there"
 tasks:

@@ -15,6 +15,16 @@ pub enum Sides<T> {
 }
 
 impl<T> Sides<T> {
+    /// None if neither has it.
+    pub(super) fn of(base: Option<T>, head: Option<T>) -> Option<Self> {
+        match (base, head) {
+            (Some(base), Some(head)) => Some(Self::Both { base, head }),
+            (Some(base), None) => Some(Self::Base(base)),
+            (None, Some(head)) => Some(Self::Head(head)),
+            (None, None) => None,
+        }
+    }
+
     /// What the base has of it.
     pub fn base(&self) -> Option<&T> {
         match self {
