@@ -264,6 +264,152 @@ fn given_a_narration_that_the_app_can_not_have_then_it_is_no_answer() {
     });
 }
 
+/// The same with something changed.
+fn with(value: &Value, field: &str, to: Value) -> Value {
+    let mut value = value.clone();
+    value[field] = to;
+    value
+}
+
+/// The line with an answer of this kind.
+fn answered(kind: &str, answer: &Value) -> Vec<u8> {
+    format!("{}\n", json!({"answer": {kind: answer}})).into_bytes()
+}
+
+/// What `step` would say of a Step with these Annotations and one File.
+fn step_with(annotations: &[Value], count: usize, narration: &Value) -> Vec<u8> {
+    let step = json!({"number": 1, "title": "t", "package": null, "marker": true,
+        "understood": false, "annotations": count, "narration": narration});
+    let file = json!({"path": "a.rs", "status": "Added", "changes": [], "lines": {"runs": []}});
+    let answer = json!({"pull_request": no_id(), "step": step, "annotations": annotations,
+        "files": [file]});
+    answered("step", &answer)
+}
+
+#[test]
+fn given_annotations_that_the_app_can_not_have_then_it_is_no_answer() {
+    run(async {
+        let said = json!({"text": "Text.", "by": "n", "generated": true});
+        let good = json!({"words": "w", "side": "head", "first": 5, "last": 5, "file": 0,
+            "part": {"first": 1, "last": 200}});
+        let whole = with(&good, "part", json!(null));
+        let lines = |first: u32, last: u32| {
+            let one = with(&whole, "first", json!(first));
+            with(&one, "last", json!(last))
+        };
+        let nowhere = with(&whole, "file", json!(null));
+        let words = |words: String| with(&good, "words", json!(words));
+        let part =
+            |first: usize, last: usize| with(&good, "part", json!({"first": first, "last": last}));
+        let one = |one: Value| (vec![one], 1, said.clone());
+        for (at, (annotations, count, narration)) in [
+            (vec![], 0, json!(null)),
+            (vec![], 0, said.clone()),
+            (vec![good.clone(); 8], 8, said.clone()),
+            one(words("é".repeat(300))),
+            one(lines(1, 20)),
+            one(nowhere.clone()),
+            one(part(7, 7)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let app = Impostor::new(vec![step_with(&annotations, count, &narration)], true);
+            let claude = app.claude(PATIENCE).await;
+            let answer = claude.ask("step", &json!({"step": 1})).await;
+            let given = &answer["step"]["narration"];
+            if narration.is_null() {
+                assert_eq!(given, &narration, "{at}");
+            } else {
+                assert_eq!(given["annotations"], json!(annotations), "{at}");
+            }
+        }
+        for (at, (annotations, count, narration)) in [
+            (vec![good.clone(); 9], 9, said.clone()),
+            (vec![good.clone()], 2, said.clone()),
+            (vec![good.clone()], 0, said.clone()),
+            (vec![good.clone()], 1, json!(null)),
+            (vec![], 1, said.clone()),
+            one(words(" \n".to_owned())),
+            one(words("é".repeat(301))),
+            one(lines(6, 5)),
+            one(lines(1, 21)),
+            one(with(&good, "file", json!(1))),
+            one(with(&good, "file", json!(null))),
+            one(with(&good, "last", json!(6))),
+            one(part(0, 1)),
+            one(part(2, 1)),
+            one(part(1, 201)),
+            // The second is looked at too.
+            (vec![good.clone(), words(String::new())], 2, said.clone()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let app = Impostor::new(vec![step_with(&annotations, count, &narration)], true);
+            let claude = app.claude(PATIENCE).await;
+            let told = claude.told("step", &json!({"step": 1})).await;
+            assert_eq!(told, no_answer("step"), "{at}");
+        }
+        for (count, narration, is_told) in [
+            (8, &said, true),
+            (9, &said, false),
+            (1, &json!(null), false),
+        ] {
+            let step = json!({"number": 1, "title": "t", "package": null, "marker": true,
+                "understood": false, "annotations": count, "narration": narration});
+            let changed = answered("changed", &json!({"pull_request": no_id(), "step": step}));
+            let app = Impostor::new(vec![changed], true);
+            let claude = app.claude(PATIENCE).await;
+            let arguments = json!({"pull_request": no_id(), "step": 1});
+            if is_told {
+                let answer = claude.ask("move_marker", &arguments).await;
+                assert_eq!(answer["step"]["narration"]["annotation_count"], count);
+            } else {
+                let told = claude.told("move_marker", &arguments).await;
+                assert_eq!(told, no_answer("move_marker"), "{count}");
+            }
+        }
+    });
+}
+
+#[test]
+fn given_a_source_with_more_or_fewer_lines_than_it_says_then_it_is_no_answer() {
+    run(async {
+        let most = u32::MAX;
+        for (first, last, text, is_told) in [
+            (5, 6, "a\nb\n", true),
+            (5, 6, "a\nb", true),
+            (5, 6, "a\n", false),
+            (5, 6, "a\nb\nc", false),
+            (5, 5, "", false),
+            (most, most, "a\n", true),
+            (most, most, "a\nb\n", false),
+        ] {
+            let range = json!({"first": first, "last": last});
+            let function = json!({"id": {"path": "a.rs", "name": "a"}, "is_test": false,
+                "lines": {"doc": null, "signature": null, "body": range}});
+            let answer = json!({"pull_request": no_id(), "side": "head", "function": function,
+                "text": text});
+            let app = Impostor::new(vec![answered("function_source", &answer)], true);
+            let claude = app.claude(PATIENCE).await;
+            let arguments = json!({"side": "head", "path": "a.rs", "name": "a"});
+            if is_told {
+                let answer = claude.ask("function_source", &arguments).await;
+                let content = answer["repository_content"].as_str().unwrap();
+                assert!(content.starts_with(&format!("{first} | a")), "{content}");
+            } else {
+                let told = claude.told("function_source", &arguments).await;
+                assert_eq!(
+                    told,
+                    no_answer("function_source"),
+                    "{first} {last} {text:?}"
+                );
+            }
+        }
+    });
+}
+
 /// Every tool, twice, against something that answers this to each.
 async fn all_give_no_answer(answer: Vec<u8>, closes: bool, limits: Limits) {
     let app = Impostor::new(vec![answer.clone()], closes);
