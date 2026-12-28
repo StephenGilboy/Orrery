@@ -88,7 +88,7 @@ pub fn made(takes: usize, steps: &[(Symbol, &str)], gives: bool) -> InsideParts 
 pub fn of_kind(number: u32, symbol: Symbol, name: &str) -> InnerStep {
     let way = |answer| Way {
         answer: text(answer),
-        leaves: false,
+        leaves: None,
         steps: vec![],
     };
     let ways = if symbol == Symbol::Diamond {

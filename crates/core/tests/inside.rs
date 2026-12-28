@@ -47,7 +47,7 @@ fn line(number: u32) -> LineNumber {
 fn way(answer: &str, steps: Vec<InnerStep>) -> Way {
     Way {
         answer: text(answer),
-        leaves: false,
+        leaves: None,
         steps,
     }
 }
@@ -101,14 +101,14 @@ fn rows(steps: &[InnerStep], indent: usize, rows: &mut Vec<String>) {
             step.symbol,
             step.name.as_str(),
             bound.unwrap_or("_"),
-            if step.may_leave { " ?" } else { "" },
+            if step.may_leave.is_some() { " ?" } else { "" },
             calls.join(" "),
             step.lines.first().get(),
             step.lines.last().get(),
         ));
         self::rows(&step.inside, indent + 4, rows);
         for way in &step.ways {
-            let leaves = if way.leaves { " leaves" } else { "" };
+            let leaves = if way.leaves.is_some() { " leaves" } else { "" };
             let answer = way.answer.as_str();
             rows.push(format!("{:indent$}  {answer}{leaves}", ""));
             self::rows(&way.steps, indent + 4, rows);
