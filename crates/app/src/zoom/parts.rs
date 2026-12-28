@@ -8,9 +8,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use service::api::inside::{
-    BandKind, Change, CodeText, Compared, ComparedStep, Each, End, InnerPath, InsideInPlace, Line,
-    ListedStep, NotOpened, OpenFunctionError, OpenedFunction, PlacedStep, Sheet, Sides, StepFloor,
-    StepInCommit, Symbol,
+    BandKind, Change, CodeText, Compared, ComparedStep, Each, End, InnerPath, InsideInPlace,
+    Leaves, Line, ListedStep, NotOpened, OpenFunctionError, OpenedFunction, PlacedStep, Sheet,
+    Sides, StepFloor, StepInCommit, Symbol,
 };
 use service::api::queries::Side;
 use service::world::{BlockId, Function, Place, Presence, Rectangle};
@@ -217,8 +217,8 @@ pub(super) enum BandOf {
     Way {
         answer: CodeText,
         change: Change,
-        /// Whether it ends by leaving, in the base and in the head.
-        leaves: [Option<bool>; 2],
+        /// What it leaves in the base and in the head, if anything.
+        leaves: [Option<Leaves>; 2],
     },
     /// The ways without a band, and whether something in them changed.
     More { ways: usize, is_changed: bool },
@@ -472,7 +472,7 @@ fn band_of(kind: &BandKind) -> BandOf {
             BandOf::Way {
                 answer: answer.clone(),
                 change: leaves.change(),
-                leaves: [sides.base().copied(), sides.head().copied()],
+                leaves: [sides.base(), sides.head()].map(|it| it.copied().flatten()),
             }
         }
         BandKind::More { ways, changed } => BandOf::More {

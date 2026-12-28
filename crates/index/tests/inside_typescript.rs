@@ -9,7 +9,9 @@
 use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 
-use core_rules::inside::{CodeText, Each, InnerStep, Inside, NotOpened, Opener, Source, Symbol};
+use core_rules::inside::{
+    CodeText, Each, InnerStep, Inside, Leaves, NotOpened, Opener, Source, Symbol,
+};
 use core_rules::model::{Indexer, QualifiedName, RepoPath};
 use index::functions::typescript::TypeScriptIndexer;
 use index::inside::typescript::TypeScriptOpener;
@@ -46,6 +48,19 @@ fn symbol(step: &InnerStep) -> &'static str {
     }
 }
 
+/// What a way or a `?` leaves, as it is written here. The call of the Function has no word.
+fn left(leaves: Leaves) -> &'static str {
+    match leaves {
+        Leaves::Call => "",
+        Leaves::Callback => " callback",
+        Leaves::Round => " round",
+        Leaves::Loop => " loop",
+        Leaves::Switch => " switch",
+        Leaves::Block => " block",
+        Leaves::Catch => " catch",
+    }
+}
+
 fn joined<'a>(names: impl IntoIterator<Item = &'a CodeText>) -> String {
     let names: Vec<_> = names.into_iter().map(CodeText::as_str).collect();
     names.join(", ")
@@ -57,8 +72,8 @@ fn write(steps: &[InnerStep], indent: usize, lines: &mut Vec<String>) {
         if let Some(name) = &step.bound_to {
             line += &format!(" = {name}");
         }
-        if step.may_leave {
-            line += " ?";
+        if let Some(leaves) = step.may_leave {
+            line += &format!(" ?{}", left(leaves));
         }
         if !step.calls.is_empty() {
             line += &format!(" ({})", joined(step.calls.iter().map(|call| &call.name)));
@@ -66,8 +81,9 @@ fn write(steps: &[InnerStep], indent: usize, lines: &mut Vec<String>) {
         lines.push(line);
         write(&step.inside, indent + 1, lines);
         for way in &step.ways {
-            let leaves = if way.leaves { " leaves" } else { "" };
             let indent = "  ".repeat(indent + 1);
+            let leaves = way.leaves.map(|it| format!(" leaves{}", left(it)));
+            let leaves = leaves.unwrap_or_default();
             lines.push(format!("{indent}[{}]{leaves}", way.answer));
             write(&way.steps, indent.len() / 2 + 1, lines);
         }
@@ -87,6 +103,14 @@ fn written(inside: &Inside) -> Vec<String> {
 #[track_caller]
 fn check(body: &str, expected: &[&str]) {
     assert_eq!(written(&inside(body)), expected, "{body}");
+}
+
+/// What the first way of the decision `w` leaves in this body.
+#[track_caller]
+fn check_w(body: &str, leaves: Option<Leaves>) {
+    let opened = inside(body);
+    let decision = opened.in_order().find(|step| step.name.as_str() == "w");
+    assert_eq!(decision.unwrap().ways[0].leaves, leaves, "{body}");
 }
 
 /// Each step with its lines and its own text.
@@ -1505,7 +1529,7 @@ mod decisions {
         );
         check(
             "for (;;) try {} catch { break; }",
-            &["loop for (;;)", "  diamond try", "    [catch] leaves"],
+            &["loop for (;;)", "  diamond try", "    [catch] leaves loop"],
         );
         check_texts("try {} catch (e) { f(); }", &["catch", "f ( )"]);
     }
@@ -1627,41 +1651,73 @@ mod decisions {
 
     #[test]
     fn a_way_leaves_if_it_ends_in_one_of_these() {
+        use Leaves::*;
         // Each as the way of an `if`, and as a `case`.
         for (way, of_if, of_case) in [
-            ("return;", true, true),
-            ("return f(1);", true, true),
-            ("g(); return", true, true),
-            ("throw a;", true, true),
-            ("continue;", true, true),
-            ("break;", true, false),
-            ("g(); break;", true, false),
-            ("{ break; }", true, false),
-            ("break l;", true, true),
-            ("continue l;", true, true),
-            ("{ return; }", true, true),
-            ("return; g();", false, false),
-            ("return; ;", true, true),
-            ("return; // why\n", true, true),
-            ("return h; function h() {}", true, true),
-            ("return h; function* h() {}", true, true),
-            ("return h; async function h() {}", true, true),
-            ("if (b) return; else return;", false, false),
-            ("if (b) break;", false, false),
-            ("() => { return; };", false, false),
-            ("try { return; } catch {}", false, false),
-            ("try { return; } finally {}", true, true),
-            ("try { break; } finally {}", true, false),
-            ("try {} finally { return; }", true, true),
-            ("try {} catch {} finally { return; }", true, true),
-            ("try {} catch { return; }", false, false),
+            ("return;", Some(Call), Some(Call)),
+            ("return f(1);", Some(Call), Some(Call)),
+            ("g(); return", Some(Call), Some(Call)),
+            ("throw a;", Some(Call), Some(Call)),
+            ("continue;", Some(Round), Some(Round)),
+            ("break;", Some(Loop), None),
+            ("g(); break;", Some(Loop), None),
+            ("{ break; }", Some(Loop), None),
+            ("break l;", Some(Loop), Some(Loop)),
+            ("continue l;", Some(Round), Some(Round)),
+            ("{ return; }", Some(Call), Some(Call)),
+            ("return; g();", None, None),
+            ("return; ;", Some(Call), Some(Call)),
+            ("return; // why\n", Some(Call), Some(Call)),
+            ("return h; function h() {}", Some(Call), Some(Call)),
+            ("return h; function* h() {}", Some(Call), Some(Call)),
+            ("return h; async function h() {}", Some(Call), Some(Call)),
+            ("if (b) return; else return;", None, None),
+            ("if (b) break;", None, None),
+            ("() => { return; };", None, None),
+            ("try { return; } catch {}", None, None),
+            ("try { return; } finally {}", Some(Call), Some(Call)),
+            ("try { break; } finally {}", Some(Loop), None),
+            ("try {} finally { return; }", Some(Call), Some(Call)),
+            (
+                "try {} catch {} finally { return; }",
+                Some(Call),
+                Some(Call),
+            ),
+            ("try {} catch { return; }", None, None),
             (
                 "try { try { return; } finally {} } finally { f(); }",
-                true,
-                true,
+                Some(Call),
+                Some(Call),
             ),
-            ("g();", false, false),
-            ("{}", false, false),
+            // What stands in a `finally` runs last.
+            ("try { return; } finally { break; }", Some(Loop), None),
+            (
+                "try { return; } finally { break l; }",
+                Some(Loop),
+                Some(Loop),
+            ),
+            (
+                "try { break; } finally { continue; }",
+                Some(Round),
+                Some(Round),
+            ),
+            (
+                "try { continue; } finally { throw a; }",
+                Some(Call),
+                Some(Call),
+            ),
+            (
+                "try { break; } finally { if (b) return; }",
+                Some(Loop),
+                None,
+            ),
+            // Behind a label the code can go on from anywhere in what has it.
+            ("m: { return; }", None, None),
+            ("m: { if (b) break m; return; }", None, None),
+            ("break m;", None, None),
+            ("continue m;", None, None),
+            ("g();", None, None),
+            ("{}", None, None),
         ] {
             let source = |body: &str| format!("function f() {{ l: for (;;) {{ {body} }} }}");
             let ways = |body: &str| {
@@ -1671,17 +1727,17 @@ mod decisions {
             };
             assert_eq!(
                 ways(&format!("if (a) {{ {way}\n }}")),
-                [of_if, false],
+                [of_if, None],
                 "{way}"
             );
             assert_eq!(
                 ways(&format!("if (a) {{}} else {{ {way}\n }}")),
-                [false, of_if],
+                [None, of_if],
                 "{way}"
             );
             assert_eq!(
                 ways(&format!("switch (a) {{ case 1: {way}\n case 2: f(); }}")),
-                [of_case, false],
+                [of_case, None],
                 "{way}"
             );
         }
@@ -1693,11 +1749,144 @@ mod decisions {
                 "diamond a",
                 "  [1]",
                 "    diamond b",
-                "      [yes] leaves",
+                "      [yes] leaves switch",
                 "      [no]",
                 "    cube f (f)",
             ],
         );
+    }
+
+    /// D-179.
+    #[test]
+    fn a_jump_leaves_what_it_goes_to() {
+        use Leaves::*;
+        for (body, leaves) in [
+            // Nothing, which no compiler takes.
+            ("if (w) break;", None),
+            ("if (w) continue;", None),
+            ("if (w) break l;", None),
+            ("l: { if (w) break; }", None),
+            ("l: { if (w) continue l; }", None),
+            ("switch (a) { case 1: if (w) continue; f(); }", None),
+            // A loop.
+            ("for (;;) { if (w) break; }", Some(Loop)),
+            ("while (a) { if (w) continue; }", Some(Round)),
+            ("do { if (w) break; } while (a);", Some(Loop)),
+            ("for (const x of a) { if (w) continue; }", Some(Round)),
+            ("for (const x in a) { if (w) break; }", Some(Loop)),
+            ("l: for (;;) { for (;;) { if (w) break; } }", Some(Loop)),
+            ("l: for (;;) { for (;;) { if (w) break l; } }", Some(Loop)),
+            (
+                "l: for (;;) { for (;;) { if (w) continue l; } }",
+                Some(Round),
+            ),
+            ("m: l: for (;;) { if (w) continue m; }", Some(Round)),
+            ("m: l: for (;;) { if (w) break l; }", Some(Loop)),
+            // A `switch`, by its own word only.
+            ("switch (a) { case 1: if (w) break; f(); }", Some(Switch)),
+            ("l: switch (a) { case 1: if (w) break; f(); }", Some(Switch)),
+            (
+                "l: switch (a) { case 1: if (w) break l; f(); }",
+                Some(Block),
+            ),
+            ("l: switch (w) { case 1: break l; }", Some(Block)),
+            ("switch (w) { case 1: break; }", None),
+            (
+                "for (;;) { switch (a) { case 1: if (w) break; f(); } }",
+                Some(Switch),
+            ),
+            (
+                "for (;;) { switch (a) { case 1: if (w) continue; f(); } }",
+                Some(Round),
+            ),
+            (
+                "l: for (;;) { switch (a) { case 1: if (w) break l; f(); } }",
+                Some(Loop),
+            ),
+            (
+                "switch (a) { case 1: for (;;) { if (w) break; } }",
+                Some(Loop),
+            ),
+            (
+                "l: switch (a) { case 1: for (;;) { if (w) break l; } }",
+                Some(Block),
+            ),
+            ("for (;;) { switch (w) { case 1: break; } }", None),
+            // Anything else with a label.
+            ("l: { if (w) break l; f(); }", Some(Block)),
+            ("l: { for (;;) { if (w) break l; } }", Some(Block)),
+            ("for (;;) { l: { if (w) break; f(); } }", Some(Loop)),
+            ("l: if (w) break l;", Some(Block)),
+            ("l: if (w) { f(); break l; }", Some(Block)),
+            ("l: if (w) continue l;", None),
+            ("l: try { if (w) break l; } finally { }", Some(Block)),
+            // A closure.
+            ("rows(() => { if (w) return; });", Some(Callback)),
+            ("rows(function () { if (w) return; });", Some(Callback)),
+            ("rows(() => { if (w) throw a; });", Some(Callback)),
+            (
+                "rows(() => { for (;;) { if (w) return; } });",
+                Some(Callback),
+            ),
+            ("rows(() => { for (;;) { if (w) break; } });", Some(Loop)),
+            ("for (;;) { if (w) return; }", Some(Call)),
+            ("rows(() => 1); if (w) return;", Some(Call)),
+            ("for (;;) { rows(() => { if (w) break; }); }", None),
+            ("l: for (;;) { rows(() => { if (w) continue l; }); }", None),
+        ] {
+            check_w(body, leaves);
+        }
+    }
+
+    /// D-179: to the `catch` of the innermost `try` that has one and whose body it stands in.
+    #[test]
+    fn a_throw_goes_to_the_catch_around_it_or_out_of_the_call() {
+        use Leaves::*;
+        let w = "if (w) throw a;";
+        for (start, end, leaves) in [
+            ("", "", Call),
+            ("try {", "} catch { }", Catch),
+            ("try {", "} catch (e) { f(e); }", Catch),
+            ("try {", "} finally { }", Call),
+            ("try {", "} catch { } finally { }", Catch),
+            ("try { } catch {", "}", Call),
+            ("try { } catch {", "} finally { }", Call),
+            ("try { } catch { } finally {", "}", Call),
+            ("try { } finally {", "}", Call),
+            ("try { } catch { }", "", Call),
+            ("try { for (;;) {", "} } catch { }", Catch),
+            // One in another.
+            ("try { try {", "} finally { } } catch { }", Catch),
+            ("try { try {", "} catch { } } finally { }", Catch),
+            ("try { try { } catch {", "} } catch { }", Catch),
+            ("try { try { } catch { } finally {", "} } catch { }", Catch),
+            ("try { try { } finally {", "} } catch { }", Catch),
+            ("try { try { } catch { }", "} catch { }", Catch),
+            ("try { try { } catch {", "} } finally { }", Call),
+            ("try { } catch { try {", "} catch { } }", Catch),
+            ("try { } catch { try { } catch {", "} }", Call),
+            // Who calls a closure isn't known.
+            ("rows(() => {", "});", Callback),
+            ("try { rows(() => {", "}); } catch { }", Callback),
+            ("rows(() => { try {", "} catch { } });", Catch),
+            ("rows(() => { try { } catch {", "} });", Callback),
+            ("rows(() => { try {", "} finally { } });", Callback),
+            (
+                "try { rows(() => { try { } catch {",
+                "} }); } catch { }",
+                Callback,
+            ),
+            ("try { rows(() => 1);", "} catch { }", Catch),
+        ] {
+            check_w(&format!("{start} {w} {end}"), Some(leaves));
+        }
+        // Nothing else goes there.
+        check_w("try { if (w) return; } catch { }", Some(Call));
+        check_w("for (;;) { try { if (w) break; } catch { } }", Some(Loop));
+        // One at the end of a `try` in the way itself, which has no `catch` of its own.
+        let nested = "if (w) { try { throw a; } finally { } }";
+        check_w(nested, Some(Call));
+        check_w(&format!("try {{ {nested} }} catch {{ }}"), Some(Catch));
     }
 
     #[test]
@@ -3815,6 +4004,8 @@ mod what_a_step_uses {
     mod made_up {
         use std::collections::{BTreeMap, BTreeSet};
 
+        use core_rules::inside::Leaves as Left;
+
         use super::*;
 
         /// What a statement does. Names are single letters, and the first two are what goes in.
@@ -4658,6 +4849,129 @@ mod what_a_step_uses {
             }
         }
 
+        /// What each way of an `if` or a `switch` leaves, by its number (D-151, D-179).
+        #[derive(Default)]
+        struct Leaving {
+            /// What a jump can leave in the closure around, and its label.
+            around: Vec<(Option<char>, Leaves)>,
+            label: Option<char>,
+            is_in_closure: bool,
+            /// In the bodies of how many `try` with a `catch` it is, in the closure around.
+            caught: usize,
+            ways: BTreeMap<String, Vec<Option<Left>>>,
+        }
+
+        /// The jump that these end with.
+        fn end(all: &[Does]) -> Option<Jump> {
+            match all.last()? {
+                Does::Leave(jump) => Some(*jump),
+                Does::Block(all) => end(all),
+                Does::Try(all, catch, finally) => {
+                    let of_finally = finally.as_ref().and_then(|all| end(all));
+                    of_finally.or_else(|| end(all).filter(|_| catch.is_none()))
+                }
+                _ => None,
+            }
+        }
+
+        impl Leaving {
+            fn goes_to(&self, jump: Jump) -> Left {
+                let mut around = self.around.iter().rev();
+                match jump {
+                    Jump::Throw if self.caught > 0 => Left::Catch,
+                    Jump::Throw | Jump::Return if self.is_in_closure => Left::Callback,
+                    Jump::Throw | Jump::Return => Left::Call,
+                    Jump::Continue(_) => Left::Round,
+                    Jump::Break(None) => match around.find(|it| it.1 != Leaves::Block) {
+                        Some((_, Leaves::Switch)) => Left::Switch,
+                        _ => Left::Loop,
+                    },
+                    Jump::Break(label) => match around.find(|it| it.0 == label) {
+                        Some((_, Leaves::Loop)) => Left::Loop,
+                        _ => Left::Block,
+                    },
+                }
+            }
+
+            fn within(&mut self, leaves: Leaves, all: &[Does]) {
+                let label = self.label.take();
+                self.around.push((label, leaves));
+                self.all(all);
+                self.around.pop();
+            }
+
+            fn all(&mut self, all: &[Does]) {
+                for does in all {
+                    self.one(does);
+                }
+            }
+
+            fn one(&mut self, does: &Does) {
+                match does {
+                    Does::Labelled(label, does) => {
+                        self.label = Some(*label);
+                        self.one(does);
+                    }
+                    Does::If(asks, yes, no) => {
+                        let ways = [yes, no].map(|all| end(all).map(|it| self.goes_to(it)));
+                        self.ways.insert(asks.step.to_string(), ways.into());
+                        self.all(yes);
+                        self.all(no);
+                    }
+                    Does::Switch(step, .., all) => {
+                        let label = self.label.take();
+                        self.around.push((label, Leaves::Switch));
+                        let mut ways = vec![];
+                        for (at, case) in all.iter().enumerate() {
+                            self.all(case);
+                            // One with nothing in it is one with the next.
+                            if !case.is_empty() || at + 1 == all.len() {
+                                let end = end(case).filter(|it| *it != Jump::Break(None));
+                                ways.push(end.map(|it| self.goes_to(it)));
+                            }
+                        }
+                        self.ways.insert(step.to_string(), ways);
+                        self.around.pop();
+                    }
+                    Does::Closure(.., all) => {
+                        let around = std::mem::take(&mut self.around);
+                        let caught = std::mem::take(&mut self.caught);
+                        let is_in_one = std::mem::replace(&mut self.is_in_closure, true);
+                        self.all(all);
+                        (self.around, self.caught) = (around, caught);
+                        self.is_in_closure = is_in_one;
+                    }
+                    Does::Try(all, catch, finally) => {
+                        self.caught += usize::from(catch.is_some());
+                        self.all(all);
+                        self.caught -= usize::from(catch.is_some());
+                        catch.iter().for_each(|(_, all)| self.all(all));
+                        finally.iter().for_each(|all| self.all(all));
+                    }
+                    Does::Block(all) => self.within(Leaves::Block, all),
+                    Does::While(_, all)
+                    | Does::Do(_, all)
+                    | Does::Of(.., all)
+                    | Does::For(.., all) => self.within(Leaves::Loop, all),
+                    Does::Name(..)
+                    | Does::Step(..)
+                    | Does::Assign(..)
+                    | Does::Ask(..)
+                    | Does::Leave(_) => {}
+                }
+            }
+        }
+
+        /// The same as the steps have it. Those that ask before a `??=` and a `try` have no number.
+        fn leaving(inside: &Inside) -> BTreeMap<String, Vec<Option<Left>>> {
+            let decisions = inside.in_order().filter(|step| !step.ways.is_empty());
+            let decisions = decisions.map(|step| {
+                let ways = step.ways.iter().map(|way| way.leaves);
+                (number(step), ways.collect())
+            });
+            decisions.filter(|(step, _)| !step.is_empty()).collect()
+        }
+
         /// The number that a step has in its name. One that only asks before a `??=` has none.
         fn number(step: &InnerStep) -> String {
             let name = step.name.as_str();
@@ -4676,7 +4990,7 @@ mod what_a_step_uses {
         }
 
         #[test]
-        fn each_step_uses_what_it_can_read_in_any_run() {
+        fn each_step_uses_what_it_can_read_in_any_run_and_each_way_says_what_it_leaves() {
             // The gate has not the time for many. By hand it is run with more.
             let cases = std::env::var("MADE_UP").map_or(2_000, |cases| cases.parse().unwrap());
             let config = ProptestConfig {
@@ -4697,6 +5011,9 @@ mod what_a_step_uses {
                 run.block(&scope, &body, &[vec![]].into());
                 let source = format!("function f(a, b) {{\n{}}}", writer.code);
                 let opened = open(&source, "f").unwrap();
+                let mut ways = Leaving::default();
+                ways.all(&body);
+                prop_assert_eq!(leaving(&opened), ways.ways, "{}", source);
                 if !run.is_unfit {
                     fit.set(fit.get() + 1);
                     prop_assert_eq!(used(&opened), run.used, "{}", source);
@@ -5478,6 +5795,42 @@ mod security {
         for jump in ["continue", "break o", "continue o"] {
             let many = lines_of_use(&of(&names, jump, 29));
             assert_eq!(many, Err(NotOpened::TooMuchUsed), "{jump}");
+        }
+    }
+    /// What a way leaves is found without a search through all that is around it.
+    #[test]
+    fn given_ways_that_leave_from_20000_deep_when_opened_then_each_says_what() {
+        use Leaves::*;
+        let ways = 1_900;
+        for (start, way, end, leaves) in [
+            ("try { ", "if (w) throw a;", "} catch { } ", Some(Catch)),
+            ("try { ", "if (w) throw a;", "} finally { } ", Some(Call)),
+            ("try { } finally { ", "if (w) throw a;", "} ", Some(Call)),
+            ("a: { ", "if (w) break a;", "} ", Some(Block)),
+            ("a: { ", "if (w) break;", "} ", None),
+            ("() => { ", "if (w) throw a;", "} ", Some(Callback)),
+        ] {
+            // A closure is a step, and so is a `catch`.
+            let depth = match leaves {
+                Some(Callback) => 20,
+                Some(Catch) => 90,
+                _ => 20_000,
+            };
+            let [open, close] = [start, end].map(|it| it.repeat(depth));
+            let opened = inside(&format!("{open} {} {close}", way.repeat(ways)));
+            let decisions = opened.in_order().filter(|step| step.name.as_str() == "w");
+            let all: Vec<_> = decisions.map(|step| step.ways[0].leaves).collect();
+            assert_eq!(all, vec![leaves; ways], "{start} {way}");
+        }
+        for (start, end) in [
+            ("{ ", "} "),
+            ("try { ", "} finally { } "),
+            ("try { } finally { ", "} "),
+            ("try { return; } finally { ", "} "),
+        ] {
+            let [open, close] = [start, end].map(|it| it.repeat(30_000));
+            let body = format!("for (;;) {{ if (w) {{ {open} break; {close} }} }}");
+            check_w(&body, Some(Loop));
         }
     }
 

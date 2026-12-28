@@ -8,4 +8,6 @@ The review of the last part of APP-0023 broke the code of a decision's bands in 
 
 It waits because nothing on the screen is wrong, and the review of that pull request was through.
 
-What settles it: a test for each of the first four, the one of a removed way that left before all, and `more way` gone from `crates/app/src/zoom/words.rs`. The next story that changes the inside of a Function on the map can take it.
+CORE-0021 has the test for a way that the shown version lacks.
+
+What settles it: a test for each of the other three, and `more way` gone from `crates/app/src/zoom/words.rs`. The next story that changes the inside of a Function on the map can take it.

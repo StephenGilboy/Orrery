@@ -8,8 +8,8 @@ mod insides;
 use after_565::{CLAIMS_AFTER_565, FIRST_AFTER, claims_after_565};
 use core_rules::inside::{
     Call, Change, CodeText, Column, Compared, ComparedInside, ComparedStep, ComparedWay, Each,
-    Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Place, Sides, Source, StepInCommit,
-    Symbol, Way, compare,
+    Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Leaves, Place, Sides, Source,
+    StepInCommit, Symbol, Way, compare,
 };
 use core_rules::map::BlockId;
 use core_rules::model::{LineNumber, QualifiedName};
@@ -47,7 +47,7 @@ fn holding(outer: InnerStep, inside: Vec<InnerStep>) -> InnerStep {
 fn way(answer: &str, steps: Vec<InnerStep>) -> Way {
     Way {
         answer: text(answer),
-        leaves: false,
+        leaves: None,
         steps,
     }
 }
@@ -554,7 +554,7 @@ fn a_step_with_the_same_name_has_changed_if_its_text_its_bound_name_or_its_quest
         ..a()
     };
     let may_leave = InnerStep {
-        may_leave: true,
+        may_leave: Some(Leaves::Call),
         ..a()
     };
     assert_eq!(changes(vec![a()], vec![a()]), ["= a"]);
@@ -661,7 +661,7 @@ fn a_step_that_changed_says_too_whether_something_inside_it_did() {
 #[test]
 fn a_way_that_came_or_went_or_now_leaves_is_a_change_inside_its_diamond() {
     let leaving = Way {
-        leaves: true,
+        leaves: Some(Leaves::Call),
         ..way("no", vec![])
     };
     let one = || vec![diamond("x", vec![way("yes", vec![])])];
@@ -676,6 +676,53 @@ fn a_way_that_came_or_went_or_now_leaves_is_a_change_inside_its_diamond() {
     assert_eq!(changes(leaves(), two()), changed);
     let same = ["= x", "  = [yes]", "  = [no]"];
     assert_eq!(changes(leaves(), leaves()), same);
+}
+
+/// D-184: another thing that it leaves is another way.
+#[test]
+fn a_way_that_leaves_something_else_has_changed() {
+    let all = [
+        None,
+        Some(Leaves::Call),
+        Some(Leaves::Callback),
+        Some(Leaves::Round),
+        Some(Leaves::Loop),
+        Some(Leaves::Switch),
+        Some(Leaves::Block),
+        Some(Leaves::Catch),
+    ];
+    for base in all {
+        for head in all {
+            let one = |leaves| {
+                let yes = Way {
+                    leaves,
+                    ..way("yes", vec![])
+                };
+                vec![diamond("x", vec![yes])]
+            };
+            let list = both(one(base), one(head));
+            let (step, way) = (&list.steps[0], &list.steps[0].ways[0]);
+            let [change, inside] = match base == head {
+                true => [Change::Same, Change::Same],
+                false => [Change::Changed, Change::Same],
+            };
+            assert_eq!([way.leaves.change(), step.step.change()], [change, inside]);
+            assert_eq!(step.changed_inside, base != head, "{base:?} {head:?}");
+            let sides = way.leaves.sides();
+            assert_eq!([sides.base(), sides.head()], [Some(&base), Some(&head)]);
+            let question = |may_leave| {
+                vec![InnerStep {
+                    may_leave,
+                    ..given("a", "1")
+                }]
+            };
+            let list = both(question(base), question(head));
+            assert_eq!(list.steps[0].step.change(), change, "{base:?} {head:?}");
+            let sides = list.steps[0].step.sides();
+            let sides = [sides.base(), sides.head()].map(|it| it.unwrap().may_leave);
+            assert_eq!(sides, [base, head]);
+        }
+    }
 }
 
 #[test]
@@ -935,8 +982,8 @@ fn a_function_hides_a_change_that_nothing_drawn_shows() {
         ),
         (
             "a way",
-            leaves(false),
-            reworded(leaves(true)),
+            leaves(None),
+            reworded(leaves(Some(Leaves::Call))),
             of(code),
             false,
         ),
@@ -1019,7 +1066,8 @@ fn if_anything_that_is_shown_differs_nothing_else_is_said_to_have_changed() {
         (parts(vec![cube("a")]), parts(vec![cube("a"), cube("b")])),
         (parts(vec![given("a", "1")]), parts(vec![given("a", "2")])),
         (inner("b"), inner("c")),
-        (leaves(false), leaves(true)),
+        (leaves(None), leaves(Some(Leaves::Call))),
+        (leaves(Some(Leaves::Call)), leaves(Some(Leaves::Round))),
         (using(&[input(1)]), using(&[input(2)])),
         (using(&[]), using(&[input(1)])),
         (using(&[input(1)]), using(&[])),
@@ -1354,7 +1402,7 @@ fn by_looking_at_all(base: &[InnerStep], head: &[InnerStep], rule: usize) -> Pai
             0 => {
                 let word = (*symbol == LOOP).then_some(name);
                 Some(format!(
-                    "{symbol:?} {text} {bound_to:?} {may_leave} {word:?}"
+                    "{symbol:?} {text} {bound_to:?} {may_leave:?} {word:?}"
                 ))
             }
             1 => Some(format!("{symbol:?} {name}")),

@@ -1,6 +1,6 @@
 //! `claims_for_routed` after #565 of Polyphony, for the tests that compare it with what it was.
 
-use core_rules::inside::{CodeText, InnerStep, InsideParts, Symbol, Way};
+use core_rules::inside::{CodeText, InnerStep, InsideParts, Leaves, Symbol, Way};
 
 use super::insides::{call_in, claims_for_routed, from_step, input, lines, step, text};
 
@@ -78,7 +78,10 @@ pub fn claims_after_565() -> InsideParts {
             text: allows.clone(),
             calls: vec![up_to(469, "allows", &allows, "allows ( required )")],
             uses: [ctx, spec].into(),
-            ways: vec![way("yes", true, vec![missing]), way("no", false, vec![])],
+            ways: vec![
+                way("yes", Some(Leaves::Call), vec![missing]),
+                way("no", None, vec![]),
+            ],
             ..step(
                 1,
                 Symbol::Diamond,
@@ -90,7 +93,7 @@ pub fn claims_after_565() -> InsideParts {
             bound_to: Some(text("expires_at")),
             text: checked_add.clone(),
             lines: lines(473, 477),
-            may_leave: true,
+            may_leave: Some(Leaves::Call),
             calls: vec![
                 up_to(474, "get", &checked_add, "get ( )"),
                 up_to(475, "checked_add", &checked_add, "( CLAIM_LIFETIME_SECS )"),

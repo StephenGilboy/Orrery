@@ -35,8 +35,8 @@ use std::{env, fs};
 use app::look;
 use app::zoom::{Camera, ReadInside, Zoom};
 use core_rules::inside::{
-    CodeText, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideParts, Sides, Source,
-    Symbol, Way, compare, place_inside,
+    CodeText, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideParts, Leaves, Sides,
+    Source, Symbol, Way, compare, place_inside,
 };
 use core_rules::model::LineRange;
 use core_rules::walk::InnerPath;
@@ -234,7 +234,7 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
             bound_to: Some(code("something")),
             text: code("f ( )"),
             lines,
-            may_leave: false,
+            may_leave: None,
             calls: vec![],
             uses: inputs.map(Source::Input).collect(),
             inside: vec![],
@@ -250,7 +250,7 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
             let on_each = inside.len().div_ceil(WAYS);
             ways.extend(inside.chunks(on_each).map(|steps| Way {
                 answer: steps[0].name.clone(),
-                leaves: true,
+                leaves: Some(Leaves::Call),
                 steps: steps.to_vec(),
             }));
             inside.clear();

@@ -5,8 +5,8 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, BlockKind, CallNode, Callee, ClosureNode, DecideKind, Form, Grammar, Guard, Leap, Link,
-    ListCall, LoopEnd, OnAValue, Statement, TokenKind, WayNode, parts,
+    Alone, Answer, BlockKind, CallNode, Callee, ClosureNode, DecideKind, Form, Grammar, Guard,
+    Leap, Link, ListCall, LoopEnd, OnAValue, Statement, TokenKind, WayNode, parts,
 };
 use super::hand_over::{Signature, open};
 use super::tokens::Tokens;
@@ -458,13 +458,18 @@ impl Grammar for Rust {
         )
     }
 
-    fn is_left_alone<'f>(parent: &str, child: Node, field: impl Fn() -> Option<&'f str>) -> bool {
-        match parent {
+    fn is_left_alone<'f>(
+        parent: &str,
+        child: Node,
+        field: impl Fn() -> Option<&'f str>,
+    ) -> Option<Alone> {
+        let is_closure = match parent {
             "closure_expression" => field() == Some("body"),
-            "function_item" => true,
+            "function_item" => return Some(Alone::Function),
             "async_block" | "gen_block" => child.kind() == "block",
             _ => false,
-        }
+        };
+        is_closure.then_some(Alone::Closure)
     }
 
     fn is_loose_text(_: &str) -> bool {
@@ -520,7 +525,7 @@ fn with_let(condition: Node<'_>) -> Vec<Node<'_>> {
 }
 
 fn way<'t>(answer: &'static str, body: Option<Node<'t>>) -> WayNode<'t> {
-    WayNode::new(answer, body.is_some_and(leaves), body)
+    WayNode::new(answer, body.and_then(leaves), body)
 }
 
 /// A `match`. Without arms it is only its value.
@@ -545,7 +550,7 @@ fn decide_by_pattern<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
             answers: vec![Answer::Written(pattern)],
             patterns: vec![pattern],
             names: vec![],
-            leaves: value.is_some_and(leaves),
+            leaves: value.and_then(leaves),
             body: value.into_iter().collect(),
         });
     }
@@ -570,13 +575,22 @@ fn word<'t>(node: Node<'t>, word: &str) -> Node<'t> {
     children.find(|child| child.kind() == word).unwrap_or(node)
 }
 
-/// Whether a way ends by leaving. What a block ends in is looked at, but no way of a decision,
-/// and no `async` block, which `return` leaves alone.
-fn leaves(mut body: Node) -> bool {
+/// The jump that a way ends with. What a block ends in is looked at, but no way of a decision, no
+/// `async` block, which `return` leaves alone, and no block with a label, since the code can go on
+/// behind it from anywhere in it (D-179).
+fn leaves(mut body: Node<'_>) -> Option<Leap<Node<'_>>> {
     loop {
         let last = match body.kind() {
-            "return_expression" | "break_expression" | "continue_expression" => return true,
-            "call_expression" => return is_break(body),
+            "return_expression" => return Some(Leap::Return),
+            "break_expression" => return Some(Leap::Break(label(body))),
+            "continue_expression" => return Some(Leap::Continue(label(body))),
+            "call_expression" => {
+                let called = body.child_by_field_name("function");
+                return called
+                    .filter(|_| is_break(body))
+                    .map(|it| Leap::Break(label(it)));
+            }
+            "block" if label(body).is_some() => None,
             "block" | "unsafe_block" | "try_block" | "expression_statement" => {
                 let mut inner = parts(body);
                 while inner
@@ -587,10 +601,7 @@ fn leaves(mut body: Node) -> bool {
             }
             _ => None,
         };
-        match last {
-            Some(last) => body = last,
-            None => return false,
-        }
+        body = last?;
     }
 }
 

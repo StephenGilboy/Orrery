@@ -1,6 +1,6 @@
 //! Into a decision, whose floor has a band for each way (D-177).
 
-use core_rules::inside::{InnerStep, Inside, InsideParts, NotOpened, Sides, Symbol, Way};
+use core_rules::inside::{InnerStep, Inside, InsideParts, Leaves, NotOpened, Sides, Symbol, Way};
 use egui::{Event, Key};
 use service::api::inside::OpenedFunction;
 use service::world::Place;
@@ -21,7 +21,9 @@ use super::uses::{DECISION, middle, parts, used, whole_claims};
 use super::way::{asks, told};
 use super::*;
 
-fn way(answer: &str, leaves: bool, steps: Vec<InnerStep>) -> Way {
+const CALL: Option<Leaves> = Some(Leaves::Call);
+
+fn way(answer: &str, leaves: Option<Leaves>, steps: Vec<InnerStep>) -> Way {
     Way {
         answer: text(answer),
         leaves,
@@ -46,7 +48,7 @@ fn with_ways(asked: Vec<InnerStep>, ways: Vec<Way>) -> InsideParts {
 fn many(count: usize) -> Vec<Way> {
     let way = |number| {
         let does = cube(&format!("does{number}"));
-        way(&format!("Answer{number}"), false, vec![does])
+        way(&format!("Answer{number}"), None, vec![does])
     };
     (1..=count).map(way).collect()
 }
@@ -137,47 +139,56 @@ fn a_decision_has_a_band_for_each_way() {
 
 #[test]
 fn a_band_says_its_answer_and_whether_it_leaves_or_is_empty() {
-    let ways = |third: bool| {
+    let ways = |third: Option<Leaves>| {
         vec![
-            way("yes", true, vec![cube("does1")]),
-            way("no", false, vec![]),
+            way("yes", CALL, vec![cube("does1")]),
+            way("no", None, vec![]),
             way("maybe", third, vec![cube("does2")]),
-            way("never", true, vec![]),
+            way("never", CALL, vec![]),
         ]
     };
-    let opened = same(with_ways(vec![], ways(false)));
+    let opened = same(with_ways(vec![], ways(None)));
     for side in [Side::Base, Side::Head] {
         assert_eq!(
             said(on_ways(&opened, side), 4),
-            ["yes|leaves", "no|empty", "maybe", "never|leaves"]
+            [
+                "yes|ends the|call",
+                "no|empty",
+                "maybe",
+                "never|ends the call"
+            ]
         );
         assert_eq!(
             heard(on_ways(&opened, side)),
             [
-                "way yes, leaves",
+                "way yes, ends the call",
                 "way no, empty",
                 "way maybe",
-                "way never, leaves"
+                "way never, ends the call"
             ]
         );
     }
     // Which way it changed is said where it is so now.
+    let three = |third| ways(third)[..3].to_vec();
     for (base, head, before, after) in [
-        (false, true, "maybe", "maybe|leaves now"),
-        (true, false, "maybe|leaves", "maybe|no longer|leaves"),
+        (None, CALL, "maybe", "maybe, now ends the call"),
+        (
+            CALL,
+            None,
+            "maybe, ends the call",
+            "maybe, no longer ends the call",
+        ),
     ] {
-        let opened = changing(ways(base), ways(head));
+        let opened = changing(three(base), three(head));
         for (side, words) in [(Side::Base, before), (Side::Head, after)] {
-            assert_eq!(said(on_ways(&opened, side), 4)[2], words);
-            let words = format!(
-                "way {}, changed",
-                words.replacen('|', ", ", 1).replace('|', " ")
-            );
-            assert_eq!(heard(on_ways(&opened, side))[2], words);
+            let said = said(on_ways(&opened, side), 3)[2].replace('|', " ");
+            assert_eq!(said, words.replace(',', ""));
+            let heard = heard(on_ways(&opened, side)).swap_remove(2);
+            assert_eq!(heard, format!("way {words}, changed"));
             let shapes = shapes(&mut on_ways(&opened, side), PANE);
-            let edge = |at| line_around(&shapes, &ground(at, 4));
+            let edge = |at| line_around(&shapes, &ground(at, 3));
             assert_eq!(edge(2), Some((2.0, look::CHANGED_EDGE)));
-            assert_eq!([edge(0), edge(1), edge(3)], [None; 3]);
+            assert_eq!([edge(0), edge(1)], [None; 2]);
         }
     }
 }
@@ -227,7 +238,7 @@ fn a_way_that_came_or_went_is_dashed_where_it_is_not() {
 /// Of one version alone nobody knows what changed.
 #[test]
 fn a_decision_that_is_read_in_part_has_no_signs() {
-    let ways = vec![way("yes", true, vec![]), way("no", false, vec![])];
+    let ways = vec![way("yes", CALL, vec![]), way("no", None, vec![])];
     let mut all = many(8);
     all.extend(ways);
     let head = Inside::new(generated_lines(), with_ways(vec![], all)).unwrap();
@@ -276,7 +287,7 @@ fn the_eighth_band_says_how_many_more_ways_there_are() {
 fn the_eighth_band_says_that_something_in_them_changed() {
     let mut head = many(9);
     head[8].steps[0].text = text("another");
-    head[2].leaves = true;
+    head[2].leaves = CALL;
     let opened = changing(many(9), head);
     assert_matches_stored(on_ways(&opened, Side::Head), "nine-ways");
     for side in [Side::Base, Side::Head] {
@@ -346,10 +357,10 @@ fn a_line_of_a_way_without_a_band_is_said_and_not_drawn() {
 #[test]
 fn arrows_stay_on_their_band() {
     let ways = vec![
-        way("yes", false, vec![cube("a"), cube("b")]),
-        way("no", false, vec![]),
-        way("maybe", false, vec![cube("c")]),
-        way("never", false, vec![cube("d"), cube("e"), cube("f")]),
+        way("yes", None, vec![cube("a"), cube("b")]),
+        way("no", None, vec![]),
+        way("maybe", None, vec![cube("c")]),
+        way("never", None, vec![cube("d"), cube("e"), cube("f")]),
     ];
     let opened = same(with_ways(vec![cube("asks"), cube("then")], ways));
     let shapes = shapes(&mut on_ways(&opened, Side::Head), PANE);
@@ -392,10 +403,10 @@ fn a_click_and_return_go_into_a_decision_and_escape_comes_out() {
 /// By D-161 one without steps opens only if one of its ways changed.
 #[test]
 fn a_decision_without_anything_to_see_in_it_is_selected() {
-    let ways = |leaves| vec![way("yes", true, vec![]), way("no", leaves, vec![])];
+    let ways = |leaves| vec![way("yes", CALL, vec![]), way("no", leaves, vec![])];
     let mut hand = focused(
         on(&claims()),
-        &same(with_ways(vec![], ways(false))),
+        &same(with_ways(vec![], ways(None))),
         Side::Head,
     );
     let decides = there(&[], decision(), &RHOMB);
@@ -403,20 +414,23 @@ fn a_decision_without_anything_to_see_in_it_is_selected() {
     hand.clicks(middle);
     assert!(!hand.zoom.is_moving());
     assert_eq!(words_below(&mut hand), "decision decides");
-    let opened = changing(ways(false), ways(true));
+    let opened = changing(ways(None), ways(CALL));
     let mut hand = focused(on(&claims()), &opened, Side::Head);
     goes(&mut hand, middle);
-    assert_eq!(said(hand.zoom, 2), ["yes|leaves", "no|leaves now"]);
+    assert_eq!(
+        said(hand.zoom, 2),
+        ["yes|ends the call", "no|now ends the call"]
+    );
 }
 
 /// The steps of all bands are numbered one after the other, those before the decision first.
 #[test]
 fn a_step_on_a_band_is_gone_into_as_any_other() {
     let ways = vec![
-        way("yes", false, vec![cube("a")]),
+        way("yes", None, vec![cube("a")]),
         way(
             "no",
-            false,
+            None,
             vec![cube("b"), holding("each", vec![cube("c")])],
         ),
     ];
@@ -449,8 +463,8 @@ fn a_step_on_a_band_is_gone_into_as_any_other() {
 #[test]
 fn a_band_is_paler_beside_a_step_that_opens() {
     let ways = vec![
-        way("yes", false, vec![holding("each", vec![cube("c")])]),
-        way("no", false, vec![cube("b")]),
+        way("yes", None, vec![holding("each", vec![cube("c")])]),
+        way("no", None, vec![cube("b")]),
     ];
     let opened = same(with_ways(vec![], ways));
     let each = on_band((0, 2), 0, 1);
@@ -487,9 +501,9 @@ fn a_band_is_paler_beside_a_step_that_opens() {
 #[test]
 fn a_reader_hears_each_band_before_its_parts_and_the_arrows_pass_over_it() {
     let ways = vec![
-        way("yes", true, vec![cube("a"), cube("b")]),
-        way("no", false, vec![]),
-        way("maybe", false, vec![cube("c")]),
+        way("yes", CALL, vec![cube("a"), cube("b")]),
+        way("no", None, vec![]),
+        way("maybe", None, vec![cube("c")]),
     ];
     let opened = same(with_ways(vec![cube("asks")], ways));
     let all = bands(on_ways(&opened, Side::Head));
@@ -501,7 +515,7 @@ fn a_reader_hears_each_band_before_its_parts_and_the_arrows_pass_over_it() {
         words,
         [
             ("first, before it decides", 0),
-            ("way yes, leaves", 1),
+            ("way yes, ends the call", 1),
             ("way no, empty", 3),
             ("way maybe", 3),
         ]
@@ -538,8 +552,8 @@ fn a_reader_hears_each_band_before_its_parts_and_the_arrows_pass_over_it() {
 fn a_long_answer_is_cut_and_marks_that_turn_text_are_named() {
     let long = "Some(value) if ".repeat(100);
     let ways = vec![
-        way(&long, true, vec![cube("does1")]),
-        way("a\u{202E}b", false, vec![]),
+        way(&long, CALL, vec![cube("does1")]),
+        way("a\u{202E}b", None, vec![]),
     ];
     let opened = same(with_ways(vec![], ways));
     let zoom = on_ways(&opened, Side::Head);
@@ -548,14 +562,14 @@ fn a_long_answer_is_cut_and_marks_that_turn_text_are_named() {
         said[0].replace('|', "").starts_with("Some(value) if Some("),
         "{said:?}"
     );
-    assert!(said[0].ends_with("…|leaves"), "{said:?}");
+    assert!(said[0].ends_with("…|ends|the|call"), "{said:?}");
     assert!(
         !said[1].contains('\u{202E}') && said[1].contains("202E"),
         "{said:?}"
     );
     let heard = heard(on_ways(&opened, Side::Head));
     assert!(
-        heard[0].chars().count() < 250 && heard[0].ends_with("…, leaves"),
+        heard[0].chars().count() < 250 && heard[0].ends_with("…, ends the call"),
         "{heard:?}"
     );
     assert!(!heard[1].contains('\u{202E}'));
@@ -565,8 +579,8 @@ fn a_long_answer_is_cut_and_marks_that_turn_text_are_named() {
 #[test]
 fn a_row_of_an_answer_ends_where_code_has_a_word_end() {
     let ways = vec![
-        way("Closed::ByReviewerOrAuthor", false, vec![cube("does1")]),
-        way("Open(Reviewed)", false, vec![cube("does2")]),
+        way("Closed::ByReviewerOrAuthor", None, vec![cube("does1")]),
+        way("Open(Reviewed)", None, vec![cube("does2")]),
     ];
     let opened = same(with_ways(vec![], ways));
     let rows = said(on_ways(&opened, Side::Head), 2);
@@ -581,7 +595,7 @@ fn what_a_band_is_for_goes_before_what_else_it_says() {
         ways[2].leaves = leaves;
         ways
     };
-    let opened = changing(ways(false), ways(true));
+    let opened = changing(ways(None), ways(CALL));
     let all = said(on_ways(&opened, Side::Head), 8);
     let expected: Vec<_> = (1..=8).map(|it| format!("Answer{it}")).collect();
     assert_eq!(all, expected);
@@ -594,7 +608,7 @@ fn what_a_band_is_for_goes_before_what_else_it_says() {
     };
     let shapes = shapes(&mut at(camera, &opened, Side::Head), PANE);
     let words: Vec<_> = rows(&shapes).into_iter().map(|it| it.text).collect();
-    assert!(words.contains(&"leaves now".to_owned()), "{words:?}");
+    assert!(words.contains(&"now ends the call".to_owned()), "{words:?}");
 }
 
 /// It is in smaller letters or not there at all before a word is broken.
@@ -602,7 +616,7 @@ fn what_a_band_is_for_goes_before_what_else_it_says() {
 fn what_else_a_band_says_has_whole_words() {
     let opened = same(with_ways(
         vec![],
-        vec![way("yes", true, vec![cube("does1")])],
+        vec![way("yes", CALL, vec![cube("does1")])],
     ));
     let mut seen = BTreeSet::new();
     for width in 300..500 {
@@ -612,27 +626,95 @@ fn what_else_a_band_says_has_whole_words() {
         let is_said = |it: &String| it.trim() != "yes" && !it.starts_with("does");
         let rows: Vec<_> = rows.filter(is_said).collect();
         for word in rows.iter().flat_map(|row| row.split_whitespace()) {
-            assert!(word == "leaves", "{width}: {rows:?}");
+            assert!(["ends", "the", "call"].contains(&word), "{width}: {rows:?}");
         }
         seen.insert(rows.len());
     }
-    assert_eq!(seen, [0, 1].into());
+    assert_eq!(seen, [0, 3].into());
 }
 
 #[test]
 fn the_design_page_has_the_words_of_the_bands() {
     for words in [
         "`first`",
-        "`leaves`",
-        "`leaves now`",
-        "`no longer leaves`",
+        "`ends the call`",
+        "`now ends the call`",
+        "`no longer ends the call`",
         "`empty`",
         "`3 more`",
         "`something in them changed`",
-        "`way yes, leaves`",
+        "`way yes, ends the call`",
         "`first, before it decides`",
     ] {
         assert!(PAGE.contains(words), "{words}");
+    }
+}
+
+/// By D-184, for both versions if they are the same, and for the one that is shown if not.
+#[test]
+fn a_way_says_what_it_leaves() {
+    let all = [
+        (Leaves::Call, "ends the call"),
+        (Leaves::Callback, "ends this callback"),
+        (Leaves::Round, "goes on with the next round"),
+        (Leaves::Loop, "leaves the loop"),
+        (Leaves::Switch, "leaves the switch"),
+        (Leaves::Block, "leaves this block"),
+        (Leaves::Catch, "goes to the catch"),
+    ];
+    let ways = |leaves| vec![way("yes", leaves, vec![]), way("no", None, vec![])];
+    let hears = |base, head, side| {
+        let opened = changing(ways(base), ways(head));
+        heard(on_ways(&opened, side)).swap_remove(0)
+    };
+    for (at, (leaves, words)) in all.into_iter().enumerate() {
+        assert!(PAGE.contains(&format!("`{words}`")), "{words}");
+        let (other, others) = all[(at + 1) % all.len()];
+        let (it, other) = (Some(leaves), Some(other));
+        for (base, head, before, after) in [
+            (
+                it,
+                other,
+                format!("{words}, changed"),
+                format!("now {others}, changed"),
+            ),
+            (
+                it,
+                None,
+                format!("{words}, changed"),
+                format!("no longer {words}, changed"),
+            ),
+            (
+                None,
+                it,
+                "empty, changed".to_owned(),
+                format!("now {words}, changed"),
+            ),
+        ] {
+            assert_eq!(hears(base, head, Side::Base), format!("way yes, {before}"));
+            assert_eq!(hears(base, head, Side::Head), format!("way yes, {after}"));
+        }
+        // Another way changed, so that the decision opens.
+        let two = || with_ways(vec![], vec![way("yes", it, vec![cube("does1")])]);
+        let opened = same(two());
+        for side in [Side::Base, Side::Head] {
+            assert_eq!(
+                heard(on_ways(&opened, side))[0],
+                format!("way yes, {words}")
+            );
+        }
+        // One that only one version has says it in the other too.
+        let without = vec![way("no", None, vec![])];
+        let went = changing(ways(it), without.clone());
+        let came = changing(without, ways(it));
+        for (opened, ends) in [(went, "removed"), (came, "new")] {
+            for side in [Side::Base, Side::Head] {
+                let told = heard(on_ways(&opened, side));
+                let told = told.iter().find(|it| it.starts_with("way yes")).unwrap();
+                let words = format!("way yes, {words}, {ends}");
+                assert!(told.starts_with(&words), "{told}");
+            }
+        }
     }
 }
 
@@ -747,8 +829,8 @@ fn nothing_far_away_is_drawn_deep_in_bands() {
 /// The first ways are empty, and the only step is on one that has no band of its own.
 #[test]
 fn bands_without_a_step_still_say_what_they_are_for() {
-    let mut ways: Vec<_> = (1..=8).map(|_| way("no", false, vec![])).collect();
-    ways.push(way("yes", false, vec![cube("does")]));
+    let mut ways: Vec<_> = (1..=8).map(|_| way("no", None, vec![])).collect();
+    ways.push(way("yes", None, vec![cube("does")]));
     let opened = same(with_ways(vec![], ways));
     let mut expected = vec!["way no, empty"; 7];
     expected.push("2 more ways");
@@ -769,13 +851,13 @@ fn bands_without_a_step_still_say_what_they_are_for() {
 #[test]
 fn an_answer_has_less_and_less_said_where_there_is_less_room() {
     for (count, width, expected) in [
-        (4, 980, "Closed::ByReviewer|OrAuthor|leaves"),
-        (6, 580, "Closed::ByRevi…|leaves"),
+        (4, 980, "Closed::ByReviewer|OrAuthor|ends the call"),
+        (6, 580, "Closed::ByRevi…|ends the call"),
         (4, 560, "Closed::By|ReviewerOr|Author"),
         (8, 500, "Closed::By…"),
     ] {
         let mut ways = many(count);
-        ways[0] = way("Closed::ByReviewerOrAuthor", true, vec![cube("does1")]);
+        ways[0] = way("Closed::ByReviewerOrAuthor", CALL, vec![cube("does1")]);
         let opened = same(with_ways(vec![], ways));
         let height = if width == 980 { 440.0 } else { 300.0 };
         let shapes = shapes(

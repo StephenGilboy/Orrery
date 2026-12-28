@@ -7,7 +7,7 @@ use core_rules::inside::{Each, NotOpened, Symbol};
 use tree_sitter::Node;
 
 use super::flow::{FlowAt, LaterAt, Origin};
-use super::grammar::{CallNode, Callee, Grammar, Link, ListCall, OnAValue};
+use super::grammar::{CallNode, Callee, Grammar, Leap, Link, ListCall, OnAValue};
 use super::steps::{Context, FoundWay, List, Name, Purpose, Rule, StepAt, Taker, Task};
 
 /// A call that was found, before its texts are known.
@@ -558,7 +558,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.lists[steps].append(&mut run.closures);
                 self.steps[step].ways.push(FoundWay {
                     answer: Name::Word("none"),
-                    leaves: true,
+                    leaves: self.names.leaves(Leap::Return),
                     steps,
                 });
                 self.give(step, run);

@@ -38,7 +38,7 @@ fn a_step(name: &str) -> OpenedFunction {
         bound_to: None,
         text: text(name),
         lines: LineRange::new(line.get(), line.get()).unwrap(),
-        may_leave: false,
+        may_leave: None,
         calls: vec![],
         uses: [].into(),
         inside: vec![],

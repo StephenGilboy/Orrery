@@ -2,7 +2,7 @@
 //! them.
 
 use service::api::StepNumber;
-use service::api::inside::{Change, Inside as Opened, NotOpened, OpenFunctionError, Sides};
+use service::api::inside::{Change, Inside as Opened, Leaves, NotOpened, OpenFunctionError, Sides};
 use service::api::queries::Side;
 use service::map::FunctionEdit;
 use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
@@ -102,23 +102,36 @@ pub(super) fn part(floor: &Floor, number: usize, side: Side) -> Option<Line> {
 }
 
 /// What else there is to say of a band.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Also {
-    pub(super) words: &'static str,
+    pub(super) words: String,
     /// Whether it is said of a change.
     pub(super) is_change: bool,
+}
+
+/// The words for a way that leaves (D-184).
+fn leaving(leaves: Leaves) -> &'static str {
+    match leaves {
+        Leaves::Call => "ends the call",
+        Leaves::Callback => "ends this callback",
+        Leaves::Round => "goes on with the next round",
+        Leaves::Loop => "leaves the loop",
+        Leaves::Switch => "leaves the switch",
+        Leaves::Block => "leaves this block",
+        Leaves::Catch => "goes to the catch",
+    }
 }
 
 /// What a band is for, and what else there is to say of it in this Commit, or in the other if this one
 /// lacks it (D-177).
 pub(super) fn band(band: &Band, side: Side) -> (String, Option<Also>) {
-    let says = |words| {
+    let says = |words: &str| {
         Some(Also {
-            words,
+            words: words.to_owned(),
             is_change: false,
         })
     };
-    let changed = |words| {
+    let changed = |words: String| {
         Some(Also {
             words,
             is_change: true,
@@ -131,16 +144,19 @@ pub(super) fn band(band: &Band, side: Side) -> (String, Option<Also>) {
             change,
             leaves: [base, head],
         } => {
-            let leaves = match side {
-                Side::Base => base.or(*head),
-                Side::Head => head.or(*base),
+            let is_new = *change == Change::Changed && side == Side::Head;
+            let [now, before] = match (change, side) {
+                (Change::Changed, Side::Base) => [*base, None],
+                (Change::Changed, Side::Head) => [*head, *base],
+                // Both have the same, or only one of them has it.
+                _ => [base.or(*head), None],
             };
-            let more = match (leaves == Some(true), change, side) {
-                (true, Change::Changed, Side::Head) => changed("leaves now"),
-                (false, Change::Changed, Side::Head) => changed("no longer leaves"),
-                (true, ..) => says("leaves"),
-                (false, ..) if band.parts.is_empty() => says("empty"),
-                (false, ..) => None,
+            let more = match (now.map(leaving), before.map(leaving)) {
+                (Some(words), _) if is_new => changed(format!("now {words}")),
+                (None, Some(words)) => changed(format!("no longer {words}")),
+                (Some(words), _) => says(words),
+                (None, None) if band.parts.is_empty() => says("empty"),
+                (None, None) => None,
             };
             (start(&answer.shown()), more)
         }
@@ -149,7 +165,7 @@ pub(super) fn band(band: &Band, side: Side) -> (String, Option<Also>) {
                 1 => "something in it changed",
                 _ => "something in them changed",
             };
-            let more = changed(more).filter(|_| *is_changed);
+            let more = changed(more.to_owned()).filter(|_| *is_changed);
             (format!("{} more", count(*ways)), more)
         }
     }
@@ -165,7 +181,7 @@ pub(super) fn told_band(it: &Band, side: Side) -> String {
         BandOf::More { .. } => (format!("{name} ways"), Change::Same),
     };
     let mut parts = vec![name];
-    parts.extend(more.map(|more| more.words.to_owned()));
+    parts.extend(more.map(|more| more.words));
     parts.extend(what_became(change).map(str::to_owned));
     if it.is_lacking(side) {
         parts.push(NOT_HERE.to_owned());

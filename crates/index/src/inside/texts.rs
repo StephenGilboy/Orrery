@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::ops::Range;
 
-use core_rules::inside::CodeText;
+use core_rules::inside::{CodeText, Leaves};
 
 use super::tokens::Tokens;
 
@@ -30,7 +30,7 @@ pub(super) struct Written {
     pub(super) text: CodeText,
     /// The first and the last row of its own tokens, or of all if it has none.
     pub(super) rows: (usize, usize),
-    pub(super) may_leave: bool,
+    pub(super) may_leave: Option<Leaves>,
     tokens: Range<usize>,
     /// The regions directly in it: their tokens, and where the `…` for them is.
     gaps: Vec<(Range<usize>, Range<usize>)>,
@@ -40,11 +40,9 @@ pub(super) struct Written {
 struct Open {
     region: usize,
     tokens: Range<usize>,
-    /// In how many closures it is itself.
-    alone: u32,
     text: String,
     rows: Option<(usize, usize)>,
-    may_leave: bool,
+    may_leave: Option<Leaves>,
     gaps: Vec<(Range<usize>, Range<usize>)>,
 }
 
@@ -81,7 +79,7 @@ impl Written {
         Self {
             text: CodeText::new(""),
             rows: (row, row),
-            may_leave: false,
+            may_leave: None,
             tokens: at..at,
             gaps: vec![],
         }
@@ -129,10 +127,9 @@ impl Texts {
                 open.push(Open {
                     region,
                     tokens,
-                    alone: token.alone,
                     text: if regions[region].is_cut { GAP } else { "" }.into(),
                     rows: None,
-                    may_leave: false,
+                    may_leave: None,
                     gaps: vec![],
                 });
             }
@@ -141,7 +138,11 @@ impl Texts {
                     let place = around.add(&tokens.text(token));
                     let first = around.rows.map_or(token.rows.0, |rows| rows.0);
                     around.rows = Some((first, token.rows.1));
-                    around.may_leave |= token.may_leave && token.alone == around.alone;
+                    // With both it is the call, whatever comes first.
+                    around.may_leave = match around.may_leave {
+                        Some(Leaves::Call) => around.may_leave,
+                        so_far => token.may_leave.or(so_far),
+                    };
                     (around.region, place)
                 }
                 _ => (usize::MAX, 0..0),

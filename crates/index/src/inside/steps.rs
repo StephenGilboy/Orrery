@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use core_rules::inside::{Each, InputNumber, Inside, NotOpened, Symbol};
+use core_rules::inside::{Each, InputNumber, Inside, Leaves, NotOpened, Symbol};
 use tree_sitter::Node;
 
 use super::chain::{Chain, ChainCall};
@@ -145,7 +145,7 @@ pub(super) struct Found {
 
 pub(super) struct FoundWay {
     pub(super) answer: Name,
-    pub(super) leaves: bool,
+    pub(super) leaves: Option<Leaves>,
     pub(super) steps: List,
 }
 
@@ -483,7 +483,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 if let Some(catch) = catch {
                     self.in_order([Task::Catch, read(catch)]);
                 }
-                self.in_order([Task::OpenPart(Around::Try, vec![]), read(body)]);
+                let around = Around::Try {
+                    has_catch: catch.is_some(),
+                };
+                self.in_order([Task::OpenPart(around, vec![]), read(body)]);
             }
             Form::These(parts) => self.read_parts(parts, context, false),
             Form::Conditions => self.read_parts(parts(node), context, true),
@@ -578,7 +581,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 let mut text = node.byte_range();
                 if let Some(answer) = when {
                     self.region(node.byte_range());
-                    let way = WayNode::new(answer, false, None);
+                    let way = WayNode::new(answer, None, None);
                     let step = self.decide(None, left, vec![way], DecideKind::Perhaps, context)?;
                     held = self.held_by(step, context);
                     text.start = left.end_byte();
@@ -635,7 +638,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 ..
             } if context.purpose == Purpose::Statement => {
                 self.region(node.byte_range());
-                let ways = vec![WayNode::new(answer, false, Some(right))];
+                let ways = vec![WayNode::new(answer, None, Some(right))];
                 let step = self.decide(None, asks, ways, DecideKind::Perhaps, context)?;
                 self.tasks
                     .push(Task::Read(asks, asks, self.held_by(step, context)));
@@ -1032,12 +1035,14 @@ impl<'t, G: Grammar> Rule<'t, G> {
         let mut tasks = vec![];
         for (place, way) in ways.into_iter().enumerate() {
             let steps = self.list();
+            let leaves = way.leaves.map(|leap| self.leap(leap));
+            let leaves = leaves.and_then(|leap| self.names.leaves(leap));
             self.steps[step].ways.push(FoundWay {
                 answer: match &way.answers[..] {
                     [answer] => answer.name(),
                     answers => Name::List(answers.iter().map(Answer::name).collect()),
                 },
-                leaves: way.leaves,
+                leaves,
                 steps,
             });
             let context = context.inside(purpose, steps);
