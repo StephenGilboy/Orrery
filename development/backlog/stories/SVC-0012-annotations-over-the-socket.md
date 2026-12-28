@@ -3,6 +3,7 @@ id: SVC-0012
 context: service
 epic: SVC
 title: Annotations over the socket, checked against the Step
+status: done
 type: security
 wave: 22
 branch: story/SVC-0012-annotations-over-the-socket
