@@ -365,6 +365,7 @@ fn given_annotations_that_the_app_can_not_have_then_it_is_no_answer() {
             let claude = app.claude(PATIENCE).await;
             let moved = json!({"pull_request": no_id(), "step": 1});
             let explained = with(&moved, "text", json!("x"));
+            let explained = with(&explained, "annotations", json!([]));
             for (tool, arguments) in [("move_marker", moved), ("set_narration", explained)] {
                 if is_told {
                     let answer = claude.ask(tool, &arguments).await;
