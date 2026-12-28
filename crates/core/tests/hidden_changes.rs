@@ -945,6 +945,26 @@ mod any_file {
             prop_assert_eq!(by_change::tell_by_change(&by.runs), expected);
         }
 
+        #[test]
+        fn some_lines_change_what_their_changed_lines_are_marked_with(
+            rows in files(),
+            lines in any_lines(),
+        ) {
+            let given: Vec<_> = rows.iter().map(Owned::row).collect();
+            let file = file_of(FileStatus::Modified, &given);
+            let by = file.with(&[]);
+            let marked = by.runs.iter().flat_map(|run| &run.lines);
+            let marked = marked.filter_map(|line| match (&line.mark, lines.side) {
+                (LineMark::Added { new: at, change }, Commit::Head)
+                | (LineMark::Removed { old: at, change }, Commit::Base) => Some((at, change)),
+                _ => None,
+            });
+            let own = lines.range.first()..=lines.range.last();
+            let marked = marked.filter(|(at, _)| own.contains(at));
+            let expected: BTreeSet<_> = marked.map(|(_, change)| (**change).clone()).collect();
+            prop_assert_eq!(lines.changed_in(&file.changed), expected);
+        }
+
         /// Also where a noted stretch joins two of them.
         #[test]
         fn the_usual_stretches_are_the_runs_of_the_diff_with_nothing_noted(

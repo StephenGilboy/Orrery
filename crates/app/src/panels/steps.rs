@@ -10,7 +10,8 @@ use service::steps::StepNumber;
 
 use super::draw::{self, Look, ROUND, fit, plain, write};
 use super::letters::{told, told_start};
-use super::{Fonts, Panes, about, is_focus_lost, words};
+use super::notes::To;
+use super::{Fonts, Panes, about, held, is_focus_lost, words};
 use crate::look;
 
 /// What stays free at the sides of the pane.
@@ -38,6 +39,10 @@ pub(super) struct Pressed {
     pub(super) commands: Vec<Command>,
     /// Whether the view of the description is to be there, if that was asked for.
     pub(super) about: Option<bool>,
+    /// The first note, if you want to go through them.
+    pub(super) through: Option<To>,
+    /// From where to where the focus went because the first isn't there any more.
+    pub(super) focus_went: Option<(Id, Id)>,
 }
 
 /// Draws the pane and gives what was asked for.
@@ -83,9 +88,12 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Pressed {
             write_progress(panes, ui);
             let list = list(panes, ui, is_moved, &mut pressed);
             stops.push(list.id);
-            explanation(panes, ui, &mut stops);
+            explanation(panes, ui, &mut stops, &mut pressed);
             list
         });
+    pressed.through = pressed
+        .through
+        .or(held::let_go(&ui, &mut panes.steps.through));
     panes.steps.scroll.drawn(&output);
     let list = output.inner;
 
@@ -100,6 +108,10 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Pressed {
         is_lost |= is_focus_lost(&ui, &std::mem::take(&mut panes.about.stops), &[]);
     }
     let is_focus_due = std::mem::take(&mut panes.steps.is_focus_due);
+    if is_lost {
+        let from = ui.memory(|memory| memory.focused());
+        pressed.focus_went = from.map(|from| (from, list.id));
+    }
     if is_focus_due || pane.clicked() || is_lost {
         list.request_focus();
         // The line around it is drawn in the next frame, which nothing else may ask for.
@@ -337,17 +349,29 @@ impl Row<'_> {
 }
 
 /// The Narration of the current Step, or how to get one.
-fn explanation(panes: &mut Panes, ui: &mut Ui, stops: &mut Vec<Id>) {
+fn explanation(panes: &mut Panes, ui: &mut Ui, stops: &mut Vec<Id>, pressed: &mut Pressed) {
     let Panes {
         state,
         fonts,
         steps,
+        diff,
         ..
     } = panes;
     let walk = &state.walkthrough;
     let narration = walk.step(walk.marker()).and_then(WalkStep::narration);
     if let Some(narration) = narration {
         write_narration(narration, fonts, ui);
+        let notes = narration.annotations().len();
+        if notes > 0 {
+            let name = words::go_through(notes);
+            let button = draw::wide_button(ui, &name, Look::Main);
+            stops.push(button.id);
+            if button.gained_focus() {
+                button.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+            }
+            let first = diff.notes.first();
+            pressed.through = held::pressed(ui, &mut steps.through, &button, first);
+        }
         return;
     }
     let width = ui.available_width();

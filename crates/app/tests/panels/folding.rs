@@ -11,7 +11,7 @@ const ALL_OF_B: usize = 7;
 
 impl Window {
     /// Whether what is under each File and each change with an arrow is open, by their names.
-    fn is_open(&self, name: &str) -> bool {
+    pub(super) fn is_open(&self, name: &str) -> bool {
         let its = self.all_arrows().into_iter().find(|its| its.0 == name);
         its.unwrap_or_else(|| panic!("{name}")).2
     }

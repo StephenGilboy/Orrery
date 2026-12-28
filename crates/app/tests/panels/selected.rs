@@ -47,7 +47,7 @@ impl Window {
     }
 
     /// Every name in the diff that ends as that of the selected Block.
-    fn marked(&self) -> Vec<String> {
+    pub(super) fn marked(&self) -> Vec<String> {
         let nodes = self.diff_pane().children_recursive();
         let names = nodes.filter_map(|node| node.accesskit_node().label().or(node.value()));
         let names = names.filter(|name| name.ends_with(SHOWN));

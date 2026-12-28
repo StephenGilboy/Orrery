@@ -382,6 +382,7 @@ mod tests {
                 let note = |note| Item::Note {
                     note,
                     is_shown: true,
+                    is_cut: false,
                 };
                 rows.put_notes(&[(before, note(0), 3), (before, note(1), 2)]);
                 for row in 0..rows.len() {
