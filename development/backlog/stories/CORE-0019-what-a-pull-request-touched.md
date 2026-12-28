@@ -3,6 +3,7 @@ id: CORE-0019
 context: core
 epic: CORE
 title: What a Pull request touched
+status: done
 type: domain
 wave: 24
 branch: story/CORE-0019-what-a-pull-request-touched
