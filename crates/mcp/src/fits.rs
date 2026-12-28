@@ -1,9 +1,10 @@
-//! Whether an answer is one that Orrery can have given. Something else may listen at its socket,
-//! and what that says must not pass for Orrery's (D-162).
+//! Whether an answer or a refusal is one that Orrery can have given. Something else may listen at
+//! its socket, and what that says must not pass for Orrery's (D-162).
 
 use service::api::{Annotation, AnnotationDraft, Narration};
 use service::socket::{
-    AnnotationInStep, Answer, FunctionSourceAnswer, Message, PartOfLine, StepAnswer, StepState,
+    AnnotationInStep, Answer, FunctionSourceAnswer, Message, PartOfLine, Reason, Refusal,
+    StepAnswer, StepState,
 };
 
 /// Any that a File can have. The path of an Annotation isn't in an answer, so it isn't looked at.
@@ -20,6 +21,26 @@ pub(crate) fn fits(message: &Message, answer: &Answer) -> bool {
             count(&answer.step)
         }
         _ => false,
+    }
+}
+
+/// Whether that can be refused like this. An Annotation can only be wrong if it was sent, and its
+/// number says which it is, from 1.
+pub(crate) fn can_refuse(message: &Message, refusal: &Refusal) -> bool {
+    let sent = match message {
+        Message::SetNarration { annotations, .. } => annotations.len(),
+        _ => 0,
+    };
+    match refusal.reason {
+        Reason::TooManyAnnotations => sent > Narration::MOST_ANNOTATIONS,
+        Reason::AnnotationWords
+        | Reason::AnnotationLines
+        | Reason::AnnotationNotInStep
+        | Reason::AnnotationPart
+        | Reason::AnnotationPartNotOnce => refusal
+            .annotation
+            .is_some_and(|number| (1..=sent).contains(&number)),
+        _ => true,
     }
 }
 

@@ -91,7 +91,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 23 | APP-0022 The code of the Function you are in | APP-0021 merged | no |
 | 23 | APP-0023 Into a Function in the window | APP-0013 and APP-0021 merged | no |
 | 23 | APP-0027 Notes at the lines of an explanation | APP-0018 and SVC-0012 merged | yes |
-| 23 | MCP-0006 Claude writes Annotations | SVC-0012 and MCP-0003 merged | no |
+| 23 | MCP-0006 Claude writes Annotations | SVC-0012 and MCP-0003 merged | yes |
 | 24 | APP-0024 A Tour on the map | APP-0022, APP-0023, APP-0028 and SVC-0011 merged | no |
 | 24 | APP-0028 The new map goes along with the code | APP-0022, APP-0023 and APP-0027 merged | no |
 | 24 | MCP-0008 Claude is told what the window tells you | CORE-0018, MCP-0006 and APP-0016 merged | no |

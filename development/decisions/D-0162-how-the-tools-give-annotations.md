@@ -21,7 +21,7 @@
 - more than eight Annotations, or another number of them than the count beside them (the counts in the answer of `steps` aren't given on, so they aren't looked at);
 - words or lines that no Annotation can have, a File that the answer doesn't hold, and a part that has several lines, no File, more than 200 characters, a 0, or its last character before its first;
 - a source that has not as many lines as it says, counted at newlines alone;
-- a refusal for an Annotation in answer to another tool, without its number, or with one that none of those sent has.
+- a refusal for an Annotation in answer to another tool, without its number, or with one that none of those sent has, and one for too many when no more than eight were sent.
 
 Changes what D-99 says of `function_source`. Adds to D-154 and D-159.
 
