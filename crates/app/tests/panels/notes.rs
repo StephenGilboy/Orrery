@@ -333,8 +333,11 @@ mod where_they_stand {
                     answer.annotated[0].change = None;
                     window.read(answer);
                 };
+                let first = ids(&making)[0].clone();
+                window.harness.state_mut().panes.switch(&first);
+                window.harness.run();
                 read_again(&mut window);
-                assert_eq!(window.above(), [(1, Some(33))]);
+                assert_eq!(window.notes().len(), 1);
                 let path = window.all_arrows()[0].0.clone();
                 window.switch(&path);
                 read_again(&mut window);
@@ -829,6 +832,17 @@ mod another_explanation {
         window.someone_else_does(explanation(&[note(35, 35, "Four.")]));
         assert_eq!(window.asks(), []);
         assert_eq!(window.above(), [(1, Some(35))]);
+        // Its place is from that answer too, so it folds with the change that it is in now.
+        window.harness.state_mut().panes.switch(&ids(&making)[1]);
+        window.harness.run();
+        assert_eq!(window.notes(), []);
+        window.harness.state_mut().panes.switch(&ids(&making)[1]);
+        window.harness.run();
+        window.serve_diff(&making);
+        window.explain_at(&[in_file("src/b.rs", note(2, 2, "Five."))], &making);
+        window.press_at_once(Key::PageDown, 9);
+        window.scroll_to_a_note();
+        assert_eq!(words(&window), ["Line 2: Five."]);
     }
 
     #[test]
