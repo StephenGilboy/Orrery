@@ -31,6 +31,8 @@ pub(super) struct Signature<'t> {
     pub(super) defaults: Vec<Node<'t>>,
     /// What doesn't run with the body. The calls in it are listed.
     pub(super) apart: Vec<Node<'t>>,
+    /// The patterns with the names that are known ahead in the body.
+    pub(super) names: Vec<Node<'t>>,
     pub(super) gives: Option<Node<'t>>,
     pub(super) body: Option<Node<'t>>,
 }
@@ -45,8 +47,7 @@ pub(super) fn open<G: Grammar>(
         return Err(NotOpened::NotUnderstood);
     }
     let body = of.body.ok_or(NotOpened::NoBody)?;
-    let takes = of.takes.iter().map(|(pattern, _)| *pattern);
-    let rule = steps(grammar, body, takes, &of.apart, tokens)?;
+    let rule = steps(grammar, body, of, tokens)?;
     let order = in_order(&rule);
     let uses = uses(&rule, &order)?;
     let texts = Texts::of(&rule.regions, tokens);
@@ -230,10 +231,7 @@ fn in_order<G>(rule: &Rule<G>) -> Vec<StepAt> {
 }
 
 /// What each step uses, in this order, which is that of their numbers.
-fn uses<G: Grammar>(rule: &Rule<G>, order: &[StepAt]) -> Result<Vec<BTreeSet<Source>>, NotOpened> {
-    if !rule.grammar.follows_names() {
-        return Ok(order.iter().map(|_| BTreeSet::new()).collect());
-    }
+fn uses<G>(rule: &Rule<G>, order: &[StepAt]) -> Result<Vec<BTreeSet<Source>>, NotOpened> {
     let number = |place: usize| {
         let number = u32::try_from(place + 1).ok().and_then(InnerNumber::new);
         number.ok_or(NotOpened::TooManySteps)

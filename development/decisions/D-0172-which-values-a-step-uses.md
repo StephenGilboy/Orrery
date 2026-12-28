@@ -16,3 +16,5 @@ For both languages; what only Rust has is marked.
 *Why:* the lines are there to be believed. Where a rule could give a line too few or a wrong one, it gives one too few (1, 7). There are three exceptions. An item in a block isn't looked at (6). For a macro that doesn't come back, the names of those macros are a guess that nothing here makes yet (8). An assignment inside a condition is rare in Rust (8); whoever finds it often in TypeScript can hold what the names have at the end of each right side apart for the way that it leads to.
 
 *Way back:* nothing is stored (D-120).
+
+**Amended by D-178** (2026-12-28), for TypeScript only: its scopes, what gives no line there, assignments in conditions, and `for`, `switch` and `try`.

@@ -7,7 +7,6 @@ use core_rules::inside::{Each, NotOpened, Symbol};
 use tree_sitter::Node;
 
 use super::flow::{FlowAt, LaterAt, Origin};
-use super::grammar::Form;
 use super::grammar::{CallNode, Callee, Grammar, Link, ListCall, OnAValue};
 use super::steps::{Context, FoundWay, List, Name, Purpose, Rule, StepAt, Taker, Task};
 
@@ -275,7 +274,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             Callee::Free(called) | Callee::Made { what: called, .. } => Some(called),
             _ => None,
         });
-        let called = called.filter(|it| matches!(self.grammar.form(*it), Form::Name));
+        let called = called.map_or(vec![], |it| self.grammar.names_called(it));
         let is_awaited = links.is_awaited;
         let tried = links.tried;
         let pieces = self.pieces(links, context.purpose);
@@ -289,8 +288,8 @@ impl<'t, G: Grammar> Rule<'t, G> {
         });
         let decides = has_ok_or && tried.is_some() && !has_list && !sorts(Sort::Working);
         let from = self.flows.flow();
-        if let Some(called) = called {
-            self.name(called, Some(from));
+        for name in called {
+            self.name(name, Some(from));
         }
         let run = Run::new(self.flows.later(None, context.read_for));
         let mut chain = Chain {
