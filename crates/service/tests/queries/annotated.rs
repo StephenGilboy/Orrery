@@ -247,14 +247,56 @@ mod security {
         };
         let file = [text("old"), text("new")].map(|text| FixtureFile::file("a.md", &text));
         let (_fixture, world) = with(&[file]);
-        let diff = world.by_change(&[head("a.md", 1, 30), head("a.md", 22, 28)]);
-        assert_eq!(places(&diff), [(Some(0), false), (Some(0), true)]);
+        // Of the second the first line is there and the last, and not all between them.
+        let asked = [(1, 30), (8, 22), (22, 28)].map(|(a, b)| head("a.md", a, b));
+        let diff = world.by_change(&asked);
+        let expected = [false, false, true].map(|is_there| (Some(0), is_there));
+        assert_eq!(places(&diff), expected);
         let without = world.by_change(&[]);
         assert_eq!(diff.files, without.files);
         let FileLines::Runs(runs) = &diff.files[0].lines else {
             panic!("{:?}", diff.files[0].lines);
         };
         assert_eq!(runs.len(), 2);
+    }
+
+    /// The window finds the lines of a change by the id that its runs share. Under another one they
+    /// would stand in the wrong place, and with one of their own they would be gone.
+    #[test]
+    fn given_lines_that_were_too_much_then_each_change_still_has_its_own_runs() {
+        let text = |changed: &str| {
+            let between: String = (1..=10)
+                .map(|number| format!("    b{number}();\n"))
+                .collect();
+            let function = |name: &str| {
+                format!("fn {name}() {{\n    {changed}();\n{between}    {changed}();\n}}\n")
+            };
+            let long = "x".repeat(1_000_000);
+            let space = "\n".repeat(5);
+            let [one, two] = ["one", "two"].map(function);
+            format!("{one}{space}// {long}\n{space}{two}")
+        };
+        let manifest = "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+        let [base, changed] =
+            [text("old"), text("new")].map(|text| FixtureFile::file("src/a.rs", &text));
+        let manifest = FixtureFile::file("Cargo.toml", manifest);
+        let (_fixture, world) = with(&[[manifest.clone(), manifest], [base, changed]]);
+        let diff = world.by_change(&[head("src/a.rs", 20, 20)]);
+        assert_eq!(places(&diff), [(Some(0), false)]);
+        let without = world.by_change(&[]);
+        assert_eq!(diff.files, without.files);
+        let FileLines::Runs(runs) = &diff.files[0].lines else {
+            panic!("{:?}", diff.files[0].lines);
+        };
+        let names: Vec<_> = runs.iter().map(|run| run.change.to_string()).collect();
+        let expected = ["one", "one", "two", "two"];
+        assert_eq!(
+            names,
+            expected.map(|name| format!("function:src/a.rs//{name}"))
+        );
+        let is_shared = |two: &[LineRun]| Arc::ptr_eq(&two[0].change, &two[1].change);
+        let are_shared: Vec<_> = runs.windows(2).map(is_shared).collect();
+        assert_eq!(are_shared, [true, false, true]);
     }
 
     /// Of a File without lines the window can still tell which one it is.

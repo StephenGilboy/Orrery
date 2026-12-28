@@ -191,6 +191,19 @@ fn next_change_goes_there_while_others_keep_coming() {
     }
 }
 
+/// It waits for the lines, and a Narration that comes first doesn't call it off.
+#[test]
+fn next_change_goes_there_though_others_come_before_it_can() {
+    let making = two_long();
+    let mut window = window_with(&making);
+    window.whole_box().click_accesskit();
+    window.harness.run();
+    window.click("Previous change");
+    window.explain("One", &[FAR]);
+    window.serve_diff(&making);
+    assert_eq!(window.first().0, 401);
+}
+
 /// As when the window is hidden: then no frame is drawn between the two.
 #[test]
 fn what_came_right_before_an_answer_is_asked_for_after_it() {

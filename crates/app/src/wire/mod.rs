@@ -406,14 +406,16 @@ mod tests {
             let expected = whole(&folded);
             assert_ne!(expected, whole(&BTreeSet::new()));
             assert_eq!(read(&AskedLines::WholeFile { folded }), expected);
-            // Line 1 is far from any change.
-            let annotated = vec![Lines {
+            // Line 1 is far from any change, and each of them counts.
+            let line = |number| Lines {
                 side: Side::Head,
                 path: by_change.files[0].path.clone(),
-                range: LineRange::new(1, 1).unwrap(),
-            }];
+                range: LineRange::new(number, number).unwrap(),
+            };
+            let annotated = vec![line(1), line(2)];
             let expected = service.diff_by_change(first, &annotated).unwrap();
-            assert!(expected.annotated[0].change.is_some());
+            assert_eq!(expected.annotated.len(), 2);
+            assert!(expected.annotated.iter().all(|one| one.change.is_some()));
             assert_eq!(read(&AskedLines::ByChange { annotated }), expected);
         });
     }
