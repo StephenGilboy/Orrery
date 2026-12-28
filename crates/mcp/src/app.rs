@@ -10,7 +10,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::fits::fits;
+use crate::fits::{can_refuse, fits};
 
 /// The running app, or the place where it would be.
 #[derive(Debug, Clone)]
@@ -95,9 +95,9 @@ impl App {
         line.push(b'\n');
         let asked = timeout(self.limits.call, self.until_not_busy(&folder, &line)).await;
         match asked.unwrap_or(Err(AskError::NoAnswer(Missing::InTime)))? {
-            Reply::Refused(refusal) => Err(AskError::Refused(refusal)),
+            Reply::Refused(no) if can_refuse(message, &no) => Err(AskError::Refused(no)),
             Reply::Answer(answer) if fits(message, &answer) => Ok(answer),
-            Reply::Answer(_) => Err(AskError::NoAnswer(Missing::InWhatCame)),
+            Reply::Answer(_) | Reply::Refused(_) => Err(AskError::NoAnswer(Missing::InWhatCame)),
         }
     }
 
