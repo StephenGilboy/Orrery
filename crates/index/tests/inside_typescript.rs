@@ -3644,6 +3644,125 @@ mod what_a_step_uses {
     }
 
     #[test]
+    fn a_try_may_stop_anywhere() {
+        // Its `catch` starts with all that a name had.
+        for (body, from) in [
+            ("x = f(1);", "z, f"),
+            ("x = f(1); x = g(1);", "z, f, g"),
+            ("x = f(1); return;", "z, f"),
+            ("return; x = f(1);", "z"),
+            ("if (a) { x = f(1); }", "z, f"),
+            ("a(() => { x = f(1); });", "z, f"),
+            ("while (a) { x = f(1); throw b; }", "z, f"),
+            ("if ((x = b)) {}", "z, if"),
+            ("try { x = f(1); } catch { x = g(1); }", "z, f, g"),
+            ("try { x = f(1); } finally { x = g(1); }", "z, f, g"),
+            ("try { } finally { x = f(1); }", "z, f"),
+            ("", "z"),
+        ] {
+            let from = from.replace("if", "(x = b)");
+            last(
+                &format!("let x = z(1); try {{ {body} }} catch {{ p(x); }}"),
+                &format!("p: {from}"),
+            );
+            last(
+                &format!("let x = z(1); try {{ {body} }} finally {{ p(x); }}"),
+                &format!("p: {from}"),
+            );
+        }
+        last(
+            "let x = z(1); try { x = f(1); } catch { x = g(1); } finally { p(x); }",
+            "p: z, f, g",
+        );
+        last(
+            "let x = z(1); try { a(1); } catch { x = g(1); return; } finally { p(x); }",
+            "p: z, g",
+        );
+        // What a `catch` or a `finally` gives isn't there at its start.
+        check(
+            "let x = z(1); try { x = f(1); } catch { p(x); x = g(1); }",
+            &["z:", "f:", "try:", "p: z, f", "g:"],
+        );
+        check(
+            "let x = z(1); try { x = f(1); } finally { p(x); x = g(1); }",
+            &["z:", "f:", "p: z, f", "g:"],
+        );
+        // A name of a block in it means nothing there.
+        last("try { const x = f(1); g(x); } catch { p(x); }", "p:");
+    }
+
+    #[test]
+    fn behind_a_try_a_name_has_what_the_ways_that_go_on_gave_it() {
+        behind("try { x = f(1); } catch { x = g(1); }", "f, g");
+        behind("try { x = f(1); } catch { }", "z, f");
+        behind("try { x = f(1); } catch { return; }", "f");
+        behind("try { x = f(1); throw a; } catch { x = g(1); }", "g");
+        behind("try { return f(1); } catch { x = g(1); }", "g");
+        behind("try { return f(1); } catch { }", "z");
+        // Behind a `finally` too, but for what that gives itself.
+        behind("try { x = f(1); } finally { a(1); }", "f");
+        behind("try { x = f(1); } catch { x = g(1); } finally { }", "f, g");
+        behind(
+            "try { x = f(1); return; } catch { x = g(1); } finally { }",
+            "g",
+        );
+        behind("try { x = f(1); } finally { x = g(1); }", "g");
+        behind("try { x = f(1); } finally { if (a) x = g(1); }", "z, f, g");
+        behind(
+            "try { x = f(1); } finally { if (a) { x = g(1); return; } }",
+            "f",
+        );
+        behind(
+            "try { x = f(1); } finally { try { x = g(1); } finally { a(1); } }",
+            "g",
+        );
+        // What only leaves goes on nowhere.
+        behind("if (a) { x = p(1); try { return; } finally { } }", "z");
+        behind("if (a) { try { x = f(1); return; } finally { } }", "z");
+        behind("if (a) { try { x = f(1); } finally { return; } }", "z");
+        // In a loop.
+        behind(
+            "while (true) { try { x = f(1); break; } catch { x = g(1); } }",
+            "f",
+        );
+        behind(
+            "for (;;) { try { if (a) break; x = f(1); } catch { } }",
+            "z, f",
+        );
+        last(
+            "let e; for (const y of xs) { try { return f(y); } catch (err) { e = g(err); } } \
+             throw h(e);",
+            "h: g",
+        );
+        last("try { f(1); } catch (e) { e = p(e); g(e); }", "g: p");
+    }
+
+    #[test]
+    fn a_loop_goes_on_behind_a_try_that_ends_in_a_jump() {
+        let loops = "for (; a; m = f(1))";
+        for body in [
+            "p(m); try { return g(1); } catch { }",
+            "p(m); try { return g(1); } catch { continue; }",
+            "p(m); try { continue; } finally { }",
+        ] {
+            check(
+                &format!("let m = z(1); {loops} {{ {body} }}"),
+                &[
+                    "z:",
+                    &format!("{loops}: a"),
+                    &format!("p: z, {loops}"),
+                    "g:",
+                    "try:",
+                ][..if body.contains("catch") { 5 } else { 3 }],
+            );
+        }
+        last(
+            &format!("let m = z(1); try {{ return g(1); }} catch {{ }} {loops} {{ p(m); }}"),
+            &format!("p: z, {loops}"),
+        );
+    }
+
+    #[test]
     fn a_case_starts_with_what_was_there_and_with_what_runs_on_into_it() {
         behind("switch (a) { case 1: x = f(1); }", "z, f");
         behind("switch (a) { default: x = f(1); }", "f");
@@ -3722,6 +3841,8 @@ mod what_a_step_uses {
             Switch(usize, char, Option<usize>, Vec<Vec<Does>>),
             /// `p: { … }` or another statement.
             Labelled(char, Box<Does>),
+            /// `try { … } catch (a) { … } finally { … }`, without a `catch` always with the last.
+            Try(Vec<Does>, Option<(char, Vec<Does>)>, Option<Vec<Does>>),
             Leave(Jump),
         }
 
@@ -3800,11 +3921,13 @@ mod what_a_step_uses {
             };
             let one = leaf.prop_recursive(5, 30, 5, move |inner| {
                 let some = || prop::collection::vec(inner.clone(), 0..5);
-                let may_leave = (some(), prop::option::of(jump())).prop_map(|(mut all, jump)| {
-                    all.extend(jump.map(Does::Leave));
-                    all
-                });
-                let cases = prop::collection::vec(may_leave, 1..4);
+                let may_leave = || {
+                    (some(), prop::option::of(jump())).prop_map(|(mut all, jump)| {
+                        all.extend(jump.map(Does::Leave));
+                        all
+                    })
+                };
+                let cases = prop::collection::vec(may_leave(), 1..4);
                 let may_ask = move || prop::option::of(asks());
                 let can_be_left = prop_oneof![
                     (may_ask(), some()).prop_map(|(it, all)| Does::While(it, all)),
@@ -3829,6 +3952,18 @@ mod what_a_step_uses {
                     (name(), name(), some())
                         .prop_map(|(it, of, all)| Does::Closure(0, it, of, all)),
                     (asks(), some(), some()).prop_map(|(asks, yes, no)| Does::If(asks, yes, no)),
+                    (
+                        may_leave(),
+                        prop::option::of((name(), may_leave())),
+                        prop::option::of(some())
+                    )
+                        .prop_map(|(all, catch, finally)| {
+                            let finally = match catch {
+                                Some(_) => finally,
+                                None => Some(finally.unwrap_or_default()),
+                            };
+                            Does::Try(all, catch, finally)
+                        }),
                     (prop::option::of(word()), name(), name(), some())
                         .prop_map(|(word, it, of, all)| Does::Of(0, word, it, of, all)),
                 ]
@@ -3976,6 +4111,19 @@ mod what_a_step_uses {
                         self.code += "}\n";
                     }
                     Does::Labelled(..) => {}
+                    Does::Try(all, catch, finally) => {
+                        self.code += "try {\n";
+                        self.all(all, "}");
+                        if let Some((name, all)) = catch {
+                            self.code += &format!(" catch ({name}) {{\n");
+                            self.all(all, "}");
+                        }
+                        if let Some(all) = finally {
+                            self.code += " finally {\n";
+                            self.all(all, "}");
+                        }
+                        self.code += "\n";
+                    }
                     Does::Leave(jump) => {
                         *jump = self.jump(*jump);
                         let to = |label: Option<char>| label.map_or(String::new(), String::from);
@@ -4030,6 +4178,11 @@ mod what_a_step_uses {
             /// What a jump can go to, in the closure or the Function that runs.
             around: Vec<Around>,
             label: Option<char>,
+            /// The states in which each `try` around may stop, the innermost one last, and how many
+            /// scopes there are around it.
+            stops: Vec<(usize, States)>,
+            /// How many `finally` are around.
+            finals: usize,
         }
 
         /// The states in which jumps leave something, or start it again.
@@ -4095,6 +4248,13 @@ mod what_a_step_uses {
                         declared_by_var(yes, scope);
                         declared_by_var(no, scope);
                     }
+                    Does::Try(all, catch, finally) => {
+                        declared_by_var(all, scope);
+                        let catch = catch.iter().map(|(_, all)| all);
+                        catch
+                            .chain(finally)
+                            .for_each(|it| declared_by_var(it, scope));
+                    }
                     Does::Name(..)
                     | Does::Step(..)
                     | Does::Assign(..)
@@ -4114,12 +4274,66 @@ mod what_a_step_uses {
             let assign = |state: &State| {
                 let value = value(state);
                 let mut state = state.clone();
-                if let Some(bound) = state.iter_mut().rev().find_map(|it| it.get_mut(&name)) {
-                    *bound = value;
+                let scope = state.iter_mut().rev().find(|it| it.contains_key(&name));
+                if let Some(scope) = scope {
+                    scope.insert(name, value);
+                    if let Some(untouched) = scope.get_mut(&mark(name)) {
+                        untouched.clear();
+                    }
                 }
                 state
             };
             states.iter().map(assign).collect()
+        }
+
+        /// Beside each name stands which of the `finally` around didn't assign it yet.
+        fn mark(name: char) -> char {
+            name.to_ascii_uppercase()
+        }
+
+        /// The same states at the start of the `finally` with this number.
+        fn untouched(states: States, number: usize) -> States {
+            let with = |mut state: State| {
+                for scope in &mut state {
+                    for name in ['a', 'b', 'c', 'd'] {
+                        if scope.contains_key(&name) {
+                            scope
+                                .entry(mark(name))
+                                .or_default()
+                                .insert(number.to_string());
+                        }
+                    }
+                }
+                state
+            };
+            states.into_iter().map(with).collect()
+        }
+
+        /// The states behind a `finally`. What it assigned on any way is as it left it, and the rest
+        /// as it was where the `try` or the `catch` came to its end.
+        fn after(ends: &States, finally: &States, number: usize) -> States {
+            let number = number.to_string();
+            let is_assigned = |at: usize, name: char| {
+                let mut marks = finally.iter().filter_map(|own| own[at].get(&mark(name)));
+                marks.any(|untouched| !untouched.contains(&number))
+            };
+            let depth = ends.first().map_or(0, Vec::len);
+            let places = (0..depth).flat_map(|at| ['a', 'b', 'c', 'd'].map(|name| (at, name)));
+            let assigned: Vec<_> = places
+                .filter(|(at, name)| is_assigned(*at, *name))
+                .collect();
+            let behind = |end: &State, own: &State| {
+                let mut state = end.clone();
+                for (at, name) in &assigned {
+                    state[*at].insert(*name, own[*at][name].clone());
+                    if let Some(untouched) = state[*at].get_mut(&mark(*name)) {
+                        untouched.clear();
+                    }
+                }
+                state
+            };
+            let all = |own| ends.iter().map(move |end| behind(end, own));
+            finally.iter().flat_map(all).collect()
         }
 
         /// The same states in one more scope.
@@ -4167,13 +4381,51 @@ mod what_a_step_uses {
                 back(self.all(all, states), depth)
             }
 
+            /// The code may stop in these states.
+            fn may_stop(&mut self, states: &States) {
+                if let Some((depth, stops)) = self.stops.last_mut() {
+                    stops.extend(back(states.clone(), *depth));
+                }
+            }
+
+            /// Runs a `try`, which may stop between any two things that it does.
+            fn run_try(
+                &mut self,
+                all: &[Does],
+                catch: Option<&(char, Vec<Does>)>,
+                finally: Option<&Vec<Does>>,
+                states: &States,
+            ) -> States {
+                let depth = states.first().map_or(0, Vec::len);
+                self.stops.push((depth, states.clone()));
+                let mut ends = self.block(&Scope::new(), all, states);
+                if let Some((name, all)) = catch {
+                    let from = self.stops.last().unwrap().1.clone();
+                    let scope = [(*name, Sources::new())].into();
+                    ends.extend(self.block(&scope, all, &from));
+                }
+                if let Some(all) = finally {
+                    let number = self.finals;
+                    let from = untouched(self.stops.last().unwrap().1.clone(), number);
+                    self.finals += 1;
+                    let own = self.block(&Scope::new(), all, &from);
+                    self.finals -= 1;
+                    ends = after(&ends, &own, number);
+                }
+                let (_, stops) = self.stops.pop().unwrap();
+                self.may_stop(&stops);
+                ends
+            }
+
             fn all(&mut self, all: &[Does], mut states: States) -> States {
+                self.may_stop(&states);
                 for does in all {
                     self.is_unfit |= states.is_empty() || states.len() > 300;
                     if self.is_unfit {
                         return States::new();
                     }
                     states = self.run(does, states);
+                    self.may_stop(&states);
                 }
                 states
             }
@@ -4286,6 +4538,7 @@ mod what_a_step_uses {
                     Header::Asks(asks) | Header::Runs(asks) => self.asks(asks, &states),
                     Header::Goes | Header::Never => states,
                 };
+                self.may_stop(&asked);
                 if matches!(header, Header::Asks(_) | Header::Goes) {
                     ends.extend(asked.iter().cloned());
                 }
@@ -4329,6 +4582,9 @@ mod what_a_step_uses {
                     Does::Labelled(label, does) => {
                         self.label = Some(*label);
                         self.run(does, states)
+                    }
+                    Does::Try(all, catch, finally) => {
+                        self.run_try(all, catch.as_ref(), finally.as_ref(), &states)
                     }
                     Does::Leave(jump) => {
                         self.jump(*jump, states);
@@ -5216,6 +5472,39 @@ mod security {
         for jump in ["continue", "break o", "continue o"] {
             let many = lines_of_use(&of(&names, jump, 29));
             assert_eq!(many, Err(NotOpened::TooMuchUsed), "{jump}");
+        }
+    }
+
+    #[test]
+    fn given_100000_try_and_names_in_many_when_opened_then_an_answer_comes_back() {
+        let of = |names: &str, before: &str, within: &str, behind: &str, times: usize| {
+            format!(
+                "function f(x) {{ let {names} z; {}{within}{} g(z); }}",
+                before.repeat(times),
+                behind.repeat(times),
+            )
+        };
+        for (before, within, behind) in [
+            ("try {", "z = [x];", "} finally {}"),
+            ("try {} finally {", "z = [x];", "}"),
+            ("try { var y = x;", "", "} finally { y }"),
+            ("try {} finally { var y = x;", "", "}"),
+            ("", "", "try { var y = x; } finally { var y = y; }"),
+        ] {
+            let few = lines_of_use(&of("", before, within, behind, 40_000));
+            assert!(few.is_ok(), "{few:?} {before} {behind}");
+        }
+        let deep = lines_of_use(&of("", "try{", "z = [x];", "}finally{}", 100_000));
+        assert_eq!(deep, Ok(2));
+        let names = names(1_000);
+        let assigned = format!("[{names}] = x;");
+        for (before, behind) in [
+            ("try {", "} finally {}"),
+            ("try {} finally {", "}"),
+            ("try { try {} finally {", "} } finally {}"),
+        ] {
+            let many = lines_of_use(&of(&names, before, &assigned, behind, 20_000));
+            assert_eq!(many, Err(NotOpened::TooMuchUsed), "{before}");
         }
     }
 
