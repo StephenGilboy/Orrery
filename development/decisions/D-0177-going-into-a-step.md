@@ -23,3 +23,5 @@ Amends D-147 for the width from which a part has a name, D-149 for the words of 
 *Why:* One movement leads from the System to the last step only if a step is gone into as everything else is. Where you are has to be said by more than the picture, since the floors of two steps look alike. A line that comes from outside the floor could only begin at its edge, where it would say nothing about what gives the value. In front of a Function without steps the reason is on the floor before you, and three floors deep nothing would be.
 
 *Way back:* Constants and one module each in the app, and one in the Core. Nothing is stored.
+
+**Amended by D-184** (2026-12-28): what a click does while a value is followed.

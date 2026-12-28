@@ -22,7 +22,7 @@ acceptance:
   - "Where two Functions of the base fit, the one with more lines wins, and with as many the one that starts first; two new Functions can come from the same one; a line in a Function within a Function counts for the inner one alone"
   - "If the head still has a Function of the old name in that File with at least half of those lines by their text, the answer says that it is a copy, and with fewer that it was moved; a line that is there twice counts twice only if both have it twice"
   - "In a renamed File the Functions of the old path count; a Function that both Commits have by its name, one that only the base has, and one in a File that only the head has come from none"
-  - "For a moved Function the Core says by D-183 whether something that isn't drawn changed: yes for another constant given back, a left-out call that came or went, and async in the signature; no for another name or doc comment alone, and where a step differs"
+  - "For a moved Function the Core says by D-183 whether something that isn't drawn changed: yes for another constant given back, a left-out call that came or went, and async in the signature; no for another name or doc comment alone, for a signature that is only broken into other lines, and where a step differs"
   - "With a File of 100,000 lines and 10,000 new Functions the time grows no faster than n log n"
   - "The notes have every new Function outside tests that the rule finds an origin for in the 250 commits of Polyphony up to 42634600, about 42 by D-183, each read by hand, with how many of the words are right; if more than one in ten is wrong, the rule goes back to planning"
 tasks:

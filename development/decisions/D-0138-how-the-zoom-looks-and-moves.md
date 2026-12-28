@@ -54,3 +54,5 @@ Takes the place of D-54, D-85, D-86, D-111 and D-116 for the map once Strata goe
 *Way back:* Constants and one module each in the app. Nothing is stored.
 
 **Amended by D-174** (2026-12-28): inside a Function, what changed itself has the outline alone, and a pin stands for a change inside a step or in what it uses.
+
+**Amended by D-186** (2026-12-28): a cube that calls code elsewhere has another colour.

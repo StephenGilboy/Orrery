@@ -19,7 +19,7 @@ paths:
   - "crates/app/tests/**"
   - "development/design/**"
 depends_on: [CORE-0020, SVC-0014, APP-0031, PLAT-0010]
-decisions: [D-11, D-53, D-74, D-94, D-95, D-121, D-146, D-149, D-164, D-165, D-176, D-183]
+decisions: [D-11, D-53, D-74, D-94, D-95, D-121, D-146, D-149, D-150, D-164, D-165, D-176, D-183]
 blocked_by_oq: []
 acceptance:
   - "Opening publishing of a built Pull request like #710 gives its steps compared with those of publishPage, in the places that CORE-0012 gives: of the 18 on its floor nextPageIndexQuestion, generationOf, gate and stop !== undefined are only in the head, with the input gate, and the other 14 are the same; Before has those of publishPage and its name"

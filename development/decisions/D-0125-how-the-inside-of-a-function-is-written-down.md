@@ -14,3 +14,5 @@ D-119 says what the steps inside a Function are. This says what the Core's type 
 *Why:* Two Indexers would each choose for themselves, and CORE-0011 compares what they give. With a text of its own for each call, a crafted chain of 100,000 calls in a File of 400 KB would take 40 GB. An Indexer that counted in another order than the Core would have lines of what is used that lead to the wrong steps, and nothing would notice.
 
 *Way back:* Nothing of it is stored (D-120), so the type and the Indexers can change together.
+
+**Amended by D-184** (2026-12-28): the type of a way says what it leaves.

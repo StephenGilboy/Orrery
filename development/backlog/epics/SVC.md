@@ -32,6 +32,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [SVC-0013](../stories/SVC-0013-questions-over-the-socket.md) | You ask, and the Narrator reads and answers | STO-0005, SVC-0012 |
 | [SVC-0014](../stories/SVC-0014-what-was-touched-for-the-window.md) | What was touched, for the window | CORE-0019, SVC-0005 |
 | [SVC-0015](../stories/SVC-0015-a-moved-function-opened-and-named.md) | A moved Function opens compared with where it came from, and the window says so | CORE-0020, SVC-0014, APP-0031, PLAT-0010 |
+| [SVC-0016](../stories/SVC-0016-steps-and-explanations-over-the-socket.md) | The steps and their explanation, for Claude and for the window | STO-0006, SVC-0012, SVC-0015 |
 
 ### Milestone 1b: show what it reaches
 

@@ -40,3 +40,5 @@ Adds to D-82, D-96, D-99, D-130, D-135, D-138, D-139 and D-144.
 *Way back:* Without the argument all is as before. Annotations that are stored stay in the state file and can be passed over. A limit that is raised is a new version of that file (D-144).
 
 **Amended by D-182** (2026-12-28): what a note's button says until you have been at one, and `Back to 1` in place of a dim `Next` at the last, in “In the window”. **By D-181** too: the map doesn't go to the Function of a note any more, in “Annotations and the Tour”.
+
+**Amended by D-185** (2026-12-28): lines for the steps of a Function are kept apart from these notes.

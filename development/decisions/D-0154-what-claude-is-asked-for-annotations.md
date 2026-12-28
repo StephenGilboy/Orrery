@@ -50,3 +50,5 @@ Takes the place of the words of `set_narration` in D-126, which otherwise stays,
 *Way back:* The words are constants in `crates/mcp`.
 
 **Changed by D-157** (2026-12-27): the form of a part, such as an empty one, is looked at before the File and its lines, so the order of the table isn't quite the order of the refusals.
+
+**Amended by D-185** (2026-12-28): after the explanation of a Step, Claude explains the steps of one Function.
