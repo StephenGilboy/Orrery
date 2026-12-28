@@ -83,9 +83,16 @@ fn claims_for_routed(
 }
 ";
 
-/// The call of this name on this line. Its text is the part of `of` that `chain` is.
-fn call(line: u32, name: &str, of: &CodeText, chain: &str) -> Call {
-    let row = CLAIMS_FOR_ROUTED.lines().nth((line - FIRST) as usize);
+/// The call of this name on this line of a source that starts on line `first`. Its text is the
+/// part of `of` that `chain` is.
+pub fn call_in(
+    (first, source): (u32, &str),
+    line: u32,
+    name: &str,
+    of: &CodeText,
+    chain: &str,
+) -> Call {
+    let row = source.lines().nth((line - first) as usize);
     let column = row.unwrap().find(&format!("{name}(")).unwrap();
     let start = of.as_str().find(chain).unwrap();
     Call {
@@ -101,6 +108,9 @@ fn call(line: u32, name: &str, of: &CodeText, chain: &str) -> Call {
 /// `claims_for_routed` before #565, as D-119 and IDX-0006 have it.
 pub fn claims_for_routed() -> InsideParts {
     let (ctx, spec, now) = (input(1), input(2), input(3));
+    let call = |line, name, of: &CodeText, chain: &str| {
+        call_in((FIRST, CLAIMS_FOR_ROUTED), line, name, of, chain)
+    };
 
     let allows = text("! ctx . token_scopes . allows ( required )");
     let missing_scope = text("missing_scope ( spec )");
@@ -237,11 +247,12 @@ pub fn claims_for_routed() -> InsideParts {
 struct Draft {
     symbol: Symbol,
     name: &'static str,
+    text: &'static str,
     bound: bool,
     may_leave: bool,
     calls: usize,
     uses: Vec<Index>,
-    ways: Vec<(bool, Vec<Draft>)>,
+    ways: Vec<(&'static str, bool, Vec<Draft>)>,
     inside: Vec<Draft>,
 }
 
@@ -254,15 +265,15 @@ struct Counted {
 }
 
 impl Counted {
-    fn call(&mut self, line: u32) -> Call {
+    fn call(&mut self, line: u32, name: &str) -> Call {
         self.calls += 1;
         Call {
             place: Place {
                 line: LineNumber::new(line).unwrap(),
                 column: Column::new(self.calls),
             },
-            name: text("f"),
-            text: text("f ( )"),
+            name: text(name),
+            text: text(&format!("{name} ( )")),
         }
     }
 
@@ -286,15 +297,17 @@ impl Counted {
             _ => draft.uses.iter().map(source).collect(),
         };
         InnerStep {
+            text: text(draft.text),
             bound_to: draft.bound.then(|| text("x")),
             may_leave: draft.may_leave,
-            calls: (0..draft.calls).map(|_| self.call(number)).collect(),
+            calls: (0..draft.calls).map(|_| self.call(number, "f")).collect(),
             uses,
             inside: self.all(draft.inside),
-            ways: (1..)
-                .zip(draft.ways)
-                .map(|(way, (leaves, steps))| Way {
-                    answer: text(&format!("way {way}")),
+            ways: draft
+                .ways
+                .into_iter()
+                .map(|(answer, leaves, steps)| Way {
+                    answer: text(answer),
                     leaves,
                     steps: self.all(steps),
                 })
@@ -314,13 +327,17 @@ fn draft(steps: BoxedStrategy<Vec<Draft>>) -> impl Strategy<Value = Draft> {
         Symbol::Cube,
     ]);
     let names = prop::sample::select(vec!["a", "b", "c"]);
-    let what = (symbols, names, any::<bool>(), any::<bool>());
-    let ways = vec((any::<bool>(), steps.clone()), 1..4);
+    // Each step has one of a few names and one of a few texts, so that in two insides some steps
+    // are the same, some share only their name or their text, and some nothing.
+    let what = (symbols, names.clone(), names, any::<bool>(), any::<bool>());
+    let answers = prop::sample::select(vec!["yes", "no", "Some(x)"]);
+    let ways = vec((answers, any::<bool>(), steps.clone()), 1..4);
     let uses = vec(any::<Index>(), 0..3);
     (what, 0..3_usize, uses, ways, steps).prop_map(
-        |((symbol, name, bound, may_leave), calls, uses, ways, inside)| Draft {
+        |((symbol, name, text, bound, may_leave), calls, uses, ways, inside)| Draft {
             symbol,
             name,
+            text,
             bound,
             may_leave,
             calls,
@@ -344,20 +361,23 @@ pub fn any_inside() -> impl Strategy<Value = InsideParts> {
     let none = Just(vec![]).boxed();
     let steps = (0..3).fold(none, |deeper, _| vec(draft(deeper), 0..4).boxed());
     let steps = vec(draft(steps), 0..6);
-    (0..4_usize, any::<bool>(), steps, 0..4_usize).prop_map(|(takes, gives, steps, left_out)| {
+    let names = prop::sample::select(vec!["_", "a", "b"]);
+    let types = prop::option::of(prop::sample::select(vec!["T", "U"]));
+    let takes = vec((names.clone(), types.clone()), 0..4);
+    (takes, types, steps, vec(names, 0..4)).prop_map(|(takes, gives, steps, left_out)| {
         let mut counted = Counted {
-            takes,
+            takes: takes.len(),
             ..Counted::default()
         };
-        let taken = Input {
-            name: text("_"),
-            written_type: None,
+        let input = |(name, written_type): (&str, Option<&str>)| Input {
+            name: text(name),
+            written_type: written_type.map(text),
         };
         InsideParts {
-            takes: vec![taken; takes],
-            gives: gives.then(|| text("T")),
+            takes: takes.into_iter().map(input).collect(),
+            gives: gives.map(text),
             steps: counted.all(steps),
-            left_out: (0..left_out).map(|_| counted.call(1)).collect(),
+            left_out: left_out.iter().map(|name| counted.call(1, name)).collect(),
             text: text("{ }"),
         }
     })
