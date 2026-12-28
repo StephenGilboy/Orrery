@@ -13,7 +13,7 @@ use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_set
 use egui_kittest::{Harness, Node};
 use image::RgbaImage;
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
-use service::api::queries::CommitsError;
+use service::api::queries::{CommitsError, StepDiff};
 use service::api::{Command, HistoryEntry, Message, PullRequestId, PullRequestState};
 
 use super::answers::without_lines;
@@ -70,6 +70,8 @@ impl app::panels::Ask for Notes {
             PaneAsk::Part(wanted.clone())
         });
     }
+
+    fn free(&mut self, _: StepDiff) {}
 }
 
 impl AskShell for Notes {

@@ -742,6 +742,7 @@ fn by_change_an_annotated_line_takes_no_room_from_a_changed_one() {
     let joined: &[&[&str]] = &[&["+abc", " 1", " 2", " 3", &long]];
     // Those of one change can stand on both sides of it.
     let between: &[&[&str]] = &[&["+abc", " 1", " 2", " 3", &long, " 4", " 5", " 6", "+def"]];
+    let two_runs: &[&[&str]] = &[&["+abc"], &["+def", " 1", " 2", " 3", &long]];
     let with = |runs| {
         diff(vec![
             by_change("a", &[("one", [1, 0], runs)]),
@@ -757,6 +758,8 @@ fn by_change_an_annotated_line_takes_no_room_from_a_changed_one() {
         (far, changed),
         (joined, changed + 3 * (1 + 16)),
         (between, changed + 6 * (1 + 16) + (3 + 16)),
+        // Two runs that both have usual lines.
+        (two_runs, changed + 3 * (1 + 16) + (3 + 16)),
     ] {
         let diff = with(runs);
         assert!(is_last_there(&diff, BY_CHANGE, usual));

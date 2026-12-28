@@ -50,6 +50,10 @@ pub trait Ask {
 
     /// Reads the diff of a Step. [`Panes::read`] has to be called with this and with it.
     fn diff(&mut self, wanted: &DiffAsk);
+
+    /// Takes a diff that isn't needed any more. To free it can take longer than a frame, so that is
+    /// for another thread.
+    fn free(&mut self, diff: StepDiff);
 }
 
 /// Which diff the panes ask for. The answer comes back with it, so that one to an earlier choice
@@ -653,6 +657,19 @@ impl Panes {
         ui.ctx().request_repaint();
     }
 
+    /// Counts for the last note, if the notes are others.
+    fn count_changes(&mut self) {
+        let pane = &mut self.diff;
+        let Read::Done { diff, wanted } = &pane.diff else {
+            return;
+        };
+        if pane.rows.as_ref().is_none_or(|rows| !rows.has_its_notes) {
+            let is_by_change = wanted.lines.is_by_change();
+            pane.notes
+                .count(diff, is_by_change, changed_in(&self.state));
+        }
+    }
+
     /// If the notes are there that you want to go to, you are at the one that you pressed for, and
     /// what it is about is open. If there is none with its number, nothing happens.
     fn come_to_note(&mut self) {
@@ -666,14 +683,7 @@ impl Panes {
         if pane.is_awaited() || pane.notes.is_there(to) != Some(true) {
             return;
         }
-        let walk = &self.state.walkthrough;
-        let mut steps = self.state.opened.steps.as_slice().iter();
-        let step = steps.find(|step| step.number() == walk.marker());
-        let files = step.map_or(&[][..], |step| step.files());
-        let changed_in = |lines: &Lines, file: usize| {
-            let file = files.get(file);
-            file.map_or_else(BTreeSet::new, |file| lines.changed_in(file))
-        };
+        let changed_in = changed_in(&self.state);
         let is_by_change = wanted.lines.is_by_change();
         let its = pane
             .notes
@@ -753,6 +763,7 @@ impl Panes {
     /// Gives the change that `Next change` or `Previous change` went to, for the map.
     #[must_use]
     pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> Option<BlockId> {
+        self.count_changes();
         self.come_to_note();
         self.ask_if_due(ask);
         for key in keys(ui, &self.diff.stops) {
@@ -835,7 +846,9 @@ impl Panes {
         // The lines of another choice stay until there are others, those of another Step don't.
         let is_of_the_step = asked.is_some_and(|asked| asked.step == wanted.step);
         if !is_of_the_step || !matches!(self.diff.diff, Read::Done { .. }) {
-            self.diff.diff = Read::Waiting;
+            if let Read::Done { diff, .. } = std::mem::replace(&mut self.diff.diff, Read::Waiting) {
+                ask.free(diff);
+            }
             self.diff.rows = None;
         }
         self.diff.is_reading = true;
@@ -908,6 +921,18 @@ impl Panes {
 fn narration_of(state: &PullRequestState) -> Option<&Narration> {
     let walk = &state.walkthrough;
     walk.step(walk.marker()).and_then(|step| step.narration())
+}
+
+/// Gives the changes of a File of the current Step, by its place there, that have a changed line
+/// among some lines.
+fn changed_in(state: &PullRequestState) -> impl Fn(&Lines, usize) -> BTreeSet<BlockId> {
+    let mut steps = state.opened.steps.as_slice().iter();
+    let step = steps.find(|step| step.number() == state.walkthrough.marker());
+    let files = step.map_or(&[][..], |step| step.files());
+    move |lines, file| {
+        let file = files.get(file);
+        file.map_or_else(BTreeSet::new, |file| lines.changed_in(file))
+    }
 }
 
 /// Whether the focus is on a stop that isn't there any more, so that it has to go elsewhere.
