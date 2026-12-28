@@ -11,8 +11,9 @@ use core_rules::inside::{
     Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Place, Sides, Source, StepInCommit,
     Symbol, Way, compare,
 };
-use core_rules::model::LineNumber;
-use core_rules::world::Presence;
+use core_rules::map::BlockId;
+use core_rules::model::{LineNumber, QualifiedName};
+use core_rules::world::{self, Changed, Function, Presence, Thing};
 use insides::{
     CLAIMS_FOR_ROUTED, FIRST, any_inside, claims_for_routed, from_step, generated_lines, input,
     lines, step, text,
@@ -803,6 +804,170 @@ fn a_body_whose_only_change_is_a_constant_says_that_something_else_changed() {
     );
     assert_eq!(left_out(&list), ["= g ( )", "= f ( )"]);
     assert!(list.something_else);
+}
+
+/// A Function of the World of which it says this.
+fn function(changed: Changed, presence: Presence, is_test: bool) -> Function {
+    Function {
+        thing: Thing {
+            id: BlockId::parse("function:a.rs//f").unwrap(),
+            place: world::Place {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                depth: 1.0,
+                height: 1.0,
+            },
+            presence,
+            changed,
+            steps: vec![],
+        },
+        name: QualifiedName::new("f").unwrap(),
+        is_test,
+    }
+}
+
+/// D-176. What only the lines, a sheet, a step or a way shows is drawn.
+#[test]
+fn a_function_hides_a_change_that_nothing_drawn_shows() {
+    let some = || InsideParts {
+        steps: parts(vec![decide("x"), cube("a")]).steps,
+        ..leaving_out([text("f ( )")])
+    };
+    let changed = |steps| InsideParts { steps, ..some() };
+    let using = |source| {
+        let mut parts = InsideParts {
+            left_out: some().left_out,
+            ..taking(&["a", "b"])
+        };
+        parts.steps = vec![InnerStep {
+            uses: [input(source)].into(),
+            ..cube("a")
+        }];
+        parts
+    };
+    let leaves = |leaves| {
+        changed(
+            parts(vec![diamond(
+                "x",
+                vec![Way {
+                    leaves,
+                    ..way("yes", vec![])
+                }],
+            )])
+            .steps,
+        )
+    };
+    let without_calls = || InsideParts {
+        left_out: vec![],
+        ..some()
+    };
+    let (code, both) = (Changed::Code, Presence::InBoth);
+    let of = |changed| function(changed, both, false);
+    let test = |changed| function(changed, both, true);
+    for (name, base, head, function, is_hidden) in [
+        ("a constant", some(), reworded(some()), of(code), true),
+        (
+            "a constant in a test",
+            some(),
+            reworded(some()),
+            test(Changed::NotCode),
+            true,
+        ),
+        ("async", some(), some(), of(code), true),
+        (
+            "a test, whatever it was",
+            some(),
+            some(),
+            test(Changed::NotCode),
+            true,
+        ),
+        (
+            "a comment above",
+            some(),
+            some(),
+            of(Changed::NotCode),
+            false,
+        ),
+        ("nothing", some(), some(), of(Changed::Nothing), false),
+        (
+            "nothing in a test",
+            some(),
+            some(),
+            test(Changed::Nothing),
+            false,
+        ),
+        (
+            "a call that went",
+            some(),
+            reworded(without_calls()),
+            of(code),
+            true,
+        ),
+        (
+            "a call that came",
+            without_calls(),
+            reworded(some()),
+            of(code),
+            true,
+        ),
+        (
+            "a step and a constant",
+            some(),
+            reworded(changed(parts(vec![decide("x"), given("a", "1")]).steps)),
+            of(code),
+            false,
+        ),
+        (
+            "a way",
+            leaves(false),
+            reworded(leaves(true)),
+            of(code),
+            false,
+        ),
+        ("a line", using(1), reworded(using(2)), of(code), false),
+        (
+            "what comes out",
+            some(),
+            InsideParts {
+                gives: Some(text("T")),
+                ..some()
+            },
+            of(code),
+            false,
+        ),
+        (
+            "what goes in",
+            some(),
+            InsideParts {
+                takes: taking(&["a"]).takes,
+                ..some()
+            },
+            of(code),
+            false,
+        ),
+        // Nothing is in it, so nothing drawn says so, but the map says that it is new or gone.
+        (
+            "a new one",
+            parts(vec![]),
+            parts(vec![]),
+            function(code, Presence::OnlyHead, false),
+            false,
+        ),
+        (
+            "one that is gone",
+            parts(vec![]),
+            parts(vec![]),
+            function(code, Presence::OnlyBase, false),
+            false,
+        ),
+    ] {
+        assert_eq!(
+            both_of(base, head).hides_a_change(&function),
+            is_hidden,
+            "{name}"
+        );
+    }
 }
 
 #[test]

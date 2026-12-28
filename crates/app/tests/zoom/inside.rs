@@ -280,13 +280,14 @@ fn assert_arrows(shapes: &[Shape], expected: &[[Pos2; 2]]) {
 }
 
 /// The words on the floor of the Function.
-fn words_on(zoom: Zoom) -> Vec<String> {
+pub fn words_on(zoom: Zoom) -> Vec<String> {
     let mut zoom = zoom;
     let all = shapes(&mut zoom, PANE);
     empty::lines(&all).into_iter().map(|it| it.text).collect()
 }
 
-const CANT_BE_SHOWN: &str = "The steps in this version can't be shown";
+const CANT_BE_SHOWN: &str =
+    "The steps in this version can't be shown. Orrery can't make sense of this function's code.";
 const NO_STEPS: &str = "No steps to show here";
 const NOTHING_YET: &str = "Nothing here yet";
 
@@ -779,22 +780,13 @@ fn a_function_with_nothing_inside_says_that_there_are_no_steps_to_show() {
 
 #[test]
 fn the_design_page_has_the_words_of_a_floor_of_steps() {
-    for words in [CANT_BE_SHOWN, NO_STEPS, NOTHING_YET] {
+    let (cant_be_shown, _) = CANT_BE_SHOWN.split_once('.').unwrap();
+    for words in [cant_be_shown, NO_STEPS, NOTHING_YET] {
         assert!(told::PAGE.contains(&format!("`{words}`")), "{words}");
     }
 }
 
 // What the map is given.
-
-/// That the Function can't be opened in either Commit is for the window to say (APP-0023).
-#[test]
-fn a_refusal_leaves_the_floor_as_it_was() {
-    let refused = OpenedFunction::Refused(Sides::Head(NotOpened::NoBody));
-    assert_eq!(words_on(with(&refused, Side::Head)), [NOTHING_YET]);
-    let mut zoom = with(&same(made(0, &[], false)), Side::Head);
-    zoom.show_inside(&id(&claims()), &refused);
-    assert_eq!(words_on(zoom), [NO_STEPS]);
-}
 
 #[test]
 fn an_answer_takes_the_place_of_the_one_before() {

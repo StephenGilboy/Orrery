@@ -3,6 +3,8 @@
 
 #[path = "../../core/tests/insides/after_565.rs"]
 mod after_565;
+#[path = "zoom/asking.rs"]
+mod asking;
 #[path = "zoom/below.rs"]
 mod below;
 #[path = "zoom/by_hand.rs"]
