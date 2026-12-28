@@ -215,13 +215,12 @@ mod claims_for_routed_of_565 {
         }
         assert_at(placed.gives.unwrap().place, [88.0, 25.5, 12.0, 9.0, 2.0]);
 
-        let loop_free = Symbol::Cube;
         let expected = [
             (1, Symbol::Diamond, Change::Same, 16.16, 2.016),
             (3, Symbol::Funnel, Change::OnlyBase, 30.56, 3.024),
-            (5, loop_free, Change::Same, 44.96, 3.024),
-            (6, loop_free, Change::OnlyHead, 59.36, 3.024),
-            (7, loop_free, Change::Changed, 73.76, 3.024),
+            (5, Symbol::Cube, Change::Same, 44.96, 3.024),
+            (6, Symbol::Cube, Change::OnlyHead, 59.36, 3.024),
+            (7, Symbol::Cube, Change::Changed, 73.76, 3.024),
         ];
         assert_eq!(placed.steps.len(), expected.len());
         for (at, (step, expected)) in (1..).zip(placed.steps.iter().zip(expected)) {
@@ -794,7 +793,7 @@ fn count(steps: &[InnerStep]) -> u32 {
 }
 
 /// Makes all steps use the same ones when so many stand before them, and no more inputs than
-/// there are.
+/// there are. Their calls would be in two places, and nothing here looks at them.
 fn moved(steps: &mut [InnerStep], by: u32, inputs: usize) {
     for step in steps {
         let uses = step.uses.iter().filter_map(|source| match source {
@@ -804,6 +803,7 @@ fn moved(steps: &mut [InnerStep], by: u32, inputs: usize) {
             Source::Step(step) => Some(from_step(step.get() + by)),
         });
         step.uses = uses.collect();
+        step.calls = vec![];
         moved(&mut step.inside, by, inputs);
         for way in &mut step.ways {
             moved(&mut way.steps, by, inputs);
@@ -929,17 +929,11 @@ struct Expected<'a> {
 }
 
 impl<'a> Expected<'a> {
-    fn add(
-        &mut self,
-        step: &'a ComparedStep,
-        path: Vec<u32>,
-        hidden: Option<ListedStep>,
-        more: Option<ListedStep>,
-    ) {
-        if step.step.change() != Change::Same {
-            for diamond in more {
-                self.more.get_mut(&diamond).unwrap().1 = true;
-            }
+    fn add(&mut self, step: &'a ComparedStep, path: Vec<u32>, hidden: Option<ListedStep>) {
+        if let Some(diamond) = hidden
+            && step.step.change() != Change::Same
+        {
+            self.more.get_mut(&diamond).unwrap().1 = true;
         }
         self.steps.push((path.clone(), step, hidden));
         let mut numbers = 1..;
@@ -949,7 +943,7 @@ impl<'a> Expected<'a> {
             path
         };
         for inner in &step.inside {
-            self.add(inner, path(), hidden, more);
+            self.add(inner, path(), hidden);
         }
         let asked = usize::from(!step.inside.is_empty());
         let shown = match asked + step.ways.len() {
@@ -958,14 +952,13 @@ impl<'a> Expected<'a> {
         };
         for (at, way) in step.ways.iter().enumerate() {
             let here = hidden.or((at >= shown).then_some(step.number));
-            let more = here;
             if let Some(diamond) = here {
                 let entry = self.more.entry(diamond).or_default();
                 entry.0 += usize::from(diamond == step.number);
                 entry.1 |= way.leaves.change() != Change::Same;
             }
             for inner in &way.steps {
-                self.add(inner, path(), here, more);
+                self.add(inner, path(), here);
             }
         }
     }
@@ -975,7 +968,7 @@ fn check(list: &ComparedInside) {
     let placed = place_inside(list);
     let mut expected = Expected::default();
     for (number, step) in (1..).zip(&list.steps) {
-        expected.add(step, vec![number], None, None);
+        expected.add(step, vec![number], None);
     }
     let hidden: BTreeMap<_, _> = expected
         .steps
