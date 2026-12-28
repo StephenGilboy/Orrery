@@ -7,7 +7,9 @@
 mod chain;
 mod grammar;
 mod hand_over;
+mod mend;
 pub mod rust;
 mod steps;
 mod texts;
 mod tokens;
+pub mod typescript;

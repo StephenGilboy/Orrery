@@ -127,7 +127,8 @@ pub(super) enum Task<'t> {
 }
 
 /// Takes a Function apart.
-pub(super) struct Rule<'t> {
+pub(super) struct Rule<'t, G> {
+    pub(super) grammar: &'t G,
     pub(super) tokens: &'t Tokens<'t>,
     pub(super) steps: Vec<Found>,
     pub(super) lists: Vec<Vec<StepAt>>,
@@ -140,11 +141,16 @@ pub(super) struct Rule<'t> {
 
 /// What was found in a Function. Its first list has the steps of its first level, and its first
 /// region is the whole body.
+///
+/// The calls in what doesn't run with the body, such as the default of a parameter, are listed.
 pub(super) fn steps<'t, G: Grammar>(
+    grammar: &'t G,
     body: Node<'t>,
+    apart: &[Node<'t>],
     tokens: &'t Tokens<'t>,
-) -> Result<Rule<'t>, NotOpened> {
+) -> Result<Rule<'t, G>, NotOpened> {
     let mut rule = Rule {
+        grammar,
         tokens,
         steps: vec![],
         lists: vec![vec![]],
@@ -154,6 +160,10 @@ pub(super) fn steps<'t, G: Grammar>(
         value: None,
     };
     rule.region(body.byte_range());
+    for node in apart {
+        rule.region(node.byte_range());
+        rule.apart(*node);
+    }
     let context = Context {
         purpose: Purpose::Value,
         holder: None,
@@ -163,17 +173,17 @@ pub(super) fn steps<'t, G: Grammar>(
     };
     rule.tasks.push(Task::Read(body, body, context));
     while let Some(task) = rule.tasks.pop() {
-        rule.run::<G>(task)?;
+        rule.run(task)?;
     }
     Ok(rule)
 }
 
-impl<'t> Rule<'t> {
-    fn run<G: Grammar>(&mut self, task: Task<'t>) -> Result<(), NotOpened> {
+impl<'t, G: Grammar> Rule<'t, G> {
+    fn run(&mut self, task: Task<'t>) -> Result<(), NotOpened> {
         match task {
-            Task::Read(node, whole, context) => return self.read::<G>(node, whole, context),
-            Task::ListCalls(node) => self.list_calls::<G>(node),
-            Task::GoOn(chain) => return self.go_on::<G>(chain),
+            Task::Read(node, whole, context) => return self.read(node, whole, context),
+            Task::ListCalls(node) => self.list_calls(node),
+            Task::GoOn(chain) => return self.go_on(chain),
             Task::Put(step, list) => {
                 self.lists[list].push(step);
                 self.value = Some(step);
@@ -181,7 +191,7 @@ impl<'t> Rule<'t> {
             Task::GivenBy(step) => self.value = step,
             Task::Indexes(around, context) => {
                 self.tasks.push(Task::GivenBy(self.value));
-                self.indexes::<G>(around, context);
+                self.indexes(around, context);
             }
             Task::Bind(pattern) => {
                 if let Some(step) = self.value.take() {
@@ -226,13 +236,8 @@ impl<'t> Rule<'t> {
         Ok(())
     }
 
-    fn read<G: Grammar>(
-        &mut self,
-        node: Node<'t>,
-        whole: Node<'t>,
-        context: Context,
-    ) -> Result<(), NotOpened> {
-        let form = G::form(node);
+    fn read(&mut self, node: Node<'t>, whole: Node<'t>, context: Context) -> Result<(), NotOpened> {
+        let form = self.grammar.form(node);
         let is_around = whole != node;
         // The index is a part of these, so it comes before them. All else runs before it.
         let has_index = is_around
@@ -298,7 +303,7 @@ impl<'t> Rule<'t> {
                 let step = self.step(Symbol::Cube, name, region, context.level)?;
                 self.tasks.push(Task::Put(step, context.out));
                 if has_index {
-                    self.indexes::<G>(whole, context);
+                    self.indexes(whole, context);
                 }
                 let sides = Context {
                     holder: Some(step),
@@ -315,13 +320,13 @@ impl<'t> Rule<'t> {
                     let step = self.step(Symbol::Cube, name, region, context.level)?;
                     self.tasks.push(Task::Put(step, context.out));
                     if has_index {
-                        self.indexes::<G>(whole, context);
+                        self.indexes(whole, context);
                     }
                 }
             }
             Form::Closure { apart, body } => {
                 apart.into_iter().for_each(|it| self.apart(it));
-                self.closure::<G>(whole, has_index, body, context);
+                self.closure(whole, has_index, body, context);
             }
             Form::GiveBack(value) => {
                 self.tasks.push(Task::GivenBy(None));
@@ -380,7 +385,7 @@ impl<'t> Rule<'t> {
                     self.apart(pattern);
                 }
             }
-            Form::Chain => self.chain::<G>(node, context),
+            Form::Chain => self.chain(node, context),
         }
         Ok(())
     }
@@ -449,7 +454,7 @@ impl<'t> Rule<'t> {
         Ok(step)
     }
 
-    fn closure<G: Grammar>(
+    fn closure(
         &mut self,
         whole: Node<'t>,
         has_index: bool,
@@ -472,7 +477,7 @@ impl<'t> Rule<'t> {
             }
         };
         if has_index {
-            self.indexes::<G>(whole, context);
+            self.indexes(whole, context);
         }
         if let Some(body) = body {
             let context = context.inside(Purpose::Value, inside);
@@ -487,13 +492,22 @@ impl<'t> Rule<'t> {
         }
     }
 
-    fn list_calls<G: Grammar>(&mut self, top: Node<'t>) {
+    fn list_calls(&mut self, top: Node<'t>) {
         let mut cursor = top.walk();
         loop {
             let node = cursor.node();
-            let is_entered = !matches!(G::form(node), Form::Nothing);
-            if let Some(Link::Call(call)) = G::link(node) {
-                self.left_out.push(ChainCall::of(&call, node.start_byte()));
+            let mut is_entered = !matches!(self.grammar.form(node), Form::Nothing);
+            match self.grammar.link(node).filter(|_| is_entered) {
+                Some(Link::Call(call)) => {
+                    self.left_out.push(ChainCall::of(&call, node.start_byte()));
+                }
+                // What is around a value may be a Type that looks like a value (D-151).
+                Some(Link::Around { on, written_type }) => {
+                    is_entered = false;
+                    self.apart(on);
+                    written_type.into_iter().for_each(|it| self.apart(it));
+                }
+                _ => {}
             }
             if is_entered && cursor.goto_first_child() {
                 continue;

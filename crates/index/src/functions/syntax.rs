@@ -104,7 +104,9 @@ const STEPS_A_CALL: usize = 100;
 /// Without the log first, because writing it takes longer than the parse, and far longer where
 /// threads hold each other up in it (D-115). The parse with the log decides all that this one
 /// doesn't settle.
-fn parse(bytes: &[u8], language: &Language, highest_cost: usize) -> Option<Tree> {
+///
+/// It has to be called on the stack of a File, which [`with_tree`] gives its work.
+pub(super) fn parse(bytes: &[u8], language: &Language, highest_cost: usize) -> Option<Tree> {
     sound(bytes, language, FIRST).or_else(|| parse_with_log(bytes, language, highest_cost))
 }
 

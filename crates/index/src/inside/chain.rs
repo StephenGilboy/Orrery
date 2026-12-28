@@ -34,6 +34,9 @@ impl ChainCall {
     pub(super) fn of(call: &CallNode, chain: usize) -> Self {
         let (name, at) = match call.callee {
             Callee::Free(path) => (CallName::Path(path.byte_range()), path),
+            Callee::Made { word, what } => {
+                (CallName::Path(word.start_byte()..what.end_byte()), word)
+            }
             Callee::OnValue { name, .. } => (CallName::Path(name.byte_range()), name),
             Callee::Unnamed(called) => (CallName::Unnamed(called.byte_range()), call.opening),
         };
@@ -73,8 +76,8 @@ enum PieceNode<'t> {
     Call {
         call: CallNode<'t>,
         sort: Sort,
-        /// Where the `?` and `.await` directly around it end.
-        end: usize,
+        /// Where it stands, with the `?` and `await` directly around it.
+        bytes: Range<usize>,
     },
     Index(Node<'t>),
 }
@@ -105,12 +108,12 @@ struct Links<'t> {
 }
 
 enum Linked<'t> {
-    Call(CallNode<'t>, usize),
+    Call(CallNode<'t>, Range<usize>),
     Index(Node<'t>),
 }
 
 impl<'t> Links<'t> {
-    fn of<G: Grammar>(node: Node<'t>) -> Self {
+    fn of<G: Grammar>(grammar: &G, node: Node<'t>) -> Self {
         let mut links = Self {
             calls: vec![],
             root: None,
@@ -119,11 +122,12 @@ impl<'t> Links<'t> {
             tried: None,
         };
         let mut has_call = false;
-        let mut end = None;
+        // From where to where the `?` and `await` around the next call stand.
+        let mut around: Option<Range<usize>> = None;
         let mut next = Some(node);
         while let Some(node) = next {
-            let here = node.end_byte();
-            next = match G::link(node) {
+            let here = node.byte_range();
+            next = match grammar.link(node) {
                 None => {
                     links.root = Some(node);
                     None
@@ -136,34 +140,38 @@ impl<'t> Links<'t> {
                             links.apart.push(path);
                             None
                         }
+                        Callee::Made { what, .. } => {
+                            links.apart.push(what);
+                            None
+                        }
                         Callee::OnValue { on, .. } => Some(on),
                         Callee::Unnamed(called) => Some(called),
                     };
                     links
                         .calls
-                        .push(Linked::Call(call, end.take().unwrap_or(here)));
+                        .push(Linked::Call(call, around.take().unwrap_or(here)));
                     on
                 }
                 Some(Link::Try { on }) => {
                     if !has_call && links.tried.is_none() {
                         links.tried = Some((node, on));
                     }
-                    end.get_or_insert(here);
+                    around.get_or_insert(here);
                     Some(on)
                 }
                 Some(Link::Await { on }) => {
                     links.is_awaited = true;
-                    end.get_or_insert(here);
+                    around.get_or_insert(here);
                     Some(on)
                 }
                 Some(Link::Index { on, index }) => {
                     links.calls.push(Linked::Index(index));
-                    end = None;
+                    around = None;
                     Some(on)
                 }
                 Some(Link::Around { on, written_type }) => {
                     links.apart.extend(written_type);
-                    end = None;
+                    around = None;
                     Some(on)
                 }
             };
@@ -220,10 +228,10 @@ pub(super) struct Chain<'t> {
     cut: Option<usize>,
 }
 
-impl<'t> Rule<'t> {
+impl<'t, G: Grammar> Rule<'t, G> {
     /// Starts to read a chain, or a value with something around it.
-    pub(super) fn chain<G: Grammar>(&mut self, node: Node<'t>, context: Context) {
-        let links = Links::of::<G>(node);
+    pub(super) fn chain(&mut self, node: Node<'t>, context: Context) {
+        let links = Links::of(self.grammar, node);
         links.apart.iter().for_each(|it| self.apart(*it));
         let root = links.root;
         if links.calls().next().is_none() {
@@ -236,19 +244,17 @@ impl<'t> Rule<'t> {
         }
         let first = links.calls().next_back();
         let is_on_self = first.is_some_and(
-            |first| matches!(first.callee, Callee::OnValue { on, .. } if G::is_self(on)),
+            |first| matches!(first.callee, Callee::OnValue { on, .. } if self.grammar.is_self(on)),
         );
         let is_awaited = links.is_awaited;
         let tried = links.tried;
-        let pieces = self.pieces::<G>(links);
+        let pieces = self.pieces(links);
         let has_list = pieces.iter().any(Piece::is_list);
         let sorts = |sort| pieces.iter().any(|piece| piece.sort() == Some(sort));
         let has_ok_or = sorts(Sort::OkOr);
         let first = pieces.iter().rev().find(|piece| piece.sort().is_some());
         let starts_wrapped = first.is_some_and(|first| match &first.node {
-            PieceNode::Call { call, sort, .. } => {
-                matches!(call.callee, Callee::Free(_)) && *sort == Sort::Wrapper
-            }
+            PieceNode::Call { call, sort, .. } => call.callee.is_free() && *sort == Sort::Wrapper,
             PieceNode::Index(_) => false,
         });
         let decides = has_ok_or && tried.is_some() && !has_list && !sorts(Sort::Working);
@@ -276,13 +282,13 @@ impl<'t> Rule<'t> {
     }
 
     /// What stands in the brackets of the indexes around a value is read, the first one first.
-    pub(super) fn indexes<G: Grammar>(&mut self, around: Node<'t>, context: Context) {
+    pub(super) fn indexes(&mut self, around: Node<'t>, context: Context) {
         let part = Context {
             purpose: Purpose::Part,
             taker: None,
             ..context
         };
-        let links = Links::of::<G>(around);
+        let links = Links::of(self.grammar, around);
         let indexes = links.calls.iter().rev().filter_map(|linked| match linked {
             Linked::Index(index) => Some(Task::Read(*index, *index, part)),
             Linked::Call(..) => None,
@@ -290,21 +296,24 @@ impl<'t> Rule<'t> {
         self.in_order(indexes);
     }
 
-    fn pieces<G: Grammar>(&self, links: Links<'t>) -> Vec<Piece<'t>> {
+    fn pieces(&self, links: Links<'t>) -> Vec<Piece<'t>> {
         let name = |call: &CallNode| match call.callee {
             Callee::Free(path) => Some(self.tokens.path(&path.byte_range())),
-            Callee::OnValue { name, .. } => Some(self.tokens.written(&name.byte_range())),
+            Callee::Made { .. } => None,
+            Callee::OnValue { name, .. } => Some(self.tokens.name(&name.byte_range())),
             Callee::Unnamed(_) => None,
         };
-        let is_over_many = links.root.is_some_and(G::is_range)
+        let is_over_many = links.root.is_some_and(|root| self.grammar.is_range(root))
             || links.calls().any(|call| match (call.callee, name(call)) {
-                (Callee::Free(_), Some(path)) => G::gives_many(path.as_str()),
-                (Callee::OnValue { .. }, Some(name)) => G::is_over_many(name.as_str()),
+                (Callee::Free(_), Some(path)) => self.grammar.gives_many(path.as_str()),
+                (Callee::OnValue { .. }, Some(name)) => self.grammar.is_over_many(name.as_str()),
                 _ => false,
             });
         let sort = |call: &CallNode| match (call.callee, name(call)) {
-            (Callee::Free(_), Some(path)) if G::is_wrapper(path.as_str()) => Sort::Wrapper,
-            (Callee::OnValue { .. }, Some(name)) => match G::on_a_value(name.as_str()) {
+            (Callee::Free(_), Some(path)) if self.grammar.is_wrapper(path.as_str()) => {
+                Sort::Wrapper
+            }
+            (Callee::OnValue { .. }, Some(name)) => match self.grammar.on_a_value(name.as_str()) {
                 OnAValue::ListAlways(kind) => Sort::List(kind),
                 OnAValue::List(kind) if is_over_many => Sort::List(kind),
                 OnAValue::Wrapper => Sort::Wrapper,
@@ -316,10 +325,10 @@ impl<'t> Rule<'t> {
         };
         let pieces = links.calls.into_iter().map(|linked| Piece {
             node: match linked {
-                Linked::Call(call, end) => PieceNode::Call {
+                Linked::Call(call, bytes) => PieceNode::Call {
                     sort: sort(&call),
                     call,
-                    end,
+                    bytes,
                 },
                 Linked::Index(index) => PieceNode::Index(index),
             },
@@ -330,7 +339,7 @@ impl<'t> Rule<'t> {
     }
 
     /// Goes on with a chain until something has to be read first.
-    pub(super) fn go_on<G: Grammar>(&mut self, mut chain: Box<Chain<'t>>) -> Result<(), NotOpened> {
+    pub(super) fn go_on(&mut self, mut chain: Box<Chain<'t>>) -> Result<(), NotOpened> {
         if let Some(given) = chain.given.take() {
             self.settle(&mut chain, given)?;
         }
@@ -346,7 +355,7 @@ impl<'t> Rule<'t> {
                 self.tasks.push(Task::GoOn(chain));
                 self.tasks.push(Task::Read(index, index, part));
             }
-            PieceNode::Call { call, sort, end } => {
+            PieceNode::Call { call, sort, bytes } => {
                 if matches!(sort, Sort::List(_)) {
                     self.cut(&mut chain)?;
                 }
@@ -354,7 +363,7 @@ impl<'t> Rule<'t> {
                 chain.given = Some(Given {
                     call: ChainCall::of(&call, chain.whole.start),
                     sort,
-                    bytes: call.node.start_byte()..end,
+                    bytes,
                     closures,
                 });
                 let part = chain.part(piece.is_held, Some(closures));

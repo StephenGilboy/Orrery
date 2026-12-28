@@ -28,6 +28,15 @@ struct Level {
 
 /// Goes through the tree from the top.
 pub(super) fn functions(tree: &Tree, bytes: &[u8]) -> Found {
+    functions_and_nodes(tree, bytes, |_, _| {})
+}
+
+/// The same, and tells of each Function which name it has, or that there was no room for one.
+pub(super) fn functions_and_nodes<'t>(
+    tree: &'t Tree,
+    bytes: &[u8],
+    mut named: impl FnMut(Option<&str>, Node<'t>),
+) -> Found {
     let mut found = Found::default();
     let mut scopes = vec![Scope {
         path: Some(String::new()),
@@ -49,9 +58,15 @@ pub(super) fn functions(tree: &Tree, bytes: &[u8]) -> Found {
         {
             let above = take(&mut level.above);
             level.above = Above::after(node);
-            let named = Named::of(node, level.has_members, bytes);
-            match named.filter(|_| scope.bound != Some(node.id())) {
-                Some(named) => opened = Some(open(node, &named, above, scope, bytes, &mut found)),
+            let name = Named::of(node, level.has_members, bytes);
+            match name.filter(|_| scope.bound != Some(node.id())) {
+                Some(name) => {
+                    let (inner, given) = open(node, &name, above, scope, bytes, &mut found);
+                    if let Some(function) = name.function {
+                        named(given.as_deref(), function);
+                    }
+                    opened = Some(inner);
+                }
                 None => passed_on = above.passed_on(node),
             }
         }
@@ -75,7 +90,8 @@ pub(super) fn functions(tree: &Tree, bytes: &[u8]) -> Found {
     }
 }
 
-/// The scope that a node with a name opens. If it is a Function, that is added to what was found.
+/// The scope that a node with a name opens. If it is a Function, that is added to what was found,
+/// and the name that it got there comes with it.
 fn open(
     node: Node,
     named: &Named,
@@ -83,17 +99,18 @@ fn open(
     scope: &Scope,
     bytes: &[u8],
     found: &mut Found,
-) -> Scope {
+) -> (Scope, Option<String>) {
     let path = scope.path.as_ref();
     let path = path.and_then(|path| inside(path, ".", &named.name));
-    if let Some(function) = named.function {
+    let given = named.function.and_then(|function| {
         let rows = above.rows(node, function, body(function), bytes);
-        found.add(path.as_deref(), &rows, false);
-    }
-    Scope {
+        found.add(path.as_deref(), &rows, false)
+    });
+    let scope = Scope {
         path,
         bound: named.bound.map(|bound| bound.id()),
-    }
+    };
+    (scope, given)
 }
 
 /// The row of the brace of a Function, or of its arrow if there is no brace.
