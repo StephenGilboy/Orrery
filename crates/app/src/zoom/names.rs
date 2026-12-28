@@ -11,7 +11,7 @@ use service::world::{Area, BlockId, File, Group, World};
 use super::camera::{Point, rounded};
 use super::parts::{Part, Spot};
 use super::scene::{Empty, Hit, Piece, Scene, corners_of};
-use super::things::Stands;
+use super::things::{Holds, On, Stands};
 use super::{looks, outline};
 use crate::look;
 use crate::look::marks;
@@ -22,6 +22,8 @@ const SIZES: [f32; 4] = [13.0, 12.0, 11.0, 10.0];
 /// The name of a thing narrower than this isn't drawn. What changed has it from the second on.
 const NAMED_FROM: f64 = 40.0;
 const CHANGED_NAMED_FROM: f64 = 16.0;
+/// And of a part of a Function, of which there are fewer beside each other than of anything else.
+const PART_NAMED_FROM: f64 = 26.0;
 /// How wide a row may be, as a part of the thing's width, and at least. A File has one row.
 const ROW: f64 = 1.25;
 const LEAST_ROW: f64 = 72.0;
@@ -59,7 +61,8 @@ pub(super) enum Of<'a> {
 /// A part of a Function, as the shown Commit has it.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct NamedPart<'a> {
-    pub(super) function: &'a BlockId,
+    /// What it stands on the floor of.
+    pub(super) on: &'a On,
     /// Its number on that floor.
     pub(super) number: usize,
     pub(super) part: &'a Part,
@@ -68,7 +71,7 @@ pub(super) struct NamedPart<'a> {
 
 impl NamedPart<'_> {
     pub(super) fn spot(self) -> Spot {
-        Spot::Part(self.function.clone(), self.number)
+        Spot::Part(self.on.clone(), self.number)
     }
 
     /// What is looked at of its whole name.
@@ -232,7 +235,7 @@ impl Names {
 
     /// The name of one thing where it has room, as large as it can be there.
     fn one(&mut self, ui: &Ui, it: &Named<'_>, room: &mut Room<'_>) -> Vec<Piece> {
-        let is_wide = it.width >= NAMED_FROM;
+        let is_wide = it.width >= named_from(it.of);
         if !is_wide && !(it.is_changed() && it.width >= CHANGED_NAMED_FROM) {
             return vec![];
         }
@@ -322,7 +325,7 @@ impl Names {
             laid.filter(|laid| laid.is_at_words == at_words)
         });
         let cut = || laid(ui, &name, SIZES[SIZES.len() - 1], width, 1, true, colour);
-        let is_wide = it.width >= NAMED_FROM;
+        let is_wide = it.width >= PART_NAMED_FROM;
         for laid in whole.chain(is_wide.then(cut).flatten()) {
             let place = under(at, laid.size());
             if room.is_free(place) {
@@ -355,11 +358,14 @@ impl Names {
         Some((ground, texts(laid, ground.shrink2(GROUND))))
     }
 
-    /// What a thing is called on the way there: as on the map, but a Function by its whole name.
-    pub(super) fn on_the_way(&self, thing: Stands<'_>) -> String {
-        match thing {
-            Stands::Function(function) => function.name.to_string(),
-            Stands::Group(_) | Stands::File(_) => self.text(Of::Thing(thing)),
+    /// What something is called on the way there: as on the map, but a Function by its whole name.
+    pub(super) fn on_the_way(&self, it: Holds<'_>, side: Side) -> String {
+        match it {
+            Holds::Thing(Stands::Function(function)) => function.name.to_string(),
+            Holds::Thing(thing @ (Stands::Group(_) | Stands::File(_))) => {
+                self.text(Of::Thing(thing))
+            }
+            Holds::Step(part, _) => part.whole(side, LETTERS),
         }
     }
 
@@ -408,6 +414,13 @@ pub(super) fn whole(stands: Stands<'_>) -> String {
         Stands::Group(group) => group.name.clone(),
         Stands::File(file) => file.path.to_string(),
         Stands::Function(function) => function.name.to_string(),
+    }
+}
+
+fn named_from(of: Of<'_>) -> f64 {
+    match of {
+        Of::Part(_) => PART_NAMED_FROM,
+        Of::Thing(_) | Of::Area(_) => NAMED_FROM,
     }
 }
 

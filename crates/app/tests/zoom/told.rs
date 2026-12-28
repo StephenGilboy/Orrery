@@ -382,7 +382,7 @@ proptest! {
             (2 | 3, Some(file), _) => file.thing.id.clone(),
             _ => group.thing.id.clone(),
         };
-        let camera = Camera { on, x, y, size };
+        let camera = Camera { on, x, y, size, step: None };
         let mut expected = way_to(&world, &camera);
         expected[0] = "You are in Polyphony".to_owned();
         let told = told_at(&world, camera);

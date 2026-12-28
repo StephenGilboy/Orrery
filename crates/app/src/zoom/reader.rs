@@ -11,7 +11,7 @@ use super::here::Way;
 use super::names::Names;
 use super::parts::{Insides, Spot};
 use super::pins::Pins;
-use super::things::on_the_system;
+use super::things::{Map, On};
 use super::{outline, words};
 
 /// What a reader is told of.
@@ -42,10 +42,15 @@ pub(super) fn tell(
         return vec![];
     }
     let in_pane = pane.unwrap_or_else(|| Pane::without_room(map.rect));
-    let Some(way) = Way::to(told.world, camera, &in_pane) else {
+    let seen = Map {
+        world: told.world,
+        insides: told.insides,
+        side: told.side,
+    };
+    let Some(way) = Way::to(seen, camera, &in_pane) else {
         return vec![];
     };
-    let here = way.here(told.world, &in_pane);
+    let here = way.here(&in_pane);
     // Each is known by what it is of and not by its place in the list, or a thing on one floor
     // would be another one on the next.
     let mut part = |name: Id, role, place: Option<Rect>| {
@@ -66,20 +71,27 @@ pub(super) fn tell(
             .accesskit_node_builder(id, |node| node.set_value(words));
     };
     let mut active = part(map.id.with("way"), Role::Label, None);
-    let names = here.way.iter().map(|it| told.names.on_the_way(*it));
-    let is_lacking = here.thing().is_some_and(|it| it.is_lacking(told.side));
+    let way = here.way.iter();
+    let names = way.map(|it| told.names.on_the_way(*it, told.side));
+    let is_lacking = here.last().is_some_and(|it| it.is_lacking(told.side));
     let inside = here.thing().and_then(|it| told.insides.get(&it.thing().id));
-    let where_you_are = words::way(told.system, names, is_lacking, inside, told.side);
+    let floor = here.floor();
+    let is_in_step = here.on().step.is_some();
+    let where_you_are = words::way(
+        told.system,
+        names,
+        is_lacking,
+        inside,
+        is_in_step,
+        told.side,
+    );
     say(active, where_you_are);
     // It is said when it changes, wherever the reader is.
     map.ctx.accesskit_node_builder(active, |node| {
         node.set_live(Live::Polite);
     });
-    let on = match here.thing() {
-        None => on_the_system(told.world),
-        Some(thing) => thing.inside(),
-    };
-    if on.is_empty() && inside.is_none_or(|it| it.parts(told.side).is_empty()) {
+    let on = here.things();
+    if on.is_empty() && floor.is_none_or(|it| it.is_empty()) {
         let place = pane.and_then(|pane| in_view(&pane, here.lie));
         let line = part(map.id.with("empty"), Role::Label, place);
         let steps = here
@@ -101,15 +113,15 @@ pub(super) fn tell(
             outline: outline::of_top(thing),
         }
     });
-    let function = here.thing().zip(inside);
-    let parts = function.into_iter().flat_map(|(function, inside)| {
-        let id = &function.thing().id;
-        let parts = inside.parts(told.side).iter().enumerate();
+    let parts = floor.into_iter().flat_map(|floor| {
+        let On { thing, step } = &floor.on;
+        let parts = floor.parts.iter().enumerate();
         parts.filter_map(move |(number, part)| {
-            let line = words::part(inside, number, told.side)?;
+            let line = words::part(floor, number, told.side)?;
+            let step = step.as_ref();
             Some(Item {
-                name: map.id.with(("part", id, number)),
-                spot: Spot::Part(id.clone(), number),
+                name: map.id.with(("part", thing, step, number)),
+                spot: Spot::Part(floor.on.clone(), number),
                 words: line.kind + &line.rest,
                 place: part.place,
                 outline: outline::of_symbol(part.kind.shape()),

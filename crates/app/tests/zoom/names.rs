@@ -119,6 +119,7 @@ fn cameras(world: &World) -> Vec<Camera> {
         x,
         y,
         size,
+        step: None,
     };
     let system = BlockId::system();
     let mut cameras = vec![

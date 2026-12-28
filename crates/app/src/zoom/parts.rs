@@ -3,14 +3,18 @@
 //! stands and what became of it.
 
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use service::api::inside::{
-    Change, CodeText, Compared, ComparedStep, Each, End, InsideInPlace, ListedStep, NotOpened,
-    OpenFunctionError, OpenedFunction, PlacedStep, Sheet, Sides, StepInCommit, Symbol,
+    Change, CodeText, Compared, ComparedStep, Each, End, InnerPath, InsideInPlace, Line,
+    ListedStep, NotOpened, OpenFunctionError, OpenedFunction, PlacedStep, Sheet, Sides, StepFloor,
+    StepInCommit, Symbol,
 };
 use service::api::queries::Side;
 use service::world::{BlockId, Function, Place, Presence};
 
+use super::things::On;
 use super::words::up_to;
 
 /// How many Functions are kept: the one you come from and the one you go to.
@@ -39,6 +43,8 @@ pub(super) struct Part {
     pub(super) change: Change,
     /// Whether something changed inside it.
     pub(super) is_changed_within: bool,
+    /// What you are in on its floor, if it has one.
+    pub(super) opens: Option<On>,
     /// Whether it is as it was and uses something that only one Commit has it use.
     pub(super) is_changed_in_use: bool,
     /// What it is called in the base and in the head.
@@ -79,8 +85,8 @@ struct Called {
 pub(super) enum Spot {
     /// A thing of the World, or the System.
     Thing(BlockId),
-    /// The part with this number on the floor in a Function, counted from 0.
-    Part(BlockId, usize),
+    /// The part with this number on the floor in a Function or a step, counted from 0.
+    Part(On, usize),
 }
 
 /// A line from the part that gives a value to the one that uses it, by their numbers.
@@ -172,25 +178,41 @@ impl Part {
 
     /// Whether the Commit on this side lacks it.
     pub(super) fn is_lacking(&self, side: Side) -> bool {
-        match side {
-            Side::Base => self.change == Change::OnlyHead,
-            Side::Head => self.change == Change::OnlyBase,
-        }
+        is_lacking(self.change, side)
+    }
+}
+
+/// What stands on one floor: that in a Function, or in a step.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Floor {
+    /// What it is in.
+    pub(super) on: On,
+    /// What goes in, the steps and what comes out, in the order of the code.
+    pub(super) parts: Vec<Part>,
+    /// How many of them go in.
+    first_step: usize,
+    /// The lines between the parts.
+    uses: Vec<Used>,
+    /// How many lines each of them has in the base and in the head.
+    lines: Vec<[Lines; 2]>,
+}
+
+fn is_lacking(change: Change, side: Side) -> bool {
+    match side {
+        Side::Base => change == Change::OnlyHead,
+        Side::Head => change == Change::OnlyBase,
     }
 }
 
 /// What is inside a Function that was opened.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Inside {
-    /// What goes in, the steps and what comes out, in the order of the code.
-    parts: Vec<Part>,
-    /// How many of them go in.
-    first_step: usize,
-    /// The lines between them.
-    uses: Vec<Used>,
-    /// How many lines each of them has in the base and in the head.
-    lines: Vec<[Lines; 2]>,
-    /// How many inputs there are with those, and whether one of those came, went or changed.
+    /// Its own floor.
+    function: Floor,
+    /// Those of the steps that have one.
+    steps: BTreeMap<InnerPath, Floor>,
+    /// How many inputs there are with those that have no place, and whether one of those came, went
+    /// or changed.
     pub(super) inputs: usize,
     pub(super) hides_a_changed_input: bool,
     /// Whether the Function changed and nothing that is drawn says so.
@@ -199,125 +221,76 @@ pub(super) struct Inside {
     missing: Option<(Side, NotOpened)>,
 }
 
-impl Steps {
-    pub(super) fn of(function: &Function, opened: &OpenedFunction) -> Self {
-        match opened {
-            OpenedFunction::Whole(inside) => Self::Known(Inside::of(function, inside, None)),
+/// What came of opening a Function, read for the map. For as much as a File can have that takes more
+/// than a frame, so it isn't done on the window's thread (D-177).
+#[derive(Debug, Clone)]
+pub struct ReadInside {
+    pub(super) function: BlockId,
+    opened: Arc<OpenedFunction>,
+    steps: Steps,
+}
+
+impl ReadInside {
+    /// Reads what came of opening this Function.
+    pub fn of(function: BlockId, opened: Arc<OpenedFunction>) -> Self {
+        let steps = match &*opened {
+            OpenedFunction::Whole(inside) => Steps::Known(Inside::of(&function, inside, None)),
             OpenedFunction::InPart {
                 inside,
                 missing,
                 reason,
-            } => Self::Known(Inside::of(function, inside, Some((*missing, *reason)))),
-            OpenedFunction::Refused(reasons) => Self::Refused(reasons.clone()),
+            } => Steps::Known(Inside::of(&function, inside, Some((*missing, *reason)))),
+            OpenedFunction::Refused(reasons) => Steps::Refused(reasons.clone()),
+        };
+        Self {
+            function,
+            opened,
+            steps,
         }
+    }
+
+    /// The steps, with what the World knows of this Function, which is the one that was opened.
+    pub(super) fn steps_of(self, function: &Function) -> Steps {
+        let mut steps = self.steps;
+        if let (Steps::Known(inside), OpenedFunction::Whole(opened)) = (&mut steps, &*self.opened) {
+            inside.hides_a_change = opened.list.hides_a_change(function);
+        }
+        steps
     }
 }
 
-impl Inside {
-    /// `missing` is the Commit that couldn't be taken apart, and why.
-    fn of(function: &Function, inside: &InsideInPlace, missing: Option<(Side, NotOpened)>) -> Self {
-        let InsideInPlace { list, placed } = inside;
-        let takes = placed.takes.iter().zip(&list.takes);
-        let takes = takes.map(|(placed, input)| {
-            let called = both(input, |input| Called {
-                name: input.name.clone(),
-                with: input.written_type.clone(),
-            });
-            sheet(Kind::GoesIn, placed, called)
-        });
-        let mut parts: Vec<_> = takes.collect();
-        let first_step = parts.len();
-        let within = placed.changed_within(list);
-        let in_use = placed.changed_in_use(list);
-        let steps = placed.steps.iter().zip(&list.steps);
-        parts.extend(steps.map(|(placed, listed)| Part {
-            is_changed_within: within.contains(&placed.number),
-            is_changed_in_use: in_use.contains(&placed.number),
-            ..step(placed, listed)
-        }));
-        let on_floor = |step: ListedStep| {
-            let steps = &placed.steps;
-            let at = steps.binary_search_by_key(&step, |it| it.number);
-            Some(first_step + at.ok()?)
-        };
-        let end = |end| match end {
-            End::Input(input) => usize::try_from(input.get()).ok()?.checked_sub(1),
-            End::Step(step) | End::More(step) => on_floor(step),
-        };
-        let uses = placed.lines_on_floor().into_iter().filter_map(|line| {
-            Some(Used {
-                from: end(line.from)?,
-                to: end(line.to)?,
-                presence: line.presence,
-            })
-        });
-        let mut uses: Vec<_> = uses.collect();
-        let from_hidden = placed.lines_from_hidden_inputs(list).into_iter();
-        let from_hidden = from_hidden.filter_map(|line| Some((end(line.to)?, line.presence)));
-        let from_hidden: Vec<_> = from_hidden.collect();
-        let gives = placed.gives.iter().zip(&list.gives);
-        parts.extend(gives.map(|(placed, gives)| {
-            let called = both(gives, |gives| Called {
-                name: gives.clone(),
-                with: None,
-            });
-            sheet(Kind::ComesOut, placed, called)
-        }));
-        if missing.is_some() {
-            // That only one Commit has them says nothing about what became of them.
-            for part in &mut parts {
-                part.change = Change::Same;
-            }
-            for used in &mut uses {
-                used.presence = Presence::InBoth;
-            }
+impl Floor {
+    /// The same for one Commit alone: that only this one has something says nothing about what became
+    /// of it.
+    fn without_changes(mut self) -> Self {
+        for part in &mut self.parts {
+            part.change = Change::Same;
         }
-        let mut lines = vec![[Lines::default(); 2]; parts.len()];
+        for used in &mut self.uses {
+            used.presence = Presence::InBoth;
+        }
+        self
+    }
+
+    fn with_counted_lines(mut self, from_hidden: &[(usize, Presence)]) -> Self {
+        let mut lines = vec![[Lines::default(); 2]; self.parts.len()];
         for (at, side) in [Side::Base, Side::Head].into_iter().enumerate() {
-            for used in uses.iter().filter(|used| used.is_in(side)) {
+            for used in self.uses.iter().filter(|used| used.is_in(side)) {
                 for part in [used.from, used.to] {
                     lines[part][at].on_floor += 1;
                 }
             }
-            for (part, presence) in &from_hidden {
+            for (part, presence) in from_hidden {
                 lines[*part][at].from_hidden += usize::from(is_in(*presence, side));
             }
         }
-        Self {
-            parts,
-            first_step,
-            uses,
-            lines,
-            inputs: list.takes.len(),
-            hides_a_change: missing.is_none() && list.hides_a_change(function),
-            hides_a_changed_input: missing.is_none() && placed.hides_a_changed_input(list),
-            missing,
-        }
+        self.lines = lines;
+        self
     }
 
-    /// Whether this Commit can't be shown while the other can.
-    pub(super) fn is_missing(&self, side: Side) -> bool {
-        self.why_missing(side).is_some()
-    }
-
-    /// And why.
-    pub(super) fn why_missing(&self, side: Side) -> Option<NotOpened> {
-        let (missing, reason) = self.missing?;
-        (missing == side).then_some(reason)
-    }
-
-    /// Whether only one of the two Commits can be shown.
-    pub(super) fn is_read_in_part(&self) -> bool {
-        self.missing.is_some()
-    }
-
-    /// What is on the floor with this Commit shown, also as a dashed outline.
-    pub(super) fn parts(&self, side: Side) -> &[Part] {
-        if self.is_missing(side) {
-            &[]
-        } else {
-            &self.parts
-        }
+    /// Whether nothing is said on it.
+    pub(super) fn is_empty(&self) -> bool {
+        self.parts.is_empty()
     }
 
     /// The lines that this Commit has to and from this part.
@@ -340,15 +313,215 @@ impl Inside {
         [on_floor.min(MOST_LINES), on_floor + from_hidden]
     }
 
-    /// How many of the inputs have a place.
-    pub(super) fn inputs_in_place(&self) -> usize {
-        self.first_step
+    /// Each two parts that an arrow leads between in this Commit: from each step it has to the next
+    /// one, and then to what comes out.
+    pub(super) fn arrows(&self, side: Side) -> Vec<[&Part; 2]> {
+        let flow = self.parts.iter().skip(self.first_step);
+        let flow: Vec<_> = flow.filter(|part| !part.is_lacking(side)).collect();
+        let pairs = flow.iter().zip(flow.iter().skip(1));
+        pairs.map(|(from, to)| [*from, *to]).collect()
+    }
+}
+
+/// Reads every floor of an answer once.
+struct Reading<'a> {
+    function: &'a BlockId,
+    within: BTreeSet<ListedStep>,
+    in_use: BTreeSet<ListedStep>,
+    lines: BTreeMap<Option<ListedStep>, Vec<Line>>,
+    steps: BTreeMap<InnerPath, Floor>,
+}
+
+impl Reading<'_> {
+    fn part(&mut self, placed: &PlacedStep, listed: &ComparedStep) -> Part {
+        let opens = match &placed.floor {
+            Some(StepFloor::Steps(steps)) => {
+                self.floor_in(placed, steps, listed);
+                Some(On {
+                    thing: self.function.clone(),
+                    step: Some(placed.id.clone()),
+                })
+            }
+            // Its ways can't be drawn yet.
+            Some(StepFloor::Bands(_)) | None => None,
+        };
+        Part {
+            is_changed_within: self.within.contains(&placed.number),
+            is_changed_in_use: self.in_use.contains(&placed.number),
+            opens,
+            ..step(placed, listed)
+        }
     }
 
-    /// The steps that this Commit has, one after the other, and then what comes out.
-    pub(super) fn flow(&self, side: Side) -> impl Iterator<Item = &Part> {
-        let from_first_step = self.parts(side).iter().skip(self.first_step);
-        from_first_step.filter(move |part| !part.is_lacking(side))
+    /// Reads the floor in a step and all that are in there. It calls itself, and the steps of a
+    /// Function that opens are never too deep for that (D-120).
+    fn floor_in(&mut self, of: &PlacedStep, steps: &[PlacedStep], listed: &ComparedStep) {
+        let parts = steps.iter().zip(&listed.inside);
+        let parts = parts.map(|(placed, listed)| self.part(placed, listed));
+        let parts = parts.collect();
+        let on_floor = |end| match end {
+            End::Step(step) => steps.binary_search_by_key(&step, |it| it.number).ok(),
+            End::Input(_) | End::More(_) => None,
+        };
+        let floor = Floor {
+            on: On {
+                thing: self.function.clone(),
+                step: Some(of.id.clone()),
+            },
+            parts,
+            first_step: 0,
+            uses: used(self.lines.remove(&Some(of.number)), on_floor),
+            lines: vec![],
+        };
+        self.steps.insert(of.id.clone(), floor);
+    }
+}
+
+fn used(lines: Option<Vec<Line>>, on_floor: impl Fn(End) -> Option<usize>) -> Vec<Used> {
+    let lines = lines.into_iter().flatten();
+    let used = lines.filter_map(|line| {
+        Some(Used {
+            from: on_floor(line.from)?,
+            to: on_floor(line.to)?,
+            presence: line.presence,
+        })
+    });
+    used.collect()
+}
+
+impl Inside {
+    /// `missing` is the Commit that couldn't be taken apart, and why.
+    fn of(id: &BlockId, inside: &InsideInPlace, missing: Option<(Side, NotOpened)>) -> Self {
+        let InsideInPlace { list, placed } = inside;
+        let mut reading = Reading {
+            function: id,
+            within: placed.changed_within(list),
+            in_use: placed.changed_in_use(list),
+            lines: placed.lines_by_floor(),
+            steps: BTreeMap::new(),
+        };
+        let takes = placed.takes.iter().zip(&list.takes);
+        let takes = takes.map(|(placed, input)| {
+            let called = both(input, |input| Called {
+                name: input.name.clone(),
+                with: input.written_type.clone(),
+            });
+            sheet(Kind::GoesIn, placed, called)
+        });
+        let mut parts: Vec<_> = takes.collect();
+        let first_step = parts.len();
+        let steps = placed.steps.iter().zip(&list.steps);
+        parts.extend(steps.map(|(placed, listed)| reading.part(placed, listed)));
+        let on_floor = |end| match end {
+            End::Input(input) => usize::try_from(input.get()).ok()?.checked_sub(1),
+            End::Step(step) | End::More(step) => {
+                let steps = &placed.steps;
+                let at = steps.binary_search_by_key(&step, |it| it.number);
+                Some(first_step + at.ok()?)
+            }
+        };
+        let uses = used(reading.lines.remove(&None), on_floor);
+        let from_hidden = placed.lines_from_hidden_inputs(list).into_iter();
+        let from_hidden = from_hidden.filter_map(|line| Some((on_floor(line.to)?, line.presence)));
+        let from_hidden: Vec<_> = from_hidden.collect();
+        let gives = placed.gives.iter().zip(&list.gives);
+        parts.extend(gives.map(|(placed, gives)| {
+            let called = both(gives, |gives| Called {
+                name: gives.clone(),
+                with: None,
+            });
+            sheet(Kind::ComesOut, placed, called)
+        }));
+        let own = Floor {
+            on: id.clone().into(),
+            parts,
+            first_step,
+            uses,
+            lines: vec![],
+        };
+        let finished = |floor: Floor, from_hidden: &[_]| {
+            let floor = if missing.is_some() {
+                floor.without_changes()
+            } else {
+                floor
+            };
+            floor.with_counted_lines(from_hidden)
+        };
+        let steps = reading.steps.into_iter();
+        Self {
+            function: finished(own, &from_hidden),
+            steps: steps
+                .map(|(id, floor)| (id, finished(floor, &[])))
+                .collect(),
+            inputs: list.takes.len(),
+            // The World knows more of it.
+            hides_a_change: false,
+            hides_a_changed_input: missing.is_none() && placed.hides_a_changed_input(list),
+            missing,
+        }
+    }
+
+    /// Whether this Commit can't be shown while the other can.
+    pub(super) fn is_missing(&self, side: Side) -> bool {
+        self.why_missing(side).is_some()
+    }
+
+    /// And why.
+    pub(super) fn why_missing(&self, side: Side) -> Option<NotOpened> {
+        let (missing, reason) = self.missing?;
+        (missing == side).then_some(reason)
+    }
+
+    /// Whether only one of the two Commits can be shown.
+    pub(super) fn is_read_in_part(&self) -> bool {
+        self.missing.is_some()
+    }
+
+    /// The floor in the Function or in this step, with what is on it with this Commit shown, also as
+    /// a dashed outline. None if this Commit can't be shown.
+    pub(super) fn floor(&self, side: Side, step: Option<&InnerPath>) -> Option<&Floor> {
+        if self.is_missing(side) {
+            return None;
+        }
+        match step {
+            None => Some(&self.function),
+            Some(step) => self.steps.get(step),
+        }
+    }
+
+    /// Each step on the way to this one and it, the outermost first, with the floor in it. None if
+    /// one of them has no floor. It is the same for both Commits.
+    pub(super) fn way_to(&self, step: &InnerPath) -> Option<Vec<(&Part, &Floor)>> {
+        let mut around = &self.function;
+        let mut way = vec![];
+        for count in 1..=step.numbers().len() {
+            let start = InnerPath::new(step.numbers().get(..count)?.to_vec()).ok()?;
+            let part = around.parts.get(around.number_of(&start)?)?;
+            around = self.steps.get(&start)?;
+            way.push((part, around));
+        }
+        Some(way)
+    }
+
+    /// How many of the inputs have a place.
+    pub(super) fn inputs_in_place(&self) -> usize {
+        self.function.first_step
+    }
+
+    /// Where a step with a floor is seen from outside.
+    pub(super) fn spot_of(&self, step: &InnerPath) -> Option<Spot> {
+        let way = self.way_to(step)?;
+        let (_, around) = way.split_last()?;
+        let around = around.last().map_or(&self.function, |(_, floor)| floor);
+        Some(Spot::Part(around.on.clone(), around.number_of(step)?))
+    }
+}
+
+impl Floor {
+    /// Which of the parts this step is, if it stands here.
+    fn number_of(&self, step: &InnerPath) -> Option<usize> {
+        let number = step.numbers().last()?.get() as usize;
+        Some(self.first_step + number - 1)
     }
 }
 
@@ -358,6 +531,7 @@ fn sheet(kind: Kind, sheet: &Sheet, called: [Option<Called>; 2]) -> Part {
         place: sheet.place,
         change: sheet.change,
         is_changed_within: false,
+        opens: None,
         is_changed_in_use: false,
         called,
     }
@@ -380,6 +554,7 @@ fn step(placed: &PlacedStep, listed: &ComparedStep) -> Part {
         place: placed.place,
         change: placed.change,
         is_changed_within: false,
+        opens: None,
         is_changed_in_use: false,
         called: both(&listed.step, called),
     }
@@ -421,12 +596,16 @@ impl Insides {
     }
 
     /// Takes the place of what was there of this Function, or else of the one that was gone into
-    /// before all others.
-    pub(super) fn keep(&mut self, function: BlockId, steps: Steps) {
+    /// before all others. The map is in `seen` still, so that one stays.
+    pub(super) fn keep(&mut self, function: BlockId, steps: Steps, seen: &BlockId) {
         self.0.retain(|(id, _)| *id != function);
+        let mut too_many = (self.0.len() + 1).saturating_sub(KEPT);
+        self.0.retain(|(id, _)| {
+            let goes = too_many > 0 && id != seen;
+            too_many -= usize::from(goes);
+            !goes
+        });
         self.0.push((function, steps));
-        let too_many = self.0.len().saturating_sub(KEPT);
-        self.0.drain(..too_many);
     }
 
     /// Makes this Function the last one that was gone into, and waits for the steps of no other.

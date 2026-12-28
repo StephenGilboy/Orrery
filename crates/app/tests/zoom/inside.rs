@@ -120,7 +120,7 @@ pub fn with(opened: &OpenedFunction, side: Side) -> Zoom {
 
 pub fn from(camera: Camera, opened: &OpenedFunction, side: Side) -> Zoom {
     let mut zoom = zoom(&OF_565, camera, side);
-    zoom.show_inside(&id(&claims()), opened);
+    zoom.show_inside(read(&id(&claims()), opened));
     zoom
 }
 
@@ -791,7 +791,7 @@ fn the_design_page_has_the_words_of_a_floor_of_steps() {
 #[test]
 fn an_answer_takes_the_place_of_the_one_before() {
     let mut zoom = with(&same(made(0, &[], false)), Side::Head);
-    zoom.show_inside(&id(&claims()), &same(made(3, &[], false)));
+    zoom.show_inside(read(&id(&claims()), &same(made(3, &[], false))));
     let shapes = shapes(&mut zoom, PANE);
     assert!(solid_at(&shapes, &corners(takes(0, 3), &SLANTED, 2.0)).is_some());
 }
@@ -802,19 +802,24 @@ fn the_steps_of_the_last_two_functions_are_kept() {
     let nothing = same(made(0, &[], false));
     let ids =
         ["changes", "stays", "comes"].map(|it| id(&format!("function:app/src/both.rs//{it}")));
-    let words = |given: &[usize]| {
+    let words_from = |on: &BlockId, given: &[usize]| {
         ids.each_ref().map(|function| {
-            let mut zoom = zoom(&EDITED, Camera::in_front_of(function.clone()), Side::Head);
+            let mut zoom = zoom(&EDITED, Camera::in_front_of(on.clone()), Side::Head);
             for at in given {
-                zoom.show_inside(&ids[*at], &nothing);
+                zoom.show_inside(read(&ids[*at], &nothing));
             }
+            zoom.look_from(Camera::in_front_of(function.clone()));
             words_on(zoom).concat()
         })
     };
+    let words = |given: &[usize]| words_from(&BlockId::system(), given);
     assert_eq!(words(&[0, 1]), [NO_STEPS, NO_STEPS, NOTHING_YET]);
     assert_eq!(words(&[0, 1, 2]), [NOTHING_YET, NO_STEPS, NO_STEPS]);
     // What is given again was given last.
     assert_eq!(words(&[0, 1, 0, 2]), [NO_STEPS, NOTHING_YET, NO_STEPS]);
+    // The one that the map is still in stays, if two others are gone to quickly.
+    let kept = words_from(&ids[0], &[0, 1, 2]);
+    assert_eq!(kept, [NO_STEPS, NOTHING_YET, NO_STEPS]);
 }
 
 #[test]
@@ -829,9 +834,9 @@ fn only_a_function_of_the_world_has_steps() {
         let words = |on: &BlockId| {
             let mut zoom = zoom(&EDITED, Camera::in_front_of(on.clone()), Side::Head);
             for function in &ids {
-                zoom.show_inside(function, &nothing);
+                zoom.show_inside(read(function, &nothing));
             }
-            zoom.show_inside(&id(no_function), &nothing);
+            zoom.show_inside(read(&id(no_function), &nothing));
             zoom.say_why_not(&id(no_function), OpenFunctionError::NoThread);
             words_on(zoom).concat()
         };

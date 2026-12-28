@@ -40,6 +40,19 @@ pub struct Screen {
     scale: f64,
 }
 
+/// The screen in front of the floor in this solid.
+pub fn in_front_of(solid: &Solid, pane: Vec2) -> Screen {
+    let [width, height] = [pane.x, pane.y].map(f64::from);
+    let unit = f64::min(0.94 * width / 112.0, (height - 40.0) / 48.0);
+    let ground = solid.with_all_corners().outline;
+    let [least, most] = [ground[0], ground[2]];
+    Screen {
+        middle: [width / 2.0, height / 2.0],
+        camera: [0, 1].map(|axis| f64::midpoint(least[axis], most[axis])),
+        scale: 100.0 * unit / (most[0] - least[0]),
+    }
+}
+
 /// All things on their places in the System, and the screen for this camera.
 pub fn solids(world: &World, camera: &Camera, pane: Vec2) -> (Vec<Solid>, Screen) {
     let mut places = vec![];
@@ -144,6 +157,11 @@ fn put(thing: Place, on: Place) -> Place {
 }
 
 impl Screen {
+    /// Everything as many times as large around the middle of the pane.
+    pub fn enlarge(&mut self, times: f64) {
+        self.scale *= times;
+    }
+
     pub fn at(&self, [x, y]: [f64; 2], up: f64) -> Pos2 {
         let [right, front] = [x - self.camera[0], y - self.camera[1]].map(|way| way * self.scale);
         let x = self.middle[0] + right - 0.2 * front;

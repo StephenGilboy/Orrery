@@ -1,7 +1,7 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
 use egui::{Id, Rect, Ui, UiBuilder};
-use service::api::inside::{InsideAnswer, OpenFunctionError};
+use service::api::inside::OpenFunctionError;
 use service::api::{PullRequestId, PullRequestState};
 use service::open::OpenWarning;
 use service::world::BlockId;
@@ -9,7 +9,7 @@ use service::world::BlockId;
 use super::bar::{self, Facts};
 use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
 use crate::panels::{Panes, draw};
-use crate::zoom::Zoom;
+use crate::zoom::{ReadInside, Zoom};
 
 /// How wide the steps are at the most, and how much of a narrow window they take.
 const STEPS: f32 = 420.0;
@@ -64,15 +64,13 @@ impl Window {
     pub(super) fn inside(
         &mut self,
         function: &BlockId,
-        answer: Result<InsideAnswer, OpenFunctionError>,
+        answer: Result<(PullRequestId, ReadInside), OpenFunctionError>,
     ) {
         if !self.map.is_awaited(function) {
             return;
         }
         match answer {
-            Ok(answer) if answer.pull_request == self.id => {
-                self.map.show_inside(function, &answer.function);
-            }
+            Ok((of, read)) if of == self.id => self.map.show_inside(read),
             // The window is about to have the other one.
             Ok(_) | Err(OpenFunctionError::NotOpen) => {}
             Err(error) => self.map.say_why_not(function, error),

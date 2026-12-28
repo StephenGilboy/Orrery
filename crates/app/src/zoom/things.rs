@@ -1,7 +1,117 @@
 //! What stands on a floor, whatever it is.
 
+use service::api::inside::InnerPath;
 use service::api::queries::Side;
-use service::world::{BlockId, File, Function, Group, Presence, Thing, World};
+use service::world::{BlockId, File, Function, Group, Place, Presence, Thing, World};
+
+use super::parts::{Floor, Insides, Part};
+
+/// What a floor is in: the System, a thing, or a step inside a Function.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct On {
+    pub(super) thing: BlockId,
+    /// The step in that Function.
+    pub(super) step: Option<InnerPath>,
+}
+
+impl From<BlockId> for On {
+    fn from(thing: BlockId) -> Self {
+        Self { thing, step: None }
+    }
+}
+
+/// All that the map can show: the World, and the steps inside the Functions that were opened.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Map<'a> {
+    pub(super) world: &'a World,
+    pub(super) insides: &'a Insides,
+    /// The Commit that is shown.
+    pub(super) side: Side,
+}
+
+/// Something with a floor that you can be on.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Holds<'a> {
+    Thing(Stands<'a>),
+    /// A step, and the floor in it.
+    Step(&'a Part, &'a Floor),
+}
+
+impl<'a> Holds<'a> {
+    pub(super) fn place(self) -> Place {
+        match self {
+            Self::Thing(stands) => stands.thing().place,
+            Self::Step(part, _) => part.place,
+        }
+    }
+
+    pub(super) fn on(self) -> On {
+        match self {
+            Self::Thing(stands) => stands.thing().id.clone().into(),
+            Self::Step(_, floor) => floor.on.clone(),
+        }
+    }
+
+    /// Whether the Commit on this side lacks it.
+    pub(super) fn is_lacking(self, side: Side) -> bool {
+        match self {
+            Self::Thing(stands) => stands.is_lacking(side),
+            Self::Step(part, _) => part.is_lacking(side),
+        }
+    }
+
+    pub(super) fn thing(self) -> Option<Stands<'a>> {
+        match self {
+            Self::Thing(stands) => Some(stands),
+            Self::Step(..) => None,
+        }
+    }
+}
+
+impl<'a> Map<'a> {
+    /// The way from the System's floor to the one in this, which is the last of it. It is empty for
+    /// the System itself, and there is none for what the World lacks, and for a step in a Function
+    /// whose steps aren't known. It is there whichever Commit is shown.
+    pub(super) fn way_to(&self, on: &On) -> Option<Vec<Holds<'a>>> {
+        let things = way_to(self.world, &on.thing)?;
+        let mut way: Vec<_> = things.into_iter().map(Holds::Thing).collect();
+        if let Some(step) = &on.step {
+            let inside = self.insides.get(&on.thing)?;
+            for (part, floor) in inside.way_to(step)? {
+                way.push(Holds::Step(part, floor));
+            }
+        }
+        Some(way)
+    }
+
+    /// The steps with a floor that stand on the floor in this, if it is a Function or a step and the
+    /// shown Commit has steps there.
+    pub(super) fn steps_in(&self, holds: Holds<'a>) -> Vec<Holds<'a>> {
+        let floor = self.floor_in(holds);
+        let parts = floor.into_iter().flat_map(|floor| &floor.parts);
+        let opened = parts.filter_map(|part| Some(Holds::Step(part, self.floor_of(part)?)));
+        opened.collect()
+    }
+
+    /// What stands on the floor in this, if it is a step or a Function whose steps in the shown
+    /// Commit are known.
+    pub(super) fn floor_in(&self, holds: Holds<'a>) -> Option<&'a Floor> {
+        match holds {
+            Holds::Thing(stands) => {
+                let inside = self.insides.get(&stands.thing().id)?;
+                inside.floor(self.side, None)
+            }
+            Holds::Step(_, floor) => Some(floor),
+        }
+    }
+
+    /// The floor in this part, if it has one.
+    pub(super) fn floor_of(&self, part: &Part) -> Option<&'a Floor> {
+        let on = part.opens.as_ref()?;
+        let inside = self.insides.get(&on.thing)?;
+        inside.floor(self.side, on.step.as_ref())
+    }
+}
 
 /// A thing on a floor.
 #[derive(Debug, Clone, Copy)]

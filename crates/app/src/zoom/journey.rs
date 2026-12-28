@@ -1,10 +1,10 @@
 //! The way from one place to another: out far enough to see both, and then in. It is the path that
 //! van Wijk and Nuij worked out in 2003 for moving and zooming at once (D-138, D-150).
 
-use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, Place, World};
+use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, Place};
 
 use super::camera::{Camera, Point};
-use super::things::way_to;
+use super::things::{Holds, Map};
 
 /// How much it goes out on the way: ρ in the paper.
 const CURVE: f64 = 1.3;
@@ -32,16 +32,16 @@ struct End {
 }
 
 impl Journey {
-    /// None if the World lacks one of the two.
-    pub(super) fn new(world: &World, from: Camera, to: Camera) -> Option<Self> {
-        let ways = [way_to(world, &from.on)?, way_to(world, &to.on)?];
+    /// None if there is no way to one of the two.
+    pub(super) fn new(map: Map<'_>, from: Camera, to: Camera) -> Option<Self> {
+        let ways = [map.way_to(&from.on())?, map.way_to(&to.on())?];
         let both = ways[0].iter().zip(&ways[1]);
-        let shared = both.take_while(|(one, other)| one.thing().id == other.thing().id);
+        let shared = both.take_while(|(one, other)| one.on() == other.on());
         let shared = shared.count();
         // Two ends deep in one thing are too close to tell them apart on the System's floor.
         let [first, last] = ways.map(|way| {
             let inside = way.into_iter().skip(shared);
-            inside.map(|it| it.thing().place).collect::<Vec<_>>()
+            inside.map(Holds::place).collect::<Vec<_>>()
         });
         Some(Self::between(&first, &last, from, to))
     }
@@ -99,6 +99,7 @@ impl Journey {
         let camera = &end.camera;
         Camera {
             on: camera.on.clone(),
+            step: camera.step.clone(),
             x: camera.x + end.away[0] * gone,
             y: camera.y + end.away[1] * gone,
             size: camera.size * nearer,
