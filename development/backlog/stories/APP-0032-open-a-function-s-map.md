@@ -41,10 +41,10 @@ From a Function that you read about, one press shows how it works inside, and on
 `Zoom` as APP-0023 leaves it, opened at one Function, without a move from the System.
 
 ## Notes
-- **It waits for Stephen's yes** to taking the big map out of the review window, since D-80, D-136 and the gate of Zoom 1 have it (D-181).
+- Stephen agreed to taking the big map out of the review window (D-189).
 - The row above the map begins with `What was touched`, in place of the System, the group and the File.
 - It shares `panels` with APP-0033, so the two aren't built at the same time (D-41).
-- The map's code for the System, groups and Files stays for a tour of a codebase that an agent leads. If that milestone is dropped, a story takes it out.
+- The map's code for the System, groups and Files stays for a tour of a codebase that an agent leads. That is the milestone of the Tours.
 
 ## Out of scope
 Going from a call into the Function it calls. A search. A button on a note.

@@ -4,7 +4,7 @@ context: store
 epic: STO
 title: Questions in the state file
 type: domain
-wave: 27
+wave: 33
 branch: story/STO-0005-questions-in-the-state-file
 model_tier: mid
 paths:

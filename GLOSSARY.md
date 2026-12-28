@@ -25,8 +25,8 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Way | One of the answers that a diamond can give, such as `yes`, `no` or a pattern, with the steps that then run. One that ends by leaving says what it leaves, such as the call or a round of a loop. From Zoom 1 (D-119, D-184). |
 | Block | What stands on a Floor of the map and opens: a group of Packages, a File or a Function (D-80, D-136). |
 | Slot | The numbered place on the System's Floor that an Application, a Library or another cube there keeps from one Pull request to the next (D-137). |
-| View | One place shown on the map by the Narrator: where, before or after, what is lit up, and a sentence or two. Always labelled as generated. From Zoom 1 (D-139). |
-| Tour | A list of Views that you go through with Next and Back. A Tour shows where things are, and a Walkthrough is your own way through the Steps. From Zoom 1 (D-139). |
+| View | One place shown on the map by the Narrator: where, before or after, what is lit up, and a sentence or two. Always labelled as generated. From the milestone of the Tours (D-139, D-189). |
+| Tour | A list of Views that you go through with Next and Back. A Tour shows where things are, and a Walkthrough is your own way through the Steps. From the milestone of the Tours (D-139, D-189). |
 | Weight | A measure shown as height: the lines of code of a group of Packages, or the lines of a Function. |
 | World | The whole System with everything in its place, as the map shows it and the Core hands it to the interface to draw: the groups of Packages, their Files and their Functions, each on the Floor of what it is in. The Core makes it once for a Pull request, from both Commits. From Zoom 1 (D-137, D-140). |
 | Touched | Of a Package: one of its Files changed, left it for another Package, or only one of the two Commits has it. What a Pull request touched is shown as a list, by folder, Package, File and Function (D-181, D-187). |

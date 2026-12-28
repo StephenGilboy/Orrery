@@ -44,7 +44,7 @@ A `Side` is the Functions of the File in one Commit and its text. An `Origin` ha
 - The text is needed for blank lines, for lines of signs alone and to tell a copy. A Snapshot has no texts, so whoever calls it hands them in.
 - Which lines are unchanged follows from the Hunks of the File. No other matching is made.
 - The list of the 42 was made by a rough script that isn't in this repository, and it can miss some. The builder makes the list again with the rule itself and says how the two differ. The code of Polyphony isn't copied into the notes, only names and counts.
-- It changes `crates/core/src/inside`, as APP-0023 does, so it starts once the last part of that has merged (D-41). The rule itself, in `change`, can be a first pull request before that.
+- It changes `crates/core/src/inside`, as APP-0023 does, so it starts once the last part of that has merged (D-41). The rule itself, in `change`, can be a first pull request before that. CORE-0021 changes the same files and goes first.
 
 ## Out of scope
 Moves between Files (FU-0129). Reading the texts and saying the words (SVC-0015).
