@@ -93,7 +93,7 @@ impl Kept {
 
 #[cfg(test)]
 mod tests {
-    use core_rules::inside::{NotOpened, Sides};
+    use core_rules::inside::{Compared, Input, NotOpened, Sheet, Sides};
     use core_rules::model::{QualifiedName, RepoPath};
 
     use super::*;
@@ -126,13 +126,21 @@ mod tests {
     }
 
     #[test]
-    fn a_size_weighs_75_a_byte_1500_a_step_and_16_a_line_of_use() {
+    fn a_size_weighs_100_a_byte_2000_a_step_and_36_a_line_of_use() {
         let size = |bytes, steps, uses| Size { bytes, steps, uses };
-        assert_eq!(size(1, 0, 0).weight(), 75);
-        assert_eq!(size(0, 1, 0).weight(), 1_500);
-        assert_eq!(size(0, 0, 1).weight(), 16);
-        assert_eq!(size(100, 10, 3).weight(), 22_548);
+        assert_eq!(size(1, 0, 0).weight(), 100);
+        assert_eq!(size(0, 1, 0).weight(), 2_000);
+        assert_eq!(size(0, 0, 1).weight(), 36);
+        assert_eq!(size(100, 10, 3).weight(), 30_108);
         assert_eq!(size(usize::MAX, 1, 1).weight(), u64::MAX);
+    }
+
+    /// An input of one letter takes a byte and the comma behind it. If these grow, the 100 has to
+    /// be measured again (D-171).
+    #[test]
+    fn what_the_shortest_input_takes_is_what_its_two_bytes_weigh() {
+        let input = size_of::<Compared<Input>>() + size_of::<Sheet>();
+        assert_eq!(input, 192);
     }
 
     #[test]
@@ -149,7 +157,8 @@ mod tests {
 
     #[test]
     fn together_they_weigh_128_million_at_most() {
-        let half = HEAVIEST / 75 / 2;
+        assert_eq!(HEAVIEST, 128_000_000);
+        let half = 640_000;
         let kept = Kept::default();
         keep(&kept, 0, half);
         keep(&kept, 1, half);
@@ -184,7 +193,7 @@ mod tests {
 
         // The one before it doesn't count towards the weight either.
         let kept = Kept::default();
-        let most = HEAVIEST / 75;
+        let most = 1_280_000;
         keep(&kept, 0, 1);
         keep(&kept, 1, most - 1);
         keep(&kept, 2, 0);

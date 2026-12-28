@@ -2,7 +2,7 @@
 
 **The answer.** Wherever a Function's steps are given, their places are beside them: the list that the Core matched from two Commits, and what `place_inside` makes of that list. So also if one Commit can't be taken apart, since the steps of the other are drawn. A refusal has neither. Both are made once, when the Function is read, and kept together.
 
-**Room that isn't used.** The list of what goes in and the two lists of lines are made without their length being known, and can have room for twice what is in them. The answer gives that back. The other lists, such as those of the left-out calls, the ways and the steps, keep theirs: the numbers below cover it.
+**Room that isn't used.** The list of what goes in and the lines on the floor are made without their length being known, and can have room for twice what is in them. The answer gives that back. The other lists, such as those of the left-out calls, the ways and the steps, keep what they have: the numbers below cover it.
 
 **The estimate of D-165** counts the places too, and more for Functions that differ between the two Commits. It is now, for both Commits together:
 - 100 bytes for each byte on the lines of the Function,

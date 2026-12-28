@@ -277,4 +277,30 @@ mod tests {
         let refused = Sides::Head((Err(NotOpened::NoBody), 20));
         assert_eq!(of(refused), ([0, 0], size(20, 0, 0)));
     }
+
+    /// The numbers are ones that a list which doubles its room goes past.
+    #[test]
+    fn no_list_whose_length_can_be_anything_keeps_room_that_it_does_not_use() {
+        let mut parts = InsideParts {
+            takes: vec![],
+            gives: None,
+            steps: inside(91).steps().to_vec(),
+            left_out: vec![],
+            text: CodeText::new("a"),
+        };
+        let input = |number| Input {
+            name: CodeText::new(&format!("a{number}")),
+            written_type: None,
+        };
+        parts.takes = (0..1_025).map(input).collect();
+        let function = Inside::new(LineRange::new(1, 1).unwrap(), parts).unwrap();
+        let read = Read::of(Sides::Head((Ok(function), 1)));
+        let OpenedFunction::Whole(InsideInPlace { list, placed }) = read.function else {
+            panic!("it opens");
+        };
+        assert_eq!((list.takes.len(), list.takes.capacity()), (1_025, 1_025));
+        assert_eq!((list.uses.len(), list.uses.capacity()), (4_186, 4_186));
+        let lines = &placed.lines;
+        assert_eq!((lines.len(), lines.capacity()), (4_186, 4_186));
+    }
 }
