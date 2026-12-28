@@ -325,7 +325,8 @@ impl<'t> Names<'t> {
     ) -> Result<(), NotOpened> {
         let part = &self.parts[part];
         let changes = &self.changes[part.changes..];
-        self.moves += HANDED_ON * (changes.len() + values.len());
+        // The path itself counts too: one that hands nothing on may wait at each of many loops.
+        self.moves += HANDED_ON * (1 + changes.len() + values.len());
         if self.moves > MOST_MOVES {
             return Err(NotOpened::TooMuchUsed);
         }

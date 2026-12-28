@@ -3,7 +3,7 @@
 In each Commit.
 
 - *Lines:* a Function with more than 100,000 in one Commit isn't opened. The Core refuses it as it does more than 2,000 steps (`Inside::MOST_USES`), and the Indexer stops there and never has more in memory.
-- *Moves:* the Indexer alone counts how often it goes from a value to what that was read from, or hands a value on, and gives up after 20 million. The Core doesn't know of it. Handing the value of a name on, behind a decision, a loop or a closure, counts as eight, for the memory that it takes.
+- *Moves:* the Indexer alone counts how often it goes from a value to what that was read from, or hands a value on, and gives up after 20 million. The Core doesn't know of it. Handing the value of a name on, behind a decision, a loop or a closure, counts as eight, for the memory that it takes. So does each path that ends or leaves there, also one that hands nothing on, since a jump out of many loops waits at each of them.
 
 Both have the one reason `TooMuchUsed`, worded so that it holds for both: “the Function's steps use more than can be followed”.
 

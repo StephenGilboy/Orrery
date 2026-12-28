@@ -4239,6 +4239,67 @@ mod security {
         assert!(began.elapsed() < Duration::from_secs(60));
     }
 
+    /// Each jump waits at each of the loops, which don't get deeper in each other's headers.
+    #[test]
+    fn given_jumps_to_10000_labels_out_of_1900_loops_when_opened_then_it_says_so() {
+        let of = |labels: usize, loops: usize| {
+            let start: String = (0..labels).map(|at| format!("'a{at}: {{ ")).collect();
+            let jumps: String = (0..labels)
+                .map(|at| format!("1 && break 'a{at}; "))
+                .collect();
+            format!(
+                "fn f(x: T) {{ {start} {} {{ {jumps} 1 }} {} {} }}",
+                "while ".repeat(loops),
+                "{} ".repeat(loops),
+                "} ".repeat(labels)
+            )
+        };
+        assert_eq!(lines_of_use(&of(10_000, 10)), Ok(9));
+        assert_eq!(lines_of_use(&of(10, 1_900)), Ok(1_899));
+        assert_eq!(
+            lines_of_use(&of(10_000, 1_900)),
+            Err(NotOpened::TooMuchUsed)
+        );
+    }
+
+    /// What a round of a loop leaves behind goes with each jump out of it. It counts when the jump
+    /// leaves the loop and when it arrives.
+    #[test]
+    fn given_360_jumps_out_of_a_loop_with_2000_names_when_opened_then_it_says_so() {
+        let names = names(2_000);
+        let of = |labels: usize| {
+            let start: String = (0..labels).map(|at| format!("'a{at}: {{ ")).collect();
+            let jumps: String = (0..labels)
+                .map(|at| format!("1 && break 'a{at}; "))
+                .collect();
+            format!(
+                "fn f(x: T) {{ let ({names}) = x; {start} loop {{ {jumps} ({names}) = x; }} {} }}",
+                "} ".repeat(labels)
+            )
+        };
+        assert_eq!(lines_of_use(&of(300)), Ok(1));
+        assert_eq!(lines_of_use(&of(360)), Err(NotOpened::TooMuchUsed));
+    }
+
+    /// A step that names what stands in a call that it is read for looks through all that it is
+    /// read for, and loops lie in each other's headers as deep as there are steps.
+    #[test]
+    fn given_600_steps_in_100_headers_that_use_600_values_when_opened_then_it_says_so() {
+        let names = names(600);
+        let given = names.replace(',', "=g(r);");
+        let of = |headers: usize| {
+            format!(
+                "fn f(x: T) {{ let ({names}) = x; rows(|r| {{ {given} }}, {{ let o = ({names}); \
+                 {} {{ {} 1 }} {} }}); }}",
+                "while ".repeat(headers),
+                "idx(o);".repeat(600),
+                "{} ".repeat(headers)
+            )
+        };
+        assert!(lines_of_use(&of(10)).is_ok());
+        assert_eq!(lines_of_use(&of(100)), Err(NotOpened::TooMuchUsed));
+    }
+
     /// Handing values on and looking for what is used share the one limit (D-173).
     #[test]
     fn given_two_halves_of_too_many_moves_when_opened_then_they_count_together() {
