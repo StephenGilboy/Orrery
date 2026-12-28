@@ -59,6 +59,12 @@ pub enum InsideError {
     /// There are more than [`Inside::MOST_STEPS`].
     #[error("there are more than {} steps", Inside::MOST_STEPS)]
     TooManySteps,
+    /// There are more than [`Inside::MOST_USES`].
+    #[error(
+        "the steps have more than {} lines of what they use",
+        Inside::MOST_USES
+    )]
+    TooMuchUsed,
     /// There are steps deeper than [`Inside::DEEPEST`].
     #[error("the step on line {} is more than {} deep", line.get(), Inside::DEEPEST)]
     TooDeep {

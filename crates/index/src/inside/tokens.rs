@@ -344,6 +344,11 @@ impl<'a> Tokens<'a> {
         first..last.max(first)
     }
 
+    /// This part of the File as it is there.
+    pub(super) fn bytes(&self, bytes: &Range<usize>) -> &'a [u8] {
+        self.source.get(bytes.clone()).unwrap_or_default()
+    }
+
     /// The text of a token.
     pub(super) fn text<'b>(&'b self, token: &'b Token) -> Cow<'b, str> {
         token.text(self.source)

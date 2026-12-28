@@ -220,20 +220,18 @@ mod claims_for_routed_of_565 {
         "\n".repeat(first as usize - 1) + function
     }
 
-    /// The written one, without the lines of what is used: no Indexer gives them yet (FU-0151).
+    /// The written one.
     fn written() -> InsideInPlace {
         let inside = |first: u32, source: &str, parts| {
             let last = first + source.lines().count() as u32 - 1;
             Inside::new(lines(first, last), parts).unwrap()
         };
-        let mut both = in_place(Sides::Both {
+        let both = in_place(Sides::Both {
             base: inside(FIRST, CLAIMS_FOR_ROUTED, claims_for_routed()),
             head: inside(FIRST_AFTER, CLAIMS_AFTER_565, claims_after_565()),
         });
-        let InsideInPlace { list, placed } = &mut both;
-        assert_eq!((list.uses.len(), placed.lines.len()), (15, 15));
-        list.uses.clear();
-        placed.lines.clear();
+        let lines = (both.list.uses.len(), both.placed.lines.len());
+        assert_eq!(lines, (15, 15));
         both
     }
 
@@ -253,12 +251,7 @@ mod claims_for_routed_of_565 {
             function,
         } = world.service.inside(&function).unwrap();
         assert_eq!(pull_request, ends);
-        let OpenedFunction::Whole(mut inside) = OpenedFunction::clone(&function) else {
-            panic!("{function:?}");
-        };
-        inside.list.uses.clear();
-        inside.placed.lines.clear();
-        assert_eq!(inside, written());
+        assert_eq!(*function, OpenedFunction::Whole(written()));
     }
 }
 
@@ -436,11 +429,12 @@ mod what_nothing_on_the_floor_shows {
 mod what_cannot_be_taken_apart {
     use super::*;
 
-    const REASONS: [NotOpened; 5] = [
+    const REASONS: [NotOpened; 6] = [
         NotOpened::NoBody,
         NotOpened::NotUnderstood,
         NotOpened::TooManySteps,
         NotOpened::TooDeep,
+        NotOpened::TooMuchUsed,
         NotOpened::NoSuchFunction,
     ];
 
@@ -511,18 +505,28 @@ mod what_cannot_be_taken_apart {
     }
 
     #[test]
-    fn a_function_with_too_many_steps_or_too_deep_ones_says_so() {
+    fn a_function_with_too_many_steps_too_deep_ones_or_too_much_that_they_use_says_so() {
         let many = format!("fn f() {{ {} }}\n", "a();".repeat(2_001));
         let deep = format!(
             "fn f() {{ {}a();{} }}\n",
             "if a {".repeat(32),
             "}".repeat(32)
         );
-        let (fixture, ends) = change(&[], &[("many.rs", &many), ("deep.rs", &deep)]);
+        let inputs: String = (0..1_001).map(|input| format!("a{input}, ")).collect();
+        let much = format!(
+            "fn f({}) {{ let all = ({inputs}); {} }}\n",
+            inputs.replace(',', ": u8,"),
+            "g(all);".repeat(100)
+        );
+        let (fixture, ends) = change(
+            &[],
+            &[("many.rs", &many), ("deep.rs", &deep), ("much.rs", &much)],
+        );
         let world = World::at(&fixture, &ends.head);
         for (path, reason) in [
             ("many.rs", NotOpened::TooManySteps),
             ("deep.rs", NotOpened::TooDeep),
+            ("much.rs", NotOpened::TooMuchUsed),
         ] {
             let refused = OpenedFunction::Refused(Sides::Head(reason));
             assert_eq!(world.open(path, "f"), Ok(refused));

@@ -22,9 +22,13 @@ pub enum NotOpened {
     /// It has steps deeper than [`Inside::DEEPEST`].
     #[error("the Function has steps more than {} deep", Inside::DEEPEST)]
     TooDeep,
+    /// Its steps have more lines of what they use than [`Inside::MOST_USES`], or it takes the
+    /// Opener too long to find them (D-173).
+    #[error("the Function's steps use more than can be followed")]
+    TooMuchUsed,
 }
 
-/// The two limits stay what they are. Anything else is a mistake of whoever took the Function
+/// The three limits stay what they are. Anything else is a mistake of whoever took the Function
 /// apart, and says nothing to whoever opens it (D-125). Log the [`InsideError`] first: this drops
 /// which rule was broken.
 impl From<InsideError> for NotOpened {
@@ -32,6 +36,7 @@ impl From<InsideError> for NotOpened {
         match error {
             InsideError::TooManySteps => Self::TooManySteps,
             InsideError::TooDeep { .. } => Self::TooDeep,
+            InsideError::TooMuchUsed => Self::TooMuchUsed,
             InsideError::EmptyText { .. }
             | InsideError::WaysWithoutDiamond { .. }
             | InsideError::DiamondWithoutWays { .. }
@@ -51,7 +56,7 @@ pub trait Opener {
     /// None if there is no answer this time, because the system has no thread to parse on. That
     /// says nothing about the Function, so it is not to be kept (D-88).
     ///
-    /// Stop at the two limits while taking it apart. Steps that are far too deep can't be let go
+    /// Stop at the three limits while taking it apart. Steps that are far too deep can't be let go
     /// of in the usual way; [`Inside::new`] can do it, but only once it has them.
     fn open(
         &self,
