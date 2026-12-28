@@ -14,7 +14,10 @@ use super::letters::{Letters, told, told_start};
 use super::place::Kept;
 use super::rows::{self, Item, LETTERS, Row, Rows, Widths};
 use super::scroll::ROW;
-use super::{DiffPane, Panes, Read, Target, bar, choice, draw, is_focus_lost, words};
+use super::{
+    DiffPane, Fonts, Panes, Read, Target, bar, choice, draw, is_focus_lost, narration_of, notes,
+    words,
+};
 use crate::look::{
     self,
     pictures::{self, Picture},
@@ -39,6 +42,8 @@ pub(super) struct Fitted {
     /// How high the pane was.
     height: f32,
     pub(super) rows: Rows,
+    /// Whether the notes are among them that belong there.
+    pub(super) has_its_notes: bool,
 }
 
 /// Where a line has its parts, from the left edge of the pane.
@@ -103,10 +108,13 @@ pub(super) enum Pressed {
     UnfoldAll,
     /// Show the whole File around the changes, or only the lines near them.
     WholeFile,
+    /// Put the notes away, or bring them back.
+    Notes,
 }
 
 /// Draws the pane, and gives what was pressed in it.
 pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
+    let has_notes = !notes::of(narration_of(&panes.state)).is_empty();
     let Panes {
         state, fonts, diff, ..
     } = panes;
@@ -129,6 +137,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
         &mut ui,
         room,
         diff,
+        has_notes,
         &mut fonts.code,
         &mut stops,
         &mut pressed,
@@ -138,7 +147,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
     if let Read::Done { .. } = diff.diff {
         marked = lines(
             diff,
-            &mut fonts.code,
+            fonts,
             &mut ui,
             below,
             pane.id,
@@ -185,7 +194,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
 /// whether or not it is in view.
 fn lines(
     pane: &mut DiffPane,
-    letters: &mut Letters,
+    fonts: &mut Fonts,
     ui: &mut Ui,
     room: Rect,
     pane_id: Id,
@@ -202,7 +211,8 @@ fn lines(
         .rows
         .as_ref()
         .is_some_and(|its| its.height == room.height());
-    let is_moved = !is_fitted || !is_as_high;
+    let has_its_notes = pane.rows.as_ref().is_some_and(|its| its.has_its_notes);
+    let is_moved = !is_fitted || !is_as_high || !has_its_notes;
     if is_moved {
         pane.keep_place();
     }
@@ -211,21 +221,28 @@ fn lines(
         return marked;
     };
     let fitted = pane.rows.take().filter(|_| is_fitted);
+    let shown = rows::Shown {
+        folded: pane.choice.folded(),
+        folded_files: pane.choice.folded_files(),
+        is_by_change: wanted.lines.is_by_change(),
+    };
     let mut fitted = fitted.unwrap_or_else(|| {
+        let letters = &mut fonts.code;
         let columns = Columns::new(&ui, letters, diff, room.width());
         let mut measure = |c| letters.width(&ui, c);
-        let shown = rows::Shown {
-            folded: pane.choice.folded(),
-            folded_files: pane.choice.folded_files(),
-            is_by_change: wanted.lines.is_by_change(),
-        };
         Fitted {
             columns,
             pixels_per_point,
             height: room.height(),
             rows: Rows::new(diff, shown, columns.widths, LETTERS, &mut measure),
+            has_its_notes: false,
         }
     });
+    if !fitted.has_its_notes {
+        let rows = &mut fitted.rows;
+        pane.notes.put(&ui, fonts, diff, shown, rows, room.width());
+        fitted.has_its_notes = true;
+    }
     fitted.height = room.height();
     let rows = &fitted.rows;
     let all = rows.len() as f32 * ROW;
@@ -254,6 +271,7 @@ fn lines(
     let led_to = pane.led_to.as_ref();
     let kind = pane.choice.kind();
     let choice = &pane.choice;
+    let notes = &pane.notes;
     let mut in_focus = None;
     let mut is_switched = false;
     let area = pane.scroll.area(&mut ui, "diff pane");
@@ -270,6 +288,18 @@ fn lines(
         // The File whose only change was clicked. Its one arrow gets the focus.
         let mut clicked = None;
         for row in rows.get(diff, in_view) {
+            if let Item::Note { note, is_shown } = row.item {
+                // Its first row can be above the pane.
+                if told_of.replace(row.first) != Some(row.first) {
+                    let its = rows.item_at(row.first).and_then(|at| rows.rows_of(at));
+                    let its = its.unwrap_or_default();
+                    let place = room
+                        .with_min_y(top_of(its.start))
+                        .with_max_y(top_of(its.end));
+                    notes.draw(ui, fonts, (note, is_shown), place, pane_id);
+                }
+                continue;
+            }
             let at = pos2(room.min.x, top_of(row.number));
             let place = Rect::from_min_size(at, vec2(room.width(), ROW));
             let shown = Shown {
@@ -280,7 +310,7 @@ fn lines(
                 kind,
                 is_marked: led_to.is_some_and(|id| rows.is_of(diff, row.item, id)),
             };
-            shown.draw(ui, letters, place);
+            shown.draw(ui, &mut fonts.code, place);
             marked.extend(shown.is_marked.then_some(place));
             if told_of.replace(row.first) != Some(row.first) {
                 shown.tell(ui, place);

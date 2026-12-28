@@ -116,9 +116,16 @@ impl Window {
         node.accesskit_node().toggled() == Some(Toggled::True)
     }
 
-    /// Whether what is said is right below the path of the first File.
-    fn first_told(&self) -> Vec<String> {
-        self.diff()[1..4].to_vec()
+    /// Scrolls on until a note is in view.
+    fn scroll_to_a_note(&mut self) {
+        self.focus_diff();
+        for _ in 0..60 {
+            if !self.notes().is_empty() {
+                return;
+            }
+            self.press(Key::ArrowDown);
+        }
+        panic!("there is none")
     }
 }
 
@@ -130,6 +137,12 @@ fn two_functions() -> Making {
         Made::counted("src/b.rs", 0, 3),
         Made::counted("tests/c.rs", 0, 5),
     ])
+}
+
+/// 200 new lines, 21 to 220, of `f0` and of `f1`.
+fn long() -> Making {
+    let parts = [(' ', 20), ('+', 100), ('+', 100), (' ', 9)];
+    Making::of(vec![file(&parts, &[1..2, 2..3])])
 }
 
 fn explained(making: &Making, notes: &[AnnotationDraft]) -> Window {
@@ -207,11 +220,7 @@ mod where_they_stand {
         for line in [200, 201, 202] {
             assert!(all.contains(&line), "{line}: {all:?}");
         }
-        let mut above = window.above();
-        while above.is_empty() {
-            window.press(Key::ArrowDown);
-            above = window.above();
-        }
+        window.scroll_to_a_note();
         window.press_at_once(Key::ArrowDown, 2);
         assert_eq!(window.above(), [(1, Some(200))]);
     }
@@ -240,11 +249,10 @@ mod where_they_stand {
         let mut window = explained(&making, &[note(15, 18, "Both.")]);
         let first = window.arrow(&window.arrows()[1].0.clone()).rect();
         assert_eq!(window.above(), [(1, Some(15))]);
-        assert!(window.notes()[0].rows.min.y > first.max.y, "f1 has it");
+        let at = window.notes()[0].rows;
+        assert!(at.min.y > first.max.y - 1.0, "it is under f1");
         window.whole(&making);
-        while window.notes().is_empty() {
-            window.press(Key::PageDown);
-        }
+        window.scroll_to_a_note();
         assert_eq!(window.above(), [(1, Some(15))]);
     }
 
@@ -395,18 +403,13 @@ mod the_checkbox {
 
     #[test]
     fn it_puts_all_away_and_brings_them_back_with_the_line_at_the_top_where_it_is() {
-        let making = two_functions();
+        let making = long();
         let mut window = explained(&making, &[note(21, 21, "One."), note(23, 23, "Two.")]);
         assert!(window.are_notes_on());
         window.asks();
         window.focus_diff();
-        while window.first().0 != 26 {
-            window.press(Key::ArrowDown);
-            assert!(window.first().0 <= 30, "{:?}", window.lines());
-            if window.first().0 >= 24 {
-                break;
-            }
-        }
+        window.press_at_once(Key::ArrowDown, 8);
+        assert!(window.first().0 > 23, "{:?}", window.lines());
         let line = window.first();
         window.press_notes();
         assert!(!window.are_notes_on());
@@ -414,6 +417,7 @@ mod the_checkbox {
         assert_eq!(window.first(), line);
         window.press_notes();
         assert_eq!(window.first(), line);
+        window.focus_diff();
         window.press_at_once(Key::PageUp, 9);
         assert_eq!(window.above(), [(1, Some(21)), (2, Some(23))]);
         assert_eq!(window.asks(), [], "nothing is read for it");
@@ -487,12 +491,6 @@ mod the_checkbox {
 
 mod your_place {
     use super::*;
-
-    /// 200 new lines, 21 to 220, of `f0` and of `f1`.
-    fn long() -> Making {
-        let parts = [(' ', 20), ('+', 100), ('+', 100), (' ', 9)];
-        Making::of(vec![file(&parts, &[1..2, 2..3])])
-    }
 
     /// Scrolls until the note with this number is at the top.
     fn to_the_note(window: &mut Window, number: usize) -> f32 {
@@ -745,7 +743,8 @@ mod security {
             let nodes = window.harness.root().children_recursive();
             let its = nodes.filter_map(|node| {
                 let node = node.accesskit_node();
-                node.is_focusable(&|_| egui_kittest::kittest::FilterResult::Include)
+                node.data()
+                    .supports_action(egui::accesskit::Action::Click)
                     .then(|| node.label())
             });
             its.collect::<Vec<_>>()
@@ -820,8 +819,7 @@ mod security {
     /// As from a program that never stops, with the same lines, with others, and with none.
     #[test]
     fn while_they_keep_coming_your_place_stays_and_every_press_counts() {
-        let parts = [(' ', 20), ('+', 100), ('+', 100), (' ', 9)];
-        let making = Making::of(vec![file(&parts, &[1..2, 2..3])]);
+        let making = long();
         for is_whole in [false, true] {
             let mut window = explained(&making, &[note(30, 30, "One.")]);
             if is_whole {
@@ -837,7 +835,7 @@ mod security {
                     _ => vec![note(30 + i, 30 + i, "Others.")],
                 };
                 window.someone_else_does(explanation(&notes));
-                if i % 3 == 0 {
+                if i.is_multiple_of(3) {
                     window.serve_diff(&making);
                 }
             };

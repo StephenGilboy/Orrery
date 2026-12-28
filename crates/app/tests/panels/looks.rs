@@ -71,12 +71,12 @@ impl Window {
     }
 
     /// Every colour in this room.
-    fn colors_in(&mut self, room: Rect) -> BTreeSet<[u8; 4]> {
+    pub(super) fn colors_in(&mut self, room: Rect) -> BTreeSet<[u8; 4]> {
         let picture = self.crop(room);
         picture.pixels().map(|pixel| pixel.0).collect()
     }
 
-    fn crop(&mut self, room: Rect) -> RgbaImage {
+    pub(super) fn crop(&mut self, room: Rect) -> RgbaImage {
         let all = self.picture();
         let [x, y] = [room.min.x, room.min.y].map(|at| at.round() as u32);
         let [width, height] = [room.width(), room.height()].map(|size| size as u32);

@@ -58,6 +58,9 @@ pub(super) enum Item {
     },
     /// Says why a File has no lines.
     NoLines(usize, NoHunks),
+    /// One of the notes, by its place among them, and whether its lines are here, which it stands
+    /// above then. It has no text here: whoever draws it says how many rows it takes.
+    Note { note: usize, is_shown: bool },
 }
 
 /// One row, and what it has of its item.
@@ -116,6 +119,8 @@ pub(super) struct Rows {
     pub is_by_change: bool,
     /// For each File whether it is folded.
     is_folded: Vec<bool>,
+    /// How many of the items are notes.
+    notes: usize,
 }
 
 impl Rows {
@@ -136,6 +141,7 @@ impl Rows {
             is_windows: diff.files.iter().map(is_windows).collect(),
             is_by_change: shown.is_by_change,
             is_folded: Vec::new(),
+            notes: 0,
         };
         let mut sizes = Sizes::new(measure);
         let mut left = Some(letters);
@@ -310,6 +316,50 @@ impl Rows {
         sizes.wrap(&text, 0, width, &mut self.starts);
     }
 
+    /// Puts notes among the items, in place of those that are there. Of each it takes before which
+    /// item it stands, counted without the notes, and how many rows it has. The first stand first.
+    pub(super) fn put_notes(&mut self, notes: &[(usize, Item, usize)]) {
+        if notes.is_empty() && self.notes == 0 {
+            return;
+        }
+        let more = notes.iter().map(|(.., rows)| rows).sum::<usize>();
+        // A Step can have hundreds of thousands of rows, and to grow by and by takes longer.
+        let room = Vec::with_capacity(self.items.len() + notes.len());
+        let items = std::mem::replace(&mut self.items, room);
+        let room = Vec::with_capacity(self.starts.len() + more);
+        let starts = std::mem::replace(&mut self.starts, room);
+        let arrows = std::mem::take(&mut self.arrows);
+        self.notes = notes.len();
+        let mut notes = notes.iter().peekable();
+        let mut arrows = arrows.into_iter().peekable();
+        let ends = items.iter().skip(1).map(|(first, _)| *first);
+        let ends = ends.chain([starts.len()]);
+        let mut others = 0;
+        for (at, ((first, item), end)) in items.iter().zip(ends).enumerate() {
+            let has_arrow = arrows.next_if_eq(&at).is_some();
+            if matches!(item, Item::Note { .. }) {
+                continue;
+            }
+            while let Some((_, note, rows)) = notes.next_if(|(before, ..)| *before <= others) {
+                self.push_rows(*note, std::iter::repeat_n(0, *rows));
+            }
+            others += 1;
+            if has_arrow {
+                self.arrows.push(self.items.len());
+            }
+            let its = starts.get(*first..end).unwrap_or_default();
+            self.push_rows(*item, its.iter().copied());
+        }
+        for (_, note, rows) in notes {
+            self.push_rows(*note, std::iter::repeat_n(0, *rows));
+        }
+    }
+
+    fn push_rows(&mut self, item: Item, starts: impl Iterator<Item = usize>) {
+        self.items.push((self.starts.len(), item));
+        self.starts.extend(starts);
+    }
+
     /// How many there are.
     pub(super) fn len(&self) -> usize {
         self.starts.len()
@@ -421,7 +471,7 @@ impl Rows {
     /// What an item says, before any character of it is replaced.
     pub(super) fn text<'a>(&self, diff: &'a StepDiff, item: Item) -> Cow<'a, str> {
         match item {
-            Item::Space | Item::Gap => "".into(),
+            Item::Space | Item::Gap | Item::Note { .. } => "".into(),
             Item::NoNewline => words::NO_NEWLINE.into(),
             Item::Unchanged { .. } => words::NO_LINE.into(),
             Item::Path(file) => {

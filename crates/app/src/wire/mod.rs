@@ -290,7 +290,20 @@ impl Reader {
     fn answer(&self, step: StepNumber, lines: &AskedLines) -> Result<StepDiff, ReadError> {
         match lines {
             AskedLines::ByChange { annotated } => self.service.diff_by_change(step, annotated),
-            AskedLines::WholeFile { folded } => self.service.diff(step, folded, Extent::WholeFile),
+            AskedLines::WholeFile { folded, annotated } => {
+                // Only by change it is known where they stand. Those lines go before the others
+                // are read.
+                let places = if annotated.is_empty() {
+                    Vec::new()
+                } else {
+                    self.service.diff_by_change(step, annotated)?.annotated
+                };
+                let whole = self.service.diff(step, folded, Extent::WholeFile)?;
+                Ok(StepDiff {
+                    annotated: places,
+                    ..whole
+                })
+            }
         }
     }
 }

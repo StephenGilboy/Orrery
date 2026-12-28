@@ -949,6 +949,60 @@ proptest! {
         let in_view: Vec<_> = rows.get(&diff, from..from + count).collect();
         prop_assert_eq!(in_view, expected);
     }
+
+    /// Whichever notes were there before, only those that are put in are there, each before its
+    /// item, and all other rows and arrows are as without any.
+    #[test]
+    fn notes_come_between_the_rows_and_go_again_and_change_no_other(
+        width in 1.0..40.0_f32,
+        first in proptest::collection::vec((0..12_usize, 1..4_usize), 0..5),
+        second in proptest::collection::vec((0..30_usize, 1..4_usize), 0..5),
+    ) {
+        let diff = three();
+        let mut rows = rows_of(&diff, width, LETTERS);
+        let plain = |rows: &Rows| -> Vec<_> {
+            let its = rows.get(&diff, 0..rows.len());
+            its.filter(|row| !is_note(&row.item))
+                .map(|row| (row.item, row.number - row.first, row.bytes))
+                .collect()
+        };
+        let arrows = |rows: &Rows| -> Vec<_> {
+            rows.arrows().map(|(item, its)| (item, its.len())).collect()
+        };
+        let before = (plain(&rows), arrows(&rows), rows.items().to_vec());
+        for mut notes in [first, second, vec![]] {
+            notes.sort_by_key(|(before, _)| *before);
+            let put: Vec<_> = notes
+                .iter()
+                .enumerate()
+                .map(|(note, (before, rows))| (*before, Item::Note { note, is_shown: true }, *rows))
+                .collect();
+            rows.put_notes(&put);
+            prop_assert_eq!((plain(&rows), arrows(&rows)), (before.0.clone(), before.1.clone()));
+            let count: usize = notes.iter().map(|(_, rows)| rows).sum();
+            prop_assert_eq!(rows.len(), before.0.len() + count);
+            for (item, its) in rows.arrows() {
+                prop_assert_eq!(rows.items()[rows.item_at(its.start).unwrap()].1, item);
+            }
+            let mut others = 0;
+            let mut found = Vec::new();
+            for (at, (_, item)) in rows.items().iter().enumerate() {
+                if is_note(item) {
+                    found.push((others, *item, rows.rows_of(at).unwrap().len()));
+                } else {
+                    others += 1;
+                }
+            }
+            // One that is to stand after more items than there are is the last.
+            let expected = put.into_iter().map(|(at, item, rows)| (at.min(others), item, rows));
+            prop_assert_eq!(found, expected.collect::<Vec<_>>());
+        }
+        prop_assert_eq!(rows.items(), &before.2[..]);
+    }
+}
+
+fn is_note(item: &Item) -> bool {
+    matches!(item, Item::Note { .. })
 }
 
 /// As egui lays them out, with the fonts of the app. In one window, because each takes long to
