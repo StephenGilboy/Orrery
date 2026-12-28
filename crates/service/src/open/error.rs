@@ -1,5 +1,6 @@
 use core_rules::model::{CommitId, ModelError, Problem};
 use core_rules::steps::StepsError;
+use core_rules::touched::TouchedError;
 use core_rules::world::WorldError;
 use git::changes::DiffError;
 use git::commits::CommitError;
@@ -39,6 +40,9 @@ pub enum OpenError {
     /// The Core refuses the World. No Commit is known that brings it.
     #[error(transparent)]
     World(#[from] WorldError),
+    /// The Core refuses to say what was touched. No Commit is known that brings it.
+    #[error(transparent)]
+    Touched(#[from] TouchedError),
 }
 
 impl From<CommitError> for OpenError {

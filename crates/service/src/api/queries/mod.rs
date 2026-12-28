@@ -7,6 +7,7 @@ mod error;
 mod explained;
 mod last_run;
 mod source;
+mod touched;
 mod world;
 
 use std::path::PathBuf;
@@ -20,6 +21,7 @@ pub use explained::{AnnotationPlace, Explained};
 pub use last_run::LastRun;
 pub use source::FunctionSource;
 pub(super) use source::{bytes_of, own_bytes};
+pub use touched::{FoundFile, TouchedAnswer};
 pub use world::{FoundFunction, WorldAnswer};
 
 impl Service {
@@ -109,6 +111,7 @@ mod tests {
                 other.find_commit("#12"),
                 other.pull_request().map(|state| state.id().clone()),
                 other.world().map(|world| world.pull_request),
+                other.touched().map(|touched| touched.pull_request),
                 other.inside(&block).map(|answer| answer.pull_request),
                 other.last_run().map(|run| run.pull_request),
                 other
@@ -130,6 +133,7 @@ mod tests {
             Ok(2),
             Ok(id.head.clone()),
             some.clone(),
+            Ok(id.clone()),
             Ok(id.clone()),
             Ok(id.clone()),
             some,
