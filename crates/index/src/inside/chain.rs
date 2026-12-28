@@ -1,13 +1,15 @@
 //! Chains: a value and all that is called on it (D-119, D-131).
 
-use std::mem::take;
+use std::mem::{replace, take};
 use std::ops::Range;
 
 use core_rules::inside::{Each, NotOpened, Symbol};
 use tree_sitter::Node;
 
+use super::flow::{FlowAt, LaterAt, Origin};
+use super::grammar::Form;
 use super::grammar::{CallNode, Callee, Grammar, Link, ListCall, OnAValue};
-use super::steps::{Context, FoundWay, List, Name, Purpose, Rule, StepAt, Task};
+use super::steps::{Context, FoundWay, List, Name, Purpose, Rule, StepAt, Taker, Task};
 
 /// A call that was found, before its texts are known.
 #[derive(Clone)]
@@ -188,7 +190,6 @@ impl<'t> Links<'t> {
 }
 
 /// The calls between two list calls, or before the first or behind the last one.
-#[derive(Default)]
 struct Run {
     calls: Vec<ChainCall>,
     /// Those of them that work.
@@ -197,6 +198,20 @@ struct Run {
     closures: Vec<StepAt>,
     /// Where the last of them stands, with the `?` and `.await` around it.
     bytes: Range<usize>,
+    /// The step that it is or belongs to.
+    step: LaterAt,
+}
+
+impl Run {
+    fn new(step: LaterAt) -> Self {
+        Self {
+            calls: vec![],
+            working: vec![],
+            closures: vec![],
+            bytes: 0..0,
+            step,
+        }
+    }
 }
 
 /// The call that is being read.
@@ -217,6 +232,10 @@ pub(super) struct Chain<'t> {
     given: Option<Given>,
     run: Run,
     last_list: Option<StepAt>,
+    /// What was read since the last step of the chain, or since its start.
+    from: FlowAt,
+    /// That step.
+    before: Option<StepAt>,
     /// Whether the last list call is put in its list only after what is behind it was read, since
     /// that belongs to it.
     waits: bool,
@@ -246,6 +265,11 @@ impl<'t, G: Grammar> Rule<'t, G> {
         let is_on_self = first.is_some_and(
             |first| matches!(first.callee, Callee::OnValue { on, .. } if self.grammar.is_self(on)),
         );
+        let called = first.and_then(|first| match first.callee {
+            Callee::Free(called) | Callee::Made { what: called, .. } => Some(called),
+            _ => None,
+        });
+        let called = called.filter(|it| matches!(self.grammar.form(*it), Form::Name));
         let is_awaited = links.is_awaited;
         let tried = links.tried;
         let pieces = self.pieces(links, context.purpose);
@@ -258,13 +282,20 @@ impl<'t, G: Grammar> Rule<'t, G> {
             PieceNode::Index(_) => false,
         });
         let decides = has_ok_or && tried.is_some() && !has_list && !sorts(Sort::Working);
+        let from = self.flows.flow();
+        if let Some(called) = called {
+            self.name(called, Some(from));
+        }
+        let run = Run::new(self.flows.later(None, context.read_for));
         let mut chain = Chain {
             context,
             whole: node.byte_range(),
             pieces,
             given: None,
-            run: Run::default(),
+            run,
             last_list: None,
+            from,
+            before: None,
             waits: false,
             tried: tried.map(|(node, on)| (node.byte_range(), on.byte_range())),
             has_ok_or,
@@ -367,7 +398,11 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     bytes,
                     closures,
                 });
-                let part = chain.part(piece.is_held, Some(closures));
+                let taker = Taker {
+                    steps: closures,
+                    step: chain.run.step,
+                };
+                let part = chain.part(piece.is_held, Some(taker));
                 self.tasks.push(Task::GoOn(chain));
                 let arguments = call.arguments.into_iter();
                 self.in_order(arguments.map(|it| Task::Read(it, it, part)));
@@ -403,9 +438,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
         let region = self.region(cut.unwrap_or(given.bytes.start)..given.bytes.end);
         self.regions[region].is_cut = cut.is_some();
         let name = Name::Calls(vec![given.call.clone()]);
-        let step = self.step(symbol, name, region, chain.context.level)?;
-        let run = take(&mut chain.run);
+        let step = self.step(symbol, name, region, chain.context)?;
+        let run = self.next_run(chain);
         self.give(step, run);
+        self.use_all(step, chain);
         self.steps[step].calls.push(given.call);
         let inside = self.steps[step].inside;
         self.lists[inside].extend(closures);
@@ -416,8 +452,30 @@ impl<'t, G: Grammar> Rule<'t, G> {
         Ok(())
     }
 
+    /// The run that ends here. What comes behind it may be read for the same step.
+    fn next_run(&mut self, chain: &mut Chain<'t>) -> Run {
+        let next = Run::new(self.flows.later(None, Some(chain.run.step)));
+        replace(&mut chain.run, next)
+    }
+
+    /// What was read since the last step of the chain, and that one, is used by this new one.
+    fn use_all(&mut self, step: StepAt, chain: &mut Chain<'t>) {
+        self.pass_on(Some(self.steps[step].uses), chain);
+        chain.from = self.flows.flow();
+        chain.before = Some(step);
+    }
+
+    /// The same, for a flow.
+    fn pass_on(&mut self, flow: Option<FlowAt>, chain: &Chain<'t>) {
+        self.flow_into(flow, Origin::Flow(chain.from));
+        if let Some(before) = chain.before {
+            self.flow_into(flow, Origin::Step(before));
+        }
+    }
+
     /// The calls of a run and the steps of their closures belong to this step.
     fn give(&mut self, step: StepAt, run: Run) {
+        self.flows.is_step(run.step, step);
         let inside = self.steps[step].inside;
         self.lists[inside].extend(run.closures);
         self.steps[step].calls.extend(run.calls);
@@ -429,37 +487,42 @@ impl<'t, G: Grammar> Rule<'t, G> {
         if chain.run.working.is_empty() {
             return Ok(());
         }
-        let run = take(&mut chain.run);
+        let run = self.next_run(chain);
         match chain.context.holder {
             Some(holder) => {
                 chain.cut = Some(run.bytes.end);
                 self.give(holder, run);
+                self.pass_on(chain.context.flow, chain);
+                // What comes now is read for the list call and not for the condition.
+                chain.from = self.flows.flow_of(Origin::Flow(chain.from));
             }
             None => {
                 let region = run.bytes.clone();
-                self.cube(chain.context, run, region)?;
+                self.cube(chain, run, region)?;
             }
         }
         Ok(())
     }
 
-    fn cube(&mut self, context: Context, run: Run, bytes: Range<usize>) -> Result<(), NotOpened> {
+    fn cube(
+        &mut self,
+        chain: &mut Chain<'t>,
+        run: Run,
+        bytes: Range<usize>,
+    ) -> Result<(), NotOpened> {
         let region = self.region(bytes);
         let name = Name::Calls(run.working.clone());
-        let step = self.step(Symbol::Cube, name, region, context.level)?;
+        let step = self.step(Symbol::Cube, name, region, chain.context)?;
         self.give(step, run);
-        self.lists[context.out].push(step);
+        self.use_all(step, chain);
+        self.lists[chain.context.out].push(step);
         self.value = Some(step);
         Ok(())
     }
 
-    fn finish(&mut self, chain: Chain<'t>) -> Result<(), NotOpened> {
-        let Chain {
-            context,
-            whole,
-            mut run,
-            ..
-        } = chain;
+    fn finish(&mut self, mut chain: Chain<'t>) -> Result<(), NotOpened> {
+        let (context, whole) = (chain.context, chain.whole.clone());
+        let mut run = self.next_run(&mut chain);
         self.value = None;
         let works = !run.working.is_empty();
         if let Some(step) = chain.last_list {
@@ -474,15 +537,18 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     None => *bytes = whole,
                 }
                 self.give(step, run);
+                self.flows
+                    .add(self.steps[step].uses, Origin::Flow(chain.from));
+                self.flow_into(context.flow, Origin::Step(step));
                 self.value = Some(step);
                 return Ok(());
             }
         }
-        match (works, context.holder, chain.tried) {
+        match (works, context.holder, chain.tried.take()) {
             (false, holder, Some((tried, on))) if chain.has_ok_or => {
                 let region = self.region(holder.map_or(whole, |_| tried));
                 let name = Name::Written(on);
-                let step = self.step(Symbol::Diamond, name, region, context.level)?;
+                let step = self.step(Symbol::Diamond, name, region, context)?;
                 let steps = self.list();
                 self.lists[steps].append(&mut run.closures);
                 self.steps[step].ways.push(FoundWay {
@@ -491,17 +557,19 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     steps,
                 });
                 self.give(step, run);
+                self.use_all(step, &mut chain);
                 self.lists[context.out].push(step);
                 self.value = Some(step);
             }
             (_, Some(holder), _) => self.give(holder, run),
-            (true, None, _) => self.cube(context, run, whole)?,
+            (true, None, _) => self.cube(&mut chain, run, whole)?,
             (false, None, _) if chain.counts_anyway => {
                 run.working.extend(run.calls.last().cloned());
-                self.cube(context, run, whole)?;
+                self.cube(&mut chain, run, whole)?;
             }
             (false, None, _) => self.left_out.append(&mut run.calls),
         }
+        self.pass_on(context.flow, &chain);
         Ok(())
     }
 }
@@ -540,11 +608,12 @@ impl Chain<'_> {
     }
 
     /// How something in the chain is read.
-    fn part(&self, is_held: bool, taker: Option<List>) -> Context {
+    fn part(&self, is_held: bool, taker: Option<Taker>) -> Context {
         Context {
             holder: self.context.holder.filter(|_| is_held),
             taker,
-            ..self.context.alone(Purpose::Part)
+            read_for: Some(self.run.step),
+            ..self.context.alone(Purpose::Part).into(self.from)
         }
     }
 }

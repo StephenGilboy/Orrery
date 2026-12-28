@@ -58,7 +58,7 @@ pub struct InsideParts {
 ///
 /// Its steps are numbered from 1 through all levels, each uses only what stands above it, and
 /// ways are on diamonds alone. No call is in two places, everything lies in the Function, and
-/// there are not too many steps, nor any too deep.
+/// there are not too many steps, nor any too deep, nor do they use too much.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inside(InsideParts);
 
@@ -70,11 +70,14 @@ impl Inside {
     /// inside a step or in one of its ways are one deeper (D-120).
     pub const DEEPEST: usize = 32;
 
+    /// How many lines of what is used there can be for all steps together (D-173).
+    pub const MOST_USES: usize = 100_000;
+
     /// Goes through the steps in the order of their numbers and refuses the first thing that is
     /// wrong, then looks at the calls that were left out, and at what goes in and out.
     ///
     /// `function` is the lines from the Function's signature to its end. A refusal is a mistake
-    /// of whoever took the Function apart (D-125), but for the two limits.
+    /// of whoever took the Function apart (D-125), but for the three limits.
     pub fn new(function: LineRange, mut parts: InsideParts) -> Result<Self, InsideError> {
         parts.left_out.sort_by_key(|call| call.place);
         if let Err(error) = check::check(function, &parts) {

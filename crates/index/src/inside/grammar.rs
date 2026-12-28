@@ -20,6 +20,27 @@ pub(super) trait Grammar {
     /// Whether the value is the object that a method is called on.
     fn is_self(&self, node: Node) -> bool;
 
+    /// Whether what a step uses is known for this language (D-172).
+    fn follows_names(&self) -> bool {
+        true
+    }
+
+    /// The nodes of the names in a pattern, in any order.
+    fn names_in<'t>(&self, _pattern: Node<'t>) -> Vec<Node<'t>> {
+        vec![]
+    }
+
+    /// Whether a pattern binds a name like this one. If not, it stands for something else.
+    fn is_bound_by_pattern(&self, _name: &[u8]) -> bool {
+        true
+    }
+
+    /// The names that get a new value if this stands on the left of an assignment, in any order.
+    /// What only changes inside a value, such as a field, is none.
+    fn assigned<'t>(&self, _left: Node<'t>) -> Vec<Node<'t>> {
+        vec![]
+    }
+
     /// Whether an assignment is a value like any other: what is on its left runs first, others can
     /// use what it gives, and in a condition it is a part of that.
     fn is_assignment_a_value(&self) -> bool {
@@ -73,6 +94,8 @@ pub(super) enum Form<'t> {
     Nothing,
     /// Only what its parts are.
     Parts,
+    /// A name that stands for its value.
+    Name,
     /// It doesn't run with the Function: a Type, a pattern, an item. Its calls are listed.
     Apart,
     /// Its statements, and what it ends in.
@@ -88,6 +111,8 @@ pub(super) enum Form<'t> {
         /// What runs if the pattern doesn't fit.
         otherwise: Option<WayNode<'t>>,
     },
+    /// A `let` in a condition.
+    Let { pattern: Node<'t>, value: Node<'t> },
     /// Something that is there already gets a value.
     Assign {
         left: Node<'t>,
@@ -112,6 +137,8 @@ pub(super) enum Form<'t> {
     Macro { name: usize },
     /// A closure.
     Closure {
+        /// The patterns of what it takes.
+        takes: Vec<Node<'t>>,
         apart: Vec<Node<'t>>,
         body: Option<Node<'t>>,
     },
@@ -147,6 +174,8 @@ pub(super) enum Form<'t> {
         held: Vec<Node<'t>>,
         /// What is there and doesn't run, such as the pattern.
         apart: Vec<Node<'t>>,
+        /// The patterns whose names its body can use.
+        patterns: Vec<Node<'t>>,
         body: Option<Node<'t>>,
     },
     /// A chain, or a value with something around it that doesn't end one.
@@ -164,6 +193,7 @@ impl<'t> WayNode<'t> {
     pub(super) fn new(answer: &'static str, leaves: bool, body: Option<Node<'t>>) -> Self {
         Self {
             answers: vec![Answer::Word(answer)],
+            patterns: vec![],
             leaves,
             body: body.into_iter().collect(),
         }
@@ -183,6 +213,8 @@ impl<'t> Statement<'t> {
 pub(super) struct WayNode<'t> {
     /// More than one if they share what is done.
     pub(super) answers: Vec<Answer<'t>>,
+    /// The patterns whose names it can use.
+    pub(super) patterns: Vec<Node<'t>>,
     pub(super) leaves: bool,
     /// One after the other.
     pub(super) body: Vec<Node<'t>>,

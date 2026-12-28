@@ -2344,7 +2344,7 @@ mod what_a_step_uses {
         check("a::f::<b>(1);", &["a::f:"]);
         check("f(m!(a), 1 as a);", &["f:"]);
         check("m!(a);", &["m!:"]);
-        check("let x = m!(a)[b]; f(x);", &["m!(a)[b]: b", "f: m!(a)[b]"]);
+        check("let x = m!(a)[b]; f(x);", &["m!: b", "f: m!"]);
         check("fn g(a: u8) { h(a) }", &[]);
         check("let x: [u8; a] = f(b);", &["f: b"]);
     }
@@ -2390,9 +2390,12 @@ mod what_a_step_uses {
         );
         check(
             "rows(a)[g(b)].iter().max();",
-            &["rows: a", "g: b", "max: rows, g"],
+            &["g: b", "rows: a, g", "max: rows"],
         );
-        check("rows(a)[b].iter().max();", &["rows: a", "max: b, rows"]);
+        check(
+            "rows(a)[g(b)][c].count();",
+            &["rows: a", "g: b", "count: c, rows, g"],
+        );
     }
 
     #[test]
@@ -2400,6 +2403,14 @@ mod what_a_step_uses {
         check(
             "if load(a).iter().any(b) { }",
             &["any: a, b", "load(a).iter().any(b): a, any"],
+        );
+        check(
+            "if rows(a)[g(b)].count() > c { }",
+            &[
+                "g: b",
+                "count: a, g",
+                "rows(a)[g(b)].count() > c: a, c, count",
+            ],
         );
         check(
             "if load(a).iter().max().is(b) { }",
@@ -2568,7 +2579,11 @@ mod what_a_step_uses {
         );
         check(
             "while let Some(a) = b { f(a) } g(a);",
-            &["while let Some(a) = b: b", "f:", "g: a"],
+            &[
+                "while let Some(a) = b: b",
+                "f: while let Some(a) = b",
+                "g: a",
+            ],
         );
         check("if let a = f(b) { }", &["let a = f(b): b"]);
     }
@@ -2593,7 +2608,7 @@ mod what_a_step_uses {
             "m @ S { n, .. }",
             "(m, 1..=2, NONE, n, _)",
             "(m, c::d, n)",
-            "S(m, n) | T(n, m)",
+            "[S(m, n) | T(n, m)]",
         ] {
             let used = |body: String| {
                 let source = format!("fn t(c: C) {{ {body} }}");
@@ -2678,7 +2693,7 @@ mod what_a_step_uses {
         check("a.b += f(b);", &["f: b", "a.b +=: a, f"]);
         check("a.b = f(b);", &["f: b"]);
         check("*a.entry(b) = f(c);", &["f: c", "entry: a, b"]);
-        check("xs[f(a)] = b;", &["xs[f(a)] =: b, xs", "f: a"]);
+        check("xs[f(a)] = b;", &["f: a", "xs[f(a)] =: b, xs, f"]);
     }
 
     #[test]
@@ -2688,6 +2703,194 @@ mod what_a_step_uses {
         let source = b"function t(a) { const x = f(a); g(x, h(a)); }";
         let inside = TypeScriptOpener.open(&path, source, &name).unwrap();
         assert_eq!(used(&inside.unwrap()), ["f:", "h:", "g:"]);
+    }
+
+    /// A Function made up at random, and by plain rules what its steps use.
+    mod made_up {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use super::*;
+
+        /// What a statement does. Names are single letters, and the first few are what goes in.
+        #[derive(Debug, Clone)]
+        enum Does {
+            /// `let a = [b, c];`
+            Name(char, Vec<char>),
+            /// `let a = s1(b, c);`
+            Step(char, Vec<char>),
+            /// `{ … }`
+            Block(Vec<Does>),
+            /// `s1(b, |a| { … });`
+            Closure(char, char, Vec<Does>),
+            /// `for a in (b, 1) { … }`
+            For(char, char, Vec<Does>),
+            /// `if (a, 1) { … } else { … }`
+            If(char, Vec<Does>, Vec<Does>),
+        }
+
+        fn body() -> impl Strategy<Value = Vec<Does>> {
+            let name = || prop::sample::select(vec!['a', 'b', 'c', 'd']);
+            let names = move || prop::collection::vec(name(), 0..3);
+            let leaf = prop_oneof![
+                (name(), names()).prop_map(|(name, of)| Does::Name(name, of)),
+                (name(), names()).prop_map(|(name, of)| Does::Step(name, of)),
+            ];
+            let one = leaf.prop_recursive(4, 30, 5, move |inner| {
+                let some = || prop::collection::vec(inner.clone(), 0..5);
+                prop_oneof![
+                    some().prop_map(Does::Block),
+                    (name(), name(), some()).prop_map(|(it, of, all)| Does::Closure(it, of, all)),
+                    (name(), name(), some()).prop_map(|(it, of, all)| Does::For(it, of, all)),
+                    (name(), some(), some()).prop_map(|(of, yes, no)| Does::If(of, yes, no)),
+                ]
+            });
+            prop::collection::vec(one, 1..8)
+        }
+
+        /// Each input by its letter, each step by its number.
+        type Sources = BTreeSet<String>;
+
+        /// Writes the code and goes through it at the same time.
+        #[derive(Default)]
+        struct Run {
+            code: String,
+            steps: usize,
+            /// The scopes around, each with its names.
+            names: Vec<BTreeMap<char, Sources>>,
+            /// The steps with a closure around.
+            closures: Vec<usize>,
+            used: BTreeMap<String, Sources>,
+        }
+
+        impl Run {
+            fn step(&mut self) -> usize {
+                self.steps += 1;
+                self.used.insert(self.steps.to_string(), Sources::new());
+                self.steps
+            }
+
+            fn read(&mut self, name: char) -> Sources {
+                let bound = self.names.iter().rev().find_map(|scope| scope.get(&name));
+                let sources = bound.cloned().unwrap_or_default();
+                for closure in self.closures.clone() {
+                    // Those in it have higher numbers.
+                    let is_before =
+                        |it: &&String| it.parse().map_or(true, |it: usize| it < closure);
+                    let outer: Vec<_> = sources.iter().filter(is_before).cloned().collect();
+                    self.uses(closure, outer);
+                }
+                sources
+            }
+
+            fn read_all(&mut self, names: &[char]) -> Sources {
+                names.iter().flat_map(|name| self.read(*name)).collect()
+            }
+
+            fn uses(&mut self, step: usize, sources: impl IntoIterator<Item = String>) {
+                self.used
+                    .get_mut(&step.to_string())
+                    .unwrap()
+                    .extend(sources);
+            }
+
+            fn scope(&mut self, name: Option<(char, usize)>, all: &[Does]) {
+                let names = name.map(|(name, step)| (name, [step.to_string()].into()));
+                self.names.push(names.into_iter().collect());
+                all.iter().for_each(|it| self.run(it));
+                self.names.pop();
+            }
+
+            fn run(&mut self, does: &Does) {
+                let list = |of: &[char]| {
+                    of.iter()
+                        .map(|name| format!("{name}, "))
+                        .collect::<String>()
+                };
+                match does {
+                    Does::Name(name, of) => {
+                        self.code += &format!("let {name} = [{}];\n", list(of));
+                        let sources = self.read_all(of);
+                        self.names.last_mut().unwrap().insert(*name, sources);
+                    }
+                    Does::Step(name, of) => {
+                        let sources = self.read_all(of);
+                        let step = self.step();
+                        self.code += &format!("let {name} = s{step}({});\n", list(of));
+                        self.uses(step, sources);
+                        let gives = [step.to_string()].into();
+                        self.names.last_mut().unwrap().insert(*name, gives);
+                    }
+                    Does::Block(all) => {
+                        self.code += "{\n";
+                        self.scope(None, all);
+                        self.code += "}\n";
+                    }
+                    Does::Closure(name, of, all) => {
+                        let sources = self.read(*of);
+                        let step = self.step();
+                        self.uses(step, sources);
+                        self.code += &format!("s{step}({of}, |{name}| {{\n");
+                        self.closures.push(step);
+                        self.scope(Some((*name, step)), all);
+                        self.closures.pop();
+                        self.code += "});\n";
+                    }
+                    Does::For(name, of, all) => {
+                        let sources = self.read(*of);
+                        let step = self.step();
+                        self.uses(step, sources);
+                        self.code += &format!("for {name} in ({of}, {step}) {{\n");
+                        self.scope(Some((*name, step)), all);
+                        self.code += "}\n";
+                    }
+                    Does::If(of, yes, no) => {
+                        let sources = self.read(*of);
+                        let step = self.step();
+                        self.uses(step, sources);
+                        self.code += &format!("if ({of}, {step}) {{\n");
+                        self.scope(None, yes);
+                        self.code += "} else {\n";
+                        self.scope(None, no);
+                        self.code += "}\n";
+                    }
+                }
+            }
+        }
+
+        /// The number that a step has in its name.
+        fn number(step: &InnerStep) -> String {
+            let name = step.name.as_str();
+            name.chars().filter(char::is_ascii_digit).collect()
+        }
+
+        fn used(inside: &Inside) -> BTreeMap<String, Sources> {
+            let steps: Vec<_> = inside.in_order().collect();
+            let name = |source: &Source| match source {
+                Source::Input(input) => inside.takes()[input.get() as usize - 1].name.to_string(),
+                Source::Step(step) => number(steps[step.get() as usize - 1]),
+            };
+            let line = |step: &&InnerStep| (number(step), step.uses.iter().map(name).collect());
+            steps.iter().map(line).collect()
+        }
+
+        #[test]
+        fn each_step_uses_what_a_plain_walk_through_its_scopes_finds() {
+            let config = ProptestConfig {
+                failure_persistence: None,
+                ..ProptestConfig::with_cases(1_000)
+            };
+            let check = |body: Vec<Does>| {
+                let mut run = Run::default();
+                let inputs = ['a', 'b'].map(|name| (name, [name.to_string()].into()));
+                run.names.push(inputs.into());
+                run.scope(None, &body);
+                let source = format!("fn f(a: A, b: B) {{\n{}}}", run.code);
+                let opened = open(&source, "f").unwrap();
+                prop_assert_eq!(used(&opened), run.used, "{}", source);
+                Ok(())
+            };
+            TestRunner::new(config).run(&body(), check).unwrap();
+        }
     }
 }
 
@@ -2715,7 +2918,7 @@ mod nothing_is_missing {
 
     /// What can stand where an expression can. `E` is one more of them, `@` starts a call that
     /// has to be found, and `$` one that must not be.
-    const EXPRESSIONS: [&str; 56] = [
+    const EXPRESSIONS: [&str; 61] = [
         "a",
         "1",
         "self.b",
@@ -2751,6 +2954,11 @@ mod nothing_is_missing {
         "[E, E]",
         "S { a: E, ..E }",
         "|x| E",
+        "@f(|x| E)",
+        "xs.@iter().@map(|x| E).@any(|a| E)",
+        "x.@go(E, x)",
+        "{ let x = E; @f(x) }",
+        "match (E) { S(x) if @f(x) => E, _ => x }",
         "move |x: [u8; @n()]| -> u8 { E }",
         "async { E }",
         "unsafe { E; E }",
@@ -2844,7 +3052,7 @@ mod nothing_is_missing {
         };
         let opened_all = std::cell::Cell::new(0);
         let check = |body: String| {
-            let marked = format!("fn f() {{\n{body}\n}}");
+            let marked = format!("fn f(a: A, b: B, xs: X) {{\n{body}\n}}");
             let mut source = String::new();
             let mut expected = vec![];
             for char in marked.chars() {
@@ -3137,14 +3345,10 @@ mod security {
 
     #[test]
     fn given_names_in_100000_closures_or_scopes_when_opened_then_an_answer_comes_back() {
-        for (start, end) in [
-            ("|a| ", ""),
-            ("{ let a = a; ", "}"),
-            ("|| { let b = a; ", "; b }"),
-        ] {
+        for (start, end) in [("|a| ", ""), ("{ let a = a; ", "}"), ("||{let b=a;", ";b}")] {
             let (start, end) = (start.repeat(100_000), end.repeat(100_000));
             let source = format!("fn f(a: T) {{ let x = {start} a {end}; g(x, a); }}");
-            assert_eq!(lines_of_use(&source), Ok(1), "{}", &source[..40]);
+            assert_eq!(lines_of_use(&source), Ok(1), "{start:.10}");
         }
     }
 
