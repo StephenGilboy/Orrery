@@ -352,6 +352,26 @@ mod what_is_open {
     }
 
     #[test]
+    fn every_package_of_the_step_that_comes_is_open() {
+        let packages = ["a", "b", "c"];
+        let text: String = packages
+            .iter()
+            .map(|name| format!("package both {name} {name}\nfile 1 code added 1 0 {name}/x.rs\n"))
+            .collect();
+        let touched =
+            touched(&(text + "package both (root) (root)\nfile 2 paper added 1 0 y.md\n"));
+        let mut opened = Opened::default();
+        for name in packages {
+            opened.set(package(name), false);
+        }
+        opened.come_to(&touched, step(1));
+        let rows = rows(&touched, step(1), &opened);
+        for name in packages {
+            assert_eq!(is_open(&rows, &package(name)), Some(true), "{name}");
+        }
+    }
+
+    #[test]
     fn the_way_to_a_row_names_all_that_is_around_it() {
         let touched = touched(EVERY_KIND);
         let way = |number, key: &Key| way_to(&touched, step(number), key);
@@ -373,6 +393,8 @@ mod what_is_open {
         // The first of them that has a row.
         let rows = at_first(&touched, 1);
         assert_eq!(rows.first_of(&way(1, &first)), Some(&core));
+        let rows = at_first(&touched, 2);
+        assert_eq!(rows.first_of(&way(2, &first)), Some(&first));
         assert_eq!(rows.first_of(&[]), None);
     }
 
@@ -560,6 +582,7 @@ mod limits {
             (50, "p48, p49"),
             (51, "p48, p49 and 1 more"),
             (62, "p49 and 12 more"),
+            (1_250, "p49 and 1,200 more"),
         ] {
             let others = (0..count).map(|at| format!("other a/p{at} p{at}\n"));
             let text = others.collect::<String>() + ROOT + "file 1 code modified 1 0 a.rs\n";

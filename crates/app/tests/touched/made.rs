@@ -45,7 +45,7 @@ package head crates/fresh fresh
 file 3 code added 3 0 crates/fresh/src/lib.rs
 package base crates/old old
 out crates/core/src/b.rs
-other crates/git git
+other crates/git git-rules
 other crates/index index
 package both (root) (root)
 file 5 paper modified 7 1 README.md
