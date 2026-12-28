@@ -423,6 +423,21 @@ mod list_calls {
     }
 
     #[test]
+    fn a_closure_on_a_way_of_what_a_call_is_given_is_not_given_to_the_call() {
+        check(
+            "f(a ? () => g(1) : h);",
+            &[
+                "diamond a",
+                "  [yes]",
+                "    cube closure",
+                "      cube g (g)",
+                "  [no]",
+                "cube f (f)",
+            ],
+        );
+    }
+
+    #[test]
     fn the_calls_in_what_a_closure_takes_are_listed() {
         check(
             "xs.map((x = d(1), { y = e(1) }) => g(x));",
@@ -1416,6 +1431,10 @@ mod decisions {
         );
         check("switch (f(1)) {}", &["cube f (f)"]);
         check("switch (a) { default: }", &["diamond a", "  [default]"]);
+        check(
+            "switch (a) { default: case 1: f(); }",
+            &["diamond a", "  [default, 1]", "    cube f (f)"],
+        );
         let body = "switch (a) { case xs.map(f): b(); case c ? 1 : 2: }";
         check(
             body,
@@ -3950,7 +3969,8 @@ mod nothing_is_missing {
             ..ProptestConfig::with_cases(1_500)
         };
         let check = |body: String| {
-            let (source, expected) = without_marks(&format!("async function f() {{\n{body}\n}}"));
+            let (source, expected) =
+                without_marks(&format!("async function f(a, b, c, i, xs) {{\n{body}\n}}"));
             let opened = open_at(path, &source, "f").unwrap();
             let opened = opened.map_err(|why| TestCaseError::fail(format!("{why:?}: {source}")))?;
             // Each call is in the own text of its step, but for those behind a `case`.
@@ -4050,6 +4070,27 @@ mod nothing_is_missing {
             field(called, "property"),
         ];
         places.into_iter().flatten().collect()
+    }
+
+    #[test]
+    fn each_call_behind_type_arguments_in_the_texts_of_the_indexer_is_in_one_step() {
+        for (body, expected) in [
+            ("@a(@b<c, d>(e), b<c, d>e);", 2),
+            (
+                "const a = [<T,>(b: T, c?: d): T => @e(b, (f) => f < c, @g<h, i>(j))];",
+                2,
+            ),
+            (
+                "@it('a', async () => { @expect(await @b<C>(d)).@toBe(1); });",
+                4,
+            ),
+        ] {
+            let (source, places) = without_marks(&format!("async function f() {{ {body} }}"));
+            let found = calls(&open(&source, "f").unwrap());
+            let found: Vec<_> = found.iter().map(|call| (call.0, call.1)).collect();
+            assert_eq!(found, places, "{source}");
+            assert_eq!(found.len(), expected, "{source}");
+        }
     }
 
     #[test]
@@ -4354,6 +4395,135 @@ mod security {
             let opened = open(format!("function f() {{}}\n{text}"), "f");
             assert_eq!(opened, Err(NotOpened::NotUnderstood), "{start}");
         }
+    }
+
+    /// How many lines of what is used there are in the Function `f` of this source.
+    fn lines_of_use(source: &str) -> Result<usize, NotOpened> {
+        let inside = open(source, "f")?;
+        Ok(inside.in_order().map(|step| step.uses.len()).sum())
+    }
+
+    /// So many names, each with a comma behind it.
+    fn names(count: usize) -> String {
+        (0..count).map(|name| format!("a{name},")).collect()
+    }
+
+    #[test]
+    fn given_steps_that_use_more_than_100000_values_when_opened_then_it_says_so() {
+        let source = |inputs: usize, steps: usize, more: &str| {
+            let names = names(inputs);
+            let uses = "g(t);".repeat(steps);
+            format!("function f({names}) {{ const t = [{names}]; {uses} {more} }}")
+        };
+        assert_eq!(lines_of_use(&source(1_000, 100, "")), Ok(100_000));
+        let one_more = source(1_000, 100, "g(a0);");
+        assert_eq!(lines_of_use(&one_more), Err(NotOpened::TooMuchUsed));
+        let far_more = source(100_000, 2_000, "");
+        assert_eq!(lines_of_use(&far_more), Err(NotOpened::TooMuchUsed));
+    }
+
+    #[test]
+    fn given_100000_names_in_one_pattern_when_opened_then_each_is_bound() {
+        let names = names(100_000);
+        let known = names.replace(',', "=a99999,");
+        for (body, lines) in [
+            (format!("const [{names}] = x; g(a99999);"), 1),
+            (format!("{{ const {{ {names} }} = x; g(a99999); }}"), 1),
+            (format!("{{ g(a0); let {known} z; }}"), 0),
+            (format!("var [{names}] = x; g(a99999);"), 1),
+            (format!("g(({names}) => h(a99999));"), 1),
+            (format!("let {names} z; [{names}] = g(x); h(a99999);"), 2),
+            (format!("for (const [{names}] of x) {{ g(a99999); }}"), 2),
+            (format!("try {{ g(x); }} catch ([{names}]) {{ g(a0); }}"), 1),
+        ] {
+            let source = format!("function f(x) {{ {body} }}");
+            assert_eq!(lines_of_use(&source), Ok(lines), "{body:.20}");
+        }
+    }
+
+    #[test]
+    fn given_values_that_are_passed_on_100000_times_when_opened_then_an_answer_comes_back() {
+        // Each of the steps goes through all that is before it.
+        let pass = "var a = [a, b]; var b = [a, b];";
+        let all = |steps: usize| {
+            let steps = "g(a);".repeat(steps);
+            format!("function f(a, b) {{ {} {steps} }}", pass.repeat(50_000))
+        };
+        assert_eq!(lines_of_use(&all(10)), Ok(20));
+        assert_eq!(lines_of_use(&all(2_000)), Err(NotOpened::TooMuchUsed));
+        let same = format!(
+            "function f(a) {{ const t = [{}]; g(t); }}",
+            "a,".repeat(500_000)
+        );
+        assert_eq!(lines_of_use(&same), Ok(1));
+    }
+
+    #[test]
+    fn given_names_in_100000_closures_or_scopes_when_opened_then_an_answer_comes_back() {
+        for (start, inner, end, lines) in [
+            ("{ let b = a; ", "g(b);", " }", 1),
+            ("{ const a = [a]; ", "g(a);", " }", 0),
+            ("{ var a = a; ", "g(a);", " }", 1),
+        ] {
+            let (starts, ends) = (start.repeat(100_000), end.repeat(100_000));
+            let source = format!("function f(a) {{ {starts} {inner} {ends} }}");
+            assert_eq!(lines_of_use(&source), Ok(lines), "{start}");
+        }
+        // Closures that lie beside each other, each with a `var` deep in it.
+        let beside = "()=>{{var a=b}a},".repeat(100_000);
+        let source = format!("function f(b) {{ const x = [{beside}]; g(x); }}");
+        assert_eq!(lines_of_use(&source), Ok(1));
+        let of_patterns = |start: &str, end: &str| {
+            let (start, end) = (start.repeat(50_000), end.repeat(50_000));
+            lines_of_use(&format!("function f(b) {{ var {start}a{end} = b; g(a); }}"))
+        };
+        assert_eq!(of_patterns("[", "]"), Ok(1));
+        assert_eq!(of_patterns("{ a: ", " }"), Ok(1));
+    }
+
+    #[test]
+    fn given_100000_parts_that_may_not_run_when_opened_then_an_answer_comes_back() {
+        let nested = |start: &str, inner: &str, end: &str, times: usize| {
+            let (start, end) = (start.repeat(times), end.repeat(times));
+            format!("function f(x) {{ const y = {start}{inner}{end}; g(x); }}")
+        };
+        for (start, inner, end, lines) in [
+            ("(1 && ", "(x = 1)", ")", 2),
+            ("(x = ", "1", ")", 1),
+            ("", "a", " && (x = 1)", 2),
+            ("", "a", " && (x ??= 1)", 3),
+        ] {
+            let source = nested(start, inner, end, 100_000);
+            assert_eq!(lines_of_use(&source), Ok(lines), "{start}{end}");
+        }
+        // Handing 1,000 names on 100,000 times is given up.
+        let names = names(1_000);
+        let of = |times: usize| {
+            let inner = format!("([{names}] = x)");
+            let given = nested("(1 && ", &inner, ")", times);
+            given.replacen("{ ", &format!("{{ let {names} z; "), 1)
+        };
+        assert_eq!(lines_of_use(&of(10)), Ok(2));
+        assert_eq!(lines_of_use(&of(100_000)), Err(NotOpened::TooMuchUsed));
+    }
+
+    /// Whether a value was given in a condition that a step is read for is asked for each value and
+    /// each condition around it, and conditions lie in each other as deep as there are steps.
+    #[test]
+    fn given_600_steps_in_100_conditions_that_use_600_values_of_one_when_opened_then_it_says_so() {
+        let names = names(600);
+        let given = names.replace(',', " = x,");
+        let of = |conditions: usize| {
+            format!(
+                "function f(x) {{ let {names} z; if ([{given}].length) {{ }} const o = [{names}]; \
+                 if ({}[{}]{}) {{ }} }}",
+                "(".repeat(conditions),
+                "xs.some(o),".repeat(600),
+                " ? 1 : 2)".repeat(conditions)
+            )
+        };
+        assert!(lines_of_use(&of(10)).is_ok());
+        assert_eq!(lines_of_use(&of(100)), Err(NotOpened::TooMuchUsed));
     }
 
     #[test]
