@@ -10,8 +10,10 @@ model_tier: mid
 paths:
   - "crates/index/src/inside/**"
   - crates/index/tests/inside_rust.rs
+  - "crates/service/src/api/inside/**"
+  - crates/service/tests/inside.rs
 depends_on: [IDX-0005]
-decisions: [D-12, D-66, D-80, D-119, D-120]
+decisions: [D-12, D-66, D-80, D-119, D-120, D-171]
 blocked_by_oq: []
 acceptance:
   - "In claims_for_routed at the head of #565 the diamond uses ctx and spec, missing_scope uses spec, expires_at uses now, once uses spec, and ScopeClaims::new uses ctx, spec, now, expires_at and once; at the base the filter uses ctx and spec, the cube inside it uses the filter and spec, and ScopeClaims::new uses ctx, spec, now, the filter and expires_at"
