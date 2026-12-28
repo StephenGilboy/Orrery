@@ -18,7 +18,7 @@ acceptance:
   - "BoundMotifs::claims_for_call, whose doc comment alone changed, has two steps, route and claims_for_routed, both the same"
   - "Every Function that #565 and #538 changed or added, in Rust and TypeScript Files, opens or says why not, and the check prints how many of each"
   - "check-real.sh --inside with a path and a Function's name prints its steps at both Commits with their line numbers, and the calls that were left out"
-  - "On Commit 4740416, publishing in edge/workers/motif-fugue/src/shell/page-tools.ts opens with 18 steps on its own floor at the head, and publishPage with its steps at both"
+  - "On Commit 4740416, publishing in edge/workers/motif-fugue/src/shell/page-tools.ts opens with 18 steps on its own floor at the head, and publishPage with 14 at the base and one, asking, at the head"
   - "It prints the time of the slowest Function to open, and of claims_for_routed"
   - "With --inside and a name that isn't there it stops and says so, and without --inside it does what it did before"
 tasks:
@@ -35,7 +35,7 @@ The gate of Zoom 1 is checked by hand against the code. This prints the list to 
 ## Notes
 The builder checks `claims_for_routed`, `BoundMotifs::check_call`, `publishing` of #710 and five Functions of #538 by hand, line by line, and writes in the notes what was drawn, what was left out and whether anything is missing by D-119. A Function that follows the rule and still reads badly is a finding against D-119, for the Orchestrator. It never runs in CI.
 
-`publishing` is the Function that Stephen was in at the third walk, and the one the plan for following a value goes by. Until SVC-0015 all its steps are new; after it, the comparison with `publishPage` has the 14 steps that D-183 says are the same, and that story adds the line here.
+`publishing` is the Function that Stephen was in at the third walk, and the one the plan for following a value goes by. Until SVC-0015 all its steps are new; after it, the comparison with `publishPage` has the 14 steps that D-183 says are the same, and that story makes the check print it.
 
 ## Out of scope
 Fixing what it finds in another crate.

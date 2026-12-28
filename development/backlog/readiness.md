@@ -103,10 +103,10 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 26 | CORE-0017 Questions about lines | CORE-0016, IDX-0007, MCP-0005 and PLAT-0010 merged | no |
 | 27 | APP-0032 From a Function in the list or the diff to its map, and back | APP-0031 merged | no |
 | 27 | STO-0005 Questions in the state file | CORE-0017 and STO-0004 merged | no |
-| 27 | SVC-0015 A moved Function is opened beside where it came from, and named so | CORE-0020, SVC-0014 and APP-0032 merged | no |
 | 28 | APP-0022 The code of a Function that a step calls | APP-0032 merged | no |
 | 28 | APP-0028 The steps of a note light up on the Function's map | APP-0032, APP-0033, APP-0030 and APP-0027 merged | no |
 | 28 | SVC-0013 Questions over the socket | STO-0005 and SVC-0012 merged | no |
+| 28 | SVC-0015 A moved Function is opened beside where it came from, and named so | CORE-0020, SVC-0014, APP-0031 and PLAT-0010 merged | no |
 | 29 | APP-0029 Ask Claude about the lines you select | APP-0027 and SVC-0013 merged | no |
 | 29 | MCP-0007 Claude listens for your questions | MCP-0006 and SVC-0013 merged | no |
 

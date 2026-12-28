@@ -33,7 +33,7 @@ At a step that calls other code you can read that code, changed or not, without 
 `Panes` shows either the diff or a source, from the query for a Function's text that SVC-0005 has.
 
 ## Notes
-- **Not to be started yet.** Changed by D-181: it followed where you are on the big map, and from the list you hardly get to a Function that didn't change. Which Function a step calls has to be decided first, by its name and what it says when a name fits several. That comes with the plan for following a value, after Stephen's answer to the trial.
+- **Not to be started yet.** Changed by D-181: it followed where you are on the big map, and from the list you hardly get to a Function that didn't change. Which Function a step calls has to be decided first, by its name and what it says when a name fits several. That comes with the second plan after the third walk.
 - It uses the rows of the diff pane. A long Function is read in full, within the limits of D-94.
 
 ## Out of scope

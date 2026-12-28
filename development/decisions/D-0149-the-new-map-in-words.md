@@ -32,3 +32,5 @@ Adds to D-138 and D-140, and changes the order in which names look for room in D
 *Why:* The camera names the thing it was sent to, which can be closed or out of sight after a drag, so it doesn't say where you are. Two Files of one name stand on two grounds for the eye, and a list has no ground, so it has the whole path. `folded` is the one word for a change that you put away (D-130), and “left out” is said of what isn't drawn. The World knows of a test and a document only that something in them changed, and the diff says the rest. A Function that only the base has can be one that the head's File, no longer text, can't show; nobody can say that it was removed.
 
 *Way back:* The words are one module in the app, `zoom/words.rs`, and nothing is stored.
+
+**Amended by D-183** (2026-12-28): the word for a new Function whose code mostly comes from another one.

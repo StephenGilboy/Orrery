@@ -18,3 +18,5 @@ Adds to D-94, D-120 and D-140.
 *Why:* The window knows Functions by the ids of the map. How the two sides of a File go together is a rule, so it is in the Core (D-10). A Function whose head can't be understood would otherwise look as if all of it had been removed.
 
 *Way back:* One function in the Core and one module in the service. Nothing is stored.
+
+**Amended by D-183** (2026-12-28): the id of a new Function that comes from another one means that one in the base.

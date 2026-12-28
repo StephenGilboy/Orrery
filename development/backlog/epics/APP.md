@@ -47,8 +47,8 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [APP-0028](../stories/APP-0028-annotations-on-the-new-map.md) | The steps of a note light up on the Function’s map. Made smaller by D-181 | APP-0027, APP-0030, APP-0032, APP-0033 |
 | [APP-0029](../stories/APP-0029-ask-about-the-lines.md) | You ask about the lines you select, and the answer stands there. It comes after Zoom 1 (D-155) | APP-0027, SVC-0013 |
 | [APP-0030](../stories/APP-0030-what-the-floor-does-not-draw.md) | What a Function’s floor doesn’t draw is one press away, and a step leads to its lines | APP-0023 |
-| [APP-0031](../stories/APP-0031-what-was-touched-in-the-window.md) | A list of what was touched, where the big map stood. Waits for Stephen’s answer (D-181) | SVC-0014, APP-0023 |
-| [APP-0032](../stories/APP-0032-open-a-function-s-map.md) | From a Function in the list or the diff to its map, and back (D-182) | APP-0031 |
+| [APP-0031](../stories/APP-0031-what-was-touched-in-the-window.md) | A list of what was touched, where the big map stood. (D-181) | SVC-0014, APP-0023 |
+| [APP-0032](../stories/APP-0032-open-a-function-s-map.md) | From a Function in the list or the diff to its map, and back (D-182). Waits for Stephen’s yes to D-181 | APP-0031 |
 | [APP-0033](../stories/APP-0033-notes-start-at-the-first.md) | Notes start at the first, and a Step opens where you left it (D-182) | APP-0027, APP-0023 |
 
 ### After the gate of Zoom 1: notes for the backlog

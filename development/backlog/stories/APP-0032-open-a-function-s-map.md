@@ -23,6 +23,7 @@ acceptance:
   - "A click elsewhere on the row in the diff folds it as before, and a press that began on the button of one row never opens the map of another"
   - "A Function that only the base has opens with Before, and one that can't be taken apart shows the reason of D-176 on its floor"
   - "Escape on the Function's own floor and What was touched go back to the list, where the Function's row is selected and in view and what was open still is; in a step Escape goes out one floor"
+  - "Next change and another Step leave an open map as it is; back in the list the Function of the map is selected, and the mark is at the change that Next change went to"
   - "Zooming out ends where the Function's floor fits the pane, 0 goes there, and no File or group is drawn around it"
   - "The button Map of APP-0031 is gone, and nothing in the window leads to the map of the System any more; it is still drawn by the example zoom and by the tests"
   - "Rows for lines outside functions and notes have no such button, and a File without Function changes has none under it"
@@ -40,6 +41,7 @@ From a Function that you read about, one press shows how it works inside, and on
 `Zoom` as APP-0023 leaves it, opened at one Function, without a move from the System.
 
 ## Notes
+- **It waits for Stephen's yes** to taking the big map out of the review window, since D-80, D-136 and the gate of Zoom 1 have it (D-181).
 - The row above the map begins with `What was touched`, in place of the System, the group and the File.
 - It shares `panels` with APP-0033, so the two aren't built at the same time (D-41).
 

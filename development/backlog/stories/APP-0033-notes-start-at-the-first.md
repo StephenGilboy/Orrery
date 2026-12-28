@@ -20,8 +20,8 @@ acceptance:
   - "If Go to step N, or a click on a File or a Function, leads you to a Step, that place is at the top and not note 1, the first time too"
   - "Back in a Step, the line or the note that was at the top is there again and you are at the note you were at; if it is gone, what D-102 and D-167 say is at the top; after the Pull request is opened again it is the first time"
   - "Until you have been at a note of the Step, every note has the one button Start at 1 of 7, which goes to note 1, and a reader hears where it leads; after that the others have Go on from here"
-  - "At the last note stands Back to 1, which goes to note 1 and has the focus when you come to the last by Next; with one note there is neither Next nor Back to 1"
-  - "Notes that come while you are in the Step leave the top of the diff as it is, and a Step without notes opens at its first line the first time"
+  - "At the last note stands Back to 1, which goes to note 1 and has the focus when you come to the last by Next; the one note of a Step has Start here until you are at it, and then neither Next nor Back to 1"
+  - "Notes that come while you are in the Step leave the top of the diff as it is, and a Step without notes opens at its first line the first time and where you left it after that"
 tasks:
   - "Where a Step opens"
   - "The words of the buttons"

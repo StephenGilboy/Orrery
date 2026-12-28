@@ -40,6 +40,8 @@ Claude walks you through the change by moving the map, and you can stop, look ar
 A card over the map in `app::zoom`, fed by the newest View and the Tour in the service's state.
 
 ## Notes
+**Not to be started yet.** By D-181 the review window is to have only the map of one Function, and Tours have places outside it. The second plan after the third walk says where a Tour is shown.
+
 The card in the trial (https://claude.ai/artifact/BVBMN8dxUYNt29nmzzRGu2) is the look. Until MCP-0005 a Tour comes over the socket from a script of the tests.
 
 ## Out of scope

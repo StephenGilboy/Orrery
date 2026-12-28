@@ -17,11 +17,11 @@ decisions: [D-10, D-11, D-16, D-26, D-44, D-46, D-47, D-75, D-181]
 blocked_by_oq: []
 acceptance:
   - "A written Pull request like #710 gives the folders in order, in each the Packages that were touched and then the names of the others, and (root) last; each Package has the name of its folder, and that of its manifest if it is another"
-  - "In a Package stand its changed Files of code in the order of their paths, each with its Function changes in the order of the diff, and then its changed tests and its documents, by Step, each with its Files and without Functions"
+  - "In a Package stand its changed Files of code in the order of their paths, each with its Function changes in the order of the diff, and then those of tests and documents, by Step and without Functions"
   - "Each File and each Function change is there exactly once, with its Step, what happened and its lines, and the lines of a Package and of a row of tests are the sum of those of their Files"
   - "A Package that only one Commit has says which; a File that moved from one Package to another stands in the one of the head, with its old path"
   - "A Repository without a workspace gives (root) alone and nothing that wasn't touched; one with a single Package beside the root, which wasn't touched, names it"
-  - "A Diff without a File gives a list with nothing in it, which isn't an error"
+  - "A Diff and Steps of two different Pull requests are refused"
   - "For any generated pair of Snapshots with their Diff and Steps, the lines of all Files add up to those of the Diff"
   - "With 10,000 Files and 100,000 Functions the time grows no faster than n log n"
 tasks:
@@ -41,7 +41,8 @@ pub fn touched(base: &Packages, head: &Packages, diff: &Diff, steps: &Steps) -> 
 ## Notes
 - The World can't give this: a group with one Package in it doesn't have that Package's name, and a File of tests is on it only by its place.
 - A Step has its Files with their Function changes (`ChangedFile`), so nothing is matched again.
-- It doesn't wait for Stephen's answer to the trial. If the list becomes another one, what it holds is most likely the same.
+- A Pull request without a changed File has no Steps and doesn't open, so there is no empty list.
+- Not at the same time as CORE-0020 if both are to change `crates/core/src/lib.rs` (D-41); that story shouldn't need to.
 
 ## Out of scope
 What a new Function comes from (CORE-0020). How the list looks and what is open (APP-0031).

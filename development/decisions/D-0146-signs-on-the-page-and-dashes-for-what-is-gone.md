@@ -21,3 +21,5 @@ Adds to D-129, and changes its words for a screen reader where they stand alone,
 *Not seen by Stephen yet:* he was sent a sketch of the signs on the new map and hasn't answered.
 
 *Way back:* The pictures and their signs are one file, `look/pictures.rs`, and the words another, `look/words.rs`, both in `app` and not in `app::panels`, as D-129 has it. Nothing is stored.
+
+**Amended by D-183** (2026-12-28): the words for a new Function whose code mostly comes from another one.
