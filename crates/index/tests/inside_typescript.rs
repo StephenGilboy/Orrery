@@ -5091,6 +5091,76 @@ mod security {
         assert_eq!(lines_of_use(&of(100_000)), Err(NotOpened::TooMuchUsed));
     }
 
+    #[test]
+    fn given_50000_cases_that_run_on_with_a_name_more_each_when_opened_then_it_says_so() {
+        let of = |cases: usize| {
+            let cases: String = (0..cases)
+                .map(|at| format!("case 0: var a{at} = x;"))
+                .collect();
+            format!("function f(x) {{ switch (x) {{ {cases} }} g(a0); }}")
+        };
+        assert_eq!(lines_of_use(&of(1_000)), Ok(2));
+        assert_eq!(lines_of_use(&of(50_000)), Err(NotOpened::TooMuchUsed));
+        // With the same name in each they only follow each other.
+        let same = "case 0: var a = [a, x];".repeat(50_000);
+        let source = format!("function f(x) {{ switch (x) {{ {same} }} g(a); }}");
+        assert_eq!(lines_of_use(&source), Ok(2));
+    }
+
+    #[test]
+    fn given_50000_jumps_out_of_loops_with_many_names_when_opened_then_an_answer_comes_back() {
+        let names = names(1_000);
+        let of = |names: &str, jump: &str, loops: usize| {
+            format!(
+                "function f(x) {{ let {names} z; o: for (; x; [{names}] = x) {{ {} [{names}] = x; \
+                 switch (x) {{ {} }} {} }} g(z); }}",
+                "for (; x; ) {".repeat(loops),
+                format!("case 0: {jump};").repeat(50_000),
+                "}".repeat(loops),
+            )
+        };
+        for jump in [
+            "break",
+            "continue",
+            "break o",
+            "continue o",
+            "return",
+            "throw 0",
+        ] {
+            for loops in [0, 29] {
+                let few = lines_of_use(&of("z,", jump, loops));
+                assert!(few.is_ok(), "{few:?} {jump} {loops}");
+            }
+        }
+        for jump in ["continue", "break o", "continue o"] {
+            let many = lines_of_use(&of(&names, jump, 29));
+            assert_eq!(many, Err(NotOpened::TooMuchUsed), "{jump}");
+        }
+    }
+
+    #[test]
+    fn given_100000_labels_when_opened_then_an_answer_comes_back() {
+        let labels: String = (0..100_000).map(|at| format!("a{at}:")).collect();
+        for (body, lines) in [
+            (
+                format!("{labels} for (;;) {{ if (x) break a0; continue a9; }}"),
+                2,
+            ),
+            (format!("{labels} {{ x = h(x); break a99999; }}"), 2),
+            (
+                format!(
+                    "{} x = h(x); {}",
+                    "a: {".repeat(100_000),
+                    "break a; }".repeat(100_000)
+                ),
+                2,
+            ),
+        ] {
+            let source = format!("function f(x) {{ {body} g(x); }}");
+            assert_eq!(lines_of_use(&source), Ok(lines), "{body:.10}");
+        }
+    }
+
     /// Whether a value was given in a condition that a step is read for is asked for each value and
     /// each condition around it, and conditions lie in each other as deep as there are steps.
     #[test]

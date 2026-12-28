@@ -250,6 +250,8 @@ pub(super) enum Leap<L> {
 pub(super) enum DecideKind {
     /// One of them runs.
     One,
+    /// There is a single one, which may not run.
+    Perhaps,
     /// A `switch`: each runs on into the next, and a `break` leaves it. Without a `default` it may
     /// be that none runs.
     Switch { has_default: bool },

@@ -313,7 +313,7 @@ impl Grammar for TypeScript<'_> {
                         names: field("parameter").into_iter().collect(),
                         ..WayNode::new("catch", leaves(&[body], false), Some(body))
                     }],
-                    kind: DecideKind::One,
+                    kind: DecideKind::Perhaps,
                 },
                 _ => Form::Parts,
             },

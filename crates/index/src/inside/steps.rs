@@ -482,7 +482,8 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     for body in &way.body {
                         self.region(body.byte_range());
                     }
-                    let step = self.decide(None, pattern, vec![way], None, context)?;
+                    let step =
+                        self.decide(None, pattern, vec![way], DecideKind::Perhaps, context)?;
                     self.flows.add(self.steps[step].uses, Origin::Flow(from));
                 }
                 if let Some(value) = value {
@@ -543,7 +544,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 if let Some(answer) = when {
                     self.region(node.byte_range());
                     let way = WayNode::new(answer, false, None);
-                    let step = self.decide(None, left, vec![way], None, context)?;
+                    let step = self.decide(None, left, vec![way], DecideKind::Perhaps, context)?;
                     held = self.held_by(step, context);
                     text.start = left.end_byte();
                     context = context.inside(Purpose::Unused, self.steps[step].ways[0].steps);
@@ -600,7 +601,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             } if context.purpose == Purpose::Statement => {
                 self.region(node.byte_range());
                 let ways = vec![WayNode::new(answer, false, Some(right))];
-                let step = self.decide(None, asks, ways, None, context)?;
+                let step = self.decide(None, asks, ways, DecideKind::Perhaps, context)?;
                 self.tasks
                     .push(Task::Read(asks, asks, self.held_by(step, context)));
             }
@@ -660,7 +661,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.region(node.byte_range());
                 self.names.open_scope();
                 self.tasks.push(Task::CloseScope);
-                let step = self.decide(name, asks, ways, Some(kind), context)?;
+                let step = self.decide(name, asks, ways, kind, context)?;
                 let held = self.held_by(step, context);
                 let from = self.flows.flow();
                 self.flow_into(held.flow, Origin::Flow(from));
@@ -950,14 +951,13 @@ impl<'t, G: Grammar> Rule<'t, G> {
         }));
     }
 
-    /// A diamond with its ways. What it asks comes before it and is not read here. Without a `kind`
-    /// it has a single way, which may not run.
+    /// A diamond with its ways. What it asks comes before it and is not read here.
     fn decide(
         &mut self,
         name: Option<&'static str>,
         asks: Node<'t>,
         ways: Vec<WayNode<'t>>,
-        kind: Option<DecideKind>,
+        kind: DecideKind,
         context: Context,
     ) -> Result<StepAt, NotOpened> {
         let region = self.region(asks.byte_range());
@@ -970,10 +970,13 @@ impl<'t, G: Grammar> Rule<'t, G> {
             purpose => purpose,
         };
         self.tasks.push(Task::ClosePart);
-        if matches!(kind, None | Some(DecideKind::Switch { has_default: false })) {
+        if matches!(
+            kind,
+            DecideKind::Perhaps | DecideKind::Switch { has_default: false }
+        ) {
             self.tasks.push(Task::EndPath);
         }
-        let runs_on = matches!(kind, Some(DecideKind::Switch { .. }));
+        let runs_on = matches!(kind, DecideKind::Switch { .. });
         let last = ways.len().saturating_sub(1);
         let mut tasks = vec![];
         for (place, way) in ways.into_iter().enumerate() {
