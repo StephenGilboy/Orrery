@@ -8,6 +8,7 @@ use crate::model::{LineNumber, LineRange};
 /// were left out, and then in what goes in and out.
 pub(super) fn check(function: LineRange, parts: &InsideParts) -> Result<(), InsideError> {
     let mut calls = BTreeSet::new();
+    let mut uses = 0;
     for ((level, step), expected) in in_order(&parts.steps).zip(1..) {
         if expected as usize > Inside::MOST_STEPS {
             return Err(InsideError::TooManySteps);
@@ -15,6 +16,10 @@ pub(super) fn check(function: LineRange, parts: &InsideParts) -> Result<(), Insi
         if level > Inside::DEEPEST {
             let line = step.lines.first();
             return Err(InsideError::TooDeep { line });
+        }
+        uses += step.uses.len();
+        if uses > Inside::MOST_USES {
+            return Err(InsideError::TooMuchUsed);
         }
         check_step(step, expected, parts.takes.len())?;
         refuse_outside(function, step.lines)?;
