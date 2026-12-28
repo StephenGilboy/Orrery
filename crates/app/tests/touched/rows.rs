@@ -16,39 +16,66 @@ use super::made::{EVERY_KIND, PULL_REQUEST_538, path, step, touched};
 fn drawn(row: &Row) -> String {
     match row {
         Row::Heading(path) => format!("# {path}"),
+        // `told` is what a reader hears, see there.
         Row::Others {
-            depth, names, more, ..
+            depth,
+            names,
+            more,
+            told: _,
         } => {
             let more = more.as_ref().map(|more| format!(" {more}"));
             let names = names.join(", ") + &more.unwrap_or_default();
             format!("{}Not touched: {names}", "  ".repeat(*depth))
         }
         Row::More { depth, words } => format!("{}{words}", "  ".repeat(*depth)),
-        Row::Thing(thing) => {
-            let arrow = match thing.is_open {
-                None => "",
-                Some(true) => "v ",
-                Some(false) => "> ",
-            };
-            let bar = if thing.is_of_the_step { "|" } else { "" };
-            let dot = if thing.is_touched { "*" } else { "" };
-            let mut said = thing.name.clone();
-            if let Some(manifest) = &thing.manifest {
-                said += &format!(" ({manifest})");
-            }
-            if let Some(happened) = &thing.happened {
-                let from = happened.from.as_deref().unwrap_or_default();
-                said += &format!(" [{}{from}]", happened.words);
-            }
-            if let Some(files) = &thing.files {
-                said += &format!(" {files}");
-            }
-            if let Some(lines) = thing.lines {
-                said += &format!(" +{} −{}", lines.added.get(), lines.removed.get());
-            }
-            format!("{}{bar}{arrow}{dot}{said}", "  ".repeat(thing.depth))
-        }
+        Row::Thing(thing) => drawn_thing(thing),
     }
+}
+
+/// Without `..`, so that a new field needs its place here. What `picture` and `elsewhere` are has a
+/// test of its own, and here they are there or not as they have to be.
+fn drawn_thing(thing: &Thing) -> String {
+    let Thing {
+        key,
+        depth,
+        is_open,
+        is_of_the_step,
+        elsewhere,
+        is_touched,
+        picture,
+        name,
+        manifest,
+        happened,
+        files,
+        lines,
+        told: _,
+    } = thing;
+    let is_of_a_file = matches!(key, Key::File(_) | Key::Function(_));
+    assert_eq!(picture.is_some(), is_of_a_file, "{thing:?}");
+    let is_elsewhere = is_of_a_file && !is_of_the_step;
+    assert_eq!(elsewhere.is_some(), is_elsewhere, "{thing:?}");
+    let arrow = match is_open {
+        None => "",
+        Some(true) => "v ",
+        Some(false) => "> ",
+    };
+    let bar = if *is_of_the_step { "|" } else { "" };
+    let dot = if *is_touched { "*" } else { "" };
+    let mut said = name.clone();
+    if let Some(manifest) = manifest {
+        said += &format!(" ({manifest})");
+    }
+    if let Some(happened) = happened {
+        let from = happened.from.as_deref().unwrap_or_default();
+        said += &format!(" [{}{from}]", happened.words);
+    }
+    if let Some(files) = files {
+        said += &format!(" {files}");
+    }
+    if let Some(lines) = lines {
+        said += &format!(" +{} −{}", lines.added.get(), lines.removed.get());
+    }
+    format!("{}{bar}{arrow}{dot}{said}", "  ".repeat(*depth))
 }
 
 fn all(rows: &Rows) -> Vec<String> {
