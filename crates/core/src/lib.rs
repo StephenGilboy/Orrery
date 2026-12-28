@@ -5,5 +5,6 @@ pub mod inside;
 pub mod map;
 pub mod model;
 pub mod steps;
+pub mod touched;
 pub mod walk;
 pub mod world;
