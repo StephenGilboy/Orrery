@@ -6,6 +6,9 @@
 //! left out.
 #![cfg(test)]
 
+use proptest::prelude::*;
+use proptest::test_runner::{Config as ProptestConfig, TestRunner};
+
 use core_rules::inside::{CodeText, Each, InnerStep, Inside, NotOpened, Opener, Symbol};
 use core_rules::model::{QualifiedName, RepoPath};
 use index::inside::typescript::TypeScriptOpener;
@@ -582,7 +585,8 @@ mod misread {
     fn all_signs_of_one_chain_are_read_together() {
         let signs = "!.x[0]".repeat(100);
         let body = format!("const r = a + b{signs}.c<T>(d)!.e<U>(f){signs}.g(h);");
-        check(&body, &["cube c · e · g (c, e, g)"]);
+        let name = body.trim_start_matches("const r = ").trim_end_matches(';');
+        check(&body, &[&format!("cube {name} = r (c, e, g)")]);
         let body = format!("const r = await b{signs}[0]!.c<T>(d)!.e<U>(f);");
         check(&body, &["cube c · e = r (c, e)"]);
     }
@@ -608,6 +612,10 @@ mod misread {
             "const r = db.sql<A<B>>`x`.then(g);",
             &["cube sql · then = r (sql, then)"],
         );
+        // The grammar takes `>>>` for one sign if nothing stands behind it.
+        let opened = open("const f = () => sql<A<B<C>>>`x`", "f").unwrap();
+        assert_eq!(written(&opened), ["cube sql (sql)"]);
+        assert_eq!(opened.text().as_str(), "sql < A < B < C > > > ` x `");
         check(
             "g(sql<A extends B ? C : D>`x`);",
             &["cube sql (sql)", "cube g (g)"],
@@ -825,7 +833,10 @@ mod misread {
         ] {
             let source = format!("function f() {{ const g = {value};\nh(1); }}");
             let opened = open(&source, "f.g").unwrap();
-            assert_eq!(written(&opened), ["cube b (b)"], "{value}");
+            let name = value.trim_start_matches("(k) => ").replace("/* c */ ", "");
+            let name = if name.starts_with('!') { "b" } else { &name };
+            let expected = format!("cube {name} (b)");
+            assert_eq!(written(&opened), [expected], "{value}");
             let around = open(&source, "f").unwrap();
             assert_eq!(written(&around), ["cube h (h)"], "{value}");
         }
@@ -856,6 +867,441 @@ mod misread {
         assert_eq!(
             written(&open(source, "a").unwrap()),
             ["cube b (b)", "cube g (g)"]
+        );
+    }
+}
+
+mod operators {
+    use super::*;
+
+    #[test]
+    fn one_whose_value_is_bound_assigned_given_back_or_all_of_a_closure_is_a_cube() {
+        for sign in [
+            "+",
+            "-",
+            "*",
+            "/",
+            "%",
+            "**",
+            "<<",
+            ">>",
+            ">>>",
+            "&",
+            "|",
+            "^",
+            "==",
+            "!=",
+            "===",
+            "!==",
+            "<",
+            ">",
+            "<=",
+            ">=",
+            "&&",
+            "||",
+            "??",
+            "in",
+            "instanceof",
+        ] {
+            check(
+                &format!("const r = a {sign} b;"),
+                &[&format!("cube a {sign} b = r")],
+            );
+        }
+        check("r = a + b;", &["cube a + b = r"]);
+        check("return a + b;", &["cube a + b"]);
+        check("yield a + b;", &["cube a + b"]);
+        check("f((x) => x + 1);", &["cube f (f)", "  cube x + 1"]);
+        check(
+            "f((x) => { return x + 1; });",
+            &["cube f (f)", "  cube x + 1"],
+        );
+        check("const r = a + b * c - d;", &["cube a + b * c - d = r"]);
+    }
+
+    #[test]
+    fn one_anywhere_else_is_as_if_it_were_not_there() {
+        check("f(a + g(b));", &["cube g (g)", "cube f (f)"]);
+        check("(a + g(b)).h(1);", &["cube g (g)", "cube h (h)"]);
+        check("g((a + b)[f(1)]);", &["cube f (f)", "cube g (g)"]);
+        check("const s = { a: b + c.at() };", &["left out: at"]);
+        check("const s = `${a + g(b)}`;", &["cube g (g)"]);
+        check("a + b;", &[]);
+        check("r += a + b;", &["cube r +="]);
+    }
+
+    #[test]
+    fn the_runs_of_calls_in_its_sides_belong_to_it() {
+        check(
+            "const r = f(g(1)) + x.at() * h(2);",
+            &["cube f(g(1)) + x.at() * h(2) = r (g, f, at, h)"],
+        );
+        check(
+            "const r = await f(1) ?? new B(2);",
+            &["cube await f(1) ?? new B(2) = r (f, new B)"],
+        );
+        check(
+            "const r = f((x) => g(x)) == b;",
+            &["cube f((x) => g(x)) == b = r (f)", "  cube g (g)"],
+        );
+    }
+
+    #[test]
+    fn a_list_call_in_a_side_stands_before_it() {
+        check(
+            "const r = !load(a).some(f) && b;",
+            &["wedge some (some)", "cube !load(a).some(f) && b = r (load)"],
+        );
+        check(
+            "const r = xs[f(1)].map(g).at(h(1)) > 1;",
+            &[
+                "cube f (f)",
+                "hexagon map (map)",
+                "cube xs[f(1)].map(g).at(h(1)) > 1 = r (h, at)",
+            ],
+        );
+        let opened = inside("const r = a && load(b).some(c).at(1);");
+        assert_eq!(
+            texts(&opened),
+            ["2-2 … . some ( c )", "2-2 a && load ( b ) … . at ( 1 )"]
+        );
+    }
+
+    #[test]
+    fn what_stands_around_it_is_looked_through() {
+        check("const r = !(a && b);", &["cube !(a && b) = r"]);
+        check("const r = (a & 1) as T;", &["cube (a & 1) as T = r"]);
+        check("const r = await (a ?? b);", &["cube await (a ?? b) = r"]);
+        check("const r = (a ?? b)!.c;", &["cube (a ?? b)!.c = r"]);
+        check(
+            "const r = (a + b)[f(1)];",
+            &["cube f (f)", "cube (a + b)[f(1)] = r"],
+        );
+        check_texts("const r = (a + b)[f(1)];", &["f ( 1 )", "( a + b ) [ … ]"]);
+    }
+
+    #[test]
+    fn what_the_grammar_misreads_in_one_is_put_right() {
+        check("const r = a + b!.c(d);", &["cube a + b!.c(d) = r (c)"]);
+        check(
+            "const r = a + has<T>(b);",
+            &["cube a + has<T>(b) = r (has)"],
+        );
+        check(
+            "const r = i < xs.length && c > (d);",
+            &["cube i < xs.length && c > (d) = r"],
+        );
+        check(
+            "const r = i < xs!.length || c > (d + e);",
+            &["cube i < xs!.length || c > (d + e) = r"],
+        );
+        check_texts("const r = a + b!;", &["a + b !"]);
+        check_texts("const r = i < n && c > (d);", &["i < n && c > ( d )"]);
+    }
+
+    #[test]
+    fn a_name_has_one_space_for_a_gap() {
+        check(
+            "const r = a\n    // why\n    && ( b\n || c );",
+            &["cube a && (b || c) = r"],
+        );
+    }
+}
+
+mod assignments {
+    use super::*;
+
+    #[test]
+    fn one_binds_the_step_that_gives_its_value_and_is_a_cube_without_one() {
+        check("a = b;", &["cube a ="]);
+        check("a = f(1);", &["cube f = a (f)"]);
+        check("a.b[1] = f(1);", &["cube f = a.b[1] (f)"]);
+        check("this.a = b + 1;", &["cube b + 1 = this.a"]);
+        check("a = b.at();", &["cube a =", "left out: at"]);
+        check("a = await b.at();", &["cube at = a (at)"]);
+        check("a = xs.map(f);", &["hexagon map = a (map)"]);
+        check("a = { b: f(1) };", &["cube f (f)", "cube a ="]);
+        check("a = (x) => f(x);", &["cube closure = a", "  cube f (f)"]);
+        check("f((x) => (a = x));", &["cube f (f)", "  cube a ="]);
+        check(
+            "f(a = (x) => g(x));",
+            &["cube closure = a", "  cube g (g)", "cube f (f)"],
+        );
+        check("f((x) => { a = x; });", &["cube f (f)", "  cube a ="]);
+        check("(a as T) = f(1);", &["cube f = (a as T) (f)"]);
+        check("a! = f(1);", &["cube f = a! (f)"]);
+        check_texts("a = b;", &["a = b"]);
+    }
+
+    #[test]
+    fn the_left_side_runs_first() {
+        check("a[f()] = g();", &["cube f (f)", "cube g = a[f()] (g)"]);
+        check("a.get(k).b = c;", &["cube get (get)", "cube a.get(k).b ="]);
+        check("(a || b).c = d;", &["cube (a || b).c ="]);
+        check(
+            "f(a[(x) => g(x)] = 1);",
+            &[
+                "cube closure",
+                "  cube g (g)",
+                "cube a[(x) => g(x)] =",
+                "cube f (f)",
+            ],
+        );
+        check(
+            "a[f()] += g();",
+            &["cube f (f)", "cube g (g)", "cube a[f()] +="],
+        );
+        check("delete a[f()];", &["cube f (f)", "cube delete a[f()]"]);
+        check("a[i++] = f();", &["cube i++", "cube f = a[i++] (f)"]);
+        check(
+            "a[f()] = b[g()] = h();",
+            &["cube f (f)", "cube g (g)", "cube h = a[f()] = b[g()] (h)"],
+        );
+        check_texts("a[f()] = b;", &["f ( )", "a [ … ] = b"]);
+    }
+
+    #[test]
+    fn a_step_has_all_the_names_that_its_value_gets() {
+        check("a = b = f();", &["cube f = a = b (f)"]);
+        check("a = b.c = d[1] = f();", &["cube f = a = b.c = d[1] (f)"]);
+        check("const x = (y = f());", &["cube f = x = y (f)"]);
+        check("const x = (y = z);", &["cube y = = x"]);
+        check("a = b = c;", &["cube b = = a"]);
+        check("a = b += f();", &["cube f (f)", "cube b += = a"]);
+        check("const x = (y = f()).z;", &["cube f = x = y (f)"]);
+        check(
+            "const x = (y = f()).go(1);",
+            &["cube f = y (f)", "cube go = x (go)"],
+        );
+        check(
+            "const x = (y = f())[g()];",
+            &["cube f = x = y (f)", "cube g (g)"],
+        );
+        check("const x = await (y = f());", &["cube f = x = y (f)"]);
+        check("return (a = f());", &["cube f = a (f)"]);
+        check("g(a = f());", &["cube f = a (f)", "cube g (g)"]);
+        check("g(a = b);", &["cube a =", "cube g (g)"]);
+        // This one is not given the value, only something in it.
+        check("a = [b = f()];", &["cube f = b (f)", "cube a ="]);
+    }
+
+    #[test]
+    fn names_over_1000_bytes_together_are_the_first_one_alone() {
+        for (more, expected) in [(0, "a = b"), (1, "a")] {
+            let long = "b".repeat(999 + more);
+            let expected = expected.replace('b', &long);
+            check(
+                &format!("a = {long} = f();"),
+                &[&format!("cube f = {expected} (f)")],
+            );
+        }
+        // Each of these names holds all that lie in it.
+        let times = 300;
+        let text = format!("\"{}\"", "x".repeat(10_000));
+        let body = format!(
+            "{}{text}{};",
+            "a[".repeat(times),
+            "] = b = f()".repeat(times)
+        );
+        let opened = inside(&body);
+        assert_eq!(opened.steps().len(), times);
+        for step in opened.steps() {
+            let name = step.bound_to.as_ref().unwrap().as_str();
+            assert!(name.starts_with("a[") && name.ends_with(']'), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_compound_one_is_a_cube_of_its_own() {
+        for sign in [
+            "+=", "-=", "*=", "/=", "%=", "**=", "&=", "|=", "^=", "<<=", ">>=", ">>>=",
+        ] {
+            check(&format!("a {sign} 1;"), &[&format!("cube a {sign}")]);
+        }
+        check("total += f(x);", &["cube f (f)", "cube total +="]);
+        check("at += b.at() + 1;", &["cube at +=", "left out: at"]);
+        check("const x = (y += 1);", &["cube y += = x"]);
+    }
+
+    #[test]
+    fn a_count_up_or_down_and_a_delete_are_cubes_as_written() {
+        for body in [
+            "i++",
+            "i--",
+            "++i",
+            "--i",
+            "++a.b",
+            "a[0]--",
+            "delete a.b",
+            "delete a[b]",
+            "++a!.b",
+            "delete a![b]",
+            "a!.b++",
+        ] {
+            check(&format!("{body};"), &[&format!("cube {body}")]);
+            check(
+                &format!("const x = {body};"),
+                &[&format!("cube {body} = x")],
+            );
+            check(
+                &format!("f({body});"),
+                &[&format!("cube {body}"), "cube f (f)"],
+            );
+            check(
+                &format!("f(() => {body});"),
+                &["cube f (f)", &format!("  cube {body}")],
+            );
+        }
+        check("const x = -i++;", &["cube i++ = x"]);
+        check("const x = !delete a.b;", &["cube delete a.b = x"]);
+        check("delete f(x).y;", &["cube f (f)", "cube delete f(x).y"]);
+        check_texts("delete a![b];", &["delete a ! [ b ]"]);
+        check_texts("++a!.b;", &["++ a ! . b"]);
+        check_texts("const x = i++;", &["i ++"]);
+        // These don't change anything.
+        check("const x = typeof a;", &[]);
+        check("void a;", &[]);
+    }
+
+    #[test]
+    fn what_a_pattern_on_the_left_has_is_listed() {
+        check(
+            "[a, b = f()] = g();",
+            &["cube g = [a, b = f()] (g)", "left out: f"],
+        );
+        check(
+            "({ a, b: c[f()] } = g());",
+            &["cube g = { a, b: c[f()] } (g)", "left out: f"],
+        );
+        check("[a = f()] = b;", &["cube [a = f()] =", "left out: f"]);
+    }
+
+    #[test]
+    fn a_using_binds() {
+        check("using x = f();", &["cube f = x (f)"]);
+        check("await using x = f();", &["cube f = x (f)"]);
+        check("using x = y;", &[]);
+        check(
+            "using x = f(), y = g();",
+            &["cube f = x (f)", "cube g = y (g)"],
+        );
+    }
+
+    #[test]
+    fn in_a_side_of_an_operator_one_is_a_part_of_it() {
+        check(
+            "const r = (m = next(s)) !== null;",
+            &["cube (m = next(s)) !== null = r (next)"],
+        );
+        check(
+            "const r = a && (m[f(1)] += g(1));",
+            &["cube a && (m[f(1)] += g(1)) = r (f, g)"],
+        );
+        check("const r = i++ + --j;", &["cube i++ + --j = r"]);
+        check(
+            "const r = a && delete b[f(1)];",
+            &["cube a && delete b[f(1)] = r (f)"],
+        );
+        check(
+            "const r = a && ([b = f(1)] = g(1));",
+            &["cube a && ([b = f(1)] = g(1)) = r (g)", "left out: f"],
+        );
+        check(
+            "const r = a && (m = xs.map(f));",
+            &["hexagon map (map)", "cube a && (m = xs.map(f)) = r"],
+        );
+        // A closure in it is read for itself.
+        check(
+            "const r = f(() => { m = g(1); i++; }) && b;",
+            &[
+                "cube f(() => { m = g(1); i++; }) && b = r (f)",
+                "  cube g = m (g)",
+                "  cube i++",
+            ],
+        );
+    }
+}
+
+mod sequences_and_throws {
+    use super::*;
+
+    #[test]
+    fn all_but_the_last_of_a_sequence_are_statements() {
+        check("a.at(), b.at();", &["cube at (at)", "cube at (at)"]);
+        check(
+            "const x = (a.at(), i++, b, f(1));",
+            &["cube at (at)", "cube i++", "cube f = x (f)"],
+        );
+        check(
+            "const x = (a.at(), b.at());",
+            &["cube at (at)", "left out: at"],
+        );
+        check("const x = (f(1), b);", &["cube f (f)"]);
+        check("return f(1), a + b;", &["cube f (f)", "cube a + b"]);
+        check("g((a.at(), b + c));", &["cube at (at)", "cube g (g)"]);
+        check(
+            "const x = (a + b, c + d)[f(1)];",
+            &["cube c + d = x", "cube f (f)"],
+        );
+        check("f((a, (x) => g(x)));", &["cube f (f)", "  cube g (g)"]);
+    }
+
+    #[test]
+    fn in_a_side_of_an_operator_a_sequence_is_a_part_of_it() {
+        check(
+            "const r = (f(1), b.at()) > 1;",
+            &["cube (f(1), b.at()) > 1 = r (f, at)"],
+        );
+    }
+
+    #[test]
+    fn a_thrown_new_only_wraps() {
+        check(
+            "throw new Limit(f(1));",
+            &["cube f (f)", "left out: new Limit"],
+        );
+        check("throw new Limit;", &["left out: new Limit"]);
+        check("throw (new Limit(a) as T);", &["left out: new Limit"]);
+        check(
+            "throw (f(1), new Limit(a));",
+            &["cube f (f)", "left out: new Limit"],
+        );
+        check(
+            "throw new Limit((x) => f(x));",
+            &["cube new Limit (new Limit)", "  cube f (f)"],
+        );
+        check(
+            "throw new Limit(a).with(b);",
+            &["cube with (new Limit, with)"],
+        );
+        // Only the one that is thrown.
+        check(
+            "throw new Limit(new Map(a));",
+            &["cube new Map (new Map)", "left out: new Limit"],
+        );
+        check(
+            "throw f(() => new Limit(a));",
+            &["cube f (f)", "  cube new Limit (new Limit)"],
+        );
+        check(
+            "throw (e = new Limit(a));",
+            &["cube new Limit = e (new Limit)"],
+        );
+        check("return new Limit(a);", &["cube new Limit (new Limit)"]);
+    }
+
+    #[test]
+    fn what_else_is_thrown_is_given_back() {
+        check("throw f(1);", &["cube f (f)"]);
+        check("throw a;", &[]);
+        check(
+            "throw a ?? new Limit(b);",
+            &["cube a ?? new Limit(b) (new Limit)"],
+        );
+        check("throw (a + b)[0];", &["cube (a + b)[0]"]);
+        check(
+            "throw (a + b)[f(1)];",
+            &["cube f (f)", "cube (a + b)[f(1)]"],
         );
     }
 }
@@ -1161,5 +1607,348 @@ mod which_functions_open {
     fn the_lines_are_those_of_the_file() {
         let opened = open("\n\nexport async function f(\n) {\n  g(\n  1);\n}\n", "f").unwrap();
         assert_eq!(texts(&opened), ["5-6 g ( 1 )"]);
+    }
+}
+
+mod nothing_is_missing {
+    use super::*;
+
+    /// Where each call stands and its name, sorted.
+    fn calls(inside: &Inside) -> Vec<(u32, u32, String)> {
+        let of_steps = inside.in_order().flat_map(|step| &step.calls);
+        let calls = of_steps.chain(inside.left_out()).map(|call| {
+            let place = &call.place;
+            let name = call.name.to_string();
+            (place.line.get(), place.column.get(), name)
+        });
+        let mut calls: Vec<_> = calls.collect();
+        calls.sort();
+        calls
+    }
+
+    /// What can stand where an expression can. `E` is one more of them, `@` starts a call that
+    /// has to be found, and `$` one that must not be.
+    const EXPRESSIONS: [&str; 73] = [
+        "a",
+        "1",
+        "this.b",
+        "\"$no(1) \"",
+        "/$no(1)/g",
+        "@f()",
+        "@f(E, ...E)",
+        "@Some.g(E)",
+        "IDS.@values()",
+        "IDS.@map(E)",
+        "@new Map()",
+        "@new Map<K, V>(E).@go(E)",
+        "@new a.B",
+        "@import(E)",
+        "@Promise.all(E)",
+        "a.@at()",
+        "a?.@at?.(E)",
+        "this.@go(E)",
+        "super.@go(E)",
+        "(E).@map(E).@go()",
+        "xs.@filter(E).@go(E).@some(E)",
+        "(E)[E].@flatMap(E)",
+        "@f(E)[E].@at()",
+        "@f(E)[E][E].@join()",
+        "@f(E)[E].@map(E)[E].@go(E).@some(E)",
+        "@f(E).@reverse().@filter((x) => E).@at()",
+        "a[E]",
+        "(E)[E].@go()",
+        "(E)@(E)",
+        "@sql`a ${E} $no(1) ${E}`",
+        "`a ${E} $no(1)`",
+        "(await (E))",
+        "(typeof (E))",
+        "(void (E))",
+        "(-(E))",
+        "!(E)",
+        "(E)!",
+        "(E)!.@go(E)",
+        "((E) as T)",
+        "((E) satisfies T)",
+        "((E) + (E))",
+        "((E) ?? (E))",
+        "(!xs.@some(E) && @f(E))",
+        "(a + b!.@go(E))",
+        "(a - b![E]!.c)",
+        "(-b!.@at())",
+        "(await db.@first<T>(E))",
+        "(await db.@all<A, B<C>>())",
+        "(a || !@has<T>(E))",
+        "@sql<A<B>>`x ${E}`",
+        "(x) => @sql<T>`x`",
+        "[i < xs.length && c > (E)]",
+        "[i < xs!.length, c > (E)]",
+        "[E, , E]",
+        "({ a, b: (1, E), ...E, [E]: 1 })",
+        "({ get: () => $f(1), go() { $g(); } })",
+        "((x) => E)",
+        "(async (x = @f(1)) => { E; return E; })",
+        "(function (x) { E; })",
+        "(function* () { yield E; })",
+        "((E) ? (E) : (E))",
+        "(a = E)",
+        "(a[E] = b = E)",
+        "((E).b += E)",
+        "(a ??= E)",
+        "([a, b = @f(1)] = E)",
+        "(i++)",
+        "(--a[E])",
+        "(++a!.b)",
+        "(delete a[E])",
+        "(delete a![E])",
+        "(E, E, E)",
+        "(class { a = @f(1); go() { $g(1); } })",
+    ];
+    const STATEMENTS: [&str; 27] = [
+        "E;",
+        "const x = (E, E);",
+        "const x = @f(E), y = (1, E);",
+        "let x: A<B> = @f<T>(E);",
+        "const { a = @f(1), ...b } = (E);",
+        "using x = (E);",
+        "await using x = (E);",
+        "a = E;",
+        "a[E] = b = E;",
+        "a -= E;",
+        "a.@clear();",
+        "E, E;",
+        "return E;",
+        "throw @new A(E);",
+        "throw E;",
+        "{ E; }",
+        "if (E) { E; } else if (E) E; else { E; }",
+        "while (E) { E; }",
+        "do { E; } while (E);",
+        "for (const x of (E)) { E; }",
+        "for (let i = (1, E); E; E) { E; }",
+        "for (;;) { E; break; }",
+        "switch (E) { case E: E; break; default: E; }",
+        "try { E; } catch (e) { E; } finally { E; }",
+        "function inner() { $f(1); }",
+        "class A { a = @f(1); go() { $g(1); } }",
+        "const inner = () => $f(1);",
+    ];
+    const MARKUP: [&str; 3] = [
+        "<A b={E} c=\"$no(1)\" {...E}>$no(1) {E}</A>",
+        "<a.b c={@f(1)} />",
+        "<>{E}</>",
+    ];
+    const CASTS: [&str; 3] = ["(<T>(E))", "(<A<B>>b!.@go(E))", "(<T>a.@at())"];
+
+    fn expression(forms: Vec<&'static str>) -> impl Strategy<Value = String> {
+        let leaves = vec!["a", "1", "@f()", "a.@at()", "@new B(b)", "i++"];
+        let leaf = prop::sample::select(leaves).prop_map(str::to_owned);
+        leaf.prop_recursive(4, 40, 4, move |inner| {
+            let form = prop::sample::select(forms.clone());
+            (form, prop::collection::vec(inner, 6)).prop_map(|(form, inner)| fill(form, &inner))
+        })
+    }
+
+    /// The form with what goes in for each `E`.
+    fn fill(form: &str, inner: &[String]) -> String {
+        let mut inner = inner.iter();
+        let mut filled = String::new();
+        for char in form.chars() {
+            match char {
+                'E' => filled += inner.next().unwrap(),
+                _ => filled.push(char),
+            }
+        }
+        filled
+    }
+
+    fn body(own: [&'static str; 3]) -> impl Strategy<Value = String> {
+        let forms = [&EXPRESSIONS[..], &own].concat();
+        let statement = (
+            prop::sample::select(STATEMENTS.as_slice()),
+            prop::collection::vec(expression(forms), 5),
+        );
+        let statement = statement.prop_map(|(form, inner)| fill(form, &inner));
+        prop::collection::vec(statement, 0..5).prop_map(|statements| statements.join("\n"))
+    }
+
+    /// The source without its marks, and where the calls stand that have to be found.
+    fn without_marks(marked: &str) -> (String, Vec<(u32, u32)>) {
+        let mut source = String::new();
+        let mut expected = vec![];
+        let mut chars = marked.chars().peekable();
+        while let Some(char) = chars.next() {
+            match char {
+                '@' => {
+                    let line = source.matches('\n').count() + 1;
+                    let column = source.len() - source.rfind('\n').map_or(0, |at| at + 1);
+                    expected.push((line as u32, column as u32));
+                }
+                '$' if chars.peek() != Some(&'{') => {}
+                char => source.push(char),
+            }
+        }
+        (source, expected)
+    }
+
+    fn check_generated(path: &str, own: [&'static str; 3]) {
+        let config = ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::with_cases(1_500)
+        };
+        let check = |body: String| {
+            let (source, expected) = without_marks(&format!("async function f() {{\n{body}\n}}"));
+            let opened = open_at(path, &source, "f").unwrap();
+            let opened = opened.map_err(|why| TestCaseError::fail(format!("{why:?}: {source}")))?;
+            for step in opened.in_order() {
+                for call in &step.calls {
+                    let is_there = step.text.as_str().contains(call.text.as_str());
+                    prop_assert!(is_there, "{} in {}: {}", call.text, step.text, source);
+                }
+            }
+            let found = calls(&opened);
+            let places: Vec<_> = found.iter().map(|call| (call.0, call.1)).collect();
+            prop_assert_eq!(places, expected, "{}", source);
+            for (line, column, name) in &found {
+                let row = source.lines().nth(*line as usize - 1).unwrap();
+                let at = &row[*column as usize..];
+                let is_named = at.starts_with(name.as_str());
+                prop_assert!(is_named || at.starts_with('('), "{name}: {source}");
+            }
+            Ok(())
+        };
+        TestRunner::new(config).run(&body(own), check).unwrap();
+    }
+
+    #[test]
+    fn each_call_in_a_generated_body_is_in_one_step_or_left_out() {
+        check_generated("src/a.ts", CASTS);
+    }
+
+    #[test]
+    fn each_call_in_a_generated_body_with_markup_is_in_one_step_or_left_out() {
+        check_generated("src/a.tsx", MARKUP);
+    }
+}
+
+mod security {
+    use super::*;
+
+    /// Pieces of TypeScript and JSX, sound and not.
+    const PIECES: [&str; 64] = [
+        "function f() {",
+        "async function* f(this: T, a?: T) {",
+        "const f = ",
+        "class A {",
+        "}",
+        "{",
+        "(",
+        ")",
+        "[",
+        "]",
+        "${",
+        "`",
+        "=> ",
+        "(x) => ",
+        ";",
+        ",",
+        ".",
+        "?.",
+        "...",
+        "=",
+        "+=",
+        "??=",
+        "==",
+        "&&",
+        "??",
+        "+",
+        "-",
+        "++",
+        "--",
+        "delete ",
+        "typeof ",
+        "await ",
+        "yield ",
+        "new ",
+        "using ",
+        "throw ",
+        "return ",
+        "!",
+        "<",
+        ">",
+        "<T>",
+        "<A, B<C>>",
+        "</a>",
+        "<a b=",
+        "/>",
+        " as T",
+        "a: b",
+        " a ",
+        "this",
+        "super",
+        "import(",
+        "f(1)",
+        ".map(",
+        "if (",
+        "else ",
+        "case a:",
+        "switch (a) {",
+        "do ",
+        "while (",
+        "for (const a of ",
+        "// c\n",
+        "/*",
+        "\"",
+        "é",
+    ];
+
+    fn for_any(cases: u32, bytes: impl Strategy<Value = (Vec<u8>, String)>) {
+        let config = ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::with_cases(cases)
+        };
+        let check = |(bytes, name): (Vec<u8>, String)| {
+            let Ok(name) = QualifiedName::new(&name) else {
+                return Ok(());
+            };
+            for (path, language) in [
+                ("a.ts", tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()),
+                ("a.tsx", tree_sitter_typescript::LANGUAGE_TSX.into()),
+            ] {
+                let opened = open_at(path, &bytes, name.as_str()).unwrap();
+                // No other reason than a syntax error, or a wrong inside would go unseen. What may
+                // be read again can have one only then.
+                let is_read_again = bytes.contains(&b'!') || bytes.contains(&b'<');
+                if opened == Err(NotOpened::NotUnderstood) && !is_read_again {
+                    let source = String::from_utf8_lossy(&bytes);
+                    prop_assert!(has_error(language, &bytes), "{source}");
+                }
+            }
+            Ok(())
+        };
+        TestRunner::new(config).run(&bytes, check).unwrap();
+    }
+
+    fn has_error(language: tree_sitter::Language, source: &[u8]) -> bool {
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&language).unwrap();
+        parser.parse(source, None).unwrap().root_node().has_error()
+    }
+
+    #[test]
+    fn given_a_file_of_any_bytes_and_any_name_when_it_is_opened_then_nothing_panics() {
+        let bytes = prop::collection::vec(any::<u8>(), 0..60);
+        for_any(1_000, (bytes.clone(), any::<String>()));
+        let in_a_body = bytes.prop_map(|bytes| [b"function f() {", &bytes[..], b"}"].concat());
+        for_any(3_000, (in_a_body, Just("f".to_owned())));
+    }
+
+    #[test]
+    fn given_pieces_of_typescript_in_any_order_when_they_are_opened_then_nothing_panics() {
+        let pieces = |many| prop::collection::vec(prop::sample::select(PIECES.as_slice()), many);
+        let body = pieces(1..6)
+            .prop_map(|pieces| format!("function f() {{ {} }}", pieces.concat()).into_bytes());
+        for_any(6_000, (body, Just("f".to_owned())));
+        let file = pieces(0..25).prop_map(|pieces| pieces.concat().into_bytes());
+        for_any(3_000, (file, Just("f".to_owned())));
     }
 }

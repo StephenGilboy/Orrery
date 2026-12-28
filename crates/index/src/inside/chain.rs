@@ -248,7 +248,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
         );
         let is_awaited = links.is_awaited;
         let tried = links.tried;
-        let pieces = self.pieces(links);
+        let pieces = self.pieces(links, context.purpose);
         let has_list = pieces.iter().any(Piece::is_list);
         let sorts = |sort| pieces.iter().any(|piece| piece.sort() == Some(sort));
         let has_ok_or = sorts(Sort::OkOr);
@@ -296,7 +296,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
         self.in_order(indexes);
     }
 
-    fn pieces(&self, links: Links<'t>) -> Vec<Piece<'t>> {
+    fn pieces(&self, links: Links<'t>, purpose: Purpose) -> Vec<Piece<'t>> {
         let name = |call: &CallNode| match call.callee {
             Callee::Free(path) => Some(self.tokens.path(&path.byte_range())),
             Callee::Made { .. } => None,
@@ -313,6 +313,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             (Callee::Free(_), Some(path)) if self.grammar.is_wrapper(path.as_str()) => {
                 Sort::Wrapper
             }
+            (Callee::Made { .. }, _) if purpose == Purpose::Thrown => Sort::Wrapper,
             (Callee::OnValue { .. }, Some(name)) => match self.grammar.on_a_value(name.as_str()) {
                 OnAValue::ListAlways(kind) => Sort::List(kind),
                 OnAValue::List(kind) if is_over_many => Sort::List(kind),
