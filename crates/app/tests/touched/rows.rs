@@ -539,6 +539,20 @@ mod limits {
     }
 
     #[test]
+    fn a_file_that_you_close_has_no_count_below_it() {
+        let text = format!("{ROOT}{}", functions(1, "a.rs", 501));
+        let mut opened = Opened::default();
+        opened.set(file("a.rs"), false);
+        assert_eq!(
+            all(&rows(&touched(&text), step(1), &opened)),
+            [
+                "|v *(root) [changed] 1 file +501 −0",
+                "  |> *a.rs [new] +501 −0"
+            ]
+        );
+    }
+
+    #[test]
     fn of_2001_rows_the_last_is_counted_in_words() {
         // The root, the row of its Step and the Files, though none of them is open.
         let rows = at_first(&touched(&format!("{ROOT}{}", documents(1_998))), 1);

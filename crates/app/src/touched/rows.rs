@@ -138,14 +138,11 @@ impl Row {
     }
 }
 
-/// Every Package that was touched, and the root, each with how far in it stands.
-pub(super) fn packages(touched: &Touched) -> impl Iterator<Item = (usize, &TouchedPackage)> {
+/// Every Package that was touched, and the root.
+pub(super) fn packages(touched: &Touched) -> impl Iterator<Item = &TouchedPackage> {
     let folders = touched.folders.iter();
-    let packages = folders.flat_map(|folder| {
-        let depth = depth_in(folder);
-        folder.touched.iter().map(move |package| (depth, package))
-    });
-    packages.chain([(0, &touched.root)])
+    let packages = folders.flat_map(|folder| &folder.touched);
+    packages.chain([&touched.root])
 }
 
 /// How far in the Packages of this folder stand. The root comes last and stands at the edge, so that
@@ -452,7 +449,7 @@ fn in_a_step(
 /// What this stands for and all that is around it, from the inside out, whether or not there is a row
 /// for each. Empty if the list has nothing of it.
 pub fn way_to(touched: &Touched, current: StepNumber, key: &Key) -> Vec<Key> {
-    for (_, package) in packages(touched) {
+    for package in packages(touched) {
         let of_package = Key::package(package);
         if *key == of_package {
             return vec![of_package];

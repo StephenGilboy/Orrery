@@ -34,7 +34,7 @@ impl Opened {
 
     /// Makes room for another Step: its rows open, whatever you did to them before.
     pub fn come_to(&mut self, touched: &Touched, step: StepNumber) {
-        for (_, package) in packages(touched) {
+        for package in packages(touched) {
             let mut steps = package.steps.iter();
             let Some(files) = steps.find(|files| files.step == step) else {
                 continue;
