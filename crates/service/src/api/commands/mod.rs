@@ -216,7 +216,7 @@ mod tests {
 
     use super::*;
     use crate::api::{AnnotationDraft, StepNumber};
-    use crate::fixtures::PullRequestFixture;
+    use crate::fixtures::{PullRequestFixture, files_of_head};
     use crate::folder::DataFolder;
     use crate::open::open_pull_request;
 
@@ -498,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn if_something_else_is_opened_while_a_file_is_read_the_narration_is_refused() {
+    fn if_another_repository_is_opened_while_a_file_is_read_the_narration_is_refused() {
         let world = World::new();
         world.open_other();
         let open = || world.service.open_pull_request(&world.other.head).unwrap();
@@ -508,6 +508,27 @@ mod tests {
         assert_eq!(world.service.pull_request(), None);
         world.open_other();
         assert_eq!(open().walkthrough.steps()[0].narration(), None);
+    }
+
+    #[test]
+    fn if_another_pull_request_is_opened_while_a_file_is_read_it_gets_nothing_of_the_narration() {
+        let mut world = World::new();
+        let base = [&world.other.base];
+        let commits = &mut world.other.repository;
+        let beside = commits.commit(&base, "beside", &files_of_head()).unwrap();
+        world.open_other();
+        world.service.open_pull_request(&world.other.head).unwrap();
+        let open_beside = || world.service.open_pull_request(&beside).unwrap();
+        let given = annotated(&world, || drop(open_beside()));
+        assert_eq!(given, Err(CommandError::NotOpen));
+        let open = world.service.pull_request().unwrap();
+        assert_eq!(open.id().head, beside);
+        assert_eq!(open.walkthrough.steps()[0].narration(), None);
+        // Nothing of it was stored for either of them.
+        for head in [&world.other.head, &beside] {
+            let state = world.service.open_pull_request(head).unwrap();
+            assert_eq!(state.walkthrough.steps()[0].narration(), None);
+        }
     }
 
     #[test]
