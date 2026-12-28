@@ -18,7 +18,7 @@ use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
 use proptest::prelude::*;
 use service::api::inside::{
     Change, ComparedInside, Inside, InsideAnswer, NotOpened, OpenFunctionError, OpenedFunction,
-    Opener, Sides,
+    Opener, Sides, Symbol,
 };
 use service::api::queries::Side;
 use service::api::{CommitId, PullRequestId, QualifiedName, RepoError, RepoPath, Service};
@@ -151,7 +151,7 @@ fn id(path: &str, name: &str) -> BlockId {
 /// What an Opener was given: the path, the bytes and the name.
 type Given = Arc<Mutex<Vec<(String, String, String)>>>;
 
-/// Says this of a File with these words in it, and has an empty inside for any other. It notes
+/// Says this of a File with these words in it, and has an inside with one step for any other. It notes
 /// all it is given.
 #[derive(Clone, Default)]
 struct Says {
@@ -187,10 +187,11 @@ impl Opener for Says {
     }
 }
 
-/// An inside without steps, whose own text is this.
+/// An inside with one step that is called this.
 fn called(text: &str) -> Inside {
     let mut parts = claims_for_routed();
-    (parts.takes, parts.steps, parts.left_out) = (vec![], vec![], vec![]);
+    (parts.takes, parts.left_out) = (vec![], vec![]);
+    parts.steps = vec![insides::step(1, Symbol::Cube, text, 1)];
     (parts.gives, parts.text) = (None, insides::text(text));
     Inside::new(lines(1, 1), parts).unwrap()
 }
