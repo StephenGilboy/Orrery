@@ -767,10 +767,6 @@ impl Panes {
         }
         let mut went_to = None;
         for press in pressed {
-            if let Pressed::Go(to) = press {
-                self.go_to_note(to, ui);
-                continue;
-            }
             let pane = &mut self.diff;
             match press {
                 Pressed::Again => pane.asked = None,
@@ -799,7 +795,10 @@ impl Panes {
                     went_to = Some(id);
                 }
                 Pressed::WholeFile => pane.is_whole_file = !pane.is_whole_file,
-                Pressed::Go(_) => {}
+                Pressed::Go(to) => {
+                    self.go_to_note(to, ui);
+                    continue;
+                }
                 Pressed::Notes => {
                     pane.notes.is_off = !pane.notes.is_off;
                     pane.put_notes_anew();
