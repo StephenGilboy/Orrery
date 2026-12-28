@@ -2949,11 +2949,11 @@ mod what_a_step_uses {
             &format!("'a: {{ {x} let S = a else {{ x = g(1); break 'a; }}; h(x); }}"),
             "h: f",
         );
-        // A macro isn't seen.
         last(
             &format!("{x} if c {{ let S = a else {{ return; }}; x = g(1); }} h(x);"),
             "h: f, g",
         );
+        // A macro isn't seen.
         last(
             &format!("{x} if c {{ x = g(1); panic!() }} h(x);"),
             "h: f, g",
@@ -2968,7 +2968,6 @@ mod what_a_step_uses {
     #[test]
     fn behind_a_loop_a_name_has_what_it_can_have_when_the_loop_is_left() {
         let x = "let mut x = f(1);";
-        // The two bodies of D-172, 8.
         // A way that may leave what was there before the round, first and last.
         for (one, other) in [("p", "q"), ("q", "p")] {
             let ways = ["x = p(1);", "if b { x = q(1); }"];
@@ -3154,11 +3153,11 @@ mod what_a_step_uses {
             &format!("{x} async {{ x = g(1); if c {{ return; }} x = p(1); }}.await; h(x);"),
             "h: g, p",
         );
-        // In the Function itself nothing goes on behind a `?`.
         last(
             &format!("{x} gen {{ x = g(1); if c {{ return; }} x = p(1); }}; h(x);"),
             "h: g, p",
         );
+        // In the Function itself what a `?` leaves with goes nowhere.
         last(&format!("{x} x = g(1); a?; x = p(1); h(x);"), "h: p");
         last(
             &format!("{x} if c {{ x = g(1); a?; x = p(1); }} h(x);"),
@@ -4169,6 +4168,63 @@ mod security {
             "}".repeat(1_900)
         );
         assert_eq!(lines_of_use(&source), Err(NotOpened::TooMuchUsed));
+    }
+
+    /// Looking for where a jump goes through all that is open around it took time by the square.
+    #[test]
+    fn given_100000_jumps_in_as_many_open_parts_when_opened_then_an_answer_comes_back() {
+        let began = Instant::now();
+        let nested = |start: &str, jump: &str, end: &str| {
+            format!(
+                "fn f(x: T) {{ {} {} {} }}",
+                start.repeat(40_000),
+                jump.repeat(100_000),
+                end.repeat(40_000)
+            )
+        };
+        for source in [
+            format!(
+                "fn f(x: T) {{ if let S = x {} {{ }} }}",
+                "&& x? ".repeat(100_000)
+            ),
+            nested("'a: { ", "x?; ", "} "),
+            nested("'a: { ", "break; ", "} "),
+            nested("'a: { ", "break 'b; ", "} "),
+            format!(
+                "fn f(x: T) {{ {} {{ {} 1 }} {}; }}",
+                "(1 && ".repeat(40_000),
+                "x?; ".repeat(100_000),
+                ")".repeat(40_000)
+            ),
+            format!(
+                "fn f(x: T) {{ 'b: {{ {} {} {} }} }}",
+                "'a: { ".repeat(40_000),
+                "if x { break 'b; } ".repeat(1_900),
+                "} ".repeat(40_000)
+            ),
+        ] {
+            let lines = lines_of_use(&source);
+            assert!(lines.is_ok(), "{lines:?} {}", &source[..40]);
+        }
+        assert!(began.elapsed() < Duration::from_secs(60));
+    }
+
+    /// Handing values on and looking for what is used share the one limit (D-173).
+    #[test]
+    fn given_two_halves_of_too_many_moves_when_opened_then_they_count_together() {
+        let names = names(8_000);
+        let both = |blocks: usize, steps: usize| {
+            format!(
+                "fn f(x: T) {{ let ({names}) = x; 'a: {{ ({names}) = x; }} let t = ({names}); \
+                 {} ({names}) = x; {} {} }}",
+                "'a: {".repeat(blocks),
+                "}".repeat(blocks),
+                "g(t);".repeat(steps),
+            )
+        };
+        assert_eq!(lines_of_use(&both(100, 1)), Ok(3));
+        assert_eq!(lines_of_use(&both(1, 800)), Ok(802));
+        assert_eq!(lines_of_use(&both(100, 800)), Err(NotOpened::TooMuchUsed));
     }
 
     /// The grammar nests such a condition though it shows it flat.

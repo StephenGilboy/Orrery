@@ -61,6 +61,10 @@ struct Part<'t> {
     /// Those that leave this loop for a part around it. Each such part, by its place, and whether
     /// they start its next round.
     further: BTreeMap<(usize, bool), Paths>,
+    /// The innermost closure and the innermost loop that are open here, this part among them. A
+    /// jump finds its way with them, since looking through all parts takes time by their number.
+    closure: Option<usize>,
+    in_loop: Option<usize>,
 }
 
 /// The names of a Function while it is read from its start to its end.
@@ -74,6 +78,8 @@ pub(super) struct Names<'t> {
     /// What was assigned on the way there, and what was there before.
     changes: Vec<(Bound, Value)>,
     parts: Vec<Part<'t>>,
+    /// The open parts with each label, the innermost one last.
+    labels: HashMap<&'t [u8], Vec<usize>>,
     /// Whether the code that is read can be reached.
     is_reached: bool,
     clock: usize,
@@ -90,6 +96,7 @@ impl<'t> Names<'t> {
             values: vec![],
             changes: vec![],
             parts: vec![],
+            labels: HashMap::new(),
             is_reached: true,
             clock: 0,
             moves: 0,
@@ -144,6 +151,19 @@ impl<'t> Names<'t> {
 
     /// From here on there is more than one path, until [`close`](Self::close).
     pub(super) fn open(&mut self, around: Around, label: Option<&'t [u8]>) {
+        let here = self.parts.len();
+        let outer = self.parts.last();
+        let closure = match around {
+            Around::Closure => Some(here),
+            _ => outer.and_then(|part| part.closure),
+        };
+        let in_loop = match around {
+            Around::Loop => Some(here),
+            _ => outer.and_then(|part| part.in_loop),
+        };
+        if let Some(label) = label {
+            self.labels.entry(label).or_default().push(here);
+        }
         self.parts.push(Part {
             around,
             label,
@@ -154,6 +174,8 @@ impl<'t> Names<'t> {
             ends: Paths::default(),
             rounds: Paths::default(),
             further: BTreeMap::new(),
+            closure,
+            in_loop,
         });
     }
 
@@ -197,6 +219,9 @@ impl<'t> Names<'t> {
         let Some(part) = self.parts.pop() else {
             return Ok(());
         };
+        if let Some(open) = part.label.and_then(|label| self.labels.get_mut(label)) {
+            open.pop();
+        }
         for ((to, is_round), paths) in part.further {
             let values = self.joined(flows, paths, &part.rounds, part.began)?;
             self.leap(flows, to, is_round, values)?;
@@ -229,17 +254,16 @@ impl<'t> Names<'t> {
 
     /// The part that this leaves or, for `continue`, starts again. None if it is the Function.
     pub(super) fn target(&self, leap: Leap<&[u8]>) -> Option<usize> {
-        let is_closure = |part: &Part| part.around == Around::Closure;
-        let start = self.parts.iter().rposition(is_closure);
-        if leap == Leap::Return {
-            return start;
-        }
-        let start = start.map_or(0, |closure| closure + 1);
-        let found = self.parts[start..].iter().rposition(|part| match leap {
-            Leap::Break(Some(label)) | Leap::Continue(Some(label)) => part.label == Some(label),
-            _ => part.around == Around::Loop,
-        });
-        found.map(|found| start + found)
+        let here = self.parts.last()?;
+        let to = match leap {
+            Leap::Return => return here.closure,
+            Leap::Break(Some(label)) | Leap::Continue(Some(label)) => {
+                self.labels.get(label)?.last().copied()
+            }
+            Leap::Break(None) | Leap::Continue(None) => here.in_loop,
+        };
+        // No jump leaves a closure but `return`.
+        to.filter(|to| Some(*to) > here.closure)
     }
 
     /// Where the value goes that a `break` gives this part.
@@ -259,9 +283,8 @@ impl<'t> Names<'t> {
         is_round: bool,
         values: Vec<(Bound, Value)>,
     ) -> Result<(), NotOpened> {
-        let between = to + 1..self.parts.len();
-        let is_loop = |part: &usize| self.parts[*part].around == Around::Loop;
-        let Some(first) = between.rev().find(is_loop) else {
+        let in_loop = self.parts.last().and_then(|part| part.in_loop);
+        let Some(first) = in_loop.filter(|first| *first > to) else {
             return self.arrive(flows, to, is_round, values);
         };
         let mut further = std::mem::take(&mut self.parts[first].further);
@@ -302,7 +325,7 @@ impl<'t> Names<'t> {
     ) -> Result<(), NotOpened> {
         let part = &self.parts[part];
         let changes = &self.changes[part.changes..];
-        self.moves += HANDED_ON * (changes.len() + values.len());
+        self.moves += HANDED_ON * (1 + changes.len() + values.len());
         if self.moves > MOST_MOVES {
             return Err(NotOpened::TooMuchUsed);
         }
