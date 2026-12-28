@@ -5,8 +5,8 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, CallNode, Callee, Form, Grammar, Guard, Link, ListCall, OnAValue, Statement, TokenKind,
-    WayNode, parts,
+    Answer, BlockKind, CallNode, Callee, Form, Grammar, Guard, Leap, Link, ListCall, OnAValue,
+    Statement, TokenKind, WayNode, parts,
 };
 use super::hand_over::{Signature, open};
 use super::tokens::Tokens;
@@ -139,10 +139,15 @@ impl Grammar for Rust {
             | "raw_string_literal"
             | "macro_definition" => Form::Nothing,
             "identifier" | "self" => Form::Name,
-            "block" => block(node),
+            "block" => {
+                let label = label(node).map(BlockKind::Labelled);
+                block(node, label)
+            }
             "unsafe_block" | "async_block" | "gen_block" | "try_block" | "const_block" => {
                 let inner = parts(node).into_iter().find(|part| part.kind() == "block");
-                inner.map_or(Form::Nothing, block)
+                let around = matches!(node.kind(), "async_block" | "gen_block");
+                let around = around.then_some(BlockKind::LikeAClosure);
+                inner.map_or(Form::Nothing, |inner| block(inner, around))
             }
             "let_declaration" => match field("pattern") {
                 Some(pattern) => Form::Bind {
@@ -168,8 +173,15 @@ impl Grammar for Rust {
                     _ => Form::Parts,
                 }
             }
-            "binary_expression" => Form::Operator { when: None },
-            "range_expression" if parts(node).len() == 2 => Form::Operator { when: None },
+            "binary_expression" => Form::Operator {
+                may_stop: field("operator").is_some_and(|it| matches!(it.kind(), "&&" | "||")),
+                when: None,
+            },
+            "range_expression" if parts(node).len() == 2 => Form::Operator {
+                may_stop: false,
+                when: None,
+            },
+            "let_chain" => Form::Conditions,
             "macro_invocation" => match field("macro").and_then(|name| name.next_sibling()) {
                 Some(mark) => Form::Macro {
                     name: mark.end_byte(),
@@ -188,16 +200,27 @@ impl Grammar for Rust {
                     .collect(),
                 body: field("body"),
             },
-            "return_expression" | "break_expression" | "yield_expression" => {
-                Form::GiveBack(parts(node).into_iter().find(|part| part.kind() != "label"))
-            }
-            "call_expression" if is_break(node) => {
-                Form::GiveBack(field("arguments").and_then(|given| match parts(given)[..] {
+            "return_expression" => Form::Leave {
+                leap: Leap::Return,
+                value: parts(node).pop(),
+            },
+            "break_expression" => Form::Leave {
+                leap: Leap::Break(label(node)),
+                value: parts(node).into_iter().find(|part| part.kind() != "label"),
+            },
+            "continue_expression" => Form::Leave {
+                leap: Leap::Continue(label(node)),
+                value: None,
+            },
+            "yield_expression" => Form::GiveBack(parts(node).pop()),
+            "call_expression" if is_break(node) => Form::Leave {
+                leap: Leap::Break(field("function").and_then(label)),
+                value: field("arguments").and_then(|given| match parts(given)[..] {
                     [] => None,
                     [value] => Some(value),
                     _ => Some(given),
-                }))
-            }
+                }),
+            },
             "call_expression" if is_misread(node) => Form::Parts,
             "call_expression"
             | "field_expression"
@@ -238,6 +261,8 @@ impl Grammar for Rust {
                     apart: vec![pattern],
                     patterns: vec![pattern],
                     body: field("body"),
+                    label: label(node),
+                    is_endless: false,
                 },
                 _ => Form::Parts,
             },
@@ -251,6 +276,8 @@ impl Grammar for Rust {
                     apart: vec![],
                     patterns: with_let(condition),
                     body: field("body"),
+                    label: label(node),
+                    is_endless: false,
                 },
                 None => Form::Parts,
             },
@@ -265,6 +292,8 @@ impl Grammar for Rust {
                     apart: vec![],
                     patterns: vec![],
                     body: field("body"),
+                    label: label(node),
+                    is_endless: true,
                 }
             }
             kind if is_apart(kind) => Form::Apart,
@@ -542,7 +571,12 @@ fn leaves(mut body: Node) -> bool {
     }
 }
 
-fn block(node: Node<'_>) -> Form<'_> {
+/// The label that it has, or that it goes to.
+fn label(node: Node<'_>) -> Option<Node<'_>> {
+    parts(node).into_iter().find(|part| part.kind() == "label")
+}
+
+fn block<'t>(node: Node<'t>, around: Option<BlockKind<'t>>) -> Form<'t> {
     let mut inner = parts(node);
     let end = inner.pop_if(|last| {
         let is_statement = match last.kind() {
@@ -557,6 +591,7 @@ fn block(node: Node<'_>) -> Form<'_> {
         node: held(node),
     });
     Form::Block {
+        around,
         statements: statements.collect(),
         end: end.map(held),
     }

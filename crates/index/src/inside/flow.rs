@@ -11,7 +11,7 @@ use core_rules::inside::{InnerNumber, InputNumber, Inside, NotOpened, Source};
 use super::steps::StepAt;
 
 /// How often it is looked at what something was read from, for all steps together (D-173).
-const MOST_MOVES: usize = 20_000_000;
+pub(super) const MOST_MOVES: usize = 20_000_000;
 
 /// A flow, by its place in [`Flows::flows`].
 pub(super) type FlowAt = usize;
@@ -94,13 +94,18 @@ pub(super) struct Finder<'a> {
 }
 
 impl<'a> Finder<'a> {
-    pub(super) fn new(flows: &'a Flows, numbers: &'a [RangeInclusive<InnerNumber>]) -> Self {
+    /// So many moves were made already.
+    pub(super) fn new(
+        flows: &'a Flows,
+        numbers: &'a [RangeInclusive<InnerNumber>],
+        moves: usize,
+    ) -> Self {
         Self {
             flows,
             numbers,
             seen: vec![0; flows.flows.len()],
             searches: 0,
-            moves: 0,
+            moves,
             found: 0,
         }
     }

@@ -1,15 +1,84 @@
-//! What a name means where it stands, by the scopes of the language (D-172).
+//! What a name means where it stands (D-172): by the scopes of the language, and by which of the
+//! values that it was given can still be there.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
-use super::flow::FlowAt;
+use core_rules::inside::NotOpened;
 
-/// The names that are bound at one place in a Function.
+use super::flow::{FlowAt, Flows, MOST_MOVES, Origin};
+use super::grammar::Leap;
+
+/// How much handing on one value counts as. It takes the memory of so many moves, or less.
+const HANDED_ON: usize = 8;
+
+/// A name in its scope, by its place in [`Names::values`].
+type Bound = usize;
+
+/// What a name leads to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Value {
+    flow: FlowAt,
+    /// When it was assigned, by [`Names::clock`]. If there are several, the earliest of them.
+    since: usize,
+}
+
+/// What names have at the end of one or more paths through the code, which all start and end in
+/// the same place.
+#[derive(Default)]
+struct Paths {
+    count: usize,
+    /// The names that got a value on any of them, and on how many. A path that isn't counted for a
+    /// name left it as it was.
+    values: BTreeMap<Bound, (usize, Value)>,
+}
+
+/// What part of the code has more than one path through it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Around {
+    /// The ways of a decision, or what may not run.
+    Ways,
+    /// A block that a `break` with its label leaves, and where the value goes that it gives.
+    Block(Option<FlowAt>),
+    Loop,
+    /// The body of a closure.
+    Closure,
+}
+
+/// Part of the code that is being read and that has more than one path through it.
+struct Part<'t> {
+    around: Around,
+    label: Option<&'t [u8]>,
+    /// How many changes there were when it began.
+    changes: usize,
+    /// How many names there were. Those that came later mean nothing behind it.
+    names: usize,
+    began: usize,
+    is_reached: bool,
+    /// The paths that go on behind it.
+    ends: Paths,
+    /// Those that go back to the start of a loop.
+    rounds: Paths,
+    /// Those that leave this loop for a part around it. Each such part, by its place, and whether
+    /// they start its next round.
+    further: BTreeMap<(usize, bool), Paths>,
+}
+
+/// The names of a Function while it is read from its start to its end.
 pub(super) struct Names<'t> {
-    /// What each leads to, the nearest one last.
-    bound: HashMap<&'t [u8], Vec<FlowAt>>,
+    /// What each name means, the nearest one last.
+    bound: HashMap<&'t [u8], Vec<Bound>>,
     /// The names that each scope around that place has bound so far, the innermost one last.
     scopes: Vec<Vec<&'t [u8]>>,
+    /// What each has where the reading stands.
+    values: Vec<Value>,
+    /// What was assigned on the way there, and what was there before.
+    changes: Vec<(Bound, Value)>,
+    parts: Vec<Part<'t>>,
+    /// Whether the code that is read can be reached.
+    is_reached: bool,
+    clock: usize,
+    /// How often a value was handed on (D-173).
+    pub(super) moves: usize,
 }
 
 impl<'t> Names<'t> {
@@ -18,6 +87,12 @@ impl<'t> Names<'t> {
         Self {
             bound: HashMap::new(),
             scopes: vec![vec![]],
+            values: vec![],
+            changes: vec![],
+            parts: vec![],
+            is_reached: true,
+            clock: 0,
+            moves: 0,
         }
     }
 
@@ -35,15 +110,266 @@ impl<'t> Names<'t> {
     }
 
     /// From here on the name leads to this, until the innermost scope ends.
-    pub(super) fn bind(&mut self, name: &'t [u8], to: FlowAt) {
-        self.bound.entry(name).or_default().push(to);
+    pub(super) fn bind(&mut self, name: &'t [u8], flow: FlowAt) {
+        let since = self.clock;
+        self.bound.entry(name).or_default().push(self.values.len());
+        self.values.push(Value { flow, since });
         if let Some(scope) = self.scopes.last_mut() {
             scope.push(name);
         }
     }
 
+    fn bound(&self, name: &[u8]) -> Option<Bound> {
+        self.bound.get(name)?.last().copied()
+    }
+
     /// What the name leads to. None if nothing in the Function binds it here.
     pub(super) fn get(&self, name: &[u8]) -> Option<FlowAt> {
-        self.bound.get(name)?.last().copied()
+        self.bound(name).map(|bound| self.values[bound].flow)
+    }
+
+    /// The name, if it is bound, gets another value.
+    pub(super) fn assign(&mut self, name: &[u8], flow: FlowAt) {
+        if let Some(bound) = self.bound(name) {
+            self.clock += 1;
+            let since = self.clock;
+            self.change(bound, Value { flow, since });
+        }
+    }
+
+    fn change(&mut self, bound: Bound, value: Value) {
+        self.changes.push((bound, self.values[bound]));
+        self.values[bound] = value;
+    }
+
+    /// From here on there is more than one path, until [`close`](Self::close).
+    pub(super) fn open(&mut self, around: Around, label: Option<&'t [u8]>) {
+        self.parts.push(Part {
+            around,
+            label,
+            changes: self.changes.len(),
+            names: self.values.len(),
+            began: self.clock,
+            is_reached: self.is_reached,
+            ends: Paths::default(),
+            rounds: Paths::default(),
+            further: BTreeMap::new(),
+        });
+    }
+
+    /// One of the paths goes on from here behind the innermost part, and what is read next too.
+    pub(super) fn may_end(&mut self, flows: &mut Flows) -> Result<(), NotOpened> {
+        match self.parts.len().checked_sub(1) {
+            Some(part) if self.is_reached => self.arrive(flows, part, false, vec![]),
+            _ => Ok(()),
+        }
+    }
+
+    /// A path through the innermost part ends here, and what is read next starts at its start.
+    pub(super) fn end(&mut self, flows: &mut Flows) -> Result<(), NotOpened> {
+        self.may_end(flows)?;
+        self.go_back();
+        Ok(())
+    }
+
+    /// The body of a loop ends here and starts again. Only [`close`](Self::close) comes next.
+    pub(super) fn end_round(&mut self, flows: &mut Flows) -> Result<(), NotOpened> {
+        if let Some(part) = self.parts.len().checked_sub(1).filter(|_| self.is_reached) {
+            self.arrive(flows, part, true, vec![])?;
+        }
+        Ok(())
+    }
+
+    /// To the start of the innermost part.
+    fn go_back(&mut self) {
+        let Some(part) = self.parts.last() else {
+            return;
+        };
+        self.is_reached = part.is_reached;
+        for (bound, value) in self.changes.drain(part.changes..).rev() {
+            self.values[bound] = value;
+        }
+    }
+
+    /// The innermost part ends, and its paths come together. What is read next is behind it.
+    pub(super) fn close(&mut self, flows: &mut Flows) -> Result<(), NotOpened> {
+        self.go_back();
+        let Some(part) = self.parts.pop() else {
+            return Ok(());
+        };
+        for ((to, is_round), paths) in part.further {
+            let values = self.joined(flows, paths, &part.rounds, part.began)?;
+            self.leap(flows, to, is_round, values)?;
+        }
+        self.is_reached = part.ends.count > 0;
+        for (bound, value) in self.joined(flows, part.ends, &part.rounds, part.began)? {
+            self.change(bound, value);
+        }
+        Ok(())
+    }
+
+    /// The code goes on somewhere else, and what is read next isn't reached.
+    pub(super) fn leave(&mut self, flows: &mut Flows, leap: Leap<&[u8]>) -> Result<(), NotOpened> {
+        self.may_leave(flows, leap)?;
+        self.is_reached = false;
+        Ok(())
+    }
+
+    /// The same, but what is read next may be reached, as behind a `?`.
+    pub(super) fn may_leave(
+        &mut self,
+        flows: &mut Flows,
+        leap: Leap<&[u8]>,
+    ) -> Result<(), NotOpened> {
+        match self.target(leap).filter(|_| self.is_reached) {
+            Some(to) => self.leap(flows, to, matches!(leap, Leap::Continue(_)), vec![]),
+            None => Ok(()),
+        }
+    }
+
+    /// The part that this leaves or, for `continue`, starts again. None if it is the Function.
+    pub(super) fn target(&self, leap: Leap<&[u8]>) -> Option<usize> {
+        let is_closure = |part: &Part| part.around == Around::Closure;
+        let start = self.parts.iter().rposition(is_closure);
+        if leap == Leap::Return {
+            return start;
+        }
+        let start = start.map_or(0, |closure| closure + 1);
+        let found = self.parts[start..].iter().rposition(|part| match leap {
+            Leap::Break(Some(label)) | Leap::Continue(Some(label)) => part.label == Some(label),
+            _ => part.around == Around::Loop,
+        });
+        found.map(|found| start + found)
+    }
+
+    /// Where the value goes that a `break` gives this part.
+    pub(super) fn given_to(&self, part: usize) -> Option<FlowAt> {
+        match self.parts[part].around {
+            Around::Block(flow) => flow,
+            _ => None,
+        }
+    }
+
+    /// Goes from here to that part around, and has these values besides what was changed on the way
+    /// here. If a loop lies between, it waits there until it is known what its rounds end with.
+    fn leap(
+        &mut self,
+        flows: &mut Flows,
+        to: usize,
+        is_round: bool,
+        values: Vec<(Bound, Value)>,
+    ) -> Result<(), NotOpened> {
+        let between = to + 1..self.parts.len();
+        let is_loop = |part: &usize| self.parts[*part].around == Around::Loop;
+        let Some(first) = between.rev().find(is_loop) else {
+            return self.arrive(flows, to, is_round, values);
+        };
+        let mut further = std::mem::take(&mut self.parts[first].further);
+        let paths = further.entry((to, is_round)).or_default();
+        let added = self.add(flows, paths, first, values);
+        self.parts[first].further = further;
+        added
+    }
+
+    /// Adds a path from here to the ends or the rounds of that part.
+    fn arrive(
+        &mut self,
+        flows: &mut Flows,
+        to: usize,
+        is_round: bool,
+        values: Vec<(Bound, Value)>,
+    ) -> Result<(), NotOpened> {
+        let of = |part: &mut Part<'t>| match is_round {
+            true => std::mem::take(&mut part.rounds),
+            false => std::mem::take(&mut part.ends),
+        };
+        let mut paths = of(&mut self.parts[to]);
+        let added = self.add(flows, &mut paths, to, values);
+        match is_round {
+            true => self.parts[to].rounds = paths,
+            false => self.parts[to].ends = paths,
+        }
+        added
+    }
+
+    /// Adds the path that leads from the start of that part to here, and has these values besides.
+    fn add(
+        &mut self,
+        flows: &mut Flows,
+        paths: &mut Paths,
+        part: usize,
+        values: Vec<(Bound, Value)>,
+    ) -> Result<(), NotOpened> {
+        let part = &self.parts[part];
+        let changes = &self.changes[part.changes..];
+        self.moves += HANDED_ON * (changes.len() + values.len());
+        if self.moves > MOST_MOVES {
+            return Err(NotOpened::TooMuchUsed);
+        }
+        let mut all: BTreeMap<Bound, Value> = values.into_iter().collect();
+        for (bound, _) in changes {
+            all.entry(*bound).or_insert(self.values[*bound]);
+        }
+        paths.count += 1;
+        for (bound, value) in all.range(..part.names) {
+            let new = || {
+                (
+                    0,
+                    Value {
+                        flow: flows.flow(),
+                        ..*value
+                    },
+                )
+            };
+            let (count, joined) = paths.values.entry(*bound).or_insert_with(new);
+            *count += 1;
+            joined.since = joined.since.min(value.since);
+            flows.add(joined.flow, Origin::Flow(value.flow));
+        }
+        Ok(())
+    }
+
+    /// What the names have behind these paths, if it can be another value than before the part.
+    /// The start of a round is where each name has what it had before or at the end of a round, so
+    /// a path on which it may still have that has all of those.
+    fn joined(
+        &mut self,
+        flows: &mut Flows,
+        paths: Paths,
+        rounds: &Paths,
+        began: usize,
+    ) -> Result<Vec<(Bound, Value)>, NotOpened> {
+        self.moves += HANDED_ON * (paths.values.len() + rounds.values.len());
+        if self.moves > MOST_MOVES {
+            return Err(NotOpened::TooMuchUsed);
+        }
+        let Paths { count, mut values } = paths;
+        if count == 0 {
+            return Ok(vec![]);
+        }
+        for bound in rounds.values.keys() {
+            values.entry(*bound).or_insert_with(|| {
+                let before = self.values[*bound];
+                (
+                    0,
+                    Value {
+                        flow: flows.flow(),
+                        ..before
+                    },
+                )
+            });
+        }
+        let joined = values.into_iter().map(|(bound, (on, mut value))| {
+            if on < count {
+                let before = self.values[bound];
+                flows.add(value.flow, Origin::Flow(before.flow));
+                value.since = value.since.min(before.since);
+            }
+            if let Some((_, round)) = rounds.values.get(&bound).filter(|_| value.since <= began) {
+                flows.add(value.flow, Origin::Flow(round.flow));
+            }
+            (bound, value)
+        });
+        Ok(joined.collect())
     }
 }

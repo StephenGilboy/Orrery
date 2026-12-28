@@ -99,12 +99,15 @@ pub(super) enum Form<'t> {
     Nothing,
     /// Only what its parts are.
     Parts,
+    /// The same, but each part runs only if the ones before it say so.
+    Conditions,
     /// A name that stands for its value.
     Name,
     /// It doesn't run with the Function: a Type, a pattern, an item. Its calls are listed.
     Apart,
     /// Its statements, and what it ends in.
     Block {
+        around: Option<BlockKind<'t>>,
         statements: Vec<Statement<'t>>,
         end: Option<Node<'t>>,
     },
@@ -134,6 +137,8 @@ pub(super) enum Form<'t> {
     Sequence,
     /// An operator with two sides.
     Operator {
+        /// Whether its right side may not run, as with `&&`.
+        may_stop: bool,
         /// If its right side may not run, as with `&&`, a statement is a diamond that asks the
         /// first of these, and on this way does the last.
         when: Option<(Node<'t>, &'static str, Node<'t>)>,
@@ -147,8 +152,13 @@ pub(super) enum Form<'t> {
         apart: Vec<Node<'t>>,
         body: Option<Node<'t>>,
     },
-    /// Gives a value back, such as `return`.
+    /// Gives a value back, such as `yield`.
     GiveBack(Option<Node<'t>>),
+    /// The code goes on somewhere else, and takes a value along if there is one.
+    Leave {
+        leap: Leap<Node<'t>>,
+        value: Option<Node<'t>>,
+    },
     /// Throws a value. The `new` that it starts with only wraps.
     Throw(Node<'t>),
     /// A diamond with its ways.
@@ -182,9 +192,32 @@ pub(super) enum Form<'t> {
         /// The patterns whose names its body can use.
         patterns: Vec<Node<'t>>,
         body: Option<Node<'t>>,
+        label: Option<Node<'t>>,
+        /// Whether only a `break` leaves it.
+        is_endless: bool,
     },
     /// A chain, or a value with something around it that doesn't end one.
     Chain,
+}
+
+/// Where the code goes on, by the label if there is one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Leap<L> {
+    /// Behind a loop or a block.
+    Break(Option<L>),
+    /// At the start of a loop.
+    Continue(Option<L>),
+    /// Behind the closure, or what is like one, or the Function.
+    Return,
+}
+
+/// A block that can be left.
+#[derive(Clone, Copy)]
+pub(super) enum BlockKind<'t> {
+    /// By a `break` with this label.
+    Labelled(Node<'t>),
+    /// By a `return`, as an `async` block.
+    LikeAClosure,
 }
 
 /// What a decision looks at once it has the value that it asks about.

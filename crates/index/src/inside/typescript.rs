@@ -218,11 +218,13 @@ impl Grammar for TypeScript<'_> {
                 }
             }
             "statement_block" => Form::Block {
+                around: None,
                 statements: parts(node).into_iter().map(Statement::ended).collect(),
                 end: None,
             },
             // It has a `;`, whether one is written or not.
             "expression_statement" => Form::Block {
+                around: None,
                 statements: parts(node).into_iter().map(Statement::ended).collect(),
                 end: None,
             },
@@ -263,7 +265,10 @@ impl Grammar for TypeScript<'_> {
                     (Some(left), Some(answer), Some(right)) => Some((left, answer, right)),
                     _ => None,
                 };
-                Form::Operator { when }
+                Form::Operator {
+                    may_stop: when.is_some(),
+                    when,
+                }
             }
             "if_statement" => match field("condition") {
                 Some(asks) => {
@@ -504,6 +509,8 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
             apart: vec![],
             patterns: vec![],
             body,
+            label: None,
+            is_endless: false,
         });
     }
     let mut cursor = node.walk();
@@ -522,6 +529,8 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
         apart: field("left").into_iter().chain(field("value")).collect(),
         patterns: vec![],
         body,
+        label: None,
+        is_endless: false,
     })
 }
 
