@@ -86,20 +86,15 @@ impl Hidden {
         self.changed.contains(&diamond)
     }
 
-    /// The lines between things that have a place. Several that lead from and to the same are
-    /// one, and one within a band that stands for more isn't there.
-    pub(super) fn lines(&self, uses: &[Use]) -> Vec<Line> {
-        let lines = uses.iter().map(|used| self.line(used));
-        let mut lines: Vec<_> = lines.filter(|line| line.from != line.to).collect();
-        lines.sort_by_key(|line| (line.to, line.from));
-        lines.dedup_by(|line, kept| {
-            let is_one = (line.from, line.to) == (kept.from, kept.to);
-            if is_one && line.presence != kept.presence {
-                kept.presence = Presence::InBoth;
-            }
-            is_one
-        });
-        lines
+    /// The lines between things that have a place, if so many of what goes in have one. Several
+    /// that lead from and to the same are one, and one within a band that stands for more isn't
+    /// there.
+    pub(super) fn lines(&self, uses: &[Use], inputs: usize) -> Vec<Line> {
+        let has_place = |used: &&Use| match used.giver {
+            Giver::Input(input) => input.get() as usize <= inputs,
+            Giver::Step(_) => true,
+        };
+        merged(uses.iter().filter(has_place).map(|used| self.line(used)))
     }
 
     fn line(&self, used: &Use) -> Line {
@@ -116,4 +111,19 @@ impl Hidden {
             presence: used.presence,
         }
     }
+}
+
+/// These lines without those that end where they start, by their end and then by their start.
+/// Several between the same two are one, in both Commits if they were in different ones.
+pub(super) fn merged(lines: impl Iterator<Item = Line>) -> Vec<Line> {
+    let mut lines: Vec<_> = lines.filter(|line| line.from != line.to).collect();
+    lines.sort_by_key(|line| (line.to, line.from));
+    lines.dedup_by(|line, kept| {
+        let is_one = (line.from, line.to) == (kept.from, kept.to);
+        if is_one && line.presence != kept.presence {
+            kept.presence = Presence::InBoth;
+        }
+        is_one
+    });
+    lines
 }
