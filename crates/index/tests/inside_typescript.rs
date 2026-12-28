@@ -3428,6 +3428,22 @@ mod what_a_step_uses {
             "z, f, g",
         );
         behind("o: { for (;;) { x = f(1); break o; } }", "f");
+        // Each kind of loop has its label.
+        for (start, end) in [
+            ("for (const y of xs)", ""),
+            ("for (; a; )", ""),
+            ("while (a)", ""),
+            ("do", "while (a);"),
+        ] {
+            let left = if start == "do" { "f, g" } else { "z, f, g" };
+            behind(
+                &format!(
+                    "o: {start} {{ for (;;) {{ x = f(1); if (b) continue o; x = g(1); \
+                     if (c) break; }} }} {end}"
+                ),
+                left,
+            );
+        }
         // Both of two, and the nearer of two that are the same.
         for label in ["o", "p"] {
             behind(
@@ -3448,6 +3464,10 @@ mod what_a_step_uses {
             );
         }
         behind("o: { o: { x = f(1); break o; } x = g(1); }", "g");
+        behind(
+            "o: { o: { b(1); } x = f(1); if (a) break o; x = g(1); }",
+            "f, g",
+        );
         behind(
             "o: switch (a) { default: for (;;) { x = f(1); break o; } }",
             "f",
@@ -3536,6 +3556,14 @@ mod what_a_step_uses {
         check(
             "let i = f(1); for (; a; i++) { p(i); }",
             &["f:", "for (; a; i++): a, f", "p: f, for (; a; i++)"],
+        );
+        check(
+            "let i = f(1); for (; a; i += b) { p(i); }",
+            &[
+                "f:",
+                "for (; a; i += b): a, b, f",
+                "p: f, for (; a; i += b)",
+            ],
         );
         check(
             "let i = f(1); for (; a; [i, c.d] = b, c = 1) { p(i); q(c); } p(i, c);",
