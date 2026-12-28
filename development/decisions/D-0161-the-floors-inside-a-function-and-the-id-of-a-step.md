@@ -13,3 +13,5 @@ Adds to D-122, D-137 and D-142.
 *Why:* Nothing that changed may look unchanged (D-121), and some of it has no place of its own: the ways past the seventh, and what becomes of a way in which nothing happens. Of the 2,085 diamonds in this workspace, 9 have more than eight bands, and 724 have no step in them. An id that says what the step is in can be read beside the map, and leads to its place by going into one step after the other.
 
 *Way back:* One module in the Core. Ids are stored with a Tour from SVC-0011 on; until then nothing is.
+
+**Amended by D-174** (2026-12-28): inputs after the 500th have no place, and lines from them aren't on the floor.

@@ -1,6 +1,8 @@
 //! What is drawn, as a list in the order it is drawn in (D-147). It knows nothing of how it gets to
 //! the screen: that is [`super::paint`] alone.
 
+mod inside;
+
 use egui::text::LayoutJob;
 use egui::{Color32, Pos2, Rect, Vec2};
 use service::api::StepNumber;
@@ -10,6 +12,7 @@ use service::world::{Area, BlockId, Changed, FLOOR_DEPTH, FLOOR_WIDTH, Place, Wo
 use super::camera::{Lie, Pane, Point, openness, rounded};
 use super::here::Way;
 use super::names::{Named, Of};
+use super::parts::Insides;
 use super::pins::{Pin, Pins};
 use super::things::{Stands, back_to_front, on_the_system};
 use super::{looks, outline, words};
@@ -132,6 +135,7 @@ pub(super) fn scene<'a>(
     side: Side,
     selected: Option<&'a BlockId>,
     pins: Pins<'a>,
+    insides: &'a Insides,
     pane: &'a Pane,
 ) -> Scene<'a> {
     let mut drawing = Drawing {
@@ -140,6 +144,7 @@ pub(super) fn scene<'a>(
         way,
         id: selected,
         pins,
+        insides,
         pieces: vec![],
         named: vec![],
         selected: None,
@@ -202,6 +207,7 @@ struct Drawing<'a> {
     /// Of the selected thing.
     id: Option<&'a BlockId>,
     pins: Pins<'a>,
+    insides: &'a Insides,
     pieces: Vec<Piece>,
     named: Vec<Named<'a>>,
     selected: Option<Named<'a>>,
@@ -409,6 +415,9 @@ impl<'a> Drawing<'a> {
         let on = back_to_front(stands.inside());
         self.say_if_empty(lie, thing.place, &on, Some(stands), there);
         self.floor(inside, next, on, areas, there);
+        if let Some(steps) = self.insides.get(&thing.id) {
+            self.inside(inside, steps, there.things);
+        }
         self.pin_at_floor(lie, thing.place, &thing.id, &thing.steps, pin);
     }
 
@@ -421,10 +430,12 @@ impl<'a> Drawing<'a> {
         of: Option<Stands<'_>>,
         there: There,
     ) {
-        if on.is_empty() && there.names > 0.0 {
+        let inside = of.and_then(|of| self.insides.get(&of.thing().id));
+        let is_empty = on.is_empty() && inside.is_none_or(|it| it.parts(self.side).is_empty());
+        if is_empty && there.names > 0.0 {
             let corners = corners(0.0, 0.0, 1.0, 1.0);
             self.empty.push(Empty {
-                words: words::on_empty(of),
+                words: words::on_empty(of, inside, self.side),
                 floor: corners.map(|part| self.on_thing(lie, at, part, 0.0)).into(),
                 there: there.names,
             });
@@ -525,26 +536,12 @@ impl<'a> Drawing<'a> {
             self.sign(lie, it, faded(edge.colour, there));
             return self.around(&it.top, &edge, there);
         }
-        let mut faces = vec![];
-        for (i, to) in it.top.iter().enumerate() {
-            let before = (i + it.top.len() - 1) % it.top.len();
-            let (from, below, below_from) = (it.top[before], it.low[i], it.low[before]);
-            // The outline runs clockwise, so a side that faces us runs to the left under its top.
-            let is_seen = outline::turn(below_from, from, *to) < 0.0;
-            if is_seen {
-                let front = facing_front(thing.place, it.parts[before], it.parts[i]);
-                faces.push(self.face(
-                    &[below_from, from, *to, below],
-                    looks::side(fill, front),
-                    there,
-                ));
-            }
-        }
-        faces.push(self.face(&it.top, fill, there));
+        let mut faces = sides(thing.place, &it.parts, [&it.low, &it.top], fill, there);
+        faces.push(face(&it.top, fill, there));
         if matches!(it.stands, Stands::File(_)) && it.width > FOLD_FROM {
             let place = thing.place;
             let fold = outline::fold().map(|part| self.on_thing(lie, place, part, place.height));
-            faces.push(self.face(&fold, look::FILE_CORNER, there));
+            faces.push(face(&fold, look::FILE_CORNER, there));
         }
         self.pieces.push(Piece::Solid {
             faces,
@@ -565,13 +562,6 @@ impl<'a> Drawing<'a> {
             is_dashed: false,
         };
         self.around(&it.top, &edge, there);
-    }
-
-    fn face(&self, outline: &[Point], fill: Color32, there: f64) -> Face {
-        Face {
-            outline: outline.iter().copied().map(rounded).collect(),
-            fill: faded(fill, there),
-        }
     }
 
     /// The ground at this place of a floor.
@@ -619,6 +609,36 @@ impl<'a> Drawing<'a> {
             colour,
             is_dashed: edge.is_dashed,
         });
+    }
+}
+
+/// The sides that face us of a solid at this place. Its corners are given in parts of its sides,
+/// and `low` and `top` say where each of them is on screen, at the foot and at the top.
+fn sides(
+    at: Place,
+    corners: &[[f64; 2]],
+    [low, top]: [&[Point]; 2],
+    fill: Color32,
+    there: f64,
+) -> Vec<Face> {
+    let mut faces = vec![];
+    for (i, to) in top.iter().enumerate() {
+        let before = (i + top.len() - 1) % top.len();
+        let (from, below, below_from) = (top[before], low[i], low[before]);
+        // The outline runs clockwise, so a side that faces us runs to the left under its top.
+        if outline::turn(below_from, from, *to) < 0.0 {
+            let front = facing_front(at, corners[before], corners[i]);
+            let outline = [below_from, from, *to, below];
+            faces.push(face(&outline, looks::side(fill, front), there));
+        }
+    }
+    faces
+}
+
+fn face(outline: &[Point], fill: Color32, there: f64) -> Face {
+    Face {
+        outline: outline.iter().copied().map(rounded).collect(),
+        fill: faded(fill, there),
     }
 }
 

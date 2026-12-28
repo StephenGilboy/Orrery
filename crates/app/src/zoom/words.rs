@@ -7,6 +7,7 @@ use service::map::FunctionEdit;
 use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
 
 use super::names::LETTERS;
+use super::parts::Inside;
 use super::pins::{Look, Pins};
 use super::things::Stands;
 use crate::look::words::{after_a_name, function};
@@ -147,13 +148,19 @@ pub(super) fn start(name: &str) -> String {
 }
 
 /// The line on a floor with nothing on it: that of the System, or the one in this thing. It says
-/// what is drawn and never that there is nothing, since not every language is read (D-112).
-pub(super) fn on_empty(floor: Option<Stands<'_>>) -> String {
+/// what is drawn and never that there is nothing, since not every language is read (D-112). `inside` has
+/// the steps of a Function, once they are known (D-175).
+pub(super) fn on_empty(floor: Option<Stands<'_>>, inside: Option<&Inside>, side: Side) -> String {
     match floor {
         None => "Nothing to show".to_owned(),
         Some(stands @ Stands::Group(_)) => not_drawn("files", stands),
         Some(stands @ Stands::File(_)) => not_drawn("functions", stands),
-        Some(Stands::Function(_)) => "Nothing here yet".to_owned(),
+        Some(Stands::Function(_)) => match inside {
+            None => "Nothing here yet",
+            Some(inside) if inside.is_missing(side) => "The steps in this version can't be shown",
+            Some(_) => "No steps to show here",
+        }
+        .to_owned(),
     }
 }
 

@@ -52,3 +52,5 @@ Takes the place of D-54, D-85, D-86, D-111 and D-116 for the map once Strata goe
 **Not seen by Stephen yet:** the number in the pin, the ring, the tick and the `¶`. He gets a picture before they are built (APP-0019).
 
 *Way back:* Constants and one module each in the app. Nothing is stored.
+
+**Amended by D-174** (2026-12-28): inside a Function, what changed itself has the outline alone, and a pin stands for a change inside a step or in what it uses.

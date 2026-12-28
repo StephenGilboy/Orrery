@@ -118,6 +118,12 @@ pub fn selected_in(zoom: Zoom) -> String {
     selected.next().unwrap()
 }
 
+/// The texts that a reader hears before all things: where you are, and the line on an empty floor.
+pub fn texts(zoom: Zoom) -> Vec<String> {
+    let texts = told_in(zoom, PANE).texts.into_iter();
+    texts.map(|(words, _)| words).collect()
+}
+
 fn told_at(world: &Arc<World>, camera: Camera) -> Told {
     told_in(zoom(world, camera, Side::Head), PANE)
 }

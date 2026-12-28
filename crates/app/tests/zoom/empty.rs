@@ -11,8 +11,8 @@ pub const NO_FUNCTIONS: &str = "No functions drawn here";
 
 /// A line of our own words on screen.
 #[derive(Debug, Clone)]
-struct Line {
-    text: String,
+pub struct Line {
+    pub text: String,
     /// Around each of its rows.
     rows: Vec<Rect>,
     size: f32,
@@ -27,7 +27,7 @@ impl Line {
 }
 
 /// Names are in the letters of code, and numbers in bold ones.
-fn lines(shapes: &[Shape]) -> Vec<Line> {
+pub fn lines(shapes: &[Shape]) -> Vec<Line> {
     let line = |shape: &Shape| {
         let Shape::Text(TextShape { pos, galley, .. }) = shape else {
             return None;
