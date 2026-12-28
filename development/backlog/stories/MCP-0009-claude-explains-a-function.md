@@ -4,7 +4,7 @@ context: mcp
 epic: MCP
 title: Claude explains the steps of a Function
 type: security
-wave: 29
+wave: 30
 branch: story/MCP-0009-claude-explains-a-function
 model_tier: mid
 paths:

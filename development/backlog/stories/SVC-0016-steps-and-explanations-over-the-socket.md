@@ -4,7 +4,7 @@ context: service
 epic: SVC
 title: The steps of a Function and their explanation, over the socket and for the window
 type: security
-wave: 28
+wave: 29
 branch: story/SVC-0016-steps-and-explanations-over-the-socket
 model_tier: top
 paths:
@@ -20,7 +20,7 @@ decisions: [D-20, D-53, D-82, D-95, D-96, D-99, D-153, D-159, D-164, D-165, D-18
 blocked_by_oq: []
 acceptance:
   - "The message function_steps gives for a Function of the open Pull request, in the head or if it was removed in the base, its inputs, its steps with number, name, lines, what they use and their ways with what each leaves, and the explanation that it has, in parts as step does; a Function that can't be opened has the reason"
-  - "Names are cut at 200 characters and a step lists at most 100 things that it uses, each with how much is left out, so that a Function with 2,000 steps and 100,000 lines of use is read to its end in parts that each fit into one message"
+  - "Names are cut at 200 characters and a step lists at most 100 things that it uses, each with how much is left out, so that a Function with 2,000 steps and 100,000 lines of use is read to its end in parts that each fit into one message; a step with more ways than fit is split between two ways, and the next part says its number again"
   - "Without a path and a name function_steps answers for the Function whose map is open in the window, with both; if none is open it says so; the window tells the service when a map opens and closes, and the place is held in memory only"
   - "The message explain_function takes an explanation of CORE-0022 and answers with how many lines it has; each refusal has its own answer with the number, and none has a text from the Repository or from the message"
   - "The window's answer for an open Function has its explanation, the Function that each step calls where one is known, and by whom, and the route; a new explanation reaches the window without a second opening"

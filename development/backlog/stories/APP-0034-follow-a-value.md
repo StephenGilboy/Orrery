@@ -23,7 +23,7 @@ acceptance:
   - "A stop with steps further in has Go into it with their number; in there Next goes through that floor, and Escape and Back out come back to the same stop"
   - "B in the middle of a walk stays at the step, or goes to the last stop before it if the other version lacks it, or to the first; with gate, which the version before lacks, nothing is faint, the card says so, and B again comes back to the stop"
   - "A click on a lit step goes there and one on a faint step selects it, after which Next goes on from the stop you were at; a second click or Return goes into a step with a floor; without a value a click does what D-177 says"
-  - "Every way has the words of D-184 for what it leaves, readR2 of #538 never says that r === null ends the call, and no way with a step that can end the call says goes on"
+  - "Every way has the words of D-184 for what it leaves, readR2 of #538 never says that r === null ends the call, no way says that it goes on, also not one that ends in panic!, and a step with a ? says can end the call, or can end this callback for one in an async block or a closure"
   - "A press on the picked input ends following, and the diff is back at the same line with the same changes folded; the Marker, Understood and the notes are untouched"
   - "A Function that takes nothing in has Every step alone, one without a step has neither, and of 500 inputs those of two rows show with the number of the rest, which open"
   - "Everything can be done with Tab, Return, N, P, B and Escape, and a reader hears each stop with its number, its kind, its name, whether the call can end there, and the card"

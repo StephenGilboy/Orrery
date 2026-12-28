@@ -9,7 +9,7 @@ The code says what a step uses and never what it is for. So Claude can hand in a
 | `line` | 160 characters | For a step: what it does, in everyday words. For a decision: its question, so that the ways `yes` and `no` answer it |
 | `ends` | 100 | Only for a decision with a way that ends the call: what that means for who called |
 | `holds` | 60 | For a step with a name for its value, and for an input: what that is, such as `the text of the page` |
-| `calls` | one Function | Which Function of the Repository a step calls, by path and name, if Orrery doesn't know it itself (D-186) |
+| `calls` | one Function | Which Function of the Repository a step calls, by path and name, if Orrery doesn't know it itself (D-186). Where it does, Claude's is refused |
 | `route` | 8 Functions | How a call gets here, from where it enters to this Function (D-186) |
 
 Lines for 40 steps and 20 inputs at most. In Polyphony a Function has 5 steps on average. In a longer one Claude picks.

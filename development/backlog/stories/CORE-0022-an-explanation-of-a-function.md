@@ -4,7 +4,7 @@ context: core
 epic: CORE
 title: An explanation of a Function's steps
 type: domain
-wave: 26
+wave: 27
 branch: story/CORE-0022-an-explanation-of-a-function
 model_tier: mid
 paths:
@@ -13,14 +13,14 @@ paths:
   - "crates/core/src/lib.rs"
   - "crates/core/tests/**"
   - "GLOSSARY.md"
-depends_on: [CORE-0021, CORE-0016]
+depends_on: [IDX-0008, CORE-0016]
 decisions: [D-10, D-50, D-126, D-153, D-157, D-185, D-186]
 blocked_by_oq: []
 acceptance:
   - "An explanation is taken with 40 lines and 20 inputs, texts of 160, 100 and 60 characters, a call and a route of 8, and refused with one more of each, with an empty text, and with the same step or input twice, each with its own error and the number of the first that is wrong"
   - "A line whose name isn't that of its step in the first 100 characters is refused with that step's number, and nothing of the rest is taken"
-  - "ends is refused at a step that can't end the call, and holds at one without a name for its value"
-  - "A call is refused at a step that calls nothing, and for a Function that the version doesn't have; a route is refused if one of its Functions isn't there, if this Function is in it, or if the name of one, or of this Function, stands as a word in the text of none before it, with the place of the first; the first of the route needs none before it"
+  - "ends is refused at a step that isn't a decision with a way that ends the call, and holds at one without a name for its value"
+  - "A call is refused at a step that calls nothing, at one whose Function Orrery knows by rule, and for a Function that the version doesn't have; a route is refused if one of its Functions isn't there, if this Function is in it, or if the name of one, or of this Function, stands as a word in the text of none before it, with the place of the first; the first of the route needs none before it"
   - "runTool, publishPage, asking and then publishing of #710, written by hand, are taken; without publishPage they are refused"
   - "Read again with a Function whose steps have other numbers, the explanation says that it doesn't fit"
   - "One for the base is refused if the head has the Function too"

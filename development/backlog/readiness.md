@@ -103,20 +103,20 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 26 | APP-0031 A list of what was touched, where the big map stood | SVC-0014 and APP-0023 merged | no |
 | 26 | APP-0034 Follow a value through a Function, one press at a time | CORE-0021 and APP-0023 merged | no |
 | 26 | CORE-0017 Questions about lines | CORE-0016, IDX-0007, MCP-0005 and PLAT-0010 merged | no |
-| 26 | CORE-0022 An explanation of a Function's steps | CORE-0021 and CORE-0016 merged | no |
 | 26 | IDX-0008 Whether what a step calls is in the same File | CORE-0021 merged | no |
 | 27 | APP-0032 From a Function in the list or the diff to its map, and back | APP-0031 merged | no |
 | 27 | APP-0035 Calls to other code and where a call can end stand out | APP-0034 and IDX-0008 merged | no |
+| 27 | CORE-0022 An explanation of a Function's steps | IDX-0008 and CORE-0016 merged | no |
 | 27 | STO-0005 Questions in the state file | CORE-0017 and STO-0004 merged | no |
-| 27 | STO-0006 Explanations of Functions in the state file | CORE-0022 and STO-0004 merged | no |
 | 28 | APP-0028 The steps of a note light up on the Function's map | APP-0034, APP-0032, APP-0033, APP-0030 and APP-0027 merged | no |
+| 28 | STO-0006 Explanations of Functions in the state file | CORE-0022 and STO-0004 merged | no |
 | 28 | SVC-0013 Questions over the socket | STO-0005 and SVC-0012 merged | no |
 | 28 | SVC-0015 A moved Function is opened beside where it came from, and named so | CORE-0020, SVC-0014, APP-0031 and PLAT-0010 merged | no |
-| 28 | SVC-0016 The steps of a Function and their explanation, over the socket and for the window | STO-0006, SVC-0012 and SVC-0015 merged | no |
 | 29 | APP-0029 Ask Claude about the lines you select | APP-0027 and SVC-0013 merged | no |
-| 29 | APP-0036 Claude's words at each step, and how a call gets here | APP-0035 and SVC-0016 merged | no |
 | 29 | MCP-0007 Claude listens for your questions | MCP-0006 and SVC-0013 merged | no |
-| 29 | MCP-0009 Claude explains the steps of a Function | SVC-0016 and MCP-0006 merged | no |
-| 30 | APP-0022 The code of a Function that a step calls | APP-0036 merged | no |
+| 29 | SVC-0016 The steps of a Function and their explanation, over the socket and for the window | STO-0006, SVC-0012 and SVC-0015 merged | no |
+| 30 | APP-0036 Claude's words at each step, and how a call gets here | APP-0035 and SVC-0016 merged | no |
+| 30 | MCP-0009 Claude explains the steps of a Function | SVC-0016 and MCP-0006 merged | no |
+| 31 | APP-0022 The code of a Function that a step calls | APP-0036 merged | no |
 
 <!-- backlog-lint:end -->

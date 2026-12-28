@@ -4,7 +4,7 @@ context: store
 epic: STO
 title: Explanations of Functions in the state file
 type: domain
-wave: 27
+wave: 28
 branch: story/STO-0006-explanations-of-functions
 model_tier: mid
 paths:

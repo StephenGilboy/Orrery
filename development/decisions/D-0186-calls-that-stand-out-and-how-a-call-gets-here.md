@@ -13,7 +13,7 @@
 
 Only cubes get words. Decisions, loops and list calls keep their shape and colour. A step with several calls in it is `a call`.
 
-`a call` means that Orrery doesn't know where the code is, and it never guesses. `this.save()` or a name that the File has twice can well be in this File. So the card says `Orrery doesn't know where its code is.`, and the key below the map says `calls code in this file` for the one blue and `calls other code, or Orrery doesn't know where` for the other.
+`a call` means that Orrery doesn't know where the code is, and it never guesses. `this.save()` or a name that the File has twice can well be in this File. At `imported` the card says `Orrery doesn't know where it leads.`, since a `use super::helper` leads back into this File. At `a call` the card says `Orrery doesn't know where its code is.`, and the key below the map says `calls code in this file` for the one blue and `calls other code, or Orrery doesn't know where` for the other.
 
 *How often it isn't known*, for the cubes that call something in the Functions that three pull requests of Polyphony changed or added:
 
