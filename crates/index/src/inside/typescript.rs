@@ -1,6 +1,7 @@
 //! The steps inside a TypeScript Function.
 
 use std::collections::HashSet;
+use std::mem::take;
 use std::ops::Range;
 
 use core_rules::inside::{Inside, NotOpened, Opener};
@@ -8,7 +9,8 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    CallNode, Callee, Form, Grammar, Link, ListCall, OnAValue, Statement, TokenKind, parts,
+    Answer, CallNode, Callee, Form, Grammar, Link, ListCall, OnAValue, Statement, TokenKind,
+    WayNode, parts,
 };
 use super::hand_over::{Signature, open};
 use super::mend::mend;
@@ -246,14 +248,50 @@ impl Grammar for TypeScript<'_> {
                         left,
                         name: left.start_byte()..sign.end_byte(),
                         right,
-                        binds: sign.kind() == "=",
+                        binds: matches!(sign.kind(), "=" | "??=" | "||=" | "&&="),
+                        when: sign.kind().strip_suffix('=').and_then(answer),
                     },
                     _ => Form::Parts,
                 }
             }
             "update_expression" => changed(node),
             "unary_expression" if is_delete(node) => changed(node),
-            "binary_expression" => Form::Operator,
+            "binary_expression" => {
+                let answer = field("operator").and_then(|sign| answer(sign.kind()));
+                let when = match (field("left"), answer, field("right")) {
+                    (Some(left), Some(answer), Some(right)) => Some((left, answer, right)),
+                    _ => None,
+                };
+                Form::Operator { when }
+            }
+            "if_statement" => match field("condition") {
+                Some(asks) => {
+                    let no = field("alternative").and_then(|no| parts(no).pop());
+                    decide(in_brackets(asks), field("consequence"), no)
+                }
+                None => Form::Parts,
+            },
+            "ternary_expression" => match field("condition") {
+                Some(asks) => decide(asks, field("consequence"), field("alternative")),
+                None => Form::Parts,
+            },
+            "switch_statement" => match (field("value"), field("body")) {
+                (Some(asks), Some(body)) => decide_by_case(in_brackets(asks), body),
+                _ => Form::Parts,
+            },
+            "catch_clause" => match (node.child(0), field("body")) {
+                (Some(word), Some(body)) => Form::Decide {
+                    name: Some("try"),
+                    asks: word,
+                    also: vec![],
+                    apart: field("parameter").into_iter().collect(),
+                    ways: vec![WayNode::new("catch", leaves(&[body], false), Some(body))],
+                },
+                _ => Form::Parts,
+            },
+            "for_in_statement" | "for_statement" | "while_statement" | "do_statement" => {
+                repeat(node).unwrap_or(Form::Parts)
+            }
             "sequence_expression" => Form::Sequence,
             "throw_statement" => match parts(node)[..] {
                 [value] => Form::Throw(value),
@@ -316,6 +354,10 @@ impl Grammar for TypeScript<'_> {
         true
     }
 
+    fn is_way_ended(&self) -> bool {
+        true
+    }
+
     fn on_a_value(&self, name: &str) -> OnAValue {
         match name {
             "filter" => OnAValue::ListAlways(ListCall::Filter),
@@ -372,6 +414,134 @@ impl Grammar for TypeScript<'_> {
     }
 }
 
+/// On which way the right side of this operator runs, if it may not.
+fn answer(sign: &str) -> Option<&'static str> {
+    match sign {
+        "&&" => Some("yes"),
+        "||" => Some("no"),
+        "??" => Some("missing"),
+        _ => None,
+    }
+}
+
+/// What stands in the brackets of an `if` or a `switch`.
+fn in_brackets(node: Node) -> Node {
+    parts(node).into_iter().next().unwrap_or(node)
+}
+
+fn decide<'t>(asks: Node<'t>, yes: Option<Node<'t>>, no: Option<Node<'t>>) -> Form<'t> {
+    let way = |answer, body: Option<Node<'t>>| {
+        WayNode::new(
+            answer,
+            body.is_some_and(|body| leaves(&[body], false)),
+            body,
+        )
+    };
+    Form::Decide {
+        name: None,
+        asks,
+        also: vec![],
+        apart: vec![],
+        ways: vec![way("yes", yes), way("no", no)],
+    }
+}
+
+/// A `switch`. Without cases it is only its value. A case without statements is one way with the
+/// next.
+fn decide_by_case<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
+    let (mut also, mut ways, mut answers) = (vec![], vec![], vec![]);
+    let mut cases = parts(body).into_iter().peekable();
+    while let Some(case) = cases.next() {
+        let value = case.child_by_field_name("value");
+        also.extend(value);
+        answers.push(value.map_or(Answer::Word("default"), Answer::Written));
+        let statements = parts(case).into_iter().filter(|it| Some(*it) != value);
+        let body: Vec<_> = statements.collect();
+        if body.is_empty() && cases.peek().is_some() {
+            continue;
+        }
+        ways.push(WayNode {
+            answers: take(&mut answers),
+            leaves: leaves(&body, true),
+            body,
+        });
+    }
+    if ways.is_empty() {
+        return Form::Only(asks);
+    }
+    Form::Decide {
+        name: None,
+        asks,
+        also,
+        apart: vec![],
+        ways,
+    }
+}
+
+/// A loop.
+fn repeat(node: Node<'_>) -> Option<Form<'_>> {
+    let field = |name| node.child_by_field_name(name);
+    let body = field("body");
+    let word = node.child(0)?;
+    if node.kind() == "do_statement" {
+        let condition = field("condition")?;
+        return Some(Form::Loop {
+            name: condition.byte_range(),
+            start: Some("do … while"),
+            header: condition.byte_range(),
+            goes_through: None,
+            held: vec![condition],
+            apart: vec![],
+            body,
+        });
+    }
+    let mut cursor = node.walk();
+    let mut children = node.children(&mut cursor);
+    let end = match field("condition") {
+        Some(condition) if node.kind() == "while_statement" => condition.end_byte(),
+        _ => children.find(|it| it.kind() == ")")?.end_byte(),
+    };
+    let held = ["initializer", "condition", "increment"].map(field);
+    Some(Form::Loop {
+        name: word.start_byte()..end,
+        start: None,
+        header: word.end_byte()..end,
+        goes_through: field("right"),
+        held: held.into_iter().flatten().collect(),
+        apart: field("left").into_iter().chain(field("value")).collect(),
+        body,
+    })
+}
+
+/// Whether a way with these statements ends by leaving. A `break` that ends a `case` only says
+/// where that ends.
+fn leaves(statements: &[Node], is_case: bool) -> bool {
+    let is_there = |node: &&Node| {
+        let kind = node.kind();
+        kind != "empty_statement" && !kind.ends_with("function_declaration")
+    };
+    let mut last: Vec<_> = statements
+        .iter()
+        .rfind(is_there)
+        .copied()
+        .into_iter()
+        .collect();
+    while let Some(node) = last.pop() {
+        match node.kind() {
+            "return_statement" | "throw_statement" | "continue_statement" => return true,
+            "break_statement" if !is_case || !parts(node).is_empty() => return true,
+            "statement_block" => last.extend(parts(node).iter().rfind(is_there)),
+            "try_statement" => {
+                let field = |name| node.child_by_field_name(name);
+                last.extend(field("finalizer").and_then(|it| it.child_by_field_name("body")));
+                last.extend(field("body").filter(|_| field("handler").is_none()));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// `i++`, `--i` or `delete a[b]`: it changes what it stands at.
 fn changed(node: Node) -> Form {
     match node.child_by_field_name("argument") {
@@ -380,6 +550,7 @@ fn changed(node: Node) -> Form {
             name: node.byte_range(),
             right: None,
             binds: false,
+            when: None,
         },
         None => Form::Parts,
     }
