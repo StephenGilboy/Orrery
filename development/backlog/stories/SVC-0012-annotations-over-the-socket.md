@@ -15,6 +15,7 @@ paths:
   - "crates/service/**"
   - "crates/mcp/**"
   - "crates/app/src/panels/**"
+  - "crates/app/src/shell/answers.rs"
   - "crates/app/src/wire/**"
   - "crates/app/tests/**"
   - "development/threat-model.md"

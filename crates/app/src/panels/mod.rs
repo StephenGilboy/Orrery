@@ -315,6 +315,9 @@ impl Panes {
             return;
         }
         let before = self.state.walkthrough.marker();
+        // The Annotations can be others then. The same state comes again after each answer, also
+        // after one that says that they can't be read, and must not ask for them anew.
+        self.diff.is_due |= state.walkthrough != self.state.walkthrough;
         self.state = state;
         let marker = self.state.walkthrough.marker();
         let is_moved = marker != before;
@@ -330,8 +333,6 @@ impl Panes {
             self.diff.rows = None;
             self.diff.scroll.back_to_top();
         }
-        // The Annotations can be others.
-        self.diff.is_due = true;
         if let Some(going) = going.filter(|going| going.to == marker) {
             self.select(&going.block);
         }

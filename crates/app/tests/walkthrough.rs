@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::Duration;
 
 use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Theme};
 use service::socket::{Socket, path_in};
@@ -467,6 +468,32 @@ mod security {
         window.until(|window| window.tells(far));
     }
 
+    /// If the failure made it ask again, it would read without end until the checkout is back.
+    #[test]
+    fn a_diff_that_can_not_be_read_again_stays_and_the_window_comes_to_rest() {
+        let world = World::opened();
+        let mut window = world.start_on_step_1();
+        window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
+        let far = " /// The loans of one reader.";
+        let mut claude = world.claude();
+        claude.notes(3);
+        window.until(|window| window.tells(far));
+
+        world.hides_the_checkout(true);
+        // One without Annotations needs no read.
+        claude.explains(1, "Not there.");
+        window.until(|window| window.tells("Not there."));
+        // One wake is for the state and one for the answer. More could come with a slow thread.
+        let woken = window.wakes_in(Duration::from_millis(500));
+        assert!(woken < 10, "woken {woken} times");
+        assert!(window.tells(far), "{:?}", window.told());
+
+        world.hides_the_checkout(false);
+        claude.explains(1, "There again.");
+        window.until(|window| window.tells("There again.") && !window.tells(far));
+        assert!(window.has_diff_of(1));
+    }
+
     struct OnDrop<'a>(&'a AtomicBool);
 
     impl Drop for OnDrop<'_> {
@@ -657,6 +684,17 @@ mod world {
             let checkout = checkout.to_str().unwrap();
             assert!(text.contains(checkout), "{text}");
             fs::write(&file, text.replace(checkout, "/nowhere/at/all")).unwrap();
+        }
+
+        /// Takes the Repository out of the checkout, or puts it back.
+        pub fn hides_the_checkout(&self, is_hidden: bool) {
+            let [there, away] = [".git", "away"].map(|name| self.checkout().join(name));
+            let (from, to) = if is_hidden {
+                (there, away)
+            } else {
+                (away, there)
+            };
+            fs::rename(from, to).unwrap();
         }
 
         /// Starts Orrery. Whoever chooses a folder gets that of the Repository.
@@ -873,6 +911,17 @@ mod world {
                 let is_woken = !left.is_zero() && self.woken.is_after(before, left);
                 assert!(is_woken, "{:?}", self.told());
             }
+        }
+
+        /// How often it is woken in this time, with a frame drawn for each.
+        pub fn wakes_in(&mut self, time: Duration) -> u64 {
+            let (start, since) = (self.woken.times(), Instant::now());
+            while let Some(left) = time.checked_sub(since.elapsed()) {
+                let before = self.woken.times();
+                self.draw();
+                self.woken.is_after(before, left);
+            }
+            self.woken.times() - start
         }
 
         /// Goes on as long as something moves. In a flood that never ends, so there is a limit.

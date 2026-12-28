@@ -263,6 +263,11 @@ mod failure {
         assert_eq!(window.lines(), before);
         window.harness.run_steps(5);
         assert_eq!(window.asks_for(), [], "nothing asks by itself");
+        // The wire gives the state after each answer, whether or not it is another.
+        let shown = window.harness.state_mut();
+        shown.update(shown.state.clone());
+        window.harness.run();
+        assert_eq!(window.asks_for(), []);
         // Also for the same lines, and whatever became other.
         window.explain("Other words", &[50]);
         assert_eq!(window.asks_for(), [(1, by_change(&[50]))]);
