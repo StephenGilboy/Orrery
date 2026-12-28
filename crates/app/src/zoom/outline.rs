@@ -58,13 +58,20 @@ pub(super) fn at_foot(shape: Shape, corner: [f64; 2]) -> [f64; 2] {
     }
 }
 
-/// Between which sides of a symbol there is no room for an arrow on the floor, half way to the
-/// front. One that leads to a funnel would end under its rim if it went on to the foot.
-pub(super) fn sides_at_foot(shape: Shape) -> [f64; 2] {
+/// Where an arrow on the floor begins at the right side of a symbol, half way to the front.
+pub(super) fn arrow_from(shape: Shape) -> f64 {
     match shape {
-        Shape::Sheet => [SLANT / 2.0, 1.0 - SLANT / 2.0],
-        Shape::Funnel => [0.0, 1.0 - NARROWER],
-        Shape::Cube | Shape::Diamond | Shape::Hexagon | Shape::Wedge => [0.0, 1.0],
+        Shape::Funnel => 1.0 - NARROWER,
+        _ => 1.0,
+    }
+}
+
+/// And what it leads to at the left side of the next one. Under the rim of a funnel it would go on
+/// out of sight.
+pub(super) fn arrow_to(shape: Shape) -> f64 {
+    match shape {
+        Shape::Sheet => SLANT / 2.0,
+        _ => 0.0,
     }
 }
 

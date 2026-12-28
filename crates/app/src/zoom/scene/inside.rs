@@ -29,19 +29,17 @@ impl Drawing<'_> {
         for (from, to) in flow.iter().zip(flow.iter().skip(1)) {
             self.arrow(lie, from, to, there);
         }
-        let mut parts: Vec<_> = inside.parts(self.side).iter().collect();
-        let front = |part: &Part| part.place.y + part.place.depth;
-        parts.sort_by(|one, other| front(one).total_cmp(&front(other)));
-        for part in parts {
+        // By D-137 none of them stands in front of another on screen, so their order decides nothing.
+        for part in inside.parts(self.side) {
             self.part(lie, part, there);
         }
     }
 
-    /// Whether what stands at this place is wide and deep enough on screen to be seen.
+    /// Whether what stands at this place is large enough on screen to be seen. Every part is wider
+    /// there than it is deep.
     fn is_large_enough(&self, lie: Lie, place: Place) -> bool {
         let at = |part| lie.on_thing(self.pane, place, part, 0.0);
-        let (back, right, front) = (at([0.0, 0.0]), at([1.0, 0.0]), at([0.0, 1.0]));
-        right[0] - back[0] >= LEAST && front[1] - back[1] >= LEAST
+        at([0.0, 1.0])[1] - at([0.0, 0.0])[1] >= LEAST
     }
 
     fn part(&mut self, lie: Lie, part: &Part, there: f64) {
@@ -101,7 +99,6 @@ impl Drawing<'_> {
                 self.around(&top, &edge, there);
             }
         }
-        self.solids.push(silhouette);
     }
 
     /// An arrow on the floor from a step to what comes after it. In a row it leads from side to
@@ -116,12 +113,13 @@ impl Drawing<'_> {
             let ends = [at(from.place, [0.5, 1.0]), at(to.place, [0.5, 0.0])];
             (ends, there * TO_NEXT_ROW)
         } else {
-            let [_, right] = outline::sides_at_foot(from.shape);
-            let [left, _] = outline::sides_at_foot(to.shape);
             let [by_depth, always] = BEFORE;
             let mut before = to.place;
             before.x -= by_depth * before.depth + always;
-            let ends = [at(from.place, [right, 0.5]), at(before, [left, 0.5])];
+            let ends = [
+                at(from.place, [outline::arrow_from(from.shape), 0.5]),
+                at(before, [outline::arrow_to(to.shape), 0.5]),
+            ];
             (ends, there)
         };
         let [least, most] = ARROWS;

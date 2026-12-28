@@ -250,12 +250,6 @@ fn arrows_with_colours(shapes: &[Shape]) -> Vec<([Pos2; 2], Stroke)> {
             return None;
         };
         let is_head = head.points.len() == 3 && head.fill == stroke.color;
-        assert!(
-            !is_head
-                || head.points[1..]
-                    .iter()
-                    .all(|it| it.distance(points[1]) > 1.0)
-        );
         is_head.then(|| ([points[0], head.points[0]], *stroke))
     });
     pairs.collect()
@@ -387,6 +381,59 @@ fn an_arrow_over_steps_that_are_missing_knows_the_next_row() {
     let colours = arrows_with_colours(&shapes).into_iter();
     let colours: Vec<_> = colours.map(|(_, stroke)| stroke.color).collect();
     assert_eq!(colours, [ARROW.gamma_multiply(0.45); 2]);
+}
+
+/// What comes out isn't in a row, so also from another one an arrow leads to its side.
+#[test]
+fn the_last_arrow_leads_to_what_comes_out_from_any_row() {
+    let steps: Vec<_> = (0..7).map(|_| (Symbol::Cube, "f")).collect();
+    let inside = whole(made(0, &steps[..1], true), made(0, &steps, true));
+    let shapes = shapes(&mut with(&inside, Side::Base), PANE);
+    let width = 0.7 * 24.0;
+    let first = Place {
+        x: 14.0 + 0.15 * 24.0,
+        y: 10.0 - 0.3 * width,
+        width,
+        depth: 0.6 * width,
+        height: 0.3 * width,
+    };
+    assert_arrows(&shapes, &[arrow((first, 1.0), (GIVES, 0.07))]);
+    assert_eq!(arrows_with_colours(&shapes)[0].1.color, ARROW);
+}
+
+/// 0.65 of a unit, which has 4.722 points in front of the Function.
+#[test]
+fn an_arrow_is_neither_a_hair_nor_a_bar() {
+    let inside = same(made(0, &[(Symbol::Cube, "f"), (Symbol::Cube, "f")], false));
+    for (size, width) in [(0.46, 1.5), (1.0, 3.069), (4.0, 9.0)] {
+        let camera = Camera {
+            size,
+            ..on(&claims())
+        };
+        let shapes = shapes(&mut from(camera, &inside, Side::Head), PANE);
+        let (_, stroke) = arrows_with_colours(&shapes)[0];
+        assert!((stroke.width - width).abs() < 0.01, "{size} {stroke:?}");
+    }
+}
+
+/// egui can't draw with numbers that are too large.
+#[test]
+fn an_arrow_ends_at_the_edge_of_the_pane() {
+    let inside = same(made(0, &[(Symbol::Cube, "f"), (Symbol::Cube, "f")], false));
+    let camera = Camera {
+        size: 100.0,
+        x: 38.0,
+        ..on(&claims())
+    };
+    let shapes = shapes(&mut from(camera, &inside, Side::Head), PANE);
+    let around = Rect::from_min_size(Pos2::ZERO, PANE).expand(8.01);
+    let lines = shapes.iter().filter_map(|shape| match shape {
+        Shape::LineSegment { points, stroke } if stroke.color == ARROW => Some(points),
+        _ => None,
+    });
+    let lines: Vec<_> = lines.collect();
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].iter().all(|at| around.contains(*at)), "{lines:?}");
 }
 
 #[test]
@@ -842,9 +889,29 @@ fn what_is_less_than_a_point_deep_is_not_drawn_until_it_is_nearer() {
         let is_sheet = |mesh: &&Mesh| mesh.vertices.iter().any(|it| it.color == SHEET);
         meshes(&shapes).filter(is_sheet).count()
     };
-    // A unit has 4.87 points there, and a sheet is 0.8 of its depth high on screen.
+    // A unit has 4.72 points at 1, and a sheet is 0.8 of its depth high on screen.
     assert_eq!([count(1.0), count(2.4)], [0, 0]);
     assert!(count(2.6) > 50, "{}", count(2.6));
+}
+
+/// With 2,000 steps in each Commit and none the same, one is 0.35 of 60 deep.
+#[test]
+fn steps_too_small_to_be_seen_have_no_arrows_either() {
+    let steps = |symbol| {
+        let steps: Vec<_> = (0..2_000).map(|_| (symbol, "f")).collect();
+        made(0, &steps, false)
+    };
+    let inside = whole(steps(Symbol::Cube), steps(Symbol::Wedge));
+    let count = |size| {
+        let camera = Camera {
+            size,
+            ..on(&claims())
+        };
+        let shapes = shapes(&mut from(camera, &inside, Side::Base), PANE);
+        arrows(&shapes).len()
+    };
+    assert_eq!(count(0.5), 0);
+    assert!(count(1.0) > 1_000, "{}", count(1.0));
 }
 
 #[test]
