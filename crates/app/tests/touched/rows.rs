@@ -126,6 +126,25 @@ fn is_open(rows: &Rows, key: &Key) -> Option<bool> {
     }
 }
 
+/// All rows of these open, in this Step.
+fn all_open(touched: &Touched, number: u32) -> Rows {
+    let mut opened = Opened::default();
+    loop {
+        let rows = rows(touched, step(number), &opened);
+        let things = rows.all.iter().filter_map(|row| match row {
+            Row::Thing(thing) if thing.is_open == Some(false) => Some(thing.key.clone()),
+            _ => None,
+        });
+        let closed: Vec<_> = things.collect();
+        if closed.is_empty() {
+            return rows;
+        }
+        for key in closed {
+            opened.set(key, true);
+        }
+    }
+}
+
 mod what_stands_there {
     use super::*;
 
@@ -477,6 +496,32 @@ mod what_is_open {
         assert_eq!(rows.first_of(&[]), None);
     }
 
+    /// From every Step to every row, by what is on the screen: above each stands what it is in, one
+    /// step further out.
+    #[test]
+    fn the_way_to_each_row_is_what_it_stands_below() {
+        let touched = touched(EVERY_KIND);
+        let mut seen = 0;
+        for number in 1..=5 {
+            let rows = all_open(&touched, number);
+            let mut around: Vec<(usize, Key)> = vec![];
+            for row in &rows.all {
+                let Row::Thing(thing) = row else {
+                    around.clear();
+                    continue;
+                };
+                around.retain(|(depth, _)| *depth < thing.depth);
+                around.push((thing.depth, thing.key.clone()));
+                let way: Vec<_> = around.iter().rev().map(|(_, key)| key.clone()).collect();
+                assert_eq!(way_to(&touched, step(number), &thing.key), way);
+                seen += 1;
+            }
+        }
+        // Five times 5 Packages, 7 Files and 5 Functions, and the closed rows of the 5 Steps, each
+        // from the 4 others.
+        assert_eq!(seen, 5 * 17 + 5 * 4);
+    }
+
     fn keys() -> Vec<Key> {
         let mut keys = vec![];
         for number in 1..=5 {
@@ -655,6 +700,61 @@ mod limits {
         assert_eq!(rows[0], "|v *(root) [changed] 5 files +2495 −0");
         assert_eq!(rows[1_999], "    |*f497 [new] +1 −0");
         assert_eq!(rows[2_000], "506 more are not shown");
+    }
+
+    /// One more row for a Step elsewhere, in the last Package of its folder.
+    fn every_kind_and_one_below() -> String {
+        let below = "package both crates/zed zed\nfile 1 code modified 1 0 crates/zed/a.rs\nother";
+        EVERY_KIND.replacen("other", below, 1)
+    }
+
+    /// For each Step, and with room for none of the other rows up to all of them. What comes first
+    /// is told here by what is on the screen, and not by how the rows are made.
+    #[test]
+    fn the_rows_of_the_step_and_their_heading_come_before_each_other_row() {
+        let its = |row: &Row| match row {
+            Row::Thing(thing) => format!("{:?}", thing.key),
+            other => drawn(other),
+        };
+        let text = every_kind_and_one_below();
+        for number in 1..=5 {
+            let whole = all_open(&touched(&text), number).all;
+            let is_first = |at: usize| match &whole[at] {
+                Row::Thing(thing) => thing.is_of_the_step,
+                // The heading of a folder that has one of the Step's.
+                Row::Heading(_) => whole[at + 1..]
+                    .iter()
+                    .take_while(|row| matches!(row, Row::Thing(thing) if thing.depth > 0))
+                    .any(|row| matches!(row, Row::Thing(thing) if thing.is_of_the_step)),
+                _ => false,
+            };
+            let firsts = (0..whole.len()).filter(|at| is_first(*at)).count();
+            for for_others in 0..=whole.len() - firsts {
+                // Above them stands what takes all the other room.
+                let above = 2_000 - firsts - for_others;
+                let above = (0..above).map(|at| format!("package both {at:04} {at:04}\nout x\n"));
+                let above: Vec<_> = above.collect();
+                let rows = all_open(&touched(&(above.concat() + &text)), number).all;
+
+                let mut left = for_others;
+                let mut expected = vec![];
+                for at in 0..whole.len() {
+                    if is_first(at) {
+                        expected.push(its(&whole[at]));
+                    } else if left > 0 {
+                        left -= 1;
+                        expected.push(its(&whole[at]));
+                    }
+                }
+                let missing = whole.len() - expected.len();
+                if missing > 0 {
+                    let are = if missing == 1 { "is" } else { "are" };
+                    expected.push(format!("{missing} more {are} not shown"));
+                }
+                let there: Vec<_> = rows[above.len()..].iter().map(its).collect();
+                assert_eq!(there, expected, "step {number}, room for {for_others}");
+            }
+        }
     }
 
     #[test]
