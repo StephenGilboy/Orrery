@@ -18,7 +18,7 @@ const HEAVIEST: u64 = 128_000_000;
 /// TypeScript Function with 65,600 inputs of one letter that all differ (D-171).
 const OF_A_BYTE: u64 = 100;
 
-/// What it may take for each step in a Commit beside that. The most found was about 2,000, for
+/// What it may take for each step in a Commit beside that. The most found was about 1,800, for
 /// conditions within conditions that all differ.
 const OF_A_STEP: u64 = 2_000;
 
