@@ -723,6 +723,39 @@ mod lines_without_a_place {
         let whole = parts(vec![diamond(vec![], vec![outer]), behind]);
         let placed = place_inside(&both_of(whole.clone(), whole));
         assert_eq!(rows(&placed.lines), ["= 3 to 12", "= more 2 to 12"]);
+
+        // The same in the condition of step 1.
+        let outer = diamond(vec![diamond(vec![], ways(9))], vec![way("yes", vec![])]);
+        let behind = using("behind", &[from_step(3), from_step(11)]);
+        let whole = parts(vec![outer, behind]);
+        let placed = place_inside(&both_of(whole.clone(), whole));
+        assert_eq!(rows(&placed.lines), ["= 3 to 12", "= more 2 to 12"]);
+    }
+
+    #[test]
+    fn a_step_in_the_closure_of_one_without_a_place_has_none_either() {
+        let mut nine = ways(9);
+        nine[8].steps[0].inside = cubes(1);
+        let whole = parts(vec![
+            diamond(vec![], nine),
+            using("behind", &[from_step(11)]),
+        ]);
+        assert_eq!(of(whole.clone(), whole).0, ["= more 1 to 12"]);
+    }
+
+    #[test]
+    fn only_the_band_that_a_changed_line_leads_to_says_so() {
+        // Steps 1 and 11 have nine ways each, and step 10 is on the last way of step 1.
+        let two = |uses: &[Source]| {
+            let nine = || diamond(vec![], ways(9));
+            parts(vec![nine(), nine(), using("behind", uses)])
+        };
+        let placed = place_inside(&both_of(two(&[]), two(&[from_step(10)])));
+        let last = placed.steps[..2].iter().map(|step| match &step.floor {
+            Some(StepFloor::Bands(bands)) => kinds(bands).pop().unwrap(),
+            other => panic!("{other:?} is no floor of a diamond"),
+        });
+        assert_eq!(last.collect::<Vec<_>>(), ["2 more*", "2 more"]);
     }
 }
 
