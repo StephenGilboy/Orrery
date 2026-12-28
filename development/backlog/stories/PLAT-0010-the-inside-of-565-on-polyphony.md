@@ -11,7 +11,7 @@ paths:
   - check-real.sh
   - crates/service/examples/real/
 depends_on: [PLAT-0003, SVC-0008]
-decisions: [D-08, D-22, D-90, D-119, D-120, D-121]
+decisions: [D-08, D-22, D-90, D-119, D-120, D-121, D-164, D-165]
 blocked_by_oq: []
 acceptance:
   - "On Commit bafd109, claims_for_routed opens as CORE-0011 has it: the filter only in the base, std::iter::once only in the head, ScopeClaims::new changed, all else the same"

@@ -1,5 +1,5 @@
 //! What only reads. No query waits for a command, for an opening or for another query (D-92,
-//! D-94).
+//! D-94). What opens a Function is in [`super::inside`].
 
 mod commits;
 mod diff;
@@ -11,7 +11,7 @@ mod world;
 
 use std::path::PathBuf;
 
-use super::{PullRequestState, Service};
+use super::{PullRequestState, Service, Shown};
 
 pub use core_rules::model::Side;
 pub use diff::{FileDiff, FileLines, LinesPlace, StepDiff};
@@ -19,17 +19,22 @@ pub use error::{CommitsError, ReadError};
 pub use explained::{AnnotationPlace, Explained};
 pub use last_run::LastRun;
 pub use source::FunctionSource;
-pub(super) use source::bytes_of;
+pub(super) use source::{bytes_of, own_bytes};
 pub use world::{FoundFunction, WorldAnswer};
 
 impl Service {
     /// The Pull request that is open now, and the checkout it is read from. Both are copied at
     /// once, so they belong together.
     pub(super) fn open_now(&self) -> Result<(PathBuf, PullRequestState), ReadError> {
-        let shown = self.shown();
-        let checkout = shown.repository.as_ref().map(|r| r.checkout.clone());
-        let state = shown.pull_request.clone();
-        checkout.zip(state).ok_or(ReadError::NotOpen)
+        self.shown().open().ok_or(ReadError::NotOpen)
+    }
+}
+
+impl Shown {
+    /// The Pull request that is open, and the checkout it is read from.
+    pub(super) fn open(&self) -> Option<(PathBuf, PullRequestState)> {
+        let checkout = self.repository.as_ref().map(|r| r.checkout.clone());
+        checkout.zip(self.pull_request.clone())
     }
 }
 
@@ -39,10 +44,13 @@ mod tests {
     use std::collections::BTreeSet;
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc::channel;
     use std::thread;
     use std::time::Duration;
+
+    use core_rules::map::BlockId;
 
     use super::Side;
     use crate::api::{
@@ -91,6 +99,7 @@ mod tests {
             path: RepoPath::new("crates/lending/src/loans.rs").unwrap(),
             name: QualifiedName::new("fee").unwrap(),
         };
+        let block = BlockId::function(&fee.path, &fee.name);
         let turn = service.turn();
         let (answered, answers) = channel();
         let other = service.clone();
@@ -100,6 +109,7 @@ mod tests {
                 other.find_commit("#12"),
                 other.pull_request().map(|state| state.id().clone()),
                 other.world().map(|world| world.pull_request),
+                other.inside(&block).map(|answer| answer.pull_request),
                 other.last_run().map(|run| run.pull_request),
                 other
                     .diff(StepNumber::FIRST, &BTreeSet::new(), Extent::Context)
@@ -121,6 +131,7 @@ mod tests {
             Ok(id.head.clone()),
             some.clone(),
             Ok(id.clone()),
+            Ok(id.clone()),
             some,
             Ok(id.clone()),
             Ok(id),
@@ -128,5 +139,21 @@ mod tests {
         assert_eq!(answer, expected);
         drop(turn);
         asking.join().unwrap();
+    }
+
+    /// What is kept can be large, and with no Pull request open nobody can ask for it.
+    #[test]
+    fn opening_a_repository_lets_go_of_the_functions_that_were_opened() {
+        let (folder, fixture) = (Folder::new(), PullRequestFixture::new().unwrap());
+        let service = Service::new(DataFolder::at(&folder.0).unwrap(), || ());
+        let checkout = fixture.repository.folder();
+        service.open_repository(checkout).unwrap();
+        service.open_pull_request(&fixture.head).unwrap();
+        let path = RepoPath::new("crates/lending/src/loans.rs").unwrap();
+        let fee = BlockId::function(&path, &QualifiedName::new("fee").unwrap());
+        let function = Arc::downgrade(&service.inside(&fee).unwrap().function);
+        assert!(function.upgrade().is_some());
+        service.open_repository(checkout).unwrap();
+        assert!(function.upgrade().is_none());
     }
 }
