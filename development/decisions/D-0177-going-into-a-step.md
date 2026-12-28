@@ -12,7 +12,7 @@
 
 **What is kept.** The last two Functions (D-176), but the one that the map is still in isn't dropped while it leaves it.
 
-**Deep floors.** Steps are up to 32 deep, and each floor is some 4 times smaller than the one around it. All is measured from the floor you are on, as in D-147. A ground that holds all of the pane is drawn as the pane alone, without its edge and its pin, and nothing that stands beside it is drawn: of a tall neighbour in front a pale top could still have been seen until then. So no number gets so large that the painter could lose digits.
+**Deep floors.** Steps are up to 32 deep, and each floor is some 4 times smaller than the one around it. All is measured from the floor you are on, as in D-147. A ground that holds all of the pane is drawn as the pane alone. What else is far outside the pane is cut off or left out before it gets to the painter, so no number gets so large that it could lose digits.
 
 **Read on the asking thread.** What the map draws of an answer is made of it once: every floor, and which lines stand on which. The thread that opened the Function does that too (D-176), and not the window's. For two versions with 2,000 steps and 100,000 lines each and nothing in common it takes some 60 ms in the container, and the window is left with 0.03.
 

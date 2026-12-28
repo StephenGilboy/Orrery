@@ -175,11 +175,12 @@ impl Zoom {
     }
 
     /// Goes to this place at once. Nothing happens if the World lacks what it is on, or nothing can
-    /// be seen from there.
+    /// be seen from there. For a step whose floor can't be shown it is in front of its Function.
     pub fn look_from(&mut self, camera: Camera) {
         if camera.is_possible() && self.seen().way_to(&camera.on()).is_some() {
             self.camera = camera;
             self.moving = None;
+            self.stays_on_a_floor();
         }
     }
 

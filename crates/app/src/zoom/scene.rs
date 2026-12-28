@@ -231,17 +231,13 @@ impl<'a> Drawing<'a> {
         &mut self,
         lie: Lie,
         depth: Option<usize>,
-        mut on: Vec<Stands<'a>>,
+        on: Vec<Stands<'a>>,
         areas: &'a [Area],
         there: There,
     ) {
-        // Of what stands beside what covers the pane only a pale top could still be seen, over the
-        // front of its floor.
-        let covers = |place| lie.covers(self.pane, place);
-        let is_covered = on.iter().any(|it| covers(it.thing().place));
-        if is_covered {
-            on.retain(|it| covers(it.thing().place));
-        }
+        // Then the name of an area would be too far away to be placed.
+        let mut places = on.iter().map(|it| it.thing().place);
+        let is_covered = places.any(|place| lie.covers(self.pane, place));
         let seen: Vec<_> = on.into_iter().filter_map(|it| self.seen(lie, it)).collect();
         let most_open = seen.iter().map(|it| it.openness).fold(0.0, f64::max);
         let calm = 1.0 - 0.7 * most_open;
@@ -311,7 +307,6 @@ impl<'a> Drawing<'a> {
         let outline = match (is_solid, it.stands.is_lacking(self.side)) {
             (true, false) => &it.silhouette,
             (true, true) => &it.top,
-            (false, _) if lie.covers(self.pane, place) => return,
             (false, _) => &self.on_ground(lie, place),
         };
         self.around(&outline::grown(outline, AROUND_SELECTED), &edge, 1.0);
@@ -474,9 +469,6 @@ impl<'a> Drawing<'a> {
         steps: &[StepNumber],
         there: f64,
     ) {
-        if lie.covers(self.pane, at) {
-            return;
-        }
         let foot = self.on_thing(lie, at, [0.0, 1.0], 0.0);
         let pin = self.pins.at_floor(id, steps, foot);
         self.pin(Spot::Thing(id.clone()), pin, there);
@@ -589,9 +581,7 @@ impl<'a> Drawing<'a> {
         if let Some(fill) = fill {
             self.flat(outline.clone(), fill, there);
         }
-        if !lie.covers(self.pane, at) {
-            self.around(&outline, edge, there);
-        }
+        self.around(&outline, edge, there);
     }
 
     fn flat(&mut self, outline: Vec<Point>, fill: Color32, there: f64) {

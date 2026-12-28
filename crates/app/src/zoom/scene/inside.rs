@@ -63,12 +63,6 @@ impl<'a> Drawing<'a> {
         let open = floor.parts.iter().filter(|part| part.opens.is_some());
         let open = open.map(|part| openness(lie.size(self.pane, part.place)));
         let calm = 1.0 - 0.7 * open.fold(0.0, f64::max);
-        // Of what stands beside what covers the pane only a pale top could still be seen, over the
-        // front of its floor.
-        let covers = |part: &Part| part.opens.is_some() && lie.covers(self.pane, part.place);
-        if let Some(number) = floor.parts.iter().position(covers) {
-            return self.part(around, number, there, calm);
-        }
         for [from, to] in floor.arrows(self.side) {
             self.arrow(lie, from, to, there.things * calm);
         }
@@ -145,9 +139,7 @@ impl<'a> Drawing<'a> {
             }
         }
         if open >= 1.0 {
-            if !lie.covers(self.pane, place) {
-                self.mark_part(&spot, &ground);
-            }
+            self.mark_part(&spot, &ground);
             return;
         }
         let opening = (shape == Shape::Funnel).then(|| on(&outline::opening(), place.height));

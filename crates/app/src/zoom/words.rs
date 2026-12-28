@@ -34,16 +34,16 @@ pub(super) fn way(
     }
     if is_in_step {
         // What isn't drawn on the floor of the Function is no matter of this one.
-        way + in_part(inside, side)
+        way + in_part(inside)
     } else {
         way + &of_steps(inside, side)
     }
 }
 
 /// That nobody knows what changed.
-fn in_part(inside: Option<&Inside>, side: Side) -> &'static str {
+fn in_part(inside: Option<&Inside>) -> &'static str {
     match inside {
-        Some(inside) if inside.is_read_in_part() && !inside.is_missing(side) => {
+        Some(inside) if inside.is_read_in_part() => {
             ", only one version can be shown, so changes aren't marked"
         }
         _ => "",
@@ -57,7 +57,7 @@ fn of_steps(inside: Option<&Inside>, side: Side) -> String {
     let Some(inside) = inside.filter(|inside| !inside.is_missing(side)) else {
         return String::new();
     };
-    let mut words = in_part(Some(inside), side).to_owned();
+    let mut words = in_part(Some(inside)).to_owned();
     if inside.hides_a_change {
         words += ", something that isn't drawn here changed";
     }
