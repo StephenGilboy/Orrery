@@ -85,6 +85,12 @@ impl AskedLines {
     fn is_by_change(&self) -> bool {
         matches!(self, Self::ByChange { .. })
     }
+
+    fn annotated(&self) -> &[Lines] {
+        match self {
+            Self::ByChange { annotated } | Self::WholeFile { annotated, .. } => annotated,
+        }
+    }
 }
 
 impl DiffAsk {
@@ -253,6 +259,14 @@ impl DiffPane {
         asked.differs_in_annotated(wanted).then_some(wanted)
     }
 
+    /// Whether the diff that is there was read for this Step and the lines of this Narration.
+    fn is_read_for(&self, step: StepNumber, narration: Option<&Narration>) -> bool {
+        let Read::Done { wanted, .. } = &self.diff else {
+            return false;
+        };
+        wanted.step == step && *wanted.lines.annotated() == *notes::lines_of(narration)
+    }
+
     /// The notes are others, or stand elsewhere. The other rows stay.
     fn put_notes_anew(&mut self) {
         self.keep_place();
@@ -354,9 +368,14 @@ impl Panes {
             // The Step can be the one that was drawn, if you left it and came back since then.
             self.diff.rows = None;
             self.diff.scroll.back_to_top();
-            self.diff.notes = Notes::default();
-        } else if self.diff.notes.follow(narration_of(&self.state)) {
+            self.diff.notes.leave();
+        }
+        let newest = narration_of(&self.state);
+        if self.diff.notes.follow(newest) {
             self.diff.put_notes_anew();
+        } else if self.diff.notes.are_elsewhere(newest) && self.diff.is_read_for(marker, newest) {
+            // The lines of those between failed, or you left the Step and came back.
+            self.come_without_lines();
         }
         if let Some(going) = going.filter(|going| going.to == marker) {
             self.select(&going.block);
@@ -494,6 +513,15 @@ impl Panes {
             return answer.ok();
         }
         pane.is_reading = false;
+        // The explanation went back to lines that are there. Those that come now would put notes
+        // in the place of its own that nobody explains with any more.
+        if let Some(shown) = pane.read_again_for()
+            && pane.is_read_for(wanted.step, narration_of(&self.state))
+        {
+            pane.asked = Some(shown.clone());
+            pane.is_put_off = false;
+            return answer.ok();
+        }
         pane.is_due |= std::mem::take(&mut pane.is_put_off);
         if answer.is_err()
             && let Some(shown) = pane.read_again_for()
@@ -547,14 +575,14 @@ impl Panes {
         let step = steps.find(|step| step.number() == walk.marker());
         let files = step.map_or(&[][..], |step| step.files());
         pane.put_notes_anew();
-        let Read::Done { diff, .. } = &mut pane.diff else {
+        let Read::Done { diff, wanted } = &pane.diff else {
             return;
         };
         let note = pane.kept.as_ref().and_then(Kept::note);
         let is_same = pane.notes.come_without_lines(
             narration_of(&self.state),
             |lines| lines.file_in(files),
-            &mut diff.annotated,
+            (wanted.lines.annotated(), &diff.annotated),
             note,
         );
         if !is_same && let Some(kept) = &mut pane.kept {

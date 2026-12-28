@@ -29,6 +29,9 @@ const GAP: f32 = 4.0;
 #[derive(Default)]
 pub(super) struct Notes {
     shown: Option<Narration>,
+    /// Where they stand, if their lines couldn't be read. The diff has the places of those that it
+    /// was read for.
+    places: Option<Vec<LinesPlace>>,
     /// The Narration whose lines were asked for last. Its notes come with the answer.
     asked: Option<Narration>,
     /// Whether you put them away. They stay so until another Step comes.
@@ -82,30 +85,42 @@ impl Notes {
     /// at the same lines.
     pub(super) fn arrive(&mut self, note: Option<usize>) -> bool {
         let asked = self.asked.clone();
+        self.places = None;
         self.change_to(asked, note)
     }
 
-    /// The lines of this one can't be read. Its notes come all the same, with the places of those
-    /// that are at the same lines as one before, and for others with their File alone. Gives the
-    /// same as [`Self::arrive`].
+    /// The notes of this one come without a reading, because there is none or it failed. Those at
+    /// lines that the diff was read for have the places from there, and others their File alone.
+    /// Gives the same as [`Self::arrive`].
     pub(super) fn come_without_lines(
         &mut self,
         newest: Option<&Narration>,
         file_in: impl Fn(&Lines) -> Option<usize>,
-        places: &mut Vec<LinesPlace>,
+        read: (&[Lines], &[LinesPlace]),
         note: Option<usize>,
     ) -> bool {
-        let before = lines_of(self.shown.as_ref());
         let now = lines_of(newest).into_iter().map(|lines| {
-            let same = before.iter().position(|one| *one == lines);
-            let same = same.and_then(|at| places.get(at)).cloned();
+            let same = read.0.iter().position(|one| *one == lines);
+            let same = same.and_then(|at| read.1.get(at)).cloned();
             same.unwrap_or_else(|| LinesPlace {
                 file: file_in(&lines),
                 change: None,
             })
         });
-        *places = now.collect();
+        self.places = Some(now.collect());
         self.change_to(newest.cloned(), note)
+    }
+
+    /// Whether those that are there are at other lines than those of this one.
+    pub(super) fn are_elsewhere(&self, newest: Option<&Narration>) -> bool {
+        !have_the_same_lines(self.shown.as_ref(), newest)
+    }
+
+    /// You go to another Step. What was asked for can still come, if you are back by then.
+    pub(super) fn leave(&mut self) {
+        self.shown = None;
+        self.places = None;
+        self.is_off = false;
     }
 
     fn change_to(&mut self, narration: Option<Narration>, note: Option<usize>) -> bool {
@@ -127,7 +142,8 @@ impl Notes {
         rows: &mut Rows,
         width: f32,
     ) {
-        let stands = stands(self.all(), diff, shown, rows);
+        let places = self.places.as_ref().unwrap_or(&diff.annotated);
+        let stands = stands(self.all(), places, diff, shown, rows);
         let put = stands.into_iter().map(|(before, note, is_shown)| {
             let item = Item::Note { note, is_shown };
             let its = self.lay_out(ui, fonts, note, is_shown, width);
@@ -248,6 +264,7 @@ struct Wanted<'a> {
 /// them (D-167).
 fn stands(
     notes: &[Annotation],
+    places: &[LinesPlace],
     diff: &StepDiff,
     shown: Shown<'_>,
     rows: &Rows,
@@ -256,7 +273,7 @@ fn stands(
     let mut wanted = Vec::new();
     for (note, its) in notes.iter().enumerate() {
         let lines = its.lines();
-        let place = diff.annotated.get(note);
+        let place = places.get(note);
         let file = place.and_then(|place| place.file);
         let Some((file, of)) = file.and_then(|at| Some((at, diff.files.get(at)?))) else {
             stands.push((0, note, false));
@@ -316,7 +333,7 @@ fn stand_in_files(
             Item::Path(file) => {
                 left_out(&mut own, below_path, stands);
                 let its = wanted.iter().filter(|its| its.file == file);
-                own.extend(its.map(|its| (its, its.change.is_none())));
+                own.extend(its.map(|its| (its, true)));
                 below_path = at + 1;
             }
             Item::Happened(_) | Item::InPart { .. } => below_path = at + 1,

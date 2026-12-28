@@ -306,8 +306,7 @@ fn an_answer_gives_back_the_diff_that_is_not_needed_any_more() {
     let second = window.last_ask();
     assert_eq!(answer(&mut window, &second, false), None);
     window.explain("Two", &[FAR]);
-    let given = answer(&mut window, &second, true).unwrap();
-    assert_eq!(given.files, same.files);
+    assert_eq!(answer(&mut window, &second, true), Some(same));
 }
 
 mod failure {

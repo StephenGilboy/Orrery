@@ -2,7 +2,7 @@
 
 What D-153 leaves open about the notes in the diff. Each is the plainest choice, for you to change once you have used them.
 
-**The notes and the diff belong together.** The notes that you see are those of the Narration that the diff was read for. A new one with the same lines is there at once, and one with other lines when its diff is. If that can't be read, its notes come all the same. The same Narration once more changes nothing.
+**The notes and the diff belong together.** The notes that you see are those of the Narration that the diff was read for. A new one with the same lines is there at once, and one with other lines when its diff is. If that can't be read, its notes come all the same. If an explanation comes back to lines that the diff has, they are there at once, and an answer for others that comes later isn't used. The same Narration once more changes nothing.
 
 **Where a note stands** follows D-153, and beyond it:
 

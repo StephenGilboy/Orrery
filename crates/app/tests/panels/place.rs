@@ -117,7 +117,7 @@ impl Window {
         self.serve_diff(making);
     }
 
-    fn resize(&mut self, height: f32, diff_width: f32) {
+    pub(super) fn resize(&mut self, height: f32, diff_width: f32) {
         self.harness.set_size(vec2(WINDOW[0], height));
         self.harness.state_mut().diff_width = diff_width;
         self.harness.run();
