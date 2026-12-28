@@ -99,7 +99,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 24 | MCP-0008 Claude is told what the window tells you | CORE-0018, MCP-0006 and APP-0016 merged | no |
 | 25 | CORE-0021 Following a value through a Function | CORE-0020, IDX-0007 and APP-0023 merged | no |
 | 25 | MCP-0005 Claude moves the map | APP-0024 and MCP-0003 merged | no |
-| 25 | SVC-0014 What was touched, for the window | CORE-0019 and SVC-0005 merged | no |
+| 25 | SVC-0014 What was touched, for the window | CORE-0019 and SVC-0005 merged | yes |
 | 26 | APP-0031 A list of what was touched, where the big map stood | SVC-0014 and APP-0023 merged | no |
 | 26 | APP-0034 Follow a value through a Function, one press at a time | CORE-0021 and APP-0023 merged | no |
 | 26 | CORE-0017 Questions about lines | CORE-0016, IDX-0007, MCP-0005 and PLAT-0010 merged | no |

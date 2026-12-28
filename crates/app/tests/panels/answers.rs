@@ -15,6 +15,7 @@ use core_rules::model::{
     PullRequestId, QualifiedName, RepoPath, Snapshot,
 };
 use core_rules::steps::steps_of;
+use core_rules::touched::touched;
 use core_rules::walk::{EventTime, OpenedSteps, Walkthrough};
 use core_rules::world::{Opened, place_world};
 use service::api::{DiffGaps, Message, PullRequestState};
@@ -257,6 +258,7 @@ impl Making {
         };
         let diff = Diff::new(id, changes, vec![]).unwrap();
         let steps = steps_of(&base, &head, &diff, &rules).unwrap();
+        let touched = touched(&base, &head, &diff, &steps).unwrap();
         let placing = Opened {
             base: &base,
             head: &head,
@@ -271,6 +273,7 @@ impl Making {
             summary,
             steps,
             world: Arc::new(world),
+            touched: Arc::new(touched),
             base,
             head,
             read_in_part: BTreeSet::new(),

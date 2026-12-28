@@ -26,6 +26,18 @@ pub mod world {
     };
 }
 
+/// What a Pull request touched, for the window to list. The rest of what stands in it, such as a
+/// path, a number of lines or what happened to a File, is in [`api`].
+pub mod touched {
+    pub use core_rules::map::BlockId;
+    pub use core_rules::model::{FunctionEdit, Kind};
+    pub use core_rules::touched::{
+        ChangedLines, Folder, PackageName, StepFiles, Touched, TouchedFile, TouchedFunction,
+        TouchedPackage,
+    };
+    pub use core_rules::world::Presence;
+}
+
 /// The number of a Step, as the window is given it (FU-0037).
 pub mod steps {
     pub use core_rules::steps::StepNumber;
