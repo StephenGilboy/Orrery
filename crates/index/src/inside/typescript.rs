@@ -313,9 +313,17 @@ impl Grammar for TypeScript<'_> {
                         names: field("parameter").into_iter().collect(),
                         ..WayNode::new("catch", leaves(&[body], false), Some(body))
                     }],
-                    kind: DecideKind::Perhaps,
+                    kind: DecideKind::One,
                 },
                 _ => Form::Parts,
+            },
+            "try_statement" => match field("body") {
+                Some(body) => Form::Try {
+                    body,
+                    catch: field("handler"),
+                    finally: field("finalizer"),
+                },
+                None => Form::Parts,
             },
             "for_in_statement" | "for_statement" | "while_statement" | "do_statement" => {
                 repeat(node, vec![]).unwrap_or(Form::Parts)

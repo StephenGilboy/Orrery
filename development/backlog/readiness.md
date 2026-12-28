@@ -76,7 +76,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 20 | APP-0018 Fold the changes | APP-0017 merged | yes |
 | 20 | APP-0019 The System, Applications, Files and Functions drawn | APP-0012 and SVC-0010 merged | yes |
 | 20 | CORE-0016 Annotations of a Narration | CORE-0015 merged | yes |
-| 20 | IDX-0007 What each step uses, in TypeScript | IDX-0005 and IDX-0006 merged | no |
+| 20 | IDX-0007 What each step uses, in TypeScript | IDX-0005 and IDX-0006 merged | yes |
 | 20 | PLAT-0010 The inside of real Functions on Polyphony | PLAT-0003 and SVC-0008 merged | no |
 | 20 | SVC-0009 An open Function with its places | SVC-0008 and CORE-0012 merged | yes |
 | 21 | APP-0020 Going in and out on the map | APP-0019 and APP-0025 merged | yes |
