@@ -64,8 +64,20 @@ impl Pins<'_> {
         foot: Point,
         [width, height]: [f64; 2],
     ) -> Option<Pin> {
-        let radius = (RADIUS * width).clamp(LEAST.min(LEAST_PART * width), MOST);
-        self.pin(id, steps, foot, radius, UP * height)
+        self.pin(id, steps, foot, radius_on(width), UP * height)
+    }
+
+    /// The pin on a part of this Function, which has no Steps of its own and so no number.
+    pub(super) fn on_part(
+        &self,
+        id: &BlockId,
+        steps: &[StepNumber],
+        foot: Point,
+        [width, height]: [f64; 2],
+    ) -> Option<Pin> {
+        let radius = radius_on(width);
+        let look = steps.first().map(|_| self.look(id, steps))?;
+        Some(pin(foot, radius, UP * height, None, look))
     }
 
     /// The pin at the front left corner of a floor.
@@ -99,15 +111,24 @@ impl Pins<'_> {
         };
         let look = self.look(id, steps);
         let number = (radius >= NUMBER_FROM).then_some(step);
-        let digits = number.map_or(1, |number| number.to_string().len());
-        let half = radius * (1.0 + DIGIT * (digits - 1) as f64 / 2.0);
-        let foot = rounded(foot);
-        let size = vec2(half as f32, radius as f32) * 2.0;
-        Some(Pin {
-            foot,
-            head: Rect::from_center_size(pos2(foot.x, foot.y - up as f32), size),
-            number,
-            look,
-        })
+        Some(pin(foot, radius, up, number, look))
+    }
+}
+
+/// The radius of a head on a top that is so wide on screen.
+fn radius_on(width: f64) -> f64 {
+    (RADIUS * width).clamp(LEAST.min(LEAST_PART * width), MOST)
+}
+
+fn pin(foot: Point, radius: f64, up: f64, number: Option<StepNumber>, look: Look) -> Pin {
+    let digits = number.map_or(1, |number| number.to_string().len());
+    let half = radius * (1.0 + DIGIT * (digits - 1) as f64 / 2.0);
+    let foot = rounded(foot);
+    let size = vec2(half as f32, radius as f32) * 2.0;
+    Pin {
+        foot,
+        head: Rect::from_center_size(pos2(foot.x, foot.y - up as f32), size),
+        number,
+        look,
     }
 }

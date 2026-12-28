@@ -31,16 +31,16 @@ use egui::{Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
 use service::api::inside::OpenedFunction;
 use service::api::queries::Side;
-use service::world::{BlockId, World};
+use service::world::{BlockId, Place, World};
 
 use crate::look;
 use crate::panels::letters::Letters;
 use camera::Pane;
-use here::Way;
+use here::{Here, Way};
 use input::{Clicks, Held};
 use journey::Journey;
 use names::Names;
-use parts::{Inside, Insides};
+use parts::{Inside, Insides, Spot};
 use pins::Pins;
 use reader::Told;
 use row::{Chosen, Part};
@@ -86,7 +86,7 @@ pub struct Zoom {
     is_motion_reduced: bool,
     side: Side,
     step: StepNumber,
-    selected: Option<BlockId>,
+    selected: Option<Spot>,
     /// The steps of the Functions it was given.
     insides: Insides,
     names: Names,
@@ -150,9 +150,12 @@ impl Zoom {
         self.moving.is_some()
     }
 
-    /// The selected thing.
+    /// The selected thing. None also while a part of a Function is selected.
     pub fn selected(&self) -> Option<&BlockId> {
-        self.selected.as_ref()
+        match &self.selected {
+            Some(Spot::Thing(id)) => Some(id),
+            Some(Spot::Part(..)) | None => None,
+        }
     }
 
     /// Moves the map until this thing or the System fills the pane, and selects nothing. Nothing
@@ -185,19 +188,23 @@ impl Zoom {
         }
     }
 
-    /// Shows this Commit. Everything stays where it is.
+    /// Shows this Commit. Everything stays where it is. A part of a Function whose steps in this
+    /// Commit can't be shown isn't selected any more.
     pub fn show_side(&mut self, side: Side) {
         self.side = side;
+        self.lets_go_of_a_part(None);
     }
 
     /// Shows what came of opening this Function on its floor, in place of what was there. It keeps
-    /// the last two Functions that it was given. One that couldn't be opened in either Commit and
+    /// the last two Functions that it was given, and a selected part isn't selected any more if it
+    /// was in this one or in one that isn't kept. One that couldn't be opened in either Commit and
     /// one that the World lacks change nothing.
     pub fn show_inside(&mut self, function: &BlockId, opened: &OpenedFunction) {
         let way = things::way_to(&self.world, function);
         let is_function = |way: Vec<Stands<'_>>| matches!(way.last(), Some(Stands::Function(_)));
         if let Some(inside) = Inside::of(opened).filter(|_| way.is_some_and(is_function)) {
             self.insides.keep(function.clone(), inside);
+            self.lets_go_of_a_part(Some(function));
         }
     }
 
@@ -205,7 +212,7 @@ impl Zoom {
     pub fn select(&mut self, id: Option<BlockId>) {
         let is_there = |id: &BlockId| things::way_to(&self.world, id).is_some();
         if id.as_ref().is_none_or(is_there) {
-            self.selected = id;
+            self.selected = id.map(Spot::Thing);
         }
     }
 
@@ -227,7 +234,7 @@ impl Zoom {
         let hovered = self.hovered(ui, &map);
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
-        let selected = self.selected.as_ref();
+        let selected = self.selected();
         let pins = Pins {
             current: self.step,
             left_out,
@@ -249,7 +256,10 @@ impl Zoom {
         if let Some(pane) = pane {
             self.draw(ui, rect, &pane, pins, hovered.as_ref());
         }
-        if let Some(hovered) = hovered.and_then(|id| things::way_to(&self.world, &id)?.pop()) {
+        if let Some(hovered) = hovered.and_then(|spot| match spot {
+            Spot::Thing(id) => things::way_to(&self.world, &id)?.pop(),
+            Spot::Part(..) => None,
+        }) {
             let name = words::start(&names::whole(hovered));
             map.clone().on_hover_text_at_pointer(name);
         }
@@ -294,7 +304,7 @@ impl Zoom {
                 self.chosen(&id, &mut pressed);
                 self.takes_focus = true;
             }
-            Some(Chosen::Side(side)) => self.side = side,
+            Some(Chosen::Side(side)) => self.show_side(side),
             None => {}
         }
         pressed
@@ -339,14 +349,44 @@ impl Zoom {
         is_pressed.then_some(named)
     }
 
-    /// The thing that the words below the map are about: the selected one, or else the one you are
-    /// in or are going to.
+    /// The thing that the words below the map are about: the selected one or the Function of the
+    /// selected part, or else the one you are in or are going to.
     fn named(&self) -> Option<BlockId> {
-        self.selected.clone().or_else(|| self.going_or_here())
+        let selected = self.selected.as_ref().map(|spot| match spot {
+            Spot::Thing(id) | Spot::Part(id, _) => id.clone(),
+        });
+        selected.or_else(|| self.going_or_here())
     }
 
-    /// The thing under the pointer. None while anything moves.
-    fn hovered(&self, ui: &Ui, map: &Response) -> Option<BlockId> {
+    /// Selects nothing if a part is selected that isn't to be seen: in the Function that was given
+    /// anew, in one that isn't kept, or in a Commit that can't be shown.
+    fn lets_go_of_a_part(&mut self, anew: Option<&BlockId>) {
+        if let Some(Spot::Part(function, _)) = &self.selected {
+            let inside = self.insides.get(function);
+            let is_seen = inside.is_some_and(|inside| !inside.is_missing(self.side));
+            if anew == Some(function) || !is_seen {
+                self.selected = None;
+            }
+        }
+    }
+
+    /// Where everything on this floor stands, in the order of the World or of the code.
+    fn places_on(&self, here: &Here<'_>) -> Vec<Place> {
+        let parts = here.thing().and_then(|it| self.insides.get(&it.thing().id));
+        match parts {
+            Some(inside) => {
+                let parts = inside.parts(self.side).iter();
+                parts.map(|part| part.place).collect()
+            }
+            None => {
+                let on = here.on(&self.world);
+                on.iter().map(|it| it.thing().place).collect()
+            }
+        }
+    }
+
+    /// What is under the pointer. None while anything moves.
+    fn hovered(&self, ui: &Ui, map: &Response) -> Option<Spot> {
         if self.is_moving() || self.is_dragged() || !map.hovered() {
             return None;
         }
@@ -360,24 +400,17 @@ impl Zoom {
         }
     }
 
-    fn draw(
-        &mut self,
-        ui: &Ui,
-        rect: Rect,
-        pane: &Pane,
-        pins: Pins<'_>,
-        hovered: Option<&BlockId>,
-    ) {
+    fn draw(&mut self, ui: &Ui, rect: Rect, pane: &Pane, pins: Pins<'_>, hovered: Option<&Spot>) {
         let Some(way) = Way::to(&self.world, &self.camera, pane) else {
             return;
         };
         let painter = ui.painter_at(rect);
-        let selected = self.selected.as_ref();
+        let spots = [self.selected.as_ref(), hovered];
         let mut scene = scene::scene(
             &self.world,
             &way,
             self.side,
-            selected,
+            spots,
             pins,
             &self.insides,
             pane,

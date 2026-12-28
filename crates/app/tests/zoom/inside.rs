@@ -20,8 +20,8 @@ const DIAMOND: Color32 = Color32::from_rgb(0xD6, 0x6C, 0xA0);
 const ON_MANY: Color32 = Color32::from_rgb(0x54, 0xB8, 0xE2);
 const ARROW: Color32 = Color32::from_rgb(0x7F, 0x9C, 0xC2);
 
-const SQUARE: [[f64; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
-const SLANTED: [[f64; 2]; 4] = [[0.14, 0.0], [1.0, 0.0], [0.86, 1.0], [0.0, 1.0]];
+pub const SQUARE: [[f64; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+pub const SLANTED: [[f64; 2]; 4] = [[0.14, 0.0], [1.0, 0.0], [0.86, 1.0], [0.0, 1.0]];
 const RHOMB: [[f64; 2]; 4] = [[0.5, 0.0], [1.0, 0.5], [0.5, 1.0], [0.0, 0.5]];
 const SIX_SIDED: [[f64; 2]; 6] = [
     [0.2, 0.0],
@@ -36,9 +36,9 @@ const POINTED: [[f64; 2]; 4] = [[0.0, 0.0], [1.0, 0.36], [1.0, 0.64], [0.0, 1.0]
 const FOOT: [[f64; 2]; 4] = [[0.3, 0.3], [0.7, 0.3], [0.7, 0.7], [0.3, 0.7]];
 const OPENING: [[f64; 2]; 4] = [[0.16, 0.16], [0.84, 0.16], [0.84, 0.84], [0.16, 0.84]];
 
-const HEXAGON: Symbol = Symbol::Hexagon(Each::Loop);
+pub const HEXAGON: Symbol = Symbol::Hexagon(Each::Loop);
 /// The five kinds of steps.
-const SYMBOLS: [Symbol; 5] = [
+pub const SYMBOLS: [Symbol; 5] = [
     Symbol::Cube,
     Symbol::Diamond,
     Symbol::Funnel,
@@ -47,19 +47,19 @@ const SYMBOLS: [Symbol; 5] = [
 ];
 
 /// These insides of a Function in the base and in the head, as the service hands them out.
-fn opened(sides: Sides<Inside>) -> InsideInPlace {
+pub fn opened(sides: Sides<Inside>) -> InsideInPlace {
     let list = compare(sides);
     let placed = place_inside(&list);
     InsideInPlace { list, placed }
 }
 
-fn whole(base: InsideParts, head: InsideParts) -> OpenedFunction {
+pub fn whole(base: InsideParts, head: InsideParts) -> OpenedFunction {
     let [base, head] = [base, head].map(|it| Inside::new(generated_lines(), it).unwrap());
     OpenedFunction::Whole(opened(Sides::Both { base, head }))
 }
 
 /// `claims_for_routed` before and after #565.
-fn claims_of_565() -> InsideInPlace {
+pub fn claims_of_565() -> InsideInPlace {
     let inside = |first: u32, source: &str, parts| {
         let last = first + source.lines().count() as u32 - 1;
         Inside::new(lines(first, last), parts).unwrap()
@@ -71,7 +71,7 @@ fn claims_of_565() -> InsideInPlace {
 }
 
 /// A Function with these steps, one after the other, and with so many inputs and an output or none.
-fn made(takes: usize, steps: &[(Symbol, &str)], gives: bool) -> InsideParts {
+pub fn made(takes: usize, steps: &[(Symbol, &str)], gives: bool) -> InsideParts {
     let steps = steps.iter().enumerate();
     let steps = steps.map(|(at, (symbol, name))| of_kind(at as u32 + 1, *symbol, name));
     InsideParts {
@@ -85,7 +85,7 @@ fn made(takes: usize, steps: &[(Symbol, &str)], gives: bool) -> InsideParts {
     }
 }
 
-fn of_kind(number: u32, symbol: Symbol, name: &str) -> InnerStep {
+pub fn of_kind(number: u32, symbol: Symbol, name: &str) -> InnerStep {
     let way = |answer| Way {
         answer: text(answer),
         leaves: false,
@@ -109,34 +109,34 @@ fn input_of(name: &str, written: &str) -> Input {
     }
 }
 
-fn same(parts: InsideParts) -> OpenedFunction {
+pub fn same(parts: InsideParts) -> OpenedFunction {
     whole(parts.clone(), parts)
 }
 
 /// The map in front of `claims_for_routed`, with this on its floor.
-fn with(opened: &OpenedFunction, side: Side) -> Zoom {
+pub fn with(opened: &OpenedFunction, side: Side) -> Zoom {
     from(on(&claims()), opened, side)
 }
 
-fn from(camera: Camera, opened: &OpenedFunction, side: Side) -> Zoom {
+pub fn from(camera: Camera, opened: &OpenedFunction, side: Side) -> Zoom {
     let mut zoom = zoom(&OF_565, camera, side);
     zoom.show_inside(&id(&claims()), opened);
     zoom
 }
 
 /// The Function on the System's floor, and the screen for this camera.
-fn function(camera: &Camera) -> (Solid, by_hand::Screen) {
+pub fn function(camera: &Camera) -> (Solid, by_hand::Screen) {
     let (all, screen) = solids(&OF_565, camera, PANE);
     let its = id(&claims());
     (all.into_iter().find(|it| it.id == its).unwrap(), screen)
 }
 
 /// Where these corners at this place in the Function are in front of it, so far up.
-fn corners(place: Place, outline: &[[f64; 2]], up: f64) -> Vec<Pos2> {
+pub fn corners(place: Place, outline: &[[f64; 2]], up: f64) -> Vec<Pos2> {
     corners_from(&on(&claims()), place, outline, up)
 }
 
-fn corners_from(camera: &Camera, place: Place, outline: &[[f64; 2]], up: f64) -> Vec<Pos2> {
+pub fn corners_from(camera: &Camera, place: Place, outline: &[[f64; 2]], up: f64) -> Vec<Pos2> {
     let (function, screen) = function(camera);
     let solid = by_hand::on_floor_of(
         &function,
@@ -150,7 +150,7 @@ fn corners_from(camera: &Camera, place: Place, outline: &[[f64; 2]], up: f64) ->
 }
 
 /// What goes in, by D-137: `at` of `of` along the left side.
-fn takes(at: usize, of: usize) -> Place {
+pub fn takes(at: usize, of: usize) -> Place {
     let share = 60.0 / of as f64;
     let depth = f64::min(9.0, 0.52 * share);
     Place {
@@ -163,7 +163,7 @@ fn takes(at: usize, of: usize) -> Place {
 }
 
 /// And what comes out.
-const GIVES: Place = Place {
+pub const GIVES: Place = Place {
     x: 88.0,
     y: 25.5,
     width: 12.0,
@@ -172,7 +172,7 @@ const GIVES: Place = Place {
 };
 
 /// The step at this place in a row of so many, of no more than six.
-fn in_row(at: usize, of: usize, is_diamond: bool) -> Place {
+pub fn in_row(at: usize, of: usize, is_diamond: bool) -> Place {
     let cell = 72.0 / of.max(3) as f64;
     let width = 0.7 * cell;
     Place {
@@ -185,7 +185,7 @@ fn in_row(at: usize, of: usize, is_diamond: bool) -> Place {
 }
 
 /// The outline of a symbol's top.
-fn outline_of(symbol: Symbol) -> Vec<[f64; 2]> {
+pub fn outline_of(symbol: Symbol) -> Vec<[f64; 2]> {
     match symbol {
         Symbol::Cube | Symbol::Funnel => SQUARE.into(),
         Symbol::Diamond => RHOMB.into(),
@@ -195,7 +195,7 @@ fn outline_of(symbol: Symbol) -> Vec<[f64; 2]> {
 }
 
 /// The colour of the solid with this top, if there is one.
-fn solid_at(shapes: &[Shape], top: &[Pos2]) -> Option<Color32> {
+pub fn solid_at(shapes: &[Shape], top: &[Pos2]) -> Option<Color32> {
     let colour = |mesh: &Mesh| {
         let corner = mesh.vertices.iter().filter(|it| near(it.pos, top[0]));
         // The brightest is the top's.
@@ -205,12 +205,12 @@ fn solid_at(shapes: &[Shape], top: &[Pos2]) -> Option<Color32> {
     colour(mesh)
 }
 
-fn near(one: Pos2, other: Pos2) -> bool {
+pub fn near(one: Pos2, other: Pos2) -> bool {
     one.distance(other) < 0.1
 }
 
 /// The line around exactly these corners.
-fn line_around(shapes: &[Shape], outline: &[Pos2]) -> Option<(f32, Color32)> {
+pub fn line_around(shapes: &[Shape], outline: &[Pos2]) -> Option<(f32, Color32)> {
     let mut lines = shapes.iter().filter_map(|shape| match shape {
         Shape::Path(PathShape {
             points,

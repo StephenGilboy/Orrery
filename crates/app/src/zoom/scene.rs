@@ -12,7 +12,7 @@ use service::world::{Area, BlockId, Changed, FLOOR_DEPTH, FLOOR_WIDTH, Place, Wo
 use super::camera::{Lie, Pane, Point, openness, rounded};
 use super::here::Way;
 use super::names::{Named, Of};
-use super::parts::Insides;
+use super::parts::{Insides, Spot};
 use super::pins::{Pin, Pins};
 use super::things::{Stands, back_to_front, on_the_system};
 use super::{looks, outline, words};
@@ -42,8 +42,6 @@ const SIGN_OF_FILE: [f64; 2] = [1.3, 0.61];
 const SIGN_OF_FUNCTION: [f64; 2] = [1.1, 0.5];
 /// What is narrower isn't drawn.
 const LEAST: f64 = 1.0;
-/// Where a pin stands on a top, as parts of its sides.
-const PIN: [f64; 2] = [0.13, 0.84];
 /// What is so far outside the pane is cut off. It is more than any line is wide.
 const BEYOND: f32 = 8.0;
 
@@ -115,7 +113,7 @@ pub(super) struct Scene<'a> {
 /// An area without dents in which you see something of a thing, or of the System.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Hit {
-    pub(super) of: BlockId,
+    pub(super) of: Spot,
     pub(super) outline: Vec<Point>,
 }
 
@@ -133,7 +131,7 @@ pub(super) fn scene<'a>(
     world: &'a World,
     way: &'a Way<'a>,
     side: Side,
-    selected: Option<&'a BlockId>,
+    [selected, hovered]: [Option<&'a Spot>; 2],
     pins: Pins<'a>,
     insides: &'a Insides,
     pane: &'a Pane,
@@ -142,7 +140,8 @@ pub(super) fn scene<'a>(
         pane,
         side,
         way,
-        id: selected,
+        spot: selected,
+        hovered,
         pins,
         insides,
         pieces: vec![],
@@ -204,8 +203,10 @@ struct Drawing<'a> {
     side: Side,
     /// The things that the camera is in, and how the floors on the way to it lie.
     way: &'a Way<'a>,
-    /// Of the selected thing.
-    id: Option<&'a BlockId>,
+    /// What is selected.
+    spot: Option<&'a Spot>,
+    /// What is under the pointer.
+    hovered: Option<&'a Spot>,
     pins: Pins<'a>,
     insides: &'a Insides,
     pieces: Vec<Piece>,
@@ -288,13 +289,17 @@ impl<'a> Drawing<'a> {
                 self.solid(lie, &it, there.things * (1.0 - open) * beside);
                 self.pin_on_top(lie, &it, there.things * (1.0 - 2.0 * open) * beside);
             }
-            if self.id == Some(&it.stands.thing().id) {
+            if self.is_selected(it.stands) {
                 self.mark(lie, &it, is_solid);
             }
             if is_solid {
                 self.solids.push(it.silhouette);
             }
         }
+    }
+
+    fn is_selected(&self, stands: Stands<'_>) -> bool {
+        matches!(self.spot, Some(Spot::Thing(id)) if *id == stands.thing().id)
     }
 
     /// The line around the selected thing: its solid, or its floor once it is open.
@@ -315,7 +320,7 @@ impl<'a> Drawing<'a> {
     }
 
     fn hit(&mut self, of: &BlockId, outline: Vec<Point>) {
-        let of = of.clone();
+        let of = Spot::Thing(of.clone());
         self.hits.push(Hit { of, outline });
     }
 
@@ -330,8 +335,7 @@ impl<'a> Drawing<'a> {
 
     /// Keeps what has a name now, and the selected thing whatever it has.
     fn name(&mut self, named: Named<'a>) {
-        let is_it = |stands: Stands<'_>| self.id == Some(&stands.thing().id);
-        if matches!(named.of, Of::Thing(stands) if is_it(stands)) {
+        if matches!(named.of, Of::Thing(stands) if self.is_selected(stands)) {
             self.selected = Some(named);
         } else if named.there > 0.0 {
             self.named.push(named);
@@ -416,7 +420,7 @@ impl<'a> Drawing<'a> {
         self.say_if_empty(lie, thing.place, &on, Some(stands), there);
         self.floor(inside, next, on, areas, there);
         if let Some(steps) = self.insides.get(&thing.id) {
-            self.inside(inside, steps, there.things);
+            self.inside(inside, stands, steps, there.things);
         }
         self.pin_at_floor(lie, thing.place, &thing.id, &thing.steps, pin);
     }
@@ -444,13 +448,13 @@ impl<'a> Drawing<'a> {
 
     fn pin_on_top(&mut self, lie: Lie, it: &Seen<'_>, there: f64) {
         let thing = it.stands.thing();
-        let foot = self.on_thing(lie, thing.place, PIN, thing.place.height);
+        let foot = self.on_thing(lie, thing.place, outline::PIN, thing.place.height);
         let height = self.on_thing(lie, thing.place, [0.0, 1.0], 0.0)[1]
             - self.on_thing(lie, thing.place, [0.0, 0.0], 0.0)[1];
         let pin = self
             .pins
             .on_top(&thing.id, &thing.steps, foot, [it.width, height]);
-        self.pin(&thing.id, pin, there);
+        self.pin(Spot::Thing(thing.id.clone()), pin, there);
     }
 
     /// At the front left corner of the floor in this place.
@@ -463,11 +467,12 @@ impl<'a> Drawing<'a> {
         there: f64,
     ) {
         let foot = self.on_thing(lie, at, [0.0, 1.0], 0.0);
-        self.pin(id, self.pins.at_floor(id, steps, foot), there);
+        let pin = self.pins.at_floor(id, steps, foot);
+        self.pin(Spot::Thing(id.clone()), pin, there);
     }
 
     /// Draws it, if any of it is there and in the pane. Names keep off it.
-    fn pin(&mut self, of: &BlockId, pin: Option<Pin>, there: f64) {
+    fn pin(&mut self, of: Spot, pin: Option<Pin>, there: f64) {
         let Some(pin) = pin.filter(|_| there > 0.0) else {
             return;
         };
@@ -478,7 +483,10 @@ impl<'a> Drawing<'a> {
             return;
         }
         let head = pin.head;
-        self.hit(of, corners_of(head).into());
+        self.hits.push(Hit {
+            of,
+            outline: corners_of(head).into(),
+        });
         let outline = [
             head.left_top(),
             head.right_top(),

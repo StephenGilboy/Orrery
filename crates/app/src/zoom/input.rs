@@ -6,11 +6,12 @@ use egui::{
     Response, Ui, Vec2,
 };
 use service::api::queries::Side;
-use service::world::{BlockId, World};
+use service::world::BlockId;
 
 use super::arrows::{self, Arrow};
 use super::camera::{Camera, Pane, Point};
-use super::here::{Way, around};
+use super::here::{Here, Way, around};
+use super::parts::Spot;
 use super::things::{self, Stands};
 use super::{Pressed, Zoom, hand, outline};
 
@@ -159,17 +160,17 @@ impl Zoom {
     }
 
     /// What was to be clicked at this point when it was last drawn.
-    pub(super) fn seen_at(&self, at: Pos2) -> Option<&BlockId> {
+    pub(super) fn seen_at(&self, at: Pos2) -> Option<&Spot> {
         let mut seen = self.hits.iter().rev();
         let seen = seen.find(|hit| outline::holds(&hit.outline, at));
         seen.map(|hit| &hit.of)
     }
 
     /// Ends a move where it is and puts the camera there.
-    fn by_hand(&mut self, pane: Option<&Pane>, to: impl FnOnce(&World, &Camera, &Pane) -> Camera) {
+    fn by_hand(&mut self, pane: Option<&Pane>, to: impl FnOnce(&Self, &Pane) -> Camera) {
         self.moving = None;
         if let Some(pane) = pane {
-            self.camera = to(&self.world, &self.camera, pane);
+            self.camera = to(self, pane);
         }
     }
 
@@ -186,8 +187,8 @@ impl Zoom {
             at: to,
             is_drag: true,
         };
-        self.by_hand(pane, |world, camera, pane| {
-            hand::moved(world, camera, pane, point(by))
+        self.by_hand(pane, |zoom, pane| {
+            hand::moved(&zoom.world, &zoom.camera, pane, point(by))
         });
     }
 
@@ -214,8 +215,8 @@ impl Zoom {
         self.moving = None;
         match source {
             MouseWheelSource::Trackpad | MouseWheelSource::Momentum => {
-                self.by_hand(pane, |world, camera, pane| {
-                    hand::moved(world, camera, pane, point(by))
+                self.by_hand(pane, |zoom, pane| {
+                    hand::moved(&zoom.world, &zoom.camera, pane, point(by))
                 });
             }
             MouseWheelSource::Wheel | MouseWheelSource::Unknown => {
@@ -229,44 +230,64 @@ impl Zoom {
         if times == 1.0 || times.is_nan() {
             return;
         }
-        self.by_hand(pane, |world, camera, pane| {
+        self.by_hand(pane, |zoom, pane| {
             let around = pointer.map_or([0.0; 2], |at| point(at - pane.rect.center()));
-            hand::nearer(world, camera, pane, times, around)
+            zoom.nearer(pane, times, around)
         });
     }
 
-    /// And here around the selected thing, or else the middle of the pane.
+    /// And here around what is selected, or else the middle of the pane.
     fn zoomed_by_key(&mut self, times: f64, pane: Option<&Pane>) {
-        let selected = self.selected.clone();
-        self.by_hand(pane, |world, camera, pane| {
-            let middle = selected.and_then(|id| hand::middle_of(world, camera, pane, &id));
-            hand::nearer(world, camera, pane, times, middle.unwrap_or_default())
+        self.by_hand(pane, |zoom, pane| {
+            let middle = zoom.selected.as_ref().and_then(|spot| {
+                let (id, part) = match spot {
+                    Spot::Thing(id) => (id, None),
+                    Spot::Part(id, number) => {
+                        let parts = zoom.insides.get(id)?.parts(zoom.side);
+                        (id, Some(parts.get(*number)?.place))
+                    }
+                };
+                hand::middle_of(&zoom.world, &zoom.camera, pane, id, part)
+            });
+            zoom.nearer(pane, times, middle.unwrap_or_default())
         });
     }
 
-    /// Selects the next thing that way on the floor you are on, or without one that is selected
-    /// there the nearest one, and brings it into the pane.
+    fn nearer(&self, pane: &Pane, times: f64, around: Point) -> Camera {
+        let on = |here: &Here<'_>| self.places_on(here);
+        hand::nearer(&self.world, &self.camera, pane, on, times, around)
+    }
+
+    /// Selects the next thing or part that way on the floor you are on, or without one that is
+    /// selected there the nearest one, and brings it into the pane.
     fn selects_next(&mut self, arrow: Arrow, pane: Option<&Pane>, pressed: &mut Pressed) {
         self.moving = None;
         let next = pane.and_then(|pane| {
             let way = Way::to(&self.world, &self.camera, pane)?;
             let here = way.here(&self.world, pane);
             let on = here.on(&self.world);
-            let selected = self.selected.as_ref();
-            let from = on.iter().position(|it| Some(&it.thing().id) == selected);
-            let places: Vec<_> = on.iter().map(|it| it.thing().place).collect();
+            let from = match &self.selected {
+                Some(Spot::Thing(id)) => on.iter().position(|it| it.thing().id == *id),
+                Some(Spot::Part(function, number)) => (here.id() == *function).then_some(*number),
+                None => None,
+            };
+            let places = self.places_on(&here);
             let next = match from {
-                Some(from) => arrows::next(&places, places[from], arrow),
+                Some(from) => arrows::next(&places, *places.get(from)?, arrow),
                 None => arrows::nearest(&places, here.lie.middle()),
             }?;
-            let next = on[next];
-            let camera = hand::showing(&self.world, &self.camera, pane, here.lie, next);
-            Some((next.thing().id.clone(), camera))
+            let place = *places.get(next)?;
+            let camera = hand::showing(&self.world, &self.camera, pane, here.lie, place);
+            let spot = match on.get(next) {
+                Some(thing) => Spot::Thing(thing.thing().id.clone()),
+                None => Spot::Part(here.id(), next),
+            };
+            Some((spot, camera))
         });
-        if let Some((id, camera)) = next {
+        if let Some((spot, camera)) = next {
             self.camera = camera;
-            self.selected = Some(id.clone());
-            pressed.selected = Some(id);
+            self.selected = Some(spot);
+            pressed.selected = self.selected().cloned();
         }
     }
 
@@ -276,12 +297,17 @@ impl Zoom {
         })
     }
 
-    /// Goes into what is seen at this point, or selects nothing on the floor you are on.
+    /// Goes into what is seen at this point. On the floor you are on it selects a part of the
+    /// Function, or nothing.
     fn clicked(&mut self, at: Pos2, pressed: &mut Pressed) {
         let seen = self.seen_at(at).cloned();
-        match seen.filter(|id| Some(id) != self.here().as_ref()) {
-            Some(id) => self.chosen(&id, pressed),
-            None => self.selected = None,
+        let here = self.here();
+        match seen {
+            Some(Spot::Thing(id) | Spot::Part(id, _)) if Some(&id) != here.as_ref() => {
+                self.chosen(&id, pressed);
+            }
+            Some(part @ Spot::Part(..)) => self.selected = Some(part),
+            Some(Spot::Thing(_)) | None => self.selected = None,
         }
     }
 
@@ -294,7 +320,8 @@ impl Zoom {
     fn typed(&mut self, key: Key, pane: Option<&Pane>, pressed: &mut Pressed) {
         match key {
             Key::Enter => {
-                if let Some(id) = self.selected.take() {
+                if let Some(id) = self.selected().cloned() {
+                    self.selected = None;
                     self.go_to_as_pressed(&id, pressed);
                     pressed.selected = None;
                 } else {
@@ -307,7 +334,7 @@ impl Zoom {
                 };
                 let out = around(&self.world, &from);
                 if out.is_some() {
-                    self.selected = Some(from.clone());
+                    self.selected = Some(Spot::Thing(from.clone()));
                     pressed.selected = Some(from);
                 }
                 self.go_to_as_pressed(&out.unwrap_or_else(BlockId::system), pressed);
@@ -317,10 +344,10 @@ impl Zoom {
             Key::Minus => self.zoomed_by_key(1.0 / BY_KEY, pane),
             Key::B => {
                 self.moving = None;
-                self.side = match self.side {
+                self.show_side(match self.side {
                     Side::Base => Side::Head,
                     Side::Head => Side::Base,
-                };
+                });
             }
             Key::ArrowLeft => self.selects_next(Arrow::Left, pane, pressed),
             Key::ArrowRight => self.selects_next(Arrow::Right, pane, pressed),

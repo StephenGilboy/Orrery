@@ -2,9 +2,11 @@
 //! D-174). It is read once from the answer of the service, which has said already where all of it
 //! stands and what became of it.
 
-use service::api::inside::{Change, OpenedFunction, PlacedStep, Sheet, Symbol};
+use service::api::inside::{
+    Change, End, InsideInPlace, ListedStep, OpenedFunction, PlacedStep, Sheet, Symbol,
+};
 use service::api::queries::Side;
-use service::world::{BlockId, Place};
+use service::world::{BlockId, Place, Presence};
 
 /// How many Functions are kept: the one you come from and the one you go to.
 const KEPT: usize = 2;
@@ -28,6 +30,41 @@ pub(super) struct Part {
     pub(super) place: Place,
     /// What became of it, whatever became of what is inside it.
     pub(super) change: Change,
+    /// Whether something changed inside it, or in what it uses alone (D-174).
+    pub(super) has_pin: bool,
+}
+
+/// Something to click, to select and to have under the pointer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Spot {
+    /// A thing of the World, or the System.
+    Thing(BlockId),
+    /// The part with this number on the floor in a Function, counted from 0.
+    Part(BlockId, usize),
+}
+
+/// A line from the part that gives a value to the one that uses it, by their numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Used {
+    pub(super) from: usize,
+    pub(super) to: usize,
+    /// Which Commit has it.
+    pub(super) presence: Presence,
+}
+
+impl Used {
+    /// Whether it starts or ends at this part.
+    pub(super) fn touches(self, part: usize) -> bool {
+        self.from == part || self.to == part
+    }
+
+    /// Whether the Commit on this side has it.
+    pub(super) fn is_in(self, side: Side) -> bool {
+        match side {
+            Side::Base => self.presence != Presence::OnlyHead,
+            Side::Head => self.presence != Presence::OnlyBase,
+        }
+    }
 }
 
 impl Part {
@@ -47,6 +84,8 @@ pub(super) struct Inside {
     parts: Vec<Part>,
     /// How many of them go in.
     first_step: usize,
+    /// The lines between them.
+    uses: Vec<Used>,
     /// The Commit that couldn't be taken apart, if the other could.
     missing: Option<Side>,
 }
@@ -61,20 +100,44 @@ impl Inside {
             } => (inside, Some(*missing)),
             OpenedFunction::Refused(_) => return None,
         };
-        let placed = &inside.placed;
+        let InsideInPlace { list, placed } = inside;
         let mut parts: Vec<_> = placed.takes.iter().map(sheet).collect();
         let first_step = parts.len();
-        parts.extend(placed.steps.iter().map(step));
+        let mut pins = placed.changed_within(list);
+        pins.extend(placed.changed_in_use(list));
+        let steps = placed.steps.iter();
+        parts.extend(steps.map(|it| step(it, pins.contains(&it.number))));
+        let on_floor = |step: ListedStep| {
+            let steps = &placed.steps;
+            let at = steps.binary_search_by_key(&step, |it| it.number);
+            Some(first_step + at.ok()?)
+        };
+        let end = |end| match end {
+            End::Input(input) => usize::try_from(input.get()).ok()?.checked_sub(1),
+            End::Step(step) | End::More(step) => on_floor(step),
+        };
+        let uses = placed.lines_on_floor().into_iter().filter_map(|line| {
+            Some(Used {
+                from: end(line.from)?,
+                to: end(line.to)?,
+                presence: line.presence,
+            })
+        });
+        let mut uses: Vec<_> = uses.collect();
         parts.extend(placed.gives.iter().map(sheet));
         if missing.is_some() {
             // That only one Commit has them says nothing about what became of them.
             for part in &mut parts {
                 part.change = Change::Same;
             }
+            for used in &mut uses {
+                used.presence = Presence::InBoth;
+            }
         }
         Some(Self {
             parts,
             first_step,
+            uses,
             missing,
         })
     }
@@ -93,6 +156,12 @@ impl Inside {
         }
     }
 
+    /// The lines that this Commit has to and from this part.
+    pub(super) fn uses(&self, side: Side, part: usize) -> impl Iterator<Item = Used> {
+        let uses = self.uses.iter().copied();
+        uses.filter(move |used| used.touches(part) && used.is_in(side))
+    }
+
     /// The steps that this Commit has, one after the other, and then what comes out.
     pub(super) fn flow(&self, side: Side) -> impl Iterator<Item = &Part> {
         let from_first_step = self.parts(side).iter().skip(self.first_step);
@@ -105,10 +174,11 @@ fn sheet(sheet: &Sheet) -> Part {
         shape: Shape::Sheet,
         place: sheet.place,
         change: sheet.change,
+        has_pin: false,
     }
 }
 
-fn step(step: &PlacedStep) -> Part {
+fn step(step: &PlacedStep, has_pin: bool) -> Part {
     Part {
         shape: match step.symbol {
             Symbol::Cube => Shape::Cube,
@@ -119,6 +189,7 @@ fn step(step: &PlacedStep) -> Part {
         },
         place: step.place,
         change: step.change,
+        has_pin,
     }
 }
 
