@@ -27,7 +27,6 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [SVC-0008](../stories/SVC-0008-open-a-function.md) | A query gives the inside of a Function at both Commits | SVC-0005, CORE-0011, IDX-0004, IDX-0005 |
 | [SVC-0009](../stories/SVC-0009-an-open-function-in-place.md) | The same with its places, for the window. | SVC-0008, CORE-0012 |
 | [SVC-0010](../stories/SVC-0010-the-system-for-the-window.md) | The whole System with its places, for the window | CORE-0014, STO-0003, SVC-0005 |
-| [SVC-0011](../stories/SVC-0011-views-tours-and-where-you-are.md) | The Narrator reads where you are, and puts a View or a Tour in the window | CORE-0015, STO-0003, SVC-0009, SVC-0010, SVC-0004 |
 | [SVC-0012](../stories/SVC-0012-annotations-over-the-socket.md) | Annotations come over the socket, only for lines of its changed Files | STO-0004, SVC-0004 |
 | [SVC-0013](../stories/SVC-0013-questions-over-the-socket.md) | You ask, and the Narrator reads and answers | STO-0005, SVC-0012 |
 | [SVC-0014](../stories/SVC-0014-what-was-touched-for-the-window.md) | What was touched, for the window | CORE-0019, SVC-0005 |
@@ -39,6 +38,12 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
 | Reach in the Snapshot and the queries | SVC | The Snapshot carries edges, and a query returns what a Step reaches | SVC-0002 and SVC-0003 are the pattern | Nothing |
+
+### Tours: Claude shows you around
+
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [SVC-0011](../stories/SVC-0011-views-tours-and-where-you-are.md) | The Narrator reads where you are, and puts a View or a Tour in the window | CORE-0015, STO-0003, SVC-0009, SVC-0010, SVC-0004 |
 
 ### Milestone 2: Score strip on a real path
 

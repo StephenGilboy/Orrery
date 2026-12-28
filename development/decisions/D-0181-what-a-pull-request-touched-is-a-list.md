@@ -52,3 +52,5 @@ Takes the place of D-158 in this window, but for `Go to step N` and what leads t
 The Files and Functions of three pull requests were counted with the service itself, at 58111b8b, 4740416 and Orrery's e21e0f55. That a list of 243 rows can be read hasn't been tried.
 
 *Way back:* The World is made as before, and the map draws it as before. Putting it back is one place in the shell.
+
+**Settled by D-189** (2026-12-28): Stephen agreed that the big map leaves the review window. Views and Tours wait for a milestone of their own, and the questions (CORE-0017 and what follows it) no longer wait for them.

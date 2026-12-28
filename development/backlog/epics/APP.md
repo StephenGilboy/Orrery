@@ -41,14 +41,13 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [APP-0022](../stories/APP-0022-the-code-of-where-you-are.md) | The code of a Function that a step calls, changed or not. Changed by D-181 | APP-0036 |
 | [APP-0013](../stories/APP-0013-the-symbols.md) | The symbols of the steps inside a Function | APP-0025, SVC-0009 |
 | [APP-0023](../stories/APP-0023-into-a-function.md) | From the map into a Function and its steps | APP-0013, APP-0021 |
-| [APP-0024](../stories/APP-0024-the-tour-on-the-map.md) | Claude moves the map, and leaves a Tour | APP-0022, APP-0023, APP-0028, SVC-0011 |
 | [APP-0025](../stories/APP-0025-the-zoom-in-words.md) | The zoom in words, and floors with nothing on them | APP-0019 |
 | [APP-0027](../stories/APP-0027-go-through-the-code.md) | From an explanation through its code, a few lines at a time. Needs nothing of the new map | APP-0018, SVC-0012 |
 | [APP-0028](../stories/APP-0028-annotations-on-the-new-map.md) | The steps of a note light up on the Function’s map. Made smaller by D-181 | APP-0027, APP-0030, APP-0032 to APP-0034 |
 | [APP-0029](../stories/APP-0029-ask-about-the-lines.md) | You ask about the lines you select, and the answer stands there. It comes after Zoom 1 (D-155) | APP-0027, SVC-0013 |
 | [APP-0030](../stories/APP-0030-what-the-floor-does-not-draw.md) | What a Function’s floor doesn’t draw is one press away, and a step leads to its lines | APP-0023 |
 | [APP-0031](../stories/APP-0031-what-was-touched-in-the-window.md) | A list of what was touched, where the big map stood (D-181) | SVC-0014, APP-0023 |
-| [APP-0032](../stories/APP-0032-open-a-function-s-map.md) | From a Function in the list or the diff to its map, and back (D-182). Waits for Stephen’s yes to D-181 | APP-0031 |
+| [APP-0032](../stories/APP-0032-open-a-function-s-map.md) | From a Function in the list or the diff to its map, and back (D-182) | APP-0031 |
 | [APP-0033](../stories/APP-0033-notes-start-at-the-first.md) | Notes start at the first, and a Step opens where you left it (D-182) | APP-0027, APP-0023 |
 | [APP-0034](../stories/APP-0034-follow-a-value.md) | You follow a value through a Function, one press at a time (D-184) | CORE-0021, APP-0023 |
 | [APP-0035](../stories/APP-0035-calls-and-ends-stand-out.md) | Calls to other code, and where a call can end, stand out (D-186) | APP-0034, IDX-0008 |
@@ -65,6 +64,12 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
 | Reached Blocks and edges | APP | Reached Blocks are outlined, and edges are drawn between Blocks | The Phase 1 pull request board shows the look, on the Plates that Zoom 1 replaces | Nothing |
+
+### Tours: Claude shows you around
+
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [APP-0024](../stories/APP-0024-the-tour-on-the-map.md) | Claude moves the map, and leaves a Tour | APP-0022, APP-0023, APP-0028, SVC-0011 |
 
 ### Zoom 2: all five levels
 

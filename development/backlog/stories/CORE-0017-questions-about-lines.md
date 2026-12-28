@@ -12,7 +12,7 @@ paths:
   - "crates/core/tests/**"
   - "crates/service/**"
   - "GLOSSARY.md"
-depends_on: [CORE-0016, IDX-0007, MCP-0005, PLAT-0010]
+depends_on: [CORE-0016, IDX-0007, PLAT-0010, APP-0022, APP-0028]
 decisions: [D-20, D-32, D-66, D-82, D-135, D-153, D-155]
 blocked_by_oq: []
 acceptance:

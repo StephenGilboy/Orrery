@@ -97,12 +97,12 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 24 | CORE-0019 What a Pull request touched | CORE-0003 merged | no |
 | 24 | CORE-0020 What a new Function comes from | CORE-0006 and CORE-0011 merged | no |
 | 24 | MCP-0008 Claude is told what the window tells you | CORE-0018, MCP-0006 and APP-0016 merged | no |
-| 25 | CORE-0021 Following a value through a Function | CORE-0020, IDX-0007 and APP-0023 merged | no |
+| 25 | CORE-0021 Following a value through a Function | IDX-0007 and APP-0023 merged | no |
 | 25 | MCP-0005 Claude moves the map | APP-0024 and MCP-0003 merged | no |
 | 25 | SVC-0014 What was touched, for the window | CORE-0019 and SVC-0005 merged | no |
 | 26 | APP-0031 A list of what was touched, where the big map stood | SVC-0014 and APP-0023 merged | no |
 | 26 | APP-0034 Follow a value through a Function, one press at a time | CORE-0021 and APP-0023 merged | no |
-| 26 | CORE-0017 Questions about lines | CORE-0016, IDX-0007, MCP-0005 and PLAT-0010 merged | no |
+| 26 | CORE-0017 Questions about lines | CORE-0016, IDX-0007, PLAT-0010, APP-0022 and APP-0028 merged | no |
 | 26 | IDX-0008 Whether what a step calls is in the same File | CORE-0021 merged | no |
 | 27 | APP-0032 From a Function in the list or the diff to its map, and back | APP-0031 merged | no |
 | 27 | APP-0035 Calls to other code and where a call can end stand out | APP-0034 and IDX-0008 merged | no |

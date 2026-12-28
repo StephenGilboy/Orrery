@@ -21,7 +21,6 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 
 | Story | Outcome | Depends on |
 | --- | --- | --- |
-| [MCP-0005](../stories/MCP-0005-claude-moves-the-map.md) | Three tools: read the map, show a View, leave a Tour | APP-0024, MCP-0003 |
 | [MCP-0006](../stories/MCP-0006-claude-writes-annotations.md) | Claude writes Annotations with an explanation | SVC-0012, MCP-0003 |
 | [MCP-0007](../stories/MCP-0007-claude-listens-and-answers.md) | Claude listens and answers | MCP-0006, SVC-0013 |
 | [MCP-0008](../stories/MCP-0008-what-claude-is-told.md) | Claude has the same names for the Steps as you, and hears the same about what is missing (D-156) | CORE-0018, MCP-0006, APP-0016 |
@@ -32,6 +31,12 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | Chunk | Epic | Outcome | Known | Decide first |
 | --- | --- | --- | --- | --- |
 | Reach for the Narrator | MCP | The Narrator can read what a Step reaches | The six tools of slice 1a are the pattern | Whether it is a seventh tool or part of `step`. The Orchestrator decides |
+
+### Tours: Claude shows you around
+
+| Story | Outcome | Depends on |
+| --- | --- | --- |
+| [MCP-0005](../stories/MCP-0005-claude-moves-the-map.md) | Three tools: read the map, show a View, leave a Tour | APP-0024, MCP-0003 |
 
 ### Milestone 4: request walkthrough
 
