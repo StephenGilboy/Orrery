@@ -3,6 +3,7 @@ id: CORE-0012
 context: core
 epic: CORE
 title: Where the steps inside a Function stand
+status: done
 type: domain
 wave: 18
 branch: story/CORE-0012-the-steps-in-place
