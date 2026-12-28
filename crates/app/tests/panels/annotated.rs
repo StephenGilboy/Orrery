@@ -191,6 +191,21 @@ fn next_change_goes_there_while_others_keep_coming() {
     }
 }
 
+/// As when the window is hidden: then no frame is drawn between the two.
+#[test]
+fn what_came_right_before_an_answer_is_asked_for_after_it() {
+    let making = two();
+    let mut window = window(making.state());
+    let first = window.last_ask();
+    window.asks();
+    let shown = window.harness.state_mut();
+    shown.state = after(&shown.state, narration("One", &[FAR]));
+    shown.update(shown.state.clone());
+    shown.panes.read(&first, Ok(making.answer(&first)));
+    window.harness.run();
+    assert_eq!(window.asks_for(), [(1, by_change(&[FAR]))]);
+}
+
 /// `Whole file` has every line, so none is read for an Annotation. What you asked for yourself is
 /// waited for, and never waits itself.
 #[test]
