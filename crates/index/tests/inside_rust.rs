@@ -2545,6 +2545,8 @@ mod what_a_step_uses {
         check("{ let a = f(b); let a = 1; } g(a);", &["f: b", "g: a"]);
         check("unsafe { let a = f(b); } g(a);", &["f: b", "g: a"]);
         check("f(|a| g(a), a);", &["f: a", "g: f"]);
+        check("f(|a: A| g(a), a);", &["f: a", "g: f"]);
+        check("let a(x) = b; g(a);", &["g: a"]);
         check("f(|a, b| g(a, b)); g(a);", &["f:", "g: f", "g: a"]);
         check("f(|x| { let a = g(x); }); h(a);", &["f:", "g: f", "h: a"]);
         check(
@@ -2586,6 +2588,18 @@ mod what_a_step_uses {
             ],
         );
         check("if let a = f(b) { }", &["let a = f(b): b"]);
+        check(
+            "match b { x if let S(a) = xs => f(a, x), _ => g(a) }",
+            &["b: b, xs", "f:", "g: a"],
+        );
+        check(
+            "match b { _ if let S(a) = xs && let c = 1 => f(a, c), _ => g(a, c) }",
+            &["b: b, xs", "f:", "g: a, c"],
+        );
+        check(
+            "if c && let S(a) = b { f(a, c) }",
+            &["c && let S(a) = b: b, c", "f: c"],
+        );
     }
 
     /// `P` is a pattern with the names `m` and `n`, and no other.
@@ -2668,6 +2682,7 @@ mod what_a_step_uses {
         );
         check("for x in a..b.len() { }", &["for x in a..b.len(): a, b"]);
         check("while a.b(c) { f(b) }", &["while a.b(c): a, c", "f: b"]);
+        check("while let S = a + b { }", &["while let S = a + b: a, b"]);
         check(
             "while xs.iter().any(a) { }",
             &["any: a, xs", "while xs.iter().any(a): any"],
@@ -2686,6 +2701,13 @@ mod what_a_step_uses {
     #[test]
     fn an_assignment_uses_its_right_side_and_what_else_its_left_side_names() {
         check("x = a;", &["x =: a"]);
+        check("a = b;", &["a =: b"]);
+        check("(a) = b;", &["(a) =: b"]);
+        check("(a, _) = b;", &["(a, _) =: b"]);
+        check("[a, c.b] = b;", &["[a, c.b] =: b, c"]);
+        check("S { a, x: c } = b;", &["S { a, x: c } =: b"]);
+        check("Some(a) = b;", &["Some(a) =: b"]);
+        check("xs[(a, c).a] = b;", &["xs[(a, c).a] =: a, b, c, xs"]);
         check("a.b = b;", &["a.b =: a, b"]);
         check("xs[a] = b;", &["xs[a] =: a, b, xs"]);
         check("*a = b;", &["*a =: a, b"]);

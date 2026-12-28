@@ -415,7 +415,6 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 written_type.into_iter().for_each(|it| self.apart(it));
             }
             Form::Let { pattern, value } => {
-                self.tasks.push(Task::GivenBy(None));
                 let part = Context {
                     purpose: Purpose::Part,
                     ..context
