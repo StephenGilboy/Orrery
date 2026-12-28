@@ -9,7 +9,7 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, CallNode, Callee, Form, Grammar, Link, ListCall, OnAValue, Statement, TokenKind,
+    Answer, CallNode, Callee, Form, Grammar, Guard, Link, ListCall, OnAValue, Statement, TokenKind,
     WayNode, parts,
 };
 use super::hand_over::{Signature, open};
@@ -212,6 +212,7 @@ impl Grammar for TypeScript<'_> {
                     return Form::Nothing;
                 }
                 Form::Closure {
+                    takes: vec![],
                     apart: field("parameters").into_iter().collect(),
                     body: field("body"),
                 }
@@ -350,6 +351,11 @@ impl Grammar for TypeScript<'_> {
         matches!(without_signs(node).kind(), "this" | "super")
     }
 
+    /// Not before IDX-0007.
+    fn follows_names(&self) -> bool {
+        false
+    }
+
     fn is_assignment_a_value(&self) -> bool {
         true
     }
@@ -453,7 +459,10 @@ fn decide_by_case<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
     let mut cases = parts(body).into_iter().peekable();
     while let Some(case) = cases.next() {
         let value = case.child_by_field_name("value");
-        also.extend(value);
+        also.extend(value.map(|condition| Guard {
+            pattern: None,
+            condition,
+        }));
         answers.push(value.map_or(Answer::Word("default"), Answer::Written));
         let statements = parts(case).into_iter().filter(|it| Some(*it) != value);
         let body: Vec<_> = statements.collect();
@@ -461,6 +470,7 @@ fn decide_by_case<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
             continue;
         }
         ways.push(WayNode {
+            patterns: vec![],
             answers: take(&mut answers),
             leaves: leaves(&body, true),
             body,
@@ -492,6 +502,7 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
             goes_through: None,
             held: vec![condition],
             apart: vec![],
+            patterns: vec![],
             body,
         });
     }
@@ -509,6 +520,7 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
         goes_through: field("right"),
         held: held.into_iter().flatten().collect(),
         apart: field("left").into_iter().chain(field("value")).collect(),
+        patterns: vec![],
         body,
     })
 }

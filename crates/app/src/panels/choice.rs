@@ -164,6 +164,17 @@ impl Choice {
         is_folded
     }
 
+    /// Opens this File and these changes of it, and folds nothing. Gives whether any was folded.
+    pub(super) fn open_all(&mut self, file: &BlockId, changes: &BTreeSet<BlockId>) -> bool {
+        let is_folded = self.folded_files.contains(file) || !self.folded_alone.is_disjoint(changes);
+        self.folded_files.remove(file);
+        for id in changes {
+            self.open(id);
+        }
+        self.count_folded();
+        is_folded
+    }
+
     /// Folds every change, also in a folded File. A File stays as it is, unless it and its only
     /// change are one.
     pub(super) fn fold_all(&mut self) {

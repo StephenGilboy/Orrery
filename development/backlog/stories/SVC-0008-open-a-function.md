@@ -3,6 +3,7 @@ id: SVC-0008
 context: service
 epic: SVC
 title: Open a Function
+status: done
 type: shell
 wave: 19
 branch: story/SVC-0008-open-a-function
@@ -18,7 +19,7 @@ paths:
   - crates/core/src/inside/compare/sides.rs
   - "crates/core/tests/world/**"
 depends_on: [SVC-0005, CORE-0011, IDX-0004, IDX-0005]
-decisions: [D-10, D-11, D-17, D-53, D-80, D-88, D-92, D-94, D-119, D-120, D-121, D-125, D-140, D-160, D-164]
+decisions: [D-10, D-11, D-17, D-53, D-80, D-88, D-92, D-94, D-119, D-120, D-121, D-125, D-140, D-160, D-164, D-165]
 blocked_by_oq: []
 acceptance:
   - "With a built Pull request open whose one change is that of claims_for_routed in #565, opening the Function by its Block's id gives CORE-0011's tree for it, equal to the written one but for the lines of what is used, until IDX-0006 fills them (FU-0151), and the id of the Pull request"

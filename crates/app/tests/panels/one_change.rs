@@ -20,8 +20,10 @@ mod folding;
 mod in_part;
 mod looks;
 mod named;
+mod notes;
 mod place;
 mod selected;
+mod way;
 
 /// A File of so many changed Functions, `one_0` and so on, each with a line for another. All that
 /// is between them stays.
@@ -561,7 +563,8 @@ mod choosing {
         assert_eq!(window.sentence(), "2 changes, 1 folded");
         assert_eq!(window.are_open(), [false, true]);
         let folded = ids(&making)[..1].iter().cloned().collect();
-        assert_eq!(one.lines, AskedLines::WholeFile { folded });
+        let annotated = vec![];
+        assert_eq!(one.lines, AskedLines::WholeFile { folded, annotated });
         assert!(window.diff().len() > 30, "it is the whole File");
     }
 

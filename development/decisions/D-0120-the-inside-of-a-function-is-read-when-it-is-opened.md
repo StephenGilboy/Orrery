@@ -9,3 +9,7 @@ This amends D-94, by which a query keeps nothing and writes no log line: opening
 *Why:* You open a few Functions of a Pull request, and Polyphony has 9,225 at #565. Its largest File took 17 ms to parse and `calls.rs` 5 ms, in a script in a cloud container. Kept with the Snapshot, the steps of all of them would make each first opening slower and the cache several times its size, and a changed rule would mean parsing everything again. The epic SVC had the steps in the Snapshot; that chunk is changed.
 
 *Way back:* The trait gives the same answer whoever asks. A cache can be put behind it, keyed by blob, Function and rule version.
+
+**Amended by D-165** (2026-12-28): the answers that are kept may take 128 MB together by an estimate, but for the last one.
+
+**Amended by D-173** (2026-12-28): a Function with more than 100,000 lines of what is used in one Commit, or one whose lines take too long to find, isn't opened either.

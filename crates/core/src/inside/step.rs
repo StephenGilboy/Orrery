@@ -48,11 +48,13 @@ pub struct InnerStep {
     /// and a `catch`'s the line of that word. A step that stands before it and starts or ends its
     /// text isn't counted, unless there is nothing else in the text (D-125).
     pub lines: LineRange,
-    /// Whether a `?` in it may leave the Function.
+    /// Whether a `?` in it may leave the Function, or for a step inside a closure the closure (D-131,
+    /// 19).
     pub may_leave: bool,
     /// The calls that belong to it, in the order in which they run.
     pub calls: Vec<Call>,
-    /// Where the values it uses come from. Empty as long as the Indexer doesn't say.
+    /// Where the values it uses come from (D-119, D-172). Always empty for TypeScript, until its
+    /// Indexer says.
     pub uses: BTreeSet<Source>,
     /// The ways of a diamond, in the order of the code. Any other step has none.
     pub ways: Vec<Way>,

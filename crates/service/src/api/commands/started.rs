@@ -1,6 +1,7 @@
 //! An open in two halves (D-104). The start takes its place in the order of what you asked for,
 //! and the run does the work, on whichever thread.
 
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -106,7 +107,8 @@ impl StartedRepository {
         let _before = {
             let mut shown = service.shown();
             shown.repository = Some(opened);
-            shown.pull_request.take()
+            let functions = mem::take(&mut shown.functions);
+            (shown.pull_request.take(), functions)
         };
         Ok(())
     }
@@ -143,7 +145,8 @@ impl StartedPullRequest {
         let _before = {
             let mut shown = service.shown();
             let run = shown.last_run.replace(last_run);
-            (shown.pull_request.replace(state.clone()), run)
+            let functions = mem::take(&mut shown.functions);
+            (shown.pull_request.replace(state.clone()), functions, run)
         };
         Ok(state)
     }

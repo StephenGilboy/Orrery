@@ -1,9 +1,12 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::narration::characters_of;
-use crate::change::lines::line_text;
-use crate::model::{FileChange, LineCount, LineRange, RepoPath, Side};
+use crate::change::lines::{ChangedPart, changes_in, line_text};
+use crate::map::BlockId;
+use crate::model::{FileChange, LineCount, LineNumber, LineRange, RepoPath, Side};
 use crate::steps::ChangedFile;
 
 /// Lines of a File that follow each other, in one of the two Commits. Whether the File has them
@@ -34,6 +37,41 @@ impl Lines {
     pub fn file_in(&self, files: &[ChangedFile]) -> Option<usize> {
         let mut changes = files.iter().map(ChangedFile::change);
         changes.position(|change| !change.hunks().is_empty() && self.is_of(change))
+    }
+
+    /// The changes of this File that have a changed line of this side among these. An explanation
+    /// of the lines is one of each of them (D-153).
+    pub fn changed_in(&self, file: &ChangedFile) -> BTreeSet<BlockId> {
+        if !self.is_of(file.change()) {
+            return BTreeSet::new();
+        }
+        let functions = file.functions();
+        let own = self.range.first().get()..=self.range.last().get();
+        // No more than the lines themselves are looked at, however many a Hunk has.
+        let own = own.filter_map(|line| LineNumber::new(line).ok());
+        let changed = own.filter(|line| {
+            let mut ranges = file
+                .change()
+                .hunks()
+                .iter()
+                .filter_map(|hunk| match self.side {
+                    Side::Base => hunk.old_range(),
+                    Side::Head => hunk.new_range(),
+                });
+            ranges.any(|range| (range.first()..=range.last()).contains(line))
+        });
+        let counts_for = changed.map(|line| match self.side {
+            Side::Base => functions.of_removed_line(line),
+            Side::Head => functions.of_added_line(line),
+        });
+        let counts_for: Vec<_> = counts_for.collect();
+        let has = |part: &ChangedPart| match part {
+            ChangedPart::Function(its) => counts_for.iter().flatten().any(|one| *one == its),
+            ChangedPart::Outside { .. } => counts_for.contains(&None),
+        };
+        let changes = changes_in(file).into_iter();
+        let changes = changes.filter(|change| has(&change.part));
+        changes.map(|change| change.id).collect()
     }
 }
 

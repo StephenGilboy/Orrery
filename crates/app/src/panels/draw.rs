@@ -3,7 +3,7 @@
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
 use egui::{
-    Color32, CornerRadius, Event, FontId, Key, Pos2, Rect, Response, Sense, Shape, Stroke,
+    Color32, CornerRadius, Event, FontId, Id, Key, Pos2, Rect, Response, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, Visuals, WidgetInfo, vec2,
 };
 
@@ -82,6 +82,13 @@ pub(crate) fn button(ui: &mut Ui, name: &str, shown: &str, look: Look) -> Respon
     button_beside(ui, name, shown, look, BESIDE)
 }
 
+/// The same as wide as there is room.
+pub(super) fn wide_button(ui: &mut Ui, name: &str, look: Look) -> Response {
+    let width = ui.available_width();
+    let text = |color| fit(plain(name, look::text(14.0), color), width, 1);
+    button_with(ui, name, text, look, |text| vec2(width, text.y + 20.0))
+}
+
 /// The same with so much free beside its letters.
 pub(super) fn button_beside(
     ui: &mut Ui,
@@ -106,6 +113,20 @@ pub(crate) fn small_button(ui: &mut Ui, name: &str, look: Look) -> Response {
     button_with(ui, name, text, look, |text| {
         vec2(text.x + IN_SMALL.1, SMALL)
     })
+}
+
+/// The same at this place and with this id, and with words of its own for a screen reader.
+pub(super) fn small_button_at(
+    ui: &Ui,
+    place: Rect,
+    id: Id,
+    (shown, told): (&str, &str),
+    look: Look,
+) -> Response {
+    let response = ui.interact(place, id, Sense::click());
+    let text = |color| plain(shown, look::text(IN_SMALL.0), color);
+    draw_button(ui, &response, told, text, look);
+    response
 }
 
 /// How wide a small button with this name is.
@@ -211,6 +232,21 @@ fn button_with(
     look: Look,
     size: impl Fn(Vec2) -> Vec2,
 ) -> Response {
+    let galley = ui.painter().layout_job(text(look::TEXT));
+    let (_, response) = ui.allocate_exact_size(size(galley.size()), Sense::click());
+    draw_button(ui, &response, name, text, look);
+    response
+}
+
+/// Draws a button in its whole place, and gives it the focus when it is clicked.
+fn draw_button(
+    ui: &Ui,
+    response: &Response,
+    name: &str,
+    text: impl Fn(Color32) -> LayoutJob,
+    look: Look,
+) {
+    let room = response.rect;
     let (fill, line, color) = match look {
         Look::Main => (look::MAIN_BUTTON, look::MAIN_BUTTON, look::PANE),
         Look::Other => (look::PANE, look::SECONDARY_TEXT, look::TEXT),
@@ -218,7 +254,6 @@ fn button_with(
         Look::Dim => (look::TILE, look::TILE, look::SECONDARY_TEXT),
     };
     let galley = ui.painter().layout_job(text(color));
-    let (room, response) = ui.allocate_exact_size(size(galley.size()), Sense::click());
     let painter = ui.painter();
     let corners = CornerRadius::same(ROUND);
     painter.rect(
@@ -234,6 +269,5 @@ fn button_with(
     if response.clicked() {
         response.request_focus();
     }
-    focus_ring(ui, &response);
-    response
+    focus_ring(ui, response);
 }

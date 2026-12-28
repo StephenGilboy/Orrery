@@ -7,21 +7,28 @@ mod after_565;
 #[path = "../../core/tests/insides/mod.rs"]
 mod insides;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, Once};
+use std::thread::{self, ThreadId};
+use std::time::Duration;
 
-use core_rules::inside::compare;
+use core_rules::inside::{compare, place_inside};
 use core_rules::model::GroupId;
 use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
 use proptest::prelude::*;
 use service::api::inside::{
-    Change, ComparedInside, Inside, InsideAnswer, NotOpened, OpenFunctionError, OpenedFunction,
-    Opener, Sides, Symbol,
+    Change, ComparedInside, Inside, InsideAnswer, InsideInPlace, NotOpened, OpenFunctionError,
+    OpenedFunction, Opener, Sides, Symbol,
 };
 use service::api::queries::Side;
-use service::api::{CommitId, PullRequestId, QualifiedName, RepoError, RepoPath, Service};
+use service::api::{
+    Command, CommitId, Extent, PullRequestId, QualifiedName, RepoError, RepoPath, Service,
+    StepNumber,
+};
 use service::folder::DataFolder;
 use service::map::BlockId;
 
@@ -113,7 +120,7 @@ impl World {
     }
 
     /// What is inside a Function that opens as a whole.
-    fn whole(&self, path: &str, name: &str) -> ComparedInside {
+    fn whole(&self, path: &str, name: &str) -> InsideInPlace {
         match self.open(path, name) {
             Ok(OpenedFunction::Whole(inside)) => inside,
             other => panic!("{path} {name}: {other:?}"),
@@ -123,8 +130,15 @@ impl World {
     /// The first level of a Function, a step each: what became of it and its name, in the head if
     /// that has it.
     fn steps(&self, path: &str, name: &str) -> Vec<(Change, String)> {
-        steps(&self.whole(path, name))
+        steps(&self.whole(path, name).list)
     }
+}
+
+/// What the Core makes of these: the list, and where everything in it stands.
+fn in_place(function: Sides<Inside>) -> InsideInPlace {
+    let list = compare(function);
+    let placed = place_inside(&list);
+    InsideInPlace { list, placed }
 }
 
 fn steps(inside: &ComparedInside) -> Vec<(Change, String)> {
@@ -206,23 +220,23 @@ mod claims_for_routed_of_565 {
         "\n".repeat(first as usize - 1) + function
     }
 
-    /// The written one, without the lines of what is used: no Indexer gives them yet (FU-0151).
-    fn written() -> ComparedInside {
+    /// The written one.
+    fn written() -> InsideInPlace {
         let inside = |first: u32, source: &str, parts| {
             let last = first + source.lines().count() as u32 - 1;
             Inside::new(lines(first, last), parts).unwrap()
         };
-        let mut both = compare(Sides::Both {
+        let both = in_place(Sides::Both {
             base: inside(FIRST, CLAIMS_FOR_ROUTED, claims_for_routed()),
             head: inside(FIRST_AFTER, CLAIMS_AFTER_565, claims_after_565()),
         });
-        assert_eq!(both.uses.len(), 15);
-        both.uses.clear();
+        let lines = (both.list.uses.len(), both.placed.lines.len());
+        assert_eq!(lines, (15, 15));
         both
     }
 
     #[test]
-    fn it_opens_as_the_written_one_with_the_id_of_the_pull_request() {
+    fn it_opens_as_the_written_one_in_its_place_with_the_id_of_the_pull_request() {
         let base = file(FIRST, CLAIMS_FOR_ROUTED);
         let head = file(FIRST_AFTER, CLAIMS_AFTER_565);
         let (fixture, ends) = change(&[(CALLS, &base)], &[(CALLS, &head)]);
@@ -237,11 +251,7 @@ mod claims_for_routed_of_565 {
             function,
         } = world.service.inside(&function).unwrap();
         assert_eq!(pull_request, ends);
-        let OpenedFunction::Whole(mut inside) = OpenedFunction::clone(&function) else {
-            panic!("{function:?}");
-        };
-        inside.uses.clear();
-        assert_eq!(inside, written());
+        assert_eq!(*function, OpenedFunction::Whole(written()));
     }
 }
 
@@ -266,7 +276,7 @@ mod which_function {
             assert!(answer.function(&id(path, "proof")).is_none());
             assert_eq!(world.steps(path, "proof"), [one(Same, "check")]);
         }
-        let step = &world.whole("src/a.rs", "same").steps[0];
+        let step = &world.whole("src/a.rs", "same").list.steps[0];
         let first = |side: Option<&service::api::inside::StepInCommit>| {
             side.map(|step| step.lines.first().get())
         };
@@ -386,14 +396,45 @@ mod which_function {
     }
 }
 
+mod what_nothing_on_the_floor_shows {
+    use super::*;
+
+    #[test]
+    fn a_function_with_nothing_in_it_opens_with_an_empty_floor() {
+        let (fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
+        let world = World::at(&fixture, &ends.head);
+        let InsideInPlace { list, placed } = world.whole("a.rs", "f");
+        assert_eq!((list.steps, list.takes, list.gives), (vec![], vec![], None));
+        assert_eq!((placed.steps, placed.takes), (vec![], vec![]));
+        assert_eq!((placed.gives, placed.something_else), (None, false));
+    }
+
+    #[test]
+    fn a_function_that_gives_another_constant_says_that_something_else_changed() {
+        let (fixture, ends) = change(
+            &[("a.rs", "fn f() { a(); 1 }\nfn g() { 1 }\n")],
+            &[("a.rs", "fn f() { a(); 2 }\nfn g() { 1 }\n")],
+        );
+        let world = World::at(&fixture, &ends.head);
+        for (name, expected) in [("f", true), ("g", false)] {
+            let InsideInPlace { list, placed } = world.whole("a.rs", name);
+            assert_eq!(
+                (list.something_else, placed.something_else),
+                (expected, expected)
+            );
+        }
+    }
+}
+
 mod what_cannot_be_taken_apart {
     use super::*;
 
-    const REASONS: [NotOpened; 5] = [
+    const REASONS: [NotOpened; 6] = [
         NotOpened::NoBody,
         NotOpened::NotUnderstood,
         NotOpened::TooManySteps,
         NotOpened::TooDeep,
+        NotOpened::TooMuchUsed,
         NotOpened::NoSuchFunction,
     ];
 
@@ -406,13 +447,13 @@ mod what_cannot_be_taken_apart {
     }
 
     #[test]
-    fn if_only_one_side_cannot_the_other_is_given_and_the_answer_says_which_is_missing() {
+    fn if_only_one_side_cannot_the_other_is_given_in_place_and_the_answer_says_which_is_missing() {
         let (fixture, ends) = three();
         for reason in REASONS {
             for (word, missing) in [("1", Side::Base), ("2", Side::Head)] {
                 let opener = Says::new(&[(word, Some(reason))]);
                 let world = World::with(&fixture, &ends.head, opener);
-                let inside = compare(match missing {
+                let inside = in_place(match missing {
                     Side::Base => Sides::Head(called("f")),
                     Side::Head => Sides::Base(called("f")),
                 });
@@ -460,22 +501,32 @@ mod what_cannot_be_taken_apart {
             panic!("it is whole");
         };
         assert_eq!((missing, reason), (Side::Base, NotOpened::NoBody));
-        assert_eq!(steps(&inside), [one(Change::OnlyHead, "step")]);
+        assert_eq!(steps(&inside.list), [one(Change::OnlyHead, "step")]);
     }
 
     #[test]
-    fn a_function_with_too_many_steps_or_too_deep_ones_says_so() {
+    fn a_function_with_too_many_steps_too_deep_ones_or_too_much_that_they_use_says_so() {
         let many = format!("fn f() {{ {} }}\n", "a();".repeat(2_001));
         let deep = format!(
             "fn f() {{ {}a();{} }}\n",
             "if a {".repeat(32),
             "}".repeat(32)
         );
-        let (fixture, ends) = change(&[], &[("many.rs", &many), ("deep.rs", &deep)]);
+        let inputs: String = (0..1_001).map(|input| format!("a{input}, ")).collect();
+        let much = format!(
+            "fn f({}) {{ let all = ({inputs}); {} }}\n",
+            inputs.replace(',', ": u8,"),
+            "g(all);".repeat(100)
+        );
+        let (fixture, ends) = change(
+            &[],
+            &[("many.rs", &many), ("deep.rs", &deep), ("much.rs", &much)],
+        );
         let world = World::at(&fixture, &ends.head);
         for (path, reason) in [
             ("many.rs", NotOpened::TooManySteps),
             ("deep.rs", NotOpened::TooDeep),
+            ("much.rs", NotOpened::TooMuchUsed),
         ] {
             let refused = OpenedFunction::Refused(Sides::Head(reason));
             assert_eq!(world.open(path, "f"), Ok(refused));
@@ -519,8 +570,23 @@ mod errors {
             assert_eq!(world.open("a.rs", "f"), Err(gone.clone()));
             assert_eq!(world.open("a.rs", "f"), Err(gone));
             fixture.object(ObjectKind::Blob, text).unwrap();
-            assert!(world.whole("a.rs", "f").something_else);
+            assert!(world.whole("a.rs", "f").list.something_else);
+            // Opened again, or the answer that is kept would do for the other blob too.
+            world.service.open_pull_request(&ends.head).unwrap();
         }
+    }
+
+    #[test]
+    fn a_checkout_that_is_gone_is_an_error_and_not_a_closed_pull_request() {
+        let (fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
+        let world = World::at(&fixture, &ends.head);
+        let (git, away) = (fixture.folder().join(".git"), fixture.folder().join("away"));
+        fs::rename(&git, &away).unwrap();
+        let checkout = fixture.folder().canonicalize().unwrap();
+        let gone = OpenFunctionError::Repo(RepoError::NotARepository(checkout));
+        assert_eq!(world.open("a.rs", "f"), Err(gone));
+        fs::rename(&away, &git).unwrap();
+        world.whole("a.rs", "f");
     }
 
     /// Whichever side has none, and though the other could be read.
@@ -552,6 +618,632 @@ mod errors {
             assert_eq!(world.open("a.rs", "f"), busy);
             world.whole("a.rs", "f");
         }
+    }
+}
+
+mod what_is_kept {
+    use super::*;
+
+    const NONE: [usize; 0] = [];
+
+    impl Says {
+        /// How often it was given something since the last time this was asked.
+        fn count(&self) -> usize {
+            std::mem::take(&mut *self.given.lock().unwrap()).len()
+        }
+    }
+
+    /// A Pull request with so many Functions that came, each with this in its body and this behind
+    /// it in its File.
+    fn many(count: usize, body: &str, behind: &str) -> (Fixture, PullRequestId) {
+        let text = format!("fn f() {{ {body} }}\n{behind}\n");
+        let paths: Vec<_> = (0..count).map(|at| format!("f{at}.rs")).collect();
+        let files: Vec<_> = paths.iter().map(|at| (at.as_str(), &*text)).collect();
+        change(&[], &files)
+    }
+
+    /// Opens these again, one by one, and says which had to be read.
+    fn read_again(world: &World, says: &Says, numbers: &[usize]) -> Vec<usize> {
+        let read = |number: &usize| {
+            world.open(&format!("f{number}.rs"), "f").unwrap();
+            says.count() > 0
+        };
+        numbers.iter().copied().filter(read).collect()
+    }
+
+    #[test]
+    fn asked_for_again_it_is_the_same_answer_and_nothing_is_read_or_parsed() {
+        let (fixture, ends) = change(
+            &[("a.rs", "fn f() { 1 }\nfn g() { 1 }\n")],
+            &[("a.rs", "fn f() { 2 }\nfn g() { 2 }\n")],
+        );
+        let says = Says::default();
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let first = world.service.inside(&id("a.rs", "f")).unwrap();
+        assert_eq!(says.count(), 2);
+        fs::remove_dir_all(fixture.folder().join(".git/objects")).unwrap();
+        let again = world.service.inside(&id("a.rs", "f")).unwrap();
+        assert_eq!((&again, says.count()), (&first, 0));
+        assert!(Arc::ptr_eq(&first.function, &again.function));
+        world.open("a.rs", "g").unwrap_err();
+    }
+
+    #[test]
+    fn what_cannot_be_taken_apart_is_kept_too() {
+        let (fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
+        let says = Says::new(&[("f", Some(NotOpened::TooDeep))]);
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let refused = Ok(OpenedFunction::Refused(Sides::Head(NotOpened::TooDeep)));
+        assert_eq!(
+            (world.open("a.rs", "f"), says.count()),
+            (refused.clone(), 1)
+        );
+        assert_eq!((world.open("a.rs", "f"), says.count()), (refused, 0));
+    }
+
+    #[test]
+    fn one_with_a_side_that_is_missing_is_kept_too() {
+        let (fixture, ends) = change(&[("a.rs", "fn f() { 1 }\n")], &[("a.rs", "fn f() { 2 }\n")]);
+        let says = Says::new(&[("1", Some(NotOpened::TooDeep))]);
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let in_part = Ok(OpenedFunction::InPart {
+            inside: in_place(Sides::Head(called("f"))),
+            missing: Side::Base,
+            reason: NotOpened::TooDeep,
+        });
+        assert_eq!(
+            (world.open("a.rs", "f"), says.count()),
+            (in_part.clone(), 2)
+        );
+        assert_eq!((world.open("a.rs", "f"), says.count()), (in_part, 0));
+    }
+
+    #[test]
+    fn a_walk_keeps_it_and_whatever_is_opened_next_forgets_it() {
+        let (mut fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
+        let files = [
+            FixtureFile::file("a.rs", "fn f() {}\n"),
+            FixtureFile::file("b.rs", "fn g() {}\n"),
+        ];
+        let next = fixture.commit(&[&ends.head], "next", &files).unwrap();
+        let says = Says::default();
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let service = &world.service;
+        let count = || {
+            world.open("a.rs", "f").unwrap();
+            says.count()
+        };
+        assert_eq!(count(), 1);
+        let first = Command::SetUnderstood(StepNumber::FIRST);
+        service.walk(&ends, first).unwrap();
+        assert_eq!(count(), 0);
+
+        service.open_pull_request(&next).unwrap();
+        assert_eq!((count(), count()), (1, 0));
+        service.open_pull_request(&next).unwrap();
+        assert_eq!((count(), count()), (1, 0));
+        service.open_repository(fixture.folder()).unwrap();
+        world.open("a.rs", "f").unwrap_err();
+        service.open_pull_request(&next).unwrap();
+        assert_eq!((count(), count()), (1, 0));
+    }
+
+    #[test]
+    fn of_65_the_one_asked_for_longest_ago_is_let_go() {
+        let (fixture, ends) = many(65, "", "");
+        let says = Says::default();
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let all: Vec<_> = (0..64).collect();
+        assert_eq!(read_again(&world, &says, &all), all);
+        assert_eq!(read_again(&world, &says, &[0, 64]), [64]);
+        assert_eq!(read_again(&world, &says, &[0, 2, 63, 64]), NONE);
+        assert_eq!(read_again(&world, &says, &[1]), [1]);
+    }
+
+    /// Each counts 50 million for its half a million bytes, so there is room for two.
+    #[test]
+    fn of_long_functions_fewer_are_kept_and_the_length_of_the_file_does_not_count() {
+        let long = format!("/* {} */", "-".repeat(500_000));
+        for (body, behind, kept) in [(long.as_str(), "", 2), ("", long.as_str(), 7)] {
+            let (fixture, ends) = many(7, body, behind);
+            let says = Says::default();
+            let world = World::with(&fixture, &ends.head, says.clone());
+            assert_eq!(read_again(&world, &says, &[0, 1]).len(), 2);
+            assert_eq!(read_again(&world, &says, &[0, 1]), NONE);
+            read_again(&world, &says, &[2, 3, 4, 5, 6]);
+            let first = 7 - kept;
+            let newest: Vec<_> = (first..7).collect();
+            assert_eq!(read_again(&world, &says, &newest), NONE);
+            assert_eq!(
+                read_again(&world, &says, &[0]).len(),
+                usize::from(first > 0)
+            );
+        }
+    }
+
+    /// Each has 2,000 steps on each side, which count 8 million together. With its few bytes there is
+    /// room for 15.
+    #[test]
+    fn of_functions_with_many_steps_fewer_are_kept() {
+        struct Steps(Says, Inside);
+
+        impl Opener for Steps {
+            fn open(
+                &self,
+                path: &RepoPath,
+                bytes: &[u8],
+                name: &QualifiedName,
+            ) -> Option<Result<Inside, NotOpened>> {
+                self.0.open(path, bytes, name)?.unwrap();
+                Some(Ok(self.1.clone()))
+            }
+        }
+
+        let mut parts = claims_for_routed();
+        (parts.takes, parts.left_out) = (vec![], vec![]);
+        let step = |number| insides::step(number, Symbol::Cube, "a", 1);
+        parts.steps = (1..=2_000).map(step).collect();
+        let inside = Inside::new(lines(1, 1), parts).unwrap();
+
+        let paths: Vec<_> = (0..17).map(|at| format!("f{at}.rs")).collect();
+        let files = |text| paths.iter().map(move |at| (at.as_str(), text));
+        let (fixture, ends) = change(
+            &files("fn f() { 1 }\n").collect::<Vec<_>>(),
+            &files("fn f() { 2 }\n").collect::<Vec<_>>(),
+        );
+        let says = Says::default();
+        let world = World::with(&fixture, &ends.head, Steps(says.clone(), inside));
+        let all: Vec<_> = (0..17).collect();
+        assert_eq!(read_again(&world, &says, &all), all);
+        assert_eq!(read_again(&world, &says, &all[2..]), NONE);
+        assert_eq!(read_again(&world, &says, &[1]), [1]);
+    }
+}
+
+/// Reads all of an answer as the window can, which knows the service and no other crate. So nothing
+/// here may name one, and each struct is taken apart without `..`.
+mod with_the_service_alone {
+    use service::api::inside::{
+        Band, BandKind, Call, CodeText, Column, Compared, ComparedInside, ComparedStep,
+        ComparedWay, Each, End, Giver, InnerNumber, InnerPath, Input, InsideAnswer, InsideInPlace,
+        Line, ListedInput, ListedStep, NotOpened, OpenedFunction, Place, PlacedInside, PlacedStep,
+        Presence, Sheet, Sides, StepFloor, StepInCommit, Symbol, Use,
+    };
+    use service::api::{LineNumber, LineRange, PullRequestId};
+    use service::world::{Place as OnFloor, Rectangle};
+
+    fn sign(presence: Presence) -> char {
+        match presence {
+            Presence::InBoth => '=',
+            Presence::OnlyBase => '-',
+            Presence::OnlyHead => '+',
+        }
+    }
+
+    fn change<T>(thing: &Compared<T>) -> String {
+        format!("{:?}", thing.change())
+    }
+
+    /// As the head has it, or the base if that has none.
+    fn newest<T>(sides: &Sides<T>) -> &T {
+        match sides {
+            Sides::Base(one) | Sides::Head(one) | Sides::Both { head: one, .. } => one,
+        }
+    }
+
+    fn at(place: OnFloor) -> String {
+        let OnFloor {
+            x,
+            y,
+            width,
+            depth,
+            height,
+        } = place;
+        format!("{x:.1} {y:.1} {width:.1} {depth:.1} {height:.1}")
+    }
+
+    fn piece(rectangle: Rectangle) -> String {
+        let Rectangle { x, y, width, depth } = rectangle;
+        format!("{x:.0} {y:.0} {width:.0} {depth:.0}")
+    }
+
+    fn sheet(sheet: Sheet) -> String {
+        let Sheet { place, change } = sheet;
+        format!("{change:?} at {}", at(place))
+    }
+
+    fn input(input: &Input) -> String {
+        let Input { name, written_type } = input;
+        let written: Option<&CodeText> = written_type.as_ref();
+        format!("{name}: {}", written.unwrap())
+    }
+
+    fn call(call: &Call) -> String {
+        let Call { place, name, text } = call;
+        let Place { line, column } = *place;
+        let (line, column): (LineNumber, Column) = (line, column);
+        assert!(!text.as_str().is_empty() && column.get() > 0);
+        format!("{name} {}", line.get())
+    }
+
+    fn in_commit(step: &StepInCommit) -> String {
+        let StepInCommit {
+            number,
+            name,
+            bound_to,
+            text,
+            lines,
+            may_leave,
+            calls,
+        } = step;
+        let (number, lines): (InnerNumber, LineRange) = (*number, *lines);
+        assert!(number.get() > 0 && !text.as_str().is_empty());
+        let bound_to = bound_to.iter().map(|to| format!("{to} = "));
+        let leaves = if *may_leave { "?" } else { "" };
+        let (first, last) = (lines.first().get(), lines.last().get());
+        let calls: Vec<_> = calls.iter().map(call).collect();
+        format!(
+            "{}{name}{leaves} {first}-{last} [{}]",
+            bound_to.collect::<String>(),
+            calls.join(", ")
+        )
+    }
+
+    fn symbol(symbol: Symbol) -> &'static str {
+        match symbol {
+            Symbol::Diamond => "diamond",
+            Symbol::Funnel => "funnel",
+            Symbol::Hexagon(Each::ListCall) => "hexagon",
+            Symbol::Hexagon(Each::Loop) => "loop",
+            Symbol::Wedge => "wedge",
+            Symbol::Cube => "cube",
+        }
+    }
+
+    /// The step in its place, with its name and all else from the list, and then what is in it.
+    fn step(list: &ComparedInside, placed: &PlacedStep, rows: &mut Vec<String>) {
+        let PlacedStep {
+            id,
+            number,
+            symbol: shape,
+            place,
+            change: became,
+            changed_inside,
+            floor,
+        } = placed;
+        let (id, number): (&InnerPath, ListedStep) = (id, *number);
+        let ComparedStep {
+            number: listed,
+            symbol: same_shape,
+            step: both,
+            changed_inside: same_inside,
+            inside,
+            ways,
+        } = list.step_at(id).unwrap();
+        assert_eq!((*listed, same_shape), (number, shape));
+        assert_eq!((both.change(), same_inside), (*became, changed_inside));
+        rows.push(format!(
+            "{id} {} {became:?} {} at {}",
+            symbol(*shape),
+            in_commit(newest(both.sides())),
+            at(*place)
+        ));
+        match floor {
+            None => assert!(inside.is_empty() && ways.is_empty()),
+            Some(StepFloor::Steps(steps)) => steps.iter().for_each(|one| step(list, one, rows)),
+            Some(StepFloor::Bands(bands)) => {
+                assert_eq!(bands.len(), ways.len());
+                for (one, way) in bands.iter().zip(ways) {
+                    band(list, one, way, rows);
+                }
+            }
+        }
+    }
+
+    fn band(list: &ComparedInside, band: &Band, way: &ComparedWay, rows: &mut Vec<String>) {
+        let Band {
+            kind,
+            rectangle,
+            answer,
+            steps,
+        } = band;
+        let ComparedWay {
+            answer: said,
+            leaves: it_leaves,
+            steps: listed,
+        } = way;
+        let kind = match kind {
+            BandKind::Asked => "asked".to_owned(),
+            BandKind::Way { answer, leaves } => {
+                assert_eq!((answer, leaves), (said, it_leaves));
+                format!("{answer} {}", newest(leaves.sides()))
+            }
+            BandKind::More { ways, changed } => format!("{ways} more {changed}"),
+        };
+        let (all, left) = (piece(*rectangle), piece(*answer));
+        rows.push(format!("{kind} on {all}, {left}"));
+        assert_eq!(steps.len(), listed.len());
+        steps.iter().for_each(|one| step(list, one, rows));
+    }
+
+    fn line(line: &Line) -> String {
+        let Line { from, to, presence } = *line;
+        let end = |end| match end {
+            End::Input(input) => format!("i{}", ListedInput::get(input)),
+            End::Step(step) => ListedStep::get(step).to_string(),
+            End::More(diamond) => format!("more {}", ListedStep::get(diamond)),
+        };
+        format!("{} {} to {}", sign(presence), end(from), end(to))
+    }
+
+    fn used(used: &Use) -> String {
+        let Use {
+            user,
+            giver,
+            presence,
+        } = *used;
+        let giver = match giver {
+            Giver::Input(input) => format!("i{}", input.get()),
+            Giver::Step(step) => step.to_string(),
+        };
+        format!("{} {giver} to {user}", sign(presence))
+    }
+
+    fn all(inside: &InsideInPlace) -> Vec<String> {
+        let InsideInPlace { list, placed } = inside;
+        let ComparedInside {
+            takes,
+            gives,
+            steps: listed,
+            uses,
+            left_out,
+            something_else,
+        } = list;
+        let PlacedInside {
+            takes: sheets,
+            gives: last,
+            steps,
+            lines,
+            something_else: too,
+        } = placed;
+        assert_eq!((sheets.len(), steps.len()), (takes.len(), listed.len()));
+        assert_eq!(something_else, too);
+        let mut rows = vec![format!("something else {too}")];
+        for (one, place) in takes.iter().zip(sheets) {
+            let (name, place) = (input(newest(one.sides())), sheet(*place));
+            assert!(place.starts_with(&change(one)));
+            rows.push(format!("{name} {place}"));
+        }
+        steps.iter().for_each(|one| step(list, one, &mut rows));
+        let (gives, last) = (gives.as_ref().unwrap(), sheet(last.unwrap()));
+        rows.push(format!("{} {last}", newest(gives.sides())));
+        let left_out = left_out.iter().map(|sides| call(newest(sides)));
+        rows.push(left_out.collect::<Vec<_>>().join(", "));
+        let lines: Vec<_> = lines.iter().map(line).collect();
+        // No step is without a place here, so the two say the same.
+        assert_eq!(lines, uses.iter().map(used).collect::<Vec<_>>());
+        rows.push(lines.join(", "));
+        rows
+    }
+
+    /// The Function it was asked for, and what came of it.
+    pub fn read(answer: &InsideAnswer) -> (PullRequestId, Vec<String>) {
+        let InsideAnswer {
+            pull_request,
+            function,
+        } = answer;
+        let rows = match &**function {
+            OpenedFunction::Whole(inside) => all(inside),
+            OpenedFunction::InPart {
+                inside,
+                missing,
+                reason,
+            } => {
+                let mut rows = vec![format!("no {missing:?}: {reason}")];
+                rows.extend(all(inside));
+                rows
+            }
+            OpenedFunction::Refused(sides) => {
+                let reason: NotOpened = *newest(sides);
+                vec![reason.to_string()]
+            }
+        };
+        (pull_request.clone(), rows)
+    }
+}
+
+#[test]
+fn the_window_can_read_all_of_an_answer_with_the_service_alone() {
+    let (fixture, ends) = change(&[("a.rs", "fn f() { 1 }\n")], &[("a.rs", "fn f() { 2 }\n")]);
+    let inside = |parts| Inside::new(lines(1, 1_000), parts).unwrap();
+    let two = Two(inside(claims_for_routed()), inside(claims_after_565()));
+    let world = World::with(&fixture, &ends.head, two);
+    let answer = world.service.inside(&id("a.rs", "f")).unwrap();
+    // The numbers are those that CORE-0012's tests have by hand.
+    let (pull_request, rows) = with_the_service_alone::read(&answer);
+    assert_eq!(pull_request, ends);
+    let expected = [
+        "something else false",
+        "ctx: &CallContext Same at 0.0 5.5 12.0 9.0 2.0",
+        "spec: &ToolSpec Same at 0.0 25.5 12.0 9.0 2.0",
+        "now: UnixSeconds Same at 0.0 45.5 12.0 9.0 2.0",
+        "1 diamond Same !ctx.token_scopes.allows(required) 469-469 [allows 469] \
+         at 16.2 27.0 10.1 6.0 2.0",
+        "yes true on 0 0 100 30, 0 0 12 30",
+        "1.1 cube Same missing_scope 470-470 [missing_scope 470] at 18.3 9.0 20.1 12.0 6.0",
+        "no false on 0 30 100 30, 0 30 12 30",
+        "2 funnel OnlyBase scopes = filter 471-476 [iter 473, filter 474, cloned 475, collect 476] \
+         at 30.6 27.0 10.1 6.0 3.0",
+        "2.1 cube OnlyBase scope.motif() == audience 474-474 [motif 474] at 5.0 23.0 23.3 14.0 7.0",
+        "3 cube Same expires_at = checked_add · and_then? 473-477 \
+         [get 474, checked_add 475, ok_or 476, and_then 477] at 45.0 27.0 10.1 6.0 3.0",
+        "4 cube OnlyHead std::iter::once 483-483 [std::iter::once 483, collect 483] \
+         at 59.4 27.0 10.1 6.0 3.0",
+        "5 cube Changed ScopeClaims::new 478-487 [ScopeClaims::new 478] at 73.8 27.0 10.1 6.0 3.0",
+        "Result<ScopeClaims, CounterpointError> Same at 88.0 25.5 12.0 9.0 2.0",
+        "required_scope 468, Err 470, name 472, motif 472, clone 479, clone 480, clone 481, clone 482, \
+         clone 483, clone 486",
+        "= i1 to 1, = i2 to 1, = i2 to 2, - i1 to 3, - i2 to 3, - i2 to 4, - 3 to 4, = i3 to 5, \
+         + i2 to 6, = i1 to 7, = i2 to 7, = i3 to 7, - 3 to 7, = 5 to 7, + 6 to 7",
+    ];
+    assert_eq!(rows, expected);
+}
+
+mod while_a_function_is_taken_apart {
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    /// Waits with a File that has this word in it, once, until it is let go.
+    struct Held {
+        word: &'static str,
+        reached: Sender<()>,
+        let_go: Mutex<Option<Receiver<()>>>,
+    }
+
+    impl Opener for Held {
+        fn open(
+            &self,
+            _: &RepoPath,
+            bytes: &[u8],
+            name: &QualifiedName,
+        ) -> Option<Result<Inside, NotOpened>> {
+            let is_word = String::from_utf8_lossy(bytes).contains(self.word);
+            // The lock is not held while it waits, or the second one would wait for it too.
+            let let_go = is_word.then(|| self.let_go.lock().unwrap().take());
+            if let Some(let_go) = let_go.flatten() {
+                self.reached.send(()).unwrap();
+                let_go.recv_timeout(LIMIT).unwrap();
+            }
+            Some(Ok(called(name.as_str())))
+        }
+    }
+
+    /// A File of 2 MB, and another. In the next Commit the large one is still there.
+    #[test]
+    fn everything_else_answers_and_the_answer_is_of_the_pull_request_that_it_was_asked_of() {
+        let large = format!("fn f() {{ held(); }}\n// {}\n", "-".repeat(1_990_000));
+        let files = |more: &str| {
+            [("large.rs", large.as_str()), ("small.rs", more)]
+                .map(|(at, text)| FixtureFile::file(at, text))
+        };
+        let (mut fixture, ends) = change(&[], &[("large.rs", &large), ("small.rs", "fn g() {}\n")]);
+        let next = fixture.commit(&[&ends.head], "next", &files("fn g() { 2 }\n"));
+        let next = next.unwrap();
+        let ((reached, is_reached), (let_go, is_let_go)) = (channel(), channel());
+        let opener = Held {
+            word: "held",
+            reached,
+            let_go: Mutex::new(Some(is_let_go)),
+        };
+        let world = World::with(&fixture, &ends.head, opener);
+        let service = &world.service;
+        let answer = thread::scope(|scope| {
+            // Dropped if this fails, so that the other thread ends.
+            let let_go: Sender<()> = let_go;
+            let opening = scope.spawn(|| service.inside(&id("large.rs", "f")));
+            is_reached.recv_timeout(LIMIT).unwrap();
+
+            assert_eq!(service.pull_request().unwrap().id(), &ends);
+            let diff = service.diff(StepNumber::FIRST, &BTreeSet::new(), Extent::Context);
+            assert_eq!(diff.unwrap().files.len(), 2);
+            assert_eq!(service.world().unwrap().pull_request, ends);
+            world.whole("small.rs", "g");
+            // The same one, asked for a second time.
+            world.whole("large.rs", "f");
+            service.open_pull_request(&next).unwrap();
+            assert!(!opening.is_finished());
+            let_go.send(()).unwrap();
+            opening.join().unwrap().unwrap()
+        });
+        assert_eq!(answer.pull_request, ends);
+        // All of this one is new, and in the next Pull request it didn't change.
+        let changes = |function: &OpenedFunction| match function {
+            OpenedFunction::Whole(inside) => steps(&inside.list),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(changes(&answer.function), [one(Change::OnlyHead, "f")]);
+        assert_eq!(world.steps("large.rs", "f"), [one(Change::Same, "f")]);
+    }
+}
+
+mod the_log {
+    use super::*;
+
+    /// The lines that this test has written since then, without the time each took.
+    fn since(before: usize) -> Vec<String> {
+        let lines = heard();
+        let lines = lines[before..].iter().map(|line| {
+            let (start, rest) = line.split_once(" ms=").unwrap();
+            let rest = rest.trim_start_matches(|digit: char| digit.is_ascii_digit());
+            assert!(rest.starts_with(' '), "{line}");
+            format!("{start}{rest}")
+        });
+        lines.collect()
+    }
+
+    #[test]
+    fn each_opening_has_one_line_with_the_steps_in_each_commit_and_how_it_went() {
+        listen();
+        let base = "fn f() { a(); b(); }\nfn went() { a(); }\ntrait T { fn g(); fn h(); }\n";
+        let head = "fn f() { a(); b(); c(); }\ntrait T { fn g() { a(); } fn h(); }\n// more\n";
+        let (fixture, ends) = change(&[("a.rs", base)], &[("a.rs", head)]);
+        let world = World::at(&fixture, &ends.head);
+        let before = heard().len();
+        for name in ["f", "went", "T::g", "T::h"] {
+            world.open("a.rs", name).unwrap();
+        }
+        let line = |name: &str, rest: &str| {
+            format!("INFO a Function function=\"function:a.rs//{name}\" {rest}")
+        };
+        let expected = [
+            line("f", "base_steps=2 head_steps=3 outcome=opened"),
+            line("went", "base_steps=1 head_steps=0 outcome=opened"),
+            line("T::g", "base_steps=0 head_steps=1 outcome=opened in part"),
+            line("T::h", "base_steps=0 head_steps=0 outcome=refused"),
+        ];
+        assert_eq!(since(before), expected);
+
+        // These are kept, so nothing is opened.
+        let before = heard().len();
+        world.open("a.rs", "f").unwrap();
+        world.open("a.rs", "T::h").unwrap();
+        assert_eq!(since(before), [] as [String; 0]);
+
+        world.open("a.rs", "x").unwrap_err();
+        let reason = r#"reason="neither Commit has a Function \"function:a.rs//x\"""#;
+        let failed = line("x", &format!("outcome=failed {reason}"));
+        assert_eq!(since(before), [failed]);
+
+        world.service.open_repository(fixture.folder()).unwrap();
+        let before = heard().len();
+        world.open("a.rs", "f").unwrap_err();
+        assert_eq!(since(before), [] as [String; 0]);
+    }
+
+    #[test]
+    fn it_says_how_long_the_opening_took() {
+        struct Slow;
+
+        impl Opener for Slow {
+            fn open(
+                &self,
+                _: &RepoPath,
+                _: &[u8],
+                name: &QualifiedName,
+            ) -> Option<Result<Inside, NotOpened>> {
+                thread::sleep(Duration::from_millis(50));
+                Some(Ok(called(name.as_str())))
+            }
+        }
+
+        listen();
+        let (fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
+        let world = World::with(&fixture, &ends.head, Slow);
+        world.whole("a.rs", "f");
+        let line = heard().pop().unwrap();
+        let ms = line.split_once(" ms=").unwrap().1.split_once(' ').unwrap();
+        assert!(ms.0.parse::<u64>().unwrap() >= 50, "{line}");
     }
 }
 
@@ -613,6 +1305,28 @@ mod security {
         world.open("a.rs", "h").unwrap_err();
         assert!(fixture.contents().unwrap() == before);
     }
+
+    #[test]
+    fn given_a_path_with_a_line_break_and_words_in_source_then_the_log_has_whole_lines_without_them()
+     {
+        listen();
+        let path = "a \"b\"\nINFO c.rs";
+        let text =
+            "/// secret\nfn f(secret: u8) -> u8 { secret(secret); if secret { secret() } }\n";
+        let (fixture, ends) = change(&[], &[(path, text)]);
+        let world = World::at(&fixture, &ends.head);
+        let before = heard().len();
+        assert_eq!(world.whole(path, "f").list.steps.len(), 2);
+        let unknown = world.open(path, "g").unwrap_err();
+        let quoted = r#"neither Commit has a Function "function:a \"b\"\nINFO c.rs//g""#;
+        assert_eq!(unknown.to_string(), quoted);
+        let lines = heard().split_off(before);
+        assert_eq!(lines.len(), 2);
+        for line in lines {
+            assert!(line.contains(r#"a \"b\"\nINFO c.rs//"#), "{line}");
+            assert!(!line.contains('\n') && !line.contains("secret"), "{line}");
+        }
+    }
 }
 
 /// Has this for a File with a 1 in it, and that for any other.
@@ -635,7 +1349,7 @@ proptest! {
 
     /// With what is used, which no Indexer gives yet.
     #[test]
-    fn whatever_the_opener_gives_the_answer_is_the_two_compared(
+    fn whatever_the_opener_gives_the_answer_is_the_two_compared_and_placed(
         base in any_inside(),
         head in any_inside(),
     ) {
@@ -646,6 +1360,53 @@ proptest! {
             &[("a.rs", "fn f() { 2 }\n")],
         );
         let world = World::with(&fixture, &ends.head, Two(base.clone(), head.clone()));
-        prop_assert_eq!(world.whole("a.rs", "f"), compare(Sides::Both { base, head }));
+        prop_assert_eq!(world.whole("a.rs", "f"), in_place(Sides::Both { base, head }));
     }
+}
+
+/// Keeps every log line of this run, written on one line as a logger would, and who wrote it.
+struct Lines(Mutex<Vec<(ThreadId, String)>>);
+
+static LINES: Lines = Lines(Mutex::new(Vec::new()));
+
+impl log::Log for Lines {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record) {
+        struct Fields(String);
+        impl<'a> log::kv::VisitSource<'a> for Fields {
+            fn visit_pair(
+                &mut self,
+                key: log::kv::Key<'a>,
+                value: log::kv::Value<'a>,
+            ) -> Result<(), log::kv::Error> {
+                self.0 += &format!(" {key}={value}");
+                Ok(())
+            }
+        }
+        let mut line = Fields(format!("{} {}", record.level(), record.args()));
+        record.key_values().visit(&mut line).unwrap();
+        let line = (thread::current().id(), line.0);
+        self.0.lock().unwrap().push(line);
+    }
+
+    fn flush(&self) {}
+}
+
+/// Has to be called before what is to be heard.
+fn listen() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        log::set_logger(&LINES).unwrap();
+        log::set_max_level(log::LevelFilter::Trace);
+    });
+}
+
+/// What this very test has written. Each test has a thread of its own.
+fn heard() -> Vec<String> {
+    let (all, own) = (LINES.0.lock().unwrap(), thread::current().id());
+    let own = all.iter().filter(|(thread, _)| *thread == own);
+    own.map(|(_, line)| line.clone()).collect()
 }

@@ -51,6 +51,9 @@ pub const REMOVED: Color32 = Color32::from_rgb(0xFB, 0xE3, 0xDF);
 /// The text of a removed line.
 pub const REMOVED_TEXT: Color32 = Color32::from_rgb(0x8A, 0x1C, 0x0E);
 
+/// Behind the lines of the note that you are at, whose letters and bar have the colour of text.
+pub const LIT: Color32 = Color32::from_rgb(0xFF, 0xF1, 0xB8);
+
 /// The page of a File.
 pub const FILE: Color32 = Color32::from_rgb(0xD6, 0xE0, 0xEC);
 /// Its folded corner.

@@ -8,7 +8,7 @@ use core_rules::change::lines::{
 };
 use core_rules::steps::StepNumber;
 use core_rules::walk::{Command, EventTime};
-use service::api::queries::{FileDiff, FileLines, StepDiff};
+use service::api::queries::{FileDiff, FileLines, LinesPlace, StepDiff};
 use service::api::{PullRequestId, PullRequestState};
 
 use super::answers::{Making, path};
@@ -25,6 +25,15 @@ impl Making {
         assert_eq!(state.id(), &wanted.of);
         let steps = state.opened.steps.as_slice();
         let step = &steps[wanted.step.get() as usize - 1];
+        let (AskedLines::ByChange { annotated } | AskedLines::WholeFile { annotated, .. }) =
+            &wanted.lines;
+        let mut places: Vec<_> = annotated
+            .iter()
+            .map(|lines| LinesPlace {
+                file: lines.file_in(step.files()),
+                change: None,
+            })
+            .collect();
         let files = step.files().iter().map(|file| {
             let change = file.change();
             let made = self
@@ -40,11 +49,13 @@ impl Making {
                     };
                     let (base, head) = (text('+'), text('-'));
                     let (base, head) = (base.as_bytes(), head.as_bytes());
+                    let by = diff_lines_by_change(file, base, head, annotated).unwrap();
+                    for (place, under) in places.iter_mut().zip(by.under) {
+                        place.change = place.change.take().or(under);
+                    }
                     let runs = match &wanted.lines {
-                        AskedLines::ByChange { annotated } => {
-                            diff_lines_by_change(file, base, head, annotated).map(|by| by.runs)
-                        }
-                        AskedLines::WholeFile { folded } => {
+                        AskedLines::ByChange { .. } => Ok(by.runs),
+                        AskedLines::WholeFile { folded, .. } => {
                             let changes = changes_in(file).into_iter().map(|change| change.id);
                             let own = changes.filter(|id| folded.contains(id)).collect();
                             diff_lines(file, base, head, &own, Extent::WholeFile)
@@ -61,11 +72,12 @@ impl Making {
                 lines,
             }
         });
+        let files = files.collect();
         StepDiff {
             pull_request: state.id().clone(),
             step: step.number(),
-            files: files.collect(),
-            annotated: vec![],
+            files,
+            annotated: places,
         }
     }
 }

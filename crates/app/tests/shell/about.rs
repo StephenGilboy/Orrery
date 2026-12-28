@@ -2,6 +2,8 @@
 //! without Claude (D-127, D-141).
 
 use app::look;
+use core_rules::model::Side;
+use core_rules::walk::AnnotationDraft;
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use service::api::{Command, PullRequestState};
@@ -446,6 +448,28 @@ fn lines_are_joined_in_the_view_and_a_narration_has_its_own() {
 
 mod the_steps_pane {
     use super::*;
+
+    /// The diff has the room of the view then, or nothing of the note would be seen.
+    #[test]
+    fn go_through_the_code_puts_the_view_away() {
+        let narration = Command::SetNarration {
+            step: step(1),
+            text: "What changed".to_owned(),
+            annotations: vec![AnnotationDraft {
+                side: Side::Head,
+                path: "crates/counterpoint/src/calls.rs".to_owned(),
+                first: 470,
+                last: 470,
+                part: None,
+                words: "Here.".to_owned(),
+            }],
+            by: "Claude".to_owned(),
+        };
+        let mut window = with(&after(&described(BODY), narration));
+        assert!(window.is_about());
+        window.click("Go through the code (1)");
+        assert!(!window.is_about());
+    }
 
     #[test]
     fn it_has_no_tiles_and_no_totals_and_the_row_of_the_button_takes_36_of_their_room() {

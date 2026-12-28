@@ -1,0 +1,18 @@
+### D-171 An open Function comes with its places [ENGINEERING 2026-12-28]
+
+**The answer.** Wherever a Function's steps are given, their places are beside them: the list that the Core matched from two Commits, and what `place_inside` makes of that list. So also if one Commit can't be taken apart, since the steps of the other are drawn. A refusal has neither. Both are made once, when the Function is read, and kept together.
+
+**Room that isn't used.** The list of what goes in and the lines on the floor are made without their length being known, and can have room for twice what is in them. The answer gives that back. The other lists, such as those of the left-out calls, the ways and the steps, keep what they have: the numbers below cover it.
+
+**The estimate of D-165** counts the places too, and more for Functions that differ between the two Commits. It is now, for both Commits together:
+- 100 bytes for each byte on the lines of the Function,
+- 2,000 bytes for each step,
+- 36 bytes for each line of what is used, which is its size in the list and on the floor.
+
+Of all the crafted Functions that were measured, in Rust and in TypeScript, none asked for more than 0.98 of that. The heaviest for a byte are 65,600 inputs of one letter that all differ, with 97. The heaviest for a step are conditions within conditions, with 2,300 to 2,600 for each step of six to eight bytes. What an allocator adds by rounding up isn't counted: with it, one shape came to 1.002. The 128 MB and the 64 answers stay.
+
+Amends D-165 in its three numbers. Adds to D-161 and D-164.
+
+*Why:* The window has nothing left to work out, and can't show a list with the places of another. With the old numbers a Function made for it took twice its estimate, so the 128 MB could be 250 MB (FU-0152).
+
+*Way back:* One struct and three numbers in the service. Nothing is stored.

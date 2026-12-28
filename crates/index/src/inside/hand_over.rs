@@ -6,12 +6,13 @@ use std::ops::Range;
 
 use core_rules::inside::{
     Call, CodeText, Column, InnerNumber, InnerStep, Input, Inside, InsideError, InsideParts,
-    NotOpened, Place, Way,
+    NotOpened, Place, Source, Way,
 };
 use core_rules::model::{LineNumber, LineRange};
 use tree_sitter::Node;
 
 use super::chain::{CallName, ChainCall};
+use super::flow::Finder;
 use super::grammar::Grammar;
 use super::steps::{Name, Rule, StepAt, steps};
 use super::texts::Texts;
@@ -44,20 +45,23 @@ pub(super) fn open<G: Grammar>(
         return Err(NotOpened::NotUnderstood);
     }
     let body = of.body.ok_or(NotOpened::NoBody)?;
-    let rule = steps(grammar, body, &of.apart, tokens)?;
+    let takes = of.takes.iter().map(|(pattern, _)| *pattern);
+    let rule = steps(grammar, body, takes, &of.apart, tokens)?;
+    let order = in_order(&rule);
+    let uses = uses(&rule, &order)?;
     let texts = Texts::of(&rule.regions, tokens);
     let parts = Writer {
         tokens,
         texts: &texts,
     }
-    .parts(of, body, rule)
+    .parts(of, body, rule, &order, uses)
     .ok_or(NotOpened::NotUnderstood)?;
     let (first, last) = tokens.rows();
     let lines = lines(first, last).ok_or(NotOpened::NotUnderstood)?;
     Inside::new(lines, parts).map_err(|error| {
         if !matches!(
             error,
-            InsideError::TooManySteps | InsideError::TooDeep { .. }
+            InsideError::TooManySteps | InsideError::TooDeep { .. } | InsideError::TooMuchUsed
         ) {
             // The error has no text from the File in it.
             log::warn!("a Function was taken apart wrongly: {error}");
@@ -74,7 +78,14 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     /// None if there are more lines than can be counted, which no File has that is read.
-    fn parts<G>(&self, of: &Signature, body: Node, rule: Rule<G>) -> Option<InsideParts> {
+    fn parts<G>(
+        &self,
+        of: &Signature,
+        body: Node,
+        rule: Rule<G>,
+        order: &[StepAt],
+        uses: Vec<BTreeSet<Source>>,
+    ) -> Option<InsideParts> {
         let written = |node: Node| self.tokens.written(&node.byte_range());
         let left_out = rule.left_out.iter().map(|call| self.call(call));
         let left_out = left_out.collect::<Option<_>>()?;
@@ -90,14 +101,19 @@ impl Writer<'_> {
             gives: of.gives.map(written),
             left_out,
             text: self.tokens.without_gaps(of.defaults.iter().chain([&body])),
-            steps: self.steps(rule)?,
+            steps: self.steps(rule, order, uses)?,
         })
     }
 
     /// The steps as a tree. A step is written after all that come behind it, so those in it are
-    /// there when it needs them, and nothing here calls itself.
-    fn steps<G>(&self, mut rule: Rule<G>) -> Option<Vec<InnerStep>> {
-        let order = in_order(&rule);
+    /// there when it needs them, and nothing here calls itself. `uses` is in the order of their
+    /// numbers.
+    fn steps<G>(
+        &self,
+        mut rule: Rule<G>,
+        order: &[StepAt],
+        mut uses: Vec<BTreeSet<Source>>,
+    ) -> Option<Vec<InnerStep>> {
         let mut done: Vec<Option<InnerStep>> = rule.steps.iter().map(|_| None).collect();
         let lists = take(&mut rule.lists);
         let of = |list: usize, done: &mut Vec<Option<InnerStep>>| -> Vec<InnerStep> {
@@ -123,7 +139,7 @@ impl Writer<'_> {
                 lines: lines(region.rows.0, region.rows.1)?,
                 may_leave: region.may_leave,
                 calls: calls.collect::<Option<_>>()?,
-                uses: BTreeSet::new(),
+                uses: uses.pop().unwrap_or_default(),
                 ways,
                 inside: of(found.inside, &mut done),
             });
@@ -211,6 +227,36 @@ fn in_order<G>(rule: &Rule<G>) -> Vec<StepAt> {
         next[start..].reverse();
     }
     order
+}
+
+/// What each step uses, in this order, which is that of their numbers.
+fn uses<G: Grammar>(rule: &Rule<G>, order: &[StepAt]) -> Result<Vec<BTreeSet<Source>>, NotOpened> {
+    if !rule.grammar.follows_names() {
+        return Ok(order.iter().map(|_| BTreeSet::new()).collect());
+    }
+    let number = |place: usize| {
+        let number = u32::try_from(place + 1).ok().and_then(InnerNumber::new);
+        number.ok_or(NotOpened::TooManySteps)
+    };
+    // Each step with the last one in it. From the end, so that this is known of those in it.
+    let mut last: Vec<usize> = vec![0; rule.steps.len()];
+    for (place, &at) in order.iter().enumerate().rev() {
+        let step = &rule.steps[at];
+        let lists = step.ways.iter().map(|way| way.steps).chain([step.inside]);
+        let ends = lists.filter_map(|list| rule.lists[list].last().map(|&step| last[step]));
+        last[at] = ends.max().unwrap_or(place);
+    }
+    let first = number(0)?;
+    let mut numbers = vec![first..=first; rule.steps.len()];
+    for (place, &at) in order.iter().enumerate() {
+        numbers[at] = number(place)?..=number(last[at])?;
+    }
+    let mut finder = Finder::new(&rule.flows, &numbers);
+    let of = |&at: &StepAt| {
+        let step = &rule.steps[at];
+        finder.sources(at, step.uses, rule.flows.around(step.later))
+    };
+    order.iter().map(of).collect()
 }
 
 fn line(row: usize) -> Option<LineNumber> {

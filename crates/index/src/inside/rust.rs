@@ -5,7 +5,7 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, CallNode, Callee, Form, Grammar, Link, ListCall, OnAValue, Statement, TokenKind,
+    Answer, CallNode, Callee, Form, Grammar, Guard, Link, ListCall, OnAValue, Statement, TokenKind,
     WayNode, parts,
 };
 use super::hand_over::{Signature, open};
@@ -138,6 +138,7 @@ impl Grammar for Rust {
             | "string_literal"
             | "raw_string_literal"
             | "macro_definition" => Form::Nothing,
+            "identifier" | "self" => Form::Name,
             "block" => block(node),
             "unsafe_block" | "async_block" | "gen_block" | "try_block" | "const_block" => {
                 let inner = parts(node).into_iter().find(|part| part.kind() == "block");
@@ -175,7 +176,12 @@ impl Grammar for Rust {
                 },
                 None => Form::Nothing,
             },
+            "let_condition" => match (field("pattern"), field("value")) {
+                (Some(pattern), Some(value)) => Form::Let { pattern, value },
+                _ => Form::Parts,
+            },
             "closure_expression" => Form::Closure {
+                takes: field("parameters").into_iter().collect(),
                 apart: ["parameters", "return_type"]
                     .into_iter()
                     .filter_map(field)
@@ -209,7 +215,10 @@ impl Grammar for Rust {
                     also: vec![],
                     apart: vec![],
                     ways: vec![
-                        way("yes", field("consequence")),
+                        WayNode {
+                            patterns: with_let(asks),
+                            ..way("yes", field("consequence"))
+                        },
                         way("no", field("alternative").and_then(|no| parts(no).pop())),
                     ],
                 },
@@ -227,6 +236,7 @@ impl Grammar for Rust {
                     goes_through: Some(value),
                     held: vec![],
                     apart: vec![pattern],
+                    patterns: vec![pattern],
                     body: field("body"),
                 },
                 _ => Form::Parts,
@@ -239,6 +249,7 @@ impl Grammar for Rust {
                     goes_through: None,
                     held: vec![condition],
                     apart: vec![],
+                    patterns: with_let(condition),
                     body: field("body"),
                 },
                 None => Form::Parts,
@@ -252,6 +263,7 @@ impl Grammar for Rust {
                     goes_through: None,
                     held: vec![],
                     apart: vec![],
+                    patterns: vec![],
                     body: field("body"),
                 }
             }
@@ -281,6 +293,66 @@ impl Grammar for Rust {
             },
             _ => return None,
         })
+    }
+
+    /// From a condition those that a `let` in it binds, also from the guard in a pattern of a
+    /// `match`.
+    fn names_in<'t>(&self, pattern: Node<'t>) -> Vec<Node<'t>> {
+        let mut names = vec![];
+        let mut waiting = vec![pattern];
+        while let Some(node) = waiting.pop() {
+            match node.kind() {
+                "identifier" | "self" | "shorthand_field_identifier" => names.push(node),
+                "let_condition" | "parameter" => {
+                    waiting.extend(node.child_by_field_name("pattern"));
+                }
+                "let_chain" => {
+                    let conditions = parts(node).into_iter();
+                    waiting.extend(conditions.filter(|it| it.kind() == "let_condition"));
+                }
+                "match_pattern" => {
+                    let guard = node.child_by_field_name("condition");
+                    waiting.extend(parts(node).into_iter().next());
+                    waiting.extend(guard.into_iter().flat_map(with_let));
+                }
+                "tuple_struct_pattern" | "struct_pattern" => {
+                    let called = node.child_by_field_name("type");
+                    let inner = parts(node).into_iter();
+                    waiting.extend(inner.filter(|it| Some(*it) != called));
+                }
+                "tuple_pattern" | "slice_pattern" | "field_pattern" | "captured_pattern"
+                | "ref_pattern" | "mut_pattern" | "reference_pattern" | "or_pattern"
+                | "closure_parameters" => waiting.extend(parts(node)),
+                _ => {}
+            }
+        }
+        names
+    }
+
+    fn is_bound_by_pattern(&self, name: &[u8]) -> bool {
+        let name = String::from_utf8_lossy(name);
+        !name.trim_start_matches('_').starts_with(char::is_uppercase)
+    }
+
+    fn assigned<'t>(&self, left: Node<'t>) -> Vec<Node<'t>> {
+        let mut names = vec![];
+        let mut waiting = vec![left];
+        while let Some(node) = waiting.pop() {
+            match node.kind() {
+                "identifier" => names.push(node),
+                "field_initializer" => waiting.extend(node.child_by_field_name("value")),
+                "struct_expression" => waiting.extend(node.child_by_field_name("body")),
+                "call_expression" => waiting.extend(node.child_by_field_name("arguments")),
+                "tuple_expression"
+                | "array_expression"
+                | "parenthesized_expression"
+                | "field_initializer_list"
+                | "shorthand_field_initializer"
+                | "arguments" => waiting.extend(parts(node)),
+                _ => {}
+            }
+        }
+        names
     }
 
     fn is_range(&self, root: Node) -> bool {
@@ -337,9 +409,9 @@ impl Grammar for Rust {
         )
     }
 
-    fn is_left_alone(parent: &str, child: Node, field: Option<&str>) -> bool {
+    fn is_left_alone<'f>(parent: &str, child: Node, field: impl Fn() -> Option<&'f str>) -> bool {
         match parent {
-            "closure_expression" => field == Some("body"),
+            "closure_expression" => field() == Some("body"),
             "function_item" => true,
             "async_block" | "gen_block" => child.kind() == "block",
             _ => false,
@@ -383,14 +455,19 @@ fn is_apart(kind: &str) -> bool {
         || kind.ends_with("_item")
         || matches!(
             kind,
-            "identifier"
-                | "scoped_identifier"
+            "scoped_identifier"
                 | "generic_function"
                 | "scoped_type_identifier"
                 | "type_arguments"
                 | "closure_parameters"
                 | "use_declaration"
         )
+}
+
+/// The condition if a `let` in it can bind names, and nothing otherwise.
+fn with_let(condition: Node<'_>) -> Vec<Node<'_>> {
+    let has_let = matches!(condition.kind(), "let_condition" | "let_chain");
+    has_let.then_some(condition).into_iter().collect()
 }
 
 fn way<'t>(answer: &'static str, body: Option<Node<'t>>) -> WayNode<'t> {
@@ -405,7 +482,10 @@ fn decide_by_pattern<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
             continue;
         };
         let guard = pattern.child_by_field_name("condition");
-        also.extend(guard);
+        also.extend(guard.map(|condition| Guard {
+            pattern: parts(pattern).into_iter().next(),
+            condition,
+        }));
         apart.extend(
             parts(pattern)
                 .into_iter()
@@ -414,6 +494,7 @@ fn decide_by_pattern<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
         let value = arm.child_by_field_name("value");
         ways.push(WayNode {
             answers: vec![Answer::Written(pattern)],
+            patterns: vec![pattern],
             leaves: value.is_some_and(leaves),
             body: value.into_iter().collect(),
         });

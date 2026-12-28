@@ -16,7 +16,7 @@ use store::state::State;
 
 use crate::folder::DataFolder;
 use crate::open::{OpenError, OpenedPullRequest, open_pull_request};
-use inside::Openers;
+use inside::{Kept, Openers};
 use queries::LastRun;
 
 pub use core_rules::change::lines::{
@@ -72,6 +72,9 @@ struct Turn {
 struct Shown {
     repository: Option<OpenRepository>,
     pull_request: Option<PullRequestState>,
+    /// The Functions of that Pull request that were opened. The next one gets a list of its own, so
+    /// whoever is still opening a Function of this one can't put it there (D-165).
+    functions: Arc<Kept>,
     /// It stays when another Repository opens (D-94).
     last_run: Option<Arc<LastRun>>,
 }

@@ -58,6 +58,14 @@ pub(super) enum Item {
     },
     /// Says why a File has no lines.
     NoLines(usize, NoHunks),
+    /// One of the notes, by its place among them, and whether its lines are here, which it stands
+    /// above then. It has no text here: whoever draws it says how many rows it takes.
+    Note {
+        note: usize,
+        is_shown: bool,
+        /// Whether only its first line is there.
+        is_cut: bool,
+    },
 }
 
 /// One row, and what it has of its item.
@@ -116,6 +124,8 @@ pub(super) struct Rows {
     pub is_by_change: bool,
     /// For each File whether it is folded.
     is_folded: Vec<bool>,
+    /// How many of the items are notes.
+    notes: usize,
 }
 
 impl Rows {
@@ -136,6 +146,7 @@ impl Rows {
             is_windows: diff.files.iter().map(is_windows).collect(),
             is_by_change: shown.is_by_change,
             is_folded: Vec::new(),
+            notes: 0,
         };
         let mut sizes = Sizes::new(measure);
         let mut left = Some(letters);
@@ -310,6 +321,50 @@ impl Rows {
         sizes.wrap(&text, 0, width, &mut self.starts);
     }
 
+    /// Puts notes among the items, in place of those that are there. Of each it takes before which
+    /// item it stands, counted without the notes, and how many rows it has. The first stand first.
+    pub(super) fn put_notes(&mut self, notes: &[(usize, Item, usize)]) {
+        if notes.is_empty() && self.notes == 0 {
+            return;
+        }
+        let more = notes.iter().map(|(.., rows)| rows).sum::<usize>();
+        // A Step can have hundreds of thousands of rows, and to grow by and by takes longer.
+        let room = Vec::with_capacity(self.items.len() + notes.len());
+        let items = std::mem::replace(&mut self.items, room);
+        let room = Vec::with_capacity(self.starts.len() + more);
+        let starts = std::mem::replace(&mut self.starts, room);
+        let arrows = std::mem::take(&mut self.arrows);
+        self.notes = notes.len();
+        let mut notes = notes.iter().peekable();
+        let mut arrows = arrows.into_iter().peekable();
+        let ends = items.iter().skip(1).map(|(first, _)| *first);
+        let ends = ends.chain([starts.len()]);
+        let mut others = 0;
+        for (at, ((first, item), end)) in items.iter().zip(ends).enumerate() {
+            let has_arrow = arrows.next_if_eq(&at).is_some();
+            if matches!(item, Item::Note { .. }) {
+                continue;
+            }
+            while let Some((_, note, rows)) = notes.next_if(|(before, ..)| *before <= others) {
+                self.push_rows(*note, std::iter::repeat_n(0, *rows));
+            }
+            others += 1;
+            if has_arrow {
+                self.arrows.push(self.items.len());
+            }
+            let its = starts.get(*first..end).unwrap_or_default();
+            self.push_rows(*item, its.iter().copied());
+        }
+        for (_, note, rows) in notes {
+            self.push_rows(*note, std::iter::repeat_n(0, *rows));
+        }
+    }
+
+    fn push_rows(&mut self, item: Item, starts: impl Iterator<Item = usize>) {
+        self.items.push((self.starts.len(), item));
+        self.starts.extend(starts);
+    }
+
     /// How many there are.
     pub(super) fn len(&self) -> usize {
         self.starts.len()
@@ -361,8 +416,16 @@ impl Rows {
         self.is_folded.get(file) == Some(&true) && its.iter().any(|change| change.id == *id)
     }
 
-    /// The first row of the first changed line of this change, or its own first row if none is
-    /// shown, or that of the path of its File if it is folded. None if no File has it.
+    /// The first row of the note with this number. None if it isn't there.
+    pub(super) fn of_note(&self, number: usize) -> Option<usize> {
+        let is_it = |item| matches!(item, Item::Note { note, .. } if note == number);
+        let its = self.items.iter().find(|(_, item)| is_it(*item));
+        its.map(|(first, _)| *first)
+    }
+
+    /// The first row of the first changed line of this change with the notes right above it, or its
+    /// own first row if none is shown, or that of the path of its File if it is folded. None if no
+    /// File has it.
     pub(super) fn first_of(&self, diff: &StepDiff, id: &BlockId) -> Option<usize> {
         let mut its = self.items.iter();
         let is_own = |item| change_at(diff, item) == Some(id);
@@ -371,7 +434,16 @@ impl Rows {
         let (own, _) = *own?;
         let line =
             its.find(|(_, item)| line(diff, *item).and_then(|line| line.mark.change()) == Some(id));
-        Some(line.map_or(own, |(line, _)| *line))
+        Some(line.map_or(own, |(line, _)| self.with_notes(*line)))
+    }
+
+    /// The first row of the notes right above the line with this first row, or that row if none
+    /// stands there.
+    fn with_notes(&self, line: usize) -> usize {
+        let above = self.items.partition_point(|(first, _)| *first < line);
+        let above = self.items.get(..above).unwrap_or_default().iter().rev();
+        let notes = above.take_while(|(_, item)| matches!(item, Item::Note { .. }));
+        notes.last().map_or(line, |(first, _)| *first)
     }
 
     /// The first row of the path of the File with this Block, or for one of a Function that of its
@@ -385,7 +457,10 @@ impl Rows {
         let line =
             its.find(|(_, item)| line(diff, *item).and_then(|line| line.mark.change()) == Some(id));
         let is_path = matches!(item, Item::Path(_));
-        Some(line.filter(|_| !is_path).map_or(own, |(line, _)| *line))
+        Some(
+            line.filter(|_| !is_path)
+                .map_or(own, |(line, _)| self.with_notes(*line)),
+        )
     }
 
     /// Those with these numbers, as far as there are any.
@@ -421,7 +496,7 @@ impl Rows {
     /// What an item says, before any character of it is replaced.
     pub(super) fn text<'a>(&self, diff: &'a StepDiff, item: Item) -> Cow<'a, str> {
         match item {
-            Item::Space | Item::Gap => "".into(),
+            Item::Space | Item::Gap | Item::Note { .. } => "".into(),
             Item::NoNewline => words::NO_NEWLINE.into(),
             Item::Unchanged { .. } => words::NO_LINE.into(),
             Item::Path(file) => {

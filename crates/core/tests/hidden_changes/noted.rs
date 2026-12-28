@@ -467,3 +467,55 @@ mod security {
         assert_eq!(long.count(), 100);
     }
 }
+
+/// All changes that some lines are about (D-153, D-167).
+mod which_they_change {
+    use super::*;
+
+    impl File {
+        fn changed(&self, lines: Lines) -> Vec<String> {
+            let changed = lines.changed_in(&self.changed);
+            changed.iter().map(name_of).collect()
+        }
+    }
+
+    #[test]
+    fn it_is_each_with_a_changed_line_of_their_side_among_them() {
+        let file = file(
+            "
+            = a | f.body
+            - x | g.body
+            - y | h.body
+            + b | f.body
+            + c | g.body
+            = d | g.body
+            + e |
+        ",
+        );
+        assert_eq!(file.changed(head(1, 4)), ["f", "g"]);
+        assert_eq!(file.changed(head(2, 2)), ["f"]);
+        assert_eq!(file.changed(head(3, 3)), ["g"]);
+        assert_eq!(file.changed(base(1, 4)), ["g", "h"]);
+        assert_eq!(file.changed(base(2, 2)), ["g"]);
+        assert_eq!(file.changed(head(5, 5)), ["outside"]);
+        assert_eq!(file.changed(head(3, 9)).len(), 2, "past the end");
+        // Unchanged, or not there.
+        for none in [head(1, 1), head(4, 4), base(1, 1), base(4, 4), head(9, 9)] {
+            assert_eq!(file.changed(none), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn a_renamed_file_is_known_by_its_path_on_their_side() {
+        let from = path("src/old.rs");
+        let text = rows("- x | f.body\n+ y | f.body");
+        let file = file_of(FileStatus::Renamed { from }, &text);
+        assert_eq!(file.changed(head(1, 1)), ["f"]);
+        assert_eq!(file.changed(at(Commit::Base, "src/old.rs", 1, 1)), ["f"]);
+        for (side, other) in [(Commit::Base, AT), (Commit::Head, "src/old.rs")] {
+            assert_eq!(file.changed(at(side, other, 1, 1)), Vec::<String>::new());
+        }
+        let deleted = file_of(FileStatus::Deleted, &rows("- a | f.body"));
+        assert_eq!(deleted.changed(head(1, 1)), Vec::<String>::new());
+    }
+}

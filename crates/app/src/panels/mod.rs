@@ -9,8 +9,10 @@ mod choice;
 mod diff;
 pub(crate) mod draw;
 mod explanation;
+mod held;
 pub(crate) mod letters;
 mod marks;
+mod notes;
 mod on_map;
 mod place;
 mod rows;
@@ -24,7 +26,7 @@ use std::sync::Arc;
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
-use service::api::{Command, Lines, PullRequestId, PullRequestState, changes_in};
+use service::api::{Command, Lines, Narration, PullRequestId, PullRequestState, changes_in};
 use service::map::BlockId;
 use service::steps::StepNumber;
 
@@ -33,7 +35,9 @@ use about::About;
 use choice::Choice;
 use diff::Pressed;
 use explanation::Explanation;
+use held::Held;
 use letters::Letters;
+use notes::{Notes, To};
 use on_map::Folded;
 use place::Kept;
 use scroll::Scroll;
@@ -46,6 +50,10 @@ pub trait Ask {
 
     /// Reads the diff of a Step. [`Panes::read`] has to be called with this and with it.
     fn diff(&mut self, wanted: &DiffAsk);
+
+    /// Takes a diff that isn't needed any more. To free it can take longer than a frame, so that is
+    /// for another thread.
+    fn free(&mut self, diff: StepDiff);
 }
 
 /// Which diff the panes ask for. The answer comes back with it, so that one to an earlier choice
@@ -73,6 +81,9 @@ pub enum AskedLines {
     WholeFile {
         /// The changes of the Step that are not marked in it (D-73).
         folded: BTreeSet<BlockId>,
+        /// The lines of the Step's Annotations, in their order. They are there anyway: this asks
+        /// for where they stand (D-167).
+        annotated: Vec<Lines>,
     },
 }
 
@@ -80,14 +91,27 @@ impl AskedLines {
     fn is_by_change(&self) -> bool {
         matches!(self, Self::ByChange { .. })
     }
+
+    fn annotated(&self) -> &[Lines] {
+        match self {
+            Self::ByChange { annotated } | Self::WholeFile { annotated, .. } => annotated,
+        }
+    }
 }
 
 impl DiffAsk {
     /// Whether this is the same but for the lines of the Annotations, which are others. Both are
     /// of the Pull request that the panes are for.
     fn differs_in_annotated(&self, other: &Self) -> bool {
-        let are_by_change = self.lines.is_by_change() && other.lines.is_by_change();
-        self.step == other.step && are_by_change && self.lines != other.lines
+        let are_alike = match (&self.lines, &other.lines) {
+            (AskedLines::ByChange { .. }, AskedLines::ByChange { .. }) => true,
+            (
+                AskedLines::WholeFile { folded, .. },
+                AskedLines::WholeFile { folded: others, .. },
+            ) => folded == others,
+            _ => false,
+        };
+        self.step == other.step && are_alike && self.lines != other.lines
     }
 }
 
@@ -134,6 +158,8 @@ struct StepsPane {
     seen: Option<Command>,
     /// The same as it was when the mouse button went down on it, until it is let go.
     held: Option<Option<Command>>,
+    /// The same for `Go through the code`.
+    through: Option<Held<To>>,
     /// All of it that can have the focus.
     stops: Vec<Id>,
     view: View,
@@ -181,6 +207,9 @@ struct DiffPane {
     /// Those that scroll the diff when it is drawn next.
     keys: Vec<Key>,
     is_whole_file: bool,
+    notes: Notes,
+    /// Where the button of a note leads that the mouse is held down on.
+    held: Option<Held<Option<To>>>,
     stops: Vec<Id>,
 }
 
@@ -190,6 +219,12 @@ enum Target {
     Change(BlockId),
     /// What stands for a thing that you went into on the map (D-111).
     Block(BlockId),
+    /// A note, once the notes that it was pressed at stand beside their lines, or newer ones.
+    Note {
+        to: To,
+        /// What had the focus. If it still has it, the button of the note gets it.
+        focus: Option<Id>,
+    },
 }
 
 /// A move of the Marker that you asked for on the map, until it is seen or refused.
@@ -240,6 +275,31 @@ impl DiffPane {
         asked.differs_in_annotated(wanted).then_some(wanted)
     }
 
+    /// Whether the diff that is there was read for this Step and the lines of this Narration.
+    fn is_read_for(&self, step: StepNumber, narration: Option<&Narration>) -> bool {
+        let Read::Done { wanted, .. } = &self.diff else {
+            return false;
+        };
+        wanted.step == step && *wanted.lines.annotated() == *notes::lines_of(narration)
+    }
+
+    /// The notes are others, or stand elsewhere. The other rows stay.
+    fn put_notes_anew(&mut self) {
+        self.keep_place();
+        if let Some(fitted) = &mut self.rows {
+            fitted.has_its_notes = false;
+        }
+    }
+
+    /// The focus goes from this to that by itself, which doesn't keep a note from getting it.
+    fn focus_goes_to(&mut self, from: Option<Id>, to: Id) {
+        if let Some(Target::Note { focus, .. }) = &mut self.target
+            && *focus == from
+        {
+            *focus = Some(to);
+        }
+    }
+
     /// Takes note of what is at the top, before the rows are others.
     fn keep_place(&mut self) {
         let (Read::Done { diff, .. }, Some(fitted)) = (&self.diff, &self.rows) else {
@@ -271,6 +331,8 @@ impl Panes {
             kept: None,
             keys: Vec::new(),
             is_whole_file: false,
+            notes: Notes::default(),
+            held: None,
             stops: Vec::new(),
         };
         Self {
@@ -332,6 +394,16 @@ impl Panes {
             // The Step can be the one that was drawn, if you left it and came back since then.
             self.diff.rows = None;
             self.diff.scroll.back_to_top();
+            self.diff.notes.leave();
+            held::forget(&mut self.diff.held);
+            held::forget(&mut self.steps.through);
+        }
+        let newest = narration_of(&self.state);
+        if self.diff.notes.follow(newest) {
+            self.diff.put_notes_anew();
+        } else if self.diff.notes.are_elsewhere(newest) && self.diff.is_read_for(marker, newest) {
+            // The lines of those between failed, or you left the Step and came back.
+            self.come_without_lines();
         }
         if let Some(going) = going.filter(|going| going.to == marker) {
             self.select(&going.block);
@@ -469,14 +541,46 @@ impl Panes {
             return answer.ok();
         }
         pane.is_reading = false;
+        // The explanation went back to lines that are there. Those that come now would put notes
+        // in the place of its own that nobody explains with any more.
+        if let Some(shown) = pane.read_again_for()
+            && pane.is_read_for(wanted.step, narration_of(&self.state))
+        {
+            pane.asked = Some(shown.clone());
+            pane.is_put_off = false;
+            return answer.ok();
+        }
         pane.is_due |= std::mem::take(&mut pane.is_put_off);
         if answer.is_err()
             && let Some(shown) = pane.read_again_for()
         {
             pane.asked = Some(shown.clone());
+            self.come_without_lines();
             return None;
         }
         pane.keep_place();
+        let note = pane.kept.as_ref().and_then(Kept::note);
+        if !pane.notes.arrive(note)
+            && let Some(kept) = &mut pane.kept
+        {
+            kept.forget_note();
+        }
+        let answer = match (answer, &mut pane.diff) {
+            // With the whole of each File the lines are the same, wherever the notes stand.
+            (
+                Ok(mut new),
+                Read::Done {
+                    diff,
+                    wanted: shown,
+                },
+            ) if !wanted.lines.is_by_change() && wanted.differs_in_annotated(shown) => {
+                diff.annotated = std::mem::take(&mut new.annotated);
+                *shown = wanted.clone();
+                pane.put_notes_anew();
+                return Some(new);
+            }
+            (answer, _) => answer,
+        };
         pane.rows = None;
         let read = match answer {
             Ok(diff) => Read::Done {
@@ -488,6 +592,29 @@ impl Panes {
         match std::mem::replace(&mut pane.diff, read) {
             Read::Done { diff, .. } => Some(diff),
             Read::Waiting | Read::Failed(_) => None,
+        }
+    }
+
+    /// The notes of the explanation come though their lines can't be read.
+    fn come_without_lines(&mut self) {
+        let walk = &self.state.walkthrough;
+        let pane = &mut self.diff;
+        let mut steps = self.state.opened.steps.as_slice().iter();
+        let step = steps.find(|step| step.number() == walk.marker());
+        let files = step.map_or(&[][..], |step| step.files());
+        pane.put_notes_anew();
+        let Read::Done { diff, wanted } = &pane.diff else {
+            return;
+        };
+        let note = pane.kept.as_ref().and_then(Kept::note);
+        let is_same = pane.notes.come_without_lines(
+            narration_of(&self.state),
+            |lines| lines.file_in(files),
+            (wanted.lines.annotated(), &diff.annotated),
+            note,
+        );
+        if !is_same && let Some(kept) = &mut pane.kept {
+            kept.forget_note();
         }
     }
 
@@ -511,6 +638,65 @@ impl Panes {
         }
         for command in pressed.commands {
             self.send(ask, command);
+        }
+        if let Some(first) = pressed.through {
+            // The description has the room of the diff.
+            if std::mem::take(&mut self.about.is_there) {
+                self.forget_understood();
+            }
+            self.go_to_note(first, ui);
+        }
+        if let Some((from, to)) = pressed.focus_went {
+            self.diff.focus_goes_to(Some(from), to);
+        }
+    }
+
+    fn go_to_note(&mut self, to: To, ui: &Ui) {
+        let focus = ui.memory(|memory| memory.focused());
+        self.diff.target = Some(Target::Note { to, focus });
+        ui.ctx().request_repaint();
+    }
+
+    /// Counts for the last note, if the notes are others.
+    fn count_changes(&mut self) {
+        let pane = &mut self.diff;
+        let Read::Done { diff, wanted } = &pane.diff else {
+            return;
+        };
+        if pane.rows.as_ref().is_none_or(|rows| !rows.has_its_notes) {
+            let is_by_change = wanted.lines.is_by_change();
+            pane.notes
+                .count(diff, is_by_change, changed_in(&self.state));
+        }
+    }
+
+    /// If the notes are there that you want to go to, you are at the one that you pressed for, and
+    /// what it is about is open. If there is none with its number, nothing happens.
+    fn come_to_note(&mut self) {
+        let pane = &mut self.diff;
+        let Some(Target::Note { to, .. }) = pane.target else {
+            return;
+        };
+        let Read::Done { diff, wanted } = &pane.diff else {
+            return;
+        };
+        if pane.is_awaited() || pane.notes.is_there(to) != Some(true) {
+            return;
+        }
+        let changed_in = changed_in(&self.state);
+        let is_by_change = wanted.lines.is_by_change();
+        let its = pane
+            .notes
+            .changes_of(to.note, diff, is_by_change, changed_in);
+        // The name above the diff would be of something else.
+        pane.led_to = None;
+        if pane.notes.go_to(to.note) {
+            pane.put_notes_anew();
+        }
+        if let Some((file, changes)) = its
+            && pane.choice.open_all(&file, &changes)
+        {
+            pane.follow_choice();
         }
     }
 
@@ -577,6 +763,8 @@ impl Panes {
     /// Gives the change that `Next change` or `Previous change` went to, for the map.
     #[must_use]
     pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> Option<BlockId> {
+        self.count_changes();
+        self.come_to_note();
         self.ask_if_due(ask);
         for key in keys(ui, &self.diff.stops) {
             // Before the diff is there, a key would scroll it when it comes.
@@ -618,6 +806,14 @@ impl Panes {
                     went_to = Some(id);
                 }
                 Pressed::WholeFile => pane.is_whole_file = !pane.is_whole_file,
+                Pressed::Go(to) => {
+                    self.go_to_note(to, ui);
+                    continue;
+                }
+                Pressed::Notes => {
+                    pane.notes.is_off = !pane.notes.is_off;
+                    pane.put_notes_anew();
+                }
             }
             pane.is_due = true;
         }
@@ -650,26 +846,24 @@ impl Panes {
         // The lines of another choice stay until there are others, those of another Step don't.
         let is_of_the_step = asked.is_some_and(|asked| asked.step == wanted.step);
         if !is_of_the_step || !matches!(self.diff.diff, Read::Done { .. }) {
-            self.diff.diff = Read::Waiting;
+            if let Read::Done { diff, .. } = std::mem::replace(&mut self.diff.diff, Read::Waiting) {
+                ask.free(diff);
+            }
             self.diff.rows = None;
         }
         self.diff.is_reading = true;
+        self.diff.notes.ask_for(narration_of(&self.state));
         ask.diff(&wanted);
         self.diff.asked = Some(wanted);
     }
 
     fn lines_to_ask_for(&self) -> AskedLines {
+        let annotated = notes::lines_of(narration_of(&self.state));
         if self.diff.is_whole_file {
             let folded = self.diff.choice.folded().clone();
-            return AskedLines::WholeFile { folded };
+            return AskedLines::WholeFile { folded, annotated };
         }
-        let marker = self.state.walkthrough.marker();
-        let step = self.state.walkthrough.step(marker);
-        let narration = step.and_then(|step| step.narration());
-        let annotations = narration.map_or(&[][..], |narration| narration.annotations());
-        AskedLines::ByChange {
-            annotated: annotations.iter().map(|one| one.lines().clone()).collect(),
-        }
+        AskedLines::ByChange { annotated }
     }
 
     /// Goes to another Step if it is a key for that.
@@ -720,6 +914,24 @@ impl Panes {
         let number = number.and_then(StepNumber::new)?;
         self.state.walkthrough.step(number)?;
         Some(Command::MoveMarker(number))
+    }
+}
+
+/// What is said about the current Step.
+fn narration_of(state: &PullRequestState) -> Option<&Narration> {
+    let walk = &state.walkthrough;
+    walk.step(walk.marker()).and_then(|step| step.narration())
+}
+
+/// Gives the changes of a File of the current Step, by its place there, that have a changed line
+/// among some lines.
+fn changed_in(state: &PullRequestState) -> impl Fn(&Lines, usize) -> BTreeSet<BlockId> {
+    let mut steps = state.opened.steps.as_slice().iter();
+    let step = steps.find(|step| step.number() == state.walkthrough.marker());
+    let files = step.map_or(&[][..], |step| step.files());
+    move |lines, file| {
+        let file = files.get(file);
+        file.map_or_else(BTreeSet::new, |file| lines.changed_in(file))
     }
 }
 

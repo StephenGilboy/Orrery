@@ -71,14 +71,14 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 18 | STO-0003 Groups and Tours in the state file | CORE-0014, CORE-0015 and STO-0002 merged | yes |
 | 19 | APP-0017 Files and functions that you can tell apart | APP-0016 merged | yes |
 | 19 | IDX-0006 What each step uses, in Rust | IDX-0005 merged | no |
-| 19 | SVC-0008 Open a Function | SVC-0005, CORE-0011, IDX-0004 and IDX-0005 merged | no |
+| 19 | SVC-0008 Open a Function | SVC-0005, CORE-0011, IDX-0004 and IDX-0005 merged | yes |
 | 19 | SVC-0010 The whole System for the window | CORE-0014, STO-0003 and SVC-0005 merged | yes |
 | 20 | APP-0018 Fold the changes | APP-0017 merged | yes |
 | 20 | APP-0019 The System, Applications, Files and Functions drawn | APP-0012 and SVC-0010 merged | yes |
 | 20 | CORE-0016 Annotations of a Narration | CORE-0015 merged | yes |
 | 20 | IDX-0007 What each step uses, in TypeScript | IDX-0005 and IDX-0006 merged | no |
 | 20 | PLAT-0010 The inside of real Functions on Polyphony | PLAT-0003 and SVC-0008 merged | no |
-| 20 | SVC-0009 An open Function with its places | SVC-0008 and CORE-0012 merged | no |
+| 20 | SVC-0009 An open Function with its places | SVC-0008 and CORE-0012 merged | yes |
 | 21 | APP-0020 Going in and out on the map | APP-0019 and APP-0025 merged | yes |
 | 21 | APP-0025 The zoom in words, and floors with nothing on them | APP-0019 merged | yes |
 | 21 | APP-0026 A click on the map opens what is folded | APP-0018 merged | yes |
@@ -90,7 +90,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 22 | SVC-0012 Annotations over the socket, checked against the Step | STO-0004 and SVC-0004 merged | yes |
 | 23 | APP-0022 The code of the Function you are in | APP-0021 merged | no |
 | 23 | APP-0023 Into a Function in the window | APP-0013 and APP-0021 merged | no |
-| 23 | APP-0027 Notes at the lines of an explanation | APP-0018 and SVC-0012 merged | no |
+| 23 | APP-0027 Notes at the lines of an explanation | APP-0018 and SVC-0012 merged | yes |
 | 23 | MCP-0006 Claude writes Annotations | SVC-0012 and MCP-0003 merged | yes |
 | 24 | APP-0024 A Tour on the map | APP-0022, APP-0023, APP-0028 and SVC-0011 merged | no |
 | 24 | APP-0028 The new map goes along with the code | APP-0022, APP-0023 and APP-0027 merged | no |
