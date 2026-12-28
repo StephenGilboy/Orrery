@@ -137,20 +137,22 @@ struct Signs {
 }
 
 impl Signs {
-    /// Lets rows end behind what opens a bracket and before a capital too. In code there is often
-    /// nothing else in a row that is as short as those of a part.
+    /// Lets rows end behind what opens a bracket and before a capital too, and not within `::`. In
+    /// code there is often nothing else in a row that is as short as those of a part.
     fn end_words_as_code_does(&mut self) {
         let is = |sign: &Sign, of: fn(char) -> bool| sign.text.chars().all(of);
         let ends = self.all.windows(2).map(|pair| match pair {
+            [one, next] if one.text == ":" => next.text != ":",
             [one, next] => {
-                is(one, |c| "(<[{,&|=".contains(c))
+                one.ends_a_word
+                    || is(one, |c| "(<[{,&|=".contains(c))
                     || is(one, char::is_lowercase) && is(next, char::is_uppercase)
             }
             _ => false,
         });
         let ends: Vec<_> = ends.collect();
         for (sign, ends) in self.all.iter_mut().zip(ends) {
-            sign.ends_a_word |= ends;
+            sign.ends_a_word = ends;
         }
     }
 }

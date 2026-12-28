@@ -8,8 +8,8 @@ use service::world::Place;
 use super::below::{SIZE, below};
 use super::hand::Hand;
 use super::in_and_out::claims;
-use super::inside::{SLANTED, SYMBOLS, from, function, made, outline_of, same};
-use super::insides::text;
+use super::inside::{SLANTED, SYMBOLS, from, function, made, outline_of, same, whole};
+use super::insides::{input, text};
 use super::names::{Row, rows};
 use super::uses::{middle, parts, whole_claims};
 use super::*;
@@ -204,6 +204,49 @@ fn a_name_gives_way_in_this_order() {
     assert_eq!(found, expected);
 }
 
+/// By D-147 what is narrower than 40 has a name only if it changed, and then all of it.
+#[test]
+fn a_narrow_part_has_its_whole_name_if_it_changed_and_never_a_cut_one() {
+    let named = |name: &str, changes: bool, size: f64| -> Vec<String> {
+        let base = made(0, &[(Symbol::Cube, name); 6], false);
+        let mut head = base.clone();
+        if changes {
+            for step in &mut head.steps {
+                step.text = text("another");
+            }
+        }
+        let camera = Camera {
+            size,
+            ..on(&claims())
+        };
+        let rows = written(camera, &whole(base, head), Side::Head);
+        rows.into_iter().map(|row| row.text).collect()
+    };
+    // What it uses counts as well.
+    let base = made(1, &[(Symbol::Cube, "f"); 6], false);
+    let mut head = base.clone();
+    head.steps[4].uses = [input(1)].into();
+    let camera = Camera {
+        size: 0.8,
+        ..on(&claims())
+    };
+    let rows = written(camera, &whole(base, head), Side::Head);
+    assert_eq!(rows.iter().filter(|row| row.text == "f").count(), 1);
+    // Each is 8.4 of 100 wide: 33 points, and 49.
+    let long = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz";
+    assert_eq!(named("f", false, 0.8), [""; 0]);
+    assert_eq!(named("f", true, 0.8), ["f"; 6]);
+    assert_eq!(named(long, true, 0.8), [""; 0]);
+    for changes in [false, true] {
+        assert_eq!(named("f", changes, 1.2), ["f"; 6]);
+        let cut = named(long, changes, 1.2);
+        assert!(
+            cut.len() == 6 && cut.iter().all(|it| it.ends_with('…')),
+            "{cut:?}"
+        );
+    }
+}
+
 /// A Function with one step of this name, which gives a value to this one.
 fn one_step(name: &str, bound_to: Option<&str>) -> OpenedFunction {
     let mut parts = made(0, &[(Symbol::Cube, name)], false);
@@ -317,6 +360,8 @@ fn a_name_is_broken_where_code_is() {
         ("ScopeClaimsMade", ["Scope", "Claims", "Made"]),
         ("Result<ScopeOnly", ["Result<", "Scope", "Only"]),
         ("gather(required&&", ["gather(", "required&", "&"]),
+        // Smaller rather than with `:` at the start of a row.
+        ("seventy::one::two", ["seventy::", "one::two", "seventy::"]),
     ] {
         let steps = [(Symbol::Cube, name); 5];
         let rows = written(camera.clone(), &same(made(0, &steps, false)), Side::Head);

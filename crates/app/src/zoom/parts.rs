@@ -243,7 +243,7 @@ impl Inside {
         let mut uses: Vec<_> = uses.collect();
         let from_hidden = placed.lines_from_hidden_inputs(list).into_iter();
         let from_hidden = from_hidden.filter_map(|line| Some((end(line.to)?, line.presence)));
-        let mut from_hidden: Vec<_> = from_hidden.collect();
+        let from_hidden: Vec<_> = from_hidden.collect();
         let gives = placed.gives.iter().zip(&list.gives);
         parts.extend(gives.map(|(placed, gives)| {
             let called = both(gives, |gives| Called {
@@ -259,9 +259,6 @@ impl Inside {
             }
             for used in &mut uses {
                 used.presence = Presence::InBoth;
-            }
-            for (_, presence) in &mut from_hidden {
-                *presence = Presence::InBoth;
             }
         }
         let mut lines = vec![[Lines::default(); 2]; parts.len()];
