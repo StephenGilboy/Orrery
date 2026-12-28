@@ -640,7 +640,13 @@ fn another_step_starts_at_the_top_and_leaves_whole_file_as_it_was() {
     let folded = Default::default();
     assert_eq!(
         (wanted.step.get(), wanted.lines),
-        (2, AskedLines::WholeFile { folded })
+        (
+            2,
+            AskedLines::WholeFile {
+                folded,
+                annotated: vec![],
+            },
+        )
     );
     window.serve_diff(&making);
     assert!(window.is_whole());
@@ -767,6 +773,7 @@ fn whatever_is_folded_or_opened_the_line_at_the_top_stays_or_the_next_one_is_the
         let all = lines_of(&making.answer(&DiffAsk {
             lines: AskedLines::WholeFile {
                 folded: Default::default(),
+                annotated: vec![],
             },
             ..wanted(making.state().id(), 1)
         }));

@@ -403,9 +403,8 @@ mod tests {
             let changes = by_change.files.iter().flat_map(|file| &file.changes);
             let folded: BTreeSet<_> = changes.take(1).map(|change| change.id.clone()).collect();
             let whole = |folded| service.diff(first, folded, Extent::WholeFile).unwrap();
-            let expected = whole(&folded);
-            assert_ne!(expected, whole(&BTreeSet::new()));
-            assert_eq!(read(&AskedLines::WholeFile { folded }), expected);
+            let in_whole = whole(&folded);
+            assert_ne!(in_whole, whole(&BTreeSet::new()));
             // Line 1 is far from any change, and each of them counts.
             let line = |number| Lines {
                 side: Side::Head,
@@ -416,7 +415,19 @@ mod tests {
             let expected = service.diff_by_change(first, &annotated).unwrap();
             assert_eq!(expected.annotated.len(), 2);
             assert!(expected.annotated.iter().all(|one| one.change.is_some()));
-            assert_eq!(read(&AskedLines::ByChange { annotated }), expected);
+            let by_change = AskedLines::ByChange {
+                annotated: annotated.clone(),
+            };
+            assert_eq!(read(&by_change), expected);
+            // The whole File has the same places, and else what it has without them.
+            let whole = |annotated| {
+                let folded = folded.clone();
+                read(&AskedLines::WholeFile { folded, annotated })
+            };
+            assert_eq!(whole(vec![]), in_whole);
+            let with = whole(annotated);
+            assert_eq!(with.annotated, expected.annotated);
+            assert_eq!(with.files, in_whole.files);
         });
     }
 

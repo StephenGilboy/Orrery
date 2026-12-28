@@ -219,29 +219,61 @@ fn what_came_right_before_an_answer_is_asked_for_after_it() {
     assert_eq!(window.asks_for(), [(1, by_change(&[FAR]))]);
 }
 
-/// `Whole file` has every line, so none is read for an Annotation. What you asked for yourself is
-/// waited for, and never waits itself.
+/// `Whole file` has every line, but not where the notes stand. That is read again by the same rules
+/// as by change (D-167). What you asked for yourself is waited for, and never waits itself.
 #[test]
-fn whole_file_is_not_read_again_and_does_not_wait() {
+fn whole_file_is_read_again_for_the_places_alone_and_nobody_waits() {
     let making = two();
     let mut window = window_with(&making);
     window.explain("One", &[FAR]);
     window.asks();
-    let whole = || AskedLines::WholeFile {
+    let whole = |at: &[u32]| AskedLines::WholeFile {
         folded: BTreeSet::new(),
+        annotated: at.iter().map(|first| lines(*first)).collect(),
     };
     window.whole_box().click_accesskit();
     window.harness.run();
-    assert_eq!(window.asks_for(), [(1, whole())]);
+    assert_eq!(window.asks_for(), [(1, whole(&[FAR]))]);
     assert!(window.tells(READING));
-    window.explain("More", &[FAR + 1]);
-    window.serve_diff(&making);
-    window.explain("Still more", &[FAR + 2]);
+    // One at a time, and then the newest.
+    for first in FAR + 1..FAR + 5 {
+        window.explain("More", &[first]);
+    }
     assert_eq!(window.asks_for(), []);
+    window.serve_diff(&making);
+    assert_eq!(window.asks_for(), [(1, whole(&[FAR + 4]))]);
+    assert!(!window.tells(READING));
+    let before = window.lines();
+    window.fail(&window.last_ask());
+    assert_eq!(window.lines(), before);
+    assert_eq!(window.asks_for(), []);
+    window.explain("Still more", &[FAR + 5]);
+    window.asks();
     window.whole_box().click_accesskit();
     window.harness.run();
-    assert_eq!(window.asks_for(), [(1, by_change(&[FAR + 2]))]);
+    assert_eq!(window.asks_for(), [(1, by_change(&[FAR + 5]))]);
     assert!(window.tells(READING));
+}
+
+/// The rows stay as they are, so the answer isn't needed but for its places.
+#[test]
+fn with_whole_file_the_answer_for_other_places_is_given_back() {
+    let making = two();
+    let mut window = window_with(&making);
+    window.explain("One", &[FAR]);
+    window.serve_diff(&making);
+    window.whole(&making);
+    window.explain("Two", &[FAR + 1]);
+    let wanted = window.last_ask();
+    let answer = making.answer(&wanted);
+    let files = answer.files.clone();
+    let panes = &mut window.harness.state_mut().panes;
+    let given = panes.read(&wanted, Ok(answer)).unwrap();
+    assert_eq!(given.files, files);
+    // It counts as read: the same lines are not asked for again.
+    window.asks();
+    window.explain("Three", &[FAR + 1]);
+    assert_eq!(window.asks_for(), []);
 }
 
 /// What you asked for yourself is waited for also if it is what is there.
