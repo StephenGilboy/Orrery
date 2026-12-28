@@ -661,6 +661,40 @@ fn two_thousand_steps_are_taken_and_one_more_is_refused() {
     }
 }
 
+/// 2,000 steps, inside one another and beside each other, that use this many of the `inputs`
+/// together: the last one uses what the others leave.
+fn using(mut lines: u32, inputs: u32) -> InsideParts {
+    let mut steps = vec![InnerStep {
+        inside: many(2..=1000),
+        ..step(1, Symbol::Cube, "f", 50)
+    }];
+    steps.extend(many(1001..=2000));
+    let (first, others) = steps.split_first_mut().unwrap();
+    let all = first.inside.iter_mut().chain(others);
+    for step in all {
+        let here = if step.number.get() == 2000 { lines } else { 40 };
+        step.uses = (1..=here).map(input).collect();
+        lines -= here;
+    }
+    let takes = (0..inputs).map(|_| Input {
+        name: text("a"),
+        written_type: None,
+    });
+    InsideParts {
+        takes: takes.collect(),
+        ..parts(steps)
+    }
+}
+
+#[test]
+fn a_hundred_thousand_lines_of_use_are_taken_and_one_more_is_refused() {
+    let inside = made(using(100_000, 30_000)).unwrap();
+    let lines = inside.in_order().map(|step| step.uses.len());
+    assert_eq!(lines.sum::<usize>(), 100_000);
+    let refused = made(using(100_001, 30_000)).unwrap_err();
+    assert_eq!(refused, InsideError::TooMuchUsed);
+}
+
 /// One step inside the other, or in a way of the other, down to this level. Each is on the line
 /// of its level, or on 99.
 fn nested(depth: u32, in_ways: bool) -> Vec<InnerStep> {
@@ -751,6 +785,10 @@ fn each_refusal_says_where_it_is() {
         ),
         (InsideError::TooManySteps, "there are more than 2000 steps"),
         (
+            InsideError::TooMuchUsed,
+            "the steps have more than 100000 lines of what they use",
+        ),
+        (
             InsideError::TooDeep { line: line(42) },
             "the step on line 42 is more than 32 deep",
         ),
@@ -767,6 +805,7 @@ fn a_function_that_is_too_large_says_so_and_a_mistake_of_an_indexer_is_not_under
     for (error, reason) in [
         (InsideError::TooManySteps, NotOpened::TooManySteps),
         (InsideError::TooDeep { line }, NotOpened::TooDeep),
+        (InsideError::TooMuchUsed, NotOpened::TooMuchUsed),
         (InsideError::EmptyText { line }, NotOpened::NotUnderstood),
         (
             InsideError::WaysWithoutDiamond { line },
@@ -864,6 +903,10 @@ fn each_reason_has_its_words() {
         (
             NotOpened::TooDeep,
             "the Function has steps more than 32 deep",
+        ),
+        (
+            NotOpened::TooMuchUsed,
+            "the Function's steps use more than can be followed",
         ),
     ] {
         assert_eq!(reason.to_string(), words);
