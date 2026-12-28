@@ -19,7 +19,7 @@ pub(crate) fn count(number: u64, of: &str) -> String {
 }
 
 /// How many lines are new and how many are gone, such as `+10 −14`.
-pub(super) fn lines(added: LineCount, removed: LineCount) -> String {
+pub(crate) fn lines(added: LineCount, removed: LineCount) -> String {
     format!("+{} −{}", added.get(), removed.get())
 }
 
@@ -46,18 +46,24 @@ pub(super) const NO_DESCRIPTION: &str = "This pull request has no description.";
 
 /// Under a message that is too long.
 pub(super) fn not_shown(missing: usize) -> String {
-    let mut number = missing.to_string();
-    for at in (1..number.len()).rev() {
-        if (number.len() - at) % 4 == 3 {
-            number.insert(at, ',');
-        }
-    }
+    let number = grouped(missing);
     let (more, are) = if missing == 1 {
         ("", "is")
     } else {
         ("s", "are")
     };
     format!("{number} more character{more} {are} not shown.")
+}
+
+/// The number with a comma before each three digits, such as `12,345`.
+pub(crate) fn grouped(number: usize) -> String {
+    let mut digits = number.to_string();
+    for at in (1..digits.len()).rev() {
+        if (digits.len() - at) % 4 == 3 {
+            digits.insert(at, ',');
+        }
+    }
+    digits
 }
 
 /// On the buttons that lead from the view to the map and the diff.
