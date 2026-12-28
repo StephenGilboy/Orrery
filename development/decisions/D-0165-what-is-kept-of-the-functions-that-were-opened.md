@@ -22,3 +22,5 @@ Adds to D-164. Amends D-120, which had the number of answers as the only limit.
 *Why:* Going back to a Function should cost nothing, and 64 crafted Functions of 2 MB would take over 6 GB. A real one of 1,000 bytes and ten steps in both Commits counts 0.18 MB, so the 64 decide for real code. Counting the memory exactly would need every type of the Core to know its size.
 
 *Way back:* One file in the service, with the four numbers at its top. Nothing is stored.
+
+**Amended by D-171** (2026-12-28): the estimate has 100 bytes for each byte, 2,000 for each step and 36 for each line of what is used, and counts the places too.

@@ -1,5 +1,5 @@
-//! The inside of a Function before and after, read when it is opened and then kept (D-120, D-164,
-//! D-165).
+//! The inside of a Function before and after with everything in its place, read when it is opened
+//! and then kept (D-120, D-164, D-165, D-171).
 
 mod error;
 mod kept;
@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use core_rules::inside::compare;
+use core_rules::inside::{compare, place_inside};
 use core_rules::map::BlockId;
 use core_rules::model::{Function, FunctionId, PullRequestId, Side, Snapshot};
 use core_rules::world::function_in_commits;
@@ -23,16 +23,19 @@ use kept::Size;
 pub(super) use kept::Kept;
 pub(super) use openers::Openers;
 
+// `Place` is where a call stands in its File. Where a thing stands on a floor is in `crate::world`.
 pub use core_rules::inside::{
-    Call, Change, CodeText, Column, Compared, ComparedInside, ComparedStep, ComparedWay, Each,
-    Giver, InnerNumber, Input, Inside, ListedInput, ListedStep, NotOpened, Opener, Place, Sides,
-    StepInCommit, Symbol, Use,
+    Band, BandKind, Call, Change, CodeText, Column, Compared, ComparedInside, ComparedStep,
+    ComparedWay, Each, End, Giver, InnerNumber, Input, Inside, Line, ListedInput, ListedStep,
+    NotOpened, Opener, Place, PlacedInside, PlacedStep, Sheet, Sides, StepFloor, StepInCommit,
+    Symbol, Use,
 };
+pub use core_rules::walk::InnerPath;
 pub use core_rules::world::Presence;
 pub use error::OpenFunctionError;
 
 /// A Function that was opened.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct InsideAnswer {
     /// Of which Pull request.
     pub pull_request: PullRequestId,
@@ -41,16 +44,16 @@ pub struct InsideAnswer {
 }
 
 /// What came of opening a Function in each Commit that has it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum OpenedFunction {
     /// Its steps in each of them. One in a File that isn't text any more in one Commit is only in
     /// the other for Orrery, and its steps look as if they had come or gone.
-    Whole(ComparedInside),
+    Whole(InsideInPlace),
     /// Both have it, and one couldn't be taken apart. The steps are those of the other, and all
     /// say that only this one has them. That doesn't mean that they came or went.
     InPart {
         /// The steps in the other Commit.
-        inside: ComparedInside,
+        inside: InsideInPlace,
         /// The Commit that is missing.
         missing: Side,
         /// Why.
@@ -58,6 +61,15 @@ pub enum OpenedFunction {
     },
     /// Why there are no steps, for each Commit that has the Function.
     Refused(Sides<NotOpened>),
+}
+
+/// What is inside a Function, and where all of it stands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InsideInPlace {
+    /// What there is, with its names, texts and lines, from both Commits together.
+    pub list: ComparedInside,
+    /// Its floors. [`ComparedInside::step_at`] leads from a step here to the same one in the list.
+    pub placed: PlacedInside,
 }
 
 /// A Function that was read just now.
@@ -158,7 +170,7 @@ impl Read {
         let function = OpenedFunction::of(function.map(|(inside, _)| inside));
         let uses = match &function {
             OpenedFunction::Whole(inside) | OpenedFunction::InPart { inside, .. } => {
-                inside.uses.len()
+                inside.list.uses.len()
             }
             OpenedFunction::Refused(_) => 0,
         };
@@ -194,20 +206,32 @@ fn log(id: &BlockId, since: Instant, read: &Result<Read, OpenFunctionError>) {
     }
 }
 
+impl InsideInPlace {
+    /// Two lists that can have room for twice what is in them give it back, since the answer is
+    /// kept (D-171).
+    fn of(function: Sides<Inside>) -> Self {
+        let mut list = compare(function);
+        let mut placed = place_inside(&list);
+        list.takes.shrink_to_fit();
+        placed.lines.shrink_to_fit();
+        Self { list, placed }
+    }
+}
+
 impl OpenedFunction {
     fn of(function: Sides<Result<Inside, NotOpened>>) -> Self {
         let in_part = |inside, missing, reason| Self::InPart {
-            inside: compare(inside),
+            inside: InsideInPlace::of(inside),
             missing,
             reason,
         };
         match function {
-            Sides::Base(Ok(base)) => Self::Whole(compare(Sides::Base(base))),
+            Sides::Base(Ok(base)) => Self::Whole(InsideInPlace::of(Sides::Base(base))),
             Sides::Base(Err(base)) => Self::Refused(Sides::Base(base)),
-            Sides::Head(Ok(head)) => Self::Whole(compare(Sides::Head(head))),
+            Sides::Head(Ok(head)) => Self::Whole(InsideInPlace::of(Sides::Head(head))),
             Sides::Head(Err(head)) => Self::Refused(Sides::Head(head)),
             Sides::Both { base, head } => match (base, head) {
-                (Ok(base), Ok(head)) => Self::Whole(compare(Sides::Both { base, head })),
+                (Ok(base), Ok(head)) => Self::Whole(InsideInPlace::of(Sides::Both { base, head })),
                 (Ok(base), Err(head)) => in_part(Sides::Base(base), Side::Head, head),
                 (Err(base), Ok(head)) => in_part(Sides::Head(head), Side::Base, base),
                 (Err(base), Err(head)) => Self::Refused(Sides::Both { base, head }),
@@ -276,5 +300,31 @@ mod tests {
         assert_eq!(of(in_part), ([2, 0], size(30, 2, 3)));
         let refused = Sides::Head((Err(NotOpened::NoBody), 20));
         assert_eq!(of(refused), ([0, 0], size(20, 0, 0)));
+    }
+
+    /// The numbers are ones that a list which doubles its room goes past.
+    #[test]
+    fn no_list_whose_length_can_be_anything_keeps_room_that_it_does_not_use() {
+        let mut parts = InsideParts {
+            takes: vec![],
+            gives: None,
+            steps: inside(91).steps().to_vec(),
+            left_out: vec![],
+            text: CodeText::new("a"),
+        };
+        let input = |number| Input {
+            name: CodeText::new(&format!("a{number}")),
+            written_type: None,
+        };
+        parts.takes = (0..1_025).map(input).collect();
+        let function = Inside::new(LineRange::new(1, 1).unwrap(), parts).unwrap();
+        let read = Read::of(Sides::Head((Ok(function), 1)));
+        let OpenedFunction::Whole(InsideInPlace { list, placed }) = read.function else {
+            panic!("it opens");
+        };
+        assert_eq!((list.takes.len(), list.takes.capacity()), (1_025, 1_025));
+        assert_eq!((list.uses.len(), list.uses.capacity()), (4_186, 4_186));
+        let lines = &placed.lines;
+        assert_eq!((lines.len(), lines.capacity()), (4_186, 4_186));
     }
 }

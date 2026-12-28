@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use core_rules::inside::Use;
+use core_rules::inside::{Line, Use};
 use core_rules::map::BlockId;
 
 use super::OpenedFunction;
@@ -14,13 +14,16 @@ const MOST: usize = 64;
 /// The most that the kept answers may weigh together, but for the last one.
 const HEAVIEST: u64 = 128_000_000;
 
-/// What an answer may take for each byte of its Function in a Commit. The most found was 73, for a
-/// TypeScript Function with 65,600 inputs of one letter, whose list has room for twice as many.
-const OF_A_BYTE: u64 = 75;
+/// What an answer may take for each byte of its Function in a Commit. The most found was 97, for a
+/// TypeScript Function with 65,600 inputs of one letter that all differ (D-171).
+const OF_A_BYTE: u64 = 100;
 
-/// What it may take for each step in a Commit beside that. The most found was about 1,000, for
-/// steps with next to no text.
-const OF_A_STEP: u64 = 1_500;
+/// What it may take for each step in a Commit beside that. The most found was about 2,000, for
+/// conditions within conditions that all differ.
+const OF_A_STEP: u64 = 2_000;
+
+/// What it takes for each line of what is used: one in the list, and one on the floor.
+const OF_A_USE: u64 = (size_of::<Use>() + size_of::<Line>()) as u64;
 
 /// What an answer is made of, for an estimate of the memory it takes. Each is for both Commits
 /// together.
@@ -36,10 +39,9 @@ pub(super) struct Size {
 impl Size {
     fn weight(self) -> u64 {
         let of = |count: usize, each: u64| (count as u64).saturating_mul(each);
-        let uses = of(self.uses, size_of::<Use>() as u64);
         of(self.bytes, OF_A_BYTE)
             .saturating_add(of(self.steps, OF_A_STEP))
-            .saturating_add(uses)
+            .saturating_add(of(self.uses, OF_A_USE))
     }
 }
 
@@ -93,7 +95,7 @@ impl Kept {
 
 #[cfg(test)]
 mod tests {
-    use core_rules::inside::{NotOpened, Sides};
+    use core_rules::inside::{Compared, Input, NotOpened, Sheet, Sides};
     use core_rules::model::{QualifiedName, RepoPath};
 
     use super::*;
@@ -126,13 +128,21 @@ mod tests {
     }
 
     #[test]
-    fn a_size_weighs_75_a_byte_1500_a_step_and_16_a_line_of_use() {
+    fn a_size_weighs_100_a_byte_2000_a_step_and_36_a_line_of_use() {
         let size = |bytes, steps, uses| Size { bytes, steps, uses };
-        assert_eq!(size(1, 0, 0).weight(), 75);
-        assert_eq!(size(0, 1, 0).weight(), 1_500);
-        assert_eq!(size(0, 0, 1).weight(), 16);
-        assert_eq!(size(100, 10, 3).weight(), 22_548);
+        assert_eq!(size(1, 0, 0).weight(), 100);
+        assert_eq!(size(0, 1, 0).weight(), 2_000);
+        assert_eq!(size(0, 0, 1).weight(), 36);
+        assert_eq!(size(100, 10, 3).weight(), 30_108);
         assert_eq!(size(usize::MAX, 1, 1).weight(), u64::MAX);
+    }
+
+    /// An input of one letter takes a byte and the comma behind it. If these grow, the 100 has to
+    /// be measured again (D-171).
+    #[test]
+    fn what_the_shortest_input_takes_is_what_its_two_bytes_weigh() {
+        let input = size_of::<Compared<Input>>() + size_of::<Sheet>();
+        assert_eq!(input, 192);
     }
 
     #[test]
@@ -149,7 +159,8 @@ mod tests {
 
     #[test]
     fn together_they_weigh_128_million_at_most() {
-        let half = HEAVIEST / 75 / 2;
+        assert_eq!(HEAVIEST, 128_000_000);
+        let half = 640_000;
         let kept = Kept::default();
         keep(&kept, 0, half);
         keep(&kept, 1, half);
@@ -184,7 +195,7 @@ mod tests {
 
         // The one before it doesn't count towards the weight either.
         let kept = Kept::default();
-        let most = HEAVIEST / 75;
+        let most = 1_280_000;
         keep(&kept, 0, 1);
         keep(&kept, 1, most - 1);
         keep(&kept, 2, 0);
