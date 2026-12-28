@@ -3,6 +3,7 @@ id: MCP-0006
 context: mcp
 epic: MCP
 title: Claude writes Annotations
+status: done
 type: security
 wave: 23
 branch: story/MCP-0006-claude-writes-annotations
