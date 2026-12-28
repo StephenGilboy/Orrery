@@ -177,6 +177,16 @@ fn the_name_of_the_manifest_is_the_one_of_the_head() {
     // As the folder has it, it isn't another one.
     let list = PullRequest::new(&[("a", "old")], &[("a", "a")], &files);
     assert_eq!(list.told()[1], "  a +2 -1");
+    // Any difference makes it another one.
+    let list = PullRequest::of(&[("a", "A")], &files);
+    assert_eq!(list.told()[1], "  a [A] +2 -1");
+}
+
+#[test]
+fn the_path_within_a_package_starts_after_its_folder_also_if_that_name_comes_again() {
+    let file = changed("web/src/web/x.rs");
+    let told = PullRequest::of(&[("web", "web")], &[file]).told();
+    assert_eq!(told[3], "      src/web/x.rs changed +2 -1");
 }
 
 #[test]

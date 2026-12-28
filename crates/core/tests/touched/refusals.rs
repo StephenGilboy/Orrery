@@ -56,20 +56,22 @@ fn steps_of_another_diff_are_refused_with_the_first_file_that_differs() {
 
 #[test]
 fn steps_made_with_other_packages_are_refused() {
-    let files = [changed("a/in/x.rs")];
-    let inner = ("a/in", "in");
-    let one = PullRequest::of(&[("a", "a"), inner], &files);
-    let named = PullRequest::of(&[("a", "a"), ("a/in", "other")], &files);
-    // In these the File is in the Package around it, which the Snapshots have too.
-    let around = PullRequest::of(&[("a", "a")], &files);
-    // And in these it is in none that they have.
-    let deeper = PullRequest::of(&[("a", "a"), ("a/in", "in")], &files);
-    for other in [&named, &around] {
-        let answer = touched(&one.base, &one.head, &one.diff, &other.steps);
-        assert_eq!(answer, other_steps("a/in/x.rs"));
+    // A deleted File goes by the Packages of the base, and any other by those of the head.
+    for file in [
+        changed("a/in/x.rs"),
+        deleted("a/in/x.rs", 4),
+        moved("a/in/was.rs", "a/in/x.rs", &[]),
+    ] {
+        let files = [file];
+        let inner = PullRequest::of(&[("a", "a"), ("a/in", "in")], &files);
+        let named = PullRequest::of(&[("a", "a"), ("a/in", "other")], &files);
+        // Here the File is in the Package around it, which all of them have.
+        let around = PullRequest::of(&[("a", "a")], &files);
+        for (one, other) in [(&inner, &named), (&inner, &around), (&around, &inner)] {
+            let answer = touched(&one.base, &one.head, &one.diff, &other.steps);
+            assert_eq!(answer, other_steps("a/in/x.rs"));
+        }
     }
-    let answer = touched(&around.base, &around.head, &around.diff, &deeper.steps);
-    assert_eq!(answer, other_steps("a/in/x.rs"));
 }
 
 #[test]

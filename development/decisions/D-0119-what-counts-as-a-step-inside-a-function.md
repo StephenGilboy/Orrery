@@ -95,3 +95,5 @@ Left out are `required_scope`, `Err`, `name`, `motif` and five `clone`. After #5
 **Amended by D-151** (2026-12-27), for TypeScript only: which bare names with a capital make a call free, and what doesn't end a chain, in “Chains”; that an assignment is a cube, and its one name, in “Operators, assignments and macros”; the ways of a `switch`, when a way leaves, and what a `do` is called; and the calls in the computed name of a method, which are in no place.
 
 **Amended by D-172** (2026-12-28): the cases that “What a step uses” leaves open, and that a value which only names pass on isn't followed when something inside it is changed.
+
+**Amended by D-184** (2026-12-28): a way that leaves says what it leaves: the call, a callback, a loop, a round of it or a block.

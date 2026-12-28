@@ -15,3 +15,5 @@ Adds to D-122, D-137 and D-142.
 *Way back:* One module in the Core. Ids are stored with a Tour from SVC-0011 on; until then nothing is.
 
 **Amended by D-174** (2026-12-28): inputs after the 500th have no place, and lines from them aren't on the floor.
+
+**Amended by D-184** (2026-12-28): a way that leaves says what it leaves.

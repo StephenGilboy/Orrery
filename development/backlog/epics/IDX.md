@@ -24,6 +24,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [IDX-0005](../stories/IDX-0005-steps-in-typescript.md) | The steps inside a TypeScript Function | IDX-0004, IDX-0003 |
 | [IDX-0006](../stories/IDX-0006-what-a-step-uses-in-rust.md) | What each step uses, in Rust | IDX-0005 |
 | [IDX-0007](../stories/IDX-0007-what-a-step-uses-in-typescript.md) | What each step uses, in TypeScript | IDX-0005, IDX-0006 |
+| [IDX-0008](../stories/IDX-0008-where-a-called-function-is.md) | Whether what a step calls is in the same File, only where that is certain (D-186) | CORE-0021 |
 
 ### Milestone 1b: show what it reaches
 
