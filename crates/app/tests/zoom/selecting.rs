@@ -1,6 +1,6 @@
 //! Selecting a part of a Function by hand (D-150, D-174).
 
-use core_rules::inside::{Inside, NotOpened, Sides, Symbol};
+use core_rules::inside::{Inside, InsideParts, NotOpened, Sides, Symbol};
 use egui::epaint::ColorMode;
 use egui::{Event, Key, MouseWheelSource};
 use service::api::inside::OpenedFunction;
@@ -348,9 +348,43 @@ fn a_part_that_cannot_be_seen_any_more_is_not_selected() {
     hand.zoom.show_inside(&functions[0], &both);
     assert!(is_selected(&mut hand));
     hand.zoom.show_inside(&functions[1], &both);
+    // Nothing is on this floor any more, and on that of the File the words are for nobody inside.
+    hand.zoom.look_from(on(&calls()));
+    hand.waits();
+    assert_eq!(hand.types(Key::Space), Pressed::default());
+    hand.zoom.look_from(on(&claims()));
     hand.zoom.show_inside(&id(&claims()), &both);
     assert!(!is_selected(&mut hand));
     let mut hand = on_cube(&both, Side::Head);
     hand.zoom.show_inside(&id(&claims()), &both);
     assert!(!is_selected(&mut hand));
+}
+
+/// The button goes down on what was drawn, and comes up before the map is drawn again.
+#[test]
+fn a_click_while_an_answer_comes_selects_nothing_of_the_old_one() {
+    let in_part = |inside: InsideParts| OpenedFunction::InPart {
+        inside: opened(Sides::Head(Inside::new(generated_lines(), inside).unwrap())),
+        missing: Side::Base,
+        reason: NotOpened::NotUnderstood,
+    };
+    let one = made(0, &[(Symbol::Cube, "a")], false);
+    let two = made(1, &[(Symbol::Cube, "a")], false);
+    let cube = in_row(0, 1, false);
+    let clicked = |change: &dyn Fn(&mut Zoom)| {
+        let mut hand = Hand::on(from(on(&claims()), &in_part(one.clone()), Side::Head), PANE);
+        hand.presses(middle(cube));
+        change(&mut hand.zoom);
+        hand.lets_go(middle(cube));
+        hand.zoom.show_side(Side::Head);
+        hand.waits();
+        selected_of(&hand, &[cube, takes(0, 1)])
+    };
+    assert_eq!(clicked(&|_| {}), Some(0));
+    let anew = in_part(two);
+    assert_eq!(
+        clicked(&|zoom| zoom.show_inside(&id(&claims()), &anew)),
+        None
+    );
+    assert_eq!(clicked(&|zoom| zoom.show_side(Side::Base)), None);
 }

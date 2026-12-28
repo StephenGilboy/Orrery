@@ -360,14 +360,18 @@ impl Zoom {
 
     /// Selects nothing if a part is selected that isn't to be seen: in the Function that was given
     /// anew, in one that isn't kept, or in a Commit that can't be shown.
+    /// Such a part can't be clicked either, before the map is drawn again.
     fn lets_go_of_a_part(&mut self, anew: Option<&BlockId>) {
-        if let Some(Spot::Part(function, _)) = &self.selected {
-            let inside = self.insides.get(function);
-            let is_seen = inside.is_some_and(|inside| !inside.is_missing(self.side));
-            if anew == Some(function) || !is_seen {
-                self.selected = None;
+        let (insides, side) = (&self.insides, self.side);
+        let is_seen = |spot: &Spot| match spot {
+            Spot::Thing(_) => true,
+            Spot::Part(function, _) => {
+                let inside = insides.get(function);
+                anew != Some(function) && inside.is_some_and(|inside| !inside.is_missing(side))
             }
-        }
+        };
+        self.hits.retain(|hit| is_seen(&hit.of));
+        self.selected.take_if(|spot| !is_seen(spot));
     }
 
     /// Where everything on this floor stands, in the order of the World or of the code.
