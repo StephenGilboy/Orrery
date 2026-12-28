@@ -16,7 +16,7 @@ paths:
   - "crates/core/tests/**"
   - "development/design/**"
 depends_on: [APP-0023]
-decisions: [D-10, D-121, D-138, D-158, D-160, D-174, D-175]
+decisions: [D-10, D-121, D-138, D-158, D-160, D-174, D-175, D-176, D-177]
 blocked_by_oq: []
 acceptance:
   - "Going into a Function of the current Step that changed while nothing drawn of it differs shows its changed lines in the pane beside it; for one of another Step a button beside the words leads to that Step and to those lines"
