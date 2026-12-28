@@ -33,11 +33,11 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [CORE-0014](../stories/CORE-0014-the-system-in-place.md) | Every Application, File and Function has one place | CORE-0013, CORE-0008 |
 | [CORE-0015](../stories/CORE-0015-views-and-tours.md) | What Claude may show on the map, and a Tour of it | CORE-0004 |
 | [CORE-0016](../stories/CORE-0016-annotations.md) | A few lines with words of their own, as part of a Narration | CORE-0015 |
-| [CORE-0017](../stories/CORE-0017-questions-about-lines.md) | What you ask about lines, and what is answered. Comes after Zoom 1 (D-155) | CORE-0016, IDX-0007, MCP-0005, PLAT-0010 |
+| [CORE-0017](../stories/CORE-0017-questions-about-lines.md) | What you ask about lines, and what is answered. Comes after Zoom 1 (D-155) | CORE-0016, IDX-0007, PLAT-0010, APP-0022, APP-0028, MCP-0008, MCP-0009 |
 | [CORE-0018](../stories/CORE-0018-an-explanation-newer-than-your-mark.md) | An explanation set after your mark says so, and the mark stays (D-156) | CORE-0016, APP-0018 |
 | [CORE-0019](../stories/CORE-0019-what-a-pull-request-touched.md) | Every Package, and in those that were touched the Files and Functions (D-181) | CORE-0003 |
 | [CORE-0020](../stories/CORE-0020-what-a-new-function-comes-from.md) | A new Function that was moved or copied is known as such, within a File (D-183) | CORE-0006, CORE-0011 |
-| [CORE-0021](../stories/CORE-0021-following-a-value.md) | Which steps a value goes through, and what each way leaves (D-184) | CORE-0020, IDX-0007, APP-0023 |
+| [CORE-0021](../stories/CORE-0021-following-a-value.md) | Which steps a value goes through, and what each way leaves (D-184) | IDX-0007, APP-0023 |
 | [CORE-0022](../stories/CORE-0022-an-explanation-of-a-function.md) | Claude’s lines for the steps of a Function, at the right step or not at all (D-185, D-186) | IDX-0008, CORE-0016 |
 
 ### Milestone 1b: show what it reaches

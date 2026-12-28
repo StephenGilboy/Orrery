@@ -33,3 +33,5 @@ Where you are is sent to Claude only when it calls `map`, and isn't stored or lo
 *Way back:* The three tools and their messages can go one by one. A stored Tour stays in the state file and is passed over.
 
 **Amended by D-181** (2026-12-28): where a View of the System, an Application or a File is shown is open, since the review window is to have only the map of one Function. The stories for Views and Tours wait for that.
+
+**Amended by D-189** (2026-12-28): Views and Tours are a milestone of their own, after 1b.

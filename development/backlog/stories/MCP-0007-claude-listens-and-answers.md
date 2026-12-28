@@ -4,7 +4,7 @@ context: mcp
 epic: MCP
 title: Claude listens for your questions
 type: security
-wave: 29
+wave: 35
 branch: story/MCP-0007-claude-listens-and-answers
 model_tier: top
 paths:

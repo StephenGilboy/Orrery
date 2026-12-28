@@ -40,7 +40,7 @@ Claude walks you through the change by moving the map, and you can stop, look ar
 A card over the map in `app::zoom`, fed by the newest View and the Tour in the service's state.
 
 ## Notes
-**Not to be started yet.** By D-181 the review window is to have only the map of one Function, and Tours have places outside it. Stephen is asked whether Tours become a milestone of their own, with the map of the System as their place. If so, they are planned anew there.
+**Not to be started yet.** By D-181 the review window is to have only the map of one Function, and Tours have places outside it. Tours are a milestone of their own, after 1b, with the map of the System as their place (D-189). This story is planned anew then.
 
 The card in the trial (https://claude.ai/artifact/BVBMN8dxUYNt29nmzzRGu2) is the look. Until MCP-0005 a Tour comes over the socket from a script of the tests.
 
