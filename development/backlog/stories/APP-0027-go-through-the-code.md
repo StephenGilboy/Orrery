@@ -14,7 +14,8 @@ paths:
   - "crates/app/src/wire/**"
   - "crates/app/tests/**"
   - "crates/core/src/walk/annotation.rs"
-  - "crates/core/tests/annotations.rs"
+  - "crates/core/tests/hidden_changes.rs"
+  - "crates/core/tests/hidden_changes/**"
   - "development/design/**"
 depends_on: [APP-0018, SVC-0012]
 decisions: [D-20, D-95, D-102, D-117, D-126, D-130, D-148, D-153, D-157, D-159, D-167]

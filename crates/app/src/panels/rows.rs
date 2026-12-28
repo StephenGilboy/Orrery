@@ -60,7 +60,12 @@ pub(super) enum Item {
     NoLines(usize, NoHunks),
     /// One of the notes, by its place among them, and whether its lines are here, which it stands
     /// above then. It has no text here: whoever draws it says how many rows it takes.
-    Note { note: usize, is_shown: bool },
+    Note {
+        note: usize,
+        is_shown: bool,
+        /// Whether only its first line is there.
+        is_cut: bool,
+    },
 }
 
 /// One row, and what it has of its item.
@@ -411,8 +416,16 @@ impl Rows {
         self.is_folded.get(file) == Some(&true) && its.iter().any(|change| change.id == *id)
     }
 
-    /// The first row of the first changed line of this change, or its own first row if none is
-    /// shown, or that of the path of its File if it is folded. None if no File has it.
+    /// The first row of the note with this number. None if it isn't there.
+    pub(super) fn of_note(&self, number: usize) -> Option<usize> {
+        let is_it = |item| matches!(item, Item::Note { note, .. } if note == number);
+        let its = self.items.iter().find(|(_, item)| is_it(*item));
+        its.map(|(first, _)| *first)
+    }
+
+    /// The first row of the first changed line of this change with the notes right above it, or its
+    /// own first row if none is shown, or that of the path of its File if it is folded. None if no
+    /// File has it.
     pub(super) fn first_of(&self, diff: &StepDiff, id: &BlockId) -> Option<usize> {
         let mut its = self.items.iter();
         let is_own = |item| change_at(diff, item) == Some(id);
@@ -421,7 +434,16 @@ impl Rows {
         let (own, _) = *own?;
         let line =
             its.find(|(_, item)| line(diff, *item).and_then(|line| line.mark.change()) == Some(id));
-        Some(line.map_or(own, |(line, _)| *line))
+        Some(line.map_or(own, |(line, _)| self.with_notes(*line)))
+    }
+
+    /// The first row of the notes right above the line with this first row, or that row if none
+    /// stands there.
+    fn with_notes(&self, line: usize) -> usize {
+        let above = self.items.partition_point(|(first, _)| *first < line);
+        let above = self.items.get(..above).unwrap_or_default().iter().rev();
+        let notes = above.take_while(|(_, item)| matches!(item, Item::Note { .. }));
+        notes.last().map_or(line, |(first, _)| *first)
     }
 
     /// The first row of the path of the File with this Block, or for one of a Function that of its
@@ -435,7 +457,10 @@ impl Rows {
         let line =
             its.find(|(_, item)| line(diff, *item).and_then(|line| line.mark.change()) == Some(id));
         let is_path = matches!(item, Item::Path(_));
-        Some(line.filter(|_| !is_path).map_or(own, |(line, _)| *line))
+        Some(
+            line.filter(|_| !is_path)
+                .map_or(own, |(line, _)| self.with_notes(*line)),
+        )
     }
 
     /// Those with these numbers, as far as there are any.

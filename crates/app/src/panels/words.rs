@@ -249,6 +249,16 @@ pub(super) const MESSAGE: &str = "Explain the pull request that is open in Orrer
 /// In a note without a line above which it could stand.
 pub(super) const NOT_SHOWN: &str = "Its lines aren't shown here";
 
+/// The buttons of a note: those of the one you are at, and that of any other.
+pub(super) const BACK: &str = "Back";
+pub(super) const NEXT: &str = "Next";
+pub(super) const GO_ON: &str = "Go on from here";
+
+/// Below an explanation with so many notes.
+pub(super) fn go_through(notes: usize) -> String {
+    format!("Go through the code ({notes})")
+}
+
 /// Where the lines of a note are, such as `Line 148` or `Old lines 6 to 8`.
 pub(super) fn lines_at(lines: &Lines) -> String {
     let (first, last) = (lines.range.first().get(), lines.range.last().get());
