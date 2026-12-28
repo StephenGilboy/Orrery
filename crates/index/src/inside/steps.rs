@@ -178,6 +178,10 @@ pub(super) enum Task<'t> {
     EndPath,
     /// The way of a `switch` ends and runs on into the next one.
     RunOn,
+    /// What was read of the innermost `try` ends. Its `catch` is next.
+    Catch,
+    /// The same for its `finally`.
+    Finally,
     /// These names may get a value behind the body of this loop, which is read next.
     MayHave(Vec<Node<'t>>, StepAt),
     /// The code may go on behind that part from here.
@@ -331,6 +335,8 @@ impl<'t, G: Grammar> Rule<'t, G> {
             Task::Name(pattern, to) => self.bind(pattern, to),
             Task::CloseScope => self.names.close_scope(),
             Task::OpenPart(around, labels) => self.open_part(around, &labels),
+            Task::Catch => return self.names.catch(&mut self.flows),
+            Task::Finally => return self.names.finally(&mut self.flows),
             Task::RunOn => return self.names.run_on(&mut self.flows),
             Task::MayHave(names, step) => {
                 for name in names {
@@ -458,6 +464,27 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.apart(node);
             }
             Form::Parts => self.read_parts(parts(node), context, false),
+            Form::Try {
+                body,
+                catch,
+                finally,
+            } => {
+                let context = Context {
+                    purpose: Purpose::Part,
+                    ..context
+                };
+                let read = |it| Task::Read(it, it, context);
+                self.tasks.push(Task::GivenBy(None));
+                self.tasks.push(Task::ClosePart);
+                match finally {
+                    Some(finally) => self.in_order([Task::Finally, read(finally)]),
+                    None => self.tasks.push(Task::EndPath),
+                }
+                if let Some(catch) = catch {
+                    self.in_order([Task::Catch, read(catch)]);
+                }
+                self.in_order([Task::OpenPart(Around::Try, vec![]), read(body)]);
+            }
             Form::These(parts) => self.read_parts(parts, context, false),
             Form::Conditions => self.read_parts(parts(node), context, true),
             Form::Only(part) => self.tasks.push(Task::Read(part, part, context)),
@@ -830,7 +857,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
     fn assign(&mut self, names: Vec<Node>, to: FlowAt) {
         for name in names {
             let name = self.tokens.bytes(&name.byte_range());
-            self.names.assign(name, to);
+            self.names.assign(&mut self.flows, name, to);
         }
     }
 

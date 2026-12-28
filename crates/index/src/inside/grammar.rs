@@ -110,6 +110,12 @@ pub(super) enum Form<'t> {
     These(Vec<Node<'t>>),
     /// The same, but each part runs only if the ones before it say so.
     Conditions,
+    /// `try { … } catch { … } finally { … }`, with one of the last two at least.
+    Try {
+        body: Node<'t>,
+        catch: Option<Node<'t>>,
+        finally: Option<Node<'t>>,
+    },
     /// A name that stands for its value.
     Name,
     /// It doesn't run with the Function: a Type, a pattern, an item. Its calls are listed.
@@ -241,7 +247,7 @@ pub(super) enum Leap<L> {
     Continue(Option<L>),
     /// Behind the closure, or what is like one, or the Function.
     Return,
-    /// Nowhere.
+    /// Nowhere, but for the `try` around, which may stop anywhere.
     Throw,
 }
 
