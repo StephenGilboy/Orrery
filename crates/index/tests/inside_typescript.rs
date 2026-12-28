@@ -3658,6 +3658,8 @@ mod what_a_step_uses {
             ("try { x = f(1); } catch { x = g(1); }", "z, f, g"),
             ("try { x = f(1); } finally { x = g(1); }", "z, f, g"),
             ("try { } finally { x = f(1); }", "z, f"),
+            ("try { x = f(1); return; } finally { }", "z, f"),
+            ("try { x = f(1); return; } catch { return; }", "z, f"),
             ("", "z"),
         ] {
             let from = from.replace("if", "(x = b)");
@@ -3728,6 +3730,10 @@ mod what_a_step_uses {
         behind(
             "for (;;) { try { if (a) break; x = f(1); } catch { } }",
             "z, f",
+        );
+        behind(
+            "for (;;) { try { if (b) x = f(1); q(1); } catch { break; } x = g(1); }",
+            "z, f, g",
         );
         last(
             "let e; for (const y of xs) { try { return f(y); } catch (err) { e = g(err); } } \
@@ -5489,6 +5495,8 @@ mod security {
             ("try {} finally {", "z = [x];", "}"),
             ("try { var y = x;", "", "} finally { y }"),
             ("try {} finally { var y = x;", "", "}"),
+            ("try {} finally { let y = x;", "", "}"),
+            ("try { let y = x;", "", "} finally {}"),
             ("", "", "try { var y = x; } finally { var y = y; }"),
         ] {
             let few = lines_of_use(&of("", before, within, behind, 40_000));

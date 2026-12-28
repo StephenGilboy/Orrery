@@ -355,11 +355,18 @@ impl<'t> Names<'t> {
 
     /// The `finally` of the innermost part ends. A name has what that gave it, or else what it had
     /// where the `try` or the `catch` came to its end.
-    fn close_finally(&mut self, behind: Behind) {
-        let mut values: BTreeMap<_, _> = behind.values.into_iter().collect();
-        for (bound, _) in &self.changes[behind.changes..] {
-            values.insert(*bound, self.values[*bound]);
+    fn close_finally(&mut self, behind: Behind) -> Result<(), NotOpened> {
+        // What was bound in it means nothing behind it, and many `finally` in each other would hand
+        // it on again and again.
+        let names = self.parts.last().map_or(0, |part| part.names);
+        let own = &self.changes[behind.changes..];
+        self.moves += HANDED_ON * own.len();
+        if self.moves > MOST_MOVES {
+            return Err(NotOpened::TooMuchUsed);
         }
+        let own = own.iter().map(|(bound, _)| *bound).filter(|it| *it < names);
+        let mut values: BTreeMap<_, _> = behind.values.into_iter().collect();
+        values.extend(own.map(|bound| (bound, self.values[bound])));
         let is_reached = self.is_reached && behind.is_reached;
         self.go_back();
         self.is_reached = is_reached;
@@ -368,13 +375,14 @@ impl<'t> Names<'t> {
                 self.change(bound, value);
             }
         }
+        Ok(())
     }
 
     /// The innermost part ends, and its paths come together. What is read next is behind it.
     pub(super) fn close(&mut self, flows: &mut Flows) -> Result<(), NotOpened> {
         let behind = self.parts.last_mut().and_then(|part| part.behind.take());
         if let Some(behind) = behind {
-            self.close_finally(behind);
+            self.close_finally(behind)?;
             return match self.parts.pop() {
                 Some(part) => self.hand_out(flows, part.noted, part.names),
                 None => Ok(()),
