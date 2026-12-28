@@ -64,6 +64,13 @@ impl ComparedStep {
     }
 }
 
+impl ComparedWay {
+    /// Whether it, or a step in it, came, went or changed.
+    pub(in crate::inside) fn differs(&self) -> bool {
+        self.leaves.change() != Change::Same || self.steps.iter().any(ComparedStep::differs)
+    }
+}
+
 /// The list of one level, with all that is inside. It calls itself, and an
 /// [`Inside`](crate::inside::Inside) is never too deep for that. `listed` gives the numbers
 /// and keeps what each step uses.
@@ -86,10 +93,8 @@ fn compare_step(mut sides: Sides<InnerStep>, listed: &mut Listed) -> ComparedSte
     let ways = compare_ways(base, head, listed);
 
     let in_both = matches!(sides, Sides::Both { .. });
-    let any_way = |way: &ComparedWay| {
-        way.leaves.change() != Change::Same || way.steps.iter().any(ComparedStep::differs)
-    };
-    let any_inside = inside.iter().any(ComparedStep::differs) || ways.iter().any(any_way);
+    let any_inside =
+        inside.iter().any(ComparedStep::differs) || ways.iter().any(ComparedWay::differs);
     let step = Compared::new(sides, |base, head| key(base) == key(head));
     ComparedStep {
         number,

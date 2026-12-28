@@ -1,7 +1,7 @@
 ---
 id: FU-0110
 picked_up_by: "CORE-0012"
-status: "open"
+status: "done: CORE-0012 (D-161)"
 ---
 
 A View can name a step inside a Function by the Function's id and an `InnerPath`: one or more numbers from 1, written `3.1` (D-142). CORE-0015 doesn't say what the numbers count, because the matched list of steps isn't there yet.
