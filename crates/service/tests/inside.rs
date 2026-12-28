@@ -638,6 +638,23 @@ mod what_is_kept {
     }
 
     #[test]
+    fn one_with_a_side_that_is_missing_is_kept_too() {
+        let (fixture, ends) = change(&[("a.rs", "fn f() { 1 }\n")], &[("a.rs", "fn f() { 2 }\n")]);
+        let says = Says::new(&[("1", Some(NotOpened::TooDeep))]);
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let in_part = Ok(OpenedFunction::InPart {
+            inside: compare(Sides::Head(called("f"))),
+            missing: Side::Base,
+            reason: NotOpened::TooDeep,
+        });
+        assert_eq!(
+            (world.open("a.rs", "f"), says.count()),
+            (in_part.clone(), 2)
+        );
+        assert_eq!((world.open("a.rs", "f"), says.count()), (in_part, 0));
+    }
+
+    #[test]
     fn a_walk_keeps_it_and_whatever_is_opened_next_forgets_it() {
         let (mut fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
         let files = [
@@ -679,17 +696,17 @@ mod what_is_kept {
         assert_eq!(read_again(&world, &says, &[1]), [1]);
     }
 
-    /// Each counts 25 million for its half a million bytes, so there is room for five.
+    /// Each counts 37.5 million for its half a million bytes, so there is room for three.
     #[test]
     fn of_long_functions_fewer_are_kept_and_the_length_of_the_file_does_not_count() {
         let long = format!("/* {} */", "-".repeat(500_000));
-        for (body, behind, kept) in [(long.as_str(), "", 5), ("", long.as_str(), 7)] {
+        for (body, behind, kept) in [(long.as_str(), "", 3), ("", long.as_str(), 7)] {
             let (fixture, ends) = many(7, body, behind);
             let says = Says::default();
             let world = World::with(&fixture, &ends.head, says.clone());
-            assert_eq!(read_again(&world, &says, &[0, 1, 2, 3, 4]).len(), 5);
-            assert_eq!(read_again(&world, &says, &[0, 1, 2, 3, 4]), NONE);
-            read_again(&world, &says, &[5, 6]);
+            assert_eq!(read_again(&world, &says, &[0, 1, 2]).len(), 3);
+            assert_eq!(read_again(&world, &says, &[0, 1, 2]), NONE);
+            read_again(&world, &says, &[3, 4, 5, 6]);
             let first = 7 - kept;
             let newest: Vec<_> = (first..7).collect();
             assert_eq!(read_again(&world, &says, &newest), NONE);

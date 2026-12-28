@@ -14,9 +14,9 @@ const MOST: usize = 64;
 /// The most that the kept answers may weigh together, but for the last one.
 const HEAVIEST: u64 = 128_000_000;
 
-/// What an answer may take for each byte of its Function in a Commit. The most found was 48, for a
-/// TypeScript Function with 100,000 inputs of one letter.
-const OF_A_BYTE: u64 = 50;
+/// What an answer may take for each byte of its Function in a Commit. The most found was 73, for a
+/// TypeScript Function with 65,600 inputs of one letter, whose list has room for twice as many.
+const OF_A_BYTE: u64 = 75;
 
 /// What it may take for each step in a Commit beside that. The most found was about 1,000, for
 /// steps with next to no text.
@@ -107,10 +107,10 @@ mod tests {
         Arc::new(OpenedFunction::Refused(Sides::Head(NotOpened::NoBody)))
     }
 
-    /// Keeps an answer that weighs so many times 50.
-    fn keep(kept: &Kept, number: usize, fifties: u64) {
+    /// Keeps the answer for a Function of so many bytes.
+    fn keep(kept: &Kept, number: usize, bytes: u64) {
         let size = Size {
-            bytes: fifties as usize,
+            bytes: bytes as usize,
             ..Size::default()
         };
         kept.keep(id(number), answer(), size);
@@ -126,12 +126,12 @@ mod tests {
     }
 
     #[test]
-    fn a_size_weighs_50_a_byte_1500_a_step_and_16_a_line_of_use() {
+    fn a_size_weighs_75_a_byte_1500_a_step_and_16_a_line_of_use() {
         let size = |bytes, steps, uses| Size { bytes, steps, uses };
-        assert_eq!(size(1, 0, 0).weight(), 50);
+        assert_eq!(size(1, 0, 0).weight(), 75);
         assert_eq!(size(0, 1, 0).weight(), 1_500);
         assert_eq!(size(0, 0, 1).weight(), 16);
-        assert_eq!(size(100, 10, 3).weight(), 20_048);
+        assert_eq!(size(100, 10, 3).weight(), 22_548);
         assert_eq!(size(usize::MAX, 1, 1).weight(), u64::MAX);
     }
 
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn together_they_weigh_128_million_at_most() {
-        let half = HEAVIEST / 50 / 2;
+        let half = HEAVIEST / 75 / 2;
         let kept = Kept::default();
         keep(&kept, 0, half);
         keep(&kept, 1, half);
@@ -184,7 +184,7 @@ mod tests {
 
         // The one before it doesn't count towards the weight either.
         let kept = Kept::default();
-        let most = HEAVIEST / 50;
+        let most = HEAVIEST / 75;
         keep(&kept, 0, 1);
         keep(&kept, 1, most - 1);
         keep(&kept, 2, 0);

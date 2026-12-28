@@ -223,7 +223,8 @@ mod tests {
 
     use super::*;
 
-    /// So many steps in a row, of which each uses what goes in and all before it.
+    /// So many steps, of which the first has all others inside. Each uses what goes in and all
+    /// before it.
     fn inside(steps: u32) -> Inside {
         let text = CodeText::new("a");
         let lines = LineRange::new(1, 1).unwrap();
@@ -248,10 +249,12 @@ mod tests {
             name: text.clone(),
             written_type: None,
         };
+        let mut first = step(1);
+        first.inside = (2..=steps).map(step).collect();
         let parts = InsideParts {
             takes: vec![input],
             gives: None,
-            steps: (1..=steps).map(step).collect(),
+            steps: vec![first],
             left_out: vec![],
             text: text.clone(),
         };
