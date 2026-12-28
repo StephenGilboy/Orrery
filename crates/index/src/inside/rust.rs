@@ -146,11 +146,8 @@ impl Grammar for Rust {
             "let_declaration" => match field("pattern") {
                 Some(pattern) => Form::Bind {
                     pattern,
-                    otherwise: field("alternative").map(|body| WayNode {
-                        answer: Answer::Word("else"),
-                        leaves: leaves(body),
-                        body: Some(body),
-                    }),
+                    otherwise: field("alternative")
+                        .map(|body| WayNode::new("else", leaves(body), Some(body))),
                     written_type: field("type"),
                     value: field("value"),
                 },
@@ -165,12 +162,13 @@ impl Grammar for Rust {
                         name: left.start_byte()..sign.end_byte(),
                         right: Some(right),
                         binds: sign.kind() == "=",
+                        when: None,
                     },
                     _ => Form::Parts,
                 }
             }
-            "binary_expression" => Form::Operator,
-            "range_expression" if parts(node).len() == 2 => Form::Operator,
+            "binary_expression" => Form::Operator { when: None },
+            "range_expression" if parts(node).len() == 2 => Form::Operator { when: None },
             "macro_invocation" => match field("macro").and_then(|name| name.next_sibling()) {
                 Some(mark) => Form::Macro {
                     name: mark.end_byte(),
@@ -206,6 +204,7 @@ impl Grammar for Rust {
             | "type_cast_expression" => Form::Chain,
             "if_expression" => match field("condition") {
                 Some(asks) => Form::Decide {
+                    name: None,
                     asks,
                     also: vec![],
                     apart: vec![],
@@ -222,20 +221,24 @@ impl Grammar for Rust {
             },
             "for_expression" => match (field("pattern"), field("value")) {
                 (Some(pattern), Some(value)) => Form::Loop {
-                    word: word(node, "for"),
+                    name: word(node, "for").start_byte()..value.end_byte(),
+                    start: None,
                     header: pattern.start_byte()..value.end_byte(),
-                    goes_through: Some((pattern, value)),
-                    condition: None,
+                    goes_through: Some(value),
+                    held: vec![],
+                    apart: vec![pattern],
                     body: field("body"),
                 },
                 _ => Form::Parts,
             },
             "while_expression" => match field("condition") {
                 Some(condition) => Form::Loop {
-                    word: word(node, "while"),
+                    name: word(node, "while").start_byte()..condition.end_byte(),
+                    start: None,
                     header: condition.byte_range(),
                     goes_through: None,
-                    condition: Some(condition),
+                    held: vec![condition],
+                    apart: vec![],
                     body: field("body"),
                 },
                 None => Form::Parts,
@@ -243,10 +246,12 @@ impl Grammar for Rust {
             "loop_expression" => {
                 let word = word(node, "loop");
                 Form::Loop {
-                    word,
+                    name: word.byte_range(),
+                    start: None,
                     header: word.end_byte()..word.end_byte(),
                     goes_through: None,
-                    condition: None,
+                    held: vec![],
+                    apart: vec![],
                     body: field("body"),
                 }
             }
@@ -389,11 +394,7 @@ fn is_apart(kind: &str) -> bool {
 }
 
 fn way<'t>(answer: &'static str, body: Option<Node<'t>>) -> WayNode<'t> {
-    WayNode {
-        answer: Answer::Word(answer),
-        leaves: body.is_some_and(leaves),
-        body,
-    }
+    WayNode::new(answer, body.is_some_and(leaves), body)
 }
 
 /// A `match`. Without arms it is only its value.
@@ -412,15 +413,16 @@ fn decide_by_pattern<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
         );
         let value = arm.child_by_field_name("value");
         ways.push(WayNode {
-            answer: Answer::Written(pattern),
+            answers: vec![Answer::Written(pattern)],
             leaves: value.is_some_and(leaves),
-            body: value,
+            body: value.into_iter().collect(),
         });
     }
     if ways.is_empty() {
         return Form::Only(asks);
     }
     Form::Decide {
+        name: None,
         asks,
         also,
         apart,

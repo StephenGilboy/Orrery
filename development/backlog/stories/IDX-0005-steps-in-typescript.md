@@ -3,6 +3,7 @@ id: IDX-0005
 context: index
 epic: IDX
 title: The steps inside a TypeScript Function
+status: done
 type: shell
 wave: 18
 branch: story/IDX-0005-steps-in-typescript
