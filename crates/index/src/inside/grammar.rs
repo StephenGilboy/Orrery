@@ -81,15 +81,15 @@ pub(super) trait Grammar {
     /// Whether a node is one token, whatever is in it, such as a string.
     fn is_one_token(kind: &str) -> bool;
 
-    /// Whether `?` and `return` in this child of a node leave only the node, as in a closure or in
-    /// a Function of its own. It takes long to ask for the field where the grammar nests what it
-    /// doesn't show, as in `let a = b && c && d`, so that is asked only where it matters.
+    /// Which body it is, if `?` and `return` in this child of a node leave only the node. It takes
+    /// long to ask for the field where the grammar nests what it doesn't show, as in
+    /// `let a = b && c && d`, so that is asked only where it matters.
     fn is_left_alone<'f>(
         _parent: &str,
         _child: Node,
         _field: impl Fn() -> Option<&'f str>,
-    ) -> bool {
-        false
+    ) -> Option<Alone> {
+        None
     }
 
     /// Whether a token is a piece of loose text, as in JSX. Pieces beside each other are one, and
@@ -251,6 +251,15 @@ pub(super) enum Leap<L> {
     Throw,
 }
 
+/// A body that a `return` in it leaves alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Alone {
+    /// That of a closure or an `async` block.
+    Closure,
+    /// That of a Function of its own, which doesn't run here.
+    Function,
+}
+
 /// How the ways of a decision follow each other.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum DecideKind {
@@ -296,7 +305,11 @@ pub(super) struct Statement<'t> {
 }
 
 impl<'t> WayNode<'t> {
-    pub(super) fn new(answer: &'static str, leaves: bool, body: Option<Node<'t>>) -> Self {
+    pub(super) fn new(
+        answer: &'static str,
+        leaves: Option<Leap<Node<'t>>>,
+        body: Option<Node<'t>>,
+    ) -> Self {
         Self {
             answers: vec![Answer::Word(answer)],
             patterns: vec![],
@@ -324,7 +337,8 @@ pub(super) struct WayNode<'t> {
     pub(super) patterns: Vec<Node<'t>>,
     /// The patterns whose names lead to nothing in it.
     pub(super) names: Vec<Node<'t>>,
-    pub(super) leaves: bool,
+    /// The jump that it ends with.
+    pub(super) leaves: Option<Leap<Node<'t>>>,
     /// One after the other.
     pub(super) body: Vec<Node<'t>>,
 }

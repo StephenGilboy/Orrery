@@ -29,6 +29,25 @@ pub enum Each {
     Loop,
 }
 
+/// Where the code goes on if a step or a way of a decision leaves (D-179, D-184).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Leaves {
+    /// Nowhere in this Function: the call ends.
+    Call,
+    /// Nowhere in the closure or `async` block around it.
+    Callback,
+    /// With the next round of a loop.
+    Round,
+    /// Behind a loop.
+    Loop,
+    /// Behind a `switch`.
+    Switch,
+    /// Behind a block, or another statement, that has a label.
+    Block,
+    /// With the `catch` around it.
+    Catch,
+}
+
 /// One step inside a Function, with the steps inside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InnerStep {
@@ -48,9 +67,9 @@ pub struct InnerStep {
     /// and a `catch`'s the line of that word. A step that stands before it and starts or ends its
     /// text isn't counted, unless there is nothing else in the text (D-125).
     pub lines: LineRange,
-    /// Whether a `?` in it may leave the Function, or for a step inside a closure the closure (D-131,
-    /// 19).
-    pub may_leave: bool,
+    /// What a `?` in it may leave, if it has one: the call, or only a closure or an `async` block. If
+    /// it has both, that is the call (D-179).
+    pub may_leave: Option<Leaves>,
     /// The calls that belong to it, in the order in which they run.
     pub calls: Vec<Call>,
     /// Where the values it uses come from (D-119, D-172). Always empty for TypeScript, until its
@@ -68,8 +87,8 @@ pub struct Way {
     /// The answer that leads here, such as `yes` or a pattern. Never empty. Two ways of one
     /// diamond can have the same, as two arms under different `#[cfg]` do.
     pub answer: CodeText,
-    /// Whether it ends by leaving, as with `return` or `break`.
-    pub leaves: bool,
+    /// What it leaves, if it ends by leaving, as with `return` or `break`.
+    pub leaves: Option<Leaves>,
     /// Its steps, in the order in which they run.
     pub steps: Vec<InnerStep>,
 }

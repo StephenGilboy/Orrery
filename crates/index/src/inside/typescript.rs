@@ -532,11 +532,7 @@ fn in_brackets(node: Node) -> Node {
 
 fn decide<'t>(asks: Node<'t>, yes: Option<Node<'t>>, no: Option<Node<'t>>) -> Form<'t> {
     let way = |answer, body: Option<Node<'t>>| {
-        WayNode::new(
-            answer,
-            body.is_some_and(|body| leaves(&[body], false)),
-            body,
-        )
+        WayNode::new(answer, body.and_then(|body| leaves(&[body], false)), body)
     };
     Form::Decide {
         name: None,
@@ -789,9 +785,9 @@ fn has_its_own_this(kind: &str) -> bool {
     )
 }
 
-/// Whether a way with these statements ends by leaving. A `break` that ends a `case` only says
-/// where that ends.
-fn leaves(statements: &[Node], is_case: bool) -> bool {
+/// The jump that a way with these statements ends with. A `break` that ends a `case` only says where
+/// that ends. A `finally` runs behind its `try`, so its jump counts first (D-179).
+fn leaves<'t>(statements: &[Node<'t>], is_case: bool) -> Option<Leap<Node<'t>>> {
     let is_there = |node: &&Node| {
         let kind = node.kind();
         kind != "empty_statement" && !kind.ends_with("function_declaration")
@@ -804,18 +800,23 @@ fn leaves(statements: &[Node], is_case: bool) -> bool {
         .collect();
     while let Some(node) = last.pop() {
         match node.kind() {
-            "return_statement" | "throw_statement" | "continue_statement" => return true,
-            "break_statement" if !is_case || !parts(node).is_empty() => return true,
+            "return_statement" => return Some(Leap::Return),
+            "throw_statement" => return Some(Leap::Throw),
+            "continue_statement" => return Some(Leap::Continue(parts(node).pop())),
+            "break_statement" => {
+                let label = parts(node).pop();
+                return (label.is_some() || !is_case).then_some(Leap::Break(label));
+            }
             "statement_block" => last.extend(parts(node).iter().rfind(is_there)),
             "try_statement" => {
                 let field = |name| node.child_by_field_name(name);
-                last.extend(field("finalizer").and_then(|it| it.child_by_field_name("body")));
                 last.extend(field("body").filter(|_| field("handler").is_none()));
+                last.extend(field("finalizer").and_then(|it| it.child_by_field_name("body")));
             }
             _ => {}
         }
     }
-    false
+    None
 }
 
 /// `i++`, `--i` or `delete a[b]`: it changes what it stands at.

@@ -394,13 +394,13 @@ impl Names {
         let paler = |colour: Color32| colour.gamma_multiply(it.there as f32);
         let mut name = self.signs(ui, &it.name);
         name.end_words_as_code_does();
-        let more = it.more.map(|more: Also| {
+        let more = it.more.as_ref().map(|more: &Also| {
             let colour = if more.is_change {
                 look::CHANGED_EDGE
             } else {
                 looks::BOUND_TO
             };
-            (self.signs(ui, more.words), paler(colour))
+            (self.signs(ui, &more.words), paler(colour))
         });
         let Rect { min, max } = it.place;
         let width = max.x - min.x;
