@@ -10,6 +10,8 @@ mod answers;
 mod changes;
 #[path = "shell/diagnostics.rs"]
 mod diagnostics;
+#[path = "shell/inside.rs"]
+mod inside;
 #[path = "shell/open.rs"]
 mod open;
 #[path = "shell/opening.rs"]

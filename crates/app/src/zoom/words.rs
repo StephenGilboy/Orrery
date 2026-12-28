@@ -2,13 +2,13 @@
 //! them.
 
 use service::api::StepNumber;
-use service::api::inside::Change;
+use service::api::inside::{Change, Inside as Opened, NotOpened, OpenFunctionError, Sides};
 use service::api::queries::Side;
 use service::map::FunctionEdit;
 use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
 
 use super::names::LETTERS;
-use super::parts::{Inside, Kind as KindOfPart, Part};
+use super::parts::{Inside, Kind as KindOfPart, Part, Steps};
 use super::pins::{Look, Pins};
 use super::things::Stands;
 use crate::look::words::{after_a_name, function};
@@ -34,7 +34,8 @@ pub(super) fn way(
 }
 
 /// What has to be said of a Function with these steps, behind its own words: that nobody knows what
-/// changed, and how much of what goes in isn't shown (D-175).
+/// changed, that something changed which isn't drawn (D-176), and how much of what goes in isn't
+/// shown (D-175).
 fn of_steps(inside: Option<&Inside>, side: Side) -> String {
     let Some(inside) = inside.filter(|inside| !inside.is_missing(side)) else {
         return String::new();
@@ -43,11 +44,14 @@ fn of_steps(inside: Option<&Inside>, side: Side) -> String {
     if inside.is_read_in_part() {
         words += ", only one version can be shown, so changes aren't marked";
     }
+    if inside.hides_a_change {
+        words += ", something that isn't drawn here changed";
+    }
     let shown = inside.inputs_in_place();
     if inside.inputs > shown {
         let [shown, all] = [shown, inside.inputs].map(count);
         words += &format!(", {shown} of {all} inputs shown");
-        if inside.hides_a_change {
+        if inside.hides_a_changed_input {
             words += ", and another one changed";
         }
     }
@@ -257,19 +261,67 @@ pub(super) fn up_to(text: &str, most: usize) -> &str {
 }
 
 /// The line on a floor with nothing on it: that of the System, or the one in this thing. It says
-/// what is drawn and never that there is nothing, since not every language is read (D-112). `inside` has
-/// the steps of a Function, once they are known (D-175).
-pub(super) fn on_empty(floor: Option<Stands<'_>>, inside: Option<&Inside>, side: Side) -> String {
+/// what is drawn and never that there is nothing, since not every language is read (D-112). `steps` is
+/// what is known of those of a Function (D-175, D-176).
+pub(super) fn on_empty(floor: Option<Stands<'_>>, steps: Option<&Steps>, side: Side) -> String {
     match floor {
         None => "Nothing to show".to_owned(),
         Some(stands @ Stands::Group(_)) => not_drawn("files", stands),
         Some(stands @ Stands::File(_)) => not_drawn("functions", stands),
-        Some(Stands::Function(_)) => match inside {
-            None => "Nothing here yet",
-            Some(inside) if inside.is_missing(side) => "The steps in this version can't be shown",
-            Some(_) => "No steps to show here",
+        Some(Stands::Function(_)) => match steps {
+            None => "Nothing here yet".to_owned(),
+            Some(Steps::Awaited) => "Reading the steps".to_owned(),
+            Some(Steps::Known(inside)) => match inside.why_missing(side) {
+                Some(reason) => {
+                    let why = not_opened(reason);
+                    format!("The steps in this version can't be shown. {why}.")
+                }
+                None => "No steps to show here".to_owned(),
+            },
+            Some(Steps::Refused(reasons)) => not_opened(reason_of(reasons, side)),
+            Some(Steps::Failed(error)) => {
+                let why = match error {
+                    OpenFunctionError::NoThread => {
+                        "your computer can't do one more thing at once right now".to_owned()
+                    }
+                    OpenFunctionError::UnknownFunction(_) => {
+                        "neither version has this function".to_owned()
+                    }
+                    OpenFunctionError::NotOpen => "no pull request is open".to_owned(),
+                    OpenFunctionError::Repo(error) => error.to_string(),
+                };
+                format!("The steps can't be read: {why}")
+            }
+        },
+    }
+}
+
+/// The reason in the Commit on this side, or in the other if this one lacks the Function.
+fn reason_of(reasons: &Sides<NotOpened>, side: Side) -> NotOpened {
+    match (reasons, side) {
+        (Sides::Base(reason) | Sides::Head(reason), _)
+        | (Sides::Both { base: reason, .. }, Side::Base)
+        | (Sides::Both { head: reason, .. }, Side::Head) => *reason,
+    }
+}
+
+/// Why a Function has no steps that could be shown (D-176).
+fn not_opened(reason: NotOpened) -> String {
+    match reason {
+        NotOpened::NoSuchFunction => "Orrery can't find this function in its file".to_owned(),
+        NotOpened::NoBody => "This function is only declared, so it has no steps".to_owned(),
+        NotOpened::NotUnderstood => "Orrery can't make sense of this function's code".to_owned(),
+        NotOpened::TooManySteps => {
+            let most = count(Opened::MOST_STEPS);
+            format!("This function has more than {most} steps, which is too many to show")
         }
-        .to_owned(),
+        NotOpened::TooDeep => {
+            let most = Opened::DEEPEST;
+            format!("This function has steps more than {most} deep, which is too deep to show")
+        }
+        NotOpened::TooMuchUsed => {
+            "The steps of this function use more than Orrery can follow".to_owned()
+        }
     }
 }
 

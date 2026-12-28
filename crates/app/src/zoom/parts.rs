@@ -5,11 +5,11 @@
 use std::borrow::Cow;
 
 use service::api::inside::{
-    Change, CodeText, Compared, ComparedStep, Each, End, InsideInPlace, ListedStep, OpenedFunction,
-    PlacedStep, Sheet, StepInCommit, Symbol,
+    Change, CodeText, Compared, ComparedStep, Each, End, InsideInPlace, ListedStep, NotOpened,
+    OpenFunctionError, OpenedFunction, PlacedStep, Sheet, Sides, StepInCommit, Symbol,
 };
 use service::api::queries::Side;
-use service::world::{BlockId, Place, Presence};
+use service::world::{BlockId, Function, Place, Presence};
 
 use super::words::up_to;
 
@@ -192,21 +192,30 @@ pub(super) struct Inside {
     lines: Vec<[Lines; 2]>,
     /// How many inputs there are with those, and whether one of those came, went or changed.
     pub(super) inputs: usize,
+    pub(super) hides_a_changed_input: bool,
+    /// Whether the Function changed and nothing that is drawn says so.
     pub(super) hides_a_change: bool,
-    /// The Commit that couldn't be taken apart, if the other could.
-    missing: Option<Side>,
+    /// The Commit that couldn't be taken apart, if the other could, and why.
+    missing: Option<(Side, NotOpened)>,
+}
+
+impl Steps {
+    pub(super) fn of(function: &Function, opened: &OpenedFunction) -> Self {
+        match opened {
+            OpenedFunction::Whole(inside) => Self::Known(Inside::of(function, inside, None)),
+            OpenedFunction::InPart {
+                inside,
+                missing,
+                reason,
+            } => Self::Known(Inside::of(function, inside, Some((*missing, *reason)))),
+            OpenedFunction::Refused(reasons) => Self::Refused(reasons.clone()),
+        }
+    }
 }
 
 impl Inside {
-    /// None if neither Commit could be taken apart.
-    pub(super) fn of(opened: &OpenedFunction) -> Option<Self> {
-        let (inside, missing) = match opened {
-            OpenedFunction::Whole(inside) => (inside, None),
-            OpenedFunction::InPart {
-                inside, missing, ..
-            } => (inside, Some(*missing)),
-            OpenedFunction::Refused(_) => return None,
-        };
+    /// `missing` is the Commit that couldn't be taken apart, and why.
+    fn of(function: &Function, inside: &InsideInPlace, missing: Option<(Side, NotOpened)>) -> Self {
         let InsideInPlace { list, placed } = inside;
         let takes = placed.takes.iter().zip(&list.takes);
         let takes = takes.map(|(placed, input)| {
@@ -274,20 +283,27 @@ impl Inside {
                 lines[*part][at].from_hidden += usize::from(is_in(*presence, side));
             }
         }
-        Some(Self {
+        Self {
             parts,
             first_step,
             uses,
             lines,
             inputs: list.takes.len(),
-            hides_a_change: missing.is_none() && placed.hides_a_changed_input(list),
+            hides_a_change: missing.is_none() && list.hides_a_change(function),
+            hides_a_changed_input: missing.is_none() && placed.hides_a_changed_input(list),
             missing,
-        })
+        }
     }
 
     /// Whether this Commit can't be shown while the other can.
     pub(super) fn is_missing(&self, side: Side) -> bool {
-        self.missing == Some(side)
+        self.why_missing(side).is_some()
+    }
+
+    /// And why.
+    pub(super) fn why_missing(&self, side: Side) -> Option<NotOpened> {
+        let (missing, reason) = self.missing?;
+        (missing == side).then_some(reason)
     }
 
     /// Whether only one of the two Commits can be shown.
@@ -374,22 +390,59 @@ fn both<T>(it: &Compared<T>, called: impl Fn(&T) -> Called) -> [Option<Called>; 
     [sides.base(), sides.head()].map(|side| side.map(&called))
 }
 
-/// The Functions whose steps are known, the one that was given last at the end.
+/// What is known of the steps of a Function that was gone into.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Steps {
+    /// They were asked for.
+    Awaited,
+    Known(Inside),
+    /// Why there are none, for each Commit that has the Function.
+    Refused(Sides<NotOpened>),
+    /// Why they can't be read this time.
+    Failed(OpenFunctionError),
+}
+
+/// What is known of the Functions that were gone into last, the last one at the end.
 #[derive(Debug, Default)]
-pub(super) struct Insides(Vec<(BlockId, Inside)>);
+pub(super) struct Insides(Vec<(BlockId, Steps)>);
 
 impl Insides {
+    /// Its steps, if they are known.
     pub(super) fn get(&self, function: &BlockId) -> Option<&Inside> {
-        let mut kept = self.0.iter();
-        kept.find_map(|(id, inside)| (id == function).then_some(inside))
+        match self.steps(function)? {
+            Steps::Known(inside) => Some(inside),
+            Steps::Awaited | Steps::Refused(_) | Steps::Failed(_) => None,
+        }
     }
 
-    /// Takes the place of what was there of this Function, or else of the one that was given
+    pub(super) fn steps(&self, function: &BlockId) -> Option<&Steps> {
+        let mut kept = self.0.iter();
+        kept.find_map(|(id, steps)| (id == function).then_some(steps))
+    }
+
+    /// Takes the place of what was there of this Function, or else of the one that was gone into
     /// before all others.
-    pub(super) fn keep(&mut self, function: BlockId, inside: Inside) {
+    pub(super) fn keep(&mut self, function: BlockId, steps: Steps) {
         self.0.retain(|(id, _)| *id != function);
-        self.0.push((function, inside));
+        self.0.push((function, steps));
         let too_many = self.0.len().saturating_sub(KEPT);
         self.0.drain(..too_many);
+    }
+
+    /// Makes this Function the last one that was gone into, and waits for the steps of no other.
+    /// Gives whether nothing is known of it.
+    pub(super) fn lacks(&mut self, function: &BlockId) -> bool {
+        self.0
+            .retain(|(id, steps)| id == function || *steps != Steps::Awaited);
+        let at = self.0.iter().position(|(id, _)| id == function);
+        if let Some(at) = at {
+            let last = self.0.remove(at);
+            self.0.push(last);
+        }
+        at.is_none()
+    }
+
+    pub(super) fn forget(&mut self, function: &BlockId) {
+        self.0.retain(|(id, _)| id != function);
     }
 }

@@ -59,13 +59,22 @@ impl<'a> Way<'a> {
     /// The floor of the deepest thing that has the middle of the pane on its ground and is more
     /// than half open, as all things around it are.
     pub(super) fn here(&self, world: &'a World, pane: &Pane) -> Here<'a> {
+        self.within(world, |lie, place| is_open(lie, pane, place))
+    }
+
+    /// The same, but in things that have only begun to open.
+    pub(super) fn coming(&self, world: &'a World, pane: &Pane) -> Here<'a> {
+        self.within(world, |lie, place| openness(lie.size(pane, place)) > 0.0)
+    }
+
+    fn within(&self, world: &'a World, is_in: impl Fn(Lie, Place) -> bool) -> Here<'a> {
+        let is_it = |lie: Lie, stands: &Stands<'_>| {
+            let place = stands.thing().place;
+            lie.is_over(place) && is_in(lie, place)
+        };
         let (mut lie, mut depth) = (self.system(), Some(0));
         let mut way: Vec<Stands<'a>> = vec![];
         let mut on = on_the_system(world);
-        let is_it = |lie: Lie, stands: &Stands<'_>| {
-            let place = stands.thing().place;
-            lie.is_over(place) && is_open(lie, pane, place)
-        };
         while let Some(next) = on.into_iter().find(|stands| is_it(lie, stands)) {
             (lie, depth) = self.into(lie, depth, next);
             on = next.inside();

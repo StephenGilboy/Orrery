@@ -203,7 +203,10 @@ fn if_one_version_is_missing_it_says_so_and_nothing_is_said_to_have_changed() {
         assert!(line.ends_with(&format!("in this step{said}")), "{line}");
         // And in the other one there is only the line on the empty floor.
         assert_eq!(heard(&opened, missing), [""; 0]);
-        let words = ["You are", "The steps in this version can't be shown"];
+        let words = [
+            "You are",
+            "The steps in this version can't be shown. Orrery can't make sense of this function's code.",
+        ];
         let texts = texts(with(&opened, missing));
         assert_eq!(texts, [WAY, words[1]]);
         let line = below(&mut with(&opened, missing), SIZE).words;
@@ -224,12 +227,14 @@ fn inputs(count: usize, other: usize) -> InsideParts {
 #[test]
 fn it_says_how_many_inputs_are_shown_and_if_another_one_changed() {
     let another = ", and another one changed";
+    // If nothing in there differs, something else must, since the map says that its code changed.
+    let hidden = ", something that isn't drawn here changed";
     for (count, other, said) in [
         (500, 500, String::new()),
-        (501, 0, ", 500 of 501 inputs shown".to_owned()),
+        (501, 0, format!("{hidden}, 500 of 501 inputs shown")),
         (501, 500, ", 500 of 501 inputs shown".to_owned()),
         (501, 501, format!(", 500 of 501 inputs shown{another}")),
-        (65_600, 0, ", 500 of 65,600 inputs shown".to_owned()),
+        (65_600, 0, format!("{hidden}, 500 of 65,600 inputs shown")),
         (
             65_600,
             65_600,

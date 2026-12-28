@@ -10,7 +10,7 @@ use super::answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565};
 use super::changes::{after, step, wanted};
 use super::open::{state_565, with};
 use super::opening::ROW_128;
-use super::window::{PaneAsk, SHOWN, Window, commits};
+use super::window::{Ask, PaneAsk, SHOWN, Window, commits};
 
 /// The two changes of Step 1, each with its first changed line, and their File.
 const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";
@@ -1063,7 +1063,15 @@ mod from_the_diff {
         window.click("polyphony");
         go_on(&mut window, "Next change");
         assert_at(&window, ROUTED, ROUTED_LINE);
-        assert_eq!(window.asked(), []);
+        // Only the steps in there are asked for, each time since none came.
+        let asked = window.asked().into_iter().map(|ask| match ask {
+            Ask::Inside(_, function) => function.to_string(),
+            other => panic!("{other:?}"),
+        });
+        let asked: Vec<_> = asked.collect();
+        let its = |name| format!("function:{CALLS}//{name}");
+        let [call, routed] = [its("claims_for_call"), its("claims_for_routed")];
+        assert_eq!(asked, [&call, &routed, &call, &routed].map(String::as_str));
     }
 
     #[test]

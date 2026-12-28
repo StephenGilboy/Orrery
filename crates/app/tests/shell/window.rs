@@ -15,6 +15,7 @@ use image::RgbaImage;
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::queries::{CommitsError, StepDiff};
 use service::api::{Command, HistoryEntry, Message, PullRequestId, PullRequestState};
+use service::world::BlockId;
 
 use super::answers::without_lines;
 
@@ -38,6 +39,7 @@ pub enum Ask {
     PullRequest(Asked, CommitId),
     LastRun(Asked),
     CallOff,
+    Inside(PullRequestId, BlockId),
 }
 
 /// What its panes asked for.
@@ -101,6 +103,10 @@ impl AskShell for Notes {
 
     fn call_off(&mut self) {
         self.asks.push(Ask::CallOff);
+    }
+
+    fn inside(&mut self, of: &PullRequestId, function: &BlockId) {
+        self.asks.push(Ask::Inside(of.clone(), function.clone()));
     }
 
     fn wants_less_motion(&self) -> bool {

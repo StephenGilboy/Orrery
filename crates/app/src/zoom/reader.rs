@@ -82,7 +82,14 @@ pub(super) fn tell(
     if on.is_empty() && inside.is_none_or(|it| it.parts(told.side).is_empty()) {
         let place = pane.and_then(|pane| in_view(&pane, here.lie));
         let line = part(map.id.with("empty"), Role::Label, place);
-        say(line, words::on_empty(here.thing(), inside, told.side));
+        let steps = here
+            .thing()
+            .and_then(|it| told.insides.steps(&it.thing().id));
+        say(line, words::on_empty(here.thing(), steps, told.side));
+        // For a Function it changes while you wait.
+        map.ctx.accesskit_node_builder(line, |node| {
+            node.set_live(Live::Polite);
+        });
     }
     let things = on.into_iter().map(|thing| {
         let id = &thing.thing().id;

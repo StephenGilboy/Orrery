@@ -10,7 +10,7 @@ use service::api::StepNumber;
 use super::words::Line;
 use crate::look;
 use crate::panels::draw::{self, Look};
-use crate::panels::words::go_to;
+use crate::panels::words::{TRY_AGAIN, go_to};
 
 /// What the keys do.
 const KEYS: &str = "Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after";
@@ -29,15 +29,24 @@ const GAP: f32 = 8.0;
 /// With less room than this for the words beside it, the button stands below them.
 const NARROW: f32 = 160.0;
 
-/// The button that goes to another Step.
+/// What the button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Does {
+    /// Asks for the steps of the Function again.
+    TriesAgain,
+    /// Goes to another Step.
+    GoesTo(StepNumber),
+}
+
+/// The button beside the words.
 pub(super) struct Button {
     pub(super) id: Id,
     pub(super) is_pressed: bool,
 }
 
-/// Writes the words of a thing and the keys, and gives the button. It is there if the thing is in
-/// another Step.
-pub(super) fn show(ui: &mut Ui, line: &Line, elsewhere: Option<StepNumber>) -> Option<Button> {
+/// Writes the words of a thing and the keys, and gives the button, if there is something for it to
+/// do.
+pub(super) fn show(ui: &mut Ui, line: &Line, does: Option<Does>) -> Option<Button> {
     let all = ui.max_rect();
     let clip = all.intersect(ui.clip_rect());
     ui.set_clip_rect(clip);
@@ -53,7 +62,10 @@ pub(super) fn show(ui: &mut Ui, line: &Line, elsewhere: Option<StepNumber>) -> O
     }
     ui.painter().galley(at, keys, look::KEYS);
 
-    let name = elsewhere.map(go_to);
+    let name = does.map(|does| match does {
+        Does::TriesAgain => TRY_AGAIN.to_owned(),
+        Does::GoesTo(step) => go_to(step),
+    });
     let mut words = above;
     let mut place = above;
     if let Some(name) = &name {
