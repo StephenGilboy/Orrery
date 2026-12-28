@@ -11,7 +11,7 @@ paths:
   - "crates/index/src/inside/**"
   - crates/index/tests/inside_typescript.rs
 depends_on: [IDX-0005, IDX-0006]
-decisions: [D-12, D-66, D-80, D-119, D-120]
+decisions: [D-12, D-66, D-80, D-119, D-120, D-151, D-172, D-173]
 blocked_by_oq: []
 acceptance:
   - "In refill of #538 safetyFacts uses db and now, the first diamond uses safetyFacts, the filter uses safetyFacts and the first new Set, and record uses env, log and the filter"
