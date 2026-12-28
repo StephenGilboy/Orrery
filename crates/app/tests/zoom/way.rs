@@ -42,7 +42,7 @@ fn names(hand: &Hand) -> Vec<String> {
     buttons(hand).into_iter().map(|(name, ..)| name).collect()
 }
 
-fn place_of(hand: &Hand, name: &str) -> Rect {
+pub fn place_of(hand: &Hand, name: &str) -> Rect {
     let all = buttons(hand);
     all.iter().find(|(it, ..)| it == name).unwrap().1
 }

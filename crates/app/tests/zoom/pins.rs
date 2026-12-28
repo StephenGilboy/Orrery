@@ -11,7 +11,7 @@ const GREY: Color32 = Color32::from_rgb(0x8E, 0x9B, 0xAB);
 
 /// How a pin looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Look {
+pub enum Look {
     Filled,
     Ring,
     Grey,
@@ -22,8 +22,8 @@ enum Look {
 pub struct Pin {
     pub foot: Pos2,
     pub head: Rect,
-    look: Look,
-    number: String,
+    pub look: Look,
+    pub number: String,
     /// How much of it is there.
     there: f32,
 }

@@ -23,8 +23,12 @@ mod moved;
 mod names;
 #[path = "zoom/pins.rs"]
 mod pins;
+#[path = "zoom/selecting.rs"]
+mod selecting;
 #[path = "zoom/told.rs"]
 mod told;
+#[path = "zoom/uses.rs"]
+mod uses;
 #[path = "zoom/way.rs"]
 mod way;
 mod worlds;

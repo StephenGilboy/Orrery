@@ -1,13 +1,16 @@
-//! What is drawn on the floor in a Function: the arrows, and the symbols over them (D-138, D-174).
+//! What is drawn on the floor in a Function: the arrows, the symbols over them, and over those the
+//! lines of what is used (D-138, D-174).
 
 use service::api::inside::Change;
-use service::world::Place;
+use service::world::{Place, Presence};
 
 use super::super::camera::{Lie, Point, rounded};
-use super::super::parts::{Inside, Part, Shape};
+use super::super::parts::{Inside, Part, Shape, Spot, Used};
+use super::super::things::Stands;
 use super::super::{looks, outline};
 use super::{
-    CHANGED_TOP_EDGE, Drawing, EDGE_FROM, Edge, LACKING, LEAST, Piece, TOP_EDGE, face, faded, sides,
+    AROUND_SELECTED, CHANGED_TOP_EDGE, Drawing, EDGE_FROM, Edge, Hit, LACKING, LEAST, Piece,
+    SELECTED_EDGE, TOP_EDGE, face, faded, sides,
 };
 use crate::look;
 
@@ -23,19 +26,29 @@ const TO_NEXT_ROW: f64 = 0.45;
 /// this part of the way there, or an arrow between many small steps would point backwards.
 const BEFORE: [f64; 2] = [0.12, 0.3];
 const MOST_BEFORE: f64 = 0.5;
+/// How wide a line of what is used is, and how long its head is and how wide on each side.
+const LINE: f32 = 2.0;
+const HEAD_OF_LINE: [f64; 2] = [9.0, 4.0];
+/// How far it goes straight up at both ends, as a part of the way between them, and in how many
+/// pieces it is drawn.
+const BOW: f64 = 0.4;
+const PIECES: usize = 24;
+/// So many are drawn at once.
+const MOST_LINES: usize = 500;
 
 impl Drawing<'_> {
     /// What is inside a Function, on its floor that lies so.
-    pub(super) fn inside(&mut self, lie: Lie, inside: &Inside, there: f64) {
+    pub(super) fn inside(&mut self, lie: Lie, of: Stands<'_>, inside: &Inside, there: f64) {
         let flow: Vec<_> = inside.flow(self.side).collect();
         for (from, to) in flow.iter().zip(flow.iter().skip(1)) {
             self.arrow(lie, from, to, there);
         }
         // They come from the back to the front, as D-147 wants it. Of many sheets each hides some of
         // the one behind it.
-        for part in inside.parts(self.side) {
-            self.part(lie, part, there);
+        for (number, part) in inside.parts(self.side).iter().enumerate() {
+            self.part(lie, of, (number, part), there);
         }
+        self.uses(lie, of, inside, there);
     }
 
     /// Whether what stands at this place is large enough on screen to be seen. Every part is wider
@@ -45,7 +58,7 @@ impl Drawing<'_> {
         at([0.0, 1.0])[1] - at([0.0, 0.0])[1] >= LEAST
     }
 
-    fn part(&mut self, lie: Lie, part: &Part, there: f64) {
+    fn part(&mut self, lie: Lie, of: Stands<'_>, (number, part): (usize, &Part), there: f64) {
         let (shape, place) = (part.shape, part.place);
         if !self.is_large_enough(lie, place) {
             return;
@@ -65,7 +78,8 @@ impl Drawing<'_> {
             return;
         }
         let opening = (shape == Shape::Funnel).then(|| on(&outline::opening(), place.height));
-        if part.is_lacking(self.side) {
+        let is_lacking = part.is_lacking(self.side);
+        if is_lacking {
             let edge = Edge {
                 colour: look::CHANGED_EDGE,
                 width: LACKING,
@@ -102,6 +116,88 @@ impl Drawing<'_> {
                 self.around(&top, &edge, there);
             }
         }
+        let seen = if is_lacking { top } else { silhouette };
+        let spot = Spot::Part(of.thing().id.clone(), number);
+        if self.spot == Some(&spot) {
+            let edge = Edge {
+                colour: look::SELECTED,
+                width: SELECTED_EDGE,
+                is_dashed: false,
+            };
+            self.around(&outline::grown(&seen, AROUND_SELECTED), &edge, there);
+        }
+        self.hits.push(Hit {
+            of: spot.clone(),
+            outline: seen,
+        });
+        if part.has_pin {
+            self.pin_on_part(lie, of, (spot, part), there);
+        }
+    }
+
+    fn pin_on_part(&mut self, lie: Lie, of: Stands<'_>, (spot, part): (Spot, &Part), there: f64) {
+        let (thing, place) = (of.thing(), part.place);
+        let on_top = |at| lie.on_thing(self.pane, place, at, place.height);
+        let size = [
+            place.width * lie.scale,
+            on_top([0.0, 1.0])[1] - on_top([0.0, 0.0])[1],
+        ];
+        let foot = on_top(outline::foot_of_pin(part.shape));
+        let pin = self.pins.on_part(&thing.id, &thing.steps, foot, size);
+        self.pin(spot, pin, there);
+    }
+
+    /// The lines to and from the selected part, and then those of the one under the pointer.
+    fn uses(&mut self, lie: Lie, of: Stands<'_>, inside: &Inside, there: f64) {
+        let number = |spot: Option<&Spot>| match spot {
+            Some(Spot::Part(function, number)) if *function == of.thing().id => Some(*number),
+            _ => None,
+        };
+        let (selected, hovered) = (number(self.spot), number(self.hovered));
+        let uses = |part: Option<usize>| {
+            let part = part.into_iter();
+            part.flat_map(|part| inside.uses(self.side, part))
+        };
+        let others = uses(hovered).filter(|it| selected.is_none_or(|part| !it.touches(part)));
+        let shown: Vec<_> = uses(selected).chain(others).take(MOST_LINES).collect();
+        let parts = inside.parts(self.side);
+        for used in shown {
+            if let (Some(from), Some(to)) = (parts.get(used.from), parts.get(used.to)) {
+                self.used(lie, used, [from.place, to.place], there);
+            }
+        }
+    }
+
+    /// One of them, from the top of one part to that of the other, over all that is between.
+    fn used(&mut self, lie: Lie, used: Used, ends: [Place; 2], there: f64) {
+        let colour = match used.presence {
+            Presence::InBoth => look::SELECTED,
+            Presence::OnlyBase | Presence::OnlyHead => look::CHANGED_EDGE,
+        };
+        let [from, to] = ends.map(|at| lie.on_thing(self.pane, at, [0.5, 0.5], at.height));
+        let up = BOW * (to[0] - from[0]).hypot(to[1] - from[1]);
+        let above = |[x, y]: Point| [x, y - up];
+        let [long, wide] = HEAD_OF_LINE;
+        // It comes from straight above.
+        let Some((neck, head)) = head([above(to), to], long, wide) else {
+            return;
+        };
+        let points: Vec<_> = (0..=PIECES)
+            .map(|piece| {
+                let part = piece as f64 / PIECES as f64;
+                bow([from, above(from), above(to), neck], part)
+            })
+            .collect();
+        let pane = self.pane();
+        let pieces = points.iter().zip(points.iter().skip(1));
+        let pieces = pieces.filter_map(|(from, to)| outline::cut_line([*from, *to], pane));
+        self.pieces.push(Piece::Line {
+            points: pieces.map(|piece| piece.map(rounded)).collect(),
+            width: LINE,
+            colour: faded(colour, there),
+            is_dashed: false,
+        });
+        self.flat(head.into(), colour, there);
     }
 
     /// An arrow on the floor from a step to what comes after it. In a row it leads from side to
@@ -160,4 +256,16 @@ fn head([from, to]: [Point; 2], long: f64, wide: f64) -> Option<(Point, [Point; 
         [neck[0] + down * wide, neck[1] - right * wide],
     ];
     Some((neck, corners))
+}
+
+/// The point at this part of the way along the curve that leaves the first point towards the second
+/// and comes to the last from the third (Bézier).
+fn bow([a, b, c, d]: [Point; 4], part: f64) -> Point {
+    let left = 1.0 - part;
+    [0, 1].map(|axis| {
+        left.powi(3) * a[axis]
+            + 3.0 * left.powi(2) * part * b[axis]
+            + 3.0 * left * part.powi(2) * c[axis]
+            + part.powi(3) * d[axis]
+    })
 }
