@@ -9,8 +9,8 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, CallNode, Callee, ClosureNode, Form, Grammar, Guard, Link, ListCall, OnAValue,
-    Statement, TokenKind, WayNode, parts,
+    Answer, BlockKind, CallNode, Callee, ClosureNode, DecideKind, Form, Grammar, Guard, Leap, Link,
+    ListCall, LoopEnd, OnAValue, Statement, TokenKind, WayNode, parts,
 };
 use super::hand_over::{Signature, open};
 use super::mend::mend;
@@ -313,20 +313,32 @@ impl Grammar for TypeScript<'_> {
                         names: field("parameter").into_iter().collect(),
                         ..WayNode::new("catch", leaves(&[body], false), Some(body))
                     }],
+                    kind: DecideKind::Perhaps,
                 },
                 _ => Form::Parts,
             },
             "for_in_statement" | "for_statement" | "while_statement" | "do_statement" => {
-                repeat(node).unwrap_or(Form::Parts)
+                repeat(node, vec![]).unwrap_or(Form::Parts)
             }
+            "labeled_statement" => labelled(node),
             "sequence_expression" => Form::Sequence,
             "throw_statement" => match parts(node)[..] {
                 [value] => Form::Throw(value),
                 _ => Form::Parts,
             },
-            "return_statement" | "yield_expression" => {
-                Form::GiveBack(parts(node).into_iter().next())
-            }
+            "yield_expression" => Form::GiveBack(parts(node).into_iter().next()),
+            "return_statement" => Form::Leave {
+                leap: Leap::Return,
+                value: parts(node).into_iter().next(),
+            },
+            "break_statement" => Form::Leave {
+                leap: Leap::Break(field("label")),
+                value: None,
+            },
+            "continue_statement" => Form::Leave {
+                leap: Leap::Continue(field("label")),
+                value: None,
+            },
             "call_expression"
             | "new_expression"
             | "member_expression"
@@ -381,7 +393,8 @@ impl Grammar for TypeScript<'_> {
         true
     }
 
-    /// Also those in the brackets of an index, and in a call that isn't followed.
+    /// Also those in the brackets of an index, and in a call that isn't followed. A closure there
+    /// has names of its own, so it is left out.
     fn names_called<'t>(&self, path: Node<'t>) -> Vec<Node<'t>> {
         let mut names = vec![];
         let mut waiting = vec![path];
@@ -389,6 +402,10 @@ impl Grammar for TypeScript<'_> {
             match self.form(node) {
                 Form::Name => names.push(node),
                 Form::Nothing | Form::Apart | Form::Closure(_) => {}
+                // What stands behind is a Type.
+                _ if matches!(node.kind(), "as_expression" | "satisfies_expression") => {
+                    waiting.extend(parts(node).into_iter().next());
+                }
                 _ => waiting.extend(parts(node)),
             }
         }
@@ -520,6 +537,7 @@ fn decide<'t>(asks: Node<'t>, yes: Option<Node<'t>>, no: Option<Node<'t>>) -> Fo
         apart: vec![],
         names: vec![],
         ways: vec![way("yes", yes), way("no", no)],
+        kind: DecideKind::One,
     }
 }
 
@@ -552,6 +570,8 @@ fn decide_by_case<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
     if ways.is_empty() {
         return Form::Only(asks);
     }
+    let is_default = |answer: &Answer| matches!(answer, Answer::Word(_));
+    let has_default = ways.iter().any(|way| way.answers.iter().any(is_default));
     Form::Decide {
         name: None,
         asks,
@@ -559,11 +579,35 @@ fn decide_by_case<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
         apart: vec![],
         names,
         ways,
+        kind: DecideKind::Switch { has_default },
     }
 }
 
-/// A loop.
-fn repeat(node: Node<'_>) -> Option<Form<'_>> {
+/// A statement with one label or more. Those of a loop belong to it, since a `continue` can have
+/// one.
+fn labelled(mut node: Node<'_>) -> Form<'_> {
+    let mut labels = vec![];
+    while node.kind() == "labeled_statement"
+        && let Some(body) = node.child_by_field_name("body")
+    {
+        labels.extend(node.child_by_field_name("label"));
+        node = body;
+    }
+    let is_loop = matches!(
+        node.kind(),
+        "for_in_statement" | "for_statement" | "while_statement" | "do_statement"
+    );
+    let body = is_loop.then(|| repeat(node, labels.clone())).flatten();
+    body.unwrap_or(Form::Block {
+        around: Some(BlockKind::Labelled(labels)),
+        names: vec![],
+        statements: vec![Statement::ended(node)],
+        end: None,
+    })
+}
+
+/// A loop with these labels.
+fn repeat<'t>(node: Node<'t>, labels: Vec<Node<'t>>) -> Option<Form<'t>> {
     let field = |name| node.child_by_field_name(name);
     let body = field("body");
     let word = node.child(0)?;
@@ -576,13 +620,18 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
             goes_through: None,
             names: vec![],
             first: vec![],
-            held: vec![condition],
+            held: vec![],
             apart: vec![],
             patterns: vec![],
             assigns: None,
             body,
-            label: None,
-            is_endless: false,
+            behind: vec![condition],
+            assigns_behind: assigned_in(condition),
+            labels,
+            ends: match is_true(condition) {
+                true => LoopEnd::Never,
+                false => LoopEnd::BehindBody,
+            },
         });
     }
     let mut cursor = node.walk();
@@ -591,7 +640,7 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
         Some(condition) if node.kind() == "while_statement" => condition.end_byte(),
         _ => children.find(|it| it.kind() == ")")?.end_byte(),
     };
-    let (first, left) = (field("initializer"), field("left"));
+    let (first, left, behind) = (field("initializer"), field("left"), field("increment"));
     let kind = field("kind").map(|word| word.kind());
     Some(Form::Loop {
         name: word.start_byte()..end,
@@ -600,10 +649,7 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
         goes_through: field("right"),
         names: known_in_block(first.as_slice()),
         first: first.into_iter().collect(),
-        held: ["condition", "increment"]
-            .into_iter()
-            .filter_map(field)
-            .collect(),
+        held: field("condition").into_iter().collect(),
         apart: left.into_iter().chain(field("value")).collect(),
         patterns: left
             .filter(|_| matches!(kind, Some("let" | "const")))
@@ -611,9 +657,42 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
             .collect(),
         assigns: left.filter(|_| matches!(kind, None | Some("var"))),
         body,
-        label: None,
-        is_endless: false,
+        behind: behind.into_iter().collect(),
+        assigns_behind: behind.map(assigned_in).unwrap_or_default(),
+        labels,
+        ends: match field("condition") {
+            Some(condition) if is_true(condition) || condition.kind() == "empty_statement" => {
+                LoopEnd::Never
+            }
+            _ => LoopEnd::BeforeBody,
+        },
     })
+}
+
+/// Whether a condition is only the word `true`.
+fn is_true(mut condition: Node) -> bool {
+    while condition.kind() == "parenthesized_expression"
+        && let Some(inner) = parts(condition).into_iter().next()
+    {
+        condition = inner;
+    }
+    condition.kind() == "true"
+}
+
+/// What gets a value in this, but not in the closures in it.
+fn assigned_in(node: Node<'_>) -> Vec<Node<'_>> {
+    let mut found = vec![];
+    let mut waiting = vec![node];
+    while let Some(node) = waiting.pop() {
+        found.extend(match node.kind() {
+            kind if is_of_its_own(kind) || is_type(kind) => continue,
+            "assignment_expression" | "augmented_assignment_expression" => left(node),
+            "update_expression" => node.child_by_field_name("argument"),
+            _ => None,
+        });
+        waiting.extend(parts(node));
+    }
+    found
 }
 
 /// The patterns whose names mean something in all of a block with these statements.
