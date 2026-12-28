@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use app::look::pictures::Picture;
-use app::touched::{Key, Opened, Row, Rows, rows, way_to};
+use app::touched::{Key, Opened, Row, Rows, Thing, rows, way_to};
 use core_rules::model::{Kind, PackageRoot, QualifiedName};
 use core_rules::touched::Touched;
 use proptest::prelude::*;
@@ -16,7 +16,13 @@ use super::made::{EVERY_KIND, PULL_REQUEST_538, path, step, touched};
 fn drawn(row: &Row) -> String {
     match row {
         Row::Heading(path) => format!("# {path}"),
-        Row::Others { depth, told, .. } => format!("{}{told}", "  ".repeat(*depth)),
+        Row::Others {
+            depth, names, more, ..
+        } => {
+            let more = more.as_ref().map(|more| format!(" {more}"));
+            let names = names.join(", ") + &more.unwrap_or_default();
+            format!("{}Not touched: {names}", "  ".repeat(*depth))
+        }
         Row::More { depth, words } => format!("{}{words}", "  ".repeat(*depth)),
         Row::Thing(thing) => {
             let arrow = match thing.is_open {
@@ -54,9 +60,10 @@ fn at_first(touched: &Touched, number: u32) -> Rows {
     rows(touched, step(number), &Opened::default())
 }
 
+/// What a reader hears of each row that has words of its own for one.
 fn told(rows: &Rows) -> Vec<&str> {
     let its = rows.all.iter().filter_map(|row| match row {
-        Row::Thing(thing) => Some(thing.told.as_str()),
+        Row::Thing(Thing { told, .. }) | Row::Others { told, .. } => Some(told.as_str()),
         _ => None,
     });
     its.collect()
@@ -160,6 +167,7 @@ mod what_stands_there {
                 "Tests, in step 4: 1 file, +0 −9",
                 "package fresh, new, 1 file, +3 −0, in step 3",
                 "package old, removed, 1 file moved out",
+                "Not touched: git, index",
                 "package (root), changed, 2 files, +8 −1, in step 5",
             ]
         );
@@ -167,6 +175,27 @@ mod what_stands_there {
         assert_eq!(
             told(&rows)[2],
             "package core, core-rules, changed, 3 files, +7 −10, in steps 2 and 4"
+        );
+    }
+
+    /// From its second Step, with all that the first has of it open.
+    #[test]
+    fn a_reader_hears_which_step_has_a_row_that_the_current_one_has_not() {
+        let mut opened = Opened::default();
+        let of_step_2 = of_step("crates/core", 2);
+        for key in [of_step_2, file("crates/core/src/a.rs")] {
+            opened.set(key, true);
+        }
+        assert_eq!(
+            told(&rows(&touched(EVERY_KIND), step(4), &opened))[1..7],
+            [
+                "package core, core-rules, changed, 3 files, +7 −10, in this step",
+                "Code, in step 2: 2 files, +7 −1",
+                "file src/a.rs, new, +5 −0, in step 2",
+                "function first, new, +4 −0, in step 2",
+                "function second, new, +1 −0, in step 2",
+                "file src/b.rs, moved from crates/old/b.rs, +2 −1, in step 2",
+            ]
         );
     }
 
@@ -586,8 +615,11 @@ mod limits {
         ] {
             let others = (0..count).map(|at| format!("other a/p{at} p{at}\n"));
             let text = others.collect::<String>() + ROOT + "file 1 code modified 1 0 a.rs\n";
-            let rows = all(&at_first(&touched(&text), 1));
+            let made = at_first(&touched(&text), 1);
+            let rows = all(&made);
             assert_eq!(rows[0], "# a");
+            // A reader hears the same.
+            assert_eq!(told(&made)[0], rows[1].trim_start());
             assert!(
                 rows[1].starts_with("  Not touched: p0, p1, "),
                 "{}",
