@@ -59,3 +59,5 @@ Takes the place of D-56. D-95 still says how odd characters are written, D-99 ho
 A whole Markdown library would bring links, pictures and HTML, which generated text must not have here.
 
 *Way back:* The words are one constant each in `app` and `mcp`, and the marks one module in `app::panels`. Nothing stored changes: a Narration is kept as it was given.
+
+**Amended by D-185** (2026-12-28): one Function of a Step can have lines for its steps, asked for in the same way.

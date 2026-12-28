@@ -24,3 +24,7 @@ Kind is one of: decision, task, gate, taste, access.
 | 2026-12-27 | HUMAN-04 again: walk #259 in the app and say from memory what changed; passed | gate | 2026-12-27 |
 | 2026-12-27 | Draw the new map with egui's own shapes and not with wgpu directly (D-28, D-147) | decision | 2026-12-27 |
 | 2026-12-27 | When the questions from the diff are built: after the notes, after the new map or after Zoom 1 (D-155) | decision | 2026-12-27 |
+| 2026-12-28 | A third walk: #710 in the app with Claude's notes at the lines and the new map, 17:39 to 18:10. Led to D-181 to D-186 (`cmsg_016KnN1pVwhnerywvfLLKFFzEAFobjcL1k3xWLdiKwPw5i`) | gate | 2026-12-28 |
+| 2026-12-28 | A trial in the browser of following one value through a function: on the map, by its values, or both. Answered at 18:40 (`cmsg_016KnN1pVwhnerywvfLLKFFzEBi89jDe3AeZLWxxvs2vCK`): the map first; the values may suit others | taste | 2026-12-28 |
+| 2026-12-28 | Whether the same trial still works without the values of a real run (`cmsg_016KnN1pVwhnerywvfLLKFFzHxc6jg9XRCMApzbZup5RJk`) | taste | |
+| 2026-12-28 | The gate of Zoom 1 in new words, the big map out of the review window, and Tours as a milestone of their own | gate | |

@@ -24,3 +24,5 @@ Adds to D-149 and D-150.
 *Why:* A `match` is a decision and a `while` a loop to whoever reads the code, and `filter`, `map` and `reduce` are what everyone calls them. A change that is only in what a step uses has no other sign than a pin, so the words have to tell the two pins apart.
 
 *Way back:* One module in the app. Nothing is stored.
+
+**Amended by D-184 and D-186** (2026-12-28): `can end here`, `can end inside`, where the called code is, and what a reader hears at each stop.

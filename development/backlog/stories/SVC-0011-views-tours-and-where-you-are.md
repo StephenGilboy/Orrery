@@ -40,9 +40,9 @@ The Narrator can ask what you are looking at and put a View or a Tour in the win
 Three messages in `service::socket`, and in the service a command for the window to say where the user is.
 
 ## Notes
-**Not to be started yet.** By D-181 the review window is to have only the map of one Function, and Tours have places outside it. The second plan after the third walk says where a Tour is shown.
+**Not to be started yet.** By D-181 the review window is to have only the map of one Function, and Tours have places outside it. Stephen is asked whether Tours become a milestone of their own, with the map of the System as their place. If so, they are planned anew there.
 
-At trust boundaries B4 and B5. Its review is two rounds and security-minded. Where you are is held in memory only. `mcp` lists all messages in one `match`, so it has to know the new ones to compile; its tools are MCP-0005's. Listing a Function's steps opens it, with SVC-0008's limits.
+At trust boundaries B4 and B5. Its review is two rounds and security-minded. Where you are is held in memory only. `mcp` lists all messages in one `match`, so it has to know the new ones to compile; its tools are MCP-0005's. Listing a Function's steps comes with SVC-0016.
 
 ## Out of scope
 The tools (MCP-0005). Moving the camera (APP-0024).
