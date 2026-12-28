@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use core_rules::inside::Use;
+use core_rules::inside::{Line, Use};
 use core_rules::map::BlockId;
 
 use super::OpenedFunction;
@@ -14,13 +14,16 @@ const MOST: usize = 64;
 /// The most that the kept answers may weigh together, but for the last one.
 const HEAVIEST: u64 = 128_000_000;
 
-/// What an answer may take for each byte of its Function in a Commit. The most found was 73, for a
-/// TypeScript Function with 65,600 inputs of one letter, whose list has room for twice as many.
-const OF_A_BYTE: u64 = 75;
+/// What an answer may take for each byte of its Function in a Commit. The most found was 97, for a
+/// TypeScript Function with 65,600 inputs of one letter that all differ (D-171).
+const OF_A_BYTE: u64 = 100;
 
-/// What it may take for each step in a Commit beside that. The most found was about 1,000, for
-/// steps with next to no text.
-const OF_A_STEP: u64 = 1_500;
+/// What it may take for each step in a Commit beside that. The most found was about 2,000, for
+/// conditions within conditions that all differ.
+const OF_A_STEP: u64 = 2_000;
+
+/// What it takes for each line of what is used: one in the list, and one on the floor.
+const OF_A_USE: u64 = (size_of::<Use>() + size_of::<Line>()) as u64;
 
 /// What an answer is made of, for an estimate of the memory it takes. Each is for both Commits
 /// together.
@@ -36,10 +39,9 @@ pub(super) struct Size {
 impl Size {
     fn weight(self) -> u64 {
         let of = |count: usize, each: u64| (count as u64).saturating_mul(each);
-        let uses = of(self.uses, size_of::<Use>() as u64);
         of(self.bytes, OF_A_BYTE)
             .saturating_add(of(self.steps, OF_A_STEP))
-            .saturating_add(uses)
+            .saturating_add(of(self.uses, OF_A_USE))
     }
 }
 

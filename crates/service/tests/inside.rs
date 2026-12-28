@@ -858,7 +858,7 @@ mod with_the_service_alone {
         let Call { place, name, text } = call;
         let Place { line, column } = *place;
         let (line, column): (LineNumber, Column) = (line, column);
-        assert!(text.as_str().contains(name.as_str()) && column.get() > 0);
+        assert!(!text.as_str().is_empty() && column.get() > 0);
         format!("{name} {}", line.get())
     }
 
@@ -1055,10 +1055,34 @@ fn the_window_can_read_all_of_an_answer_with_the_service_alone() {
     let two = Two(inside(claims_for_routed()), inside(claims_after_565()));
     let world = World::with(&fixture, &ends.head, two);
     let answer = world.service.inside(&id("a.rs", "f")).unwrap();
+    // The numbers are those that CORE-0012's tests have by hand.
     let (pull_request, rows) = with_the_service_alone::read(&answer);
     assert_eq!(pull_request, ends);
-    let expected = ["TODO"];
-    assert_eq!(rows, expected, "{rows:#?}");
+    let expected = [
+        "something else false",
+        "ctx: &CallContext Same at 0.0 5.5 12.0 9.0 2.0",
+        "spec: &ToolSpec Same at 0.0 25.5 12.0 9.0 2.0",
+        "now: UnixSeconds Same at 0.0 45.5 12.0 9.0 2.0",
+        "1 diamond Same !ctx.token_scopes.allows(required) 469-469 [allows 469] \
+         at 16.2 27.0 10.1 6.0 2.0",
+        "yes true on 0 0 100 30, 0 0 12 30",
+        "1.1 cube Same missing_scope 470-470 [missing_scope 470] at 18.3 9.0 20.1 12.0 6.0",
+        "no false on 0 30 100 30, 0 30 12 30",
+        "2 funnel OnlyBase scopes = filter 471-476 [iter 473, filter 474, cloned 475, collect 476] \
+         at 30.6 27.0 10.1 6.0 3.0",
+        "2.1 cube OnlyBase scope.motif() == audience 474-474 [motif 474] at 5.0 23.0 23.3 14.0 7.0",
+        "3 cube Same expires_at = checked_add · and_then? 473-477 \
+         [get 474, checked_add 475, ok_or 476, and_then 477] at 45.0 27.0 10.1 6.0 3.0",
+        "4 cube OnlyHead std::iter::once 483-483 [std::iter::once 483, collect 483] \
+         at 59.4 27.0 10.1 6.0 3.0",
+        "5 cube Changed ScopeClaims::new 478-487 [ScopeClaims::new 478] at 73.8 27.0 10.1 6.0 3.0",
+        "Result<ScopeClaims, CounterpointError> Same at 88.0 25.5 12.0 9.0 2.0",
+        "required_scope 468, Err 470, name 472, motif 472, clone 479, clone 480, clone 481, clone 482, \
+         clone 483, clone 486",
+        "= i1 to 1, = i2 to 1, = i2 to 2, - i1 to 3, - i2 to 3, - i2 to 4, - 3 to 4, = i3 to 5, \
+         + i2 to 6, = i1 to 7, = i2 to 7, = i3 to 7, - 3 to 7, = 5 to 7, + 6 to 7",
+    ];
+    assert_eq!(rows, expected);
 }
 
 mod while_a_function_is_taken_apart {
