@@ -5,12 +5,13 @@ use service::api::inside::Change;
 use service::world::{Place, Presence};
 
 use super::super::camera::{Lie, Point, rounded};
-use super::super::parts::{Inside, Part, Shape, Spot, Used};
+use super::super::names::{Named, NamedPart, Of};
+use super::super::parts::{Inside, MOST_LINES, Part, Shape, Spot, Used};
 use super::super::things::Stands;
 use super::super::{looks, outline};
 use super::{
     AROUND_SELECTED, CHANGED_TOP_EDGE, Drawing, EDGE_FROM, Edge, Hit, LACKING, LEAST, Piece,
-    SELECTED_EDGE, TOP_EDGE, face, faded, sides,
+    SELECTED_EDGE, TOP_EDGE, There, face, faded, sides,
 };
 use crate::look;
 
@@ -33,22 +34,20 @@ const HEAD_OF_LINE: [f64; 2] = [9.0, 4.0];
 /// pieces it is drawn.
 const BOW: f64 = 0.4;
 const PIECES: usize = 24;
-/// So many are drawn at once.
-const MOST_LINES: usize = 500;
 
-impl Drawing<'_> {
+impl<'a> Drawing<'a> {
     /// What is inside a Function, on its floor that lies so.
-    pub(super) fn inside(&mut self, lie: Lie, of: Stands<'_>, inside: &Inside, there: f64) {
+    pub(super) fn inside(&mut self, lie: Lie, of: Stands<'a>, inside: &'a Inside, there: There) {
         let flow: Vec<_> = inside.flow(self.side).collect();
         for (from, to) in flow.iter().zip(flow.iter().skip(1)) {
-            self.arrow(lie, from, to, there);
+            self.arrow(lie, from, to, there.things);
         }
         // They come from the back to the front, as D-147 wants it. Of many sheets each hides some of
         // the one behind it.
         for (number, part) in inside.parts(self.side).iter().enumerate() {
             self.part(lie, of, (number, part), there);
         }
-        self.uses(lie, of, inside, there);
+        self.uses(lie, of, inside, there.things);
     }
 
     /// Whether what stands at this place is large enough on screen to be seen. Every part is wider
@@ -58,8 +57,12 @@ impl Drawing<'_> {
         at([0.0, 1.0])[1] - at([0.0, 0.0])[1] >= LEAST
     }
 
-    fn part(&mut self, lie: Lie, of: Stands<'_>, (number, part): (usize, &Part), there: f64) {
-        let (shape, place) = (part.shape, part.place);
+    fn part(&mut self, lie: Lie, of: Stands<'a>, (number, part): (usize, &'a Part), there: There) {
+        let There {
+            things: there,
+            names,
+        } = there;
+        let (shape, place) = (part.kind.shape(), part.place);
         if !self.is_large_enough(lie, place) {
             return;
         }
@@ -126,11 +129,23 @@ impl Drawing<'_> {
             };
             self.around(&outline::grown(&seen, AROUND_SELECTED), &edge, there);
         }
+        self.name(Named {
+            of: Of::Part(NamedPart {
+                function: &of.thing().id,
+                number,
+                part,
+                side: self.side,
+            }),
+            at: on(&[[0.5, 1.0]], 0.0).first().copied().unwrap_or_default(),
+            width: place.width * lie.scale,
+            there: names,
+        });
+        self.solids.push(seen.clone());
         self.hits.push(Hit {
             of: spot.clone(),
             outline: seen,
         });
-        if part.has_pin {
+        if part.has_pin() {
             self.pin_on_part(lie, of, (spot, part), there);
         }
     }
@@ -142,7 +157,7 @@ impl Drawing<'_> {
             place.width * lie.scale,
             on_top([0.0, 1.0])[1] - on_top([0.0, 0.0])[1],
         ];
-        let foot = on_top(outline::foot_of_pin(part.shape));
+        let foot = on_top(outline::foot_of_pin(part.kind.shape()));
         let pin = self.pins.on_part(&thing.id, &thing.steps, foot, size);
         self.pin(spot, pin, there);
     }
@@ -207,13 +222,14 @@ impl Drawing<'_> {
             return;
         }
         let at = |place, part| lie.on_thing(self.pane, place, part, 0.0);
-        let is_next_row = to.shape != Shape::Sheet && to.place.y >= from.place.y + from.place.depth;
+        let is_next_row =
+            to.kind.shape() != Shape::Sheet && to.place.y >= from.place.y + from.place.depth;
         let (ends, there) = if is_next_row {
             let ends = [at(from.place, [0.5, 1.0]), at(to.place, [0.5, 0.0])];
             (ends, there * TO_NEXT_ROW)
         } else {
-            let start = outline::arrow_from(from.shape);
-            let end = outline::arrow_to(to.shape);
+            let start = outline::arrow_from(from.kind.shape());
+            let end = outline::arrow_to(to.kind.shape());
             let [by_depth, always] = BEFORE;
             let way = to.place.x + end * to.place.width - from.place.x - start * from.place.width;
             let mut before = to.place;
@@ -240,11 +256,11 @@ impl Drawing<'_> {
 }
 
 /// Where the line of an arrow ends, and the corners of its head, clockwise from its point. The head
-/// is never longer than the arrow. None for one without a length.
+/// is never longer than the arrow. None for one too short to be seen.
 fn head([from, to]: [Point; 2], long: f64, wide: f64) -> Option<(Point, [Point; 3])> {
     let way = [to[0] - from[0], to[1] - from[1]];
     let length = way[0].hypot(way[1]);
-    if length <= 0.0 {
+    if length < LEAST {
         return None;
     }
     let part = (length / long).min(1.0);

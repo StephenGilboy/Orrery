@@ -298,7 +298,7 @@ fn a_part_has_its_whole_name_as_a_hint() {
 }
 
 /// What the reader hears of where it is, whether that is said by itself, and its things.
-fn told(hand: &Hand) -> (String, Vec<(NodeId, String)>) {
+pub fn told(hand: &Hand) -> (String, Vec<(NodeId, String)>) {
     let nodes = &hand.tree().nodes;
     let is_way = |node: &egui::accesskit::Node| {
         let value = node.value().unwrap_or_default();
@@ -316,7 +316,7 @@ fn told(hand: &Hand) -> (String, Vec<(NodeId, String)>) {
     (way.value().unwrap().to_owned(), things.collect())
 }
 
-fn asks(target_node: NodeId, action: Action) -> Event {
+pub fn asks(target_node: NodeId, action: Action) -> Event {
     Event::AccessKitActionRequest(ActionRequest {
         action,
         target_tree: TreeId::ROOT,

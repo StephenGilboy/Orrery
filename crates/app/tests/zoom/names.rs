@@ -4,6 +4,7 @@ use app::look;
 use egui::epaint::TextShape;
 use egui::text::{LayoutJob, LayoutSection};
 
+use super::hand::Hand;
 use super::*;
 
 static OF_538: LazyLock<Arc<World>> = LazyLock::new(|| Arc::new(worlds::pull_request_538()));
@@ -12,8 +13,8 @@ static OF_538: LazyLock<Arc<World>> = LazyLock::new(|| Arc::new(worlds::pull_req
 #[derive(Debug, Clone)]
 pub struct Row {
     pub text: String,
-    at: Rect,
-    size: f32,
+    pub at: Rect,
+    pub size: f32,
     /// The parts of the text with a line under them, in the colour of the text.
     underlined: String,
     /// How much of the colour is there, from 0 to 255.
@@ -390,10 +391,35 @@ pub fn with_small_sheets() -> Arc<World> {
 /// room, though the other comes before it in the row. It is the front row, where no block is in the way.
 #[test]
 fn what_changed_gets_room_first() {
-    let sizes = |edit| {
+    assert_eq!(sizes_of_two(Edit::Same, false), [13.0, 11.0]);
+    assert_eq!(sizes_of_two(Edit::Changed, false), [11.0, 13.0]);
+}
+
+/// Also before one that changed.
+#[test]
+fn what_is_under_the_pointer_gets_room_first() {
+    assert_eq!(sizes_of_two(Edit::Same, true), [11.0, 13.0]);
+    let (one, other) = ((Edit::Changed, Edit::Same), (Edit::Same, Edit::Changed));
+    assert_eq!(sizes_of(other, false), [11.0, 13.0]);
+    assert_eq!(sizes_of(one, false), [13.0, 11.0]);
+    assert_eq!(sizes_of(one, true), [11.0, 13.0]);
+}
+
+fn sizes_of_two(edit: Edit, is_hovered: bool) -> [f32; 2] {
+    sizes_of((Edit::Same, edit), is_hovered)
+}
+
+/// How high the letters of those two names are, with what became of their Functions, and the
+/// pointer over the second one or over nothing.
+fn sizes_of((first, second): (Edit, Edit), is_hovered: bool) -> [f32; 2] {
+    {
         let names: Vec<_> = (10..30).map(|number| format!("letters{number}")).collect();
         let functions = names.iter().enumerate().map(|(at, name)| {
-            let edit = if at == 16 { edit } else { Edit::Same };
+            let edit = match at {
+                15 => first,
+                16 => second,
+                _ => Edit::Same,
+            };
             (name.as_str(), edit)
         });
         let functions: Vec<_> = functions.collect();
@@ -406,12 +432,21 @@ fn what_changed_gets_room_first() {
             size: 0.8,
             ..on("file:app/src/a.rs")
         };
-        let rows = written(&world, &camera, None, PANE);
+        let (all, screen) = solids(&world, &camera, PANE);
+        let second = world.groups[0].files[0].functions.iter();
+        let mut second = second.filter(|it| it.name.to_string() == "letters26");
+        let second = &second.next().unwrap().thing.id;
+        let solid = all.iter().find(|it| it.id == *second).unwrap();
+        let corners = screen.top(solid);
+        let mut hand = Hand::on(zoom(&world, camera, Side::Head), PANE);
+        if is_hovered {
+            let at = corners[0] + (corners[2] - corners[0]) / 2.0;
+            hand.frame(vec![egui::Event::PointerMoved(at)]);
+        }
+        let rows = rows(hand.shapes());
         let size = |name: &str| rows.iter().find(|row| row.text == name).map(|row| row.size);
         [size("letters25").unwrap(), size("letters26").unwrap()]
-    };
-    assert_eq!(sizes(Edit::Same), [13.0, 11.0]);
-    assert_eq!(sizes(Edit::Changed), [11.0, 13.0]);
+    }
 }
 
 /// Files of one name are told apart by their folders, if they are in one Package.

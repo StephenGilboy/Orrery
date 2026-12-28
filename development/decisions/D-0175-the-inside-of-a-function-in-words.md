@@ -4,7 +4,7 @@
 
 | Part | Words |
 | --- | --- |
-| Kind and name | `step`, `decision`, `filter step`, `map step`, `loop`, `reduce step`, `goes in` or `comes out`, and its name as the shown Commit has it, with what its value is bound to |
+| Kind and name | `step`, `decision`, `filter step`, `map step`, `loop`, `reduce step`, `goes in` or `comes out`, and its name as the shown Commit has it, with what its value is bound to, or its Type if it goes in: `goes in ctx: &CallContext` |
 | What happened to it | `new`, `removed` or `changed`; nothing if nothing did |
 | A change inside it | `something in it changed` |
 | A change in what it uses alone | `what it uses changed` |

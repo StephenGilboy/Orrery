@@ -2,12 +2,13 @@
 //! them.
 
 use service::api::StepNumber;
+use service::api::inside::Change;
 use service::api::queries::Side;
 use service::map::FunctionEdit;
 use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
 
 use super::names::LETTERS;
-use super::parts::Inside;
+use super::parts::{Inside, Kind as KindOfPart, Part};
 use super::pins::{Look, Pins};
 use super::things::Stands;
 use crate::look::words::{after_a_name, function};
@@ -17,13 +18,96 @@ use crate::panels::letters::told;
 pub(super) const NOT_HERE: &str = "not in this version";
 
 /// Where you are: in the System, and in these things. The last one may be lacking.
-pub(super) fn way(system: &str, things: impl Iterator<Item = String>, is_lacking: bool) -> String {
+pub(super) fn way(
+    system: &str,
+    things: impl Iterator<Item = String>,
+    is_lacking: bool,
+    inside: Option<&Inside>,
+    side: Side,
+) -> String {
     let things = things.map(|name| format!(" › {}", start(&name)));
     let mut way = format!("You are in {}{}", start(system), things.collect::<String>());
     if is_lacking {
         way = format!("{way}, {NOT_HERE}");
     }
-    way
+    way + &of_steps(inside, side)
+}
+
+/// What has to be said of a Function with these steps, behind its own words: that nobody knows what
+/// changed, and how much of what goes in isn't shown (D-175).
+fn of_steps(inside: Option<&Inside>, side: Side) -> String {
+    let Some(inside) = inside.filter(|inside| !inside.is_missing(side)) else {
+        return String::new();
+    };
+    let mut words = String::new();
+    if inside.is_read_in_part() {
+        words += ", only one version can be shown, so changes aren't marked";
+    }
+    let shown = inside.inputs_in_place();
+    if inside.inputs > shown {
+        let [shown, all] = [shown, inside.inputs].map(count);
+        words += &format!(", {shown} of {all} inputs shown");
+        if inside.hides_a_change {
+            words += ", and another one changed";
+        }
+    }
+    words
+}
+
+/// The words for the part with this number: what it is, its name, and what happened to it (D-175).
+pub(super) fn part(inside: &Inside, number: usize, side: Side) -> Option<Line> {
+    let part = inside.parts(side).get(number)?;
+    let mut parts = vec![start(&part.whole(side, LETTERS))];
+    parts.extend(signs(part).into_iter().map(str::to_owned));
+    if part.is_lacking(side) {
+        parts.push(NOT_HERE.to_owned());
+    }
+    let [shown, all] = inside.lines(side, number);
+    if all > shown {
+        let [shown, all] = [shown, all].map(count);
+        parts.push(format!("{shown} of {all} lines shown"));
+    }
+    let kind = match part.kind {
+        KindOfPart::GoesIn => "goes in",
+        KindOfPart::ComesOut => "comes out",
+        KindOfPart::Step => "step",
+        KindOfPart::Decision => "decision",
+        KindOfPart::Filter => "filter step",
+        KindOfPart::Map => "map step",
+        KindOfPart::Loop => "loop",
+        KindOfPart::Reduce => "reduce step",
+    };
+    Some(Line {
+        kind: format!("{kind} "),
+        rest: parts.join(", "),
+    })
+}
+
+/// What the outline and the pin of a part say.
+fn signs(part: &Part) -> Vec<&'static str> {
+    let mut signs = vec![];
+    signs.extend(match part.change {
+        Change::Same => None,
+        Change::Changed => Some("changed"),
+        Change::OnlyBase => Some("removed"),
+        Change::OnlyHead => Some("new"),
+    });
+    signs.extend(part.is_changed_within.then_some("something in it changed"));
+    signs.extend(part.is_changed_in_use.then_some("what it uses changed"));
+    signs
+}
+
+/// A number with a comma before each three digits.
+fn count(number: usize) -> String {
+    let digits = number.to_string();
+    let mut words = String::new();
+    for (at, digit) in digits.char_indices() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            words.push(',');
+        }
+        words.push(digit);
+    }
+    words
 }
 
 /// What a reader hears of a thing: what it is, what happened to it, and what else others see on the
@@ -49,13 +133,20 @@ pub(super) fn system(name: &str) -> Line {
     }
 }
 
-/// The same words as those of [`thing`], and what in it isn't drawn.
-pub(super) fn line(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
+/// The same words as those of [`thing`], and what in it isn't drawn. `inside` has its steps, if
+/// they are known.
+pub(super) fn line(
+    stands: Stands<'_>,
+    side: Side,
+    pins: &Pins<'_>,
+    inside: Option<&Inside>,
+) -> Line {
     let mut line = heard(stands, side, pins);
     if let Some((them, count)) = left_out(stands) {
         let are = if count == 1 { "isn't" } else { "aren't" };
         line.rest += &format!(", {them} didn't change and {are} drawn");
     }
+    line.rest += &of_steps(inside, side);
     line
 }
 
@@ -142,9 +233,15 @@ fn steps(steps: &[StepNumber]) -> Option<String> {
 /// The start of a name, with the number of each character that can't be seen (D-95).
 pub(super) fn start(name: &str) -> String {
     let mut letters = name.chars();
-    let start: String = letters.by_ref().take(LETTERS).collect();
-    let end = if letters.next().is_some() { "…" } else { "" };
-    format!("{}{end}", told(&start))
+    let mut start: String = letters.by_ref().take(LETTERS).collect();
+    // Nearly every name is so, and a reader can be told of thousands in each frame.
+    if !start.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {
+        start = told(&start);
+    }
+    if letters.next().is_some() {
+        start.push('…');
+    }
+    start
 }
 
 /// The line on a floor with nothing on it: that of the System, or the one in this thing. It says

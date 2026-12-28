@@ -99,7 +99,7 @@ pub struct Zoom {
     /// How large the pane was, once it is known.
     size: Option<Vec2>,
     /// What a reader can press, as it was last told.
-    items: Vec<(NodeId, BlockId)>,
+    items: Vec<(NodeId, Spot)>,
     /// Whether the map takes the focus once it is drawn, since a part of the way was pressed.
     takes_focus: bool,
     /// The button below the map, if it was there in the last frame.
@@ -234,7 +234,7 @@ impl Zoom {
         let hovered = self.hovered(ui, &map);
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
-        let selected = self.selected();
+        let selected = self.selected.as_ref();
         let pins = Pins {
             current: self.step,
             left_out,
@@ -256,11 +256,8 @@ impl Zoom {
         if let Some(pane) = pane {
             self.draw(ui, rect, &pane, pins, hovered.as_ref());
         }
-        if let Some(hovered) = hovered.and_then(|spot| match spot {
-            Spot::Thing(id) => things::way_to(&self.world, &id)?.pop(),
-            Spot::Part(..) => None,
-        }) {
-            let name = words::start(&names::whole(hovered));
+        if let Some(name) = hovered.and_then(|spot| self.whole_name(&spot)) {
+            let name = words::start(&name);
             map.clone().on_hover_text_at_pointer(name);
         }
         // Not before, or the key that pressed a button would be one of the map's as well.
@@ -310,8 +307,8 @@ impl Zoom {
         pressed
     }
 
-    /// Draws what goes below the map, in all the room there is: the words for the selected thing, or
-    /// else for the one you are in or are going to, and what the keys do. `left_out` is as for
+    /// Draws what goes below the map, in all the room there is: the words for the selected thing or
+    /// part, or else for the one you are in or are going to, and what the keys do. `left_out` is as for
     /// [`Self::show`], and the window calls this after it.
     ///
     /// Beside a File or a Function that changed in another Step stands a button for going to that
@@ -326,8 +323,19 @@ impl Zoom {
         };
         let line = stands.map_or_else(
             || words::system(&self.system),
-            |stands| words::line(stands, self.side, &pins),
+            |stands| {
+                let inside = self.insides.get(&stands.thing().id);
+                words::line(stands, self.side, &pins, inside)
+            },
         );
+        let of_part = match &self.selected {
+            Some(Spot::Part(function, number)) => {
+                let inside = self.insides.get(function);
+                inside.and_then(|inside| words::part(inside, *number, self.side))
+            }
+            Some(Spot::Thing(_)) | None => None,
+        };
+        let line = of_part.unwrap_or(line);
         let elsewhere = stands
             .filter(|stands| !matches!(stands, Stands::Group(_)))
             .and_then(|stands| {
@@ -385,6 +393,17 @@ impl Zoom {
             None => {
                 let on = here.on(&self.world);
                 on.iter().map(|it| it.thing().place).collect()
+            }
+        }
+    }
+
+    /// What it says at the pointer. The System has no name there.
+    fn whole_name(&self, spot: &Spot) -> Option<String> {
+        match spot {
+            Spot::Thing(id) => Some(names::whole(things::way_to(&self.world, id)?.pop()?)),
+            Spot::Part(function, number) => {
+                let parts = self.insides.get(function)?.parts(self.side);
+                Some(parts.get(*number)?.whole(self.side, names::LETTERS))
             }
         }
     }

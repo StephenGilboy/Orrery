@@ -1024,6 +1024,46 @@ mod too_many_inputs {
             (0, 1)
         );
     }
+
+    /// Each leads to the step on the Function's own floor, and two of one input there are one.
+    #[test]
+    fn the_lines_from_those_without_a_place_are_known_apart() {
+        let from = |outer: &[u32], inner: &[u32]| {
+            let using = |name, uses: &[u32]| {
+                let uses: Vec<_> = uses.iter().map(|number| input(*number)).collect();
+                super::using(name, &uses)
+            };
+            let holding = InnerStep {
+                inside: vec![using("g", inner)],
+                ..step(1, Symbol::Hexagon(Each::Loop), "for", 1)
+            };
+            InsideParts {
+                takes: taking(503, None).takes,
+                ..parts(vec![using("f", outer), holding])
+            }
+        };
+        let hidden = |base, head| {
+            let list = both_of(base, head);
+            rows(&place_inside(&list).lines_from_hidden_inputs(&list))
+        };
+        let one = from(&[1, 500, 501, 503], &[501, 502]);
+        assert_eq!(
+            hidden(one.clone(), one.clone()),
+            ["= i501 to 1", "= i503 to 1", "= i501 to 2", "= i502 to 2"]
+        );
+        let other = from(&[1, 500, 501], &[501, 502, 503]);
+        assert_eq!(
+            hidden(one, other),
+            [
+                "= i501 to 1",
+                "- i503 to 1",
+                "= i501 to 2",
+                "= i502 to 2",
+                "+ i503 to 2"
+            ]
+        );
+        assert_eq!(hidden(from(&[1, 500], &[]), from(&[2], &[3])), [""; 0]);
+    }
 }
 
 mod ids {

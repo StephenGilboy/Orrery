@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::lines::merged;
 use super::{BandKind, End, Line, PlacedInside, PlacedStep, StepFloor};
-use crate::inside::{Change, ComparedInside, ListedStep, Use};
+use crate::inside::{Change, ComparedInside, Giver, ListedStep, Use};
 use crate::world::Presence;
 
 /// `list` is always the one that these places were made from.
@@ -50,6 +50,24 @@ impl PlacedInside {
                 from: on_floor(line.from)?,
                 to: on_floor(line.to)?,
                 presence: line.presence,
+            })
+        });
+        merged(lines)
+    }
+
+    /// The lines from what goes in and has no place, since too much does, to the steps on the
+    /// Function's own floor that use it or hold what does. They are put together as those of
+    /// [`Self::lines_on_floor`] are.
+    pub fn lines_from_hidden_inputs(&self, list: &ComparedInside) -> Vec<Line> {
+        let lines = list.uses.iter().filter_map(|used| {
+            let Giver::Input(input) = used.giver else {
+                return None;
+            };
+            let is_hidden = input.get() as usize > self.takes.len();
+            Some(Line {
+                from: is_hidden.then_some(End::Input(input))?,
+                to: End::Step(self.holding(used.user)?.number),
+                presence: used.presence,
             })
         });
         merged(lines)
