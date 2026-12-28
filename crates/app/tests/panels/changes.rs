@@ -41,8 +41,8 @@ impl Making {
                     let (base, head) = (text('+'), text('-'));
                     let (base, head) = (base.as_bytes(), head.as_bytes());
                     let runs = match &wanted.lines {
-                        AskedLines::ByChange => {
-                            diff_lines_by_change(file, base, head, &[]).map(|by| by.runs)
+                        AskedLines::ByChange { annotated } => {
+                            diff_lines_by_change(file, base, head, annotated).map(|by| by.runs)
                         }
                         AskedLines::WholeFile { folded } => {
                             let changes = changes_in(file).into_iter().map(|change| change.id);
@@ -65,6 +65,7 @@ impl Making {
             pull_request: state.id().clone(),
             step: step.number(),
             files: files.collect(),
+            annotated: vec![],
         }
     }
 }
@@ -74,7 +75,7 @@ pub fn wanted(of: &PullRequestId, number: u32) -> DiffAsk {
     DiffAsk {
         of: of.clone(),
         step: step(number),
-        lines: AskedLines::ByChange,
+        lines: AskedLines::ByChange { annotated: vec![] },
     }
 }
 

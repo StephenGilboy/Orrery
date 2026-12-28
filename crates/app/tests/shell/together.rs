@@ -928,7 +928,9 @@ mod to_another_step {
         window.click(GO);
         arrive(&mut window, &state, 2, true);
         let ask = wanted(state.id(), 2);
-        window.answer(|shell, _| shell.read(&ask, Err(ReadError::NotOpen)));
+        window.answer(|shell, _| {
+            shell.read(&ask, Err(ReadError::NotOpen));
+        });
         window.click("Try again");
         serve(&mut window, &making);
         assert_there(&window, ADDED);

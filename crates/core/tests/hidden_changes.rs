@@ -945,6 +945,24 @@ mod any_file {
             prop_assert_eq!(by_change::tell_by_change(&by.runs), expected);
         }
 
+        /// Also where a noted stretch joins two of them.
+        #[test]
+        fn the_usual_stretches_are_the_runs_of_the_diff_with_nothing_noted(
+            rows in files(),
+            noted in proptest::collection::vec(any_lines(), 0..=8),
+        ) {
+            let given: Vec<_> = rows.iter().map(Owned::row).collect();
+            let file = file_of(FileStatus::Modified, &given);
+            let by = file.with(&noted);
+            let usual = by.runs.iter().flat_map(|run| {
+                run.usual().map(|lines| LineRun {
+                    change: Arc::clone(&run.change),
+                    lines: lines.to_vec(),
+                })
+            });
+            prop_assert_eq!(usual.collect::<Vec<_>>(), file.with(&[]).runs);
+        }
+
         #[test]
         fn by_change_each_changed_line_is_under_its_own_change_and_no_other(rows in files()) {
             let given: Vec<_> = rows.iter().map(Owned::row).collect();

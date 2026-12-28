@@ -107,6 +107,22 @@ pub struct LineRun {
     pub lines: Vec<DiffLine>,
 }
 
+impl LineRun {
+    /// The stretches of a run by change that are there whether or not anything was noted: its
+    /// changed lines, with up to [`CONTEXT_LINES`] before and after each. Each is a run of the diff
+    /// without the lines noted.
+    pub fn usual(&self) -> impl Iterator<Item = &[DiffLine]> {
+        let changed = self.lines.iter().enumerate();
+        let changed = changed.filter(|(_, line)| line.mark.is_change());
+        let around = changed.map(|(at, _)| {
+            let end = self.lines.len().min(at + CONTEXT_LINES + 1);
+            at.saturating_sub(CONTEXT_LINES)..end
+        });
+        let stretches = join(around).into_iter();
+        stretches.filter_map(|stretch| self.lines.get(stretch))
+    }
+}
+
 /// The changed lines with those around them. Stretches that touch or overlap are one run.
 pub(super) fn pick(lines: &[Marked<'_>], extent: Extent) -> Vec<LineRun> {
     // In a whole File every changed line reaches from the first line to the last.

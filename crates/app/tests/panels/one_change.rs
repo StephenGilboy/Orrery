@@ -12,6 +12,8 @@ const ROUTED: &str = "function claims_for_routed, its code changed, +3 −8";
 const FILE: &str = "file src/a.rs, +7 −7";
 const READING: &str = "Reading the diff";
 
+#[path = "annotated.rs"]
+mod annotated;
 #[path = "folding.rs"]
 mod folding;
 #[path = "in_part.rs"]

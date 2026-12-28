@@ -279,13 +279,17 @@ impl Reader {
                 .is_some_and(|state| state.id() == of),
         };
         if is_of_it {
-            self.back.give(move |shell, _| shell.read(&wanted, answer));
+            self.back.give(move |shell, _| {
+                if let Some(old) = shell.read(&wanted, answer) {
+                    aside(move || drop(old));
+                }
+            });
         }
     }
 
     fn answer(&self, step: StepNumber, lines: &AskedLines) -> Result<StepDiff, ReadError> {
         match lines {
-            AskedLines::ByChange => self.service.diff_by_change(step),
+            AskedLines::ByChange { annotated } => self.service.diff_by_change(step, annotated),
             AskedLines::WholeFile { folded } => self.service.diff(step, folded, Extent::WholeFile),
         }
     }
@@ -300,6 +304,8 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use service::api::queries::Side;
+    use service::api::{LineRange, Lines};
     use service::fixtures::PullRequestFixture;
     use service::folder::DataFolder;
 
@@ -370,7 +376,7 @@ mod tests {
                     wire.reader().read(DiffAsk {
                         of: of.clone(),
                         step: step(number),
-                        lines: AskedLines::ByChange,
+                        lines: AskedLines::ByChange { annotated: vec![] },
                     });
                     assert_eq!(wire.answers.try_iter().count(), count, "Step {number}");
                 }
@@ -389,17 +395,28 @@ mod tests {
             };
             // One in which a line stands under two changes, or they aren't in the order of the File.
             let mut steps = [1, 2, 3].map(step).into_iter();
-            let own = steps.find(|step| service.diff_by_change(*step).unwrap() != near(*step));
+            let own = steps.find(|step| service.diff_by_change(*step, &[]).unwrap() != near(*step));
             let first = own.unwrap();
             let read = |lines: &AskedLines| wire.reader().answer(first, lines).unwrap();
-            let by_change = service.diff_by_change(first).unwrap();
-            assert_eq!(read(&AskedLines::ByChange), by_change);
+            let by_change = service.diff_by_change(first, &[]).unwrap();
+            assert_eq!(read(&AskedLines::ByChange { annotated: vec![] }), by_change);
             let changes = by_change.files.iter().flat_map(|file| &file.changes);
             let folded: BTreeSet<_> = changes.take(1).map(|change| change.id.clone()).collect();
             let whole = |folded| service.diff(first, folded, Extent::WholeFile).unwrap();
             let expected = whole(&folded);
             assert_ne!(expected, whole(&BTreeSet::new()));
             assert_eq!(read(&AskedLines::WholeFile { folded }), expected);
+            // Line 1 is far from any change, and each of them counts.
+            let line = |number| Lines {
+                side: Side::Head,
+                path: by_change.files[0].path.clone(),
+                range: LineRange::new(number, number).unwrap(),
+            };
+            let annotated = vec![line(1), line(2)];
+            let expected = service.diff_by_change(first, &annotated).unwrap();
+            assert_eq!(expected.annotated.len(), 2);
+            assert!(expected.annotated.iter().all(|one| one.change.is_some()));
+            assert_eq!(read(&AskedLines::ByChange { annotated }), expected);
         });
     }
 

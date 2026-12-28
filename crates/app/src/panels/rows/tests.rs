@@ -61,6 +61,7 @@ pub(in crate::panels) fn diff(files: Vec<FileDiff>) -> StepDiff {
         pull_request: PullRequestId { base, head },
         step: StepNumber::FIRST,
         files,
+        annotated: vec![],
     }
 }
 
@@ -730,6 +731,40 @@ fn by_change_only_the_lines_that_are_shown_count_as_letters() {
     let without = all - (6 + 16);
     assert_eq!(is_there(&["one"], without), [false, true]);
     assert_eq!(is_there(&["one"], without - 1), [false, false]);
+}
+
+/// Security (D-159). A line far from any change is only there for an Annotation. By change it takes
+/// no room from others, however long it is. Of whole Files every line counts.
+#[test]
+fn by_change_an_annotated_line_takes_no_room_from_a_changed_one() {
+    let long = format!(" {}", "x".repeat(1_000));
+    let far: &[&[&str]] = &[&["+abc"], &[&long]];
+    let joined: &[&[&str]] = &[&["+abc", " 1", " 2", " 3", &long]];
+    // Those of one change can stand on both sides of it.
+    let between: &[&[&str]] = &[&["+abc", " 1", " 2", " 3", &long, " 4", " 5", " 6", "+def"]];
+    let with = |runs| {
+        diff(vec![
+            by_change("a", &[("one", [1, 0], runs)]),
+            by_change("b", &[("two", [1, 0], &[&["+last"]])]),
+        ])
+    };
+    let is_last_there = |diff: &StepDiff, shown, letters| {
+        told_of(diff, &[], shown, letters).contains(&"last".to_owned())
+    };
+    let name = 1 + 3 + "Its code changed".len() + 16;
+    let changed = 2 * name + (3 + 16) + (4 + 16);
+    for (runs, usual) in [
+        (far, changed),
+        (joined, changed + 3 * (1 + 16)),
+        (between, changed + 6 * (1 + 16) + (3 + 16)),
+    ] {
+        let diff = with(runs);
+        assert!(is_last_there(&diff, BY_CHANGE, usual));
+        assert!(!is_last_there(&diff, BY_CHANGE, usual - 1));
+        assert!(told_of(&diff, &[], BY_CHANGE, usual).contains(&long[1..].to_owned()));
+        assert!(!is_last_there(&diff, ALL, usual + 1_000 + 15));
+        assert!(is_last_there(&diff, ALL, usual + 1_000 + 16));
+    }
 }
 
 #[test]
