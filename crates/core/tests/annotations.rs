@@ -1,11 +1,15 @@
 //! A few lines of code with words of their own, as part of an explanation (D-153, D-157).
 #![cfg(test)]
 
-use core_rules::model::{Hunk, LineRange, RepoPath, Side, StepContents, StepFile, StepKey};
-use core_rules::steps::StepNumber;
+use core_rules::change::kinds::KindRules;
+use core_rules::model::{
+    BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Hunk, LineCount, LineRange,
+    Packages, PullRequestId, RepoPath, Side, Snapshot, StepContents, StepFile, StepKey,
+};
+use core_rules::steps::{ChangedFile, StepNumber, steps_of};
 use core_rules::walk::{
-    Annotation, AnnotationDraft, AnnotationError, Command, Event, EventKind, EventTime, Lines,
-    Narration, OpenedStep, OpenedSteps, WalkError, Walkthrough,
+    Annotation, AnnotationDraft, AnnotationError, Characters, Command, Event, EventKind, EventTime,
+    Lines, Narration, OpenedStep, OpenedSteps, WalkError, Walkthrough,
 };
 use proptest::prelude::*;
 
@@ -283,6 +287,292 @@ mod of_a_narration {
     }
 }
 
+mod in_a_step {
+    use super::*;
+
+    fn path(text: &str) -> RepoPath {
+        RepoPath::new(text).unwrap()
+    }
+
+    /// The first line is another, or the File has nothing but this line.
+    fn change(at: &str, status: FileStatus) -> FileChange {
+        let line = Some(LineRange::new(1, 1).unwrap());
+        let (old, new) = match status {
+            FileStatus::Added => (None, line),
+            FileStatus::Deleted => (line, None),
+            _ => (line, line),
+        };
+        let hunks = vec![Hunk::new(old, new).unwrap()];
+        FileChange::new(path(at), status, Content::Text, hunks).unwrap()
+    }
+
+    /// The Files of the one Step that these changes make, by path.
+    fn files(mut changes: Vec<FileChange>) -> Vec<ChangedFile> {
+        changes.sort_by(|one, other| one.path().cmp(other.path()));
+        let commit = |digit: &str| CommitId::new(&digit.repeat(40)).unwrap();
+        let snapshot = |digit, paths: Vec<&RepoPath>| {
+            let entries = paths.into_iter().map(|path| {
+                let blob = BlobId::new(&"c".repeat(40)).unwrap();
+                FileEntry::new(path.clone(), blob, Content::Text, LineCount::new(1)).unwrap()
+            });
+            let mut entries: Vec<_> = entries.collect();
+            entries.sort_by(|one, other| one.path().cmp(other.path()));
+            let packages = Packages::new(vec![]).unwrap();
+            Snapshot::new(commit(digit), packages, entries, vec![], vec![]).unwrap()
+        };
+        let base = changes.iter().filter_map(FileChange::base_path).collect();
+        let kept = |change: &&FileChange| *change.status() != FileStatus::Deleted;
+        let head = changes.iter().filter(kept).map(FileChange::path).collect();
+        let (base, head) = (snapshot("a", base), snapshot("b", head));
+        let ends = PullRequestId {
+            base: commit("a"),
+            head: commit("b"),
+        };
+        let diff = Diff::new(ends, changes, vec![]).unwrap();
+        let steps = steps_of(&base, &head, &diff, &KindRules::default()).unwrap();
+        let [step] = steps.as_slice() else {
+            unreachable!("{steps:?}");
+        };
+        step.files().to_vec()
+    }
+
+    /// Where the File of lines at this path is, on the side of the base and on that of the head.
+    fn found(files: &[ChangedFile], at: &str) -> [Option<usize>; 2] {
+        [Side::Base, Side::Head].map(|side| {
+            let range = LineRange::new(9, 9).unwrap();
+            let path = path(at);
+            Lines { side, path, range }.file_in(files)
+        })
+    }
+
+    #[test]
+    fn a_file_is_found_by_the_path_it_has_on_the_side_of_the_lines() {
+        let renamed = FileStatus::Renamed {
+            from: path("src/old.rs"),
+        };
+        let files = files(vec![
+            change("src/a.rs", FileStatus::Modified),
+            change("src/b.rs", FileStatus::Added),
+            change("src/c.rs", FileStatus::Deleted),
+            change("src/d.rs", renamed),
+        ]);
+        assert_eq!(found(&files, "src/a.rs"), [Some(0), Some(0)]);
+        assert_eq!(found(&files, "src/b.rs"), [None, Some(1)]);
+        // The head has no lines at this path, and that is seen when they are looked for.
+        assert_eq!(found(&files, "src/c.rs"), [Some(2), Some(2)]);
+        assert_eq!(found(&files, "src/d.rs"), [None, Some(3)]);
+        assert_eq!(found(&files, "src/old.rs"), [Some(3), None]);
+        for other in ["src/e.rs", "a.rs", "src", "src/A.rs", "src/a.rs.x"] {
+            assert_eq!(found(&files, other), [None, None], "{other}");
+        }
+        assert_eq!(found(&[], "src/a.rs"), [None, None]);
+    }
+
+    #[test]
+    fn a_path_that_two_files_have_is_that_of_the_one_on_the_side_of_the_lines() {
+        let from = path("src/a.rs");
+        let files = files(vec![
+            change("src/a.rs", FileStatus::Added),
+            change("src/b.rs", FileStatus::Renamed { from }),
+        ]);
+        assert_eq!(found(&files, "src/a.rs"), [Some(1), Some(0)]);
+    }
+
+    #[test]
+    fn a_file_without_changed_lines_isnt_found() {
+        let without =
+            |at: &str, status, content| FileChange::new(path(at), status, content, vec![]).unwrap();
+        let from = path("src/old.rs");
+        let files = files(vec![
+            without("src/a.rs", FileStatus::Modified, Content::Binary),
+            without("src/b.rs", FileStatus::Renamed { from }, Content::Text),
+            without("src/c.rs", FileStatus::Modified, Content::Text),
+        ]);
+        assert_eq!(files.len(), 3);
+        for at in ["src/a.rs", "src/b.rs", "src/c.rs", "src/old.rs"] {
+            assert_eq!(found(&files, at), [None, None], "{at}");
+        }
+    }
+}
+
+mod in_a_text {
+    use super::*;
+
+    type Stands = Result<Option<Characters>, AnnotationError>;
+
+    fn stands(draft: AnnotationDraft, text: impl AsRef<[u8]>) -> Stands {
+        Annotation::new(draft).unwrap().stands_in(text.as_ref())
+    }
+
+    /// Where this part is in the second of three lines.
+    fn part_in(part: &str, line: impl AsRef<[u8]>) -> Stands {
+        let draft = AnnotationDraft {
+            first: 2,
+            last: 2,
+            ..of_part(part)
+        };
+        let text = [b"if spent\n", line.as_ref(), b"\nif spent"].concat();
+        stands(draft, text)
+    }
+
+    fn at(first: usize, last: usize) -> Stands {
+        Ok(Some(Characters { first, last }))
+    }
+
+    #[test]
+    fn all_of_the_lines_have_to_be_there() {
+        for (text, last) in [("a\nb\nc", 3), ("a\nb\nc\n", 3), ("\n\n", 2), ("a", 1)] {
+            for first in 1..=last {
+                assert_eq!(stands(of_lines(first, last), text), Ok(None), "{text:?}");
+                let past = stands(of_lines(first, last + 1), text);
+                assert_eq!(past, Err(AnnotationError::NotInStep), "{text:?}");
+            }
+            let after = stands(of_lines(last + 1, last + 1), text);
+            assert_eq!(after, Err(AnnotationError::NotInStep), "{text:?}");
+        }
+        let nowhere = Err(AnnotationError::NotInStep);
+        assert_eq!(stands(of_lines(1, 1), ""), nowhere);
+        assert_eq!(stands(of_lines(u32::MAX - 19, u32::MAX), "a\n"), nowhere);
+        // The line is looked for before the part.
+        assert_eq!(stands(of_part("if spent"), "if spent\n"), nowhere);
+    }
+
+    #[test]
+    fn a_part_is_told_by_its_characters_counted_from_1() {
+        assert_eq!(part_in("if", "if spent {"), at(1, 2));
+        assert_eq!(part_in("spent", "if spent {"), at(4, 8));
+        assert_eq!(part_in("{", "if spent {"), at(10, 10));
+        assert_eq!(part_in("if spent {", "if spent {"), at(1, 10));
+        // Each of these has four bytes, and what a reader sees as one can be two characters.
+        assert_eq!(part_in("a𝄞", "𝄞𝄞a𝄞"), at(3, 4));
+        assert_eq!(part_in("\u{301}x", "e\u{301}x"), at(2, 3));
+    }
+
+    #[test]
+    fn a_part_that_is_there_twice_or_not_at_all_is_refused() {
+        let refused = Err(AnnotationError::PartNotOnce);
+        for (part, line) in [
+            ("spent", "if done {"),
+            ("If", "if spent {"),
+            ("if", "if a { if b"),
+            ("a", "aa"),
+            ("x", ""),
+            // The two share a character.
+            ("aa", "aaa"),
+            ("𝄞a𝄞", "𝄞a𝄞a𝄞"),
+            // It would go on in the next line.
+            ("{\nif", "if spent {"),
+            ("{\n", "if spent {"),
+        ] {
+            assert_eq!(part_in(part, line), refused, "{part:?} in {line:?}");
+        }
+    }
+
+    /// As the lines of a Step are given out.
+    #[test]
+    fn a_line_keeps_its_carriage_return_and_has_a_mark_for_bytes_that_arent_text() {
+        assert_eq!(part_in("{\r", "if {\r"), at(4, 5));
+        assert_eq!(part_in("b", b"a\xffb"), at(3, 3));
+        assert_eq!(part_in("\u{fffd}b", b"a\xffb"), at(2, 3));
+        let twice = part_in("\u{fffd}", b"\xff\xff");
+        assert_eq!(twice, Err(AnnotationError::PartNotOnce));
+    }
+
+    proptest! {
+        #[test]
+        fn a_part_stands_where_a_search_at_every_place_finds_it_once(
+            line in "[ab𝄞\r]{1,12}", from in 0..12_usize, count in 1..4_usize,
+        ) {
+            let line: Vec<char> = line.chars().collect();
+            let part: Vec<char> = line.iter().copied().cycle().skip(from).take(count).collect();
+            prop_assume!(part.iter().any(|c| *c != '\r'));
+            let places: Vec<_> = (0..line.len()).filter(|at| line[*at..].starts_with(&part)).collect();
+            let expected = match places[..] {
+                [only] => at(only + 1, only + count),
+                _ => Err(AnnotationError::PartNotOnce),
+            };
+            let text = |chars: &[char]| chars.iter().collect::<String>();
+            prop_assert_eq!(part_in(&text(&part), text(&line)), expected);
+        }
+    }
+}
+
+mod looked_at {
+    use super::*;
+
+    /// What ends a look but is no fault of an Annotation.
+    #[derive(Debug, PartialEq)]
+    enum Ended {
+        Refused(WalkError),
+        Unread,
+    }
+
+    impl From<WalkError> for Ended {
+        fn from(error: WalkError) -> Self {
+            Self::Refused(error)
+        }
+    }
+
+    /// Checks these with a look that says this of them, and says which were looked at.
+    fn check(
+        text: &str,
+        drafts: Vec<AnnotationDraft>,
+        says: impl Fn(&str) -> Result<Result<(), AnnotationError>, Ended>,
+    ) -> (Result<Narration, Ended>, Vec<String>) {
+        let mut seen = vec![];
+        let given = Narration::checked(text.to_owned(), drafts, "n", |one| {
+            seen.push(one.words().to_owned());
+            says(one.words())
+        });
+        (given, seen)
+    }
+
+    fn refused(number: usize, why: AnnotationError) -> Result<Narration, Ended> {
+        Err(Ended::Refused(WalkError::Annotation { number, why }))
+    }
+
+    #[test]
+    fn each_is_looked_at_once_in_order_and_the_narration_is_the_same() {
+        let drafts = vec![draft("b"), draft("a"), draft("b")];
+        let (given, seen) = check("Text.", drafts.clone(), |_| Ok(Ok(())));
+        assert_eq!(given.unwrap(), narration(drafts).unwrap());
+        assert_eq!(seen, ["b", "a", "b"]);
+    }
+
+    #[test]
+    fn the_first_that_is_wrong_is_named_whatever_is_wrong_with_it() {
+        let says = |words: &str| match words {
+            "gone" => Ok(Err(AnnotationError::NotInStep)),
+            "unread" => Err(Ended::Unread),
+            _ => Ok(Ok(())),
+        };
+        let gone = || AnnotationError::NotInStep;
+        // One of a wrong form is not looked at, and nothing after the first that is wrong.
+        let drafts = vec![draft("a"), draft("gone"), draft("")];
+        let expected = (refused(2, gone()), vec!["a".to_owned(), "gone".to_owned()]);
+        assert_eq!(check("Text.", drafts, says), expected);
+        let drafts = vec![draft("a"), draft(""), draft("gone")];
+        let expected = (
+            refused(2, AnnotationError::EmptyWords),
+            vec!["a".to_owned()],
+        );
+        assert_eq!(check("Text.", drafts, says), expected);
+        let drafts = vec![draft("unread"), draft("gone")];
+        let expected = (Err(Ended::Unread), vec!["unread".to_owned()]);
+        assert_eq!(check("Text.", drafts, says), expected);
+    }
+
+    #[test]
+    fn none_is_looked_at_if_the_text_or_their_number_is_wrong() {
+        let many = WalkError::TooManyAnnotations { annotations: 9 };
+        for (text, count, why) in [(" ", 1, WalkError::EmptyNarration), ("Text.", 9, many)] {
+            let expected = (Err(Ended::Refused(why)), vec![]);
+            let given = check(text, vec![draft("a"); count], |_| Err(Ended::Unread));
+            assert_eq!(given, expected);
+        }
+    }
+}
+
 mod security {
     use super::*;
 
@@ -317,6 +607,31 @@ mod security {
             assert!(!words.contains(secret), "{words}");
             assert!(!inside.contains(secret), "{inside}");
             assert!(words.contains("Annotation 2"), "{words}");
+        }
+    }
+
+    #[test]
+    fn given_lines_or_a_part_that_arent_there_then_the_refusal_holds_no_text_and_no_number_of_them()
+    {
+        let one = |line| AnnotationDraft {
+            path: "s3cr3t/a.rs".to_owned(),
+            first: line,
+            last: line,
+            ..of_part("s3cr3t")
+        };
+        for (line, why) in [
+            (7777, AnnotationError::NotInStep),
+            (1, AnnotationError::PartNotOnce),
+        ] {
+            let given = Annotation::new(one(line)).unwrap();
+            let error = given.stands_in(b"s3cr3t, s3cr3t").unwrap_err();
+            assert_eq!(error, why);
+            for words in [error.to_string(), format!("{error:?}")] {
+                assert!(
+                    !words.contains("s3cr3t") && !words.contains("7777"),
+                    "{words}"
+                );
+            }
         }
     }
 }

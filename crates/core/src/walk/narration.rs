@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Annotation, AnnotationDraft, WalkError};
+use super::{Annotation, AnnotationDraft, AnnotationError, WalkError};
 
 /// The explanation of a Step in plain language, with [`Annotation`]s for what is said about a few
 /// lines at a time. It was always generated, and says so.
@@ -39,29 +39,46 @@ impl Narration {
         annotations: Vec<AnnotationDraft>,
         by: &str,
     ) -> Result<Self, WalkError> {
-        Self::written_by(text, annotations, NarratorName::new(by))
+        Self::written_by(text, annotations, NarratorName::new(by), |_| Ok(Ok(())))
     }
 
-    fn written_by(
+    /// The same for one who can see the Files. Has a look at each Annotation right after
+    /// [`Annotation::new`] took it, and before the next one is made, so that the first that is
+    /// wrong is named, whatever is wrong with it.
+    ///
+    /// The look says what is wrong with the Annotation, or fails with an error of its own.
+    pub fn checked<E: From<WalkError>>(
+        text: String,
+        annotations: Vec<AnnotationDraft>,
+        by: &str,
+        look: impl FnMut(&Annotation) -> Result<Result<(), AnnotationError>, E>,
+    ) -> Result<Self, E> {
+        Self::written_by(text, annotations, NarratorName::new(by), look)
+    }
+
+    fn written_by<E: From<WalkError>>(
         text: String,
         drafts: Vec<AnnotationDraft>,
         by: Option<NarratorName>,
-    ) -> Result<Self, WalkError> {
+        mut look: impl FnMut(&Annotation) -> Result<Result<(), AnnotationError>, E>,
+    ) -> Result<Self, E> {
         let characters = characters_of(&text).ok_or(WalkError::EmptyNarration)?;
         if characters > Self::LIMIT {
-            return Err(WalkError::NarrationTooLong { characters });
+            return Err(WalkError::NarrationTooLong { characters }.into());
         }
         if drafts.len() > Self::MOST_ANNOTATIONS {
-            return Err(WalkError::TooManyAnnotations {
-                annotations: drafts.len(),
-            });
+            let annotations = drafts.len();
+            return Err(WalkError::TooManyAnnotations { annotations }.into());
         }
         let annotations = drafts.into_iter().zip(1..).map(|(draft, number)| {
-            Annotation::new(draft).map_err(|why| WalkError::Annotation { number, why })
+            let refused = |why| WalkError::Annotation { number, why };
+            let annotation = Annotation::new(draft).map_err(refused)?;
+            look(&annotation)?.map_err(refused)?;
+            Ok(annotation)
         });
         Ok(Self {
             text,
-            annotations: annotations.collect::<Result<_, _>>()?,
+            annotations: annotations.collect::<Result<_, E>>()?,
             by,
         })
     }
@@ -108,7 +125,7 @@ impl TryFrom<RawNarration> for Narration {
         if !raw.generated {
             return Err(WalkError::NotGenerated);
         }
-        Self::written_by(raw.text, raw.annotations, raw.by)
+        Self::written_by(raw.text, raw.annotations, raw.by, |_| Ok(Ok(())))
     }
 }
 

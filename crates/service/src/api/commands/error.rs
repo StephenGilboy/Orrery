@@ -41,9 +41,13 @@ pub enum CommandError {
     /// It names another Pull request than the open one, or none is open.
     #[error("that Pull request is not the open one")]
     NotOpen,
-    /// There is no such Step, or the Narration is empty or too long.
+    /// There is no such Step, the Narration is empty or too long, or something is wrong with one
+    /// of its Annotations.
     #[error(transparent)]
     Refused(#[from] WalkError),
+    /// A File can't be read, so nobody can tell whether an Annotation is about lines of it.
+    #[error(transparent)]
+    Unread(RepoError),
     /// It can't be stored, so it would be gone after a restart. If the state file can't be used,
     /// that stays so until the Pull request is opened again.
     #[error("it can't be kept: {0}")]

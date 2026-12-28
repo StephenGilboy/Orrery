@@ -55,7 +55,7 @@ impl Service {
 }
 
 /// The bytes of the File at this path. None at all if the Snapshot doesn't have it.
-pub(super) fn bytes_of(
+pub(in crate::api) fn bytes_of(
     repository: &Repository,
     snapshot: &Snapshot,
     path: &RepoPath,

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -174,14 +175,16 @@ pub(super) fn pick_by_change<'a>(
     runs.collect()
 }
 
+/// The text of a line as it is shown, from its bytes with or without a newline.
+pub(crate) fn line_text(line: &[u8]) -> Cow<'_, str> {
+    String::from_utf8_lossy(line.strip_suffix(b"\n").unwrap_or(line))
+}
+
 fn run(change: &Arc<BlockId>, lines: &[Marked<'_>]) -> LineRun {
-    let lines = lines.iter().map(|line| {
-        let ended = line.bytes.strip_suffix(b"\n");
-        DiffLine {
-            mark: line.mark.clone(),
-            text: String::from_utf8_lossy(ended.unwrap_or(line.bytes)).into_owned(),
-            has_newline: ended.is_some(),
-        }
+    let lines = lines.iter().map(|line| DiffLine {
+        mark: line.mark.clone(),
+        text: line_text(line.bytes).into_owned(),
+        has_newline: line.bytes.ends_with(b"\n"),
     });
     LineRun {
         change: Arc::clone(change),
