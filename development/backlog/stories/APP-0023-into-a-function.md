@@ -14,12 +14,12 @@ paths:
   - "crates/app/tests/**"
   - "development/design/**"
 depends_on: [APP-0013, APP-0021]
-decisions: [D-80, D-119, D-120, D-121, D-136, D-138, D-160]
+decisions: [D-80, D-119, D-120, D-121, D-136, D-138, D-160, D-161]
 blocked_by_oq: []
 acceptance:
   - "Going into claims_for_routed in the window asks for its steps and shows them; until they are there its floor is empty and says so"
   - "An answer for a Function that you have left is dropped, and one that is asked for again is there at once"
-  - "Going into a step with steps inside opens them, and a diamond shows a band for each way; Escape goes out one level at a time"
+  - "Going into a step with steps inside opens them, and a diamond shows its bands, of which the eighth can say how many more ways there are and whether something in them changed; Escape goes out one level at a time"
   - "Before and after, by B or the buttons, change only what the change touched"
   - "A Function that can't be opened shows the reason in words, one sentence for each of CORE-0010's, with Try again where that can help"
   - "Going into a Function in which something else changed, such as a constant that is given back, or that changed while nothing in the list of its steps, inputs, outputs, uses and left-out calls differs, such as one that only became async, says so in words, and the pane beside it shows the changed lines"
