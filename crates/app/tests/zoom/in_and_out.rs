@@ -547,6 +547,7 @@ fn a_name_of_two_rows_has_the_room_beside_the_short_one() {
         x: 96.0,
         y: 42.5,
         size: 0.96,
+        step: None,
     };
     let mut hand = hand(&OF_565, camera);
     let rows: Vec<_> = hand.shapes().iter().filter_map(row_of).collect();
@@ -594,7 +595,7 @@ proptest! {
             (2, Some(file)) => file.thing.id.clone(),
             _ => group.thing.id.clone(),
         };
-        let camera = Camera { on, x, y, size };
+        let camera = Camera { on, x, y, size, step: None };
         let mut hand = hand(&world, camera.clone());
         let covered = names_and_pins(&hand);
         let (all, screen) = solids(&world, &camera, PANE);

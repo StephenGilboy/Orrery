@@ -9,7 +9,7 @@ use super::told::{PAGE, way_to};
 use super::*;
 
 /// The map with the row above it.
-fn hand(world: &Arc<World>, camera: Camera, pane: Vec2) -> Hand {
+pub fn hand(world: &Arc<World>, camera: Camera, pane: Vec2) -> Hand {
     let mut hand = Hand::on(zoom(world, camera, Side::Head), pane);
     hand.has_way = true;
     hand.waits();
@@ -17,7 +17,7 @@ fn hand(world: &Arc<World>, camera: Camera, pane: Vec2) -> Hand {
 }
 
 /// The buttons above the map with their places, in the order in which a reader meets them.
-fn buttons(hand: &Hand) -> Vec<(String, Rect, NodeId)> {
+pub fn buttons(hand: &Hand) -> Vec<(String, Rect, NodeId)> {
     let tree = hand.tree();
     let node = |id: NodeId| &tree.nodes.iter().find(|(it, _)| *it == id).unwrap().1;
     let mut left = vec![tree.tree.as_ref().unwrap().root];
@@ -101,7 +101,7 @@ proptest! {
             _ => group.thing.id.clone(),
         };
         let mut hand = hand(&world, on_system(), PANE);
-        hand.zoom.look_from(Camera { on, x, y, size });
+        hand.zoom.look_from(Camera { on, x, y, size, step: None });
         hand.waits();
         let expected = way_to(&world, hand.zoom.camera());
         let mut names = names(&hand);
@@ -120,7 +120,7 @@ fn on_system() -> Camera {
 }
 
 /// The width of each pane, and whether the names have one row and the two Commits another.
-const WIDTHS: [(f32, bool); 3] = [(580.0, false), (300.0, true), (200.0, true)];
+const WIDTHS: [(f32, bool); 3] = [(580.0, false), (300.0, true), (290.0, true)];
 
 #[test]
 fn each_part_of_the_way_goes_there() {
@@ -223,7 +223,7 @@ fn names_are_cut_only_where_they_have_no_room() {
     assert_eq!(names[..3], ["Polyphony", "Counterpoint", "calls.rs"]);
     assert_eq!(names[3], "claims_for_routed…");
     assert_eq!(wide[..3], whole[..3]);
-    let (names, wide) = cut(200.0);
+    let (names, wide) = cut(290.0);
     assert!(names.iter().all(|name| name.ends_with('…')), "{names:?}");
     assert!(wide.iter().all(|it| (it - wide[0]).abs() < 0.1), "{wide:?}");
 }

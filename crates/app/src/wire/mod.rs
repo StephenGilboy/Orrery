@@ -14,12 +14,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use egui::{Context, Theme};
+use service::api::inside::InsideAnswer;
 use service::api::queries::{ReadError, StepDiff};
 use service::api::{Command, CommitId, Extent, PullRequestId, Service, StepNumber};
 use service::world::BlockId;
 
 use crate::panels::{Ask, AskedLines, DiffAsk};
 use crate::shell::{AskShell, Asked, NoChooser, Shell};
+use crate::zoom::ReadInside;
 use crate::{look, zoom};
 use newest::Newest;
 use threads::{Job, aside};
@@ -291,6 +293,11 @@ impl Reader {
     /// Reads what is inside this Function.
     fn open(&self, of: PullRequestId, function: BlockId) {
         let answer = self.service.inside(&function);
+        let read = |answer: InsideAnswer| {
+            let read = ReadInside::of(function.clone(), answer.function);
+            (answer.pull_request, read)
+        };
+        let answer = answer.map(read);
         self.back
             .give(move |shell, _| shell.inside(&of, &function, answer));
     }

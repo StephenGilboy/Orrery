@@ -7,14 +7,14 @@ use egui::text::LayoutJob;
 use egui::{Color32, Pos2, Rect, Vec2};
 use service::api::StepNumber;
 use service::api::queries::Side;
-use service::world::{Area, BlockId, Changed, FLOOR_DEPTH, FLOOR_WIDTH, Place, World};
+use service::world::{Area, BlockId, Changed, Place};
 
-use super::camera::{Lie, Pane, Point, openness, rounded};
+use super::camera::{Lie, Pane, Point, SYSTEM, openness, rounded};
 use super::here::Way;
 use super::names::{Named, Of};
-use super::parts::{Insides, Spot};
+use super::parts::{Floor, Spot};
 use super::pins::{Pin, Pins};
-use super::things::{Stands, back_to_front, on_the_system};
+use super::things::{Holds, Map, Stands, back_to_front, on_the_system};
 use super::{looks, outline, words};
 use crate::look;
 use crate::look::pictures::Picture;
@@ -128,22 +128,20 @@ pub(super) struct Empty {
 
 /// Everything there is on the way to the camera and beside it.
 pub(super) fn scene<'a>(
-    world: &'a World,
+    map: Map<'a>,
     way: &'a Way<'a>,
-    side: Side,
     [selected, hovered]: [Option<&'a Spot>; 2],
     pins: Pins<'a>,
-    insides: &'a Insides,
     pane: &'a Pane,
 ) -> Scene<'a> {
     let mut drawing = Drawing {
         pane,
-        side,
+        map,
+        side: map.side,
         way,
         spot: selected,
         hovered,
         pins,
-        insides,
         pieces: vec![],
         named: vec![],
         selected: None,
@@ -152,28 +150,21 @@ pub(super) fn scene<'a>(
         hits: vec![],
     };
     let lie = way.system();
-    let all = Place {
-        x: 0.0,
-        y: 0.0,
-        width: FLOOR_WIDTH,
-        depth: FLOOR_DEPTH,
-        height: 0.0,
-    };
     let edge = Edge {
         colour: look::SHEET_EDGE,
         width: FLOOR_EDGE,
         is_dashed: false,
     };
-    drawing.ground(lie, all, Some(look::SHEET), &edge, 1.0);
-    drawing.floor_hit(lie, all, &BlockId::system());
+    drawing.ground(lie, SYSTEM, Some(look::SHEET), &edge, 1.0);
+    drawing.floor_hit(lie, SYSTEM, &BlockId::system());
     let there = There {
         things: 1.0,
         names: 1.0,
     };
-    let on = back_to_front(on_the_system(world));
-    drawing.say_if_empty(lie, all, &on, None, there);
+    let on = back_to_front(on_the_system(map.world));
+    drawing.say_if_empty(lie, SYSTEM, &on, None, there);
     drawing.floor(lie, Some(0), on, &[], there);
-    drawing.pin_at_floor(lie, all, &BlockId::system(), &world.steps, 1.0);
+    drawing.pin_at_floor(lie, SYSTEM, &BlockId::system(), &map.world.steps, 1.0);
     Scene {
         pieces: drawing.pieces,
         named: drawing.named,
@@ -200,6 +191,7 @@ struct Edge {
 
 struct Drawing<'a> {
     pane: &'a Pane,
+    map: Map<'a>,
     side: Side,
     /// The things that the camera is in, and how the floors on the way to it lie.
     way: &'a Way<'a>,
@@ -208,7 +200,6 @@ struct Drawing<'a> {
     /// What is under the pointer.
     hovered: Option<&'a Spot>,
     pins: Pins<'a>,
-    insides: &'a Insides,
     pieces: Vec<Piece>,
     named: Vec<Named<'a>>,
     selected: Option<Named<'a>>,
@@ -244,10 +235,13 @@ impl<'a> Drawing<'a> {
         areas: &'a [Area],
         there: There,
     ) {
+        // Then the name of an area would be too far away to be placed.
+        let mut places = on.iter().map(|it| it.thing().place);
+        let is_covered = places.any(|place| lie.covers(self.pane, place));
         let seen: Vec<_> = on.into_iter().filter_map(|it| self.seen(lie, it)).collect();
         let most_open = seen.iter().map(|it| it.openness).fold(0.0, f64::max);
         let calm = 1.0 - 0.7 * most_open;
-        for area in areas {
+        for area in areas.iter().filter(|_| !is_covered) {
             let at = area.rectangle;
             let corners = corners(at.x, at.y, at.width, at.depth);
             let outline = corners.map(|[x, y]| lie.at(self.pane, [x, y, 0.0]));
@@ -309,12 +303,11 @@ impl<'a> Drawing<'a> {
             width: SELECTED_EDGE,
             is_dashed: false,
         };
-        let floor = corners(0.0, 0.0, 1.0, 1.0);
-        let floor = floor.map(|part| self.on_thing(lie, it.stands.thing().place, part, 0.0));
+        let place = it.stands.thing().place;
         let outline = match (is_solid, it.stands.is_lacking(self.side)) {
             (true, false) => &it.silhouette,
             (true, true) => &it.top,
-            (false, _) => &floor.to_vec(),
+            (false, _) => &self.on_ground(lie, place),
         };
         self.around(&outline::grown(outline, AROUND_SELECTED), &edge, 1.0);
     }
@@ -326,11 +319,16 @@ impl<'a> Drawing<'a> {
 
     /// The floor in the thing at this place.
     fn floor_hit(&mut self, lie: Lie, at: Place, of: &BlockId) {
+        self.hit(of, self.on_ground(lie, at));
+    }
+
+    /// The outline of the ground at this place, or that of the pane if it covers it.
+    fn on_ground(&self, lie: Lie, at: Place) -> Vec<Point> {
+        if lie.covers(self.pane, at) {
+            return corners_of(self.pane()).into();
+        }
         let corners = corners(0.0, 0.0, 1.0, 1.0);
-        self.hit(
-            of,
-            corners.map(|part| self.on_thing(lie, at, part, 0.0)).into(),
-        );
+        corners.map(|part| self.on_thing(lie, at, part, 0.0)).into()
     }
 
     /// Keeps what has a name now, and what is selected whatever it has.
@@ -362,8 +360,7 @@ impl<'a> Drawing<'a> {
         let (low, top) = (level(0.0), level(place.height));
         let silhouette = outline::around([low.clone(), top.clone()].concat());
         // The corners of its floor are neither cut nor round.
-        let floor = corners(0.0, 0.0, 1.0, 1.0);
-        let floor = floor.map(|part| self.on_thing(lie, place, part, 0.0));
+        let floor = self.on_ground(lie, place);
         let is_in_pane = |of: &[Point]| !outline::cut(of.to_vec(), self.pane()).is_empty();
         (is_in_pane(&silhouette) || is_in_pane(&floor)).then(|| Seen {
             stands,
@@ -416,7 +413,7 @@ impl<'a> Drawing<'a> {
         if there.things <= 0.0 {
             return;
         }
-        let (inside, next) = self.way.into(lie, depth, stands);
+        let (inside, next) = self.way.into(lie, depth, Holds::Thing(stands));
         let areas = match stands {
             Stands::Group(group) => group.areas.as_slice(),
             Stands::File(_) | Stands::Function(_) => &[],
@@ -424,8 +421,8 @@ impl<'a> Drawing<'a> {
         let on = back_to_front(stands.inside());
         self.say_if_empty(lie, thing.place, &on, Some(stands), there);
         self.floor(inside, next, on, areas, there);
-        if let Some(steps) = self.insides.get(&thing.id) {
-            self.inside(inside, stands, steps, there);
+        if let Some(floor) = self.map.floor_in(Holds::Thing(stands)) {
+            self.inside(inside, next, stands, floor, there);
         }
         self.pin_at_floor(lie, thing.place, &thing.id, &thing.steps, pin);
     }
@@ -440,12 +437,12 @@ impl<'a> Drawing<'a> {
         there: There,
     ) {
         let id = of.map(|of| &of.thing().id);
-        let inside = id.and_then(|id| self.insides.get(id));
-        let is_empty = on.is_empty() && inside.is_none_or(|it| it.parts(self.side).is_empty());
+        let floor = of.and_then(|of| self.map.floor_in(Holds::Thing(of)));
+        let is_empty = on.is_empty() && floor.is_none_or(Floor::is_empty);
         if is_empty && there.names > 0.0 {
             let corners = corners(0.0, 0.0, 1.0, 1.0);
             self.empty.push(Empty {
-                words: words::on_empty(of, id.and_then(|id| self.insides.steps(id)), self.side),
+                words: words::on_empty(of, id.and_then(|id| self.map.insides.steps(id)), self.side),
                 floor: corners.map(|part| self.on_thing(lie, at, part, 0.0)).into(),
                 there: there.names,
             });
@@ -580,12 +577,11 @@ impl<'a> Drawing<'a> {
 
     /// The ground at this place of a floor.
     fn ground(&mut self, lie: Lie, at: Place, fill: Option<Color32>, edge: &Edge, there: f64) {
-        let corners = corners(at.x, at.y, at.width, at.depth);
-        let corners = corners.map(|[x, y]| lie.at(self.pane, [x, y, 0.0]));
+        let outline = self.on_ground(lie, at);
         if let Some(fill) = fill {
-            self.flat(corners.into(), fill, there);
+            self.flat(outline.clone(), fill, there);
         }
-        self.around(&corners, edge, there);
+        self.around(&outline, edge, there);
     }
 
     fn flat(&mut self, outline: Vec<Point>, fill: Color32, there: f64) {

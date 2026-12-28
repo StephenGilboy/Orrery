@@ -219,6 +219,8 @@ A step that both versions have gets a pin without a number if something changed 
 
 **Below each part stands its name**, in the letters of code, 13 high or as low as 10. Its rows are at most 1.42 times as wide as the part, and up to four. They end where a word does, which in code is also before a capital and behind a bracket. On one more row, in `#A9BBD1`, stands what the value of a step is bound to, or the Type of what goes in. Without room for both the name stands alone, then its start with `…`, then nothing. On the map it is cut to 200 characters. The selected part has its whole name on a dark ground, such as `scopes = filter`, and so has the one that the pointer rests on, each up to 1,000 characters.
 
+**Going into a step** with steps in it (D-177) is like going into a File. Its floor has the colour of its top, darkened, with an orange edge if the step itself changed, and the steps on it look as those on the Function's floor do. What stands beside it gets paler as it opens. Names of parts are there from 26 points of width on, and of those that changed from 16 on.
+
 A line leads over the floor from what gives a value to the step that uses it, with an arrow's head, for the selected part and the one under the pointer and for no other. It is white, or orange if only the shown version has it. At most 500 are drawn, first those of the selected part.
 
 **A reader hears** a list, `Map`. First in it is where you are, which is the floor that the middle of the view is on, in the deepest thing that is more than half open. On a floor with nothing on it the line above follows, also where the eye has none for lack of room.
@@ -249,7 +251,7 @@ If the shown Commit doesn't have that thing, `, not in this version` follows. Th
 
 So `test call_rules_apply, removed, in step 2, not in this version`. The reader is on the selected thing if it stands on this floor, and else on where you are. Pressing a thing goes into it.
 
-**In a Function** (D-175) the parts on its floor follow in the order of the code: what goes in, the steps, what comes out. Pressing one selects it.
+**In a Function** (D-175) the parts on its floor follow in the order of the code: what goes in, the steps, what comes out. In a step they are the steps in there. Pressing one goes into it if it has steps, and selects it if not.
 
 | Part | Words |
 | --- | --- |
@@ -261,13 +263,13 @@ So `test call_rules_apply, removed, in step 2, not in this version`. The reader 
 | A dashed outline | `not in this version` |
 | More lines than are drawn | `500 of 100,000 lines shown` |
 
-So `filter step scopes = filter, removed, not in this version`. Where you are ends with `only one version can be shown, so changes aren't marked` if the other one can't. It ends with `something that isn't drawn here changed` if the Function changed and nothing that is drawn of it says so, such as a constant that is given back (D-176). If more goes in than has a place, `500 of 65,600 inputs shown` follows, and `, and another one changed` if one of the others came, went or changed.
+So `filter step scopes = filter, removed, not in this version`. Where you are ends with `only one version can be shown, so changes aren't marked` if the other one can't. It ends with `something that isn't drawn here changed` if the Function changed and nothing that is drawn of it says so, such as a constant that is given back (D-176). If more goes in than has a place, `500 of 65,600 inputs shown` follows, and `, and another one changed` if one of the others came, went or changed. In a step where you are goes on with the steps, as in `You are in Polyphony › Counterpoint › calls.rs › claims_for_routed › scopes = filter`, and only the first of these three can follow.
 
 ## Going in and out on the map
 
-The rules and their reasons are in D-150.
+The rules and their reasons are in D-150 and D-177.
 
-**The row above the map** has a button for each part of the way to where you are, `Polyphony › Counterpoint › calls.rs › claims_for_routed`, in the letters of code, 13 high. A press goes there, and resting the pointer on one shows its whole name. If the shown Commit doesn't have the last one, `not in this version` follows in the colour of secondary text. At the right are `Before` and `After`, and the shown one is filled. Where there is little room the longest names are cut first, with `…`; if they would get narrower than 48 points, all but the names goes to a second row.
+**The row above the map** has a button for each part of the way to where you are, `Polyphony › Counterpoint › calls.rs › claims_for_routed`, in the letters of code, 13 high. A press goes there, and resting the pointer on one shows its whole name. If the shown Commit doesn't have the last one, `not in this version` follows in the colour of secondary text. At the right are `Before` and `After`, and the shown one is filled. Where there is little room the longest names are cut first, with `…`; if they would get narrower than 48 points, all but the names goes to a second row. In a step the way goes on with the steps. If the names would get narrower than 48 points there too, as with many steps or in a narrow window, `…` stands behind the System's name for as many as it takes, such as `Polyphony › … › claims_for_routed`. A press on it goes to the innermost of those, and a reader hears `6 more, up to every`.
 
 | With the pointer | |
 | --- | --- |
@@ -277,22 +279,22 @@ The rules and their reasons are in D-150.
 | Drag, or two fingers | Moves the map |
 | The wheel, or a pinch | Zooms around the pointer |
 | Rest on a thing | Its whole name shows |
-| Click what stands on the floor in the Function you are in | Selects it |
+| Click what stands on the floor in the Function or the step you are in | Goes into a step with steps in it, and selects anything else |
 | Rest on that | Its whole name shows, and so do the lines of what it uses and of what uses it |
 
 | With the keys | |
 | --- | --- |
 | Arrows | Select the next thing that way, or in a Function the next part |
-| Return | Goes into the selected thing |
+| Return | Goes into the selected thing or step |
 | Escape | Goes out |
 | Space | Folds the change of the Function that the words below the map name, or opens it. It ends no move |
 | `+` and `−` | Zoom around the selected thing, or around the middle |
 | `0` | Shows the whole System |
-| `B` | Before, or after |
+| `B` | Before, or after. In a step you go to its Function if the other version's steps can't be shown |
 
-The selected thing has a white line around it, and so has a selected part of a Function. While a part is selected, Return does nothing, and the other keys do what they do for its Function. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs around the pane, 2 inside its edge.
+The selected thing has a white line around it, and so has a selected part of a Function. While a part without steps in it is selected, Return does nothing. Space is for the Function. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs around the pane, 2 inside its edge.
 
-**Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. They are those of the selected part of a Function too. After them stands what isn't drawn in a group or a File, such as `12 files of tests and 3 other files didn't change and aren't drawn` or `1 test didn't change and isn't drawn`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
+**Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. They are those of the selected part of a Function too, or of the step you are in. After them stands what isn't drawn in a group or a File, such as `12 files of tests and 3 other files didn't change and aren't drawn` or `1 test didn't change and isn't drawn`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
 
 At their right stands the button `Go to step 2`, if the thing is a File or a Function that changed in another Step than the one you are in. In a narrow pane it is below them.
 

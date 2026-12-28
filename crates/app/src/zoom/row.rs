@@ -1,14 +1,16 @@
 //! The row above the map: the way there with a button for each part, and which Commit is shown
 //! (D-150).
 
+use std::borrow::Cow;
 use std::fmt::Debug;
 use std::hash::Hash;
 
 use egui::accesskit::{Role, Toggled};
+use egui::text::LayoutJob;
 use egui::{Color32, Rect, Response, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::queries::Side;
-use service::world::BlockId;
 
+use super::things::On;
 use super::words::NOT_HERE;
 use crate::look;
 use crate::panels::draw::{self, Look};
@@ -28,9 +30,13 @@ const NARROW: f32 = 48.0;
 /// egui rounds the widths of texts.
 const ROUNDED: f32 = 1.0;
 
+/// What stands for the parts that have no room.
+const LEFT_OUT: &str = "…";
+
 /// One part of the way there.
+#[derive(Debug, Clone)]
 pub(super) struct Part {
-    pub(super) id: BlockId,
+    pub(super) on: On,
     /// Its name on the button, and its whole one.
     pub(super) name: String,
     pub(super) whole: String,
@@ -38,7 +44,7 @@ pub(super) struct Part {
 
 /// What was pressed.
 pub(super) enum Chosen {
-    Part(BlockId),
+    Part(On),
     Side(Side),
 }
 
@@ -61,23 +67,42 @@ pub(super) fn show(
         0.0
     };
 
-    let jobs: Vec<_> = way
+    let mut way = Cow::Borrowed(way);
+    let mut jobs: Vec<_> = way
         .iter()
         .map(|part| letters.drawn(ui, &part.name, look::TEXT))
         .collect();
-    let wide: Vec<_> = jobs
-        .iter()
-        .map(|job| ui.painter().layout_job(job.clone()).size().x + ROUNDED)
-        .collect();
-    let count = way.len() as f32;
-    let for_names = width - count * 2.0 * BESIDE - (count - 1.0) * BETWEEN;
-    let in_one = widest(&wide, for_names - of_text - of_sides);
+    let wide_as = |job: &LayoutJob| ui.painter().layout_job(job.clone()).size().x + ROUNDED;
+    let mut wide: Vec<_> = jobs.iter().map(wide_as).collect();
+    let for_names = |count: usize| {
+        let count = count as f32;
+        width - count * 2.0 * BESIDE - (count - 1.0) * BETWEEN
+    };
+    let in_one = widest(&wide, for_names(way.len()) - of_text - of_sides);
     let rows = if in_one < NARROW { 2 } else { 1 };
-    let most = if rows == 1 {
+    let mut most = if rows == 1 {
         in_one
     } else {
-        widest(&wide, for_names)
+        widest(&wide, for_names(way.len()))
     };
+    if most < NARROW {
+        let job = letters.drawn(ui, LEFT_OUT, look::TEXT);
+        let sign = wide_as(&job);
+        let last = way.len().saturating_sub(1);
+        // The System's stays, and where you are.
+        let more = (1..last).find_map(|more| {
+            let left = [&wide[..1], &[sign], &wide[more + 1..]].concat();
+            let most = widest(&left, for_names(left.len()));
+            (most >= NARROW || more + 1 == last).then_some((more, left, most))
+        });
+        if let Some((more, left, widest)) = more {
+            let parts = way.to_mut();
+            let stands_for = left_out(more, &parts[more]);
+            parts.splice(1..=more, [stands_for]);
+            jobs.splice(1..=more, [job]);
+            (wide, most) = (left, widest);
+        }
+    }
 
     let high = 2.0 * SIDE + draw::SMALL + (rows - 1) as f32 * (draw::SMALL + GAP);
     let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), high), Sense::hover());
@@ -96,9 +121,9 @@ pub(super) fn show(
         }
         let wide = wide.min(most).max(0.0);
         let place = Rect::from_min_size(at, vec2(wide + 2.0 * BESIDE, draw::SMALL));
-        let mut ui = part_of(ui, place, &part.id);
+        let mut ui = part_of(ui, place, (&part.on.thing, &part.on.step));
         if button(&mut ui, draw::fit(job, wide, 1), part).clicked() {
-            chosen = Some(Chosen::Part(part.id.clone()));
+            chosen = Some(Chosen::Part(part.on.clone()));
         }
         at.x += place.width();
     }
@@ -142,7 +167,7 @@ fn part_of(ui: &mut Ui, place: Rect, name: impl Hash + Debug) -> Ui {
     ui.new_child(UiBuilder::new().scope_id(id).max_rect(place))
 }
 
-fn button(ui: &mut Ui, job: egui::text::LayoutJob, part: &Part) -> Response {
+fn button(ui: &mut Ui, job: LayoutJob, part: &Part) -> Response {
     let (place, response) = ui.allocate_exact_size(ui.max_rect().size(), Sense::click());
     if response.hovered() {
         ui.painter().rect_filled(place, draw::ROUND, look::TILE);
@@ -156,6 +181,16 @@ fn button(ui: &mut Ui, job: egui::text::LayoutJob, part: &Part) -> Response {
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &part.name));
     draw::focus_ring(ui, &response);
     response.on_hover_text(&part.whole)
+}
+
+/// What stands for so many parts, of which this is the innermost.
+fn left_out(count: usize, last: &Part) -> Part {
+    let words = format!("{count} more, up to {}", last.name);
+    Part {
+        on: last.on.clone(),
+        name: words.clone(),
+        whole: words,
+    }
 }
 
 /// How wide the widest name may be for all of them to have room, the longest cut first. It is less
