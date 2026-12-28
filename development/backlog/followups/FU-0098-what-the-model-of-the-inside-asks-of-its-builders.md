@@ -1,7 +1,7 @@
 ---
 id: FU-0098
 picked_up_by: "CORE-0011, IDX-0004, IDX-0005"
-status: "open"
+status: "done: IDX-0004, IDX-0005, CORE-0011"
 ---
 
 CORE-0010 settled some things that the stories on top of it don't say yet (D-125).
