@@ -1,17 +1,19 @@
 //! What is drawn on the floor in a Function: the arrows, the symbols over them, and over those the
 //! lines of what is used (D-138, D-174).
 
+use egui::{Rect, vec2};
 use service::api::inside::Change;
-use service::world::{Place, Presence};
+use service::world::{Place, Presence, Rectangle};
 
 use super::super::camera::{Lie, Point, openness, rounded};
 use super::super::names::{Named, NamedPart, Of};
-use super::super::parts::{Floor, MOST_LINES, Part, Shape, Spot, Used};
+use super::super::parts::{Band, Floor, MOST_LINES, Part, Shape, Spot, Used};
 use super::super::things::{Holds, Stands};
-use super::super::{looks, outline};
+use super::super::{looks, outline, words};
 use super::{
-    AROUND_SELECTED, CHANGED_FLOOR_EDGE, CHANGED_TOP_EDGE, Drawing, EDGE_FROM, Edge, FLOOR_EDGE,
-    Hit, LACKING, LEAST, Piece, SELECTED_EDGE, TOP_EDGE, There, face, faded, sides,
+    AROUND_SELECTED, Answer, CHANGED_FLOOR_EDGE, CHANGED_TOP_EDGE, Drawing, EDGE_FROM, Edge,
+    FLOOR_EDGE, Hit, LACKING, LEAST, Piece, SELECTED_EDGE, TOP_EDGE, There, corners, face, faded,
+    sides,
 };
 use crate::look;
 
@@ -34,6 +36,11 @@ const HEAD_OF_LINE: [f64; 2] = [9.0, 4.0];
 /// pieces it is drawn.
 const BOW: f64 = 0.4;
 const PIECES: usize = 24;
+/// What stays free around a band, in units of the floor.
+const BETWEEN_BANDS: f64 = 0.6;
+/// What stays free beside what a band is for.
+const IN_BAND: f32 = 1.0;
+
 /// Where a floor is that parts stand on.
 #[derive(Clone, Copy)]
 struct Around<'a> {
@@ -63,6 +70,19 @@ impl<'a> Drawing<'a> {
         let open = floor.parts.iter().filter(|part| part.opens.is_some());
         let open = open.map(|part| openness(lie.size(self.pane, part.place)));
         let calm = 1.0 - 0.7 * open.fold(0.0, f64::max);
+        // In a decision a step reaches over the front of the one behind it, and would lie over all
+        // that you see further in there.
+        let covers = |part: &Part| part.opens.is_some() && lie.covers(self.pane, part.place);
+        if let Some(number) = floor.parts.iter().position(covers) {
+            return self.part(around, number, there, calm);
+        }
+        let beside = There {
+            things: there.things * calm,
+            names: there.names * calm,
+        };
+        for band in &floor.bands {
+            self.band(lie, floor, band, beside);
+        }
         for [from, to] in floor.arrows(self.side) {
             self.arrow(lie, from, to, there.things * calm);
         }
@@ -72,6 +92,56 @@ impl<'a> Drawing<'a> {
             self.part(around, number, there, calm);
         }
         self.uses(lie, floor, there.things * calm);
+    }
+
+    /// A piece of a diamond's floor, and what it is for.
+    fn band(&mut self, lie: Lie, floor: &Floor, band: &Band, there: There) {
+        let on_screen = |at: Rectangle| {
+            let corners = corners(at.x, at.y, at.width, at.depth);
+            corners.map(|[x, y]| lie.at(self.pane, [x, y, 0.0]))
+        };
+        let Rectangle { x, y, width, depth } = band.rectangle;
+        let ground = on_screen(Rectangle {
+            x: x + BETWEEN_BANDS,
+            y: y + BETWEEN_BANDS,
+            width: width - 2.0 * BETWEEN_BANDS,
+            depth: depth - 2.0 * BETWEEN_BANDS,
+        });
+        let is_lacking = band.is_lacking(self.side);
+        if !is_lacking {
+            self.flat(ground.into(), looks::BAND, there.things);
+        }
+        if band.is_changed() {
+            let edge = Edge {
+                colour: look::CHANGED_EDGE,
+                width: if is_lacking {
+                    LACKING
+                } else {
+                    CHANGED_FLOOR_EDGE
+                },
+                is_dashed: is_lacking,
+            };
+            self.around(&ground, &edge, there.things);
+        }
+        // It has all the ground before the first step, or the whole band if there is none. The floor
+        // leans, so the upright part of that begins at the back.
+        let [back_left, _, front_right, _] = ground;
+        let steps = floor.parts.get(band.parts.clone()).unwrap_or_default();
+        let begins = steps
+            .iter()
+            .map(|part| lie.on_thing(self.pane, part.place, [0.0, 1.0], 0.0)[0]);
+        let end = begins.fold(front_right[0], f64::min);
+        let place = Rect::from_min_max(rounded(back_left), rounded([end, front_right[1]]));
+        let place = place.shrink2(vec2(IN_BAND, 0.0)).intersect(self.pane.rect);
+        if there.names > 0.0 && place.is_positive() {
+            let (name, more) = words::band(band, self.side);
+            self.answers.push(Answer {
+                name,
+                more,
+                place,
+                there: there.names,
+            });
+        }
     }
 
     /// Whether what stands at this place is large enough on screen to be seen. Every part is wider

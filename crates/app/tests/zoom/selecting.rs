@@ -10,7 +10,7 @@ use super::hand::{Hand, wheel};
 use super::in_and_out::{calls, claims};
 use super::inside::{claims_of_565, corners_from, from, in_row, made, opened, same, takes, whole};
 use super::insides::generated_lines;
-use super::uses::{CHECKED, FILTER, NEW, ONCE, middle, parts};
+use super::uses::{CHECKED, DECISION, FILTER, NEW, ONCE, middle, parts};
 use super::*;
 
 fn on_claims() -> Hand {
@@ -70,7 +70,7 @@ fn a_click_selects_each_part_without_a_floor_and_one_beside_them_none() {
     let selectable = parts()
         .into_iter()
         .enumerate()
-        .filter(|(number, _)| *number != FILTER);
+        .filter(|(number, _)| ![DECISION, FILTER].contains(number));
     for (number, part) in selectable {
         let before = hand.zoom.camera().clone();
         assert_eq!(hand.clicks_alone(middle(part)), Pressed::default());
@@ -218,7 +218,7 @@ fn what_is_selected_in_one_function_says_nothing_of_another() {
 #[test]
 fn an_arrow_moves_the_map_no_further_than_it_takes() {
     let mut hand = on_claims();
-    hand.clicks_for_focus(middle(parts()[3]));
+    selects(&mut hand, parts()[DECISION]);
     let camera = Camera {
         x: 0.2,
         size: 3.0,

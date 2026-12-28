@@ -88,7 +88,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 22 | APP-0013 The symbols | APP-0025 and SVC-0009 merged | yes |
 | 22 | APP-0021 The zoom takes the place of Strata | APP-0020 merged | yes |
 | 22 | SVC-0012 Annotations over the socket, checked against the Step | STO-0004 and SVC-0004 merged | yes |
-| 23 | APP-0023 Into a Function in the window | APP-0013 and APP-0021 merged | no |
+| 23 | APP-0023 Into a Function in the window | APP-0013 and APP-0021 merged | yes |
 | 23 | APP-0027 Notes at the lines of an explanation | APP-0018 and SVC-0012 merged | yes |
 | 23 | APP-0030 What a Function's floor doesn't draw | APP-0023 merged | no |
 | 23 | MCP-0006 Claude writes Annotations | SVC-0012 and MCP-0003 merged | yes |

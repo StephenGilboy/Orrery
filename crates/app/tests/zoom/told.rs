@@ -15,6 +15,8 @@ struct Told {
     texts: Vec<(String, Rect)>,
     /// The things of the list, which come after them.
     things: Vec<Item>,
+    /// The bands of a decision, each with how many of the things come before it.
+    bands: Vec<(String, Rect, usize)>,
     /// The words that the reader is on.
     on: String,
 }
@@ -58,6 +60,7 @@ fn told_without(mut zoom: Zoom, pane: Vec2, folded: BTreeSet<BlockId>) -> Told {
     let mut told = Told {
         texts: vec![],
         things: vec![],
+        bands: vec![],
         on: String::new(),
     };
     for node in map.children() {
@@ -65,11 +68,16 @@ fn told_without(mut zoom: Zoom, pane: Vec2, folded: BTreeSet<BlockId>) -> Told {
         assert_eq!(node.children().count(), 0);
         let words = match its.role() {
             Role::Label => {
-                assert!(told.things.is_empty());
                 // It isn't one of the things, so it can't be selected.
                 assert_eq!((its.is_selected(), its.label()), (None, None));
                 let words = its.value().unwrap();
-                told.texts.push((words.clone(), node.rect()));
+                if is_of_band(&words) {
+                    let before = told.things.len();
+                    told.bands.push((words.clone(), node.rect(), before));
+                } else {
+                    assert!(told.things.is_empty() && told.bands.is_empty());
+                    told.texts.push((words.clone(), node.rect()));
+                }
                 words
             }
             role => {
@@ -88,6 +96,10 @@ fn told_without(mut zoom: Zoom, pane: Vec2, folded: BTreeSet<BlockId>) -> Told {
         }
     }
     told
+}
+
+fn is_of_band(words: &str) -> bool {
+    words.starts_with("way ") || words.starts_with("first, ") || words.contains(" more way")
 }
 
 /// Without a reader the frame has no tree. That nothing is worked out for one can't be seen here.
@@ -123,6 +135,12 @@ pub fn selected_in(zoom: Zoom) -> String {
 pub fn items(zoom: Zoom) -> Vec<(String, Rect, bool)> {
     let things = told_in(zoom, PANE).things.into_iter();
     things.map(|it| (it.words, it.at, it.is_selected)).collect()
+}
+
+/// What a reader hears of each band on the floor you are on, with its place and how many parts come
+/// before it.
+pub fn bands(zoom: Zoom) -> Vec<(String, Rect, usize)> {
+    told_in(zoom, PANE).bands
 }
 
 /// The texts that a reader hears before all things: where you are, and the line on an empty floor.

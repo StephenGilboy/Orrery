@@ -39,6 +39,8 @@ mod told_parts;
 mod uses;
 #[path = "zoom/way.rs"]
 mod way;
+#[path = "zoom/ways.rs"]
+mod ways;
 mod worlds;
 
 use std::collections::{BTreeMap, BTreeSet};

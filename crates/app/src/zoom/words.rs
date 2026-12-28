@@ -8,7 +8,7 @@ use service::map::FunctionEdit;
 use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
 
 use super::names::LETTERS;
-use super::parts::{Floor, Inside, Kind as KindOfPart, Part, Steps};
+use super::parts::{Band, BandOf, Floor, Inside, Kind as KindOfPart, Part, Steps};
 use super::pins::{Look, Pins};
 use super::things::Stands;
 use crate::look::words::{after_a_name, function};
@@ -101,15 +101,91 @@ pub(super) fn part(floor: &Floor, number: usize, side: Side) -> Option<Line> {
     })
 }
 
-/// What the outline and the pin of a part say.
-fn signs(part: &Part) -> Vec<&'static str> {
-    let mut signs = vec![];
-    signs.extend(match part.change {
+/// What else there is to say of a band.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Also {
+    pub(super) words: &'static str,
+    /// Whether it is said of a change.
+    pub(super) is_change: bool,
+}
+
+/// What a band is for, and what else there is to say of it in this Commit, or in the other if this one
+/// lacks it (D-177).
+pub(super) fn band(band: &Band, side: Side) -> (String, Option<Also>) {
+    let says = |words| {
+        Some(Also {
+            words,
+            is_change: false,
+        })
+    };
+    let changed = |words| {
+        Some(Also {
+            words,
+            is_change: true,
+        })
+    };
+    match &band.of {
+        BandOf::Asked => ("first".to_owned(), None),
+        BandOf::Way {
+            answer,
+            change,
+            leaves: [base, head],
+        } => {
+            let leaves = match side {
+                Side::Base => base.or(*head),
+                Side::Head => head.or(*base),
+            };
+            let more = match (leaves == Some(true), change, side) {
+                (true, Change::Changed, Side::Head) => changed("leaves now"),
+                (false, Change::Changed, Side::Head) => changed("no longer leaves"),
+                (true, ..) => says("leaves"),
+                (false, ..) if band.parts.is_empty() => says("empty"),
+                (false, ..) => None,
+            };
+            (start(&answer.shown()), more)
+        }
+        BandOf::More { ways, is_changed } => {
+            let more = match ways {
+                1 => "something in it changed",
+                _ => "something in them changed",
+            };
+            let more = changed(more).filter(|_| *is_changed);
+            (format!("{} more", count(*ways)), more)
+        }
+    }
+}
+
+/// What a reader hears of a band, before what stands on it.
+pub(super) fn told_band(it: &Band, side: Side) -> String {
+    let (name, more) = band(it, side);
+    let (name, change) = match &it.of {
+        BandOf::Asked => (format!("{name}, before it decides"), Change::Same),
+        BandOf::Way { change, .. } => (format!("way {name}"), *change),
+        BandOf::More { ways: 1, .. } => (format!("{name} way"), Change::Same),
+        BandOf::More { .. } => (format!("{name} ways"), Change::Same),
+    };
+    let mut parts = vec![name];
+    parts.extend(more.map(|more| more.words.to_owned()));
+    parts.extend(what_became(change).map(str::to_owned));
+    if it.is_lacking(side) {
+        parts.push(NOT_HERE.to_owned());
+    }
+    parts.join(", ")
+}
+
+fn what_became(change: Change) -> Option<&'static str> {
+    match change {
         Change::Same => None,
         Change::Changed => Some("changed"),
         Change::OnlyBase => Some("removed"),
         Change::OnlyHead => Some("new"),
-    });
+    }
+}
+
+/// What the outline and the pin of a part say.
+fn signs(part: &Part) -> Vec<&'static str> {
+    let mut signs = vec![];
+    signs.extend(what_became(part.change));
     signs.extend(part.is_changed_within.then_some("something in it changed"));
     signs.extend(part.is_changed_in_use.then_some("what it uses changed"));
     signs
