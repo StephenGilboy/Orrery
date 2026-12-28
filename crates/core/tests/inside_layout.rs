@@ -12,7 +12,7 @@ use std::num::NonZeroU32;
 use after_565::{FIRST_AFTER, claims_after_565};
 use core_rules::inside::{
     Band, BandKind, Change, ComparedInside, ComparedStep, Each, End, Giver, InnerNumber, InnerStep,
-    Inside, InsideParts, Line, ListedStep, PlacedInside, PlacedStep, Sheet, Sides, Source,
+    Inside, InsideParts, Leaves, Line, ListedStep, PlacedInside, PlacedStep, Sheet, Sides, Source,
     StepFloor, Symbol, Way, compare, place_inside,
 };
 use core_rules::map::BlockId;
@@ -20,7 +20,8 @@ use core_rules::model::{QualifiedName, RepoPath};
 use core_rules::walk::{InnerPath, MapPlace};
 use core_rules::world::{Place, Presence, Rectangle};
 use insides::{
-    FIRST, any_inside, claims_for_routed, from_step, generated_lines, input, lines, step, text,
+    FIRST, any_inside, any_leaves, claims_for_routed, from_step, generated_lines, input, lines,
+    step, text,
 };
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -44,14 +45,14 @@ fn using(name: &str, uses: &[Source]) -> InnerStep {
 fn way(answer: &str, steps: Vec<InnerStep>) -> Way {
     Way {
         answer: text(answer),
-        leaves: false,
+        leaves: None,
         steps,
     }
 }
 
 fn leaving(way: Way) -> Way {
     Way {
-        leaves: true,
+        leaves: Some(Leaves::Call),
         ..way
     }
 }
@@ -253,7 +254,7 @@ mod claims_for_routed_of_565 {
             BandKind::Way { leaves, .. } => *leaves.sides().head().unwrap(),
             other => panic!("{other:?} is no way"),
         };
-        assert!(leaves(yes) && !leaves(no));
+        assert_eq!([leaves(yes), leaves(no)], [Some(Leaves::Call), None]);
         assert_on(yes.rectangle, [0.0, 0.0, 100.0, 30.0]);
         assert_on(yes.answer, [0.0, 0.0, 12.0, 30.0]);
         assert_on(no.rectangle, [0.0, 30.0, 100.0, 30.0]);
@@ -1212,7 +1213,7 @@ fn moved(steps: &mut [InnerStep], by: u32, inputs: usize) {
 /// diamond, with or without one of them in its condition. One more step uses the last of them.
 fn any_joined() -> impl Strategy<Value = InsideParts> {
     let insides = vec(any_inside(), 1..12);
-    (insides, 0..3_usize, any::<bool>()).prop_map(|(insides, form, leaves)| {
+    (insides, 0..3_usize, any_leaves()).prop_map(|(insides, form, leaves)| {
         let first = insides[0].clone();
         // The diamond itself is number 1.
         let mut before = u32::from(form > 0);

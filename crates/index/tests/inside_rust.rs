@@ -6,7 +6,9 @@
 //! were left out.
 #![cfg(test)]
 
-use core_rules::inside::{CodeText, Each, InnerStep, Inside, NotOpened, Opener, Source, Symbol};
+use core_rules::inside::{
+    CodeText, Each, InnerStep, Inside, Leaves, NotOpened, Opener, Source, Symbol,
+};
 use core_rules::model::{Indexer, QualifiedName, RepoPath};
 use index::functions::rust::RustIndexer;
 use index::inside::rust::RustOpener;
@@ -35,6 +37,19 @@ fn symbol(step: &InnerStep) -> &'static str {
     }
 }
 
+/// What a way or a `?` leaves, as it is written here. The call of the Function has no word.
+fn left(leaves: Leaves) -> &'static str {
+    match leaves {
+        Leaves::Call => "",
+        Leaves::Callback => " callback",
+        Leaves::Round => " round",
+        Leaves::Loop => " loop",
+        Leaves::Switch => " switch",
+        Leaves::Block => " block",
+        Leaves::Catch => " catch",
+    }
+}
+
 fn joined<'a>(names: impl IntoIterator<Item = &'a CodeText>) -> String {
     let names: Vec<_> = names.into_iter().map(CodeText::as_str).collect();
     names.join(", ")
@@ -46,8 +61,8 @@ fn write(steps: &[InnerStep], indent: usize, lines: &mut Vec<String>) {
         if let Some(name) = &step.bound_to {
             line += &format!(" = {name}");
         }
-        if step.may_leave {
-            line += " ?";
+        if let Some(leaves) = step.may_leave {
+            line += &format!(" ?{}", left(leaves));
         }
         if !step.calls.is_empty() {
             line += &format!(" ({})", joined(step.calls.iter().map(|call| &call.name)));
@@ -55,8 +70,9 @@ fn write(steps: &[InnerStep], indent: usize, lines: &mut Vec<String>) {
         lines.push(line);
         write(&step.inside, indent + 1, lines);
         for way in &step.ways {
-            let leaves = if way.leaves { " leaves" } else { "" };
             let indent = "  ".repeat(indent + 1);
+            let leaves = way.leaves.map(|it| format!(" leaves{}", left(it)));
+            let leaves = leaves.unwrap_or_default();
             lines.push(format!("{indent}[{}]{leaves}", way.answer));
             write(&way.steps, indent.len() / 2 + 1, lines);
         }
@@ -76,6 +92,14 @@ fn written(inside: &Inside) -> Vec<String> {
 #[track_caller]
 fn check(body: &str, expected: &[&str]) {
     assert_eq!(written(&inside(body)), expected, "{body}");
+}
+
+/// What the first way of the decision `w` leaves in this body.
+#[track_caller]
+fn check_w(body: &str, leaves: Option<Leaves>) {
+    let opened = inside(body);
+    let decision = opened.in_order().find(|step| step.name.as_str() == "w");
+    assert_eq!(decision.unwrap().ways[0].leaves, leaves, "{body}");
 }
 
 /// Each step with its lines and its own text.
@@ -1152,14 +1176,14 @@ mod names_and_texts {
     }
 
     #[test]
-    fn a_question_mark_in_a_closure_or_an_async_block_does_not_leave() {
-        check("f(|x| g(x)?);", &["cube f (f)", "  cube g ? (g)"]);
-        check("f(|x| x?);", &["cube f (f)"]);
+    fn a_question_mark_in_a_closure_or_an_async_block_leaves_only_that() {
+        check("f(|x| g(x)?);", &["cube f (f)", "  cube g ? callback (g)"]);
+        check("f(|x| x?);", &["cube f ? callback (f)"]);
         check("f(x?);", &["cube f ? (f)"]);
-        check("f(async { x? });", &["cube f (f)"]);
+        check("f(async { x? });", &["cube f ? callback (f)"]);
         check(
             "let a = |x| { f(x); x? };",
-            &["cube closure = a", "  cube f (f)"],
+            &["cube closure = a ? callback", "  cube f (f)"],
         );
         check("a = x?;", &["cube a = ?"]);
         check(
@@ -1735,32 +1759,113 @@ mod decisions {
 
     #[test]
     fn a_way_leaves_if_it_ends_in_one_of_these() {
+        use Leaves::*;
         for (way, leaves) in [
-            ("return", true),
-            ("return f(1);", true),
-            ("g(); return", true),
-            ("break", true),
-            ("break 'a 1;", true),
-            ("continue;", true),
-            ("break (1, 2)", true),
-            ("f(break)", false),
-            ("{ return }", true),
-            ("unsafe { return; }", true),
-            ("return; g()", false),
-            ("async { return }", false),
-            ("|| return", false),
-            ("g()?", false),
-            ("if b { return } else { return }", false),
-            ("", false),
-            ("return; // why\n", true),
+            ("return", Some(Call)),
+            ("return f(1);", Some(Call)),
+            ("g(); return", Some(Call)),
+            ("break", Some(Loop)),
+            ("break 'l;", Some(Loop)),
+            ("break 'l 1;", Some(Loop)),
+            ("break (1, 2)", Some(Loop)),
+            ("break 'l (1, 2)", Some(Loop)),
+            ("break 'm;", None),
+            ("break 'm (1, 2)", None),
+            ("continue;", Some(Round)),
+            ("continue 'l;", Some(Round)),
+            ("continue 'm;", None),
+            ("f(break)", None),
+            ("{ return }", Some(Call)),
+            ("unsafe { return; }", Some(Call)),
+            ("return; g()", None),
+            ("async { return }", None),
+            ("|| return", None),
+            ("g()?", None),
+            ("if b { return } else { return }", None),
+            ("", None),
+            ("return; // why\n", Some(Call)),
+            // The code can go on behind a block with a label from anywhere in it.
+            ("'m: { return }", None),
+            ("'m: { if b { break 'm; } return 1; }", None),
+            ("'m: { break 'm; }", None),
+            ("{ 'm: { return } }", None),
+            ("'m: loop { return }", None),
         ] {
-            let opened = inside(&format!("if a {{ {way} }}"));
-            assert_eq!(opened.steps()[0].ways[0].leaves, leaves, "{way}");
-            let opened = inside(&format!("match a {{ B => {{ {way} }} C => (), }}"));
-            assert_eq!(opened.steps()[0].ways[0].leaves, leaves, "{way}");
-            assert!(!opened.steps()[0].ways[1].leaves);
+            let ways = |body: &str| {
+                let opened = inside(&format!("'l: loop {{ {body} }}"));
+                let decision = opened.steps()[0].inside[0].ways.iter();
+                decision.map(|way| way.leaves).collect::<Vec<_>>()
+            };
+            assert_eq!(ways(&format!("if a {{ {way} }}")), [leaves, None], "{way}");
+            let of_match = ways(&format!("match a {{ B => {{ {way} }} C => (), }}"));
+            assert_eq!(of_match, [leaves, None], "{way}");
         }
-        assert!(inside("match a { B => return }").steps()[0].ways[0].leaves);
+        for (way, leaves) in [
+            ("return", Some(Call)),
+            ("break", Some(Loop)),
+            ("break 'l (1, 2)", Some(Loop)),
+            ("continue 'l", Some(Round)),
+        ] {
+            check_w(&format!("'l: loop {{ match w {{ B => {way} }} }}"), leaves);
+        }
+    }
+
+    /// D-179.
+    #[test]
+    fn a_jump_leaves_what_it_goes_to() {
+        use Leaves::*;
+        for (body, leaves) in [
+            // Nothing, which no compiler takes.
+            ("if w { break }", None),
+            ("if w { continue }", None),
+            ("if w { break 'a }", None),
+            ("'a: { if w { break } }", None),
+            ("'a: { if w { continue 'a } }", None),
+            // A loop.
+            ("loop { if w { break } }", Some(Loop)),
+            ("while c { if w { break } }", Some(Loop)),
+            ("while let S(x) = c { if w { continue } }", Some(Round)),
+            ("for x in y { if w { continue } }", Some(Round)),
+            ("'a: loop { loop { if w { break } } }", Some(Loop)),
+            ("'a: loop { loop { if w { break 'a } } }", Some(Loop)),
+            ("'a: loop { loop { if w { continue 'a } } }", Some(Round)),
+            ("'a: { loop { if w { continue } } }", Some(Round)),
+            // A block.
+            ("'a: { if w { break 'a } g() }", Some(Block)),
+            ("'a: { loop { if w { break 'a } } }", Some(Block)),
+            ("loop { 'a: { if w { break 'a } g() } }", Some(Block)),
+            ("loop { 'a: { if w { break } g() } }", Some(Loop)),
+            // The inner one of two with the same label.
+            ("'a: loop { 'a: { if w { break 'a } } }", Some(Block)),
+            ("'a: { 'a: loop { if w { break 'a } } }", Some(Loop)),
+            ("'a: loop { 'a: { } if w { break 'a } }", Some(Loop)),
+            // A closure or an `async` block.
+            ("rows(|r| { if w { return } })", Some(Callback)),
+            ("go(async { if w { return } })", Some(Callback)),
+            ("rows(|r| loop { if w { return } })", Some(Callback)),
+            ("loop { if w { return } }", Some(Call)),
+            ("rows(|r| 1); if w { return }", Some(Call)),
+            ("rows(|r| loop { if w { break } })", Some(Loop)),
+            ("loop { rows(|r| { if w { break } }) }", None),
+            ("'a: loop { rows(|r| { if w { continue 'a } }) }", None),
+        ] {
+            check_w(body, leaves);
+        }
+    }
+
+    #[test]
+    fn what_a_find_without_a_find_leaves_is_what_a_return_does() {
+        for (start, end, leaves) in [
+            ("", "", " leaves"),
+            ("loop {", "}", " leaves"),
+            ("rows(|r|", ")", " leaves callback"),
+            ("go(async {", "})", " leaves callback"),
+        ] {
+            let body = format!("{start} a.ok_or(f(1))? > 3 {end}");
+            let lines = written(&inside(&body));
+            let way = lines.iter().find(|line| line.contains("[none]")).unwrap();
+            assert_eq!(way.trim(), format!("[none]{leaves}"), "{body}");
+        }
     }
 
     #[test]
@@ -2245,6 +2350,42 @@ mod in_a_condition {
             "match { f(1); g(2) } { A => {} }",
             &["cube f (f)", "diamond { f(1); g(2) } (g)", "  [A]"],
         );
+    }
+
+    /// D-179, 6: the call if there is one for it, whatever stands first.
+    #[test]
+    fn a_question_mark_in_a_step_leaves_the_call_or_a_callback() {
+        use Leaves::*;
+        for (body, leaves) in [
+            ("f(1);", vec![None]),
+            ("f(1)?;", vec![Some(Call)]),
+            ("f(x?);", vec![Some(Call)]),
+            ("f(|| x?);", vec![Some(Callback)]),
+            ("f(async { x? });", vec![Some(Callback)]),
+            ("f(|| || x?);", vec![Some(Callback)]),
+            ("f(x?, || x?);", vec![Some(Call)]),
+            ("f(|| x?, x?);", vec![Some(Call)]),
+            ("f(|| x?)?;", vec![Some(Call)]),
+            ("f(|| x?, 1);", vec![Some(Callback)]),
+            // One in a Function of its own doesn't run here.
+            ("f({ fn g() { x?; } 1 });", vec![None]),
+            ("f({ fn g() { || x?; } 1 });", vec![None]),
+            ("f(|| { fn g() { x?; } 1 });", vec![None]),
+            ("f({ fn g() { x?; } x? });", vec![Some(Call)]),
+            // Each step has those of its own text.
+            ("f(|| g(x?));", vec![None, Some(Callback)]),
+            ("f(async { g(1)? });", vec![Some(Callback), None]),
+            ("f(|| g(1), x?);", vec![Some(Call), None]),
+            ("f(|| g(|| x?));", vec![None, Some(Callback)]),
+            ("loop { f(x?); }", vec![None, Some(Call)]),
+        ] {
+            let opened = inside(body);
+            let may_leave: Vec<_> = opened.in_order().map(|step| step.may_leave).collect();
+            assert_eq!(may_leave, leaves, "{body}");
+        }
+        let method = "impl A { fn f(&self) { g(x?); } }";
+        let opened = open(method, "A::f").unwrap();
+        assert_eq!(opened.steps()[0].may_leave, Some(Call));
     }
 
     #[test]
@@ -3625,6 +3766,63 @@ mod what_a_step_uses {
             ended.collect()
         }
 
+        /// What each step may leave, and each of its ways, by its number (D-179).
+        type Leaving = BTreeMap<String, (Option<Leaves>, Vec<Option<Leaves>>)>;
+
+        /// The same by the rules alone. `loops` has the number of each loop around.
+        fn leaving(all: &[Does], loops: &[usize], out_of_here: Leaves, found: &mut Leaving) {
+            let both = [None, None];
+            for does in all {
+                let (step, ways) = match does {
+                    Does::Name(..) => continue,
+                    Does::Step(step, ..) | Does::Assign(step, ..) => (step, vec![]),
+                    Does::Closure(step, _, _, all) => {
+                        leaving(all, &[], Leaves::Callback, found);
+                        (step, vec![])
+                    }
+                    Does::Block(_, all) => {
+                        leaving(all, loops, out_of_here, found);
+                        continue;
+                    }
+                    Does::Loop(part, all) => {
+                        leaving(all, &[loops, &[*part]].concat(), out_of_here, found);
+                        continue;
+                    }
+                    Does::For(step, _, _, all) => {
+                        leaving(all, &[loops, &[*step]].concat(), out_of_here, found);
+                        (step, vec![])
+                    }
+                    Does::If(step, _, yes, no) | Does::Binds(step, _, _, yes, no) => {
+                        leaving(yes, loops, out_of_here, found);
+                        leaving(no, loops, out_of_here, found);
+                        (step, both.to_vec())
+                    }
+                    Does::Leap(step, _, How::Try, _) => {
+                        found.insert(step.to_string(), (Some(out_of_here), vec![]));
+                        continue;
+                    }
+                    Does::Leap(step, _, how, to) => {
+                        let leaves = match how {
+                            How::Continue => Leaves::Round,
+                            How::Break if loops.contains(to) => Leaves::Loop,
+                            How::Break => Leaves::Block,
+                            How::Return | How::Try => out_of_here,
+                        };
+                        (step, vec![Some(leaves), None])
+                    }
+                };
+                found.insert(step.to_string(), (None, ways));
+            }
+        }
+
+        fn as_opened(inside: &Inside) -> Leaving {
+            let steps = inside.in_order().map(|step| {
+                let ways = step.ways.iter().map(|way| way.leaves);
+                (number(step), (step.may_leave, ways.collect()))
+            });
+            steps.filter(|(step, _)| !step.is_empty()).collect()
+        }
+
         /// The number that a step has in its name. A `loop` has none.
         fn number(step: &InnerStep) -> String {
             let name = step.name.as_str();
@@ -3643,7 +3841,7 @@ mod what_a_step_uses {
         }
 
         #[test]
-        fn each_step_uses_what_it_can_read_in_any_run() {
+        fn each_step_uses_what_it_can_read_in_any_run_and_says_what_it_leaves() {
             let config = ProptestConfig {
                 failure_persistence: None,
                 ..ProptestConfig::with_cases(2_000)
@@ -3660,6 +3858,9 @@ mod what_a_step_uses {
                 run.block(None, &body, &[vec![inputs.into()]].into());
                 let source = format!("fn f(a: A, b: B) {{\n{}}}", writer.code);
                 let opened = open(&source, "f").unwrap();
+                let mut expected = Leaving::new();
+                leaving(&body, &[], Leaves::Call, &mut expected);
+                prop_assert_eq!(as_opened(&opened), expected, "{}", source);
                 if !run.is_unfit {
                     fit.set(fit.get() + 1);
                     prop_assert_eq!(used(&opened), run.used, "{}", source);
@@ -4250,6 +4451,39 @@ mod security {
             lines_of_use(&of(10_000, 1_900)),
             Err(NotOpened::TooMuchUsed)
         );
+    }
+
+    /// What a way leaves is found without a search through all that is around it.
+    #[test]
+    fn given_ways_that_leave_from_40000_deep_when_opened_then_each_says_what() {
+        use Leaves::*;
+        let began = Instant::now();
+        let ways = 1_900;
+        for (start, way, end, leaves) in [
+            ("'a: { ", "if w { break 'a; }", "} ", Some(Block)),
+            ("'a: { ", "if w { break; }", "} ", None),
+            ("loop { ", "if w { break; }", "} ", Some(Loop)),
+            ("|| { ", "if w { return; }", "} ", Some(Callback)),
+            ("{ ", "if w { return; }", "} ", Some(Call)),
+        ] {
+            // Those that are steps can't be as deep.
+            let depth = match start {
+                "loop { " | "|| { " => 20,
+                _ => 40_000,
+            };
+            let [open, close] = [start, end].map(|it| it.repeat(depth));
+            let opened = inside(&format!("{open} {} {close}", way.repeat(ways)));
+            let decisions = opened.in_order().filter(|step| !step.ways.is_empty());
+            let all: Vec<_> = decisions.map(|step| step.ways[0].leaves).collect();
+            assert_eq!(all, vec![leaves; ways], "{start} {way}");
+        }
+        let deep = |start: &str, end: &str| {
+            let [open, close] = [start, end].map(|it| it.repeat(100_000));
+            check_w(&format!("if w {{ {open} return {close} }}"), Some(Call));
+        };
+        deep("{ ", "} ");
+        deep("unsafe { ", "} ");
+        assert!(began.elapsed() < Duration::from_secs(60));
     }
 
     /// What a round of a loop leaves behind goes with each jump out of it. It counts when the jump

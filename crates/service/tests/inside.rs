@@ -806,8 +806,8 @@ mod with_the_service_alone {
     use service::api::inside::{
         Band, BandKind, Call, CodeText, Column, Compared, ComparedInside, ComparedStep,
         ComparedWay, Each, End, Giver, InnerNumber, InnerPath, Input, InsideAnswer, InsideInPlace,
-        Line, ListedInput, ListedStep, NotOpened, OpenedFunction, Place, PlacedInside, PlacedStep,
-        Presence, Sheet, Sides, StepFloor, StepInCommit, Symbol, Use,
+        Leaves, Line, ListedInput, ListedStep, NotOpened, OpenedFunction, Place, PlacedInside,
+        PlacedStep, Presence, Sheet, Sides, StepFloor, StepInCommit, Symbol, Use,
     };
     use service::api::{LineNumber, LineRange, PullRequestId};
     use service::world::{Place as OnFloor, Rectangle};
@@ -879,7 +879,7 @@ mod with_the_service_alone {
         let (number, lines): (InnerNumber, LineRange) = (*number, *lines);
         assert!(number.get() > 0 && !text.as_str().is_empty());
         let bound_to = bound_to.iter().map(|to| format!("{to} = "));
-        let leaves = if *may_leave { "?" } else { "" };
+        let leaves = may_leave.map_or(String::new(), |it| format!("?{}", left(it)));
         let (first, last) = (lines.first().get(), lines.last().get());
         let calls: Vec<_> = calls.iter().map(call).collect();
         format!(
@@ -887,6 +887,19 @@ mod with_the_service_alone {
             bound_to.collect::<String>(),
             calls.join(", ")
         )
+    }
+
+    /// The call has no word.
+    fn left(leaves: Leaves) -> &'static str {
+        match leaves {
+            Leaves::Call => "",
+            Leaves::Callback => " callback",
+            Leaves::Round => " round",
+            Leaves::Loop => " loop",
+            Leaves::Switch => " switch",
+            Leaves::Block => " block",
+            Leaves::Catch => " catch",
+        }
     }
 
     fn symbol(symbol: Symbol) -> &'static str {
@@ -956,7 +969,8 @@ mod with_the_service_alone {
             BandKind::Asked => "asked".to_owned(),
             BandKind::Way { answer, leaves } => {
                 assert_eq!((answer, leaves), (said, it_leaves));
-                format!("{answer} {}", newest(leaves.sides()))
+                let leaves = newest(leaves.sides()).map(|it| format!(" leaves{}", left(it)));
+                format!("{answer}{}", leaves.unwrap_or_default())
             }
             BandKind::More { ways, changed } => format!("{ways} more {changed}"),
         };
@@ -1069,9 +1083,9 @@ fn the_window_can_read_all_of_an_answer_with_the_service_alone() {
         "now: UnixSeconds Same at 0.0 45.5 12.0 9.0 2.0",
         "1 diamond Same !ctx.token_scopes.allows(required) 469-469 [allows 469] \
          at 16.2 27.0 10.1 6.0 2.0",
-        "yes true on 0 0 100 30, 0 0 12 30",
+        "yes leaves on 0 0 100 30, 0 0 12 30",
         "1.1 cube Same missing_scope 470-470 [missing_scope 470] at 18.3 9.0 20.1 12.0 6.0",
-        "no false on 0 30 100 30, 0 30 12 30",
+        "no on 0 30 100 30, 0 30 12 30",
         "2 funnel OnlyBase scopes = filter 471-476 [iter 473, filter 474, cloned 475, collect 476] \
          at 30.6 27.0 10.1 6.0 3.0",
         "2.1 cube OnlyBase scope.motif() == audience 474-474 [motif 474] at 5.0 23.0 23.3 14.0 7.0",

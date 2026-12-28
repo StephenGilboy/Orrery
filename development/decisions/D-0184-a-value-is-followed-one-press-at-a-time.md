@@ -53,3 +53,7 @@ Changes D-119, D-125 and D-161 in what a way says of itself, and D-177 in what a
 Following with every step inside in one row was not chosen: `readR2` has 32 steps on five floors, and `Next` would jump in and out.
 
 *Way back:* What belongs to a value is one function in the Core. The walk is one module in the app. Nothing is stored.
+
+**Amended by D-179** (2026-12-28): which jump a way says it takes, in the cases that “How a way leaves” leaves open.
+
+**Amended by D-180** (2026-12-28): what a step hands to those inside it, what the number in `Go into it: 3 steps with slug` counts, and which Types are plain.

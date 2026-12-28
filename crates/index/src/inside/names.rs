@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use core_rules::inside::NotOpened;
+use core_rules::inside::{Leaves, NotOpened};
 
 use super::flow::{FlowAt, Flows, MOST_MOVES, Origin};
 use super::grammar::Leap;
@@ -45,7 +45,9 @@ pub(super) enum Around {
     /// The ways of a `switch`, which a `break` leaves.
     Switch,
     /// A `try` with all that belongs to it.
-    Try,
+    Try {
+        has_catch: bool,
+    },
     /// The body of a closure.
     Closure,
 }
@@ -83,6 +85,8 @@ struct Part<'t> {
     to_leave: Option<usize>,
     /// The innermost `try` that is open here, also around a closure.
     in_try: Option<usize>,
+    /// The innermost `try` with a `catch` whose body is read here, also around a closure.
+    is_caught_by: Option<usize>,
     /// For a `try`, all that the names got in it, since it may stop anywhere.
     noted: BTreeMap<Bound, FlowAt>,
     /// For a `try` whose `finally` is read.
@@ -220,8 +224,12 @@ impl<'t> Names<'t> {
             _ => outer.and_then(|part| part.to_leave),
         };
         let in_try = match around {
-            Around::Try => Some(here),
+            Around::Try { .. } => Some(here),
             _ => outer.and_then(|part| part.in_try),
+        };
+        let is_caught_by = match around {
+            Around::Try { has_catch: true } => Some(here),
+            _ => outer.and_then(|part| part.is_caught_by),
         };
         for label in &labels {
             self.labels.entry(label).or_default().push(here);
@@ -240,6 +248,7 @@ impl<'t> Names<'t> {
             in_loop,
             to_leave,
             in_try,
+            is_caught_by,
             noted: BTreeMap::new(),
             behind: None,
         });
@@ -311,6 +320,12 @@ impl<'t> Names<'t> {
     /// The innermost part is a `try`, and what was read of it ends here. Its `catch` is next.
     pub(super) fn catch(&mut self, flows: &mut Flows) -> Result<(), NotOpened> {
         self.end(flows)?;
+        // Nor does it catch what is thrown in there.
+        let around = self.parts.iter().rev().nth(1);
+        let around = around.and_then(|part| part.is_caught_by);
+        if let Some(part) = self.parts.last_mut() {
+            part.is_caught_by = around;
+        }
         self.stop_anywhere(flows);
         Ok(())
     }
@@ -467,6 +482,28 @@ impl<'t> Names<'t> {
         };
         // No jump leaves a closure but `return`.
         to.filter(|to| Some(*to) > here.closure)
+    }
+
+    /// What a jump from here leaves. None if it goes nowhere, as a `break` without a loop.
+    pub(super) fn leaves(&self, leap: Leap<&[u8]>) -> Option<Leaves> {
+        let closure = self.parts.last().and_then(|here| here.closure);
+        let caught = self.parts.last().and_then(|here| here.is_caught_by);
+        let to = |leap| Some(self.parts[self.target(leap)?].around);
+        match (leap, closure) {
+            (Leap::Throw, _) if caught > closure => Some(Leaves::Catch),
+            (Leap::Throw | Leap::Return, Some(_)) => Some(Leaves::Callback),
+            (Leap::Throw | Leap::Return, None) => Some(Leaves::Call),
+            (Leap::Continue(_), _) => match to(leap)? {
+                Around::Loop => Some(Leaves::Round),
+                _ => None,
+            },
+            (Leap::Break(_), _) => match to(leap)? {
+                Around::Loop => Some(Leaves::Loop),
+                Around::Switch => Some(Leaves::Switch),
+                Around::Block(_) => Some(Leaves::Block),
+                _ => None,
+            },
+        }
     }
 
     /// Where the value goes that a `break` gives this part.

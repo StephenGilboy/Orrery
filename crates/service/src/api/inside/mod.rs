@@ -26,9 +26,9 @@ pub(super) use openers::Openers;
 // `Place` is where a call stands in its File. Where a thing stands on a floor is in `crate::world`.
 pub use core_rules::inside::{
     Band, BandKind, Call, Change, CodeText, Column, Compared, ComparedInside, ComparedStep,
-    ComparedWay, Each, End, Giver, InnerNumber, Input, Inside, Line, ListedInput, ListedStep,
-    NotOpened, Opener, Place, PlacedInside, PlacedStep, Sheet, Sides, StepFloor, StepInCommit,
-    Symbol, Use,
+    ComparedWay, Each, End, Giver, InnerNumber, Input, Inside, Leaves, Line, ListedInput,
+    ListedStep, NotOpened, Opener, Place, PlacedInside, PlacedStep, Sheet, Sides, StepFloor,
+    StepInCommit, Symbol, Use,
 };
 pub use core_rules::walk::InnerPath;
 pub use core_rules::world::Presence;
@@ -262,7 +262,7 @@ mod tests {
                 bound_to: None,
                 text: text.clone(),
                 lines,
-                may_leave: false,
+                may_leave: None,
                 calls: vec![],
                 uses: above.chain([input]).collect(),
                 ways: vec![],
@@ -310,7 +310,7 @@ mod tests {
             .into_iter()
             .map(|step| Way {
                 answer: CodeText::new(&format!("a{}", step.number)),
-                leaves: false,
+                leaves: None,
                 steps: vec![step],
             });
         steps[0].ways = ways.collect();

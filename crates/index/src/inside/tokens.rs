@@ -3,10 +3,10 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use core_rules::inside::CodeText;
+use core_rules::inside::{CodeText, Leaves};
 use tree_sitter::Node;
 
-use super::grammar::{Grammar, TokenKind, is_comment};
+use super::grammar::{Alone, Grammar, TokenKind, is_comment};
 
 /// A name of a call that is longer than this many bytes keeps its type arguments.
 const LONGEST_WITHOUT_TYPES: usize = 1_000;
@@ -19,12 +19,10 @@ pub(super) struct Token {
     /// The rows that it is on, counted from 0.
     pub(super) rows: (usize, usize),
     kind: TokenKind,
-    /// In how many closures it is, or other things that `?` leaves alone.
-    pub(super) alone: u32,
     /// In how many type arguments it is.
     types: u32,
-    /// Whether it is a `?` that may leave.
-    pub(super) may_leave: bool,
+    /// What it may leave if it is a `?`.
+    pub(super) may_leave: Option<Leaves>,
     /// Whether it is a comma before a closing bracket, or nothing but layout.
     pub(super) is_needless: bool,
     is_loose: bool,
@@ -58,7 +56,8 @@ pub(super) struct Tokens<'a> {
 /// A node that the walk is in.
 struct Level<'t> {
     kind: &'t str,
-    alone: u32,
+    /// The body around it that a `?` leaves alone. That of a Function counts for all in it.
+    alone: Option<Alone>,
     types: u32,
     commas: u32,
 }
@@ -135,7 +134,7 @@ impl<'a> Tokens<'a> {
         let mut cursor = function.walk();
         let mut levels = vec![Level {
             kind: "",
-            alone: 0,
+            alone: None,
             types: 0,
             commas: 0,
         }];
@@ -143,11 +142,17 @@ impl<'a> Tokens<'a> {
         loop {
             let node = cursor.node();
             let kind = node.kind();
+            // The Function that is taken apart is none of its own in it.
+            let is_its_own = levels.len() == 2;
             if let Some(level) = levels.last_mut() {
-                let is_alone = G::is_left_alone(level.kind, node, || cursor.field_name());
+                let alone = match is_its_own {
+                    true => None,
+                    false => G::is_left_alone(level.kind, node, || cursor.field_name()),
+                };
+                let around = level.alone.filter(|it| *it == Alone::Function);
                 let inside = Level {
                     kind,
-                    alone: level.alone + u32::from(is_alone),
+                    alone: around.or(alone).or(level.alone),
                     types: level.types + u32::from(kind == "type_arguments"),
                     commas: 0,
                 };
@@ -160,7 +165,7 @@ impl<'a> Tokens<'a> {
                 if G::is_loose_text(kind) {
                     self.add_loose_text(node, level);
                 } else if !is_comment(node) {
-                    self.push::<G>(node, level, &inside);
+                    self.push::<G>(node, level);
                 }
                 at = at.max(node.end_byte());
             }
@@ -223,9 +228,8 @@ impl<'a> Tokens<'a> {
             bytes: start..start + trimmed.len(),
             rows: (after, row),
             kind: TokenKind::Other,
-            alone: level.alone,
             types: level.types,
-            may_leave: false,
+            may_leave: None,
             is_needless: false,
             is_loose: false,
             written: 0..0,
@@ -234,7 +238,7 @@ impl<'a> Tokens<'a> {
         });
     }
 
-    fn push<G: Grammar>(&mut self, node: Node, level: &mut Level, inside: &Level) {
+    fn push<G: Grammar>(&mut self, node: Node, level: &mut Level) {
         let bytes = node.byte_range();
         if bytes.is_empty() {
             return;
@@ -268,9 +272,13 @@ impl<'a> Tokens<'a> {
             bytes,
             rows: (node.start_position().row, node.end_position().row),
             kind,
-            alone: inside.alone,
             types: level.types,
-            may_leave: text == b"?" && level.kind == "try_expression",
+            may_leave: match level.alone {
+                _ if text != b"?" || level.kind != "try_expression" => None,
+                None => Some(Leaves::Call),
+                Some(Alone::Closure) => Some(Leaves::Callback),
+                Some(Alone::Function) => None,
+            },
             is_needless: false,
             is_loose: false,
             written: 0..0,
@@ -294,9 +302,8 @@ impl<'a> Tokens<'a> {
             rows: (node.start_position().row, node.end_position().row),
             bytes,
             kind: TokenKind::Other,
-            alone: level.alone,
             types: level.types,
-            may_leave: false,
+            may_leave: None,
             is_needless: false,
             is_loose: true,
             written: 0..0,

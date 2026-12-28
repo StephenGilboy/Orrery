@@ -7,7 +7,9 @@ mod signs;
 use std::iter;
 use std::num::NonZeroU32;
 
-use super::{Change, CodeText, Compared, ComparedInside, ComparedStep, ComparedWay, ListedStep};
+use super::{
+    Change, CodeText, Compared, ComparedInside, ComparedStep, ComparedWay, Leaves, ListedStep,
+};
 use crate::inside::Symbol;
 use crate::walk::InnerPath;
 use crate::world::{Place, Rectangle};
@@ -102,8 +104,8 @@ pub enum BandKind {
     Way {
         /// The answer that leads here.
         answer: CodeText,
-        /// Whether it ends by leaving, in each Commit that has it.
-        leaves: Compared<bool>,
+        /// What it leaves, if it ends by leaving, in each Commit that has it.
+        leaves: Compared<Option<Leaves>>,
     },
     /// The ways that have no band. Their steps have no place.
     More {

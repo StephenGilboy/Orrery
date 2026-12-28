@@ -3,7 +3,9 @@ use std::mem;
 use super::matching::{Pair, by_key, in_order, merge};
 use super::uses::Listed;
 use super::{Change, Compared, Sides};
-use crate::inside::{Call, CodeText, Each, InnerNumber, InnerStep, ListedStep, Symbol, Way};
+use crate::inside::{
+    Call, CodeText, Each, InnerNumber, InnerStep, Leaves, ListedStep, Symbol, Way,
+};
 use crate::model::LineRange;
 
 /// A step in the list of two Commits.
@@ -39,8 +41,8 @@ pub struct StepInCommit {
     pub text: CodeText,
     /// The lines of its own text, in that Commit's File.
     pub lines: LineRange,
-    /// Whether a `?` in it may leave the Function.
-    pub may_leave: bool,
+    /// What a `?` in it may leave.
+    pub may_leave: Option<Leaves>,
     /// The calls that belong to it, in the order in which they run.
     pub calls: Vec<Call>,
 }
@@ -50,9 +52,9 @@ pub struct StepInCommit {
 pub struct ComparedWay {
     /// The answer that leads here, the same in both.
     pub answer: CodeText,
-    /// Whether it ends by leaving, in each Commit that has it. It has changed if one of the two
-    /// leaves and the other doesn't.
-    pub leaves: Compared<bool>,
+    /// What it leaves, if it ends by leaving, in each Commit that has it. It has changed if that
+    /// isn't the same in both.
+    pub leaves: Compared<Option<Leaves>>,
     /// Its steps.
     pub steps: Vec<ComparedStep>,
 }
@@ -116,7 +118,7 @@ fn compare_ways(base: Vec<Way>, head: Vec<Way>, listed: &mut Listed) -> Vec<Comp
         ComparedWay {
             answer: sides.either().answer.clone(),
             steps: compare(base, head, listed),
-            leaves: Compared::new(sides.map(|way| way.leaves), bool::eq),
+            leaves: Compared::new(sides.map(|way| way.leaves), Option::eq),
         }
     });
     ways.collect()

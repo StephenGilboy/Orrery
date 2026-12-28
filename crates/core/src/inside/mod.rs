@@ -27,7 +27,7 @@ pub use opener::{NotOpened, Opener};
 pub use place::{
     Band, BandKind, End, Line, PlacedInside, PlacedStep, Sheet, StepFloor, place_inside,
 };
-pub use step::{Each, InnerStep, Symbol, Way};
+pub use step::{Each, InnerStep, Leaves, Symbol, Way};
 pub use text::CodeText;
 
 /// One parameter of a Function: what goes in.

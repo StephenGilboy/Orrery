@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use core_rules::inside::{
-    Call, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, InsideParts, Place,
-    Source, Symbol, Way,
+    Call, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, InsideParts, Leaves,
+    Place, Source, Symbol, Way,
 };
 use core_rules::model::{LineNumber, LineRange};
 use proptest::collection::vec;
@@ -36,7 +36,7 @@ pub fn step(number: u32, symbol: Symbol, name: &str, line: u32) -> InnerStep {
         bound_to: None,
         text: text(name),
         lines: lines(line, line),
-        may_leave: false,
+        may_leave: None,
         calls: vec![],
         uses: BTreeSet::new(),
         ways: vec![],
@@ -140,7 +140,7 @@ pub fn claims_for_routed() -> InsideParts {
             ways: vec![
                 Way {
                     answer: text("yes"),
-                    leaves: true,
+                    leaves: Some(Leaves::Call),
                     steps: vec![InnerStep {
                         text: missing_scope.clone(),
                         calls: vec![chain(468, "missing_scope", &missing_scope, "( spec )")],
@@ -150,7 +150,7 @@ pub fn claims_for_routed() -> InsideParts {
                 },
                 Way {
                     answer: text("no"),
-                    leaves: false,
+                    leaves: None,
                     steps: vec![],
                 },
             ],
@@ -184,7 +184,7 @@ pub fn claims_for_routed() -> InsideParts {
             bound_to: Some(text("expires_at")),
             text: checked_add.clone(),
             lines: lines(477, 481),
-            may_leave: true,
+            may_leave: Some(Leaves::Call),
             calls: vec![
                 chain(478, "get", &checked_add, "get ( )"),
                 chain(479, "checked_add", &checked_add, "( CLAIM_LIFETIME_SECS )"),
@@ -249,10 +249,10 @@ struct Draft {
     name: &'static str,
     text: &'static str,
     bound: bool,
-    may_leave: bool,
+    may_leave: Option<Leaves>,
     calls: usize,
     uses: Vec<Index>,
-    ways: Vec<(&'static str, bool, Vec<Draft>)>,
+    ways: Vec<(&'static str, Option<Leaves>, Vec<Draft>)>,
     inside: Vec<Draft>,
 }
 
@@ -317,6 +317,19 @@ impl Counted {
     }
 }
 
+/// What a way can leave, half of the time nothing.
+pub fn any_leaves() -> impl Strategy<Value = Option<Leaves>> + Clone {
+    prop::option::of(prop::sample::select(vec![
+        Leaves::Call,
+        Leaves::Callback,
+        Leaves::Round,
+        Leaves::Loop,
+        Leaves::Switch,
+        Leaves::Block,
+        Leaves::Catch,
+    ]))
+}
+
 fn draft(steps: BoxedStrategy<Vec<Draft>>) -> impl Strategy<Value = Draft> {
     let symbols = prop::sample::select(vec![
         Symbol::Diamond,
@@ -329,9 +342,10 @@ fn draft(steps: BoxedStrategy<Vec<Draft>>) -> impl Strategy<Value = Draft> {
     let names = prop::sample::select(vec!["a", "b", "c"]);
     // Each step has one of a few names and one of a few texts, so that in two insides some steps
     // are the same, some share only their name or their text, and some nothing.
-    let what = (symbols, names.clone(), names, any::<bool>(), any::<bool>());
+    let may_leave = prop::sample::select(vec![None, Some(Leaves::Call), Some(Leaves::Callback)]);
+    let what = (symbols, names.clone(), names, any::<bool>(), may_leave);
     let answers = prop::sample::select(vec!["yes", "no", "Some(x)"]);
-    let ways = vec((answers, any::<bool>(), steps.clone()), 1..4);
+    let ways = vec((answers, any_leaves(), steps.clone()), 1..4);
     let uses = vec(any::<Index>(), 0..3);
     (what, 0..3_usize, uses, ways, steps).prop_map(
         |((symbol, name, text, bound, may_leave), calls, uses, ways, inside)| Draft {
