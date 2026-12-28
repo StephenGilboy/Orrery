@@ -11,3 +11,5 @@ This amends D-94, by which a query keeps nothing and writes no log line: opening
 *Way back:* The trait gives the same answer whoever asks. A cache can be put behind it, keyed by blob, Function and rule version.
 
 **Amended by D-165** (2026-12-28): the answers that are kept may take 128 MB together by an estimate, but for the last one.
+
+**Amended by D-173** (2026-12-28): a Function with more than 100,000 lines of what is used in one Commit, or one whose lines take too long to find, isn't opened either.
