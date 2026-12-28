@@ -392,16 +392,24 @@ impl Zoom {
                 steps.first().filter(|_| !is_here)
             });
         let elsewhere = elsewhere.map(|step| Does::GoesTo(*step));
-        let does = match self.insides.steps(&named) {
-            Some(Steps::Failed(OpenFunctionError::NoThread | OpenFunctionError::Repo(_))) => {
-                Some(Does::TriesAgain)
-            }
-            _ => elsewhere,
-        };
+        // Only where the floor says why, since only there it would be asked for again.
+        let failed = self.coming().filter(|near| {
+            let steps = self.insides.steps(near);
+            let can_help = |error: &_| {
+                matches!(
+                    error,
+                    OpenFunctionError::NoThread | OpenFunctionError::Repo(_)
+                )
+            };
+            matches!(steps, Some(Steps::Failed(error)) if can_help(error))
+        });
+        let does = failed
+            .as_ref()
+            .map_or(elsewhere, |_| Some(Does::TriesAgain));
         let button = below::show(ui, &line, does);
         let is_pressed = button.as_ref().is_some_and(|button| button.is_pressed);
-        if is_pressed && does == Some(Does::TriesAgain) {
-            self.insides.forget(&named);
+        if let Some(failed) = failed.filter(|_| is_pressed) {
+            self.insides.forget(&failed);
         }
         let before = std::mem::replace(&mut self.button, button.map(|button| button.id));
         // When the Marker comes to its Step by itself, the button goes with the focus on it.

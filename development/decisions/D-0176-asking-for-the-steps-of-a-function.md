@@ -28,7 +28,7 @@ The reasons:
 | Over 32 deep | `This function has steps more than 32 deep, which is too deep to show` |
 | Too many lines of use | `The steps of this function use more than Orrery can follow` |
 
-**`Try again`** stands below the map, in the place of `Go to step N`, if the Repository couldn't be read or the system gave no thread. Everything else would end the same way again.
+**`Try again`** stands below the map, in the place of `Go to step N`, while you are in front of a Function or on the way to one for which the Repository couldn't be read or the system gave no thread, whatever is selected. A press asks once more. Elsewhere the reason isn't on the floor, and a press would ask nothing. Everything else would end the same way again.
 
 **A change that nothing drawn shows.** `something that isn't drawn here changed` follows the words of a Function that both Commits have, below the map and for a reader, if no sheet, step, way or line of it differs, but something else in its text or a left-out call does, or the World says that its code changed (D-140), such as one that only became `async`. The World can't say of a test whether code changed, so there any change counts. Of one with only another doc comment the words say that already. Nothing is said if only one Commit could be taken apart, since then nobody knows, and D-175 has a sentence for it.
 

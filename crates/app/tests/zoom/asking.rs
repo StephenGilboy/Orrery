@@ -310,6 +310,33 @@ fn trying_again_asks_again_and_goes_nowhere() {
     assert_eq!(zoom.wants_inside(), None);
 }
 
+/// The button is about the floor that you are in front of, whatever is selected, or a press would
+/// ask nothing.
+#[test]
+fn outside_the_function_there_is_nothing_to_try_again() {
+    let mut zoom = awaiting("changes");
+    zoom.say_why_not(&function("changes"), OpenFunctionError::NoThread);
+    let mut hand = Hand::on(zoom, PANE);
+    hand.zoom.go_into(&id("file:app/src/both.rs"));
+    hand.arrives();
+    hand.zoom.select(Some(function("changes")));
+    let button = |hand: &mut Hand| below(&mut hand.zoom, SIZE).button;
+    assert_eq!(button(&mut hand), None);
+    let its = EDITED.steps.first().unwrap();
+    let other = *EDITED.steps.last().unwrap();
+    assert_ne!(*its, other);
+    hand.zoom.go_to(other);
+    assert_eq!(button(&mut hand), Some(format!("Go to step {its}")));
+    // Coming back to it is no question by itself, and there it can be tried again.
+    hand.zoom.go_into(&function("changes"));
+    assert_eq!(hand.zoom.wants_inside(), None);
+    hand.arrives();
+    assert_eq!(button(&mut hand).as_deref(), Some("Try again"));
+    // Also while something else is selected.
+    hand.zoom.select(Some(id("file:app/src/both.rs")));
+    assert_eq!(button(&mut hand).as_deref(), Some("Try again"));
+}
+
 // Acceptance 6.
 
 const HIDDEN: &str = ", something that isn't drawn here changed";

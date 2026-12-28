@@ -874,6 +874,21 @@ fn a_function_hides_a_change_that_nothing_drawn_shows() {
             test(Changed::NotCode),
             true,
         ),
+        // The World sees none of these two today, and the rule doesn't lean on that.
+        (
+            "a constant that the World doesn't see",
+            some(),
+            reworded(some()),
+            of(Changed::NotCode),
+            true,
+        ),
+        (
+            "a call that it doesn't see",
+            some(),
+            without_calls(),
+            of(Changed::NotCode),
+            true,
+        ),
         ("async", some(), some(), of(code), true),
         (
             "a test, whatever it was",
