@@ -61,7 +61,7 @@ impl<F: Fn()> Places<'_, F> {
 }
 
 impl Service {
-    /// Refuses a Narration with Annotations of which one isn't about lines of its Step. Any other
+    /// Refuses a Narration if one of its Annotations isn't about lines of its Step. Any other
     /// command is let through, and looked at when it is carried out.
     ///
     /// It can wait for a disk, so it holds no lock. The Commits of a Pull request never change, so
@@ -81,9 +81,6 @@ impl Service {
         else {
             return Ok(());
         };
-        if annotations.is_empty() {
-            return Ok(());
-        }
         let open = self.open_now().ok().filter(|(_, state)| state.id() == of);
         let (checkout, state) = open.ok_or(CommandError::NotOpen)?;
         let mut steps = state.opened.steps.as_slice().iter();
