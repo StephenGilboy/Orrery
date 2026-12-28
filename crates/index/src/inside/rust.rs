@@ -9,6 +9,7 @@ use super::grammar::{
     WayNode, parts,
 };
 use super::hand_over::{Signature, open};
+use super::tokens::Tokens;
 use crate::functions::rust::with_function;
 
 /// Takes a Function of a Rust File apart (D-119). Code made by a macro, or written inside the call
@@ -30,7 +31,8 @@ impl Opener for RustOpener {
             return Some(Err(NotOpened::NoSuchFunction));
         }
         let opened = with_function(bytes, name.as_str(), |function| {
-            open::<Rust>(&signature(function), bytes)
+            let tokens = Tokens::of::<Rust>(function, bytes);
+            open(&Rust, &signature(function), &tokens)
         })?;
         Some(match opened {
             None => Err(NotOpened::NotUnderstood),
@@ -50,6 +52,8 @@ fn signature(function: Node) -> Signature {
             .filter(|node| node.kind() != "attribute_item")
             .map(parameter)
             .collect(),
+        defaults: vec![],
+        apart: vec![],
         gives: function.child_by_field_name("return_type"),
         body: function.child_by_field_name("body"),
     }
@@ -125,7 +129,7 @@ const OVER_MANY: [&str; 46] = [
 struct Rust;
 
 impl Grammar for Rust {
-    fn form<'t>(node: Node<'t>) -> Form<'t> {
+    fn form<'t>(&self, node: Node<'t>) -> Form<'t> {
         let field = |name| node.child_by_field_name(name);
         match node.kind() {
             "function_item"
@@ -251,7 +255,7 @@ impl Grammar for Rust {
         }
     }
 
-    fn link<'t>(node: Node<'t>) -> Option<Link<'t>> {
+    fn link<'t>(&self, node: Node<'t>) -> Option<Link<'t>> {
         let field = |name| node.child_by_field_name(name);
         let first = || parts(node).into_iter().next();
         Some(match node.kind() {
@@ -274,15 +278,15 @@ impl Grammar for Rust {
         })
     }
 
-    fn is_range(root: Node) -> bool {
+    fn is_range(&self, root: Node) -> bool {
         root.kind() == "range_expression"
     }
 
-    fn is_self(node: Node) -> bool {
+    fn is_self(&self, node: Node) -> bool {
         node.kind() == "self"
     }
 
-    fn on_a_value(name: &str) -> OnAValue {
+    fn on_a_value(&self, name: &str) -> OnAValue {
         match name {
             "filter" | "filter_map" | "skip" | "skip_while" | "take" | "take_while" | "step_by"
             | "partition" => OnAValue::List(ListCall::Filter),
@@ -300,11 +304,11 @@ impl Grammar for Rust {
         }
     }
 
-    fn is_over_many(name: &str) -> bool {
+    fn is_over_many(&self, name: &str) -> bool {
         OVER_MANY.contains(&name)
     }
 
-    fn is_wrapper(path: &str) -> bool {
+    fn is_wrapper(&self, path: &str) -> bool {
         let last = path.rsplit("::").next().unwrap_or(path);
         last.starts_with(char::is_uppercase)
             || matches!(
@@ -313,7 +317,7 @@ impl Grammar for Rust {
             )
     }
 
-    fn gives_many(path: &str) -> bool {
+    fn gives_many(&self, path: &str) -> bool {
         path.rsplit("::").nth(1) == Some("iter")
     }
 
@@ -335,6 +339,10 @@ impl Grammar for Rust {
             "async_block" | "gen_block" => child.kind() == "block",
             _ => false,
         }
+    }
+
+    fn is_loose_text(_: &str) -> bool {
+        false
     }
 
     fn token(text: &[u8], parent: &str) -> TokenKind {

@@ -5,9 +5,10 @@ mod names;
 mod walk;
 
 use core_rules::model::{Indexer, IndexerTag, ParsedFile, RepoPath};
+use tree_sitter::{Language, Node, Tree};
 use tree_sitter_typescript::{LANGUAGE_TSX, LANGUAGE_TYPESCRIPT};
 
-use super::syntax::read;
+use super::syntax::{parse, read, with_tree};
 
 /// What the errors of a File may cost. It is twice as much as for Rust, because the grammar knows
 /// less of its language: a published File that is sound costs 78.6 million. What a text that
@@ -34,6 +35,14 @@ impl Dialect {
             _ => None,
         }
     }
+
+    fn language(self) -> Language {
+        match self {
+            Self::TypeScript => LANGUAGE_TYPESCRIPT,
+            Self::Tsx => LANGUAGE_TSX,
+        }
+        .into()
+    }
 }
 
 impl Indexer for TypeScriptIndexer {
@@ -46,11 +55,57 @@ impl Indexer for TypeScriptIndexer {
     }
 
     fn parse(&self, path: &RepoPath, bytes: &[u8]) -> Option<ParsedFile> {
-        let language = match Dialect::of(path) {
-            Some(Dialect::TypeScript) => LANGUAGE_TYPESCRIPT,
-            Some(Dialect::Tsx) => LANGUAGE_TSX,
-            None => return Some(ParsedFile::plain(bytes)),
+        let Some(dialect) = Dialect::of(path) else {
+            return Some(ParsedFile::plain(bytes));
         };
-        read(bytes, &language.into(), HIGHEST_COST, walk::functions)
+        read(bytes, &dialect.language(), HIGHEST_COST, walk::functions)
     }
+}
+
+/// A Function of a File, with what is needed to take it apart.
+pub(crate) struct Opened<'t> {
+    pub(crate) function: Node<'t>,
+    /// All Functions of the File, by the names that [`TypeScriptIndexer`] gives.
+    pub(crate) functions: Vec<Node<'t>>,
+    language: Language,
+}
+
+impl Opened<'_> {
+    /// Parses a changed text of the File in the same way. None if it was given up.
+    pub(crate) fn parse(&self, bytes: &[u8]) -> Option<Tree> {
+        parse(bytes, &self.language, HIGHEST_COST)
+    }
+}
+
+/// Hands the Function with this name to the work, by the names that [`TypeScriptIndexer`] gives.
+///
+/// None if there is no thread to parse on, then none if the File was given up or isn't one of
+/// TypeScript, and then none if it has no such Function.
+pub(crate) fn with_function<T: Send>(
+    path: &RepoPath,
+    bytes: &[u8],
+    name: &str,
+    work: impl FnOnce(&Opened) -> T + Send,
+) -> Option<Option<Option<T>>> {
+    let Some(dialect) = Dialect::of(path) else {
+        return Some(None);
+    };
+    let language = dialect.language();
+    with_tree(bytes, &dialect.language(), HIGHEST_COST, |tree| {
+        let mut found = None;
+        let mut functions = vec![];
+        walk::functions_and_nodes(tree, bytes, |given, node| {
+            if given == Some(name) {
+                found = Some(node);
+            }
+            functions.push(node);
+        });
+        found.map(|function| {
+            work(&Opened {
+                function,
+                functions,
+                language,
+            })
+        })
+    })
 }
