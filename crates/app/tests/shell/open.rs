@@ -963,7 +963,7 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     let lines = |window: &mut Window| -> Vec<AskedLines> {
         let asked = window.panes_asked().into_iter();
         let lines = asked.filter_map(|ask| match ask {
-            PaneAsk::Diff(..) => Some(AskedLines::ByChange),
+            PaneAsk::Diff(..) => Some(AskedLines::ByChange { annotated: vec![] }),
             PaneAsk::Part(ask) => Some(ask.lines),
             PaneAsk::Walk(..) => None,
         });
@@ -971,7 +971,7 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     };
     let answer = |window: &mut Window, making: &Making| {
         let (id, diff) = (making.state().id().clone(), making.diff(1));
-        for lines in [AskedLines::ByChange, whole.clone()] {
+        for lines in [AskedLines::ByChange { annotated: vec![] }, whole.clone()] {
             let asked = DiffAsk {
                 lines,
                 ..wanted(&id, 1)
@@ -980,7 +980,10 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
             window.answer(move |shell, _| shell.read(&asked, Ok(diff)));
         }
     };
-    assert_eq!(lines(&mut window), [AskedLines::ByChange]);
+    assert_eq!(
+        lines(&mut window),
+        [AskedLines::ByChange { annotated: vec![] }]
+    );
     answer(&mut window, &long);
     window.tab_to("Whole file");
     window.press(Key::Space);

@@ -207,7 +207,7 @@ fn lines(
         pane.keep_place();
     }
     let mut marked = Vec::new();
-    let Read::Done { diff, is_by_change } = &pane.diff else {
+    let Read::Done { diff, wanted } = &pane.diff else {
         return marked;
     };
     let fitted = pane.rows.take().filter(|_| is_fitted);
@@ -217,7 +217,7 @@ fn lines(
         let shown = rows::Shown {
             folded: pane.choice.folded(),
             folded_files: pane.choice.folded_files(),
-            is_by_change: *is_by_change,
+            is_by_change: wanted.lines.is_by_change(),
         };
         Fitted {
             columns,
@@ -230,7 +230,8 @@ fn lines(
     let rows = &fitted.rows;
     let all = rows.len() as f32 * ROW;
     pane.scroll.fit(all, room.height());
-    let target = pane.target.take_if(|_| !pane.is_reading);
+    let is_awaited = pane.is_awaited();
+    let target = pane.target.take_if(|_| !is_awaited);
     let row = target.and_then(|target| match target {
         Target::Change(id) => rows.first_of(diff, &id),
         Target::Block(id) => rows.of_block(diff, &id),

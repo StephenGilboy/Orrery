@@ -24,7 +24,7 @@ use std::sync::Arc;
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
-use service::api::{Command, PullRequestId, PullRequestState, changes_in};
+use service::api::{Command, Lines, PullRequestId, PullRequestState, changes_in};
 use service::map::BlockId;
 use service::steps::StepNumber;
 
@@ -65,12 +65,30 @@ pub struct DiffAsk {
 pub enum AskedLines {
     /// Those of each change by itself, all changes. The panes leave out the folded ones, so
     /// nothing is read anew when one is folded or opened (D-130).
-    ByChange,
+    ByChange {
+        /// The lines of the Step's Annotations, in their order. They come with them (D-153).
+        annotated: Vec<Lines>,
+    },
     /// Every line of each File.
     WholeFile {
         /// The changes of the Step that are not marked in it (D-73).
         folded: BTreeSet<BlockId>,
     },
+}
+
+impl AskedLines {
+    fn is_by_change(&self) -> bool {
+        matches!(self, Self::ByChange { .. })
+    }
+}
+
+impl DiffAsk {
+    /// Whether this is the same but for the lines of the Annotations, which are others.
+    fn differs_in_annotated(&self, other: &Self) -> bool {
+        let is_of_it = self.of == other.of && self.step == other.step;
+        let are_by_change = self.lines.is_by_change() && other.lines.is_by_change();
+        is_of_it && are_by_change && self.lines != other.lines
+    }
 }
 
 /// The two panes of one Pull request.
@@ -146,6 +164,10 @@ struct DiffPane {
     asked: Option<DiffAsk>,
     /// Whether that isn't answered yet.
     is_reading: bool,
+    /// Whether the lines of the Annotations became others meanwhile. They are asked for once that
+    /// is answered: if each new ask made the one before worthless, no answer would ever count while
+    /// somebody sends one Narration after the other (D-159).
+    is_put_off: bool,
     /// Where to go when the lines are there.
     target: Option<Target>,
     /// The File or the change of the current Step that the diff was last led to, from the map or
@@ -187,8 +209,8 @@ enum Read {
     /// The diff.
     Done {
         diff: StepDiff,
-        /// Whether its lines are by change, and not those of whole Files.
-        is_by_change: bool,
+        /// What was asked for.
+        wanted: DiffAsk,
     },
     /// Why it can't be read.
     Failed(String),
@@ -200,6 +222,22 @@ impl DiffPane {
         self.keep_place();
         self.rows = None;
         self.is_due = true;
+    }
+
+    /// Whether you wait for an answer. Not if what you see is there, and is only read again for the
+    /// lines of other Annotations.
+    fn is_awaited(&self) -> bool {
+        self.is_reading && self.read_again_for().is_none()
+    }
+
+    /// What was asked for to get the diff that is there, if the one asked for last differs from
+    /// that only in the lines of the Annotations.
+    fn read_again_for(&self) -> Option<&DiffAsk> {
+        let Read::Done { wanted, .. } = &self.diff else {
+            return None;
+        };
+        let asked = self.asked.as_ref()?;
+        asked.differs_in_annotated(wanted).then_some(wanted)
     }
 
     /// Takes note of what is at the top, before the rows are others.
@@ -225,6 +263,7 @@ impl Panes {
             is_due: true,
             asked: None,
             is_reading: false,
+            is_put_off: false,
             target: None,
             led_to: None,
             diff: Read::Waiting,
@@ -290,8 +329,9 @@ impl Panes {
             // The Step can be the one that was drawn, if you left it and came back since then.
             self.diff.rows = None;
             self.diff.scroll.back_to_top();
-            self.diff.is_due = true;
         }
+        // The Annotations can be others.
+        self.diff.is_due = true;
         if let Some(going) = going.filter(|going| going.to == marker) {
             self.select(&going.block);
         }
@@ -412,15 +452,24 @@ impl Panes {
     }
 
     /// Takes the answer to [`Ask::diff`], with what was asked for. One to anything but what was
-    /// asked for last is dropped, and so is a second one to that (D-102).
+    /// asked for last is dropped, and so is a second one to that (D-102). If the lines can't be read
+    /// again for other Annotations, those that are there stay, and the next state asks again
+    /// (D-159).
     pub fn read(&mut self, wanted: &DiffAsk, answer: Result<StepDiff, ReadError>) {
         if self.diff.is_reading && self.diff.asked.as_ref() == Some(wanted) {
             self.diff.is_reading = false;
+            self.diff.is_due |= std::mem::take(&mut self.diff.is_put_off);
+            if answer.is_err()
+                && let Some(shown) = self.diff.read_again_for()
+            {
+                self.diff.asked = Some(shown.clone());
+                return;
+            }
             self.diff.keep_place();
             self.diff.diff = match answer {
                 Ok(diff) => Read::Done {
                     diff,
-                    is_by_change: wanted.lines == AskedLines::ByChange,
+                    wanted: wanted.clone(),
                 },
                 Err(error) => Read::Failed(error.to_string()),
             };
@@ -573,15 +622,15 @@ impl Panes {
         let wanted = DiffAsk {
             of: self.state.id().clone(),
             step: self.state.walkthrough.marker(),
-            lines: if self.diff.is_whole_file {
-                let folded = self.diff.choice.folded().clone();
-                AskedLines::WholeFile { folded }
-            } else {
-                AskedLines::ByChange
-            },
+            lines: self.lines_to_ask_for(),
         };
         let asked = self.diff.asked.as_ref();
+        self.diff.is_put_off = false;
         if asked == Some(&wanted) {
+            return;
+        }
+        if self.diff.is_reading && asked.is_some_and(|asked| asked.differs_in_annotated(&wanted)) {
+            self.diff.is_put_off = true;
             return;
         }
         // The lines of another choice stay until there are others, those of another Step don't.
@@ -593,6 +642,20 @@ impl Panes {
         self.diff.is_reading = true;
         ask.diff(&wanted);
         self.diff.asked = Some(wanted);
+    }
+
+    fn lines_to_ask_for(&self) -> AskedLines {
+        if self.diff.is_whole_file {
+            let folded = self.diff.choice.folded().clone();
+            return AskedLines::WholeFile { folded };
+        }
+        let marker = self.state.walkthrough.marker();
+        let step = self.state.walkthrough.step(marker);
+        let narration = step.and_then(|step| step.narration());
+        let annotations = narration.map_or(&[][..], |narration| narration.annotations());
+        AskedLines::ByChange {
+            annotated: annotations.iter().map(|one| one.lines().clone()).collect(),
+        }
     }
 
     /// Goes to another Step if it is a key for that.

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use super::{PullRequestState, Service};
 
 pub use core_rules::model::Side;
-pub use diff::{FileDiff, FileLines, StepDiff};
+pub use diff::{FileDiff, FileLines, LinesPlace, StepDiff};
 pub use error::{CommitsError, ReadError};
 pub use explained::{AnnotationPlace, Explained};
 pub use last_run::LastRun;

@@ -13,13 +13,13 @@ use super::*;
 const ROW: f32 = 18.0;
 
 /// A line by the number that stands beside it: below zero if it was removed.
-type Line = i64;
+pub(super) type Line = i64;
 
 /// The rows of a File as they are written: `(sign, how many)`.
-type Part = (char, usize);
+pub(super) type Part = (char, usize);
 
 /// A File of these parts, and which of them, counted from 0, are a Function each.
-fn file(parts: &[Part], functions: &[Range<usize>]) -> Made {
+pub(super) fn file(parts: &[Part], functions: &[Range<usize>]) -> Made {
     let mut made = Made::new("src/a.rs", 0, &[]);
     let mut starts = vec![0];
     for (sign, count) in parts {
@@ -59,7 +59,7 @@ impl Window {
     }
 
     /// Each line in view, and how far its first row is below the bar.
-    fn lines(&self) -> Vec<(Line, f32)> {
+    pub(super) fn lines(&self) -> Vec<(Line, f32)> {
         let drawn = self.drawn();
         let left = WINDOW[0] - self.harness.state().diff_width;
         let top = self.below_the_bar();
@@ -136,7 +136,7 @@ fn at_in_whole(making: &Making, times: usize) -> Window {
     scrolled(window, times)
 }
 
-fn scrolled(mut window: Window, times: usize) -> Window {
+pub(super) fn scrolled(mut window: Window, times: usize) -> Window {
     window.focus_diff();
     for _ in 0..times {
         window.press(Key::ArrowDown);

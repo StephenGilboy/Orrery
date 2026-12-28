@@ -2,6 +2,9 @@
 #![cfg(test)]
 #![cfg(feature = "fixtures")]
 
+#[path = "queries/annotated.rs"]
+mod annotated;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::num::NonZeroU64;
@@ -1203,11 +1206,11 @@ mod diff {
         // By change it is the same.
         let lines =
             |diff: StepDiff| -> Vec<_> { diff.files.into_iter().map(|file| file.lines).collect() };
-        let by_change = world.service.diff_by_change(step(1)).unwrap();
+        let by_change = world.service.diff_by_change(step(1), &[]).unwrap();
         assert_eq!(lines(by_change), files);
         let without = world
             .service
-            .diff_by_change_within(step(1), ByteCount::new(0))
+            .diff_by_change_within(step(1), &[], ByteCount::new(0))
             .unwrap();
         assert_eq!(lines(without), expected(FileLines::TooMuch));
     }
@@ -1258,7 +1261,7 @@ mod diff {
     fn by_change_each_change_has_its_own_lines_and_all_else_is_as_before() {
         let (fixture, world) = fixture();
         for number in [1, 2, 3] {
-            let by_change = world.service.diff_by_change(step(number)).unwrap();
+            let by_change = world.service.diff_by_change(step(number), &[]).unwrap();
             let mut before = world.diff(number, &[], Extent::Context).unwrap();
             for (file, other) in by_change.files.iter().zip(&mut before.files) {
                 let FileLines::Runs(runs) = &file.lines else {
@@ -1273,17 +1276,20 @@ mod diff {
             }
             assert_eq!(by_change, before);
         }
-        let diff = world.service.diff_by_change(step(1)).unwrap();
+        let diff = world.service.diff_by_change(step(1), &[]).unwrap();
         let all = [&DOC[..], &["~"], &BODY[..]].concat();
         assert_eq!(tell(&diff.files[0].lines), all);
 
         let service = &world.service;
         let unknown = ReadError::UnknownStep(step(4));
-        assert_eq!(service.diff_by_change(step(4)), Err(unknown));
+        assert_eq!(service.diff_by_change(step(4), &[]), Err(unknown));
         service
             .open_repository(fixture.repository.folder())
             .unwrap();
-        assert_eq!(service.diff_by_change(step(1)), Err(ReadError::NotOpen));
+        assert_eq!(
+            service.diff_by_change(step(1), &[]),
+            Err(ReadError::NotOpen)
+        );
     }
 
     #[test]
@@ -1370,7 +1376,10 @@ mod limit {
         let world = World::at(&fixture, &ends.head);
         let within = |limit| {
             let limit = ByteCount::new(limit);
-            let diff = world.service.diff_by_change_within(step(1), limit).unwrap();
+            let diff = world
+                .service
+                .diff_by_change_within(step(1), &[], limit)
+                .unwrap();
             let files = diff.files.into_iter().map(|file| file.lines);
             files.collect::<Vec<_>>()
         };
@@ -1397,10 +1406,10 @@ mod limit {
     #[test]
     fn by_change_the_usual_limit_is_the_same() {
         let (_fixture, world) = five();
-        let usual = world.service.diff_by_change(step(1));
+        let usual = world.service.diff_by_change(step(1), &[]);
         let within = world
             .service
-            .diff_by_change_within(step(1), StepDiff::USUAL);
+            .diff_by_change_within(step(1), &[], StepDiff::USUAL);
         assert_eq!(usual, within);
         assert_eq!(short(&[usual.unwrap().files[1].lines.clone()]), "L");
     }

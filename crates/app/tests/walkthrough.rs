@@ -431,6 +431,42 @@ mod security {
         assert!(window.tells("Understood 0 of 3"));
     }
 
+    /// The diff is read again for each of them that the window sees.
+    #[test]
+    fn a_flood_of_annotations_leaves_the_diff_there_and_then_shows_the_lines_of_the_last() {
+        let world = World::opened();
+        let mut window = world.start_on_step_1();
+        window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
+        let far = " /// The loans of one reader.";
+        assert!(!window.tells(far), "{:?}", window.told());
+        let is_over = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let end = OnDrop(&is_over);
+            let clients = [(); 4].map(|()| world.claude());
+            let clients = clients.map(|mut claude| {
+                let is_over = &is_over;
+                scope.spawn(move || {
+                    let mut count = 0_u32;
+                    while !is_over.load(Ordering::SeqCst) || count < 100 {
+                        count += 1;
+                        claude.notes(count % 5 + 5);
+                    }
+                })
+            });
+            for _ in 0..10 {
+                window.click("Next change");
+                window.until(|window| window.has_diff_of(1));
+            }
+            drop(end);
+            for client in clients {
+                client.join().unwrap();
+            }
+        });
+        window.click("Unfold all");
+        world.claude().notes(3);
+        window.until(|window| window.tells(far));
+    }
+
     struct OnDrop<'a>(&'a AtomicBool);
 
     impl Drop for OnDrop<'_> {
@@ -752,10 +788,21 @@ mod world {
 
         /// Explains this Step.
         pub fn explains(&mut self, step: u32, text: &str) {
+            self.annotates(step, text, &json!([]));
+        }
+
+        /// Says something about this line of the first File of Step 1.
+        pub fn notes(&mut self, line: u32) {
+            let one = json!({"side": "head", "path": "crates/lending/src/loans.rs",
+                "first": line, "last": line, "part": null, "words": "Why."});
+            self.annotates(1, "Look.", &json!([one]));
+        }
+
+        fn annotates(&mut self, step: u32, text: &str, annotations: &Value) {
             let of = &self.id;
             self.says(
                 &json!({"message": "set_narration", "pull_request": of, "step": step,
-                "text": text, "by": "Claude", "annotations": []}),
+                "text": text, "by": "Claude", "annotations": annotations}),
             );
         }
     }
