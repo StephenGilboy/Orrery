@@ -3,6 +3,7 @@
 use egui::{Pos2, Rect};
 
 use super::camera::Point;
+use super::parts::Shape;
 use super::things::Stands;
 
 /// Where the fold of a File's sheet begins at its back edge, and where it ends at the right one, as
@@ -11,6 +12,11 @@ const FOLD: [f64; 2] = [0.8, 0.28];
 /// How round the corners of a Function's block are, as a part of its width, and of its depth, which
 /// is as long.
 const ROUND: [f64; 2] = [0.1, 0.1 / 0.6];
+/// How far the sheet of what goes in or out is slanted, as a part of its width.
+const SLANT: f64 = 0.14;
+/// How much further in a funnel's foot is on each side, and how wide the rim around its opening.
+const NARROWER: f64 = 0.3;
+const RIM: f64 = 0.16;
 /// In how many pieces a round corner is drawn.
 const PIECES: usize = 4;
 
@@ -23,6 +29,49 @@ pub(super) fn of_top(of: Stands<'_>) -> Vec<[f64; 2]> {
         Stands::File(_) => vec![[0.0, 0.0], [fold, 0.0], [1.0, end], [1.0, 1.0], [0.0, 1.0]],
         Stands::Function(_) => rounded(),
     }
+}
+
+/// The outline of a symbol's top in parts of its width and depth, clockwise. A funnel has that of a
+/// cube, and an opening in it.
+pub(super) fn of_symbol(shape: Shape) -> Vec<[f64; 2]> {
+    match shape {
+        Shape::Sheet => vec![[SLANT, 0.0], [1.0, 0.0], [1.0 - SLANT, 1.0], [0.0, 1.0]],
+        Shape::Cube | Shape::Funnel => vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        Shape::Diamond => vec![[0.5, 0.0], [1.0, 0.5], [0.5, 1.0], [0.0, 0.5]],
+        Shape::Hexagon => vec![
+            [0.2, 0.0],
+            [0.8, 0.0],
+            [1.0, 0.5],
+            [0.8, 1.0],
+            [0.2, 1.0],
+            [0.0, 0.5],
+        ],
+        Shape::Wedge => vec![[0.0, 0.0], [1.0, 0.36], [1.0, 0.64], [0.0, 1.0]],
+    }
+}
+
+/// Where a corner of a symbol's top has its place at the foot.
+pub(super) fn at_foot(shape: Shape, corner: [f64; 2]) -> [f64; 2] {
+    match shape {
+        Shape::Funnel => corner.map(|at| NARROWER + (1.0 - 2.0 * NARROWER) * at),
+        _ => corner,
+    }
+}
+
+/// Between which sides of a symbol there is no room for an arrow on the floor, half way to the
+/// front. One that leads to a funnel would end under its rim if it went on to the foot.
+pub(super) fn sides_at_foot(shape: Shape) -> [f64; 2] {
+    match shape {
+        Shape::Sheet => [SLANT / 2.0, 1.0 - SLANT / 2.0],
+        Shape::Funnel => [0.0, 1.0 - NARROWER],
+        Shape::Cube | Shape::Diamond | Shape::Hexagon | Shape::Wedge => [0.0, 1.0],
+    }
+}
+
+/// The opening in the top of a funnel.
+pub(super) fn opening() -> [[f64; 2]; 4] {
+    let (from, to) = (RIM, 1.0 - RIM);
+    [[from, from], [to, from], [to, to], [from, to]]
 }
 
 /// The corner of a sheet that is folded over.

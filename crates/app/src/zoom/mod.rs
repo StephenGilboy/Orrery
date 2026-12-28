@@ -15,6 +15,7 @@ mod motion;
 mod names;
 mod outline;
 mod paint;
+mod parts;
 mod pins;
 mod reader;
 mod row;
@@ -28,6 +29,7 @@ use std::sync::Arc;
 use egui::accesskit::NodeId;
 use egui::{Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
+use service::api::inside::OpenedFunction;
 use service::api::queries::Side;
 use service::world::{BlockId, World};
 
@@ -38,6 +40,7 @@ use here::Way;
 use input::{Clicks, Held};
 use journey::Journey;
 use names::Names;
+use parts::{Inside, Insides};
 use pins::Pins;
 use reader::Told;
 use row::{Chosen, Part};
@@ -84,6 +87,8 @@ pub struct Zoom {
     side: Side,
     step: StepNumber,
     selected: Option<BlockId>,
+    /// The steps of the Functions it was given.
+    insides: Insides,
     names: Names,
     /// What was to be clicked when it was last drawn.
     hits: Vec<Hit>,
@@ -117,6 +122,7 @@ impl Zoom {
             side: Side::Head,
             step: StepNumber::FIRST,
             selected: None,
+            insides: Insides::default(),
             hits: vec![],
             clicks: Clicks::default(),
             held: None,
@@ -184,6 +190,17 @@ impl Zoom {
         self.side = side;
     }
 
+    /// Shows what came of opening this Function on its floor, in place of what was there. It keeps
+    /// the last two Functions that it was given. One that couldn't be opened in either Commit and
+    /// one that the World lacks change nothing.
+    pub fn show_inside(&mut self, function: &BlockId, opened: &OpenedFunction) {
+        let way = things::way_to(&self.world, function);
+        let is_function = |way: Vec<Stands<'_>>| matches!(way.last(), Some(Stands::Function(_)));
+        if let Some(inside) = Inside::of(opened).filter(|_| way.is_some_and(is_function)) {
+            self.insides.keep(function.clone(), inside);
+        }
+    }
+
     /// Selects this thing in place of what was, or nothing. What the World lacks changes nothing.
     pub fn select(&mut self, id: Option<BlockId>) {
         let is_there = |id: &BlockId| things::way_to(&self.world, id).is_some();
@@ -219,6 +236,7 @@ impl Zoom {
             world: &self.world,
             system: &self.system,
             names: &self.names,
+            insides: &self.insides,
             side: self.side,
             selected,
             pins,
@@ -355,7 +373,15 @@ impl Zoom {
         };
         let painter = ui.painter_at(rect);
         let selected = self.selected.as_ref();
-        let mut scene = scene::scene(&self.world, &way, self.side, selected, pins, pane);
+        let mut scene = scene::scene(
+            &self.world,
+            &way,
+            self.side,
+            selected,
+            pins,
+            &self.insides,
+            pane,
+        );
         paint::paint(&painter, std::mem::take(&mut scene.pieces));
         let names = self.names.write(ui, rect, &mut scene, hovered);
         paint::paint(&painter, names);

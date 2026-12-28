@@ -9,6 +9,7 @@ use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, World};
 use super::camera::{Camera, Lie, Pane, rounded};
 use super::here::Way;
 use super::names::Names;
+use super::parts::Insides;
 use super::pins::Pins;
 use super::things::{Stands, on_the_system};
 use super::{outline, words};
@@ -19,6 +20,7 @@ pub(super) struct Told<'a> {
     /// The System's name.
     pub(super) system: &'a str,
     pub(super) names: &'a Names,
+    pub(super) insides: &'a Insides,
     /// The Commit that is shown.
     pub(super) side: Side,
     pub(super) selected: Option<&'a BlockId>,
@@ -75,10 +77,11 @@ pub(super) fn tell(
         None => on_the_system(told.world),
         Some(thing) => thing.inside(),
     };
-    if on.is_empty() {
+    let inside = here.thing().and_then(|it| told.insides.get(&it.thing().id));
+    if on.is_empty() && inside.is_none_or(|it| it.parts(told.side).is_empty()) {
         let place = pane.and_then(|pane| in_view(&pane, here.lie));
         let line = part(map.id.with("empty"), Role::Label, place);
-        say(line, words::on_empty(here.thing()));
+        say(line, words::on_empty(here.thing(), inside, told.side));
     }
     let mut items = vec![];
     for thing in on {

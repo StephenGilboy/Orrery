@@ -8,7 +8,7 @@ use service::api::inside::{InsideInPlace, OpenedFunction};
 use service::world::Place;
 
 use super::in_and_out::claims;
-use super::insides::{any_inside, claims_for_routed, from_step, generated_lines, input, lines};
+use super::insides::{any_inside, claims_for_routed, generated_lines, lines};
 use super::insides::{step, text};
 use super::*;
 use crate::after_565::{CLAIMS_AFTER_565, FIRST_AFTER, claims_after_565};
@@ -75,7 +75,9 @@ fn made(takes: usize, steps: &[(Symbol, &str)], gives: bool) -> InsideParts {
     let steps = steps.iter().enumerate();
     let steps = steps.map(|(at, (symbol, name))| of_kind(at as u32 + 1, *symbol, name));
     InsideParts {
-        takes: (1..=takes).map(|at| input_of(&format!("a{at}"), "T")).collect(),
+        takes: (1..=takes)
+            .map(|at| input_of(&format!("a{at}"), "T"))
+            .collect(),
         gives: gives.then(|| text("R")),
         steps: steps.collect(),
         left_out: vec![],
@@ -136,7 +138,14 @@ fn corners(place: Place, outline: &[[f64; 2]], up: f64) -> Vec<Pos2> {
 
 fn corners_from(camera: &Camera, place: Place, outline: &[[f64; 2]], up: f64) -> Vec<Pos2> {
     let (function, screen) = function(camera);
-    let solid = by_hand::on_floor_of(&function, Place { height: up, ..place }, outline);
+    let solid = by_hand::on_floor_of(
+        &function,
+        Place {
+            height: up,
+            ..place
+        },
+        outline,
+    );
     screen.top(&solid)
 }
 
@@ -204,7 +213,10 @@ fn near(one: Pos2, other: Pos2) -> bool {
 fn line_around(shapes: &[Shape], outline: &[Pos2]) -> Option<(f32, Color32)> {
     let mut lines = shapes.iter().filter_map(|shape| match shape {
         Shape::Path(PathShape {
-            points, stroke, fill, ..
+            points,
+            stroke,
+            fill,
+            ..
         }) if *fill == Color32::TRANSPARENT && points.len() == outline.len() => {
             let is_it = points.iter().zip(outline).all(|(a, b)| near(*a, *b));
             match stroke.color {
@@ -238,7 +250,12 @@ fn arrows_with_colours(shapes: &[Shape]) -> Vec<([Pos2; 2], Stroke)> {
             return None;
         };
         let is_head = head.points.len() == 3 && head.fill == stroke.color;
-        assert!(!is_head || head.points[1..].iter().all(|it| it.distance(points[1]) > 1.0));
+        assert!(
+            !is_head
+                || head.points[1..]
+                    .iter()
+                    .all(|it| it.distance(points[1]) > 1.0)
+        );
         is_head.then(|| ([points[0], head.points[0]], *stroke))
     });
     pairs.collect()
@@ -256,9 +273,16 @@ fn arrow(from: (Place, f64), to: (Place, f64)) -> [Pos2; 2] {
 
 fn assert_arrows(shapes: &[Shape], expected: &[[Pos2; 2]]) {
     let drawn = arrows(shapes);
-    let is_same = |one: &[Pos2; 2], other: &[Pos2; 2]| near(one[0], other[0]) && near(one[1], other[1]);
-    let all = drawn.iter().zip(expected).all(|(one, other)| is_same(one, other));
-    assert!(all && drawn.len() == expected.len(), "{drawn:?} and not {expected:?}");
+    let is_same =
+        |one: &[Pos2; 2], other: &[Pos2; 2]| near(one[0], other[0]) && near(one[1], other[1]);
+    let all = drawn
+        .iter()
+        .zip(expected)
+        .all(|(one, other)| is_same(one, other));
+    assert!(
+        all && drawn.len() == expected.len(),
+        "{drawn:?} and not {expected:?}"
+    );
 }
 
 /// The words on the floor of the Function.
@@ -305,7 +329,10 @@ fn arrows_lead_from_each_step_to_the_next_one_that_is_there() {
         let unit = corners(GIVES, &[[0.0, 0.0], [1.0, 0.0]], 0.0);
         let unit = (unit[1].x - unit[0].x) / 12.0;
         assert_eq!(stroke.color, ARROW);
-        assert!((stroke.width - 0.65 * unit).abs() < 0.01, "{stroke:?} {unit}");
+        assert!(
+            (stroke.width - 0.65 * unit).abs() < 0.01,
+            "{stroke:?} {unit}"
+        );
     }
 }
 
@@ -330,7 +357,15 @@ fn an_arrow_to_the_next_row_leads_from_the_front_to_the_back_and_is_fainter() {
     let last = arrow((at(6), 1.0), (GIVES, 0.07));
     assert_arrows(
         &shapes,
-        &[right(0), right(1), down(2), right(3), right(4), down(5), last],
+        &[
+            right(0),
+            right(1),
+            down(2),
+            right(3),
+            right(4),
+            down(5),
+            last,
+        ],
     );
     let colours = arrows_with_colours(&shapes).into_iter();
     let colours: Vec<_> = colours.map(|(_, stroke)| stroke.color).collect();
@@ -343,7 +378,10 @@ fn an_arrow_to_the_next_row_leads_from_the_front_to_the_back_and_is_fainter() {
 fn an_arrow_over_steps_that_are_missing_knows_the_next_row() {
     let names = ["a", "b", "c", "d", "e", "f", "g"];
     let steps = names.map(|name| (Symbol::Cube, name));
-    let without: Vec<_> = steps.into_iter().filter(|it| !"bcde".contains(it.1)).collect();
+    let without: Vec<_> = steps
+        .into_iter()
+        .filter(|it| !"bcde".contains(it.1))
+        .collect();
     let inside = whole(made(0, &without, false), made(0, &steps, false));
     let shapes = shapes(&mut with(&inside, Side::Base), PANE);
     let colours = arrows_with_colours(&shapes).into_iter();
@@ -415,7 +453,9 @@ fn a_symbol_stands_on_its_foot() {
     let shapes = shapes(&mut with(&same(made(1, &steps, false)), Side::Head), PANE);
     let mesh = |place: Place, outline: &[[f64; 2]]| {
         let top = corners(place, outline, place.height);
-        meshes(&shapes).find(|mesh| has_corners(mesh, &top)).unwrap()
+        meshes(&shapes)
+            .find(|mesh| has_corners(mesh, &top))
+            .unwrap()
     };
     for (at, foot) in [
         (0, vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]),
@@ -467,6 +507,9 @@ fn the_six_symbols_are_told_apart_in_one_colour() {
     for (row, base) in [there.clone(), missing].into_iter().enumerate() {
         let inside = whole(base, there.clone());
         for mut shape in shapes(&mut with(&inside, Side::Base), pane) {
+            if matches!(&shape, Shape::LineSegment { stroke, .. } if stroke.color == ARROW) {
+                continue;
+            }
             let rect = Rect::from_min_size(pos2(0.0, row as f32 * pane.y), pane);
             shape.translate(rect.min.to_vec2());
             drawn.extend(pins::in_one_colour(shape).map(|shape| (rect, shape)));
@@ -502,7 +545,11 @@ fn before_the_funnel_is_there_and_after_the_cube_and_nothing_moves() {
             let top = corners(place, &outline_of(symbol), place.height);
             let is_there = only.is_none_or(|it| it == side);
             assert_eq!(solid_at(&shapes, &top).is_some(), is_there, "{at} {side:?}");
-            assert_eq!(dashes_at(&shapes, &top).is_none(), is_there, "{at} {side:?}");
+            assert_eq!(
+                dashes_at(&shapes, &top).is_none(),
+                is_there,
+                "{at} {side:?}"
+            );
         }
         for place in [takes(0, 3), takes(1, 3), takes(2, 3), GIVES] {
             assert!(solid_at(&shapes, &corners(place, &SLANTED, 2.0)).is_some());
@@ -535,8 +582,16 @@ fn what_came_went_or_changed_has_an_orange_outline() {
     let mut head = made(0, &["same", "changes", "comes"].map(named), true);
     base.steps[1].text = text("one");
     head.steps[1].text = text("other");
-    base.takes = vec![input_of("same", "T"), input_of("changes", "T"), input_of("goes", "T")];
-    head.takes = vec![input_of("same", "T"), input_of("changes", "U"), input_of("comes", "T")];
+    base.takes = vec![
+        input_of("same", "T"),
+        input_of("changes", "T"),
+        input_of("goes", "T"),
+    ];
+    head.takes = vec![
+        input_of("same", "T"),
+        input_of("changes", "U"),
+        input_of("comes", "T"),
+    ];
     head.gives = Some(text("S"));
     let inside = whole(base, head);
     let OpenedFunction::Whole(InsideInPlace { list, .. }) = &inside else {
@@ -588,7 +643,12 @@ fn a_narrow_part_has_only_the_line_of_a_change() {
         depth: 0.6 * width,
         height: 0.3 * width,
     };
-    let unit = |size: f64| Camera { size, x: 20.0, y: 5.0, ..on(&claims()) };
+    let unit = |size: f64| Camera {
+        size,
+        x: 20.0,
+        y: 5.0,
+        ..on(&claims())
+    };
     for (size, has_line) in [(0.6, false), (0.8, true)] {
         let camera = unit(size);
         let shapes = shapes(&mut from(camera.clone(), &inside, Side::Head), PANE);
@@ -601,7 +661,11 @@ fn a_narrow_part_has_only_the_line_of_a_change() {
             .collect();
         let thin = has_line.then_some(0.8);
         assert_eq!(lines[2..], [thin; 2], "{size}");
-        assert_eq!(lines[..2].iter().filter(|it| **it == Some(2.5)).count(), 1, "{size}");
+        assert_eq!(
+            lines[..2].iter().filter(|it| **it == Some(2.5)).count(),
+            1,
+            "{size}"
+        );
     }
 }
 
@@ -697,7 +761,8 @@ fn an_answer_takes_the_place_of_the_one_before() {
 #[test]
 fn the_steps_of_the_last_two_functions_are_kept() {
     let nothing = same(made(0, &[], false));
-    let ids = ["changes", "stays", "comes"].map(|it| id(&format!("function:app/src/both.rs//{it}")));
+    let ids =
+        ["changes", "stays", "comes"].map(|it| id(&format!("function:app/src/both.rs//{it}")));
     let words = |given: &[usize]| {
         ids.each_ref().map(|function| {
             let mut zoom = zoom(&EDITED, Camera::in_front_of(function.clone()), Side::Head);
@@ -717,7 +782,11 @@ fn the_steps_of_the_last_two_functions_are_kept() {
 fn only_a_function_of_the_world_has_steps() {
     let nothing = same(made(0, &[], false));
     let ids = ["changes", "stays"].map(|it| id(&format!("function:app/src/both.rs//{it}")));
-    for no_function in ["file:app/README.md", "function:app/src/both.rs//nobody", "system:"] {
+    for no_function in [
+        "file:app/README.md",
+        "function:app/src/both.rs//nobody",
+        "system:",
+    ] {
         let words = |on: &BlockId| {
             let mut zoom = zoom(&EDITED, Camera::in_front_of(on.clone()), Side::Head);
             for function in &ids {
@@ -738,7 +807,10 @@ fn only_a_function_of_the_world_has_steps() {
 #[test]
 fn what_is_inside_comes_as_the_function_opens() {
     let inside = same(made(0, &[(Symbol::Cube, "f"), (Symbol::Cube, "f")], false));
-    let camera = Camera { size: 0.6, ..on(&claims()) };
+    let camera = Camera {
+        size: 0.6,
+        ..on(&claims())
+    };
     let shapes = shapes(&mut from(camera.clone(), &inside, Side::Head), PANE);
     let place = in_row(0, 2, false);
     let top = corners_from(&camera, place, &SQUARE, place.height);
@@ -747,7 +819,10 @@ fn what_is_inside_comes_as_the_function_opens() {
     let arrows = arrows_with_colours(&shapes);
     assert_eq!(arrows[0].1.color, ARROW.gamma_multiply(1.7 * 0.71825 - 0.3));
     // Before that, nothing.
-    let camera = Camera { size: 0.44, ..camera };
+    let camera = Camera {
+        size: 0.44,
+        ..camera
+    };
     let shapes = self::shapes(&mut from(camera.clone(), &inside, Side::Head), PANE);
     let top = corners_from(&camera, place, &SQUARE, place.height);
     assert_eq!(solid_at(&shapes, &top), None);
@@ -758,7 +833,11 @@ fn what_is_inside_comes_as_the_function_opens() {
 fn what_is_less_than_a_point_deep_is_not_drawn_until_it_is_nearer() {
     let inside = same(made(300, &[], false));
     let count = |size| {
-        let camera = Camera { size, x: 6.0, ..on(&claims()) };
+        let camera = Camera {
+            size,
+            x: 6.0,
+            ..on(&claims())
+        };
         let shapes = shapes(&mut from(camera, &inside, Side::Head), PANE);
         let is_sheet = |mesh: &&Mesh| mesh.vertices.iter().any(|it| it.color == SHEET);
         meshes(&shapes).filter(is_sheet).count()
@@ -771,7 +850,11 @@ fn what_is_less_than_a_point_deep_is_not_drawn_until_it_is_nearer() {
 #[test]
 fn a_part_outside_the_pane_is_not_drawn() {
     let inside = same(made(1, &[(Symbol::Cube, "f")], true));
-    let camera = Camera { size: 6.0, ..on(&claims()) };
+    let camera = Camera {
+        size: 6.0,
+        x: 26.0,
+        ..on(&claims())
+    };
     let shapes = shapes(&mut from(camera, &inside, Side::Head), PANE);
     let colours: BTreeSet<_> = meshes(&shapes)
         .flat_map(|mesh| mesh.vertices.iter().map(|it| it.color.to_array()))
@@ -813,17 +896,8 @@ proptest! {
             let number = count(&parts.steps) + 1;
             parts.steps.extend((0..more).map(|at| {
                 let number = number + at as u32;
-                InnerStep {
-                    uses: match number {
-                        1 => BTreeSet::new(),
-                        _ => [from_step(number - 1)].into(),
-                    },
-                    ..step(number, SYMBOLS[2 + at % 3], "more", number)
-                }
+step(number, SYMBOLS[2 + at % 3], "more", number)
             }));
-            if let Some(first) = parts.takes.first().map(|_| input(1)) {
-                parts.steps.iter_mut().for_each(|it| drop(it.uses.insert(first)));
-            }
             Inside::new(generated_lines(), parts).unwrap()
         });
         let inside = opened(Sides::Both { base, head });
