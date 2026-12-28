@@ -29,3 +29,5 @@ A Function in one Commit only has all its steps in that one. A renamed Function 
 *Way back:* One function in the Core, which hands out one list. Nothing is stored.
 
 **Amended by D-160** (2026-12-28): between which matches rule 3 looks, and that a loop's first word counts, in “Matching”; that ways and what goes in are matched wherever they stand, which “Order” doesn't hold for; how the calls that were left out are matched, and when something else changed, in “The rest”.
+
+**Amended by D-183** (2026-12-28): a new Function is compared with the one that at least half of its lines come from, in “The rest”.

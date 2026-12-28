@@ -35,6 +35,8 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [CORE-0016](../stories/CORE-0016-annotations.md) | A few lines with words of their own, as part of a Narration | CORE-0015 |
 | [CORE-0017](../stories/CORE-0017-questions-about-lines.md) | What you ask about lines, and what is answered. Comes after Zoom 1 (D-155) | CORE-0016, IDX-0007, MCP-0005, PLAT-0010 |
 | [CORE-0018](../stories/CORE-0018-an-explanation-newer-than-your-mark.md) | An explanation set after your mark says so, and the mark stays (D-156) | CORE-0016, APP-0018 |
+| [CORE-0019](../stories/CORE-0019-what-a-pull-request-touched.md) | Every Package, and in those that were touched the Files and Functions (D-181) | CORE-0003 |
+| [CORE-0020](../stories/CORE-0020-what-a-new-function-comes-from.md) | A new Function that was moved or copied is known as such, within a File (D-183) | CORE-0006, CORE-0011 |
 
 ### Milestone 1b: show what it reaches
 
@@ -42,7 +44,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | --- | --- | --- | --- | --- |
 | Reach, Boundary and Guard | CORE | From a Function change: its callers to a set depth, each Boundary crossed and the Guard on it | For #565, read by hand: `claims_for_call` and `check_call` end in `claims_for_routed` | Open question 13 |
 | A fourth Step | CORE | “What it reaches”, after “What changed” | The Reading order already names it | Nothing |
-| Renamed Functions | CORE | A renamed Function is shown as one change | Slice 1a shows a removal and an addition | Open question 7 |
+| Renamed Functions | CORE | A renamed Function is shown as one change | Since D-183 it is said and compared within a File. It is still a removal and an addition | Whether one row is better, once D-183 has been used |
 
 ### Zoom 2: all five levels
 

@@ -37,3 +37,5 @@ Adds to D-149 and D-175, and changes the lines on the empty floor of D-175.
 *Why:* An empty floor without a reason looks like a Function without steps, and one without a sign of its change looks unchanged. A crafted File can take 10 s and much memory for each Function, so many at once would be too much. One at a time means that a slow one holds up the next; its floor says that it is read, and the window goes on.
 
 *Way back:* The sentences are one module in the app, the rule one method in the Core, the thread one line in the wire. Nothing is stored.
+
+**Amended by D-183** (2026-12-28): a change that nothing drawn shows is said of a moved Function too.

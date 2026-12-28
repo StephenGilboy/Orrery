@@ -25,3 +25,5 @@ Adds to D-54, D-73, D-85 and D-94.
 *Why:* A Narration can have 4,000 characters, about twice what the pane holds, and no key reached the end of it. Two presses that are worked out from the same state would land on the same Step or take back what the first did. Egui draws one box for every letter that no font has, and nothing at all for some marks, so two different lines could look the same without a word. Two columns of numbers would leave a line of code less than the 58 characters of the design page.
 
 *Way back:* All of it is in `app::panels`. Nothing is stored.
+
+**Amended by D-182** (2026-12-28): another Step starts at its first note or where you left it, and not always at the top.

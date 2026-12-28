@@ -38,5 +38,7 @@ Cut from APP-0023, whose plan review found it too large. Its first review has tw
 
 Selecting a step doesn't move the pane (D-138).
 
+After the third walk the calls matter more (“when the function is making dependency calls it's difficult to understand where those are”), and how all calls stand out is in the second plan after the third walk. So the second acceptance line comes last, and its plan looks at what is decided by then. The other two can be built as they are.
+
 ## Out of scope
 The source of a Function that didn't change (APP-0022). Going from a call into the Function it calls (Zoom 2).
