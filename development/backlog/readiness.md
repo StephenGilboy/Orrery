@@ -88,18 +88,25 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 22 | APP-0013 The symbols | APP-0025 and SVC-0009 merged | yes |
 | 22 | APP-0021 The zoom takes the place of Strata | APP-0020 merged | yes |
 | 22 | SVC-0012 Annotations over the socket, checked against the Step | STO-0004 and SVC-0004 merged | yes |
-| 23 | APP-0022 The code of the Function you are in | APP-0021 merged | no |
 | 23 | APP-0023 Into a Function in the window | APP-0013 and APP-0021 merged | no |
 | 23 | APP-0027 Notes at the lines of an explanation | APP-0018 and SVC-0012 merged | yes |
 | 23 | APP-0030 What a Function's floor doesn't draw | APP-0023 merged | no |
 | 23 | MCP-0006 Claude writes Annotations | SVC-0012 and MCP-0003 merged | yes |
 | 24 | APP-0024 A Tour on the map | APP-0022, APP-0023, APP-0030, APP-0028 and SVC-0011 merged | no |
-| 24 | APP-0028 The new map goes along with the code | APP-0022, APP-0023, APP-0030 and APP-0027 merged | no |
+| 24 | APP-0033 Notes that start at the first | APP-0027 and APP-0023 merged | no |
+| 24 | CORE-0019 What a Pull request touched | CORE-0003 merged | no |
+| 24 | CORE-0020 What a new Function comes from | CORE-0006 and CORE-0011 merged | no |
 | 24 | MCP-0008 Claude is told what the window tells you | CORE-0018, MCP-0006 and APP-0016 merged | no |
 | 25 | MCP-0005 Claude moves the map | APP-0024 and MCP-0003 merged | no |
+| 25 | SVC-0014 What was touched, for the window | CORE-0019 and SVC-0005 merged | no |
+| 26 | APP-0031 A list of what was touched, where the big map stood | SVC-0014 and APP-0023 merged | no |
 | 26 | CORE-0017 Questions about lines | CORE-0016, IDX-0007, MCP-0005 and PLAT-0010 merged | no |
+| 27 | APP-0032 From a Function in the list or the diff to its map, and back | APP-0031 merged | no |
 | 27 | STO-0005 Questions in the state file | CORE-0017 and STO-0004 merged | no |
+| 28 | APP-0022 The code of a Function that a step calls | APP-0032 merged | no |
+| 28 | APP-0028 The steps of a note light up on the Function's map | APP-0032, APP-0033, APP-0030 and APP-0027 merged | no |
 | 28 | SVC-0013 Questions over the socket | STO-0005 and SVC-0012 merged | no |
+| 28 | SVC-0015 A moved Function is opened beside where it came from, and named so | CORE-0020, SVC-0014, APP-0031 and PLAT-0010 merged | no |
 | 29 | APP-0029 Ask Claude about the lines you select | APP-0027 and SVC-0013 merged | no |
 | 29 | MCP-0007 Claude listens for your questions | MCP-0006 and SVC-0013 merged | no |
 
