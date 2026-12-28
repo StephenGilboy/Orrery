@@ -310,6 +310,8 @@ fn given_annotations_that_the_app_can_not_have_then_it_is_no_answer() {
             one(lines(1, 20)),
             one(nowhere.clone()),
             one(part(7, 7)),
+            // Far along its line.
+            one(part(201, 400)),
         ]
         .into_iter()
         .enumerate()
@@ -361,13 +363,16 @@ fn given_annotations_that_the_app_can_not_have_then_it_is_no_answer() {
             let changed = answered("changed", &json!({"pull_request": no_id(), "step": step}));
             let app = Impostor::new(vec![changed], true);
             let claude = app.claude(PATIENCE).await;
-            let arguments = json!({"pull_request": no_id(), "step": 1});
-            if is_told {
-                let answer = claude.ask("move_marker", &arguments).await;
-                assert_eq!(answer["step"]["narration"]["annotation_count"], count);
-            } else {
-                let told = claude.told("move_marker", &arguments).await;
-                assert_eq!(told, no_answer("move_marker"), "{count}");
+            let moved = json!({"pull_request": no_id(), "step": 1});
+            let explained = with(&moved, "text", json!("x"));
+            for (tool, arguments) in [("move_marker", moved), ("set_narration", explained)] {
+                if is_told {
+                    let answer = claude.ask(tool, &arguments).await;
+                    assert_eq!(answer["step"]["narration"]["annotation_count"], count);
+                } else {
+                    let told = claude.told(tool, &arguments).await;
+                    assert_eq!(told, no_answer(tool), "{count}");
+                }
             }
         }
     });
@@ -460,6 +465,47 @@ fn given_a_source_with_more_or_fewer_lines_than_it_says_then_it_is_no_answer() {
                     no_answer("function_source"),
                     "{first} {last} {text:?}"
                 );
+            }
+        }
+    });
+}
+
+#[test]
+fn given_a_good_answer_to_another_tool_then_it_is_no_answer() {
+    run(async {
+        let none = json!({"files": 0, "added": 0, "removed": 0});
+        let summary = json!({"pull_request": no_id(), "title": "t", "number": null, "sections": [],
+            "code": none, "tests": none, "paper_trail": none, "problems": []});
+        let steps = json!({"pull_request": no_id(), "steps": []});
+        let function = json!({"id": {"path": "a.rs", "name": "a"}, "is_test": false,
+            "lines": {"doc": null, "signature": null, "body": {"first": 1, "last": 1}}});
+        let source = json!({"pull_request": no_id(), "side": "head", "function": function,
+            "text": "a"});
+        let step = json!({"number": 1, "title": "t", "package": null, "marker": true,
+            "understood": false, "annotations": 0, "narration": null});
+        let changed = json!({"pull_request": no_id(), "step": step});
+        for (answer, fits) in [
+            (answered("pull_request", &summary), vec!["pull_request"]),
+            (answered("steps", &steps), vec!["steps"]),
+            (step_with(&[], 0, &json!(null)), vec!["step"]),
+            (
+                answered("function_source", &source),
+                vec!["function_source"],
+            ),
+            (
+                answered("changed", &changed),
+                vec!["set_narration", "move_marker"],
+            ),
+        ] {
+            let app = Impostor::new(vec![answer], true);
+            let claude = app.claude(PATIENCE).await;
+            for (tool, arguments) in calls(&no_id()) {
+                if fits.contains(&tool) {
+                    claude.ask(tool, &arguments).await;
+                } else {
+                    let told = claude.told(tool, &arguments).await;
+                    assert_eq!(told, no_answer(tool), "{fits:?}");
+                }
             }
         }
     });
