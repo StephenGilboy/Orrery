@@ -23,3 +23,5 @@ Amends D-122, which was open to change until Stephen had walked #565. Takes the 
 A slot for each File would keep it in its place for ever. It would also leave holes, put related Files apart, and fill the state file with thousands of rows.
 
 *Way back:* Numbers and one module in the Core. Only the slots of the groups are stored.
+
+**Amended by D-161** (2026-12-28): one row for up to six steps holds inside steps and in bands too, in “Inside a Function”.

@@ -17,3 +17,5 @@ Adds to D-66, D-82, D-139 and D-140.
 *Why:* The state file is never rebuilt (D-32), so the text is written down before anything stores it. The numbers of a step stand before the Function's id because a name can hold any character, and a path can hold `:`. One place with two texts could be lit up twice, and one thing with two labels can't be drawn.
 
 *Way back:* Until STO-0003 and SVC-0011 store a Tour, the types can simply change. After that a new text needs a migration of the state file. A limit can be raised at any time.
+
+**Amended by D-161** (2026-12-28): what each number of a step counts, in “A place”.
