@@ -24,4 +24,4 @@ Amends D-147 for the width from which a part has a name, D-149 for the words of 
 
 *Way back:* Constants and one module each in the app, and one in the Core. Nothing is stored.
 
-**Amended by D-184** (2026-12-28): what a click does while a value is followed, and the word `leaves` on a band.
+**Amended by D-184** (2026-12-28): what a click does while a value is followed.
