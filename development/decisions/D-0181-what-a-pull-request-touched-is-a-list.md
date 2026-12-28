@@ -53,4 +53,4 @@ The Files and Functions of three pull requests were counted with the service its
 
 *Way back:* The World is made as before, and the map draws it as before. Putting it back is one place in the shell.
 
-**Settled by D-189** (2026-12-28): Stephen agreed that the big map leaves the review window. Views and Tours wait for a milestone of their own, and the questions (CORE-0017 and what follows it) no longer wait for them.
+**Settled by D-189** (2026-12-28): Stephen agreed that the big map leaves the review window. Views and Tours wait for a milestone of their own, and the questions (CORE-0017 and what follows it) are taken not to wait for them.

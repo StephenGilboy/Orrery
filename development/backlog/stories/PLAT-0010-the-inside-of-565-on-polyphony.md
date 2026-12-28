@@ -27,7 +27,7 @@ tasks:
 ---
 
 ## Intent
-The gate of Zoom 1 is checked by hand against the code. This prints the list to check, from the real checkout, and finds what the built fixtures hid before Stephen does.
+The gate of Zoom 1 is checked by hand against the code. This prints the list to check, from the real checkout, and finds what the built fixtures hid before Stephen does. Since D-189 the Function is one from a Pull request that Stephen picks.
 
 ## Interface
 `check-real.sh <path to a full clone of Polyphony> [--inside <path> <Function>]`.
