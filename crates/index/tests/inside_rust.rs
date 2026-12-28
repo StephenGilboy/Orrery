@@ -2650,6 +2650,15 @@ mod what_a_step_uses {
             "match b { _ if let S(a) = xs && let c = 1 => f(a, c), _ => g(a, c) }",
             &["b: b, xs", "f: b", "g: a, c"],
         );
+        // What a guard names is not what the value was read from, for it and for the next ones.
+        check(
+            "match a { Some(s) if s.k(b) => 1, Some(t) if xs.iter().any(t) => 2, _ => 3 }",
+            &["any: a, xs", "a: a, b, any"],
+        );
+        check(
+            "match a { Some(s) if c.has(b) && xs.iter().any(s) => 1, _ => 2 }",
+            &["any: a, xs", "a: a, b, c, any"],
+        );
         // The names of one guard mean nothing in the next one.
         check(
             "match b { a if a.c => f(a), _ if xs.iter().any(a) => g(a), _ => h(1) }",
@@ -3481,6 +3490,8 @@ mod limits {
 }
 
 mod security {
+    use std::time::{Duration, Instant};
+
     use super::*;
 
     /// How many lines of what is used there are in the Function `f` of this source.
@@ -3545,6 +3556,8 @@ mod security {
     /// The grammar nests such a condition though it shows it flat.
     #[test]
     fn given_a_condition_of_100000_parts_with_a_let_when_opened_then_an_answer_comes_back() {
+        // It took over three minutes in a debug build when the time grew by the square.
+        let began = Instant::now();
         for (start, part) in [("let S(x) = a", " && a"), ("a", " && let S(x) = x")] {
             let source = format!(
                 "fn f(a: T, x: T) {{ if {start}{} {{ g(x); }} }}",
@@ -3556,6 +3569,7 @@ mod security {
                 "{part}"
             );
         }
+        assert!(began.elapsed() < Duration::from_secs(60));
     }
 
     /// Pieces of Rust, sound and not.
