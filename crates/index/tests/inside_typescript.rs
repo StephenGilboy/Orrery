@@ -3054,6 +3054,16 @@ mod what_a_step_uses {
                 "g: for (let r = a.open((q) => q.eq(b)); r; r = c)",
             ],
         );
+        // What `x` was read from in the condition is named by `some` itself.
+        check(
+            "let x; if ((x = a) && x.some((y) => g(y, b))) { h(x); }",
+            &[
+                "some: a, (b)",
+                "g: b, some",
+                "(x = a) && x.some((y) => g(y, b)): a, some",
+                "h: (x = a) && x.some((y) => g(y, b))",
+            ],
+        );
         check(
             "while (a.next((q) => q.eq(b))) { g(c); }",
             &[

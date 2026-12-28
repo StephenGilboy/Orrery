@@ -2749,6 +2749,15 @@ mod what_a_step_uses {
         );
         // A list call in the condition is a step of its own, and its closure is its own.
         check(
+            "if let S(x) = a && x.iter().any(|y| g(y, b)) { h(c); }",
+            &[
+                "any: a, (b)",
+                "g: b, any",
+                "let S(x) = a && x.iter().any(|y| g(y, b)): a, any",
+                "h: c",
+            ],
+        );
+        check(
             "if xs.iter().any(|x| g(x, a)) { h(b); }",
             &[
                 "any: (a), xs",
