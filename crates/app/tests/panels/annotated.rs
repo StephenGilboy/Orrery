@@ -216,6 +216,39 @@ fn whole_file_is_not_read_again_and_does_not_wait() {
     assert!(window.tells(READING));
 }
 
+/// What you asked for yourself is waited for also if it is what is there.
+#[test]
+fn whole_file_on_and_off_again_is_waited_for() {
+    let mut window = window_with(&two());
+    for _ in 0..2 {
+        window.whole_box().click_accesskit();
+        window.harness.run();
+    }
+    assert!(window.tells(READING));
+}
+
+/// It can be large, and whoever gets it frees it on another thread.
+#[test]
+fn an_answer_gives_back_the_diff_that_is_not_needed_any_more() {
+    let making = two();
+    let mut window = window(making.state());
+    let first = window.last_ask();
+    let answer = |window: &mut Window, wanted: &DiffAsk, is_there: bool| {
+        let answer = is_there.then(|| making.answer(wanted));
+        let panes = &mut window.harness.state_mut().panes;
+        panes.read(wanted, answer.ok_or(ReadError::NotOpen))
+    };
+    assert_eq!(answer(&mut window, &first, true), None);
+    // A second one to the same.
+    let same = making.answer(&first);
+    assert_eq!(answer(&mut window, &first, true).as_ref(), Some(&same));
+    window.explain("One", &[FAR]);
+    let second = window.last_ask();
+    assert_eq!(answer(&mut window, &second, false), None);
+    window.explain("Two", &[FAR]);
+    assert_eq!(answer(&mut window, &second, true), Some(same));
+}
+
 mod failure {
     use super::*;
 
@@ -250,6 +283,14 @@ mod failure {
         window.asks();
         window.fail(&window.last_ask());
         assert_eq!(window.asks_for(), [(1, by_change(&[FAR + 1]))]);
+        window.fail(&window.last_ask());
+        window.harness.run_steps(5);
+        assert_eq!(window.asks_for(), []);
+        // Not if it is by then what couldn't be read.
+        for first in [FAR, FAR + 1, FAR] {
+            window.explain("Back again", &[first]);
+        }
+        assert_eq!(window.asks_for(), [(1, by_change(&[FAR]))]);
         window.fail(&window.last_ask());
         window.harness.run_steps(5);
         assert_eq!(window.asks_for(), []);

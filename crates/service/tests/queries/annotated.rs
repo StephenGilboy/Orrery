@@ -34,6 +34,17 @@ fn numbered(path: &str, count: usize, long: &str) -> [FixtureFile; 2] {
     [text("old"), text("new")].map(|text| FixtureFile::file(path, &text))
 }
 
+/// The same, in which line 5 becomes two, so that a line has another number on each side.
+fn longer(path: &str) -> [FixtureFile; 2] {
+    let [base, _] = numbered(path, 30, "far");
+    let lines = (1..=30).map(|number| match number {
+        5 => "new\nnewer\n".to_owned(),
+        20 => "far\n".to_owned(),
+        _ => format!("l{number}\n"),
+    });
+    [base, FixtureFile::file(path, lines.collect::<String>())]
+}
+
 /// A Pull request with these Files, all of one Step.
 fn with(files: &[[FixtureFile; 2]]) -> (Fixture, World) {
     let side = |at: usize| {
@@ -187,19 +198,23 @@ mod security {
             let files = [
                 numbered("a.md", 30, &half(0)),
                 numbered("b.md", 30, &half(more)),
-                numbered("c.md", 30, "short"),
+                longer("c.md"),
             ];
             let (_fixture, world) = with(&files);
             let mut asked = Vec::new();
             for path in ["a.md", "b.md"] {
-                // The long one, and one beside the changed line that is there anyway. The third
-                // goes from one that is there to one that isn't.
+                // The long one, and one beside the changed line that is there anyway.
                 asked.extend([head(path, 20, 20), head(path, 6, 6)]);
             }
             if !fits {
                 // What is asked for after they were too much, however little it is.
-                asked.extend([head("c.md", 20, 20), head("c.md", 4, 8), head("c.md", 8, 9)]);
-                asked.push(at(Side::Base, "c.md", 5, 5));
+                // Lines 2 to 8 of the base are there, and 2 to 9 of the head.
+                asked.extend([
+                    head("c.md", 21, 21),
+                    head("c.md", 2, 9),
+                    head("c.md", 9, 10),
+                ]);
+                asked.extend([(5, 8), (8, 9)].map(|(a, b)| at(Side::Base, "c.md", a, b)));
             }
             let diff = world.by_change(&asked);
             let without = world.by_change(&[]);
@@ -208,7 +223,7 @@ mod security {
                 expected.extend([(Some(1), true); 2]);
             } else {
                 expected.extend([(Some(1), false), (Some(1), true)]);
-                let of_c = [false, true, false, true];
+                let of_c = [false, true, false, true, false];
                 expected.extend(of_c.map(|is_there| (Some(2), is_there)));
             }
             assert_eq!(places(&diff), expected);

@@ -83,11 +83,11 @@ impl AskedLines {
 }
 
 impl DiffAsk {
-    /// Whether this is the same but for the lines of the Annotations, which are others.
+    /// Whether this is the same but for the lines of the Annotations, which are others. Both are
+    /// of the Pull request that the panes are for.
     fn differs_in_annotated(&self, other: &Self) -> bool {
-        let is_of_it = self.of == other.of && self.step == other.step;
         let are_by_change = self.lines.is_by_change() && other.lines.is_by_change();
-        is_of_it && are_by_change && self.lines != other.lines
+        self.step == other.step && are_by_change && self.lines != other.lines
     }
 }
 
@@ -455,25 +455,38 @@ impl Panes {
     /// asked for last is dropped, and so is a second one to that (D-102). If the lines can't be read
     /// again for other Annotations, those that are there stay, and the next state asks again
     /// (D-159).
-    pub fn read(&mut self, wanted: &DiffAsk, answer: Result<StepDiff, ReadError>) {
-        if self.diff.is_reading && self.diff.asked.as_ref() == Some(wanted) {
-            self.diff.is_reading = false;
-            self.diff.is_due |= std::mem::take(&mut self.diff.is_put_off);
-            if answer.is_err()
-                && let Some(shown) = self.diff.read_again_for()
-            {
-                self.diff.asked = Some(shown.clone());
-                return;
-            }
-            self.diff.keep_place();
-            self.diff.diff = match answer {
-                Ok(diff) => Read::Done {
-                    diff,
-                    wanted: wanted.clone(),
-                },
-                Err(error) => Read::Failed(error.to_string()),
-            };
-            self.diff.rows = None;
+    ///
+    /// Gives the diff that isn't needed any more. To free one takes as long as a few frames if it
+    /// has hundreds of megabytes, so that is for another thread.
+    pub fn read(
+        &mut self,
+        wanted: &DiffAsk,
+        answer: Result<StepDiff, ReadError>,
+    ) -> Option<StepDiff> {
+        let pane = &mut self.diff;
+        if !pane.is_reading || pane.asked.as_ref() != Some(wanted) {
+            return answer.ok();
+        }
+        pane.is_reading = false;
+        pane.is_due |= std::mem::take(&mut pane.is_put_off);
+        if answer.is_err()
+            && let Some(shown) = pane.read_again_for()
+        {
+            pane.asked = Some(shown.clone());
+            return None;
+        }
+        pane.keep_place();
+        pane.rows = None;
+        let read = match answer {
+            Ok(diff) => Read::Done {
+                diff,
+                wanted: wanted.clone(),
+            },
+            Err(error) => Read::Failed(error.to_string()),
+        };
+        match std::mem::replace(&mut pane.diff, read) {
+            Read::Done { diff, .. } => Some(diff),
+            Read::Waiting | Read::Failed(_) => None,
         }
     }
 

@@ -279,7 +279,11 @@ impl Reader {
                 .is_some_and(|state| state.id() == of),
         };
         if is_of_it {
-            self.back.give(move |shell, _| shell.read(&wanted, answer));
+            self.back.give(move |shell, _| {
+                if let Some(old) = shell.read(&wanted, answer) {
+                    aside(move || drop(old));
+                }
+            });
         }
     }
 
