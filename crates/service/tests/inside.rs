@@ -12,12 +12,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use core_rules::inside::compare;
 use core_rules::model::GroupId;
-use git::fixtures::{Fixture, FixtureFile, ObjectId};
+use git::fixtures::{Fixture, FixtureFile, ObjectId, ObjectKind};
 use proptest::prelude::*;
 use service::api::inside::{
     Change, ComparedInside, Inside, InsideAnswer, NotOpened, OpenFunctionError, OpenedFunction,
-    Opener, Sides, compare,
+    Opener, Sides,
 };
 use service::api::queries::Side;
 use service::api::{CommitId, PullRequestId, QualifiedName, RepoError, RepoPath, Service};
@@ -507,15 +508,16 @@ mod errors {
         let world = World::at(&fixture, &ends.head);
         let state = world.service.pull_request().unwrap();
         let path = RepoPath::new("a.rs").unwrap();
-        for snapshot in [&state.opened.base, &state.opened.head] {
+        for (snapshot, text) in [
+            (&state.opened.base, &b"fn f() { 1 }\n"[..]),
+            (&state.opened.head, b"fn f() { 2 }\n"),
+        ] {
             let blob = snapshot.file(&path).unwrap().blob().as_str().to_owned();
-            let object = fixture.object_file(&ObjectId::new(&blob));
-            let bytes = fs::read(&object).unwrap();
-            fs::remove_file(&object).unwrap();
-            let gone = OpenFunctionError::Repo(RepoError::Missing(blob));
+            fixture.remove(&ObjectId::new(&blob)).unwrap();
+            let gone = OpenFunctionError::Repo(RepoError::MissingObject(blob));
             assert_eq!(world.open("a.rs", "f"), Err(gone.clone()));
             assert_eq!(world.open("a.rs", "f"), Err(gone));
-            fs::write(&object, bytes).unwrap();
+            fixture.object(ObjectKind::Blob, text).unwrap();
             assert!(world.whole("a.rs", "f").something_else);
         }
     }
