@@ -1,6 +1,6 @@
 ---
 id: FU-0141
-picked_up_by: "none"
+picked_up_by: ""
 status: "open"
 ---
 
