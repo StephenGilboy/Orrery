@@ -170,6 +170,25 @@ mod what_stands_there {
         );
     }
 
+    #[test]
+    fn what_other_steps_have_is_told_by_its_kind_and_all_their_numbers() {
+        let text = "package both a a\nfile 1 code added 1 0 a/x.rs\nfile 2 tests added 1 0 a/t.rs\n\
+            file 3 paper added 1 0 a/x.md\nfile 3 paper added 1 0 a/y.md\n\
+            package both (root) (root)\nfile 4 paper added 1 0 z.md\n";
+        let mut opened = Opened::default();
+        opened.set(package("a"), true);
+        let rows = rows(&touched(text), step(4), &opened);
+        assert_eq!(
+            told(&rows)[..4],
+            [
+                "package a, changed, 4 files, +4 −0, in steps 1, 2 and 3",
+                "Code, in step 1: 1 file, +1 −0",
+                "Tests, in step 2: 1 file, +1 −0",
+                "Documents, in step 3: 2 files, +2 −0",
+            ]
+        );
+    }
+
     /// Of each row that a Step has or another: its picture and the Step to go to for it.
     #[test]
     fn a_file_and_a_function_have_their_picture_and_the_step_to_go_to() {
@@ -509,8 +528,10 @@ mod limits {
         let rows = all(&at_first(&touched(&text), 1));
         let end = &rows[rows.len() - 2..];
         assert_eq!(end, ["    1 more function", "503 more are not shown"]);
-        // With more than 2,000 of its own it has the first of them, and the others have none.
-        let mut text = "package both a a\nfile 2 code added 1 0 a/a.rs\n".to_owned() + ROOT;
+        // With more than 2,000 of its own it has the first of them, and the others have none, also
+        // not the line of what wasn't touched.
+        let mut text =
+            "package both a a\nfile 2 code added 1 0 a/a.rs\nother b/c c\n".to_owned() + ROOT;
         for at in 0..5 {
             text += &functions(1, &format!("{at}.rs"), 499);
         }
@@ -518,7 +539,19 @@ mod limits {
         assert_eq!(rows.len(), 2_001);
         assert_eq!(rows[0], "|v *(root) [changed] 5 files +2495 −0");
         assert_eq!(rows[1_999], "    |*f497 [new] +1 −0");
-        assert_eq!(rows[2_000], "504 more are not shown");
+        assert_eq!(rows[2_000], "506 more are not shown");
+    }
+
+    #[test]
+    fn a_row_of_which_nothing_has_room_does_not_open() {
+        let files = (0..1_998).map(|at| format!("file 1 code added 1 0 {at:04}\n"));
+        let text = "package both a a\nfile 2 code added 1 0 a/a.rs\n".to_owned()
+            + ROOT
+            + &files.collect::<String>();
+        let rows = at_first(&touched(&text), 1);
+        assert_eq!(rows.all.len(), 2_001);
+        assert_eq!(all(&rows)[0], "*a [changed] 1 file +1 −0");
+        assert_eq!(all(&rows)[2_000], "2 more are not shown");
     }
 
     #[test]
