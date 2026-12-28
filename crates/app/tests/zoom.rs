@@ -29,6 +29,8 @@ mod names;
 mod pins;
 #[path = "zoom/selecting.rs"]
 mod selecting;
+#[path = "zoom/steps.rs"]
+mod steps;
 #[path = "zoom/told.rs"]
 mod told;
 #[path = "zoom/told_parts.rs"]
@@ -44,7 +46,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use app::look;
-use app::zoom::{Camera, Pressed, Zoom};
+use app::zoom::{Camera, Pressed, ReadInside, Zoom};
 use by_hand::{Solid, solids};
 use core_rules::model::GroupKind;
 use core_rules::world::World;
@@ -54,6 +56,7 @@ use egui_kittest::Harness;
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
+use service::api::inside::OpenedFunction;
 use service::api::queries::Side;
 use service::world::BlockId;
 use worlds::{Edit, MadeFile, world_of};
@@ -157,6 +160,11 @@ fn covers(mesh: &Mesh, point: Pos2) -> bool {
 
 fn assert_matches_stored(mut zoom: Zoom, name: &str) {
     assert_draws(move |ui| drop(zoom.show(ui, &BTreeSet::new())), name);
+}
+
+/// What the window's other thread makes of this answer.
+fn read(function: &BlockId, opened: &OpenedFunction) -> ReadInside {
+    ReadInside::of(function.clone(), Arc::new(opened.clone()))
 }
 
 /// Compares every pixel with the stored image, those that smooth an edge too (FU-0020). What was
@@ -651,7 +659,7 @@ proptest! {
             (2 | 3, Some(file), _) => file.thing.id.clone(),
             _ => group.thing.id.clone(),
         };
-        is_in_order(&world, Camera { on, x, y, size })?;
+        is_in_order(&world, Camera { on, x, y, size, step: None })?;
     }
 }
 

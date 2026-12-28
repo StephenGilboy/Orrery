@@ -34,6 +34,8 @@ pub(super) const LEFT_OUT: Color32 = Color32::from_rgb(0x8E, 0x9B, 0xAB);
 /// How bright a side is that looks to the front, and one that looks to the right (D-138).
 const FRONT: f32 = 0.72;
 const RIGHT: f32 = 0.56;
+/// How bright the floor in a step is.
+const FLOOR_IN_STEP: f32 = 0.34;
 /// How bright the edge around a top is.
 const EDGE: f32 = 1.25;
 
@@ -76,6 +78,11 @@ pub(super) fn floor(of: Stands<'_>) -> Color32 {
         Stands::File(_) => FILE_FLOOR,
         Stands::Function(_) => FUNCTION_FLOOR,
     }
+}
+
+/// The floor in a step: that of the Function in the colour of the step's own top.
+pub(super) fn floor_in(shape: Shape) -> Color32 {
+    shaded(symbol(shape), FLOOR_IN_STEP)
 }
 
 /// A side of a solid with a top of this colour. `front` is 1 for one that looks to the front, 0

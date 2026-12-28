@@ -4,14 +4,14 @@
 use service::api::inside::Change;
 use service::world::{Place, Presence};
 
-use super::super::camera::{Lie, Point, rounded};
+use super::super::camera::{Lie, Point, openness, rounded};
 use super::super::names::{Named, NamedPart, Of};
-use super::super::parts::{Inside, MOST_LINES, Part, Shape, Spot, Used};
-use super::super::things::Stands;
+use super::super::parts::{Floor, MOST_LINES, Part, Shape, Spot, Used};
+use super::super::things::{Holds, Stands};
 use super::super::{looks, outline};
 use super::{
-    AROUND_SELECTED, CHANGED_TOP_EDGE, Drawing, EDGE_FROM, Edge, Hit, LACKING, LEAST, Piece,
-    SELECTED_EDGE, TOP_EDGE, There, face, faded, sides,
+    AROUND_SELECTED, CHANGED_FLOOR_EDGE, CHANGED_TOP_EDGE, Drawing, EDGE_FROM, Edge, FLOOR_EDGE,
+    Hit, LACKING, LEAST, Piece, SELECTED_EDGE, TOP_EDGE, There, face, faded, sides,
 };
 use crate::look;
 
@@ -34,20 +34,50 @@ const HEAD_OF_LINE: [f64; 2] = [9.0, 4.0];
 /// pieces it is drawn.
 const BOW: f64 = 0.4;
 const PIECES: usize = 24;
+/// Where a floor is that parts stand on.
+#[derive(Clone, Copy)]
+struct Around<'a> {
+    lie: Lie,
+    /// How many things it is in, if it is on the way to the camera.
+    depth: Option<usize>,
+    function: Stands<'a>,
+    floor: &'a Floor,
+}
 
 impl<'a> Drawing<'a> {
-    /// What is inside a Function, on its floor that lies so.
-    pub(super) fn inside(&mut self, lie: Lie, of: Stands<'a>, inside: &'a Inside, there: There) {
-        let flow: Vec<_> = inside.flow(self.side).collect();
-        for (from, to) in flow.iter().zip(flow.iter().skip(1)) {
-            self.arrow(lie, from, to, there.things);
+    /// What is inside a Function or a step, on its floor that lies so.
+    pub(super) fn inside(
+        &mut self,
+        lie: Lie,
+        depth: Option<usize>,
+        function: Stands<'a>,
+        floor: &'a Floor,
+        there: There,
+    ) {
+        let around = Around {
+            lie,
+            depth,
+            function,
+            floor,
+        };
+        let open = floor.parts.iter().filter(|part| part.opens.is_some());
+        let open = open.map(|part| openness(lie.size(self.pane, part.place)));
+        let calm = 1.0 - 0.7 * open.fold(0.0, f64::max);
+        // Of what stands beside what covers the pane only a pale top could still be seen, over the
+        // front of its floor.
+        let covers = |part: &Part| part.opens.is_some() && lie.covers(self.pane, part.place);
+        if let Some(number) = floor.parts.iter().position(covers) {
+            return self.part(around, number, there, calm);
+        }
+        for [from, to] in floor.arrows(self.side) {
+            self.arrow(lie, from, to, there.things * calm);
         }
         // They come from the back to the front, as D-147 wants it. Of many sheets each hides some of
         // the one behind it.
-        for (number, part) in inside.parts(self.side).iter().enumerate() {
-            self.part(lie, of, (number, part), there);
+        for number in 0..floor.parts.len() {
+            self.part(around, number, there, calm);
         }
-        self.uses(lie, of, inside, there.things);
+        self.uses(lie, floor, there.things * calm);
     }
 
     /// Whether what stands at this place is large enough on screen to be seen. Every part is wider
@@ -57,11 +87,28 @@ impl<'a> Drawing<'a> {
         at([0.0, 1.0])[1] - at([0.0, 0.0])[1] >= LEAST
     }
 
-    fn part(&mut self, lie: Lie, of: Stands<'a>, (number, part): (usize, &'a Part), there: There) {
+    /// Until it is half open you see its solid, and then the floor in it, as with the things of the
+    /// World (D-150).
+    fn part(&mut self, around: Around<'a>, number: usize, all: There, calm: f64) {
+        let Around {
+            lie,
+            function,
+            floor,
+            ..
+        } = around;
+        let Some(part) = floor.parts.get(number) else {
+            return;
+        };
+        let inside = self.map.floor_of(part);
+        let open = inside.map_or(0.0, |_| openness(lie.size(self.pane, part.place)));
+        let beside = if open > 0.0 { 1.0 } else { calm };
         let There {
             things: there,
             names,
-        } = there;
+        } = There {
+            things: all.things * beside * (1.0 - open),
+            names: all.names * beside * (1.0 - 2.0 * open).max(0.0),
+        };
         let (shape, place) = (part.kind.shape(), part.place);
         if !self.is_large_enough(lie, place) {
             return;
@@ -77,7 +124,30 @@ impl<'a> Drawing<'a> {
         let foot: Vec<_> = foot.collect();
         let (low, top) = (on(&foot, 0.0), on(&corners, place.height));
         let silhouette = outline::around([low.clone(), top.clone()].concat());
-        if outline::cut(silhouette.clone(), self.pane()).is_empty() {
+        let ground = self.on_ground(lie, place);
+        let is_in_pane = |of: &[Point]| !outline::cut(of.to_vec(), self.pane()).is_empty();
+        if !is_in_pane(&silhouette) && !(open > 0.0 && is_in_pane(&ground)) {
+            return;
+        }
+        let spot = Spot::Part(floor.on.clone(), number);
+        let is_solid = open < 0.5;
+        if let Some(inside) = inside.filter(|_| open > 0.0) {
+            if !is_solid {
+                self.hits.push(Hit {
+                    of: spot.clone(),
+                    outline: ground.clone(),
+                });
+            }
+            let hits = self.hits.len();
+            self.open_part(around, part, inside, open, all);
+            if is_solid {
+                self.hits.truncate(hits);
+            }
+        }
+        if open >= 1.0 {
+            if !lie.covers(self.pane, place) {
+                self.mark_part(&spot, &ground);
+            }
             return;
         }
         let opening = (shape == Shape::Funnel).then(|| on(&outline::opening(), place.height));
@@ -120,18 +190,10 @@ impl<'a> Drawing<'a> {
             }
         }
         let seen = if is_lacking { top } else { silhouette };
-        let spot = Spot::Part(of.thing().id.clone(), number);
-        if self.spot == Some(&spot) {
-            let edge = Edge {
-                colour: look::SELECTED,
-                width: SELECTED_EDGE,
-                is_dashed: false,
-            };
-            self.around(&outline::grown(&seen, AROUND_SELECTED), &edge, there);
-        }
+        self.mark_part(&spot, if is_solid { &seen } else { &ground });
         self.name(Named {
             of: Of::Part(NamedPart {
-                function: &of.thing().id,
+                on: &floor.on,
                 number,
                 part,
                 side: self.side,
@@ -140,13 +202,71 @@ impl<'a> Drawing<'a> {
             width: place.width * lie.scale,
             there: names,
         });
-        self.solids.push(seen.clone());
-        self.hits.push(Hit {
-            of: spot.clone(),
-            outline: seen,
-        });
-        if part.has_pin() {
-            self.pin_on_part(lie, of, (spot, part), there);
+        if is_solid {
+            self.solids.push(seen.clone());
+            self.hits.push(Hit {
+                of: spot.clone(),
+                outline: seen,
+            });
+        }
+        let there = all.things * beside * (1.0 - 2.0 * open);
+        if part.has_pin() && there > 0.0 {
+            self.pin_on_part(lie, function, (spot, part), there);
+        }
+    }
+
+    /// The line around the selected part.
+    fn mark_part(&mut self, spot: &Spot, seen: &[Point]) {
+        if self.spot == Some(spot) {
+            let edge = Edge {
+                colour: look::SELECTED,
+                width: SELECTED_EDGE,
+                is_dashed: false,
+            };
+            self.around(&outline::grown(seen, AROUND_SELECTED), &edge, 1.0);
+        }
+    }
+
+    /// The floor in a step, which is so far open, and what stands on it.
+    fn open_part(
+        &mut self,
+        around: Around<'a>,
+        part: &'a Part,
+        floor: &'a Floor,
+        open: f64,
+        there: There,
+    ) {
+        let Around {
+            lie,
+            depth,
+            function,
+            ..
+        } = around;
+        let is_lacking = part.is_lacking(self.side);
+        let is_changed = part.change != Change::Same;
+        let shown = there.things * (3.0 * open).min(1.0);
+        let fill = (!is_lacking).then(|| looks::floor_in(part.kind.shape()));
+        let edge = Edge {
+            colour: if is_changed {
+                look::CHANGED_EDGE
+            } else {
+                look::SHEET_EDGE
+            },
+            width: if is_changed {
+                CHANGED_FLOOR_EDGE
+            } else {
+                FLOOR_EDGE
+            },
+            is_dashed: is_lacking,
+        };
+        self.ground(lie, part.place, fill, &edge, shown);
+        let there = There {
+            things: there.things * (1.7 * open - 0.3).clamp(0.0, 1.0),
+            names: there.names * (2.0 * open - 1.0).max(0.0),
+        };
+        if there.things > 0.0 {
+            let (lie, depth) = self.way.into(lie, depth, Holds::Step(part, floor));
+            self.inside(lie, depth, function, floor, there);
         }
     }
 
@@ -163,19 +283,26 @@ impl<'a> Drawing<'a> {
     }
 
     /// The lines to and from the selected part, and then those of the one under the pointer.
-    fn uses(&mut self, lie: Lie, of: Stands<'_>, inside: &Inside, there: f64) {
+    fn uses(&mut self, lie: Lie, floor: &Floor, there: f64) {
+        // Once you are in a step you see what is inside it, and no longer its top.
+        let is_closed = |number: usize| {
+            let part = floor.parts.get(number);
+            part.is_some_and(|part| {
+                part.opens.is_none() || openness(lie.size(self.pane, part.place)) < 0.5
+            })
+        };
         let number = |spot: Option<&Spot>| match spot {
-            Some(Spot::Part(function, number)) if *function == of.thing().id => Some(*number),
+            Some(Spot::Part(on, number)) if *on == floor.on && is_closed(*number) => Some(*number),
             _ => None,
         };
         let (selected, hovered) = (number(self.spot), number(self.hovered));
         let uses = |part: Option<usize>| {
             let part = part.into_iter();
-            part.flat_map(|part| inside.uses(self.side, part))
+            part.flat_map(|part| floor.uses(self.side, part))
         };
         let others = uses(hovered).filter(|it| selected.is_none_or(|part| !it.touches(part)));
         let shown: Vec<_> = uses(selected).chain(others).take(MOST_LINES).collect();
-        let parts = inside.parts(self.side);
+        let parts = &floor.parts;
         for used in shown {
             if let (Some(from), Some(to)) = (parts.get(used.from), parts.get(used.to)) {
                 self.used(lie, used, [from.place, to.place], there);

@@ -8,7 +8,7 @@ use service::map::FunctionEdit;
 use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
 
 use super::names::LETTERS;
-use super::parts::{Inside, Kind as KindOfPart, Part, Steps};
+use super::parts::{Floor, Inside, Kind as KindOfPart, Part, Steps};
 use super::pins::{Look, Pins};
 use super::things::Stands;
 use crate::look::words::{after_a_name, function};
@@ -17,12 +17,14 @@ use crate::panels::letters::told;
 /// Of a thing that the shown Commit lacks.
 pub(super) const NOT_HERE: &str = "not in this version";
 
-/// Where you are: in the System, and in these things. The last one may be lacking.
+/// Where you are: in the System, and in these things. The last one may be lacking. `inside` is what is
+/// known of the steps of the Function that you are in, if you are in one.
 pub(super) fn way(
     system: &str,
     things: impl Iterator<Item = String>,
     is_lacking: bool,
     inside: Option<&Inside>,
+    is_in_step: bool,
     side: Side,
 ) -> String {
     let things = things.map(|name| format!(" › {}", start(&name)));
@@ -30,7 +32,22 @@ pub(super) fn way(
     if is_lacking {
         way = format!("{way}, {NOT_HERE}");
     }
-    way + &of_steps(inside, side)
+    if is_in_step {
+        // What isn't drawn on the floor of the Function is no matter of this one.
+        way + in_part(inside, side)
+    } else {
+        way + &of_steps(inside, side)
+    }
+}
+
+/// That nobody knows what changed.
+fn in_part(inside: Option<&Inside>, side: Side) -> &'static str {
+    match inside {
+        Some(inside) if inside.is_read_in_part() && !inside.is_missing(side) => {
+            ", only one version can be shown, so changes aren't marked"
+        }
+        _ => "",
+    }
 }
 
 /// What has to be said of a Function with these steps, behind its own words: that nobody knows what
@@ -40,10 +57,7 @@ fn of_steps(inside: Option<&Inside>, side: Side) -> String {
     let Some(inside) = inside.filter(|inside| !inside.is_missing(side)) else {
         return String::new();
     };
-    let mut words = String::new();
-    if inside.is_read_in_part() {
-        words += ", only one version can be shown, so changes aren't marked";
-    }
+    let mut words = in_part(Some(inside), side).to_owned();
     if inside.hides_a_change {
         words += ", something that isn't drawn here changed";
     }
@@ -59,14 +73,14 @@ fn of_steps(inside: Option<&Inside>, side: Side) -> String {
 }
 
 /// The words for the part with this number: what it is, its name, and what happened to it (D-175).
-pub(super) fn part(inside: &Inside, number: usize, side: Side) -> Option<Line> {
-    let part = inside.parts(side).get(number)?;
+pub(super) fn part(floor: &Floor, number: usize, side: Side) -> Option<Line> {
+    let part = floor.parts.get(number)?;
     let mut parts = vec![start(&part.whole(side, LETTERS))];
     parts.extend(signs(part).into_iter().map(str::to_owned));
     if part.is_lacking(side) {
         parts.push(NOT_HERE.to_owned());
     }
-    let [shown, all] = inside.lines(side, number);
+    let [shown, all] = floor.lines(side, number);
     if all > shown {
         let [shown, all] = [shown, all].map(count);
         parts.push(format!("{shown} of {all} lines shown"));

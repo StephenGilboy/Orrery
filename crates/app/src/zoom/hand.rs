@@ -2,12 +2,12 @@
 //! goes (D-150).
 
 use egui::Vec2;
-use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, Place, World};
+use service::world::{FLOOR_DEPTH, FLOOR_WIDTH, Place};
 
-use super::camera::{Camera, Lie, Pane, Point, rounded};
+use super::camera::{Camera, Lie, Pane, Point, SYSTEM, rounded};
 use super::here::{Here, Way, is_open};
 use super::outline;
-use super::things::{Stands, way_to};
+use super::things::{Map, On};
 
 /// The System gets no smaller than this part of its size when all of it fills the pane.
 const FARTHEST: f64 = 0.7;
@@ -24,63 +24,63 @@ const AROUND: f64 = 8.0;
 const HALVINGS: usize = 40;
 
 /// The camera after everything on screen went this way.
-pub(super) fn moved(world: &World, camera: &Camera, pane: &Pane, by: Point) -> Camera {
-    let changed = change(world, camera, pane, |lie| lie.moved(by));
-    kept_in(world, changed, pane)
+pub(super) fn moved(map: Map<'_>, camera: &Camera, pane: &Pane, by: Point) -> Camera {
+    let changed = change(map, camera, pane, |lie| lie.moved(by));
+    kept_in(map, changed, pane)
 }
 
 /// The camera after everything got as many times as large, or as far as that may go. This point of
 /// the screen stays where it is, given from the middle of the pane. `on` gives where everything on a
 /// floor stands.
 pub(super) fn nearer(
-    world: &World,
+    map: Map<'_>,
     camera: &Camera,
     pane: &Pane,
     on: impl FnOnce(&Here<'_>) -> Vec<Place>,
     times: f64,
     around: Point,
 ) -> Camera {
-    let Some(way) = Way::to(world, camera, pane) else {
+    let Some(way) = Way::to(map, camera, pane) else {
         return camera.clone();
     };
-    let here = way.here(world, pane);
+    let here = way.here(pane);
     let sizes = on(&here).into_iter();
     let sizes = sizes.map(|place| here.lie.size(pane, place));
     let nearest = match sizes.reduce(f64::min) {
         Some(narrowest) => NEAREST / narrowest,
-        None => NEAREST_ON_EMPTY / here.lie.camera(pane, here.thing().map(Stands::thing)).size,
+        None => NEAREST_ON_EMPTY / here.lie.camera(pane, here.last()).size,
     };
     let farthest = FARTHEST / way.system().camera(pane, None).size;
     // Who is past a limit already can only go the other way.
     let times = times.clamp(farthest.min(1.0), nearest.max(1.0));
-    let changed = change(world, camera, pane, |lie| lie.enlarged(times, around));
-    kept_in(world, changed, pane)
+    let changed = change(map, camera, pane, |lie| lie.enlarged(times, around));
+    kept_in(map, changed, pane)
 }
 
 /// Where the middle of this thing's ground is, or of that of a part of it which stands here on its
 /// floor, from the middle of the pane. None if it isn't in the pane.
 pub(super) fn middle_of(
-    world: &World,
+    map: Map<'_>,
     camera: &Camera,
     pane: &Pane,
-    id: &BlockId,
+    on: &On,
     part: Option<Place>,
 ) -> Option<Point> {
-    let way = Way::to(world, camera, pane)?;
-    let to = way_to(world, id)?;
+    let way = Way::to(map, camera, pane)?;
+    let to = map.way_to(on)?;
     let (thing, around) = to.split_last()?;
     let floor = if part.is_some() { &to[..] } else { around }.iter();
     let (lie, _) = floor.fold((way.system(), Some(0)), |(lie, depth), it| {
         Way::into(&way, lie, depth, *it)
     });
-    let place = part.unwrap_or(thing.thing().place);
+    let place = part.unwrap_or(thing.place());
     let at = lie.on_thing(pane, place, [0.5, 0.5], 0.0);
     pane.rect.contains(rounded(at)).then(|| pane.off_middle(at))
 }
 
 /// The camera with what stands here on this floor in the pane, moved no further than that takes.
 pub(super) fn showing(
-    world: &World,
+    map: Map<'_>,
     camera: &Camera,
     pane: &Pane,
     lie: Lie,
@@ -116,16 +116,19 @@ pub(super) fn showing(
         way = pane.off_middle(ground).map(|it| -it);
         part = 1.0;
     }
-    moved(world, camera, pane, way.map(|it| it * part))
+    moved(map, camera, pane, way.map(|it| it * part))
 }
 
 /// The camera with some of the System in the pane. If there is none, the middle of the pane goes
 /// straight back towards the nearest point of the System's floor, only as far as it takes.
-pub(super) fn kept_in(world: &World, camera: Camera, pane: &Pane) -> Camera {
-    let Some(way) = Way::to(world, &camera, pane) else {
+pub(super) fn kept_in(map: Map<'_>, camera: Camera, pane: &Pane) -> Camera {
+    let Some(way) = Way::to(map, &camera, pane) else {
         return camera;
     };
     let lie = way.system();
+    if lie.covers(pane, SYSTEM) {
+        return camera;
+    }
     let sides = pane.rect.size();
     let room = pane.rect.shrink2((sides / 4.0).min(Vec2::splat(MARGIN)));
     let corners = [
@@ -154,15 +157,15 @@ pub(super) fn kept_in(world: &World, camera: Camera, pane: &Pane) -> Camera {
             too_little = half;
         }
     }
-    change(world, &camera, pane, |lie| lie.moved(back(enough)))
+    change(map, &camera, pane, |lie| lie.moved(back(enough)))
 }
 
 /// Changes how the floor lies that you are on, and puts the camera on that one: its numbers stay
 /// small there, and exact.
-fn change(world: &World, camera: &Camera, pane: &Pane, to: impl Fn(Lie) -> Lie) -> Camera {
-    let Some(way) = Way::to(world, camera, pane) else {
+fn change(map: Map<'_>, camera: &Camera, pane: &Pane, to: impl Fn(Lie) -> Lie) -> Camera {
+    let Some(way) = Way::to(map, camera, pane) else {
         return camera.clone();
     };
-    let here = way.here(world, pane);
-    to(here.lie).camera(pane, here.thing().map(Stands::thing))
+    let here = way.here(pane);
+    to(here.lie).camera(pane, here.last())
 }

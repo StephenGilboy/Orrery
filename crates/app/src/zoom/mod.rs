@@ -29,7 +29,7 @@ use std::sync::Arc;
 use egui::accesskit::NodeId;
 use egui::{Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
-use service::api::inside::{OpenFunctionError, OpenedFunction};
+use service::api::inside::OpenFunctionError;
 use service::api::queries::Side;
 use service::world::{BlockId, Function, Place, World};
 
@@ -46,10 +46,11 @@ use pins::Pins;
 use reader::Told;
 use row::{Chosen, Part};
 use scene::Hit;
-use things::Stands;
+use things::{Holds, Map, On, Stands};
 
 pub use camera::Camera;
 pub use motion::wants_less_motion;
+pub use parts::ReadInside;
 
 /// How far inside the edge of the pane the line around the map with the focus is.
 const FOCUS_IN: f32 = 2.0;
@@ -162,7 +163,7 @@ impl Zoom {
     /// Moves the map until this thing or the System fills the pane, and selects nothing. Nothing
     /// happens if the World lacks it.
     pub fn go_into(&mut self, id: &BlockId) {
-        if self.sets_off(id) {
+        if self.sets_off(&id.clone().into()) {
             self.selected = None;
         }
     }
@@ -176,7 +177,7 @@ impl Zoom {
     /// Goes to this place at once. Nothing happens if the World lacks what it is on, or nothing can
     /// be seen from there.
     pub fn look_from(&mut self, camera: Camera) {
-        if camera.is_possible() && things::way_to(&self.world, &camera.on).is_some() {
+        if camera.is_possible() && self.seen().way_to(&camera.on()).is_some() {
             self.camera = camera;
             self.moving = None;
         }
@@ -189,20 +190,23 @@ impl Zoom {
         }
     }
 
-    /// Shows this Commit. Everything stays where it is. A part of a Function whose steps in this
-    /// Commit can't be shown isn't selected any more.
+    /// Shows this Commit. Everything stays where it is, unless you are in a step of a Function
+    /// whose steps in this Commit can't be shown: then you are in front of the Function (D-177).
+    /// A part of such a one isn't selected any more.
     pub fn show_side(&mut self, side: Side) {
         self.side = side;
         self.lets_go_of_a_part(None);
+        self.stays_on_a_floor();
     }
 
     /// Shows what came of opening this Function on its floor, in place of what was there. It keeps
     /// the last two Functions that it was given, and a selected part isn't selected any more if it
     /// was in this one or in one that isn't kept. One that the World lacks changes nothing.
-    pub fn show_inside(&mut self, function: &BlockId, opened: &OpenedFunction) {
-        let steps = self.function(function).map(|it| Steps::of(it, opened));
+    pub fn show_inside(&mut self, read: ReadInside) {
+        let id = read.function.clone();
+        let steps = self.function(&id).map(|function| read.steps_of(function));
         if let Some(steps) = steps {
-            self.keeps(function, steps);
+            self.keeps(&id, steps);
         }
     }
 
@@ -233,8 +237,39 @@ impl Zoom {
     }
 
     fn keeps(&mut self, function: &BlockId, steps: Steps) {
-        self.insides.keep(function.clone(), steps);
+        self.insides.keep(function.clone(), steps, &self.camera.on);
         self.lets_go_of_a_part(Some(function));
+        self.stays_on_a_floor();
+    }
+
+    /// If you are in a step or on the way to one whose floor can't be shown, or not any more, you
+    /// are in front of its Function at once (D-177).
+    fn stays_on_a_floor(&mut self) {
+        let map = self.seen();
+        let is_there = |camera: &Camera| {
+            let inside = map.insides.get(&camera.on);
+            let floor = inside.and_then(|it| it.floor(map.side, camera.step.as_ref()));
+            camera.step.is_none() || floor.is_some()
+        };
+        let end = self.moving.as_ref().map(|it| it.journey.end().clone());
+        if let Some(end) = end.as_ref().filter(|end| !is_there(end)) {
+            self.camera = Camera::in_front_of(end.on.clone());
+            self.moving = None;
+        } else if !is_there(&self.camera) {
+            self.camera = Camera::in_front_of(self.camera.on.clone());
+            // From there on to where it was going.
+            if let Some(end) = end {
+                self.sets_off(&end.on());
+            }
+        }
+    }
+
+    fn seen(&self) -> Map<'_> {
+        Map {
+            world: &self.world,
+            insides: &self.insides,
+            side: self.side,
+        }
     }
 
     fn function(&self, id: &BlockId) -> Option<&Function> {
@@ -252,8 +287,8 @@ impl Zoom {
         }
         // How open a thing is doesn't depend on the pane.
         let pane = Pane::without_room(Rect::ZERO);
-        let way = Way::to(&self.world, &self.camera, &pane)?;
-        Some(way.coming(&self.world, &pane).id())
+        let way = Way::to(self.seen(), &self.camera, &pane)?;
+        Some(way.coming(&pane).on().thing)
     }
 
     /// Selects this thing in place of what was, or nothing. What the World lacks changes nothing.
@@ -327,26 +362,35 @@ impl Zoom {
         let mut pressed = Pressed::default();
         // Where the map is and how open a thing is doesn't depend on the pane.
         let pane = Pane::without_room(Rect::ZERO);
-        let Some(way) = Way::to(&self.world, &self.camera, &pane) else {
+        let map = Map {
+            world: &self.world,
+            insides: &self.insides,
+            side: self.side,
+        };
+        let Some(way) = Way::to(map, &self.camera, &pane) else {
             return pressed;
         };
-        let here = way.here(&self.world, &pane);
-        let is_lacking = here.thing().is_some_and(|it| it.is_lacking(self.side));
-        let part = |id, name: &str, whole: &str| Part {
-            id,
+        let here = way.here(&pane);
+        let is_lacking = here.last().is_some_and(|it| it.is_lacking(self.side));
+        let part = |on, name: &str, whole: &str| Part {
+            on,
             name: words::start(name),
             whole: words::start(whole),
         };
-        let mut parts = vec![part(BlockId::system(), &self.system, &self.system)];
+        let system = BlockId::system().into();
+        let mut parts = vec![part(system, &self.system, &self.system)];
         parts.extend(here.way.iter().map(|it| {
-            let id = it.thing().id.clone();
-            part(id, &self.names.on_the_way(*it), &names::whole(*it))
+            let whole = match it {
+                Holds::Thing(stands) => names::whole(*stands),
+                Holds::Step(part, _) => part.whole(self.side, names::LETTERS),
+            };
+            part(it.on(), &self.names.on_the_way(*it, self.side), &whole)
         }));
         // In a place of its own, or the map after it would be another one to egui with each part.
         let row = |ui: &mut Ui| row::show(ui, &mut self.letters, &parts, is_lacking, self.side);
         match ui.scope(row).inner {
-            Some(Chosen::Part(id)) => {
-                self.chosen(&id, &mut pressed);
+            Some(Chosen::Part(on)) => {
+                self.chosen(&on, &mut pressed);
                 self.takes_focus = true;
             }
             Some(Chosen::Side(side)) => self.show_side(side),
@@ -376,13 +420,11 @@ impl Zoom {
                 words::line(stands, self.side, &pins, inside)
             },
         );
-        let of_part = match &self.selected {
-            Some(Spot::Part(function, number)) => {
-                let inside = self.insides.get(function);
-                inside.and_then(|inside| words::part(inside, *number, self.side))
-            }
-            Some(Spot::Thing(_)) | None => None,
-        };
+        let of_part = self.part_named().and_then(|(on, number)| {
+            let inside = self.insides.get(&on.thing)?;
+            let floor = inside.floor(self.side, on.step.as_ref())?;
+            words::part(floor, number, self.side)
+        });
         let line = of_part.unwrap_or(line);
         let elsewhere = stands
             .filter(|stands| !matches!(stands, Stands::Group(_)))
@@ -427,9 +469,30 @@ impl Zoom {
     /// selected part, or else the one you are in or are going to.
     fn named(&self) -> Option<BlockId> {
         let selected = self.selected.as_ref().map(|spot| match spot {
-            Spot::Thing(id) | Spot::Part(id, _) => id.clone(),
+            Spot::Thing(id) => id.clone(),
+            Spot::Part(on, _) => on.thing.clone(),
         });
-        selected.or_else(|| self.going_or_here())
+        selected.or_else(|| Some(self.going_or_here()?.thing))
+    }
+
+    /// The part that they are about: the selected one, or else the step you are in or are going to.
+    fn part_named(&self) -> Option<(On, usize)> {
+        let spot = match &self.selected {
+            Some(spot) => spot.clone(),
+            None => self.spot_of(&self.going_or_here()?)?,
+        };
+        match spot {
+            Spot::Thing(_) => None,
+            Spot::Part(on, number) => Some((on, number)),
+        }
+    }
+
+    /// What this looks like from outside. None for a step in a Function whose steps aren't known.
+    fn spot_of(&self, on: &On) -> Option<Spot> {
+        match &on.step {
+            None => Some(Spot::Thing(on.thing.clone())),
+            Some(step) => self.insides.get(&on.thing)?.spot_of(step),
+        }
     }
 
     /// Selects nothing if a part is selected that isn't to be seen: in the Function that was given
@@ -439,9 +502,9 @@ impl Zoom {
         let (insides, side) = (&self.insides, self.side);
         let is_seen = |spot: &Spot| match spot {
             Spot::Thing(_) => true,
-            Spot::Part(function, _) => {
-                let inside = insides.get(function);
-                anew != Some(function) && inside.is_some_and(|inside| !inside.is_missing(side))
+            Spot::Part(On { thing, .. }, _) => {
+                let inside = insides.get(thing);
+                anew != Some(thing) && inside.is_some_and(|inside| !inside.is_missing(side))
             }
         };
         self.hits.retain(|hit| is_seen(&hit.of));
@@ -451,14 +514,10 @@ impl Zoom {
 
     /// Where everything on this floor stands, in the order of the World or of the code.
     fn places_on(&self, here: &Here<'_>) -> Vec<Place> {
-        let parts = here.thing().and_then(|it| self.insides.get(&it.thing().id));
-        match parts {
-            Some(inside) => {
-                let parts = inside.parts(self.side).iter();
-                parts.map(|part| part.place).collect()
-            }
+        match here.floor() {
+            Some(floor) => floor.parts.iter().map(|part| part.place).collect(),
             None => {
-                let on = here.on(&self.world);
+                let on = here.things();
                 on.iter().map(|it| it.thing().place).collect()
             }
         }
@@ -468,9 +527,11 @@ impl Zoom {
     fn whole_name(&self, spot: &Spot) -> Option<String> {
         match spot {
             Spot::Thing(id) => Some(names::whole(things::way_to(&self.world, id)?.pop()?)),
-            Spot::Part(function, number) => {
-                let parts = self.insides.get(function)?.parts(self.side);
-                Some(parts.get(*number)?.whole(self.side, names::LETTERS))
+            Spot::Part(on, number) => {
+                let inside = self.insides.get(&on.thing)?;
+                let floor = inside.floor(self.side, on.step.as_ref())?;
+                let part = floor.parts.get(*number)?;
+                Some(part.whole(self.side, names::LETTERS))
             }
         }
     }
@@ -486,35 +547,32 @@ impl Zoom {
 
     fn keeps_in(&mut self, pane: Option<&Pane>) {
         if let Some(pane) = pane {
-            self.camera = hand::kept_in(&self.world, self.camera.clone(), pane);
+            self.camera = hand::kept_in(self.seen(), self.camera.clone(), pane);
         }
     }
 
     fn draw(&mut self, ui: &Ui, rect: Rect, pane: &Pane, pins: Pins<'_>, hovered: Option<&Spot>) {
-        let Some(way) = Way::to(&self.world, &self.camera, pane) else {
+        let map = Map {
+            world: &self.world,
+            insides: &self.insides,
+            side: self.side,
+        };
+        let Some(way) = Way::to(map, &self.camera, pane) else {
             return;
         };
         let painter = ui.painter_at(rect);
         let spots = [self.selected.as_ref(), hovered];
-        let mut scene = scene::scene(
-            &self.world,
-            &way,
-            self.side,
-            spots,
-            pins,
-            &self.insides,
-            pane,
-        );
+        let mut scene = scene::scene(map, &way, spots, pins, pane);
         paint::paint(&painter, std::mem::take(&mut scene.pieces));
         let names = self.names.write(ui, rect, &mut scene, hovered);
         paint::paint(&painter, names);
         self.hits = scene.hits;
     }
 
-    /// Starts a move until this fills the pane. Gives whether the World has it.
-    fn sets_off(&mut self, id: &BlockId) -> bool {
-        let to = Camera::in_front_of(id.clone());
-        let journey = Journey::new(&self.world, self.camera.clone(), to);
+    /// Starts a move until this fills the pane. Gives whether there is a way to it.
+    fn sets_off(&mut self, on: &On) -> bool {
+        let to = Camera::in_front(on.clone());
+        let journey = Journey::new(self.seen(), self.camera.clone(), to);
         let Some(journey) = journey else {
             return false;
         };

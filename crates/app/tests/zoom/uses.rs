@@ -16,6 +16,7 @@ use super::inside::{
 };
 use super::insides::{from_step, generated_lines, input, step};
 use super::pins::{Look, Pin, pins};
+use super::selecting::selects;
 use super::*;
 
 const WHITE: Color32 = look::SELECTED;
@@ -173,8 +174,8 @@ fn a_function_read_in_part_has_neither_pins_nor_orange_lines() {
 
 /// A line of what is used, from its start to the point of its head.
 #[derive(Debug, Clone, Copy)]
-struct Line {
-    ends: [Pos2; 2],
+pub struct Line {
+    pub ends: [Pos2; 2],
     /// Where half of its pieces end.
     middle: Pos2,
     pieces: usize,
@@ -182,7 +183,7 @@ struct Line {
 }
 
 /// All of them, in the order in which they are drawn. An arrow on the floor is in one piece.
-fn used(shapes: &[Shape]) -> Vec<Line> {
+pub fn used(shapes: &[Shape]) -> Vec<Line> {
     let heads = shapes.iter().enumerate().filter_map(|(at, shape)| {
         let Shape::Path(head) = shape else {
             return None;
@@ -242,8 +243,8 @@ fn pairs(shapes: &[Shape]) -> Vec<(usize, usize, bool)> {
 const CTX: usize = 0;
 const SPEC: usize = 1;
 const NOW: usize = 2;
-const DECISION: usize = 3;
-const FILTER: usize = 4;
+pub const DECISION: usize = 3;
+pub const FILTER: usize = 4;
 pub const CHECKED: usize = 5;
 pub const ONCE: usize = 6;
 pub const NEW: usize = 7;
@@ -284,7 +285,7 @@ fn a_selected_part_has_the_lines_to_and_from_it_and_nothing_else_has_any() {
         for (number, part) in parts.iter().enumerate() {
             let mut hand = Hand::on(with(&whole_claims(), side), PANE);
             assert_eq!(pairs(hand.shapes()), []);
-            hand.clicks(middle(*part));
+            selects(&mut hand, *part);
             // Beside everything, so that nothing is under it.
             hand.frame(vec![Event::PointerMoved(pos2(1.0, 1.0))]);
             hand.waits();

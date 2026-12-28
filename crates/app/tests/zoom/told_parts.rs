@@ -14,6 +14,7 @@ use super::inside::{
     takes, whole, with,
 };
 use super::insides::{generated_lines, input, step, text};
+use super::selecting::selects;
 use super::told::{PAGE, items, texts};
 use super::uses::{CHECKED, ONCE, middle, parts, whole_claims};
 use super::way::{asks, told};
@@ -322,7 +323,7 @@ fn the_selected_part_has_its_words_below_the_map() {
     for side in [Side::Base, Side::Head] {
         for (number, part) in parts().into_iter().enumerate() {
             let mut hand = Hand::on(with(&whole_claims(), side), PANE);
-            hand.clicks(middle(part));
+            selects(&mut hand, part);
             hand.waits();
             let tree = hand.tree();
             let list = tree
@@ -344,7 +345,7 @@ fn the_selected_part_has_its_words_below_the_map() {
     }
 }
 
-/// A press on a part selects it, since nothing can go into one yet.
+/// A press on a part without a floor selects it.
 #[test]
 fn a_reader_selects_a_part_by_a_press() {
     let mut hand = Hand::on(with(&whole_claims(), Side::Head), PANE);
@@ -369,7 +370,7 @@ fn a_press_of_a_reader_while_an_answer_comes_selects_nothing_of_the_old_one() {
     let step = |name| same(made(0, &[(Symbol::Cube, name)], false));
     let mut hand = Hand::on(with(&step("one"), Side::Head), PANE);
     let press = asks(item(&hand, "step one"), Action::Click);
-    hand.zoom.show_inside(&id(&claims()), &step("other"));
+    hand.zoom.show_inside(read(&id(&claims()), &step("other")));
     hand.frame(vec![press]);
     let words = below(&mut hand.zoom, SIZE).words;
     assert!(words.starts_with("function claims_for_routed"), "{words}");

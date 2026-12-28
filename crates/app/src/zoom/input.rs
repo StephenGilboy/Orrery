@@ -12,7 +12,7 @@ use super::arrows::{self, Arrow};
 use super::camera::{Camera, Pane, Point};
 use super::here::{Here, Way, around};
 use super::parts::Spot;
-use super::things::{self, Stands};
+use super::things::{self, On, Stands};
 use super::{Pressed, Zoom, hand, outline};
 
 /// A press so soon after a click and so near to it is part of a double click. These are egui's own
@@ -146,8 +146,8 @@ impl Zoom {
                     if let Some((_, spot)) = item.cloned() {
                         map.request_focus();
                         match spot {
-                            Spot::Thing(id) => self.chosen(&id, &mut pressed),
-                            part @ Spot::Part(..) => self.selected = Some(part),
+                            Spot::Thing(id) => self.chosen(&id.into(), &mut pressed),
+                            Spot::Part(on, number) => self.pressed(on, number, &mut pressed),
                         }
                     }
                 }
@@ -191,7 +191,7 @@ impl Zoom {
             is_drag: true,
         };
         self.by_hand(pane, |zoom, pane| {
-            hand::moved(&zoom.world, &zoom.camera, pane, point(by))
+            hand::moved(zoom.seen(), &zoom.camera, pane, point(by))
         });
     }
 
@@ -219,7 +219,7 @@ impl Zoom {
         match source {
             MouseWheelSource::Trackpad | MouseWheelSource::Momentum => {
                 self.by_hand(pane, |zoom, pane| {
-                    hand::moved(&zoom.world, &zoom.camera, pane, point(by))
+                    hand::moved(zoom.seen(), &zoom.camera, pane, point(by))
                 });
             }
             MouseWheelSource::Wheel | MouseWheelSource::Unknown => {
@@ -243,14 +243,15 @@ impl Zoom {
     fn zoomed_by_key(&mut self, times: f64, pane: Option<&Pane>) {
         self.by_hand(pane, |zoom, pane| {
             let middle = zoom.selected.as_ref().and_then(|spot| {
-                let (id, part) = match spot {
-                    Spot::Thing(id) => (id, None),
-                    Spot::Part(id, number) => {
-                        let parts = zoom.insides.get(id)?.parts(zoom.side);
-                        (id, Some(parts.get(*number)?.place))
+                let (on, part) = match spot {
+                    Spot::Thing(id) => (id.clone().into(), None),
+                    Spot::Part(on, number) => {
+                        let inside = zoom.insides.get(&on.thing)?;
+                        let floor = inside.floor(zoom.side, on.step.as_ref())?;
+                        (on.clone(), Some(floor.parts.get(*number)?.place))
                     }
                 };
-                hand::middle_of(&zoom.world, &zoom.camera, pane, id, part)
+                hand::middle_of(zoom.seen(), &zoom.camera, pane, &on, part)
             });
             zoom.nearer(pane, times, middle.unwrap_or_default())
         });
@@ -258,7 +259,7 @@ impl Zoom {
 
     fn nearer(&self, pane: &Pane, times: f64, around: Point) -> Camera {
         let on = |here: &Here<'_>| self.places_on(here);
-        hand::nearer(&self.world, &self.camera, pane, on, times, around)
+        hand::nearer(self.seen(), &self.camera, pane, on, times, around)
     }
 
     /// Selects the next thing or part that way on the floor you are on, or without one that is
@@ -266,12 +267,12 @@ impl Zoom {
     fn selects_next(&mut self, arrow: Arrow, pane: Option<&Pane>, pressed: &mut Pressed) {
         self.moving = None;
         let next = pane.and_then(|pane| {
-            let way = Way::to(&self.world, &self.camera, pane)?;
-            let here = way.here(&self.world, pane);
-            let on = here.on(&self.world);
+            let way = Way::to(self.seen(), &self.camera, pane)?;
+            let here = way.here(pane);
+            let on = here.things();
             let from = match &self.selected {
                 Some(Spot::Thing(id)) => on.iter().position(|it| it.thing().id == *id),
-                Some(Spot::Part(function, number)) => (here.id() == *function).then_some(*number),
+                Some(Spot::Part(floor, number)) => (here.on() == *floor).then_some(*number),
                 None => None,
             };
             let places = self.places_on(&here);
@@ -280,10 +281,10 @@ impl Zoom {
                 None => arrows::nearest(&places, here.lie.middle()),
             }?;
             let place = *places.get(next)?;
-            let camera = hand::showing(&self.world, &self.camera, pane, here.lie, place);
+            let camera = hand::showing(self.seen(), &self.camera, pane, here.lie, place);
             let spot = match on.get(next) {
                 Some(thing) => Spot::Thing(thing.thing().id.clone()),
-                None => Spot::Part(here.id(), next),
+                None => Spot::Part(here.on(), next),
             };
             Some((spot, camera))
         });
@@ -300,32 +301,56 @@ impl Zoom {
         })
     }
 
-    /// Goes into what is seen at this point. On the floor you are on it selects a part of the
-    /// Function, or nothing.
+    /// Goes into what is seen at this point. On the floor you are on it selects a part that has no
+    /// floor in it, or nothing.
     fn clicked(&mut self, at: Pos2, pressed: &mut Pressed) {
         let seen = self.seen_at(at).cloned();
         let here = self.here();
         match seen {
-            Some(Spot::Thing(id) | Spot::Part(id, _)) if Some(&id) != here.as_ref() => {
-                self.chosen(&id, pressed);
+            Some(Spot::Part(on, number)) => self.pressed(on, number, pressed),
+            Some(Spot::Thing(id)) if here.as_ref() != Some(&id.clone().into()) => {
+                self.chosen(&id.into(), pressed);
             }
-            Some(part @ Spot::Part(..)) => self.selected = Some(part),
             Some(Spot::Thing(_)) | None => self.selected = None,
         }
     }
 
+    /// Goes into this part. One without a floor is selected if you are on the floor that it stands
+    /// on, and else that is gone to. On the floor of the one you are in nothing is selected.
+    fn pressed(&mut self, on: On, number: usize, pressed: &mut Pressed) {
+        let here = self.here();
+        match self.opens(&on, number) {
+            Some(inside) if here.as_ref() == Some(&inside) => self.selected = None,
+            Some(inside) => self.chosen(&inside, pressed),
+            None if here.as_ref() == Some(&on) => self.selected = Some(Spot::Part(on, number)),
+            None => self.chosen(&on, pressed),
+        }
+    }
+
+    /// What you are in on the floor of this part, if it has one.
+    fn opens(&self, on: &On, number: usize) -> Option<On> {
+        let inside = self.insides.get(&on.thing)?;
+        let floor = inside.floor(self.side, on.step.as_ref())?;
+        floor.parts.get(number)?.opens.clone()
+    }
+
     /// Goes to this thing, or to the System, and selects nothing.
-    pub(super) fn chosen(&mut self, id: &BlockId, pressed: &mut Pressed) {
+    pub(super) fn chosen(&mut self, on: &On, pressed: &mut Pressed) {
         self.selected = None;
-        self.go_to_as_pressed(id, pressed);
+        self.go_to_as_pressed(on, pressed);
     }
 
     fn typed(&mut self, key: Key, pane: Option<&Pane>, pressed: &mut Pressed) {
         match key {
             Key::Enter => {
-                if let Some(id) = self.selected().cloned() {
+                let to = match &self.selected {
+                    Some(Spot::Thing(id)) => Some(id.clone().into()),
+                    Some(Spot::Part(on, number)) => self.opens(on, *number),
+                    None => None,
+                };
+                if let Some(on) = to {
                     self.selected = None;
-                    self.go_to_as_pressed(&id, pressed);
+                    self.go_to_as_pressed(&on, pressed);
                     pressed.selected = None;
                 } else {
                     self.moving = None;
@@ -337,12 +362,13 @@ impl Zoom {
                 };
                 let out = around(&self.world, &from);
                 if out.is_some() {
-                    self.selected = Some(Spot::Thing(from.clone()));
-                    pressed.selected = Some(from);
+                    self.selected = self.spot_of(&from);
+                    pressed.selected = self.selected().cloned();
                 }
-                self.go_to_as_pressed(&out.unwrap_or_else(BlockId::system), pressed);
+                let out = out.unwrap_or_else(|| BlockId::system().into());
+                self.go_to_as_pressed(&out, pressed);
             }
-            Key::Num0 => self.go_to_as_pressed(&BlockId::system(), pressed),
+            Key::Num0 => self.go_to_as_pressed(&BlockId::system().into(), pressed),
             Key::Plus | Key::Equals => self.zoomed_by_key(BY_KEY, pane),
             Key::Minus => self.zoomed_by_key(1.0 / BY_KEY, pane),
             Key::B => {
@@ -369,11 +395,16 @@ impl Zoom {
             .then_some(named)
     }
 
-    fn go_to_as_pressed(&mut self, id: &BlockId, pressed: &mut Pressed) {
-        let is_out = self.is_out(id);
-        if self.sets_off(id) {
-            pressed.gone_into = Some(id.clone());
-            pressed.is_out = is_out;
+    fn go_to_as_pressed(&mut self, to: &On, pressed: &mut Pressed) {
+        let from = self.going_or_here();
+        let is_out = self.is_out(&to.thing);
+        if self.sets_off(to) {
+            // From step to step in one Function, what the diff shows is still what you are in.
+            let is_in_it = from.is_some_and(|from| {
+                from.thing == to.thing && (from.step.is_some() || to.step.is_some())
+            });
+            pressed.gone_into = (!is_in_it).then(|| to.thing.clone());
+            pressed.is_out = is_out && !is_in_it;
         }
     }
 
@@ -381,25 +412,25 @@ impl Zoom {
     /// or to one around it (D-158).
     fn is_out(&self, to: &BlockId) -> bool {
         let from = self.going_or_here();
-        let way = from.and_then(|from| things::way_to(&self.world, &from));
+        let way = from.and_then(|from| things::way_to(&self.world, &from.thing));
         let is_on_it = |way: Vec<_>| way.iter().any(|it: &Stands<'_>| it.thing().id == *to);
         *to == BlockId::system() || way.is_some_and(is_on_it)
     }
 
     /// What the map is on its way to, or else what you are in. A quick second Escape goes out of
     /// where the first one goes.
-    pub(super) fn going_or_here(&self) -> Option<BlockId> {
+    pub(super) fn going_or_here(&self) -> Option<On> {
         let end = self.moving.as_ref();
-        let end = end.map(|moving| moving.journey.end().on.clone());
+        let end = end.map(|moving| moving.journey.end().on());
         end.or_else(|| self.here())
     }
 
-    /// The thing on whose floor you are, or the System.
-    fn here(&self) -> Option<BlockId> {
+    /// What you are on the floor of.
+    fn here(&self) -> Option<On> {
         // How open a thing is doesn't depend on the pane.
         let pane = Pane::without_room(egui::Rect::ZERO);
-        let way = Way::to(&self.world, &self.camera, &pane)?;
-        Some(way.here(&self.world, &pane).id())
+        let way = Way::to(self.seen(), &self.camera, &pane)?;
+        Some(way.here(&pane).on())
     }
 }
 

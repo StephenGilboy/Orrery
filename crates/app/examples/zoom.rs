@@ -21,20 +21,25 @@
 //! In a Function its steps are drawn too, and in frames that stand still the pointer rests in the
 //! middle of the pane, so that a part there has its lines and its name. MADE_UP puts others in
 //! their place, as large as somebody could make them: `inputs` has 65,600 that go in, `steps` has
-//! 2,000 steps and `lines` one step in the middle that uses 100,000 inputs.
+//! 2,000 steps and `lines` one step in the middle that uses 100,000 inputs. `names` has 2,000 steps
+//! with names of 1,000 letters, and `within` has all but one of them in the first, a loop, and looks
+//! at its floor. `apart` has 2,000 steps with such names and 100,000 lines in each of two versions,
+//! which have no step in common.
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use app::look;
-use app::zoom::{Camera, Zoom};
+use app::zoom::{Camera, ReadInside, Zoom};
 use core_rules::inside::{
-    CodeText, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideParts, Sides, Source,
+    CodeText, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideParts, Sides, Source,
     Symbol, compare, place_inside,
 };
 use core_rules::model::LineRange;
+use core_rules::walk::InnerPath;
 use eframe::{App, Frame, NativeOptions};
 use egui::epaint::ClippedShape;
 use egui::{Context, Event, RawInput, Rect, Shape, Ui, Vec2, ViewportBuilder};
@@ -75,7 +80,7 @@ fn main() -> Result<(), String> {
         data,
         thing.clone(),
         size,
-        made_up.as_ref(),
+        made_up.map(Arc::new),
     )?;
     match how {
         "frames" => frames(zoom, &thing, None, false),
@@ -109,7 +114,7 @@ fn open(
     data: &str,
     thing: BlockId,
     size: f64,
-    made_up: Option<&OpenedFunction>,
+    made_up: Option<Arc<OpenedFunction>>,
 ) -> Result<Zoom, String> {
     let head = CommitId::new(commit);
     let mut gaps = vec![];
@@ -140,12 +145,20 @@ fn open(
     zoom.select(Some(thing.clone()));
     if is_function(&thing) {
         let opened = service.inside(&thing).map_err(text)?;
-        let opened = made_up.unwrap_or(&opened.function);
-        zoom.show_inside(&thing, opened);
-        println!("{}", parts(opened));
+        let opened = made_up.clone().unwrap_or(opened.function);
+        println!("{}", parts(&opened));
+        let start = Instant::now();
+        let read = ReadInside::of(thing.clone(), opened);
+        let before = start.elapsed().as_secs_f64() * 1_000.0;
+        let start = Instant::now();
+        zoom.show_inside(read);
+        let took = start.elapsed().as_secs_f64() * 1_000.0;
+        println!("read for the map in {before:.2} ms, and on the window's thread in {took:.2} ms");
     }
+    let within = made_up.and_then(|made_up| first_with_steps(&made_up));
     zoom.look_from(Camera {
         size,
+        step: within,
         ..Camera::in_front_of(thing)
     });
     Ok(zoom)
@@ -166,6 +179,15 @@ fn is_function(thing: &BlockId) -> bool {
     thing.to_string().starts_with("function:")
 }
 
+/// The first step on the floor of this Function if it has steps in it.
+fn first_with_steps(opened: &OpenedFunction) -> Option<InnerPath> {
+    let OpenedFunction::Whole(inside) = opened else {
+        return None;
+    };
+    let first = inside.placed.steps.first()?;
+    first.floor.is_some().then(|| first.id.clone())
+}
+
 fn parts(opened: &OpenedFunction) -> String {
     let (OpenedFunction::Whole(inside) | OpenedFunction::InPart { inside, .. }) = opened else {
         return "no steps can be shown".to_owned();
@@ -181,7 +203,12 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
         "inputs" => (65_600, 3, 0),
         "steps" => (0, 2_000, 0),
         "lines" => (100_000, 3, 100_000),
-        _ => return Err(missing(&["inputs, steps or lines for MADE_UP"])),
+        "names" | "within" => (0, 2_000, 0),
+        "apart" => (50, 2_000, 50),
+        _ => {
+            let all = "inputs, steps, lines, names, within or apart for MADE_UP";
+            return Err(missing(&[all]));
+        }
     };
     let code = |text: &str| CodeText::new(text);
     let input = |number| Input {
@@ -189,13 +216,19 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
         written_type: Some(code("Vec<String>")),
     };
     let lines = LineRange::new(1, 1).map_err(text)?;
+    // They differ, so that egui can't keep one picture of the letters for all.
+    let name = |number: u32| match which {
+        "names" | "within" | "apart" => format!("{number}{}", "::repeat".repeat(125)),
+        _ => format!("std::iter::repeat_{number}"),
+    };
     let step = |number: u32| {
-        let of_middle = if number == 2 { uses } else { 0 };
+        let is_user = number == 2 || which == "apart";
+        let of_middle = if is_user { uses } else { 0 };
         let inputs = (1..=of_middle).filter_map(InputNumber::new);
         Some(InnerStep {
             number: InnerNumber::new(number)?,
             symbol: Symbol::Cube,
-            name: code(&format!("std::iter::repeat_{number}")),
+            name: code(&name(number)),
             bound_to: Some(code("something")),
             text: code("f ( )"),
             lines,
@@ -206,17 +239,37 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
             ways: vec![],
         })
     };
+    // A step counts before those in it.
+    let steps = if which == "within" {
+        let around = step(1).into_iter();
+        let inside: Vec<_> = (2..=steps).filter_map(step).collect();
+        around
+            .map(|around| InnerStep {
+                symbol: Symbol::Hexagon(Each::Loop),
+                inside: inside.clone(),
+                ..around
+            })
+            .collect()
+    } else {
+        (1..=steps).filter_map(step).collect()
+    };
     let inside = InsideParts {
         takes: (1..=takes).map(input).collect(),
         gives: Some(code("String")),
-        steps: (1..=steps).filter_map(step).collect(),
+        steps,
         left_out: vec![],
         text: code("{ }"),
     };
-    let inside = Inside::new(lines, inside).map_err(text)?;
+    let mut base = inside.clone();
+    if which == "apart" {
+        for step in &mut base.steps {
+            step.name = code(&format!("old{}", step.name.as_str()));
+            step.text = code("g ( )");
+        }
+    }
     let list = compare(Sides::Both {
-        base: inside.clone(),
-        head: inside,
+        base: Inside::new(lines, base).map_err(text)?,
+        head: Inside::new(lines, inside).map_err(text)?,
     });
     let placed = place_inside(&list);
     Ok(OpenedFunction::Whole(InsideInPlace { list, placed }))
@@ -226,12 +279,13 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
 /// screen reader or without.
 fn frames(mut zoom: Zoom, thing: &BlockId, moving: Option<f64>, is_told: bool) {
     let mut frame = 0;
+    let from = zoom.camera().clone();
     measure(is_told, moving.is_none() && is_function(thing), |ui| {
         if let Some(size) = moving {
             let way = (frame % (2 * WAY)).abs_diff(WAY) as f64 / WAY as f64;
             zoom.look_from(Camera {
                 size: size * (0.5 + 0.5 * way),
-                ..Camera::in_front_of(thing.clone())
+                ..from.clone()
             });
         }
         frame += 1;
