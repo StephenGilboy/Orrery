@@ -22,7 +22,7 @@ acceptance:
   - "Going into a step with steps inside opens them, and a diamond shows a band for each way; Escape goes out one level at a time"
   - "Before and after, by B or the buttons, change only what the change touched"
   - "A Function that can't be opened shows the reason in words, one sentence for each of CORE-0010's, with Try again where that can help"
-  - "Going into a Function in which something else changed, such as a constant that is given back, says in words that something changed which is none of its steps, and the pane beside it shows the changed lines"
+  - "Going into a Function in which something else changed, such as a constant that is given back, or that changed while nothing in the list of its steps, inputs, outputs, uses and left-out calls differs, such as one that only became async, says so in words, and the pane beside it shows the changed lines"
   - "The number of calls that were left out is written at the edge of the floor, and pressing it lists them with their lines"
   - "Selecting a step says its name, its kind and what happened to it in the line under the map, and marks its lines in the pane beside it if they are shown there"
 tasks:

@@ -11,7 +11,7 @@ paths:
   - "crates/service/src/api/**"
   - crates/service/tests/inside.rs
 depends_on: [SVC-0008, CORE-0012]
-decisions: [D-11, D-53, D-80, D-94, D-120, D-122, D-137]
+decisions: [D-11, D-53, D-80, D-94, D-120, D-121, D-122, D-137, D-160]
 blocked_by_oq: []
 acceptance:
   - "Opening claims_for_routed of a built Pull request like #565 gives the floors, places and lines that CORE-0012 gives for SVC-0008's tree, with what goes in and out, the calls that were left out, whether something else changed and the id of the Pull request"
