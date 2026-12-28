@@ -4,7 +4,7 @@
 use core_rules::inside::{Each, InnerStep, Input, Inside, InsideParts, NotOpened, Sides, Symbol};
 use core_rules::inside::{Way, compare, place_inside};
 use egui::Stroke;
-use service::api::inside::{InsideInPlace, OpenedFunction};
+use service::api::inside::{InsideInPlace, OpenFunctionError, OpenedFunction};
 use service::world::Place;
 
 use super::in_and_out::claims;
@@ -832,6 +832,7 @@ fn only_a_function_of_the_world_has_steps() {
                 zoom.show_inside(function, &nothing);
             }
             zoom.show_inside(&id(no_function), &nothing);
+            zoom.say_why_not(&id(no_function), OpenFunctionError::NoThread);
             words_on(zoom).concat()
         };
         // It takes the place of none that was given before.

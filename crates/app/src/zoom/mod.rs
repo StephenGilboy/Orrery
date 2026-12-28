@@ -402,7 +402,6 @@ impl Zoom {
         let is_pressed = button.as_ref().is_some_and(|button| button.is_pressed);
         if is_pressed && does == Some(Does::TriesAgain) {
             self.insides.forget(&named);
-            ui.ctx().request_repaint();
         }
         let before = std::mem::replace(&mut self.button, button.map(|button| button.id));
         // When the Marker comes to its Step by itself, the button goes with the focus on it.
