@@ -14,3 +14,5 @@ CORE-0016 found four things that other stories of the notes have to deal with (D
 What settles it: the tests of SVC-0012 for the first two and the last, and an acceptance line of APP-0027 that is put right in its plan.
 
 SVC-0012 has settled the first two and the last (D-159). What is left is the line of APP-0027.
+
+The last review of SVC-0012 has one more for APP-0027: no test of the window's count by change has two runs with usual lines (`crates/app/src/panels/rows.rs`). Its round 4 (PR 3) gives the row of the test that is missing.
