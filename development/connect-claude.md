@@ -171,4 +171,6 @@ if pgrep -a -x Claude > /dev/null; then echo "The Claude app is still open"; eli
 tail -n 20 ~/Library/Logs/Claude/mcp-server-orrery.log
 ```
 
+**Claude writes no notes at the lines, or doesn't know something else that is new.** Claude learns what the tools can do when the Claude app starts its servers. So after you got a newer Orrery and built it as in step 2, quit the app with Cmd-Q, open it again and begin a new chat.
+
 **Take Orrery out again.** Quit the app, delete the entry from `"orrery"` to its last `}` with the comma after it, and save. `check` then says **Not ready**, with only one point: there is no entry for Orrery.

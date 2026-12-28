@@ -102,6 +102,24 @@ Nothing more is stored, and it needs no story of its own. Without it each note w
 
 One agent that had read D-154 wrote eight Annotations for step 1 of #259 before it saw any others. All were right by D-153's rules at the first try. Its choice was close to the set written by hand for the trial. It found the rule of two Annotations for each line that asks and acts impossible to keep within eight, so the rule now has a limit. A second agent wrote five for step 1 of #565, which is Rust, and all were right too. It could not show the line that decides, which the Step leaves out, so now any line of the Step's files can have a note. Both had read the plan and used the answers of `step`, not Orrery's tools.
 
+### With Orrery's tools
+
+On December 28, 2026, six fresh Claudes got the real tools with D-154's words and the message that the window copies, and nothing about this plan. A large and a middle model each explained #259 (TypeScript, 6 Files), #565 (Rust, 10 Files) and #695 (35 Files).
+
+| | Large | Middle |
+| --- | --- | --- |
+| #259, notes in each Step | 7, 5, 0 | 8, 5, 2 |
+| #565 | 5, 5, 0 | 6, 6, 1 |
+| #695 | 1, 7, 6, 7, 0 | 2, 7, 6, 8, 5 |
+
+- **None of the 28 calls was refused,** and each of the notes stands at the lines that its words are about. In five of the six runs a few lines were chosen that the diff leaves out, line 469 of #565 among them.
+- **Two notes for a line that asks and acts** came once, where it helped. Elsewhere one note had both, such as "The sign-in ends only if the request names the app it belongs to".
+- **The order of the code** was kept but for one note, which came after a line that runs later.
+- **Documents** got no notes from the large model and one to five from the middle one. They do no harm, but nobody needs them.
+- **A Step can only have notes in its own Files.** In Step 3 of #695 the line that decides stands in a File of Step 2. Both put their note there and wrote that Step 3 relies on it.
+
+So D-154's words stayed as they were. What is still missing is Stephen's judgement, once the window shows the notes (APP-0027).
+
 ## What isn't known
 
 - Whether Claude chooses the lines that matter. The last note says how many changes have none; more than that Orrery can't tell.

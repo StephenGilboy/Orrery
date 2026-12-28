@@ -5,7 +5,7 @@
 
 Orrery has to run already, with ORRERY_DATA_FOLDER set to the same data folder and that Pull request
 of Polyphony open. #565, the usual one, is held against what is written below, and gets a Narration
-for each Step. Of #538, a larger one, every part of every Step is read.
+for each Step, the first with three Annotations. Of #538, a larger one, every part of every Step is read.
 With --restart it then asks for Orrery to be stopped and started again, and goes on by itself. It
 never stops a program that it didn't start. The server's log goes to standard error.
 It refuses the data folder that Orrery uses otherwise, so nothing of this shows up in your walk.
@@ -44,7 +44,7 @@ TOOLS = {
     "steps": [],
     "step": ["step"],
     "function_source": ["side", "path", "name"],
-    "set_narration": ["pull_request", "step", "text"],
+    "set_narration": ["pull_request", "step", "text", "annotations"],
     "move_marker": ["pull_request", "step"],
 }
 READ_ONLY = {"pull_request", "steps", "step", "function_source"}
@@ -113,6 +113,22 @@ fn claims_for_routed(
         request: ctx.request.clone(),
     })
 }"""
+
+# What Step 1 gets: line 469 decides what happens, and the diff alone leaves it out.
+AT = {"side": "head", "path": FUNCTION["path"]}
+ANNOTATIONS = [
+    {**AT, "first": 460, "last": 462, "words": "Lines 460 to 462 say what this is for."},
+    {**AT, "first": 469, "last": 469, "part": "!ctx.token_scopes.allows(required)", "words": "Line 469 asks."},
+    {**AT, "first": 470, "last": 470, "part": None, "words": "Line 470 says no."},
+]
+# The same as `step` gives them back: the File by its place, the part by its first and last character.
+GIVEN_BACK = [
+    {"side": "head", "file": 0, "first": 460, "last": 462, "part": None, "words": ANNOTATIONS[0]["words"]},
+    {"side": "head", "file": 0, "first": 469, "last": 469, "part": {"first": 8, "last": 41}, "words": "Line 469 asks."},
+    {"side": "head", "file": 0, "first": 470, "last": 470, "part": None, "words": "Line 470 says no."},
+]
+NO_SUCH_LINES = "Annotation 2 names lines that no file of this step has on that side. Read the step again. " \
+    "Nothing was changed."
 
 
 class CannotGoOn(Exception):
@@ -397,7 +413,7 @@ class Kept:
     def narration(self, key):
         event = self.event(f"narration:{key}") or {}
         narration = event.get("NarrationSet", {}).get("narration")
-        return narration and (narration["text"], narration["by"], narration["generated"])
+        return narration and (narration["text"], narration["by"], narration["generated"], narration.get("annotations", []))
 
     def marker(self):
         return (self.event("marker") or {}).get("MarkerMoved")
@@ -418,23 +434,31 @@ def soon(checks, what, look, wanted):
 
 def narration_of(server, step):
     now = server.call("step", step=step)["step"]["narration"]
-    return now and (now["text"], now["by"], now["generated"])
+    return now and (now["text"], now["by"], now["generated"], now["annotations"])
 
 
 def check_writing(server, checks, kept, id):
-    """A Narration for each Step, and the Marker from Step 1 to Step 2. Gives the Narrations."""
+    """A Narration for each Step, the first with Annotations, and the Marker from Step 1 to Step 2.
+    Gives the Narrations."""
     stamp = time.strftime("%H:%M:%S")
     server.call("move_marker", pull_request=id, step=1)
     told = []
     for step, (title, key) in enumerate(STEPS, 1):
         text = f"Rehearsal of {stamp}, step {step} of 3, “{title}”. If you read this in Orrery, the server " \
             "has reached the running app, and nobody pressed a key. It explains nothing."
-        told.append((text, WRITER, True))
-        answer = server.call("set_narration", pull_request=id, step=step, text=text)
+        sent, back = (ANNOTATIONS, GIVEN_BACK) if step == 1 else ([], [])
+        told.append((text, WRITER, True, back))
+        answer = server.call("set_narration", pull_request=id, step=step, text=text, annotations=sent)
+        now = answer["step"]["narration"]
         checks.same(f"set_narration answers with step {step} as it is then",
-                    (answer["step"]["number"], answer["step"]["narration"]["text"]), (step, text))
-        soon(checks, f"the state file has the narration of step {step}", lambda: kept.narration(key), told[-1])
+                    (answer["step"]["number"], now["text"], now["annotation_count"]), (step, text, len(sent)))
+        stored = (text, WRITER, True, [{"part": None, **one} for one in sent])
+        soon(checks, f"the state file has the narration of step {step}", lambda: kept.narration(key), stored)
         soon(checks, f"the server reads it back from step {step}", lambda: narration_of(server, step), told[-1])
+    wrong = [ANNOTATIONS[0], {**AT, "first": 99_999, "last": 99_999, "words": "There is no such line."}]
+    asked = server.ask("set_narration", pull_request=id, step=1, text="Nobody gets this.", annotations=wrong)
+    checks.same("an annotation at a line that isn't there is refused by its number", server.told(asked)[1], NO_SUCH_LINES)
+    checks.same("and step 1 keeps what it had", narration_of(server, 1), told[0])
     checks.same("before the move the marker is on step 1", server.call("steps")["marker"], 1)
     answer = server.call("move_marker", pull_request=id, step=2)
     checks.same("move_marker answers with step 2", (answer["step"]["number"], answer["step"]["marker"]), (2, True))
@@ -464,7 +488,7 @@ def check_restart(server, checks, id, told):
     calls = {
         "pull_request": {}, "steps": {}, "step": {"step": 1},
         "function_source": {"side": "head", **FUNCTION},
-        "set_narration": {"pull_request": id, "step": 1, "text": "Nobody gets this."},
+        "set_narration": {"pull_request": id, "step": 1, "text": "Nobody gets this.", "annotations": []},
         "move_marker": {"pull_request": id, "step": 3},
     }
     words = {tool: server.told(server.ask(tool, **arguments))[1] for tool, arguments in calls.items()}
