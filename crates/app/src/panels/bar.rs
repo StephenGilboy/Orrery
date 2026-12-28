@@ -18,14 +18,16 @@ const SIDE: f32 = 12.0;
 /// What stays free between two things in it.
 const GAP: f32 = 8.0;
 const WHOLE_FILE: &str = "Whole file";
+const NOTES: &str = "Notes";
 
 /// Draws it at the top of the room and gives where it ends. In a Step with fewer than two changes
-/// it has only `Whole file`, and says when its diff is read anew or its change is folded. In any
+/// it has only the checkboxes, and says when its diff is read anew or its change is folded. In any
 /// other there is room for a name, whether or not one stands there, so that nothing below it moves.
 pub(super) fn show(
     ui: &mut Ui,
     room: Rect,
     diff: &DiffPane,
+    has_notes: bool,
     letters: &mut Letters,
     stops: &mut Vec<Id>,
     pressed: &mut Vec<Pressed>,
@@ -59,17 +61,27 @@ pub(super) fn show(
         ("Next change", only(choice.next())),
     ];
     let width_of = |name: &str| draw::small_width(ui, name);
-    let whole_width = draw::small_checkbox_width(ui, WHOLE_FILE);
+    // Those of the explanation, if it has some, and then the whole File.
+    let notes = (NOTES, !diff.notes.is_off, Pressed::Notes);
+    let whole = (WHOLE_FILE, is_whole_file, Pressed::WholeFile);
+    let checkboxes = has_notes.then_some(notes).into_iter().chain([whole]);
+    let checkboxes: Vec<_> = checkboxes.collect();
+    let widths = checkboxes.iter();
+    let widths = widths.map(|(name, ..)| draw::small_checkbox_width(ui, name));
+    let widths: Vec<_> = widths.collect();
+    let count_of_boxes = widths.len();
     let mut top = room.min.y + SIDE;
     let inside = room.shrink2(vec2(SIDE, 0.0));
     let places = if has_choice {
         let [fold, unfold] = above.each_ref().map(|(name, _)| width_of(name));
         let mut places = in_rows(&[sentence_width, fold, unfold], 2, inside, &mut top);
         let [previous, next] = below.each_ref().map(|(name, _)| width_of(name));
-        places.extend(in_rows(&[previous, next, whole_width], 1, inside, &mut top));
+        let widths = [vec![previous, next], widths].concat();
+        places.extend(in_rows(&widths, count_of_boxes, inside, &mut top));
         places
     } else {
-        in_rows(&[sentence_width, whole_width], 1, inside, &mut top)
+        let widths = [vec![sentence_width], widths].concat();
+        in_rows(&widths, count_of_boxes, inside, &mut top)
     };
 
     let mut places = places.into_iter();
@@ -94,11 +106,11 @@ pub(super) fn show(
         stops.push(button.id);
         pressed.extend(press.filter(|_| draw::is_pressed(ui, &button)));
     }
-    if let Some(place) = places.next() {
-        let mut place = part(ui, place, WHOLE_FILE);
-        let checkbox = draw::small_checkbox(&mut place, WHOLE_FILE, is_whole_file);
+    for ((name, is_on, press), place) in checkboxes.into_iter().zip(places) {
+        let mut place = part(ui, place, name);
+        let checkbox = draw::small_checkbox(&mut place, name, is_on);
         stops.push(checkbox.id);
-        pressed.extend(draw::is_pressed(ui, &checkbox).then_some(Pressed::WholeFile));
+        pressed.extend(draw::is_pressed(ui, &checkbox).then_some(press));
     }
     if has_choice {
         let row = Rect::from_min_size(pos2(inside.min.x, top), vec2(inside.width(), ROW));
