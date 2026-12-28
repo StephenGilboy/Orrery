@@ -5514,6 +5514,14 @@ mod security {
             let many = lines_of_use(&of(&names, before, &assigned, behind, 20_000));
             assert_eq!(many, Err(NotOpened::TooMuchUsed), "{before}");
         }
+        // Nothing goes on behind these, so only what a `try` noted is handed on.
+        let left = format!("{assigned} return;");
+        let many = lines_of_use(&of(&names, "try {", &left, "} finally {}", 5_000));
+        assert_eq!(many, Err(NotOpened::TooMuchUsed));
+        // What the innermost one binds itself isn't.
+        let own = format!("{{ let {names} y; }}");
+        let few = lines_of_use(&of("", "try {} finally {", &own, "}", 40_000));
+        assert!(few.is_ok(), "{few:?}");
     }
 
     #[test]
