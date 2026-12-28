@@ -19,12 +19,12 @@ Only cubes get words. Decisions, loops and list calls keep their shape and colou
 
 | | Code | Tests |
 | --- | --- | --- |
-| TypeScript, #710 | 11 of 43 (26%) | 5 of 25 (20%) |
-| TypeScript, #538 | 87 of 385 (23%) | 47 of 85 (55%) |
-| Rust, #710 | 54 of 78 (69%) | 16 of 32 (50%) |
-| Rust, #565 | 3 of 6 | 31 of 38 (82%) |
+| TypeScript, #710 | 11 of 43 (26%) | 4 of 25 (16%) |
+| TypeScript, #538 | 79 of 385 (21%) | 43 of 85 (51%) |
+| Rust, #710 | 36 of 78 (46%) | 8 of 32 (25%) |
+| Rust, #565 | 3 of 6 | 29 of 38 (76%) |
 
-That is 28% in TypeScript and 68% in Rust, in all. A throwaway script counted them with the Indexer's steps and patterns in place of this rule. It errs towards not known: in Rust it took some parameters' and closures' names for more than one binding. Most of the rest are methods, which need the Type of a value, and steps with several calls. So in Rust the blues say little until 1b, and what Claude says of a call (D-185) matters more there. What would lower the number is in FU-0173: first the steps with several calls, then Types that are written in the code. Methods on Types that the File itself defines are at most 3 of the 104.
+That is 25% in TypeScript and 49% in Rust, in all. A throwaway script counted them with the Indexer's steps and patterns in place of this rule. IDX-0008 counts them again with the rule itself. Most of what isn't known are methods, which need the Type of a value, and in Rust steps with several calls. So in Rust the blues say only half of it until 1b, and what Claude says of a call (D-185) matters more there. What would lower the number is in FU-0173: first the steps with several calls, then Types that are written in the code.
 
 The Indexer says which row it is, because only it sees all that binds a name: a parameter, a `const { draft } = ctx`, the parameter of a closure, a `use` in a body, and the same in a Function that this one stands in (D-83). A method never counts as a free Function of its last name, and neither does a Function in another `mod` of the File. Where an imported name leads, and callers that are proven, come with milestone 1b, whose Indexer resolves names.
 
