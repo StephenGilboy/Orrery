@@ -17,7 +17,7 @@ decisions: [D-20, D-50, D-53, D-82, D-92, D-95, D-96, D-139, D-161]
 blocked_by_oq: []
 acceptance:
   - "The three messages map, show_on_map and set_tour answer over the socket as D-139 says, each with the id of the Pull request"
-  - "map gives where the window last said the user is, what is selected, before or after and the View that is shown; with a place it lists what stands there, and for a Function its steps with number, symbol, name and what happened to each"
+  - "map gives where the window last said the user is, what is selected, before or after and the View that is shown; with a place it lists what stands there"
   - "A View goes to the window as the newest one, and an older one that wasn't shown yet is gone; a Tour is kept, and is there after a restart"
   - "With no window that has said where the user is, map says so in place of a guess"
   - "A place that isn't on the map of the open Pull request, a step that its Function doesn't have, and a thing lit up that isn't on the floor of its place are refused, each with a reason of its own, and so is a message that is too long; nothing changes"

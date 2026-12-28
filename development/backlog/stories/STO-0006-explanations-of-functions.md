@@ -14,8 +14,8 @@ depends_on: [CORE-0022, STO-0004]
 decisions: [D-32, D-50, D-79, D-84, D-144, D-185]
 blocked_by_oq: []
 acceptance:
-  - "An explanation at every limit is kept with its Pull request, its Function, its version and its writer, and read back equal after the file is opened again"
-  - "A second one for the same Function and version takes the place of the first; the 201st Function of a Pull request is refused and the 200 stay"
+  - "An explanation at every limit is kept with its Pull request, its Function, its version (base or head) and its writer, and read back equal after the file is opened again"
+  - "A second one for the same Function takes the place of the first; the 201st Function of a Pull request is refused and the 200 stay"
   - "The state file has the next version; a file of any version before is migrated in one transaction with all it holds, and a migration that is cut off leaves a file that is whole when it is opened again"
   - "The Orrery of the version before refuses the new file as newer and leaves it as it is"
 tasks:

@@ -51,7 +51,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [APP-0032](../stories/APP-0032-open-a-function-s-map.md) | From a Function in the list or the diff to its map, and back (D-182). Waits for Stephen’s yes to D-181 | APP-0031 |
 | [APP-0033](../stories/APP-0033-notes-start-at-the-first.md) | Notes start at the first, and a Step opens where you left it (D-182) | APP-0027, APP-0023 |
 | [APP-0034](../stories/APP-0034-follow-a-value.md) | You follow a value through a Function, one press at a time (D-184) | CORE-0021, APP-0023 |
-| [APP-0035](../stories/APP-0035-calls-and-ends-stand-out.md) | Calls to other code, and where a call can end, stand out (D-186) | APP-0034, CORE-0022 |
+| [APP-0035](../stories/APP-0035-calls-and-ends-stand-out.md) | Calls to other code, and where a call can end, stand out (D-186) | APP-0034, IDX-0008 |
 | [APP-0036](../stories/APP-0036-claude-s-words-at-each-step.md) | Claude’s words at each step, and how a call gets here (D-185, D-186) | APP-0035, SVC-0016 |
 
 ### After the gate of Zoom 1: notes for the backlog
