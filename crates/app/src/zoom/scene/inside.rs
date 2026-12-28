@@ -19,8 +19,10 @@ const HEAD: [f64; 2] = [2.4, 1.5];
 /// How much of an arrow is there that leads to the next row.
 const TO_NEXT_ROW: f64 = 0.45;
 /// How far before a step an arrow ends: by this part of the step's depth, since its front corner
-/// stands further to the left on screen, and by so many units of the floor.
+/// stands further to the left on screen, and by so many units of the floor. But never by more than
+/// this part of the way there, or an arrow between many small steps would point backwards.
 const BEFORE: [f64; 2] = [0.12, 0.3];
+const MOST_BEFORE: f64 = 0.5;
 
 impl Drawing<'_> {
     /// What is inside a Function, on its floor that lies so.
@@ -29,7 +31,8 @@ impl Drawing<'_> {
         for (from, to) in flow.iter().zip(flow.iter().skip(1)) {
             self.arrow(lie, from, to, there);
         }
-        // By D-137 none of them stands in front of another on screen, so their order decides nothing.
+        // They come from the back to the front, as D-147 wants it. Of many sheets each hides some of
+        // the one behind it.
         for part in inside.parts(self.side) {
             self.part(lie, part, there);
         }
@@ -113,13 +116,13 @@ impl Drawing<'_> {
             let ends = [at(from.place, [0.5, 1.0]), at(to.place, [0.5, 0.0])];
             (ends, there * TO_NEXT_ROW)
         } else {
+            let start = outline::arrow_from(from.shape);
+            let end = outline::arrow_to(to.shape);
             let [by_depth, always] = BEFORE;
+            let way = to.place.x + end * to.place.width - from.place.x - start * from.place.width;
             let mut before = to.place;
-            before.x -= by_depth * before.depth + always;
-            let ends = [
-                at(from.place, [outline::arrow_from(from.shape), 0.5]),
-                at(before, [outline::arrow_to(to.shape), 0.5]),
-            ];
+            before.x -= (by_depth * before.depth + always).min(MOST_BEFORE * way);
+            let ends = [at(from.place, [start, 0.5]), at(before, [end, 0.5])];
             (ends, there)
         };
         let [least, most] = ARROWS;

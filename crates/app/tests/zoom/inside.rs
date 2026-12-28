@@ -894,6 +894,38 @@ fn what_is_less_than_a_point_deep_is_not_drawn_until_it_is_nearer() {
     assert!(count(2.6) > 50, "{}", count(2.6));
 }
 
+/// By D-137 the sides of 40 sheets are higher than the way from one to the next.
+#[test]
+fn many_sheets_are_drawn_from_the_back_to_the_front() {
+    for count in [14, 40] {
+        let shapes = shapes(&mut with(&same(made(count, &[], false)), Side::Head), PANE);
+        for at in 0..count {
+            let place = takes(at, count);
+            let top = corners(place, &SLANTED, 2.0);
+            let middle = top[0].lerp(top[1], 0.5) + vec2(0.0, 0.5);
+            let drawn = meshes(&shapes).rev().find(|mesh| covers(mesh, middle));
+            assert!(has_corners(drawn.unwrap(), &top), "{at} of {count}");
+        }
+    }
+}
+
+/// There the way from one step to the next is less than an arrow stops before one elsewhere.
+#[test]
+fn arrows_between_many_small_steps_point_the_right_way() {
+    let steps = |symbol| {
+        let steps: Vec<_> = (0..2_000).map(|_| (symbol, "f")).collect();
+        made(0, &steps, false)
+    };
+    let inside = whole(steps(Symbol::Cube), steps(Symbol::Wedge));
+    let shapes = shapes(&mut with(&inside, Side::Base), PANE);
+    let in_row = arrows_with_colours(&shapes).into_iter();
+    let in_row: Vec<_> = in_row.filter(|(_, it)| it.color == ARROW).collect();
+    assert!(in_row.len() > 1_000);
+    for ([from, to], _) in in_row {
+        assert!(to.x > from.x, "{from} {to}");
+    }
+}
+
 /// With 2,000 steps in each Commit and none the same, one is 0.35 of 60 deep.
 #[test]
 fn steps_too_small_to_be_seen_have_no_arrows_either() {
@@ -956,15 +988,18 @@ proptest! {
         base in any_inside(),
         head in any_inside(),
         more in 0..12_usize,
+        inputs in prop_oneof![Just(0_usize), 1..50_usize],
         side in prop_oneof![Just(Side::Base), Just(Side::Head)],
     ) {
-        // Some more on the first floor, so that there are rows behind rows.
+        // Some more on the first floor, so that there are rows behind rows, and sheets so close to
+        // each other that they hide some of those behind them.
         let [base, head] = [base, head].map(|mut parts| {
             let number = count(&parts.steps) + 1;
             parts.steps.extend((0..more).map(|at| {
                 let number = number + at as u32;
-step(number, SYMBOLS[2 + at % 3], "more", number)
+                step(number, SYMBOLS[2 + at % 3], "more", number)
             }));
+            parts.takes.extend((0..inputs).map(|_| input_of("more", "T")));
             Inside::new(generated_lines(), parts).unwrap()
         });
         let inside = opened(Sides::Both { base, head });
