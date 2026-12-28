@@ -2852,6 +2852,384 @@ mod what_a_step_uses {
         check("xs[f(a)] = b;", &["f: a", "xs[f(a)] =: b, xs, f"]);
     }
 
+    /// The last step of a body uses these.
+    #[track_caller]
+    fn last(body: &str, expected: &str) {
+        let source = format!("fn t(self, a: A, b: B, c: C, xs: X) {{\n{body}\n}}");
+        let used = used(&open(source, "t").unwrap());
+        assert_eq!(used.last().unwrap(), expected, "{body}");
+    }
+
+    #[test]
+    fn a_name_that_is_assigned_again_leads_to_that_step_below_it() {
+        check(
+            "let mut x = f(a); g(x); x = h(b); g(x);",
+            &["f: a", "g: f", "h: b", "g: h"],
+        );
+        check(
+            "let mut x = f(a); x = g(x); h(x);",
+            &["f: a", "g: f", "h: g"],
+        );
+        check("let x; x = f(a); g(x);", &["f: a", "g: f"]);
+        check("a = b; f(a);", &["a =: b", "f: a ="]);
+        check("a += b; f(a);", &["a +=: a, b", "f: a +="]);
+        check("yield a + b;", &["a + b: a, b"]);
+        check("if c || return b { }", &["c || return b: b, c"]);
+        check("(a, b) = f(c); g(a); h(b);", &["f: c", "g: f", "h: f"]);
+        check(
+            "(a, [_, S { m: b }]) = f(c); g(a); h(b);",
+            &["f: c", "g: f", "h: f"],
+        );
+        check("S { b } = f(c); g(b);", &["f: c", "g: f"]);
+        check("Some(b) = f(c); g(b);", &["f: c", "g: f"]);
+        check("x = f(a); g(x);", &["f: a", "g:"]);
+        // The nearer one is meant, and only that.
+        check(
+            "let x = f(1); { let x = g(1); x = h(1); p(x); } q(x);",
+            &["f:", "g:", "h:", "p: h", "q: f"],
+        );
+        check("{ a = f(1); } g(a);", &["f:", "g: f"]);
+        // A value that is left out keeps what it was read from.
+        check("let y = a.b; a = f(1); g(y);", &["f:", "g: a"]);
+    }
+
+    #[test]
+    fn a_change_inside_a_value_changes_nothing() {
+        last("a.b = f(1); g(a);", "g: a");
+        last("a[0] = f(1); g(a);", "g: a");
+        last("*a = f(1); g(a);", "g: a");
+        last("a.push(f(1)); g(a);", "g: a");
+        last("f(&mut a); g(a);", "g: a");
+        last("a.b += 1; g(a);", "g: a");
+    }
+
+    #[test]
+    fn behind_a_decision_a_name_has_the_value_of_each_way_that_goes_on() {
+        let x = "let mut x = f(1);";
+        last(&format!("{x} if c {{ x = g(1); }} h(x);"), "h: f, g");
+        last(
+            &format!("{x} if c {{ x = g(1); }} else {{ x = p(1); }} h(x);"),
+            "h: g, p",
+        );
+        last(
+            &format!("{x} if c {{ x = g(1); }} else {{ p(1); }} h(x);"),
+            "h: f, g",
+        );
+        last(&format!("{x} if c {{ x = g(1); return; }} h(x);"), "h: f");
+        last(
+            &format!("{x} if c {{ x = g(1); }} else {{ return; }} h(x);"),
+            "h: g",
+        );
+        last(
+            &format!("{x} if c {{ x = g(1); if a {{ return 1; }} else {{ return 2; }} }} h(x);"),
+            "h: f",
+        );
+        last(
+            &format!("{x} match a {{ 1 => x = g(1), 2 => {{ x = p(1); }}, _ => return }} h(x);"),
+            "h: g, p",
+        );
+        last(
+            &format!("{x} match a {{ 1 => x = g(1), 2 => {{ x = p(1); }}, _ => {{}} }} h(x);"),
+            "h: f, g, p",
+        );
+        // In the ways themselves, and in what a way does behind its assignment.
+        check(
+            "let x = f(1); if c { x = g(1); h(x); } else { p(x); }",
+            &["f:", "c: c", "g:", "h: g", "p: f"],
+        );
+        last(
+            &format!("{x} if c {{ if b {{ x = g(1); }} else {{ x = p(1); }} }} h(x);"),
+            "h: f, g, p",
+        );
+        last(
+            &format!("{x} let S = a else {{ x = g(1); return; }}; h(x);"),
+            "h: f",
+        );
+        last(
+            &format!("'a: {{ {x} let S = a else {{ x = g(1); break 'a; }}; h(x); }}"),
+            "h: f",
+        );
+        last(
+            &format!("{x} if c {{ let S = a else {{ return; }}; x = g(1); }} h(x);"),
+            "h: f, g",
+        );
+        // A macro isn't seen.
+        last(
+            &format!("{x} if c {{ x = g(1); panic!() }} h(x);"),
+            "h: f, g",
+        );
+        // Behind all ways that leave nothing is reached, and it is read all the same.
+        last(
+            &format!("{x} if c {{ return; }} else {{ return; }} h(x);"),
+            "h: f",
+        );
+    }
+
+    #[test]
+    fn behind_a_loop_a_name_has_what_it_can_have_when_the_loop_is_left() {
+        let x = "let mut x = f(1);";
+        // A way that may leave what was there before the round, first and last.
+        for (one, other) in [("p", "q"), ("q", "p")] {
+            let ways = ["x = p(1);", "if b { x = q(1); }"];
+            let [yes, no] = if one == "p" { ways } else { [ways[1], ways[0]] };
+            let body = format!(
+                "{x} loop {{ if a {{ {yes} }} else {{ {no} }} if c {{ break; }} x = g(1); }} h(x);"
+            );
+            last(&body, &format!("h: f, {one}, {other}, g"));
+        }
+        last(
+            &format!("{x} loop {{ x = p(1); if c {{ break; }} x = g(1); }} h(x);"),
+            "h: p",
+        );
+        last(
+            &format!("{x} loop {{ if c {{ break; }} x = g(1); }} h(x);"),
+            "h: f, g",
+        );
+        last(
+            &format!("{x} loop {{ if b {{ x = p(1); }} if c {{ break; }} x = g(1); }} h(x);"),
+            "h: f, p, g",
+        );
+        last(&format!("{x} while c {{ x = g(1); }} h(x);"), "h: f, g");
+        last(&format!("{x} for y in a {{ x = g(1); }} h(x);"), "h: f, g");
+        last(
+            &format!("{x} for y in a {{ x = p(1); if c {{ continue; }} x = g(1); }} h(x);"),
+            "h: f, p, g",
+        );
+        last(
+            &format!(
+                "{x} loop {{ if b {{ break; }} x = p(1); if c {{ continue; }} x = g(1); }} h(x);"
+            ),
+            "h: f, p, g",
+        );
+        last(
+            &format!("{x} for y in a {{ x = p(1); if c {{ return; }} x = g(1); }} h(x);"),
+            "h: f, g",
+        );
+        last(
+            &format!("{x} for y in a {{ x = p(1); if c {{ break; }} x = g(1); }} h(x);"),
+            "h: f, p, g",
+        );
+        last(&format!("{x} loop {{ x = p(1); break; }} h(x);"), "h: p");
+        last(
+            &format!("{x} loop {{ x = p(1); break g(x); }} h(x);"),
+            "h: p",
+        );
+        // Behind a loop that nothing leaves.
+        last(
+            &format!("{x} if c {{ x = g(1); loop {{ }} }} h(x);"),
+            "h: f",
+        );
+        // In the loop itself, rounds aren't followed.
+        check(
+            "let mut cur = f(1); let mut prev = 1; loop { prev = cur; cur = g(1); } ",
+            &["f:", "loop:", "prev =: f", "g:"],
+        );
+        check(
+            "let mut cur = f(1); let mut prev = 1; while c { prev = cur; cur = g(1); } h(prev);",
+            &["f:", "while c: c", "prev =: f", "g:", "h: prev ="],
+        );
+        check(
+            "while a.b(c) { a = f(a); } g(a);",
+            &["while a.b(c): a, c", "f: a", "g: a, f"],
+        );
+    }
+
+    #[test]
+    fn a_jump_takes_what_it_has_to_where_it_goes() {
+        let x = "let mut x = f(1);";
+        // A `break` leaves the innermost of two with the same label that is still open.
+        last(
+            &format!("{x} 'a: {{ 'a: {{ if c {{ x = g(1); break 'a; }} x = q(1); }} h(x); }}"),
+            "h: g, q",
+        );
+        last(
+            &format!(
+                "{x} 'a: {{ 'a: {{ q(1); }} if c {{ x = g(1); break 'a; }} x = p(1); }} h(x);"
+            ),
+            "h: g, p",
+        );
+        last(
+            &format!("{x} 'a: {{ if c {{ x = g(1); break 'a; }} x = p(1); }} h(x);"),
+            "h: g, p",
+        );
+        // The body of D-172, 8, and one where each round starts with a value of its own.
+        last(
+            &format!(
+                "{x} 'a: {{ for y in b {{ if c {{ break 'a; }} x = g(y); }} x = p(1); }} h(x);"
+            ),
+            "h: f, g, p",
+        );
+        last(
+            &format!(
+                "{x} 'a: {{ for y in b {{ x = q(1); if c {{ break 'a; }} x = g(y); }} x = p(1); }} h(x);"
+            ),
+            "h: q, p",
+        );
+        // Out of two loops: the outer one is left with what the inner one's rounds end with.
+        last(
+            &format!("{x} 'o: loop {{ loop {{ if c {{ break 'o; }} x = g(1); }} }} h(x);"),
+            "h: f, g",
+        );
+        last(
+            &format!(
+                "{x} 'o: loop {{ x = p(1); loop {{ if c {{ break 'o; }} x = g(1); }} }} h(x);"
+            ),
+            "h: p, g",
+        );
+        last(
+            &format!(
+                "{x} 'o: loop {{ if b {{ break; }} loop {{ x = g(1); continue 'o; }} x = p(1); }} h(x);"
+            ),
+            "h: f, g",
+        );
+        last(
+            &format!(
+                "{x} 'o: while b {{ while c {{ x = g(1); if a {{ continue 'o; }} x = p(1); }} x = q(1); }} h(x);"
+            ),
+            "h: f, g, q",
+        );
+        // A `break` without a label passes a block by, and one in a closure stays there.
+        last(
+            &format!("{x} loop {{ 'a: {{ x = g(1); break; }} x = p(1); }} h(x);"),
+            "h: g",
+        );
+        // Three loops deep.
+        last(
+            &format!(
+                "{x} 'a: loop {{ loop {{ loop {{ if c {{ break 'a; }} x = g(1); }} }} }} h(x);"
+            ),
+            "h: f, g",
+        );
+        last(
+            &format!(
+                "{x} 'a: loop {{ x = p(1); loop {{ for y in b {{ if c {{ break 'a; }} }} x = g(1); }} }} h(x);"
+            ),
+            "h: p, g",
+        );
+    }
+
+    #[test]
+    fn a_block_with_a_label_gives_what_a_break_gives_it() {
+        check(
+            "let x = 'a: { q(b); if c { break 'a f(1); } g(1) }; h(x);",
+            &["q: b", "c: c", "f:", "g:", "h: f, g"],
+        );
+        last("let x = 'a: { if c { break 'a b; } a }; h(x);", "h: a, b");
+        last("let x = 'a: { loop { break 'a b; } }; h(x);", "h: b, loop");
+        last("let x = 'a: { loop { break b; } a }; h(x);", "h: a");
+        last("h('a: { if c { break 'a (a, b); } 1 });", "h: a, b");
+    }
+
+    #[test]
+    fn a_closure_may_run_or_not_and_what_leaves_it_goes_on_behind_it() {
+        let x = "let mut x = f(1);";
+        last(
+            &format!("{x} a.each(|y| {{ x = g(y); }}); h(x);"),
+            "h: f, g",
+        );
+        last(
+            &format!("{x} a.each(|y| {{ x = g(y); if y {{ return; }} x = p(1); }}); h(x);"),
+            "h: f, g, p",
+        );
+        last(
+            &format!("{x} a.each(|y| {{ x = g(y); q(y)?; x = p(1); }}); h(x);"),
+            "h: f, g, p",
+        );
+        last(
+            &format!("{x} a.each(|y| {{ x = g(y); y?; x = p(1); }}); h(x);"),
+            "h: f, g, p",
+        );
+        last(
+            &format!("{x} a.each(|y| {{ x = g(y); q(y); x = p(1); }}); h(x);"),
+            "h: f, p",
+        );
+        last(
+            &format!(
+                "{x} a.each(|y| {{ for z in y {{ if z {{ return; }} x = g(1); }} x = p(1); }}); h(x);"
+            ),
+            "h: f, g, p",
+        );
+        last(
+            &format!(
+                "{x} a.each(|y| {{ for z in y {{ x = q(1); z?; x = g(1); }} x = p(1); }}); h(x);"
+            ),
+            "h: f, q, p",
+        );
+        // An `async` block runs, and is left by what leaves a closure.
+        last(
+            &format!("{x} async {{ x = g(1); a?; x = p(1); }}.await; h(x);"),
+            "h: g, p",
+        );
+        last(
+            &format!("{x} async {{ x = g(1); if c {{ return; }} x = p(1); }}.await; h(x);"),
+            "h: g, p",
+        );
+        last(
+            &format!("{x} gen {{ x = g(1); if c {{ return; }} x = p(1); }}; h(x);"),
+            "h: g, p",
+        );
+        // A `?` leaves the innermost closure alone.
+        last(
+            &format!("{x} k(|| {{ x = g(1); m(|| {{ a?; }}); x = p(1); }}); h(x);"),
+            "h: f, p",
+        );
+        // No other jump leaves a closure. Rust refuses this one, but a File can have it.
+        last(
+            &format!(
+                "{x} loop {{ k(|| {{ x = g(1); break; }}); if c {{ break; }} x = p(1); }} h(x);"
+            ),
+            "h: f, p",
+        );
+        // In the Function itself what a `?` leaves with goes nowhere.
+        last(&format!("{x} x = g(1); a?; x = p(1); h(x);"), "h: p");
+        last(
+            &format!("{x} if c {{ x = g(1); a?; x = p(1); }} h(x);"),
+            "h: f, p",
+        );
+        // What a call is given closes over the name first and reads it then.
+        check(
+            "let o = a; f(|x| { o = g(x); }, h(o));",
+            &["h: a", "f: h", "g: f"],
+        );
+        check(
+            "let o = a; let y = rows(|r| { o = g(r); })[idx(o)]; p(o);",
+            &["idx: a", "rows: idx", "g: rows", "p: a, g"],
+        );
+    }
+
+    #[test]
+    fn the_right_side_of_and_and_or_may_not_run() {
+        let x = "let mut x = f(1);";
+        for sign in ["&&", "||"] {
+            last(
+                &format!("{x} let y = c {sign} {{ x = g(1); b }}; h(x);"),
+                "h: f, g",
+            );
+            last(
+                &format!("{x} if c {sign} {{ x = g(1); b }} {{ }} h(x);"),
+                "h: f, g",
+            );
+        }
+        last(&format!("{x} let y = c + {{ x = g(1); b }}; h(x);"), "h: g");
+        last(&format!("{x} let y = c..{{ x = g(1); b }}; h(x);"), "h: g");
+        last(
+            &format!("{x} let y = (c, {{ x = g(1); b }}); h(x);"),
+            "h: g",
+        );
+        last(
+            &format!("{x} let y = {{ x = g(1); b }} && c; h(x);"),
+            "h: g",
+        );
+        last(
+            &format!("{x} if let S = a && {{ x = g(1); b }} && {{ x = p(1); c }} {{ }} h(x);"),
+            "h: f, g, p",
+        );
+        last(
+            &format!("{x} match a {{ _ if {{ x = g(1); b }} => {{ }} _ => {{ }} }} h(x);"),
+            "h: f, g",
+        );
+    }
+
     #[test]
     fn typescript_gives_no_lines_yet() {
         let path = RepoPath::new("a.ts").unwrap();
@@ -2861,198 +3239,403 @@ mod what_a_step_uses {
         assert_eq!(used(&inside.unwrap()), ["f:", "h:", "g:"]);
     }
 
-    /// A Function made up at random, and by plain rules what its steps use.
+    /// A Function made up at random, and what its steps use when it is run in every way it can.
     mod made_up {
         use std::collections::{BTreeMap, BTreeSet};
 
         use super::*;
 
         /// What a statement does. Names are single letters, and the first few are what goes in.
+        /// Each step has its number in its text.
         #[derive(Debug, Clone)]
         enum Does {
             /// `let a = [b, c];`
             Name(char, Vec<char>),
             /// `let a = s1(b, c);`
-            Step(char, Vec<char>),
-            /// `{ … }`
-            Block(Vec<Does>),
+            Step(usize, char, Vec<char>),
+            /// `a = s1(b, c);`
+            Assign(usize, char, Vec<char>),
             /// `s1(b, |a| { … });`
-            Closure(char, char, Vec<Does>),
-            /// `for a in (b, 1) { … }`
-            For(char, char, Vec<Does>),
+            Closure(usize, char, char, Vec<Does>),
+            /// `{ … }`, with a label.
+            Block(usize, Vec<Does>),
+            /// `loop { … }`, with a label.
+            Loop(usize, Vec<Does>),
+            /// `for a in (b, 1) { … }`, with a label.
+            For(usize, char, char, Vec<Does>),
             /// `if (a, 1) { … } else { … }`
-            If(char, Vec<Does>, Vec<Does>),
-            /// `if let S(a) = (b, 1) && (a, c) { … } else { … }`
-            IfLet(char, char, Vec<char>, Vec<Does>, Vec<Does>),
-            /// `match (b, 1) { S(a) if (a, c) => { … } _ => { … } }`
-            Match(char, char, Vec<char>, Vec<Does>, Vec<Does>),
+            If(usize, char, Vec<Does>, Vec<Does>),
+            /// `if let S(a) = (b, 1) && (a, c) { … } else { … }`, or the same as a `match`.
+            Binds(usize, bool, (char, char, Vec<char>), Vec<Does>, Vec<Does>),
+            /// `if (a, 1) { break 'l2; }`, to one of the parts around, or what else leaves one.
+            Leap(usize, char, How, usize),
+        }
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+        enum How {
+            Break,
+            Continue,
+            Return,
+            /// `s1(a)?;`
+            Try,
         }
 
         fn body() -> impl Strategy<Value = Vec<Does>> {
             let name = || prop::sample::select(vec!['a', 'b', 'c', 'd']);
             let names = move || prop::collection::vec(name(), 0..3);
+            let how = prop::sample::select(vec![
+                How::Break,
+                How::Break,
+                How::Continue,
+                How::Return,
+                How::Try,
+            ]);
             let leaf = prop_oneof![
                 (name(), names()).prop_map(|(name, of)| Does::Name(name, of)),
-                (name(), names()).prop_map(|(name, of)| Does::Step(name, of)),
+                (name(), names()).prop_map(|(name, of)| Does::Step(0, name, of)),
+                (name(), names()).prop_map(|(name, of)| Does::Assign(0, name, of)),
+                (name(), names()).prop_map(|(name, of)| Does::Assign(0, name, of)),
+                (name(), how, 0..4_usize).prop_map(|(of, how, to)| Does::Leap(0, of, how, to)),
             ];
-            let one = leaf.prop_recursive(4, 30, 5, move |inner| {
+            let one = leaf.prop_recursive(5, 30, 5, move |inner| {
                 let some = || prop::collection::vec(inner.clone(), 0..5);
+                let binds = || (name(), name(), names());
                 prop_oneof![
-                    some().prop_map(Does::Block),
-                    (name(), name(), some()).prop_map(|(it, of, all)| Does::Closure(it, of, all)),
-                    (name(), name(), some()).prop_map(|(it, of, all)| Does::For(it, of, all)),
-                    (name(), some(), some()).prop_map(|(of, yes, no)| Does::If(of, yes, no)),
-                    (name(), name(), names(), some(), some())
-                        .prop_map(|(it, of, also, yes, no)| Does::IfLet(it, of, also, yes, no)),
-                    (name(), name(), names(), some(), some())
-                        .prop_map(|(it, of, also, yes, no)| Does::Match(it, of, also, yes, no)),
+                    some().prop_map(|all| Does::Block(0, all)),
+                    some().prop_map(|all| Does::Loop(0, all)),
+                    (name(), name(), some())
+                        .prop_map(|(it, of, all)| Does::Closure(0, it, of, all)),
+                    (name(), name(), some()).prop_map(|(it, of, all)| Does::For(0, it, of, all)),
+                    (name(), some(), some()).prop_map(|(of, yes, no)| Does::If(0, of, yes, no)),
+                    (any::<bool>(), binds(), some(), some())
+                        .prop_map(|(is, binds, yes, no)| Does::Binds(0, is, binds, yes, no)),
                 ]
             });
             prop::collection::vec(one, 1..8)
         }
 
-        /// Each input by its letter, each step by its number.
-        type Sources = BTreeSet<String>;
-
-        /// Writes the code and goes through it at the same time.
+        /// Writes the code, and gives each step its number and each jump its target.
         #[derive(Default)]
-        struct Run {
+        struct Writer {
             code: String,
-            steps: usize,
-            /// The scopes around, each with its names.
-            names: Vec<BTreeMap<char, Sources>>,
-            /// The steps with a closure around.
-            closures: Vec<usize>,
-            used: BTreeMap<String, Sources>,
+            count: usize,
+            /// The parts around that can be left, by number, and whether they are loops.
+            around: Vec<(usize, bool)>,
         }
 
-        impl Run {
-            fn step(&mut self) -> usize {
-                self.steps += 1;
-                self.used.insert(self.steps.to_string(), Sources::new());
-                self.steps
+        fn list(of: &[char]) -> String {
+            of.iter().map(|name| format!("{name}, ")).collect()
+        }
+
+        impl Writer {
+            fn all(&mut self, all: &mut [Does], end: &str) {
+                all.iter_mut().for_each(|it| self.write(it));
+                self.code += end;
             }
 
-            fn read(&mut self, name: char) -> Sources {
-                let bound = self.names.iter().rev().find_map(|scope| scope.get(&name));
-                let sources = bound.cloned().unwrap_or_default();
-                for closure in self.closures.clone() {
-                    // Those in it have higher numbers.
-                    let is_before =
-                        |it: &&String| it.parse().map_or(true, |it: usize| it < closure);
-                    let outer: Vec<_> = sources.iter().filter(is_before).cloned().collect();
-                    self.uses(closure, outer);
-                }
-                sources
+            fn part(&mut self, is_loop: bool, number: usize, all: &mut [Does]) {
+                self.around.push((number, is_loop));
+                self.all(all, "}\n");
+                self.around.pop();
             }
 
-            fn read_all(&mut self, names: &[char]) -> Sources {
-                names.iter().flat_map(|name| self.read(*name)).collect()
-            }
-
-            fn uses(&mut self, step: usize, sources: impl IntoIterator<Item = String>) {
-                self.used
-                    .get_mut(&step.to_string())
-                    .unwrap()
-                    .extend(sources);
-            }
-
-            /// A diamond that asks about the first name, binds the second one, and reads the others
-            /// while it means what the first was read from.
-            fn asks(&mut self, of: char, name: char, also: &[char]) -> usize {
-                let mut sources = self.read(of);
-                self.names.push([(name, sources.clone())].into());
-                sources.extend(self.read_all(also));
-                self.names.pop();
-                let step = self.step();
-                self.uses(step, sources);
-                step
-            }
-
-            fn scope(&mut self, name: Option<(char, usize)>, all: &[Does]) {
-                let names = name.map(|(name, step)| (name, [step.to_string()].into()));
-                self.names.push(names.into_iter().collect());
-                all.iter().for_each(|it| self.run(it));
-                self.names.pop();
-            }
-
-            fn run(&mut self, does: &Does) {
-                let list = |of: &[char]| {
-                    of.iter()
-                        .map(|name| format!("{name}, "))
-                        .collect::<String>()
-                };
+            fn write(&mut self, does: &mut Does) {
+                self.count += 1;
+                let count = self.count;
                 match does {
                     Does::Name(name, of) => {
                         self.code += &format!("let {name} = [{}];\n", list(of));
-                        let sources = self.read_all(of);
-                        self.names.last_mut().unwrap().insert(*name, sources);
                     }
-                    Does::Step(name, of) => {
-                        let sources = self.read_all(of);
-                        let step = self.step();
-                        self.code += &format!("let {name} = s{step}({});\n", list(of));
-                        self.uses(step, sources);
-                        let gives = [step.to_string()].into();
-                        self.names.last_mut().unwrap().insert(*name, gives);
+                    Does::Step(number, name, of) => {
+                        *number = count;
+                        self.code += &format!("let {name} = s{count}({});\n", list(of));
                     }
-                    Does::Block(all) => {
-                        self.code += "{\n";
-                        self.scope(None, all);
-                        self.code += "}\n";
+                    Does::Assign(number, name, of) => {
+                        *number = count;
+                        self.code += &format!("{name} = s{count}({});\n", list(of));
                     }
-                    Does::Closure(name, of, all) => {
-                        let sources = self.read(*of);
-                        let step = self.step();
-                        self.uses(step, sources);
-                        self.code += &format!("s{step}({of}, |{name}| {{\n");
-                        self.closures.push(step);
-                        self.scope(Some((*name, step)), all);
-                        self.closures.pop();
-                        self.code += "});\n";
+                    Does::Closure(number, name, of, all) => {
+                        *number = count;
+                        self.code += &format!("s{count}({of}, |{name}| {{\n");
+                        let around = std::mem::take(&mut self.around);
+                        self.all(all, "});\n");
+                        self.around = around;
                     }
-                    Does::For(name, of, all) => {
-                        let sources = self.read(*of);
-                        let step = self.step();
-                        self.uses(step, sources);
-                        self.code += &format!("for {name} in ({of}, {step}) {{\n");
-                        self.scope(Some((*name, step)), all);
-                        self.code += "}\n";
+                    Does::Block(number, all) => {
+                        *number = count;
+                        self.code += &format!("'l{count}: {{\n");
+                        self.part(false, count, all);
                     }
-                    Does::If(of, yes, no) => {
-                        let sources = self.read(*of);
-                        let step = self.step();
-                        self.uses(step, sources);
-                        self.code += &format!("if ({of}, {step}) {{\n");
-                        self.scope(None, yes);
-                        self.code += "} else {\n";
-                        self.scope(None, no);
-                        self.code += "}\n";
+                    Does::Loop(number, all) => {
+                        *number = count;
+                        self.code += &format!("'l{count}: loop {{\n");
+                        self.part(true, count, all);
                     }
-                    Does::IfLet(name, of, also, yes, no) => {
-                        let step = self.asks(*of, *name, also);
+                    Does::For(number, name, of, all) => {
+                        *number = count;
+                        self.code += &format!("'l{count}: for {name} in ({of}, {count}) {{\n");
+                        self.part(true, count, all);
+                    }
+                    Does::If(number, of, yes, no) => {
+                        *number = count;
+                        self.code += &format!("if ({of}, {count}) {{\n");
+                        self.all(yes, "} else {\n");
+                        self.all(no, "}\n");
+                    }
+                    Does::Binds(number, is_match, (name, of, also), yes, no) => {
+                        *number = count;
                         let also = list(also);
-                        self.code += &format!("if let S({name}) = ({of}, {step}) && ({also}) {{\n");
-                        self.scope(Some((*name, step)), yes);
-                        self.code += "} else {\n";
-                        self.scope(None, no);
-                        self.code += "}\n";
+                        if *is_match {
+                            self.code +=
+                                &format!("match ({of}, {count}) {{ S({name}) if ({also}) => {{\n");
+                            self.all(yes, "} _ => {\n");
+                            self.all(no, "} }\n");
+                        } else {
+                            self.code +=
+                                &format!("if let S({name}) = ({of}, {count}) && ({also}) {{\n");
+                            self.all(yes, "} else {\n");
+                            self.all(no, "}\n");
+                        }
                     }
-                    Does::Match(name, of, also, yes, no) => {
-                        let step = self.asks(*of, *name, also);
-                        let also = list(also);
-                        self.code +=
-                            &format!("match ({of}, {step}) {{ S({name}) if ({also}) => {{\n");
-                        self.scope(Some((*name, step)), yes);
-                        self.code += "} _ => {\n";
-                        self.scope(None, no);
-                        self.code += "} }\n";
+                    Does::Leap(number, of, how, to) => {
+                        *number = count;
+                        let fits = |it: &&(usize, bool)| *how != How::Continue || it.1;
+                        let fitting: Vec<_> = self.around.iter().filter(fits).collect();
+                        let target = fitting.get(*to % fitting.len().max(1));
+                        if target.is_none() && *how != How::Try {
+                            *how = How::Return;
+                        }
+                        // Without a label it is the innermost loop.
+                        let innermost = self.around.iter().rfind(|it| it.1);
+                        let label = target.map_or(String::new(), |target| match target {
+                            target if Some(*target) == innermost => String::new(),
+                            target => format!(" 'l{}", target.0),
+                        });
+                        *to = target.map_or(0, |target| target.0);
+                        let word = match how {
+                            How::Break => format!("break{label}"),
+                            How::Continue => format!("continue{label}"),
+                            How::Return => "return".to_owned(),
+                            How::Try => {
+                                self.code += &format!("s{count}({of})?;\n");
+                                return;
+                            }
+                        };
+                        self.code += &format!("if ({of}, {count}) {{ {word}; }}\n");
                     }
                 }
             }
         }
 
-        /// The number that a step has in its name.
+        /// Each input by its letter, each step by its number.
+        type Sources = BTreeSet<String>;
+
+        /// What each name has, in each scope around.
+        type State = Vec<BTreeMap<char, Sources>>;
+        type States = BTreeSet<State>;
+
+        /// Runs the code from all states that it can be in at once.
+        #[derive(Default)]
+        struct Run {
+            /// The steps with a closure around.
+            closures: Vec<usize>,
+            used: BTreeMap<String, Sources>,
+            /// With what the code goes on somewhere else.
+            leaps: BTreeMap<(How, usize), States>,
+            /// Whether every loop around is in its first round. What a step uses is what it uses
+            /// there.
+            is_first: bool,
+            /// Something can't be reached, or there are too many states.
+            is_unfit: bool,
+        }
+
+        fn read(state: &State, name: char) -> Sources {
+            let bound = state.iter().rev().find_map(|scope| scope.get(&name));
+            bound.cloned().unwrap_or_default()
+        }
+
+        fn read_all(state: &State, names: &[char]) -> Sources {
+            names.iter().flat_map(|name| read(state, *name)).collect()
+        }
+
+        impl Run {
+            fn uses(&mut self, step: Option<usize>, sources: &Sources) {
+                if !self.is_first {
+                    return;
+                }
+                if let Some(step) = step {
+                    let used = self.used.entry(step.to_string()).or_default();
+                    used.extend(sources.iter().cloned());
+                }
+                for closure in &self.closures {
+                    // Those in it have higher numbers.
+                    let is_before =
+                        |it: &&String| it.parse().map_or(true, |it: usize| it < *closure);
+                    let outer = sources.iter().filter(is_before).cloned();
+                    self.used
+                        .entry(closure.to_string())
+                        .or_default()
+                        .extend(outer);
+                }
+            }
+
+            /// A step reads these names in each state.
+            fn step(&mut self, step: Option<usize>, names: &[char], states: &States) {
+                for state in states {
+                    self.uses(step, &read_all(state, names));
+                }
+            }
+
+            /// The same states in a scope with this name.
+            fn scope(states: &States, name: Option<(char, usize)>) -> States {
+                let scope = name.map(|(name, step)| (name, [step.to_string()].into()));
+                let scope: BTreeMap<_, _> = scope.into_iter().collect();
+                let with = |state: &State| [&state[..], std::slice::from_ref(&scope)].concat();
+                states.iter().map(with).collect()
+            }
+
+            fn block(
+                &mut self,
+                name: Option<(char, usize)>,
+                all: &[Does],
+                from: &States,
+            ) -> States {
+                let Some(depth) = from.first().map(Vec::len) else {
+                    self.is_unfit |= self.is_first;
+                    return States::new();
+                };
+                let mut states = Self::scope(from, name);
+                for does in all {
+                    states = self.run(does, states);
+                    self.is_unfit |= states.len() > 300;
+                    if self.is_unfit {
+                        return States::new();
+                    }
+                }
+                back(states, depth)
+            }
+
+            /// What leaves the part with this number so.
+            fn left(&mut self, how: How, part: usize, depth: usize) -> States {
+                back(self.leaps.remove(&(how, part)).unwrap_or_default(), depth)
+            }
+
+            fn repeat(
+                &mut self,
+                part: usize,
+                name: Option<(char, usize)>,
+                is_endless: bool,
+                all: &[Does],
+                states: States,
+            ) -> States {
+                let depth = states.first().map_or(0, Vec::len);
+                let was_first = self.is_first;
+                let (mut seen, mut ends, mut next) = (States::new(), States::new(), states);
+                while !next.is_empty() && !self.is_unfit {
+                    seen.extend(next.iter().cloned());
+                    if !is_endless {
+                        ends.extend(next.iter().cloned());
+                    }
+                    let mut round = self.block(name, all, &next);
+                    round.extend(self.left(How::Continue, part, depth));
+                    ends.extend(self.left(How::Break, part, depth));
+                    next = &round - &seen;
+                    self.is_first = false;
+                }
+                self.is_first = was_first;
+                ends
+            }
+
+            fn run(&mut self, does: &Does, states: States) -> States {
+                if states.is_empty() {
+                    self.is_unfit |= self.is_first;
+                    return states;
+                }
+                let depth = states.first().unwrap().len();
+                let with = |name: char, sources: &dyn Fn(&State) -> Sources| -> States {
+                    let bind = |state: &State| {
+                        let value = sources(state);
+                        let mut state = state.clone();
+                        state.last_mut().unwrap().insert(name, value);
+                        state
+                    };
+                    states.iter().map(bind).collect()
+                };
+                match does {
+                    Does::Name(name, of) => {
+                        self.step(None, of, &states);
+                        with(*name, &|state| read_all(state, of))
+                    }
+                    Does::Step(step, name, of) => {
+                        self.step(Some(*step), of, &states);
+                        with(*name, &|_| [step.to_string()].into())
+                    }
+                    Does::Assign(step, name, of) => {
+                        self.step(Some(*step), of, &states);
+                        let assign = |mut state: State| {
+                            let bound = state.iter_mut().rev().find_map(|it| it.get_mut(name));
+                            if let Some(bound) = bound {
+                                *bound = [step.to_string()].into();
+                            }
+                            state
+                        };
+                        states.into_iter().map(assign).collect()
+                    }
+                    Does::Closure(step, name, of, all) => {
+                        self.step(Some(*step), &[*of], &states);
+                        self.closures.push(*step);
+                        let leaps = std::mem::take(&mut self.leaps);
+                        let mut ends = self.block(Some((*name, *step)), all, &states);
+                        ends.extend(self.left(How::Return, 0, depth));
+                        self.leaps = leaps;
+                        self.closures.pop();
+                        &ends | &states
+                    }
+                    Does::Block(part, all) => {
+                        let mut ends = self.block(None, all, &states);
+                        ends.extend(self.left(How::Break, *part, depth));
+                        ends
+                    }
+                    Does::Loop(part, all) => self.repeat(*part, None, true, all, states),
+                    Does::For(step, name, of, all) => {
+                        self.step(Some(*step), &[*of], &states);
+                        self.repeat(*step, Some((*name, *step)), false, all, states)
+                    }
+                    Does::If(step, of, yes, no) => {
+                        self.step(Some(*step), &[*of], &states);
+                        &self.block(None, yes, &states) | &self.block(None, no, &states)
+                    }
+                    Does::Binds(step, _, (name, of, also), yes, no) => {
+                        self.step(Some(*step), &[*of], &states);
+                        self.step(Some(*step), also, &with(*name, &|state| read(state, *of)));
+                        let yes = self.block(Some((*name, *step)), yes, &states);
+                        &yes | &self.block(None, no, &states)
+                    }
+                    Does::Leap(step, of, how, to) => {
+                        self.step(Some(*step), &[*of], &states);
+                        let how = match how {
+                            How::Try => How::Return,
+                            how => *how,
+                        };
+                        let to = if how == How::Return { 0 } else { *to };
+                        let leaps = self.leaps.entry((how, to)).or_default();
+                        leaps.extend(states.iter().cloned());
+                        states
+                    }
+                }
+            }
+        }
+
+        /// The same states without the scopes that end.
+        fn back(states: States, depth: usize) -> States {
+            let ended = states.into_iter().map(|mut state| {
+                state.truncate(depth);
+                state
+            });
+            ended.collect()
+        }
+
+        /// The number that a step has in its name. A `loop` has none.
         fn number(step: &InnerStep) -> String {
             let name = step.name.as_str();
             name.chars().filter(char::is_ascii_digit).collect()
@@ -3065,26 +3648,36 @@ mod what_a_step_uses {
                 Source::Step(step) => number(steps[step.get() as usize - 1]),
             };
             let line = |step: &&InnerStep| (number(step), step.uses.iter().map(name).collect());
-            steps.iter().map(line).collect()
+            let lines = steps.iter().map(line);
+            lines.filter(|(step, _)| !step.is_empty()).collect()
         }
 
         #[test]
-        fn each_step_uses_what_a_plain_walk_through_its_scopes_finds() {
+        fn each_step_uses_what_it_can_read_in_any_run() {
             let config = ProptestConfig {
                 failure_persistence: None,
-                ..ProptestConfig::with_cases(1_000)
+                ..ProptestConfig::with_cases(2_000)
             };
-            let check = |body: Vec<Does>| {
-                let mut run = Run::default();
+            let fit = std::cell::Cell::new(0);
+            let check = |mut body: Vec<Does>| {
+                let mut writer = Writer::default();
+                writer.all(&mut body, "");
+                let mut run = Run {
+                    is_first: true,
+                    ..Run::default()
+                };
                 let inputs = ['a', 'b'].map(|name| (name, [name.to_string()].into()));
-                run.names.push(inputs.into());
-                run.scope(None, &body);
-                let source = format!("fn f(a: A, b: B) {{\n{}}}", run.code);
+                run.block(None, &body, &[vec![inputs.into()]].into());
+                let source = format!("fn f(a: A, b: B) {{\n{}}}", writer.code);
                 let opened = open(&source, "f").unwrap();
-                prop_assert_eq!(used(&opened), run.used, "{}", source);
+                if !run.is_unfit {
+                    fit.set(fit.get() + 1);
+                    prop_assert_eq!(used(&opened), run.used, "{}", source);
+                }
                 Ok(())
             };
             TestRunner::new(config).run(&body(), check).unwrap();
+            assert!(fit.get() > 500, "{}", fit.get());
         }
     }
 }
@@ -3551,6 +4144,178 @@ mod security {
             let source = format!("fn f(a: T) {{ let x = {start} a {end}; g(x, a); }}");
             assert_eq!(lines_of_use(&source), Ok(1), "{start:.10}");
         }
+    }
+
+    #[test]
+    fn given_many_ways_that_leave_a_loop_behind_50000_assigned_names_then_an_answer_comes_back() {
+        let names = names(50_000);
+        let assign = format!("({names}) = h(x);");
+        let of = |before: &str, inside: &str, ways: String| {
+            format!(
+                "fn f(x: T) {{ let ({names}) = x; {before} loop {{ {inside} match x {{ {ways} }} }} \
+                 g(a1); }}"
+            )
+        };
+        let before = of(&assign, "", "1=>break,".repeat(100_000));
+        assert_eq!(lines_of_use(&before), Ok(3));
+        let few = of("", &assign, "1=>break,".repeat(10));
+        assert_eq!(lines_of_use(&few), Ok(3));
+        for way in ["1=>break,", "1=>continue,"] {
+            let many = of("", &assign, way.repeat(50_000));
+            assert_eq!(lines_of_use(&many), Err(NotOpened::TooMuchUsed), "{way}");
+        }
+    }
+
+    #[test]
+    fn given_100000_parts_with_their_own_end_when_opened_then_an_answer_comes_back() {
+        let nested = |start: &str, inner: &str, end: &str| {
+            let (start, end) = (start.repeat(100_000), end.repeat(100_000));
+            format!("fn f(x: T) {{ {start} {inner} {end}; g(x); }}")
+        };
+        for (start, inner, end, lines) in [
+            ("'a: {", "x = h(1); break 'a;", "}", 1),
+            ("async {", "x = h(1); return;", "}", 1),
+            ("(1 && ", "{ x = h(1); 1 }", ")", 2),
+        ] {
+            assert_eq!(
+                lines_of_use(&nested(start, inner, end)),
+                Ok(lines),
+                "{start}"
+            );
+        }
+        // Handing 1,000 names on 100,000 times is given up.
+        let names = names(1_000);
+        let source = format!(
+            "fn f(x: T) {{ let ({names}) = x; {} ({names}) = h(1); {} g(a1); }}",
+            "'a: { if x { break 'a; }".repeat(1_900),
+            "}".repeat(1_900)
+        );
+        assert_eq!(lines_of_use(&source), Err(NotOpened::TooMuchUsed));
+    }
+
+    /// Looking for where a jump goes through all that is open around it took time by the square.
+    #[test]
+    fn given_100000_jumps_in_as_many_open_parts_when_opened_then_an_answer_comes_back() {
+        let began = Instant::now();
+        let nested = |start: &str, jump: &str, end: &str| {
+            format!(
+                "fn f(x: T) {{ {} {} {} }}",
+                start.repeat(40_000),
+                jump.repeat(100_000),
+                end.repeat(40_000)
+            )
+        };
+        for source in [
+            format!(
+                "fn f(x: T) {{ if let S = x {} {{ }} }}",
+                "&& x? ".repeat(100_000)
+            ),
+            nested("'a: { ", "x?; ", "} "),
+            // These go out of all blocks, to the end of the one around.
+            format!(
+                "fn f(x: T) {{ async {{ {} {} {} }}; }}",
+                "'a: { ".repeat(60_000),
+                "x?; ".repeat(200_000),
+                "} ".repeat(60_000)
+            ),
+            nested("'a: { ", "break; ", "} "),
+            nested("'a: { ", "break 'b; ", "} "),
+            format!(
+                "fn f(x: T) {{ {} {{ {} 1 }} {}; }}",
+                "(1 && ".repeat(40_000),
+                "x?; ".repeat(100_000),
+                ")".repeat(40_000)
+            ),
+            format!(
+                "fn f(x: T) {{ 'b: {{ {} {} {} }} }}",
+                "'a: { ".repeat(40_000),
+                "if x { break 'b; } ".repeat(1_900),
+                "} ".repeat(40_000)
+            ),
+        ] {
+            let lines = lines_of_use(&source);
+            assert!(lines.is_ok(), "{lines:?} {}", &source[..40]);
+        }
+        assert!(began.elapsed() < Duration::from_secs(60));
+    }
+
+    /// Each jump waits at each of the loops, which don't get deeper in each other's headers.
+    #[test]
+    fn given_jumps_to_10000_labels_out_of_1900_loops_when_opened_then_it_says_so() {
+        let of = |labels: usize, loops: usize| {
+            let start: String = (0..labels).map(|at| format!("'a{at}: {{ ")).collect();
+            let jumps: String = (0..labels)
+                .map(|at| format!("1 && break 'a{at}; "))
+                .collect();
+            format!(
+                "fn f(x: T) {{ {start} {} {{ {jumps} 1 }} {} {} }}",
+                "while ".repeat(loops),
+                "{} ".repeat(loops),
+                "} ".repeat(labels)
+            )
+        };
+        assert_eq!(lines_of_use(&of(10_000, 10)), Ok(9));
+        assert_eq!(lines_of_use(&of(10, 1_900)), Ok(1_899));
+        assert_eq!(
+            lines_of_use(&of(10_000, 1_900)),
+            Err(NotOpened::TooMuchUsed)
+        );
+    }
+
+    /// What a round of a loop leaves behind goes with each jump out of it. It counts when the jump
+    /// leaves the loop and when it arrives.
+    #[test]
+    fn given_360_jumps_out_of_a_loop_with_2000_names_when_opened_then_it_says_so() {
+        let names = names(2_000);
+        let of = |labels: usize| {
+            let start: String = (0..labels).map(|at| format!("'a{at}: {{ ")).collect();
+            let jumps: String = (0..labels)
+                .map(|at| format!("1 && break 'a{at}; "))
+                .collect();
+            format!(
+                "fn f(x: T) {{ let ({names}) = x; {start} loop {{ {jumps} ({names}) = x; }} {} }}",
+                "} ".repeat(labels)
+            )
+        };
+        assert_eq!(lines_of_use(&of(300)), Ok(1));
+        assert_eq!(lines_of_use(&of(360)), Err(NotOpened::TooMuchUsed));
+    }
+
+    /// A step that names what stands in a call that it is read for looks through all that it is
+    /// read for, and loops lie in each other's headers as deep as there are steps.
+    #[test]
+    fn given_600_steps_in_100_headers_that_use_600_values_when_opened_then_it_says_so() {
+        let names = names(600);
+        let given = names.replace(',', "=g(r);");
+        let of = |headers: usize| {
+            format!(
+                "fn f(x: T) {{ let ({names}) = x; rows(|r| {{ {given} }}, {{ let o = ({names}); \
+                 {} {{ {} 1 }} {} }}); }}",
+                "while ".repeat(headers),
+                "idx(o);".repeat(600),
+                "{} ".repeat(headers)
+            )
+        };
+        assert!(lines_of_use(&of(10)).is_ok());
+        assert_eq!(lines_of_use(&of(100)), Err(NotOpened::TooMuchUsed));
+    }
+
+    /// Handing values on and looking for what is used share the one limit (D-173).
+    #[test]
+    fn given_two_halves_of_too_many_moves_when_opened_then_they_count_together() {
+        let names = names(8_000);
+        let both = |blocks: usize, steps: usize| {
+            format!(
+                "fn f(x: T) {{ let ({names}) = x; 'a: {{ ({names}) = x; }} let t = ({names}); \
+                 {} ({names}) = x; {} {} }}",
+                "'a: {".repeat(blocks),
+                "}".repeat(blocks),
+                "g(t);".repeat(steps),
+            )
+        };
+        assert_eq!(lines_of_use(&both(100, 1)), Ok(3));
+        assert_eq!(lines_of_use(&both(1, 800)), Ok(802));
+        assert_eq!(lines_of_use(&both(100, 800)), Err(NotOpened::TooMuchUsed));
     }
 
     /// The grammar nests such a condition though it shows it flat.

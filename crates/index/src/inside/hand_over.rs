@@ -251,7 +251,7 @@ fn uses<G: Grammar>(rule: &Rule<G>, order: &[StepAt]) -> Result<Vec<BTreeSet<Sou
     for (place, &at) in order.iter().enumerate() {
         numbers[at] = number(place)?..=number(last[at])?;
     }
-    let mut finder = Finder::new(&rule.flows, &numbers);
+    let mut finder = Finder::new(&rule.flows, &numbers, rule.names.moves);
     let of = |&at: &StepAt| {
         let step = &rule.steps[at];
         finder.sources(at, step.uses, rule.flows.around(step.later))

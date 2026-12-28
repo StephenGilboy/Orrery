@@ -10,8 +10,10 @@ use tree_sitter::Node;
 
 use super::chain::{Chain, ChainCall};
 use super::flow::{FlowAt, Flows, LaterAt, Origin};
-use super::grammar::{Answer, Form, Grammar, Guard, Link, Statement, WayNode, parts};
-use super::names::Names;
+use super::grammar::{
+    Answer, BlockKind, Form, Grammar, Guard, Leap, Link, Statement, WayNode, parts,
+};
+use super::names::{Around, Names};
 use super::texts::Region;
 use super::tokens::Tokens;
 
@@ -166,6 +168,22 @@ pub(super) enum Task<'t> {
     /// The names in the pattern lead to this from here on.
     Name(Node<'t>, FlowAt),
     CloseScope,
+    /// From here on there is more than one path through the code.
+    OpenPart(Around, Option<Node<'t>>),
+    /// One of these paths ends. The next one starts where it did.
+    EndPath,
+    /// The code may go on behind that part from here.
+    MayEnd,
+    /// The body of a loop ends, and starts again.
+    EndRound,
+    /// All these paths were read.
+    ClosePart,
+    /// The code goes on somewhere else.
+    Leave(Leap<Node<'t>>),
+    /// The same, behind a `?`.
+    MayLeave,
+    /// These names get what this step gives.
+    Give(Vec<Node<'t>>, StepAt),
     /// The last value is that of an assignment.
     Assign {
         left: Node<'t>,
@@ -203,7 +221,7 @@ pub(super) struct Rule<'t, G> {
     /// The step that gave the value which was read last.
     pub(super) value: Option<StepAt>,
     pub(super) flows: Flows,
-    names: Names<'t>,
+    pub(super) names: Names<'t>,
     /// The names that were read in each closure around what is being read.
     in_closures: Vec<FlowAt>,
     /// Where names start that are only written to.
@@ -289,6 +307,26 @@ impl<'t, G: Grammar> Rule<'t, G> {
             }
             Task::Name(pattern, to) => self.bind(pattern, to),
             Task::CloseScope => self.names.close_scope(),
+            Task::OpenPart(around, label) => {
+                let label = label.map(|it| self.tokens.bytes(&it.byte_range()));
+                self.names.open(around, label);
+            }
+            Task::EndPath => return self.names.end(&mut self.flows),
+            Task::MayEnd => return self.names.may_end(&mut self.flows),
+            Task::EndRound => return self.names.end_round(&mut self.flows),
+            Task::ClosePart => return self.names.close(&mut self.flows),
+            Task::Leave(leap) => {
+                let leap = self.leap(leap);
+                return self.names.leave(&mut self.flows, leap);
+            }
+            Task::MayLeave => return self.names.may_leave(&mut self.flows, Leap::Return),
+            Task::Give(names, step) => {
+                let gives = self.flows.flow_of(Origin::Step(step));
+                for name in names {
+                    let name = self.tokens.bytes(&name.byte_range());
+                    self.names.assign(name, gives);
+                }
+            }
             Task::Assign {
                 left,
                 name,
@@ -302,8 +340,11 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     self.tasks.push(Task::GivenBy(None));
                 }
                 let mut left_context = context.alone(Purpose::Part);
-                match self.value.filter(|_| binds) {
-                    Some(step) => self.steps[step].bound_to.push(left.byte_range()),
+                let gives = match self.value.filter(|_| binds) {
+                    Some(step) => {
+                        self.steps[step].bound_to.push(left.byte_range());
+                        step
+                    }
                     None => {
                         let name = Name::Written(name);
                         let region = self.region(text);
@@ -313,17 +354,24 @@ impl<'t, G: Grammar> Rule<'t, G> {
                         left_context = left_context.into(uses);
                         let flow = context.flow.filter(|_| is_value);
                         self.tasks.push(Task::Put(step, context.out, flow));
+                        step
                     }
-                }
+                };
                 if !is_value {
+                    let names = self.grammar.assigned(left);
                     if binds {
-                        let names = self.grammar.assigned(left).into_iter();
-                        self.written_to.extend(names.map(|it| it.start_byte()));
+                        let names = names.iter().map(|it| it.start_byte());
+                        self.written_to.extend(names);
                     }
+                    self.tasks.push(Task::Give(names, gives));
                     self.tasks.push(Task::Read(left, left, left_context));
                 }
             }
             Task::CloseClosure(flow) => {
+                self.names.end(&mut self.flows)?;
+                // It may not be called at all.
+                self.names.end(&mut self.flows)?;
+                self.names.close(&mut self.flows)?;
                 self.names.close_scope();
                 if let Some(names) = self.in_closures.pop() {
                     let names = Origin::Flow(names);
@@ -379,9 +427,14 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.value = None;
                 self.apart(node);
             }
-            Form::Parts => self.read_parts(node, context),
+            Form::Parts => self.read_parts(node, context, false),
+            Form::Conditions => self.read_parts(node, context, true),
             Form::Only(part) => self.tasks.push(Task::Read(part, part, context)),
-            Form::Block { statements, end } => self.block(statements, end, context),
+            Form::Block {
+                around,
+                statements,
+                end,
+            } => self.block(around, statements, end, context),
             Form::Bind { pattern, value, .. }
                 if context.holder.is_some() && self.grammar.is_assignment_a_value() =>
             {
@@ -403,7 +456,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     for body in &way.body {
                         self.region(body.byte_range());
                     }
-                    let step = self.decide(None, pattern, vec![way], context)?;
+                    let step = self.decide(None, pattern, vec![way], false, context)?;
                     self.flows.add(self.steps[step].uses, Origin::Flow(from));
                 }
                 if let Some(value) = value {
@@ -428,13 +481,13 @@ impl<'t, G: Grammar> Rule<'t, G> {
             Form::Assign { .. } | Form::Sequence
                 if context.holder.is_some() && self.grammar.is_assignment_a_value() =>
             {
-                self.read_parts(node, context);
+                self.read_parts(node, context, false);
             }
             Form::Sequence => {
                 let mut statements: Vec<_> =
                     parts(node).into_iter().map(Statement::ended).collect();
                 let end = statements.pop().map(|last| last.node);
-                self.block(statements, end, context);
+                self.block(None, statements, end, context);
             }
             Form::Assign {
                 left,
@@ -448,7 +501,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 if let Some(answer) = when {
                     self.region(node.byte_range());
                     let way = WayNode::new(answer, false, None);
-                    let step = self.decide(None, left, vec![way], context)?;
+                    let step = self.decide(None, left, vec![way], false, context)?;
                     held = self.held_by(step, context);
                     text.start = left.end_byte();
                     context = context.inside(Purpose::Unused, self.steps[step].ways[0].steps);
@@ -471,7 +524,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     self.tasks.push(Task::Read(left, left, held));
                 }
             }
-            Form::Operator { .. } if context.purpose.is_value() => {
+            Form::Operator { may_stop, .. } if context.purpose.is_value() => {
                 let region = self.region(whole.byte_range());
                 let name = Name::Written(whole.byte_range());
                 let step = self.step(Symbol::Cube, name, region, context)?;
@@ -479,18 +532,19 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 if has_index {
                     self.indexes(whole, context.into(self.steps[step].uses));
                 }
-                self.read_parts(node, self.held_by(step, context));
+                self.read_parts(node, self.held_by(step, context), may_stop);
             }
             Form::Operator {
                 when: Some((asks, answer, right)),
+                ..
             } if context.purpose == Purpose::Statement => {
                 self.region(node.byte_range());
                 let ways = vec![WayNode::new(answer, false, Some(right))];
-                let step = self.decide(None, asks, ways, context)?;
+                let step = self.decide(None, asks, ways, false, context)?;
                 self.tasks
                     .push(Task::Read(asks, asks, self.held_by(step, context)));
             }
-            Form::Operator { .. } => self.read_parts(node, context),
+            Form::Operator { may_stop, .. } => self.read_parts(node, context, may_stop),
             Form::Macro { name } => {
                 self.value = None;
                 if context.purpose != Purpose::Part {
@@ -517,6 +571,21 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     self.tasks.push(Task::Read(value, value, context));
                 }
             }
+            Form::Leave { leap, value } => {
+                self.tasks.push(Task::Leave(leap));
+                self.tasks.push(Task::GivenBy(None));
+                if let Some(value) = value {
+                    let context = match context.holder {
+                        Some(_) => context,
+                        None => context.alone(Purpose::Value),
+                    };
+                    let to = self.names.target(self.leap(leap));
+                    let flow = to.and_then(|to| self.names.given_to(to));
+                    let flow = flow.or(context.flow);
+                    self.tasks
+                        .push(Task::Read(value, value, Context { flow, ..context }));
+                }
+            }
             Form::Throw(value) => {
                 let context = context.alone(Purpose::Thrown);
                 self.tasks.push(Task::Read(value, value, context));
@@ -529,15 +598,20 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 ways,
             } => {
                 self.region(node.byte_range());
-                let step = self.decide(name, asks, ways, context)?;
+                let step = self.decide(name, asks, ways, true, context)?;
                 let held = self.held_by(step, context);
                 let from = self.flows.flow();
                 self.flow_into(held.flow, Origin::Flow(from));
                 let guards = also.into_iter().flat_map(|Guard { pattern, condition }| {
+                    // It may not run.
                     [
+                        Task::OpenPart(Around::Ways, None),
+                        Task::MayEnd,
                         Task::OpenScope(pattern.into_iter().collect(), from),
                         Task::Read(condition, condition, held),
                         Task::CloseScope,
+                        Task::EndPath,
+                        Task::ClosePart,
                     ]
                 });
                 let asks = Task::Read(asks, asks, held.into(from));
@@ -555,6 +629,8 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 apart,
                 patterns,
                 body,
+                label,
+                is_endless,
             } => {
                 self.region(node.byte_range());
                 let region = self.region(header);
@@ -567,6 +643,8 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 let inside = self.steps[step].inside;
                 self.tasks.push(Task::Put(step, context.out, context.flow));
                 let itself = self.flows.flow_of(Origin::Step(step));
+                self.tasks.push(Task::ClosePart);
+                self.tasks.push(Task::EndRound);
                 if let Some(body) = body {
                     let context = context.inside(Purpose::Unused, inside);
                     self.tasks.push(Task::CloseScope);
@@ -574,9 +652,13 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     self.tasks.push(Task::OpenScope(patterns, itself));
                 }
                 let in_header = self.held_by(step, context);
+                if !is_endless {
+                    self.tasks.push(Task::MayEnd);
+                }
                 self.tasks.push(Task::CloseScope);
                 self.in_order(held.into_iter().map(|it| Task::Read(it, it, in_header)));
                 self.tasks.push(Task::OpenScope(vec![], itself));
+                self.tasks.push(Task::OpenPart(Around::Loop, label));
                 if let Some(value) = goes_through {
                     let context = Context {
                         holder: None,
@@ -630,14 +712,26 @@ impl<'t, G: Grammar> Rule<'t, G> {
     }
 
     /// Reads the parts of something one after the other.
-    fn read_parts(&mut self, node: Node<'t>, context: Context) {
+    /// Each but the first may not run if it `may_stop`.
+    fn read_parts(&mut self, node: Node<'t>, context: Context, may_stop: bool) {
         self.tasks.push(Task::GivenBy(None));
         let context = Context {
             purpose: Purpose::Part,
             ..context
         };
-        let parts = parts(node).into_iter();
-        self.in_order(parts.map(|part| Task::Read(part, part, context)));
+        let parts = parts(node);
+        let opened = parts.len().saturating_sub(1) * usize::from(may_stop);
+        for _ in 0..opened {
+            self.tasks.push(Task::ClosePart);
+            self.tasks.push(Task::EndPath);
+        }
+        let read = parts.into_iter().enumerate().flat_map(|(place, part)| {
+            let may_stop = (may_stop && place > 0)
+                .then_some([Task::OpenPart(Around::Ways, None), Task::MayEnd]);
+            let read = Task::Read(part, part, context);
+            may_stop.into_iter().flatten().chain([read])
+        });
+        self.in_order(read);
     }
 
     /// These come next, the first one first.
@@ -647,7 +741,33 @@ impl<'t, G: Grammar> Rule<'t, G> {
         self.tasks[start..].reverse();
     }
 
-    fn block(&mut self, statements: Vec<Statement<'t>>, end: Option<Node<'t>>, context: Context) {
+    /// What a `break` or a `return` leads to, by the text of its label.
+    fn leap(&self, leap: Leap<Node>) -> Leap<&'t [u8]> {
+        let text = |label: Node| self.tokens.bytes(&label.byte_range());
+        match leap {
+            Leap::Break(label) => Leap::Break(label.map(text)),
+            Leap::Continue(label) => Leap::Continue(label.map(text)),
+            Leap::Return => Leap::Return,
+        }
+    }
+
+    fn block(
+        &mut self,
+        around: Option<BlockKind<'t>>,
+        statements: Vec<Statement<'t>>,
+        end: Option<Node<'t>>,
+        context: Context,
+    ) {
+        if let Some(around) = around {
+            let (around, label) = match around {
+                BlockKind::Labelled(label) => (Around::Block(context.flow), Some(label)),
+                BlockKind::LikeAClosure => (Around::Closure, None),
+            };
+            let label = label.map(|it| self.tokens.bytes(&it.byte_range()));
+            self.names.open(around, label);
+            self.tasks.push(Task::ClosePart);
+            self.tasks.push(Task::EndPath);
+        }
         self.names.open_scope();
         self.tasks.push(Task::CloseScope);
         self.tasks.push(match end {
@@ -663,12 +783,14 @@ impl<'t, G: Grammar> Rule<'t, G> {
         }));
     }
 
-    /// A diamond with its ways. What it asks comes before it and is not read here.
+    /// A diamond with its ways. What it asks comes before it and is not read here. If it isn't
+    /// complete, the code can also go on without any of these ways.
     fn decide(
         &mut self,
         name: Option<&'static str>,
         asks: Node<'t>,
         ways: Vec<WayNode<'t>>,
+        is_complete: bool,
         context: Context,
     ) -> Result<StepAt, NotOpened> {
         let region = self.region(asks.byte_range());
@@ -680,6 +802,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
             Purpose::Statement if !self.grammar.is_way_ended() => Purpose::Unused,
             purpose => purpose,
         };
+        self.tasks.push(Task::ClosePart);
+        if !is_complete {
+            self.tasks.push(Task::EndPath);
+        }
         for way in ways {
             let steps = self.list();
             self.steps[step].ways.push(FoundWay {
@@ -691,10 +817,12 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 steps,
             });
             let context = context.inside(purpose, steps);
+            self.tasks.push(Task::EndPath);
             self.tasks.push(Task::CloseScope);
             self.in_order(way.body.into_iter().map(|it| Task::Read(it, it, context)));
             self.tasks.push(Task::OpenScope(way.patterns, itself));
         }
+        self.tasks.push(Task::OpenPart(Around::Ways, None));
         Ok(step)
     }
 
@@ -742,6 +870,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             takes.into_iter().for_each(|it| self.bind(it, itself));
             let names = self.flows.flow();
             self.in_closures.push(names);
+            self.names.open(Around::Closure, None);
         }
     }
 

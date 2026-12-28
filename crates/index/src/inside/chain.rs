@@ -107,6 +107,7 @@ struct Links<'t> {
     is_awaited: bool,
     /// The last `?`, and what it stands behind, if no call comes after it.
     tried: Option<(Node<'t>, Node<'t>)>,
+    may_leave: bool,
 }
 
 enum Linked<'t> {
@@ -122,6 +123,7 @@ impl<'t> Links<'t> {
             apart: vec![],
             is_awaited: false,
             tried: None,
+            may_leave: false,
         };
         let mut has_call = false;
         // From where to where the `?` and `await` around the next call stand.
@@ -155,6 +157,7 @@ impl<'t> Links<'t> {
                     on
                 }
                 Some(Link::Try { on }) => {
+                    links.may_leave = true;
                     if !has_call && links.tried.is_none() {
                         links.tried = Some((node, on));
                     }
@@ -253,6 +256,9 @@ impl<'t, G: Grammar> Rule<'t, G> {
         let links = Links::of(self.grammar, node);
         links.apart.iter().for_each(|it| self.apart(*it));
         let root = links.root;
+        if links.may_leave {
+            self.tasks.push(Task::MayLeave);
+        }
         if links.calls().next().is_none() {
             // What stands around a value changes nothing.
             match root {
