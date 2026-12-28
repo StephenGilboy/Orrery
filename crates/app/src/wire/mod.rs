@@ -177,6 +177,10 @@ impl Ask for Wire {
     fn diff(&mut self, wanted: &DiffAsk) {
         self.diffs.put(wanted.clone());
     }
+
+    fn free(&mut self, diff: StepDiff) {
+        aside(move || drop(diff));
+    }
 }
 
 impl AskShell for Wire {

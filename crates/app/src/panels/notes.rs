@@ -2,6 +2,7 @@
 //! stands among the rows, and how one is drawn.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::sync::Arc;
 
 use egui::accesskit::Role;
@@ -50,6 +51,8 @@ pub(super) struct Notes {
     newest: Since,
     /// The number of the one that you are at.
     at: Option<usize>,
+    /// How many changes of the Step none of them is about, and how many it has.
+    without: (usize, usize),
     /// Whether you put them away. They stay so until another Step comes.
     pub(super) is_off: bool,
 }
@@ -215,6 +218,22 @@ impl Notes {
         Some((BlockId::file(&file.path), own))
     }
 
+    /// Counts the changes of the Step that no note is about. One is about each change that is opened
+    /// to get to it.
+    pub(super) fn count(
+        &mut self,
+        diff: &StepDiff,
+        is_by_change: bool,
+        changed_in: impl Fn(&Lines, usize) -> BTreeSet<BlockId>,
+    ) {
+        let notes = 0..of(self.shown.as_ref()).len();
+        let its = notes.filter_map(|note| self.changes_of(note, diff, is_by_change, &changed_in));
+        let its: BTreeSet<_> = its.flat_map(|(_, changes)| changes).collect();
+        let all = diff.files.iter().flat_map(|file| &file.changes);
+        let without = all.clone().filter(|change| !its.contains(&change.id));
+        self.without = (without.count(), all.count());
+    }
+
     /// Puts them among the rows, in place of those that are there. Gives the lines to be lit up,
     /// with their File: those of the note you are at, if it stands among the rows.
     pub(super) fn put(
@@ -225,14 +244,13 @@ impl Notes {
         shown: Shown<'_>,
         rows: &mut Rows,
         width: f32,
-    ) -> Option<(usize, Lines)> {
+    ) -> Option<Lit> {
         let stands = stands(self.all(), self.places(diff), diff, shown, rows);
         let own = self.at.and_then(|at| {
             let its = stands.iter().find(|stand| stand.note == at)?;
-            let lines = self.all().get(at)?.lines();
-            Some((*its, lines))
+            Some((*its, self.all().get(at)?))
         });
-        let cut_until = own.map(|(stand, lines)| code_below(stand, lines, diff, rows));
+        let cut_until = own.map(|(stand, its)| code_below(stand, its.lines(), diff, rows));
         let mut is_below = false;
         let put = stands.into_iter().map(|stand| {
             let how = if Some(stand.note) == self.at {
@@ -254,9 +272,19 @@ impl Notes {
             (before, item, its.map_or(0, |its| its.rows))
         });
         rows.put_notes(&put.collect::<Vec<_>>());
-        let (stand, lines) = own?;
+        let (stand, its) = own?;
         let file = self.places(diff).get(stand.note)?.file?;
-        Some((file, lines.clone()))
+        // One about a part has one line, which is the item that it stands above. That is looked at
+        // here and not in each frame, since a line can be very long.
+        let items = rows.items().iter().map(|(_, item)| *item);
+        let mut items = items.filter(|item| !matches!(item, Item::Note { .. }));
+        let line = items.nth(stand.before);
+        let line = line.map(|item| rows.text(diff, item)).unwrap_or_default();
+        Some(Lit {
+            file,
+            lines: its.lines().clone(),
+            part: its.part().and_then(|part| once_in(&line, part)),
+        })
     }
 
     fn how(&self, note: usize, is_cut: bool) -> How {
@@ -327,6 +355,11 @@ impl Notes {
         if !is_shown {
             told_text = format!("{told_text}\n{}", words::NOT_SHOWN);
         }
+        let (without, changes) = self.without;
+        let left = words::without_a_note(without, changes).filter(|_| number == all);
+        if let Some(left) = &left {
+            told_text = format!("{told_text}\n{left}");
+        }
         // A reader hears all of one that is cut too.
         if how != How::Cut {
             below.push(fonts.explanation.line(ui, &pieces));
@@ -334,6 +367,8 @@ impl Notes {
                 let small = &mut fonts.small;
                 below.push(small.drawn(ui, words::NOT_SHOWN, look::SECONDARY_TEXT));
             }
+            let left = left.iter();
+            below.extend(left.map(|left| fonts.small.drawn(ui, left, look::SECONDARY_TEXT)));
         }
         for text in below {
             let text = ui.painter().layout_job(fit(text, inside, usize::MAX));
@@ -523,6 +558,30 @@ struct Wanted<'a> {
     change: Option<&'a BlockId>,
 }
 
+/// What is lit up: the lines of the note that you are at.
+pub(super) struct Lit {
+    /// The place of their File in the Step.
+    file: usize,
+    lines: Lines,
+    /// Which bytes of the only line are meant, if not all are.
+    pub(super) part: Option<Range<usize>>,
+}
+
+impl Lit {
+    /// Whether this is one of them.
+    pub(super) fn has(&self, diff: &StepDiff, item: Item) -> bool {
+        let is_of_file = matches!(item, Item::Line { file, .. } if file == self.file);
+        is_of_file && rows::line(diff, item).is_some_and(|line| has(&self.lines, &line.mark))
+    }
+}
+
+/// Which bytes of a line this part is. None if the line hasn't it, or has it twice, as with a
+/// stored note that doesn't fit.
+fn once_in(line: &str, part: &str) -> Option<Range<usize>> {
+    let at = line.find(part)?;
+    (line.rfind(part) == Some(at)).then(|| at..at + part.len())
+}
+
 /// Where a note stands among the rows.
 #[derive(Clone, Copy)]
 struct Stand {
@@ -680,7 +739,7 @@ fn stand_in_files(wanted: Vec<Wanted<'_>>, diff: &StepDiff, rows: &Rows, stands:
 }
 
 /// Whether this line of their File is one of these.
-pub(super) fn has(lines: &Lines, mark: &LineMark) -> bool {
+fn has(lines: &Lines, mark: &LineMark) -> bool {
     let number = match lines.side {
         Side::Base => mark.old_line(),
         Side::Head => mark.new_line(),

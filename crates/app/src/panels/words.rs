@@ -254,6 +254,16 @@ pub(super) const BACK: &str = "Back";
 pub(super) const NEXT: &str = "Next";
 pub(super) const GO_ON: &str = "Go on from here";
 
+/// How many of the changes of the Step no note is about. None if there is one about each.
+pub(super) fn without_a_note(without: usize, all: usize) -> Option<String> {
+    match (without, all) {
+        (0, _) => None,
+        (1, 1) => Some("The one change here has no note".to_owned()),
+        (1, _) => Some(format!("1 of the {all} changes here has no note")),
+        _ => Some(format!("{without} of the {all} changes here have no note")),
+    }
+}
+
 /// Below an explanation with so many notes.
 pub(super) fn go_through(notes: usize) -> String {
     format!("Go through the code ({notes})")

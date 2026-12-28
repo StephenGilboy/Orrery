@@ -172,9 +172,15 @@ fn one_piece(text: String, format: TextFormat) -> LayoutJob {
 
 /// How the number of a character looks, so that it isn't taken for the same letters in the text.
 fn number(of: TextFormat) -> TextFormat {
+    // On the dark of a part of a line the usual colour can hardly be read.
+    let color = if of.color == look::PANE {
+        look::PANE
+    } else {
+        look::MAIN_BUTTON
+    };
     TextFormat {
-        color: look::MAIN_BUTTON,
-        underline: Stroke::new(1.0, look::MAIN_BUTTON),
+        color,
+        underline: Stroke::new(1.0, color),
         ..of
     }
 }
