@@ -93,3 +93,5 @@ Left out are `required_scope`, `Err`, `name`, `motif` and five `clone`. After #5
 **Amended by D-131** (2026-12-26): one space for each run of white space, and a text as written, in “Names”; the comma before a closing bracket, in “The own text”; an assignment whose right side is a step, for `+=` and the like, in “Operators, assignments and macros”; and which runs of calls belong to a condition with a list call in it, in “What belongs to a step that isn't a chain”. It also settles what is left open here.
 
 **Amended by D-151** (2026-12-27), for TypeScript only: which bare names with a capital make a call free, and what doesn't end a chain, in “Chains”; that an assignment is a cube, and its one name, in “Operators, assignments and macros”; the ways of a `switch`, when a way leaves, and what a `do` is called; and the calls in the computed name of a method, which are in no place.
+
+**Amended by D-172** (2026-12-28): the cases that “What a step uses” leaves open, and that a value which only names pass on isn't followed when something inside it is changed.
