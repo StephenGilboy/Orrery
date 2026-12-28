@@ -2,9 +2,10 @@
 
 use git::fixtures::FixtureFile;
 use serde_json::{Value, json};
-use service::api::{Command, CommitId};
+use service::api::queries::Side;
+use service::api::{AnnotationDraft, Command, CommitId};
 
-use super::world::{World, id, run, step};
+use super::world::{World, explained, id, note, run, step};
 
 #[test]
 fn steps_gives_each_with_its_package_and_files() {
@@ -94,7 +95,7 @@ fn what_you_marked_and_what_was_said_comes_beside_the_content() {
         assert_eq!(steps["with_narration"], json!([2]));
         let after = claude.ask("step", &json!({"step": 2})).await;
         let narration = json!({"text": "The tests.\nAll of them.", "by": "Somebody",
-            "generated": true});
+            "generated": true, "annotations": []});
         let expected = json!({"number": 2, "title": "The proof", "marker": false,
             "understood": true, "narration": narration});
         assert_eq!(after["step"], expected);
@@ -135,6 +136,64 @@ Change 1: outside functions, +1 -1
     });
 }
 
+#[test]
+fn step_gives_the_annotations_with_numbers_for_their_file_and_part() {
+    run(async {
+        let rest = "fn b() {\n    let a = 1;\n    let b = 2;\n    let c = a + b;\n}\n";
+        let file = |path: &str, text: String| FixtureFile::file(path, text);
+        let world = World::change(
+            "T",
+            &[
+                file("a.rs", "// a\n".to_owned()),
+                file("old.rs", format!("{rest}// 1\n")),
+            ],
+            &[
+                file("a.rs", "// b\n".to_owned()),
+                file("new.rs", format!("{rest}// 📚 is it?\n")),
+            ],
+        );
+        let on = |side, path: &str, first, last, part: Option<&str>| AnnotationDraft {
+            side,
+            path: path.to_owned(),
+            first,
+            last,
+            part: part.map(str::to_owned),
+            words: format!("{path} {first}"),
+        };
+        world.walk(explained(
+            1,
+            "What for.",
+            vec![
+                on(Side::Head, "new.rs", 6, 6, Some("is it?")),
+                on(Side::Base, "old.rs", 2, 4, None),
+                on(Side::Head, "a.rs", 1, 1, None),
+            ],
+        ));
+        let claude = world.claude().await;
+        let answer = claude.ask("step", &json!({"step": 1})).await;
+        let expected = json!([
+            {"words": "new.rs 6", "side": "head", "first": 6, "last": 6, "file": 1,
+                "part": {"first": 6, "last": 11}},
+            {"words": "old.rs 2", "side": "base", "first": 2, "last": 4, "file": 1, "part": null},
+            {"words": "a.rs 1", "side": "head", "first": 1, "last": 1, "file": 0, "part": null},
+        ]);
+        let narration = json!({"text": "What for.", "by": "Somebody", "generated": true,
+            "annotations": expected});
+        assert_eq!(answer["step"]["narration"], narration);
+        // That is the place among the files of the content.
+        let content = answer["repository_content"].as_str().unwrap();
+        let files = content.lines().filter(|line| line.starts_with("File "));
+        let files: Vec<_> = files.collect();
+        assert_eq!(
+            files,
+            [
+                "File \"a.rs\": modified",
+                "File \"new.rs\": renamed from \"old.rs\""
+            ]
+        );
+    });
+}
+
 /// As large as the largest that is known, the tests of Polyphony's #64.
 #[test]
 fn a_large_step_comes_in_parts_that_together_are_the_whole_also_if_it_is_explained_between() {
@@ -164,8 +223,18 @@ fn a_large_step_comes_in_parts_that_together_are_the_whole_also_if_it_is_explain
         }
         let command = Command::SetNarration {
             step: step(1),
-            text: "x".repeat(4_000),
-            annotations: vec![],
+            text: "\u{1}".repeat(3_999) + "x",
+            annotations: vec![
+                AnnotationDraft {
+                    side: Side::Head,
+                    path: "notes.md".to_owned(),
+                    first: 1,
+                    last: 1,
+                    part: None,
+                    words: "\u{1}".repeat(299) + "x",
+                };
+                8
+            ],
             by: String::new(),
         };
         world.walk(command);
@@ -173,6 +242,8 @@ fn a_large_step_comes_in_parts_that_together_are_the_whole_also_if_it_is_explain
         assert!(again[1..] == parts[1..]);
         assert!(again[0]["repository_content"] == parts[0]["repository_content"]);
         assert_eq!(again[0]["step"]["narration"]["by"], Value::Null);
+        // The largest part there is stays under what the tool asks the client to keep in the chat.
+        assert!(again[0].to_string().chars().count() < 100_000);
     });
 }
 
@@ -226,7 +297,10 @@ mod security {
             world.walk(Command::SetNarration {
                 step: step(1),
                 text: ORDER.to_owned(),
-                annotations: vec![],
+                annotations: vec![AnnotationDraft {
+                    words: ORDER.to_owned(),
+                    ..note(24)
+                }],
                 by: "Another program".to_owned(),
             });
             let claude = world.claude().await;
@@ -234,8 +308,10 @@ mod security {
                 let mut answer = claude.ask(tool, &arguments).await;
                 if tool == "step" {
                     let narration = answer["step"]["narration"].take();
+                    let note = json!({"words": ORDER, "side": "head", "first": 24, "last": 24,
+                        "file": 0, "part": null});
                     let expected = json!({"text": ORDER, "by": "Another program",
-                        "generated": true});
+                        "generated": true, "annotations": [note]});
                     assert_eq!(narration, expected);
                 }
                 assert!(!answer.to_string().contains(ORDER), "{tool}");

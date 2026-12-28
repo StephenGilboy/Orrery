@@ -19,8 +19,7 @@ pub const PART_LIMIT: usize = 40_000;
 /// Text from the Repository, with one record a line.
 ///
 /// A record starts with words or numbers of ours. No text from the Repository can start one: it
-/// stands in a JSON string, or after a bar, and only a newline ends a record. The text of a
-/// Function is given as it is and has no records.
+/// stands in a JSON string, or after a bar, and only a newline ends a record.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Content(String);
 
@@ -80,9 +79,15 @@ impl Content {
         content
     }
 
-    /// The text of the Function as it is. It is the one content without records.
-    pub fn of_function(answer: FunctionSourceAnswer) -> Self {
-        Self(answer.text)
+    /// Each line of the Function after its number in the File. The last one need not end, and a
+    /// line of a File keeps its own end, so nothing is added there.
+    pub fn of_function(answer: &FunctionSourceAnswer) -> Self {
+        let mut content = Self::default();
+        let first = u64::from(answer.function.lines.first().get());
+        for (number, line) in (first..).zip(answer.text.split_inclusive('\n')) {
+            content.0.push_str(&format!("{number} | {line}"));
+        }
+        content
     }
 
     /// The Package of the Step that a command was about.

@@ -4,6 +4,12 @@
 use mcp::content::{Content, Part, cut};
 use proptest::prelude::*;
 use serde_json::json;
+use service::api::queries::Side;
+use service::api::{
+    CommitId, Function, FunctionId, FunctionLines, LineRange, PullRequestId, QualifiedName,
+    RepoPath,
+};
+use service::socket::FunctionSourceAnswer;
 
 /// All the parts, asked for one at a time as Claude does.
 fn parts(text: &str, limit: usize) -> Vec<Part<'_>> {
@@ -45,6 +51,43 @@ fn a_character_is_never_cut_and_counts_as_json_writes_it() {
     assert_eq!(texts("\u{1}\u{1}", 12), ["\u{1}\u{1}"]);
     // Those that JSON has a short form for.
     assert_eq!(texts("\\\r\t\u{8}\u{c}", 10), ["\\\r\t\u{8}\u{c}"]);
+}
+
+/// The content for a Function that starts at this line and has this text.
+fn of_function(first: u32, text: &str) -> String {
+    let commit = |digit: &str| CommitId::new(&digit.repeat(40)).unwrap();
+    let count = u32::try_from(text.split_inclusive('\n').count()).unwrap();
+    let range = LineRange::new(first, first + (count - 1)).unwrap();
+    let id = FunctionId {
+        path: RepoPath::new("a.rs").unwrap(),
+        name: QualifiedName::new("a").unwrap(),
+    };
+    let answer = FunctionSourceAnswer {
+        pull_request: PullRequestId {
+            base: commit("1"),
+            head: commit("2"),
+        },
+        side: Side::Head,
+        function: Function {
+            id,
+            lines: FunctionLines::new(None, None, Some(range)).unwrap(),
+            is_test: false,
+        },
+        text: text.to_owned(),
+    };
+    Content::of_function(&answer).text().to_owned()
+}
+
+#[test]
+fn each_line_of_a_function_stands_after_its_number_and_keeps_its_end() {
+    assert_eq!(of_function(1, "fn a() {}\n"), "1 | fn a() {}\n");
+    assert_eq!(
+        of_function(9, "fn a() {\n\n\tb\r\n}\n"),
+        "9 | fn a() {\n10 | \n11 | \tb\r\n12 | }\n"
+    );
+    // The last line of a File need not end.
+    assert_eq!(of_function(7, "fn a() {\n}"), "7 | fn a() {\n8 | }");
+    assert_eq!(of_function(u32::MAX, "x\n"), "4294967295 | x\n");
 }
 
 #[test]

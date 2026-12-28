@@ -16,7 +16,8 @@ use rmcp::model::{
 use rmcp::service::{RunningService, ServiceError};
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::{Value, json};
-use service::api::{Command, PullRequestId, Service, StepNumber};
+use service::api::queries::Side;
+use service::api::{AnnotationDraft, Command, PullRequestId, Service, StepNumber};
 use service::fixtures::PullRequestFixture;
 use service::folder::DataFolder;
 use service::socket::{Serving, Socket, path_in};
@@ -139,6 +140,28 @@ impl World {
 
 pub fn step(number: u32) -> StepNumber {
     StepNumber::new(number).unwrap()
+}
+
+/// An Annotation about this line of [`LOANS`].
+pub fn note(line: u32) -> AnnotationDraft {
+    AnnotationDraft {
+        side: Side::Head,
+        path: LOANS.to_owned(),
+        first: line,
+        last: line,
+        part: None,
+        words: "Why.".to_owned(),
+    }
+}
+
+/// What somebody says about a Step.
+pub fn explained(number: u32, text: &str, annotations: Vec<AnnotationDraft>) -> Command {
+    Command::SetNarration {
+        step: step(number),
+        text: text.to_owned(),
+        annotations,
+        by: "Somebody".to_owned(),
+    }
 }
 
 /// The id as a tool gives it and takes it.

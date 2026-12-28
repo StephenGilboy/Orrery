@@ -8,6 +8,7 @@
 
 pub mod app;
 pub mod content;
+mod fits;
 pub mod server;
 pub mod settings;
 pub mod tools;

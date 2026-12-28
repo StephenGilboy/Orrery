@@ -10,6 +10,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::time::{Instant, sleep, timeout};
 
+use crate::fits::fits;
+
 /// The running app, or the place where it would be.
 #[derive(Debug, Clone)]
 pub struct App {
@@ -159,19 +161,6 @@ fn refused_by_the_system(error: &io::Error) -> Result<Reply, AskError> {
             error.to_string(),
         ))),
         _ => Err(unreachable(error)),
-    }
-}
-
-/// Whether this can be the answer to that.
-fn fits(message: &Message, answer: &Answer) -> bool {
-    match message {
-        Message::PullRequest {} => matches!(answer, Answer::PullRequest(_)),
-        Message::Steps {} => matches!(answer, Answer::Steps(_)),
-        Message::Step { .. } => matches!(answer, Answer::Step(_)),
-        Message::FunctionSource { .. } => matches!(answer, Answer::FunctionSource(_)),
-        Message::SetNarration { .. } | Message::MoveMarker { .. } => {
-            matches!(answer, Answer::Changed(_))
-        }
     }
 }
 

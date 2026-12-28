@@ -13,8 +13,8 @@ use serde::Serialize;
 use service::api::queries::Side;
 use service::api::{LineRange, PullRequestId, StepNumber};
 use service::socket::{
-    Answer, FunctionSourceAnswer, NarrationInStep, PullRequestAnswer, Reason, StepState,
-    StepsAnswer, Totals,
+    AnnotationInStep, Answer, FunctionSourceAnswer, NarrationInStep, PullRequestAnswer, Reason,
+    StepState, StepsAnswer, Totals,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -79,19 +79,26 @@ impl Server {
             Answer::Step(answer) => {
                 let content = Content::of_step(&answer);
                 let own = OneStep {
-                    step: Described::of(&answer.step, call.part == 1),
+                    step: Described::of(
+                        &answer.step,
+                        (call.part == 1).then_some(Notes::Annotations(&answer.annotations)),
+                    ),
                 };
                 reading(tool, call, &answer.pull_request, own, &content)
             }
             Answer::FunctionSource(answer) => {
-                let (id, own) = (answer.pull_request.clone(), OneFunction::of(&answer));
-                reading(tool, call, &id, own, &Content::of_function(answer))
+                let content = Content::of_function(&answer);
+                let own = OneFunction::of(&answer);
+                reading(tool, call, &answer.pull_request, own, &content)
             }
             Answer::Changed(answer) => {
                 let content = Content::of_changed(&answer);
                 let done = Done {
                     pull_request: &answer.pull_request,
-                    step: Described::of(&answer.step, true),
+                    step: Described::of(
+                        &answer.step,
+                        Some(Notes::AnnotationCount(answer.step.annotations)),
+                    ),
                     repository_content: content.text(),
                 };
                 serde_json::to_string(&done).map_err(|_| Failure::Written)
@@ -203,16 +210,37 @@ struct Described<'a> {
 struct Now<'a> {
     marker: bool,
     understood: bool,
-    /// With its flag that it was generated, and its writer's name.
-    narration: Option<&'a NarrationInStep>,
+    narration: Option<Said<'a>>,
+}
+
+/// An explanation with its flag that it was generated and its writer's name, which count for its
+/// Annotations too.
+#[derive(Serialize)]
+struct Said<'a> {
+    #[serde(flatten)]
+    narration: &'a NarrationInStep,
+    #[serde(flatten)]
+    notes: Notes<'a>,
+}
+
+/// The Annotations of a Narration, or only how many there are, where the app says no more.
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum Notes<'a> {
+    Annotations(&'a [AnnotationInStep]),
+    AnnotationCount(usize),
 }
 
 impl<'a> Described<'a> {
-    fn of(step: &'a StepState, with_now: bool) -> Self {
-        let now = with_now.then_some(Now {
+    /// With what was said and marked if the Annotations are given.
+    fn of(step: &'a StepState, notes: Option<Notes<'a>>) -> Self {
+        let now = notes.map(|notes| Now {
             marker: step.marker,
             understood: step.understood,
-            narration: step.narration.as_ref(),
+            narration: step
+                .narration
+                .as_ref()
+                .map(|narration| Said { narration, notes }),
         });
         let (number, title) = (step.number.get(), step.title.as_str());
         Self { number, title, now }
