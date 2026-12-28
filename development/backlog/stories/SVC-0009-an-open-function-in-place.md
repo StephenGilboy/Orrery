@@ -3,6 +3,7 @@ id: SVC-0009
 context: service
 epic: SVC
 title: An open Function with its places
+status: done
 type: shell
 wave: 20
 branch: story/SVC-0009-an-open-function-in-place
