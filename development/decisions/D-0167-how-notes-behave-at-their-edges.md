@@ -37,3 +37,5 @@ Adds to D-95, D-102, D-148 and D-158. Changes D-153, where after any new Narrati
 *Why:* A note is 8 to 12 rows high and some 25 are in view, so notes at the next lines would push the code away that yours is about, as at 148 to 150 of `token.ts` in #259. A Narration can come at any time and from any program, so it may not take a press or your place from you.
 
 *Way back:* All of it is in `app`, but for the rule which changes a note's lines have, `Lines::changed_in` in the Core. Nothing is stored.
+
+**Amended by D-182** (2026-12-28): a Step with notes opens at note 1 the first time you go to it, and where you left it when you come back.

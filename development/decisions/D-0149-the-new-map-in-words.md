@@ -34,3 +34,5 @@ Adds to D-138 and D-140, and changes the order in which names look for room in D
 *Way back:* The words are one module in the app, `zoom/words.rs`, and nothing is stored.
 
 **Amended by D-177** (2026-12-28): where you are goes on with the steps that you are in.
+
+**Amended by D-183** (2026-12-28): the word for a new Function whose code mostly comes from another one.
