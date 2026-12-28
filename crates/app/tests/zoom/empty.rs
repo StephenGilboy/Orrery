@@ -143,7 +143,7 @@ fn an_empty_file_says_how_many_tests_are_left_out() {
 }
 
 #[test]
-fn a_function_has_nothing_here_yet() {
+fn a_function_that_nobody_asked_about_has_nothing_here_yet() {
     let function = "function:app/src/both.rs//changes";
     assert_eq!(said(&EDITED, function), "Nothing here yet");
 }
@@ -200,7 +200,7 @@ fn it_goes_with_the_part_of_the_floor_that_is_in_view() {
     let function = "function:app/src/both.rs//changes";
     let (mut there, mut whole, mut gone) = (0, 0, 0);
     for size in [0.6, 1.0, 1.7, 4.0] {
-        for x in [-10.0, 0.0, 20.0, 50.0, 80.0, 100.0, 110.0] {
+        for x in [-10.0, 0.0, 20.0, 50.0, 80.0, 100.0, 110.0, 115.0] {
             for y in [-10.0, 0.0, 30.0, 60.0, 70.0] {
                 let on = id(function);
                 let camera = Camera { on, x, y, size };

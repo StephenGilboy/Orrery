@@ -187,7 +187,20 @@ How the map looks is in D-138 and D-147. These are its words (D-149).
 | The System without groups | `Nothing to show` |
 | A group without drawn Files | `No files drawn here`, `No files drawn here: 12 files of tests didn't change`, `No files drawn here: 3 files didn't change` or `No files drawn here: 12 files of tests and 3 other files didn't change` |
 | A File without drawn Functions | `No functions drawn here` or `No functions drawn here: 12 tests didn't change` |
-| A Function | `Nothing here yet`, until its steps are known; `The steps in this version can't be shown` if they are only known in the other one; `No steps to show here` if nothing goes in, happens or comes out (D-175) |
+| A Function | `Nothing here yet` before its steps are asked for, and then `Reading the steps`; `No steps to show here` if nothing goes in, happens or comes out (D-175) |
+| One that can't be opened | The reason in the shown version, from the table below; after `The steps in this version can't be shown` and a full stop if the other one can be |
+| One that can't be read this time | `The steps can't be read: ` and why, with the button `Try again` below the map if the Repository couldn't be read or the computer had no thread for it |
+
+Why a Function can't be opened (D-176):
+
+| Reason | Words |
+| --- | --- |
+| It isn't in its File | `Orrery can't find this function in its file` |
+| It has no body | `This function is only declared, so it has no steps` |
+| It doesn't parse | `Orrery can't make sense of this function's code` |
+| Too many steps | `This function has more than 2,000 steps, which is too many to show` |
+| Too deep | `This function has steps more than 32 deep, which is too deep to show` |
+| Too many lines of use | `The steps of this function use more than Orrery can follow` |
 
 **On the floor in a Function** (D-174) stands what goes in at the left, as slanted sheets, then the steps in rows that are read like text, and at the right a slanted sheet for what comes out. Each kind of step has a shape of its own, which can be told without its colour:
 
@@ -248,7 +261,7 @@ So `test call_rules_apply, removed, in step 2, not in this version`. The reader 
 | A dashed outline | `not in this version` |
 | More lines than are drawn | `500 of 100,000 lines shown` |
 
-So `filter step scopes = filter, removed, not in this version`. Where you are ends with `only one version can be shown, so changes aren't marked` if the other one can't. If more goes in than has a place, `500 of 65,600 inputs shown` follows, and `, and another one changed` if one of the others came, went or changed.
+So `filter step scopes = filter, removed, not in this version`. Where you are ends with `only one version can be shown, so changes aren't marked` if the other one can't. It ends with `something that isn't drawn here changed` if the Function changed and nothing that is drawn of it says so, such as a constant that is given back (D-176). If more goes in than has a place, `500 of 65,600 inputs shown` follows, and `, and another one changed` if one of the others came, went or changed.
 
 ## Going in and out on the map
 

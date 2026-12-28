@@ -439,12 +439,13 @@ impl<'a> Drawing<'a> {
         of: Option<Stands<'_>>,
         there: There,
     ) {
-        let inside = of.and_then(|of| self.insides.get(&of.thing().id));
+        let id = of.map(|of| &of.thing().id);
+        let inside = id.and_then(|id| self.insides.get(id));
         let is_empty = on.is_empty() && inside.is_none_or(|it| it.parts(self.side).is_empty());
         if is_empty && there.names > 0.0 {
             let corners = corners(0.0, 0.0, 1.0, 1.0);
             self.empty.push(Empty {
-                words: words::on_empty(of, inside, self.side),
+                words: words::on_empty(of, id.and_then(|id| self.insides.steps(id)), self.side),
                 floor: corners.map(|part| self.on_thing(lie, at, part, 0.0)).into(),
                 there: there.names,
             });

@@ -1,8 +1,10 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
 use egui::{Id, Rect, Ui, UiBuilder};
+use service::api::inside::{InsideAnswer, OpenFunctionError};
 use service::api::{PullRequestId, PullRequestState};
 use service::open::OpenWarning;
+use service::world::BlockId;
 
 use super::bar::{self, Facts};
 use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
@@ -55,6 +57,33 @@ impl Window {
         }
         self.map.go_to(state.walkthrough.marker());
         self.panes.update(state);
+    }
+
+    /// Takes what came of reading the steps of a Function. One is dropped if you went into another since, and
+    /// so are the steps in another Pull request.
+    pub(super) fn inside(
+        &mut self,
+        function: &BlockId,
+        answer: Result<InsideAnswer, OpenFunctionError>,
+    ) {
+        if !self.map.is_awaited(function) {
+            return;
+        }
+        match answer {
+            Ok(answer) if answer.pull_request == self.id => {
+                self.map.show_inside(function, &answer.function);
+            }
+            // The window is about to have the other one.
+            Ok(_) | Err(OpenFunctionError::NotOpen) => {}
+            Err(error) => self.map.say_why_not(function, error),
+        }
+    }
+
+    /// Asks for the steps of the Function that you go into, unless they are known or on their way.
+    fn ask_inside(&mut self, ask: &mut dyn AskShell) {
+        if let Some(function) = self.map.wants_inside() {
+            ask.inside(&self.id, &function);
+        }
     }
 }
 
@@ -163,6 +192,7 @@ fn show_map_and_diff(
         // The next frame goes there. It is no press on the map, so the diff stays.
         window.map.go_into(&change);
     }
+    window.ask_inside(ask);
 }
 
 /// The places of the steps, the map and the diff, from left to right.

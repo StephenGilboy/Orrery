@@ -11,11 +11,12 @@ use std::time::Duration;
 use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Theme};
 use service::socket::{Socket, path_in};
 
-use world::{Hold, World};
+use world::{Hold, Window, World};
 
 /// Threads of the wire.
 const ASIDE: &str = "aside";
 const DIFF: &str = "diff";
+const INSIDE: &str = "inside";
 const OPEN: &str = "Open a repository";
 const ROW: &str = "#12, Charge for a started week, ";
 const SHOWN: &str = "PR #12";
@@ -189,6 +190,56 @@ fn while_you_choose_a_folder_everything_else_goes_on() {
     window.until(|window| window.tells("Step 2 of 3") && window.has_diff_of(2));
     chooser.let_go();
     window.until(|window| window.rows().len() == 2);
+}
+
+/// As they are in the two Commits of the Repository.
+#[test]
+fn going_into_a_function_shows_its_steps() {
+    let world = World::opened();
+    let mut window = world.start_on_step_1();
+    window.until(|window| window.tells(SHOWN));
+    window.go_into("library Lending");
+    window.go_into("file of code");
+    window.go_into("function fee, ");
+    window.until(|window| !window.things().is_empty());
+    let removed = |step| format!("{step}, removed, not in this version");
+    assert_eq!(
+        window.things(),
+        [
+            "goes in days_late: u32".to_owned(),
+            removed("decision days_late < 7"),
+            removed("step weeks = days_late / 7"),
+            removed("step weeks * 50"),
+            "step days_late.div_ceil(7) * 50, new".to_owned(),
+            "comes out u32".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn steps_that_hang_do_not_hold_up_those_of_the_next_repository() {
+    let world = World::opened();
+    let mut window = world.start_on_step_1();
+    window.until(|window| window.tells(SHOWN));
+    let hang = Arc::<Hold>::default();
+    window.hang_on_the_next(INSIDE, hang.clone());
+    let into = |window: &mut Window| {
+        window.go_into("library Lending");
+        window.go_into("file of code");
+        window.go_into("function fee, ");
+    };
+    into(&mut window);
+    hang.wait_until_reached(1);
+    window.click("Pick another pull request");
+    window.click("Open another repository");
+    window.until(|window| !window.has_a_button("Back to #12") && window.rows().len() == 2);
+    window.type_in("#12");
+    window.press(Key::Enter);
+    window.until(|window| window.tells(SHOWN));
+    window.press(Key::Escape);
+    into(&mut window);
+    window.until(|window| !window.things().is_empty());
+    hang.let_go();
 }
 
 #[test]

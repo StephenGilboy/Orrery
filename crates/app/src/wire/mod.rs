@@ -16,6 +16,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use egui::{Context, Theme};
 use service::api::queries::{ReadError, StepDiff};
 use service::api::{Command, CommitId, Extent, PullRequestId, Service, StepNumber};
+use service::world::BlockId;
 
 use crate::panels::{Ask, AskedLines, DiffAsk};
 use crate::shell::{AskShell, Asked, NoChooser, Shell};
@@ -53,6 +54,8 @@ pub struct Wire {
     /// To the thread that takes the asks in turn.
     asks: Sender<Job>,
     diffs: Arc<Newest<DiffAsk>>,
+    /// The Function that is wanted now.
+    insides: Arc<Newest<(PullRequestId, BlockId)>>,
     choose: Arc<Choose>,
     service: Service,
     back: Back,
@@ -95,6 +98,7 @@ impl Wire {
         let wire = Self {
             asks: threads::in_turn("asks")?,
             diffs: Arc::default(),
+            insides: Arc::default(),
             choose: Arc::new(choose),
             service,
             back: Back { answers, wake },
@@ -150,9 +154,9 @@ impl Wire {
 
     fn reader(&self) -> Reader {
         let (service, back) = self.both();
-        let diffs = self.diffs.clone();
         Reader {
-            diffs,
+            diffs: self.diffs.clone(),
+            insides: self.insides.clone(),
             service,
             back,
         }
@@ -162,6 +166,7 @@ impl Wire {
 impl Drop for Wire {
     fn drop(&mut self) {
         self.diffs.close();
+        self.insides.close();
     }
 }
 
@@ -251,14 +256,21 @@ impl AskShell for Wire {
         self.ask(move || service.call_off());
     }
 
+    fn inside(&mut self, of: &PullRequestId, function: &BlockId) {
+        self.insides.put((of.clone(), function.clone()));
+    }
+
     fn wants_less_motion(&self) -> bool {
         zoom::wants_less_motion()
     }
 }
 
-/// Reads the diffs, one at a time, because one can take hundreds of megabytes (D-94).
+/// Reads the diffs, one at a time, because one can take hundreds of megabytes (D-94), and beside
+/// them what is inside Functions, one at a time too, because one can take ten seconds (D-176).
+#[derive(Clone)]
 struct Reader {
     diffs: Arc<Newest<DiffAsk>>,
+    insides: Arc<Newest<(PullRequestId, BlockId)>>,
     service: Service,
     back: Back,
 }
@@ -266,9 +278,21 @@ struct Reader {
 impl Reader {
     /// Reads from now on, in place of the one before.
     fn start(self) -> io::Result<()> {
+        let reader = self.clone();
         threads::start("diff", move || {
-            self.diffs.take_each(|wanted| self.read(wanted));
+            reader.diffs.take_each(|wanted| reader.read(wanted));
+        })?;
+        threads::start("inside", move || {
+            self.insides
+                .take_each(|(of, function)| self.open(of, function));
         })
+    }
+
+    /// Reads what is inside this Function.
+    fn open(&self, of: PullRequestId, function: BlockId) {
+        let answer = self.service.inside(&function);
+        self.back
+            .give(move |shell, _| shell.inside(&of, &function, answer));
     }
 
     fn read(&self, wanted: DiffAsk) {
@@ -369,6 +393,51 @@ mod tests {
 
     fn step(number: u32) -> StepNumber {
         StepNumber::new(number).unwrap()
+    }
+
+    /// While one is read, only the newest of those that were asked for since waits.
+    #[test]
+    fn functions_are_read_one_at_a_time() {
+        quiet("orrery-wire9", |mut wire, _, id, _| {
+            let (told, tells) = channel();
+            let (let_go, held) = channel::<()>();
+            let insides = wire.insides.clone();
+            // In place of the thread that has the service.
+            threads::start("test", move || {
+                insides.take_each(|(of, function)| {
+                    told.send((of, function)).unwrap();
+                    let _ = held.recv();
+                });
+            })
+            .unwrap();
+            let function = |number| BlockId::parse(&format!("function:a.rs//f{number}")).unwrap();
+            // Until it has the turn, the one with the service answers.
+            let first = loop {
+                wire.inside(id, &function(0));
+                if let Ok(first) = tells.recv_timeout(Duration::from_millis(50)) {
+                    break first;
+                }
+            };
+            assert_eq!(first, (id.clone(), function(0)));
+            for number in 1..=9 {
+                wire.inside(id, &function(number));
+            }
+            assert!(tells.recv_timeout(Duration::from_millis(50)).is_err());
+            drop(let_go);
+            assert_eq!(
+                tells.recv_timeout(LIMIT).unwrap(),
+                (id.clone(), function(9))
+            );
+            assert!(tells.recv_timeout(Duration::from_millis(50)).is_err());
+        });
+    }
+
+    #[test]
+    fn a_function_that_is_asked_for_is_answered() {
+        quiet("orrery-wire10", |mut wire, _, id, _| {
+            wire.inside(id, &BlockId::parse("function:a.rs//f").unwrap());
+            drop(wire.answers.recv_timeout(LIMIT).unwrap());
+        });
     }
 
     #[test]
@@ -536,14 +605,21 @@ mod tests {
     #[test]
     fn its_threads_end_with_it() {
         quiet("orrery-wire3", |wire, _, _, _| {
-            // The thread for the diffs has the one, that for the asks the other.
+            // The thread for the diffs has the one, that for the insides another, and that for the
+            // asks the last.
             let diffs = Arc::downgrade(&wire.diffs);
+            let insides = Arc::downgrade(&wire.insides);
             let mark = Arc::<Mutex<()>>::default();
             let asks = Arc::downgrade(&mark);
             wire.ask(move || drop(mark));
             drop(wire);
             let since = Instant::now();
-            while diffs.upgrade().is_some() || asks.upgrade().is_some() {
+            while [
+                diffs.strong_count(),
+                insides.strong_count(),
+                asks.strong_count(),
+            ] != [0; 3]
+            {
                 assert!(since.elapsed() < LIMIT);
                 thread::yield_now();
             }

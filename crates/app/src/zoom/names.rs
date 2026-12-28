@@ -42,8 +42,9 @@ const BESIDE_AREA: f64 = 14.0;
 const ROWS_OF_SELECTED: usize = 6;
 const BESIDE_SELECTED: f32 = 24.0;
 const GROUND: Vec2 = Vec2::new(6.0, 4.0);
-/// How wide a row on an empty floor may be, as a part of what is in the pane of that floor.
-const ROW_ON_EMPTY: f32 = 0.9;
+/// How wide a row on an empty floor may be, as a part of what is in the pane of that floor. The floor
+/// slants, so a long line can have room in narrower rows only.
+const ROWS_ON_EMPTY: [f32; 3] = [0.9, 0.75, 0.6];
 /// How much of a name is looked at.
 pub(super) const LETTERS: usize = 1_000;
 
@@ -424,8 +425,11 @@ fn on_empty(ui: &Ui, it: &Empty, room: &mut Room<'_>) -> Option<Piece> {
     let seen: Vec<_> = seen.into_iter().map(rounded).collect();
     let around = Rect::from_points(&seen);
     let colour = look::ON_MAP.gamma_multiply(it.there as f32);
-    SIZES.into_iter().find_map(|size| {
-        let width = ROW_ON_EMPTY * around.width();
+    let mut tries = ROWS_ON_EMPTY.into_iter().flat_map(|part| {
+        let width = part * around.width();
+        SIZES.map(|size| (size, width))
+    });
+    tries.find_map(|(size, width)| {
         let mut job = LayoutJob::simple(it.words.clone(), look::text(size), colour, width);
         job.halign = Align::Center;
         let galley = ui.painter().layout_job(job.clone());

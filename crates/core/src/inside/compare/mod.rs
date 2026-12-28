@@ -9,7 +9,7 @@ mod uses;
 use std::mem;
 
 use super::{Call, CodeText, Input, Inside};
-use crate::world::Presence;
+use crate::world::{Changed, Function, Presence};
 use uses::Listed;
 
 pub use sides::{Change, Compared, Sides};
@@ -67,14 +67,38 @@ pub fn compare(function: Sides<Inside>) -> ComparedInside {
 }
 
 impl ComparedInside {
+    /// Whether this Function changed and nothing that is drawn of it says so (D-176): no sheet, step,
+    /// way or line differs, but a left-out call or something else in its text does, or the World
+    /// says that its code changed. The World doesn't say it of a test, so there any change counts.
+    /// One that only one Commit has hides nothing.
+    pub fn hides_a_change(&self, function: &Function) -> bool {
+        let is_changed = match function.thing.changed {
+            Changed::Nothing => false,
+            Changed::NotCode => function.is_test,
+            Changed::Code => true,
+        };
+        function.thing.presence == Presence::InBoth
+            && !self.draws_a_difference()
+            && (is_changed || self.something_else || self.leaves_out_a_difference())
+    }
+
     /// Whether a sheet, a step, a way, a line or a left-out call differs.
     fn shows_a_difference(&self) -> bool {
+        self.draws_a_difference() || self.leaves_out_a_difference()
+    }
+
+    /// Whether only one Commit has some left-out call.
+    fn leaves_out_a_difference(&self) -> bool {
+        let mut left_out = self.left_out.iter();
+        left_out.any(|call| !matches!(call, Sides::Both { .. }))
+    }
+
+    /// Whether a sheet, a step, a way or a line differs.
+    fn draws_a_difference(&self) -> bool {
         let inputs = self.takes.iter().map(Compared::change);
         let sheets = inputs.chain(self.gives.iter().map(Compared::change));
-        let mut left_out = self.left_out.iter();
         sheets.into_iter().any(|change| change != Change::Same)
             || self.steps.iter().any(ComparedStep::differs)
             || self.uses.iter().any(|it| it.presence != Presence::InBoth)
-            || left_out.any(|call| !matches!(call, Sides::Both { .. }))
     }
 }
