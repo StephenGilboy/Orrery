@@ -9,6 +9,20 @@ pub struct InnerNumber(NonZeroU32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InputNumber(NonZeroU32);
 
+/// The number of a step in the list of two Commits, counted from 1 through all its levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ListedStep(NonZeroU32);
+
+impl ListedStep {
+    /// That of the first step.
+    pub(super) const FIRST: Self = Self(NonZeroU32::MIN);
+
+    /// That of the step behind it.
+    pub(super) fn next(self) -> Self {
+        Self(self.0.saturating_add(1))
+    }
+}
+
 macro_rules! counted_from_one {
     ($($number:ident)*) => {$(
         impl $number {
@@ -31,7 +45,7 @@ macro_rules! counted_from_one {
     )*};
 }
 
-counted_from_one!(InnerNumber InputNumber);
+counted_from_one!(InnerNumber InputNumber ListedStep);
 
 /// Where a value that a step uses comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
