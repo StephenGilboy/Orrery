@@ -10,7 +10,7 @@ use super::hand::{Hand, wheel};
 use super::in_and_out::{calls, claims};
 use super::inside::{claims_of_565, corners_from, from, in_row, made, opened, same, takes, whole};
 use super::insides::generated_lines;
-use super::uses::{CHECKED, NEW, ONCE, middle, parts};
+use super::uses::{CHECKED, FILTER, NEW, ONCE, middle, parts};
 use super::*;
 
 fn on_claims() -> Hand {
@@ -52,11 +52,26 @@ fn selected(hand: &Hand) -> Option<usize> {
     selected_of(hand, &parts())
 }
 
+/// Selects this part of the floor you are in front of: with a click, or by going into it and out.
+pub fn selects(hand: &mut Hand, part: Place) {
+    hand.clicks(middle(part));
+    if hand.zoom.is_moving() {
+        hand.arrives();
+        hand.types(Key::Escape);
+        hand.arrives();
+    }
+}
+
 #[test]
-fn a_click_selects_each_part_and_one_beside_them_none() {
+fn a_click_selects_each_part_without_a_floor_and_one_beside_them_none() {
     let mut hand = on_claims();
     assert_eq!(selected(&hand), None);
-    for (number, part) in parts().into_iter().enumerate() {
+    // What has a floor is gone into.
+    let selectable = parts()
+        .into_iter()
+        .enumerate()
+        .filter(|(number, _)| *number != FILTER);
+    for (number, part) in selectable {
         let before = hand.zoom.camera().clone();
         assert_eq!(hand.clicks_alone(middle(part)), Pressed::default());
         assert_eq!(selected(&hand), Some(number));
@@ -147,7 +162,7 @@ fn beside_each_other() -> Hand {
     };
     let mut zoom = zoom(&EDITED, camera, Side::Head);
     for function in BESIDE {
-        zoom.show_inside(&id(function), &OpenedFunction::Whole(claims_of_565()));
+        zoom.show_inside(read(&id(function), &OpenedFunction::Whole(claims_of_565())));
     }
     Hand::on(zoom, PANE)
 }
@@ -248,7 +263,7 @@ fn the_narrowest_part_can_fill_the_pane() {
     let size = |inside: Option<&OpenedFunction>| {
         let mut zoom = zoom(&OF_565, on(&claims()), Side::Head);
         if let Some(inside) = inside {
-            zoom.show_inside(&id(&claims()), inside);
+            zoom.show_inside(read(&id(&claims()), inside));
         }
         let mut hand = Hand::on(zoom, PANE);
         for _ in 0..20 {
@@ -345,18 +360,18 @@ fn a_part_that_cannot_be_seen_any_more_is_not_selected() {
         .take(others.len())
         .collect();
     let mut hand = on_cube(&both, Side::Head);
-    hand.zoom.show_inside(&functions[0], &both);
+    hand.zoom.show_inside(read(&functions[0], &both));
     assert!(is_selected(&mut hand));
-    hand.zoom.show_inside(&functions[1], &both);
-    // Nothing is on this floor any more, and on that of the File the words are for nobody inside.
     hand.zoom.look_from(on(&calls()));
+    hand.zoom.show_inside(read(&functions[1], &both));
+    // On the floor of the File the words are for nobody inside.
     hand.waits();
     assert_eq!(hand.types(Key::Space), Pressed::default());
     hand.zoom.look_from(on(&claims()));
-    hand.zoom.show_inside(&id(&claims()), &both);
+    hand.zoom.show_inside(read(&id(&claims()), &both));
     assert!(!is_selected(&mut hand));
     let mut hand = on_cube(&both, Side::Head);
-    hand.zoom.show_inside(&id(&claims()), &both);
+    hand.zoom.show_inside(read(&id(&claims()), &both));
     assert!(!is_selected(&mut hand));
 }
 
@@ -383,7 +398,7 @@ fn a_click_while_an_answer_comes_selects_nothing_of_the_old_one() {
     assert_eq!(clicked(&|_| {}), Some(0));
     let anew = in_part(two);
     assert_eq!(
-        clicked(&|zoom| zoom.show_inside(&id(&claims()), &anew)),
+        clicked(&|zoom| zoom.show_inside(read(&id(&claims()), &anew))),
         None
     );
     assert_eq!(clicked(&|zoom| zoom.show_side(Side::Base)), None);
@@ -398,6 +413,6 @@ fn a_function_stays_selected_when_the_other_version_or_an_answer_comes() {
     hand.types(Key::B);
     assert_eq!(hand.zoom.selected(), Some(&id(&claims())));
     let opened = OpenedFunction::Whole(claims_of_565());
-    hand.zoom.show_inside(&id(&claims()), &opened);
+    hand.zoom.show_inside(read(&id(&claims()), &opened));
     assert_eq!(hand.zoom.selected(), Some(&id(&claims())));
 }

@@ -2,13 +2,14 @@
 
 use std::sync::Arc;
 
+use app::zoom::ReadInside;
 use core_rules::inside::{
     CodeText, InnerNumber, InnerStep, Inside, InsideParts, NotOpened, Sides, Symbol, compare,
     place_inside,
 };
 use core_rules::model::{LineNumber, LineRange};
 use egui::Key;
-use service::api::inside::{InsideAnswer, InsideInPlace, OpenFunctionError, OpenedFunction};
+use service::api::inside::{InsideInPlace, OpenFunctionError, OpenedFunction};
 use service::api::{PullRequestId, RepoError};
 use service::world::BlockId;
 
@@ -80,10 +81,8 @@ impl Window {
         name: &str,
         answer: Result<OpenedFunction, OpenFunctionError>,
     ) {
-        let answer = answer.map(|function| InsideAnswer {
-            pull_request: of.clone(),
-            function: Arc::new(function),
-        });
+        let read = |opened| ReadInside::of(function(name), Arc::new(opened));
+        let answer = answer.map(|opened| (of.clone(), read(opened)));
         self.answer(|shell, _| shell.inside(of, &function(name), answer));
     }
 }
@@ -167,10 +166,8 @@ fn an_answer_of_another_pull_request_is_dropped() {
         Err(OpenFunctionError::NoThread),
     );
     assert!(window.draws(READING));
-    let answer = Ok(InsideAnswer {
-        pull_request: other,
-        function: Arc::new(a_step("late")),
-    });
+    let late = Arc::new(a_step("late"));
+    let answer = Ok((other, ReadInside::of(function("claims_for_routed"), late)));
     window.answer(|shell, _| shell.inside(&of, &function("claims_for_routed"), answer));
     assert!(window.draws(READING));
     window.inside(&of, "claims_for_routed", Err(OpenFunctionError::NotOpen));

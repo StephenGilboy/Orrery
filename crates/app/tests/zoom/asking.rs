@@ -46,7 +46,7 @@ fn a_function_is_asked_for_once_when_you_set_off_to_it() {
     assert!(hand.zoom.is_awaited(&id(&claims())));
     hand.arrives();
     assert_eq!(hand.zoom.wants_inside(), None);
-    hand.zoom.show_inside(&id(&claims()), &with_a_step());
+    hand.zoom.show_inside(read(&id(&claims()), &with_a_step()));
     assert_eq!(hand.zoom.wants_inside(), None);
     assert!(!hand.zoom.is_awaited(&id(&claims())));
 }
@@ -101,7 +101,8 @@ fn the_floor_says_that_the_steps_are_read_until_they_are_there() {
     let line = empty::lines(hand.shapes());
     assert_eq!(line.len(), 1);
     assert_eq!(line[0].text, READING);
-    hand.zoom.show_inside(&function("changes"), &with_a_step());
+    hand.zoom
+        .show_inside(read(&function("changes"), &with_a_step()));
     hand.waits();
     assert!(empty::lines(hand.shapes()).is_empty());
     assert_eq!(texts(awaiting("changes"))[1..], [READING]);
@@ -129,7 +130,7 @@ fn only_the_last_function_is_waited_for() {
     zoom.look_from(on(&function("changes").to_string()));
     assert_eq!(zoom.wants_inside(), Some(function("changes")));
     // So it does if it is known already.
-    zoom.show_inside(&function("changes"), &with_a_step());
+    zoom.show_inside(read(&function("changes"), &with_a_step()));
     zoom.look_from(on(&function("stays").to_string()));
     assert_eq!(zoom.wants_inside(), Some(function("stays")));
     zoom.look_from(on(&function("changes").to_string()));
@@ -142,13 +143,13 @@ fn only_the_last_function_is_waited_for() {
 fn the_last_two_functions_are_there_at_once_and_a_third_is_asked_for() {
     let refused = OpenedFunction::Refused(Sides::Head(NotOpened::NoBody));
     let mut zoom = awaiting("changes");
-    zoom.show_inside(&function("changes"), &refused);
+    zoom.show_inside(read(&function("changes"), &refused));
     let mut goes = |name: &str, is_asked: bool| {
         zoom.look_from(on(&function(name).to_string()));
         let wanted = zoom.wants_inside();
         assert_eq!(wanted, is_asked.then(|| function(name)), "{name}");
         if is_asked {
-            zoom.show_inside(&function(name), &with_a_step());
+            zoom.show_inside(read(&function(name), &with_a_step()));
         }
     };
     goes("comes", true);
@@ -192,7 +193,7 @@ fn said(opened: &OpenedFunction, side: Side) -> [String; 2] {
     let shown = || {
         let mut zoom = awaiting("changes");
         zoom.show_side(side);
-        zoom.show_inside(&function("changes"), opened);
+        zoom.show_inside(read(&function("changes"), opened));
         zoom
     };
     let drawn = words_on(shown());
@@ -244,7 +245,7 @@ fn the_longest_reason_has_room_on_the_floor() {
     };
     for width in [580.0, 387.0] {
         let mut zoom = awaiting("changes");
-        zoom.show_inside(&function("changes"), &in_part);
+        zoom.show_inside(read(&function("changes"), &in_part));
         let shapes = shapes(&mut zoom, vec2(width, 600.0));
         assert_eq!(empty::lines(&shapes).len(), 1, "{width}");
     }
@@ -282,6 +283,21 @@ fn what_failed_can_be_tried_again_where_that_can_help() {
     }
 }
 
+/// Presses the button of this name below the map, and gives what the window hears.
+fn presses(zoom: &mut Zoom, name: &str) -> Vec<BlockId> {
+    use egui_kittest::kittest::Queryable;
+    let mut heard = vec![];
+    let mut harness = Harness::builder()
+        .with_size(SIZE)
+        .with_context_setup(|context| context.set_fonts(look::fonts()))
+        .build_ui(|ui| heard.extend(zoom.show_below(ui, &BTreeSet::new())));
+    harness.run();
+    harness.get_by_label(name).click();
+    harness.run();
+    drop(harness);
+    heard
+}
+
 /// In place of the way to its Step, which isn't what you press then.
 #[test]
 fn trying_again_asks_again_and_goes_nowhere() {
@@ -290,23 +306,9 @@ fn trying_again_asks_again_and_goes_nowhere() {
     zoom.go_to(other);
     zoom.say_why_not(&function("changes"), OpenFunctionError::NoThread);
     assert_eq!(below(&mut zoom, SIZE).button.as_deref(), Some("Try again"));
-    let mut harness = Harness::builder()
-        .with_size(SIZE)
-        .with_context_setup(|context| context.set_fonts(look::fonts()))
-        .build_ui_state(
-            |ui, (zoom, gone): &mut (Zoom, Vec<BlockId>)| {
-                gone.extend(zoom.show_below(ui, &BTreeSet::new()));
-            },
-            (zoom, vec![]),
-        );
-    harness.run();
-    use egui_kittest::kittest::Queryable;
-    harness.get_by_label("Try again").click();
-    harness.run();
-    let (zoom, gone) = harness.state_mut();
-    assert_eq!(*gone, []);
+    assert_eq!(presses(&mut zoom, "Try again"), []);
     assert_eq!(zoom.wants_inside(), Some(function("changes")));
-    zoom.show_inside(&function("changes"), &with_a_step());
+    zoom.show_inside(read(&function("changes"), &with_a_step()));
     assert_eq!(zoom.wants_inside(), None);
 }
 
@@ -332,9 +334,37 @@ fn outside_the_function_there_is_nothing_to_try_again() {
     assert_eq!(hand.zoom.wants_inside(), None);
     hand.arrives();
     assert_eq!(button(&mut hand).as_deref(), Some("Try again"));
-    // Also while something else is selected.
-    hand.zoom.select(Some(id("file:app/src/both.rs")));
-    assert_eq!(button(&mut hand).as_deref(), Some("Try again"));
+    // Also while something else is selected, and it asks for the one whose floor you see.
+    let file = id("file:app/src/both.rs");
+    hand.zoom.select(Some(file.clone()));
+    assert_eq!(presses(&mut hand.zoom, "Try again"), []);
+    assert_eq!(hand.zoom.wants_inside(), Some(function("changes")));
+    assert_eq!(hand.zoom.selected(), Some(&file));
+}
+
+/// Where the reason stands on the floor, there is the button: on the way there, and as soon as the
+/// floor begins to open under a wheel.
+#[test]
+fn it_can_be_tried_again_from_when_the_floor_begins_to_open() {
+    let mut zoom = awaiting("changes");
+    zoom.say_why_not(&function("changes"), OpenFunctionError::NoThread);
+    let mut hand = Hand::on(zoom, PANE);
+    let file = id("file:app/src/both.rs");
+    hand.zoom.go_into(&file);
+    hand.arrives();
+    hand.zoom.go_into(&function("changes"));
+    hand.waits();
+    assert!(hand.zoom.is_moving());
+    let button = |zoom: &mut Zoom| below(zoom, SIZE).button;
+    assert_eq!(button(&mut hand.zoom).as_deref(), Some("Try again"));
+    for (size, can) in [(0.33, false), (0.35, true), (0.53, true), (1.0, true)] {
+        hand.zoom.look_from(Camera {
+            size,
+            ..on("function:app/src/both.rs//changes")
+        });
+        let is_there = button(&mut hand.zoom).as_deref() == Some("Try again");
+        assert_eq!(is_there, can, "{size}");
+    }
 }
 
 // Acceptance 6.
@@ -345,7 +375,7 @@ const HIDDEN: &str = ", something that isn't drawn here changed";
 fn told_with(name: &str, inside: &OpenedFunction) -> [String; 2] {
     let shown = || {
         let mut zoom = awaiting(name);
-        zoom.show_inside(&function(name), inside);
+        zoom.show_inside(read(&function(name), inside));
         zoom
     };
     let way = texts(shown()).remove(0);

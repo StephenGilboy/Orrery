@@ -203,7 +203,13 @@ fn it_goes_with_the_part_of_the_floor_that_is_in_view() {
         for x in [-10.0, 0.0, 20.0, 50.0, 80.0, 100.0, 110.0, 115.0] {
             for y in [-10.0, 0.0, 30.0, 60.0, 70.0] {
                 let on = id(function);
-                let camera = Camera { on, x, y, size };
+                let camera = Camera {
+                    on,
+                    x,
+                    y,
+                    size,
+                    step: None,
+                };
                 let shapes = shapes(&mut zoom(&EDITED, camera.clone(), Side::Head), PANE);
                 let floor = floor(&EDITED, &camera, function, PANE);
                 let lines = lines(&shapes);
@@ -263,6 +269,7 @@ fn it_keeps_off_the_pin() {
                 x: -60.0,
                 y,
                 size,
+                step: None,
             };
             let pane = vec2(580.0, 300.0);
             let floor = floor(&EDITED, &camera, function, pane);
@@ -411,6 +418,7 @@ fn it_comes_before_the_names_of_others() {
             x: 50.0,
             y,
             size: 0.62,
+            step: None,
         };
         let shapes = shapes(&mut zoom(&world, camera, Side::Head), PANE);
         let mut names = names::rows(&shapes);
