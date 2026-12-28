@@ -162,8 +162,8 @@ impl Grammar for Rust {
                 match (field("left"), signs.next(), field("right")) {
                     (Some(left), Some(sign), Some(right)) => Form::Assign {
                         left,
-                        sign: sign.end_byte(),
-                        right,
+                        name: left.start_byte()..sign.end_byte(),
+                        right: Some(right),
                         binds: sign.kind() == "=",
                     },
                     _ => Form::Parts,

@@ -27,8 +27,16 @@ pub(super) enum Purpose {
     Unused,
     /// It is bound, assigned, given back or all that a closure does.
     Value,
+    /// It is thrown. All else is as for a value.
+    Thrown,
     /// Anything else, such as what a call is given.
     Part,
+}
+
+impl Purpose {
+    fn is_value(self) -> bool {
+        matches!(self, Self::Value | Self::Thrown)
+    }
 }
 
 /// Where in the Function something is read.
@@ -80,7 +88,8 @@ pub(super) enum Name {
 pub(super) struct Found {
     pub(super) symbol: Symbol,
     pub(super) name: Name,
-    pub(super) bound_to: Option<Range<usize>>,
+    /// The names that its value gets, the first one first.
+    pub(super) bound_to: Vec<Range<usize>>,
     /// The part of the File that is its own text.
     pub(super) region: usize,
     pub(super) calls: Vec<ChainCall>,
@@ -114,7 +123,7 @@ pub(super) enum Task<'t> {
     Assign {
         node: Node<'t>,
         left: Node<'t>,
-        sign: usize,
+        name: Range<usize>,
         binds: bool,
         context: Context,
     },
@@ -195,28 +204,33 @@ impl<'t, G: Grammar> Rule<'t, G> {
             }
             Task::Bind(pattern) => {
                 if let Some(step) = self.value.take() {
-                    self.steps[step].bound_to = Some(pattern.byte_range());
+                    self.steps[step].bound_to.push(pattern.byte_range());
                 }
             }
             Task::Assign {
                 node,
                 left,
-                sign,
+                name,
                 binds,
                 context,
             } => {
-                self.tasks.push(Task::GivenBy(None));
+                let is_value = self.grammar.is_assignment_a_value();
+                if !is_value {
+                    self.tasks.push(Task::GivenBy(None));
+                }
                 match self.value.filter(|_| binds) {
-                    Some(step) => self.steps[step].bound_to = Some(left.byte_range()),
+                    Some(step) => self.steps[step].bound_to.push(left.byte_range()),
                     None => {
-                        let name = Name::Written(left.start_byte()..sign);
+                        let name = Name::Written(name);
                         let region = self.region(node.byte_range());
                         let step = self.step(Symbol::Cube, name, region, context.level)?;
                         self.tasks.push(Task::Put(step, context.out));
                     }
                 }
-                let left_context = context.alone(Purpose::Part);
-                self.tasks.push(Task::Read(left, left, left_context));
+                if !is_value {
+                    let context = context.alone(Purpose::Part);
+                    self.tasks.push(Task::Read(left, left, context));
+                }
             }
             Task::CloseClosure {
                 whole,
@@ -243,7 +257,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
         let has_index = is_around
             && match form {
                 Form::Closure { .. } => true,
-                Form::Operator => context.purpose == Purpose::Value,
+                Form::Operator => context.purpose.is_value(),
                 Form::Macro { .. } => context.purpose != Purpose::Part,
                 _ => false,
             };
@@ -280,24 +294,41 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.apart(pattern);
                 written_type.into_iter().for_each(|it| self.apart(it));
             }
+            Form::Assign { .. } | Form::Sequence
+                if context.holder.is_some() && self.grammar.is_assignment_a_value() =>
+            {
+                self.read_parts(node, context);
+            }
+            Form::Sequence => {
+                let mut statements: Vec<_> =
+                    parts(node).into_iter().map(Statement::ended).collect();
+                let end = statements.pop().map(|last| last.node);
+                self.block(statements, end, context);
+            }
             Form::Assign {
                 left,
-                sign,
+                name,
                 right,
                 binds,
             } => {
                 self.tasks.push(Task::Assign {
                     node,
                     left,
-                    sign,
+                    name,
                     binds,
                     context,
                 });
-                let purpose = if binds { Purpose::Value } else { Purpose::Part };
-                let context = context.alone(purpose);
-                self.tasks.push(Task::Read(right, right, context));
+                if let Some(right) = right {
+                    let purpose = if binds { Purpose::Value } else { Purpose::Part };
+                    let context = context.alone(purpose);
+                    self.tasks.push(Task::Read(right, right, context));
+                }
+                if self.grammar.is_assignment_a_value() {
+                    let context = context.alone(Purpose::Part);
+                    self.tasks.push(Task::Read(left, left, context));
+                }
             }
-            Form::Operator if context.purpose == Purpose::Value => {
+            Form::Operator if context.purpose.is_value() => {
                 let region = self.region(whole.byte_range());
                 let name = Name::Written(whole.byte_range());
                 let step = self.step(Symbol::Cube, name, region, context.level)?;
@@ -337,6 +368,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     };
                     self.tasks.push(Task::Read(value, value, context));
                 }
+            }
+            Form::Throw(value) => {
+                let context = context.alone(Purpose::Thrown);
+                self.tasks.push(Task::Read(value, value, context));
             }
             Form::Decide {
                 asks,
@@ -551,7 +586,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
         self.steps.push(Found {
             symbol,
             name,
-            bound_to: None,
+            bound_to: vec![],
             region,
             calls: vec![],
             ways: vec![],

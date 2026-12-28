@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::mem::take;
+use std::ops::Range;
 
 use core_rules::inside::{
     Call, CodeText, Column, InnerNumber, InnerStep, Input, Inside, InsideError, InsideParts,
@@ -108,13 +109,12 @@ impl Writer<'_> {
                 steps: of(way.steps, &mut done),
             });
             let ways = ways.collect();
-            let bound_to = found.bound_to.as_ref();
             let calls = found.calls.iter().map(|call| self.call(call));
             done[at] = Some(InnerStep {
                 number: InnerNumber::new(u32::try_from(place + 1).ok()?)?,
                 symbol: found.symbol,
                 name: self.name(&found.name),
-                bound_to: bound_to.map(|name| self.tokens.written(name)),
+                bound_to: self.bound_to(&found.bound_to),
                 text: region.text.clone(),
                 lines: lines(region.rows.0, region.rows.1)?,
                 may_leave: region.may_leave,
@@ -125,6 +125,20 @@ impl Writer<'_> {
             });
         }
         Some(of(0, &mut done))
+    }
+
+    /// The names that a value gets, as in `a = b = f()`: the last one that it gets comes first.
+    fn bound_to(&self, names: &[Range<usize>]) -> Option<CodeText> {
+        match names {
+            [] => None,
+            [name] => Some(self.tokens.written(name)),
+            names => {
+                let names = names.iter().rev().map(|name| self.tokens.written(name));
+                let names: Vec<_> = names.collect();
+                let names: Vec<_> = names.iter().map(CodeText::as_str).collect();
+                Some(CodeText::new(&names.join(" = ")))
+            }
+        }
     }
 
     fn name(&self, name: &Name) -> CodeText {

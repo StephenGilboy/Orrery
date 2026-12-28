@@ -215,12 +215,12 @@ impl Grammar for TypeScript<'_> {
                 }
             }
             "statement_block" => Form::Block {
-                statements: parts(node).into_iter().map(statement).collect(),
+                statements: parts(node).into_iter().map(Statement::ended).collect(),
                 end: None,
             },
             // It has a `;`, whether one is written or not.
             "expression_statement" => Form::Block {
-                statements: parts(node).into_iter().map(statement).collect(),
+                statements: parts(node).into_iter().map(Statement::ended).collect(),
                 end: None,
             },
             "variable_declarator" => match field("name") {
@@ -231,6 +231,33 @@ impl Grammar for TypeScript<'_> {
                     otherwise: None,
                 },
                 None => Form::Parts,
+            },
+            "assignment_expression" | "augmented_assignment_expression" => {
+                let mut cursor = node.walk();
+                let mut signs = node.children(&mut cursor).filter(|part| !part.is_named());
+                match (field("left"), signs.next(), field("right")) {
+                    (Some(pattern), Some(sign), value) if sign.kind() == "using" => Form::Bind {
+                        pattern,
+                        written_type: None,
+                        value,
+                        otherwise: None,
+                    },
+                    (Some(left), Some(sign), right) => Form::Assign {
+                        left,
+                        name: left.start_byte()..sign.end_byte(),
+                        right,
+                        binds: sign.kind() == "=",
+                    },
+                    _ => Form::Parts,
+                }
+            }
+            "update_expression" => changed(node),
+            "unary_expression" if is_delete(node) => changed(node),
+            "binary_expression" => Form::Operator,
+            "sequence_expression" => Form::Sequence,
+            "throw_statement" => match parts(node)[..] {
+                [value] => Form::Throw(value),
+                _ => Form::Parts,
             },
             "return_statement" | "yield_expression" => {
                 Form::GiveBack(parts(node).into_iter().next())
@@ -266,7 +293,7 @@ impl Grammar for TypeScript<'_> {
             }
             "await_expression" => return Some(Link::Await { on: first()? }),
             "member_expression" => field("object")?,
-            "unary_expression" => field("argument")?,
+            "unary_expression" if !is_delete(node) => field("argument")?,
             "type_assertion" => parts(node).pop()?,
             "parenthesized_expression"
             | "non_null_expression"
@@ -283,6 +310,10 @@ impl Grammar for TypeScript<'_> {
 
     fn is_self(&self, node: Node) -> bool {
         matches!(without_signs(node).kind(), "this" | "super")
+    }
+
+    fn is_assignment_a_value(&self) -> bool {
+        true
     }
 
     fn on_a_value(&self, name: &str) -> OnAValue {
@@ -341,11 +372,22 @@ impl Grammar for TypeScript<'_> {
     }
 }
 
-fn statement(node: Node) -> Statement {
-    Statement {
-        node,
-        is_ended: true,
+/// `i++`, `--i` or `delete a[b]`: it changes what it stands at.
+fn changed(node: Node) -> Form {
+    match node.child_by_field_name("argument") {
+        Some(left) => Form::Assign {
+            left,
+            name: node.byte_range(),
+            right: None,
+            binds: false,
+        },
+        None => Form::Parts,
     }
+}
+
+fn is_delete(node: Node) -> bool {
+    let sign = node.child_by_field_name("operator");
+    sign.is_some_and(|sign| sign.kind() == "delete")
 }
 
 /// What a `!` stands around.
@@ -400,7 +442,7 @@ fn is_type(kind: &str) -> bool {
         )
 }
 
-/// What doesn't run with the Function: items.
+/// What doesn't run with the Function: items and patterns.
 fn is_apart(kind: &str) -> bool {
     matches!(
         kind,
@@ -410,5 +452,7 @@ fn is_apart(kind: &str) -> bool {
             | "enum_declaration"
             | "internal_module"
             | "module"
+            | "array_pattern"
+            | "object_pattern"
     )
 }
