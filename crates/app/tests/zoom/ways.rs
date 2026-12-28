@@ -153,7 +153,7 @@ fn a_band_says_its_answer_and_whether_it_leaves_or_is_empty() {
             said(on_ways(&opened, side), 4),
             [
                 "yes|ends the|call",
-                "no|empty",
+                "no|no steps",
                 "maybe",
                 "never|ends the call"
             ]
@@ -162,7 +162,7 @@ fn a_band_says_its_answer_and_whether_it_leaves_or_is_empty() {
             heard(on_ways(&opened, side)),
             [
                 "way yes, ends the call",
-                "way no, empty",
+                "way no, no steps",
                 "way maybe",
                 "way never, ends the call"
             ]
@@ -516,7 +516,7 @@ fn a_reader_hears_each_band_before_its_parts_and_the_arrows_pass_over_it() {
         [
             ("first, before it decides", 0),
             ("way yes, ends the call", 1),
-            ("way no, empty", 3),
+            ("way no, no steps", 3),
             ("way maybe", 3),
         ]
     );
@@ -640,7 +640,7 @@ fn the_design_page_has_the_words_of_the_bands() {
         "`ends the call`",
         "`now ends the call`",
         "`no longer ends the call`",
-        "`empty`",
+        "`no steps`",
         "`3 more`",
         "`something in them changed`",
         "`way yes, ends the call`",
@@ -687,7 +687,7 @@ fn a_way_says_what_it_leaves() {
             (
                 None,
                 it,
-                "empty, changed".to_owned(),
+                "no steps, changed".to_owned(),
                 format!("now {words}, changed"),
             ),
         ] {
@@ -826,13 +826,13 @@ fn nothing_far_away_is_drawn_deep_in_bands() {
     }
 }
 
-/// The first ways are empty, and the only step is on one that has no band of its own.
+/// The first ways have no steps, and the only step is on one that has no band of its own.
 #[test]
 fn bands_without_a_step_still_say_what_they_are_for() {
     let mut ways: Vec<_> = (1..=8).map(|_| way("no", None, vec![])).collect();
     ways.push(way("yes", None, vec![cube("does")]));
     let opened = same(with_ways(vec![], ways));
-    let mut expected = vec!["way no, empty"; 7];
+    let mut expected = vec!["way no, no steps"; 7];
     expected.push("2 more ways");
     assert_eq!(heard(on_ways(&opened, Side::Head)), expected);
     // Nor is it said or written over them that nothing is there.
@@ -841,7 +841,7 @@ fn bands_without_a_step_still_say_what_they_are_for() {
         .into_iter()
         .map(|row| row.text);
     let others: Vec<_> = rows
-        .filter(|it| !["no", "empty", "2 more"].contains(&it.as_str()))
+        .filter(|it| !["no", "no steps", "2 more"].contains(&it.as_str()))
         .collect();
     assert_eq!(others, [""; 0]);
 }

@@ -71,6 +71,13 @@ pub(super) fn open<G: Grammar>(
     })
 }
 
+/// What a step uses, and what of it only the closures given to it name.
+#[derive(Default)]
+struct Uses {
+    all: BTreeSet<Source>,
+    only_in_closures: BTreeSet<Source>,
+}
+
 /// Writes down what was found.
 struct Writer<'a> {
     tokens: &'a Tokens<'a>,
@@ -85,7 +92,7 @@ impl Writer<'_> {
         body: Node,
         rule: Rule<G>,
         order: &[StepAt],
-        uses: Vec<BTreeSet<Source>>,
+        uses: Vec<Uses>,
     ) -> Option<InsideParts> {
         let written = |node: Node| self.tokens.written(&node.byte_range());
         let left_out = rule.left_out.iter().map(|call| self.call(call));
@@ -113,7 +120,7 @@ impl Writer<'_> {
         &self,
         mut rule: Rule<G>,
         order: &[StepAt],
-        mut uses: Vec<BTreeSet<Source>>,
+        mut uses: Vec<Uses>,
     ) -> Option<Vec<InnerStep>> {
         let mut done: Vec<Option<InnerStep>> = rule.steps.iter().map(|_| None).collect();
         let lists = take(&mut rule.lists);
@@ -131,6 +138,10 @@ impl Writer<'_> {
             });
             let ways = ways.collect();
             let calls = found.calls.iter().map(|call| self.call(call));
+            let Uses {
+                all,
+                only_in_closures,
+            } = uses.pop().unwrap_or_default();
             done[at] = Some(InnerStep {
                 number: InnerNumber::new(u32::try_from(place + 1).ok()?)?,
                 symbol: found.symbol,
@@ -140,7 +151,8 @@ impl Writer<'_> {
                 lines: lines(region.rows.0, region.rows.1)?,
                 may_leave: region.may_leave,
                 calls: calls.collect::<Option<_>>()?,
-                uses: uses.pop().unwrap_or_default(),
+                uses: all,
+                only_in_closures,
                 ways,
                 inside: of(found.inside, &mut done),
             });
@@ -231,7 +243,7 @@ fn in_order<G>(rule: &Rule<G>) -> Vec<StepAt> {
 }
 
 /// What each step uses, in this order, which is that of their numbers.
-fn uses<G>(rule: &Rule<G>, order: &[StepAt]) -> Result<Vec<BTreeSet<Source>>, NotOpened> {
+fn uses<G>(rule: &Rule<G>, order: &[StepAt]) -> Result<Vec<Uses>, NotOpened> {
     let number = |place: usize| {
         let number = u32::try_from(place + 1).ok().and_then(InnerNumber::new);
         number.ok_or(NotOpened::TooManySteps)
@@ -252,7 +264,16 @@ fn uses<G>(rule: &Rule<G>, order: &[StepAt]) -> Result<Vec<BTreeSet<Source>>, No
     let mut finder = Finder::new(&rule.flows, &numbers, rule.names.moves);
     let of = |&at: &StepAt| {
         let step = &rule.steps[at];
-        finder.sources(at, step.uses, rule.flows.around(step.later))
+        let read_for = rule.flows.around(step.later);
+        let all = finder.sources(at, step.uses, read_for)?;
+        let only_in_closures = match rule.lists[step.inside].is_empty() {
+            true => BTreeSet::new(),
+            false => finder.only_in_closures(&all, at, step.uses, read_for)?,
+        };
+        Ok(Uses {
+            all,
+            only_in_closures,
+        })
     };
     order.iter().map(of).collect()
 }

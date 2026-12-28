@@ -2846,6 +2846,28 @@ mod what_a_step_uses {
         steps.iter().map(line).collect()
     }
 
+    /// The same, with what only the closures of a step name in brackets (D-180).
+    fn marked(inside: &Inside) -> Vec<String> {
+        let steps: Vec<_> = inside.in_order().collect();
+        let name = |source: &Source| match source {
+            Source::Input(input) => &inside.takes()[input.get() as usize - 1].name,
+            Source::Step(step) => &steps[step.get() as usize - 1].name,
+        };
+        let line = |step: &&InnerStep| {
+            let used =
+                step.uses
+                    .iter()
+                    .map(|source| match step.only_in_closures.contains(source) {
+                        true => format!("({})", name(source)),
+                        false => name(source).to_string(),
+                    });
+            let used: Vec<_> = used.collect();
+            let line = format!("{}: {}", step.name, used.join(", "));
+            line.trim_end().to_owned()
+        };
+        steps.iter().map(line).collect()
+    }
+
     /// In a Function with these inputs.
     fn used_in(path: &str, body: &str) -> Vec<String> {
         let source = format!("async function* t(a, b, c, xs) {{\n{body}\n}}");
@@ -2955,6 +2977,103 @@ mod what_a_step_uses {
         check("const g = () => f(a); h(g);", &["h:"]);
         // A `const` in a Type or a loop's label is none either.
         check("a: f(b);", &["f: b"]);
+    }
+
+    #[test]
+    fn a_step_says_what_only_its_closures_name() {
+        let check = |body: &str, expected: &[&str]| {
+            let source = format!("async function* t(a, b, c, xs) {{\n{body}\n}}");
+            assert_eq!(marked(&open(&source, "t").unwrap()), expected, "{body}");
+        };
+        check("xs.map((x) => g(x, a));", &["map: (a), xs", "g: a, map"]);
+        check(
+            "db.transaction(async (tx) => { g(tx, a); return b; });",
+            &["transaction: (a), (b)", "g: a, transaction"],
+        );
+        check(
+            "f(a, function (x) { g(x, a, b); });",
+            &["f: a, (b)", "g: a, b, f"],
+        );
+        // Without a step in the closures there is none that asks.
+        check("f(a, (x) => x[b]);", &["f: a, b"]);
+        check(
+            "f(a, (x) => g(b, (y) => h(y, c)));",
+            &["f: a, (b), (c)", "g: b, (c)", "h: c, g"],
+        );
+        check(
+            "db.select((x) => x.eq(a)).then((y) => g(y));",
+            &[
+                "select · then: (a)",
+                "eq: a, select · then",
+                "g: select · then",
+            ],
+        );
+        check(
+            "xs.filter((x) => x.eq(a)).map((y) => g(y, b));",
+            &[
+                "filter: (a), xs",
+                "eq: a, filter",
+                "map: (b), filter",
+                "g: b, map",
+            ],
+        );
+        check(
+            "const k = [(x) => g(x, a)]; f(k, (y) => h(y, b));",
+            &[
+                "closure: (a)",
+                "g: a, closure",
+                "f: (b), closure",
+                "h: b, f",
+            ],
+        );
+        check(
+            "const n = [a, b]; f(n, (x) => g(x, b, c));",
+            &["f: a, b, (c)", "g: b, c, f"],
+        );
+    }
+
+    #[test]
+    fn a_decision_and_a_loop_say_it_of_the_closures_in_what_they_ask() {
+        let check = |body: &str, expected: &[&str]| {
+            let source = format!("async function* t(a, b, c, xs) {{\n{body}\n}}");
+            assert_eq!(marked(&open(&source, "t").unwrap()), expected, "{body}");
+        };
+        check(
+            "let r; if ((r = await a.first((q) => q.eq(b)))) { g(r); }",
+            &[
+                "(r = await a.first((q) => q.eq(b))): a, (b)",
+                "eq: b, (r = await a.first((q) => q.eq(b)))",
+                "g: (r = await a.first((q) => q.eq(b)))",
+            ],
+        );
+        check(
+            "for (let r = a.open((q) => q.eq(b)); r; r = c) { g(r); }",
+            &[
+                "for (let r = a.open((q) => q.eq(b)); r; r = c): a, (b), c",
+                "eq: b, for (let r = a.open((q) => q.eq(b)); r; r = c)",
+                "g: for (let r = a.open((q) => q.eq(b)); r; r = c)",
+            ],
+        );
+        check(
+            "while (a.next((q) => q.eq(b))) { g(c); }",
+            &[
+                "while (a.next((q) => q.eq(b))): a, (b)",
+                "eq: b, while (a.next((q) => q.eq(b)))",
+                "g: c",
+            ],
+        );
+        check(
+            "switch (a.go((q) => q.eq(b))) { case 1: g(c); }",
+            &[
+                "a.go((q) => q.eq(b)): a, (b)",
+                "eq: b, a.go((q) => q.eq(b))",
+                "g: c",
+            ],
+        );
+        check(
+            "for (const x of a) { g(x, b); }",
+            &["for (const x of a): a", "g: b, for (const x of a)"],
+        );
     }
 
     #[test]
@@ -4367,6 +4486,8 @@ mod what_a_step_uses {
             /// The steps with a closure around.
             closures: Vec<usize>,
             used: BTreeMap<String, Sources>,
+            /// The same without what only its closures read.
+            itself: BTreeMap<String, Sources>,
             /// Whether every loop around is in its first round. What a step uses is what it uses
             /// there.
             is_first: bool,
@@ -4558,8 +4679,10 @@ mod what_a_step_uses {
                     if let Some(step) = step {
                         // What it asks behind its body can have the values of steps in it.
                         sources.retain(|it| it.parse().map_or(true, |it: usize| it < step));
-                        let used = self.used.entry(step.to_string()).or_default();
-                        used.extend(sources.iter().cloned());
+                        for used in [&mut self.used, &mut self.itself] {
+                            let used = used.entry(step.to_string()).or_default();
+                            used.extend(sources.iter().cloned());
+                        }
                     }
                     for closure in &self.closures {
                         // Those in it have higher numbers.
@@ -4989,8 +5112,38 @@ mod what_a_step_uses {
             lines.filter(|(step, _)| !step.is_empty()).collect()
         }
 
+        /// What of that only its closures name, as each step says it and as the run has it. One
+        /// without a step inside says nothing (D-180).
+        fn only_in_closures(inside: &Inside, run: &Run) -> [BTreeMap<String, Sources>; 2] {
+            let steps: Vec<_> = inside.in_order().collect();
+            let name = |source: &Source| match source {
+                Source::Input(input) => inside.takes()[input.get() as usize - 1].name.to_string(),
+                Source::Step(step) => number(steps[step.get() as usize - 1]),
+            };
+            let (mut said, mut expected) = (BTreeMap::new(), BTreeMap::new());
+            for step in steps.iter().filter(|step| !number(step).is_empty()) {
+                let own = number(step);
+                let only = match step.inside.is_empty() {
+                    true => Sources::new(),
+                    false => &run.used[&own] - &run.itself[&own],
+                };
+                said.insert(
+                    own.clone(),
+                    step.only_in_closures.iter().map(name).collect(),
+                );
+                expected.insert(own, only);
+            }
+            [said, expected]
+        }
+
+        /// Some bodies are nested so deep that the run needs more than the stack of a test.
         #[test]
         fn each_step_uses_what_it_can_read_in_any_run_and_each_way_says_what_it_leaves() {
+            let thread = std::thread::Builder::new().stack_size(64 << 20);
+            thread.spawn(check_all).unwrap().join().unwrap();
+        }
+
+        fn check_all() {
             // The gate has not the time for many. By hand it is run with more.
             let cases = std::env::var("MADE_UP").map_or(2_000, |cases| cases.parse().unwrap());
             let config = ProptestConfig {
@@ -4998,6 +5151,7 @@ mod what_a_step_uses {
                 ..ProptestConfig::with_cases(cases)
             };
             let fit = std::cell::Cell::new(0);
+            let closures = std::cell::Cell::new(0);
             let check = |mut body: Vec<Does>| {
                 let mut writer = Writer::default();
                 writer.all(&mut body, "");
@@ -5016,12 +5170,18 @@ mod what_a_step_uses {
                 prop_assert_eq!(leaving(&opened), ways.ways, "{}", source);
                 if !run.is_unfit {
                     fit.set(fit.get() + 1);
-                    prop_assert_eq!(used(&opened), run.used, "{}", source);
+                    prop_assert_eq!(&used(&opened), &run.used, "{}", source);
+                    let [said, expected] = only_in_closures(&opened, &run);
+                    closures.set(
+                        closures.get() + expected.values().filter(|it| !it.is_empty()).count(),
+                    );
+                    prop_assert_eq!(said, expected, "{}", source);
                 }
                 Ok(())
             };
             TestRunner::new(config).run(&body(), check).unwrap();
             assert!(fit.get() > cases / 4, "{}", fit.get());
+            assert!(closures.get() > 100, "{}", closures.get());
         }
     }
 }

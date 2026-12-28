@@ -5,11 +5,13 @@
 mod after_565;
 mod insides;
 
+use std::collections::BTreeSet;
+
 use after_565::{CLAIMS_AFTER_565, FIRST_AFTER, claims_after_565};
 use core_rules::inside::{
     Call, Change, CodeText, Column, Compared, ComparedInside, ComparedStep, ComparedWay, Each,
-    Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Leaves, Place, Sides, Source,
-    StepInCommit, Symbol, Way, compare,
+    Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Leaves, ListedInput, Place, Sides,
+    Source, StepInCommit, Symbol, Way, compare,
 };
 use core_rules::map::BlockId;
 use core_rules::model::{LineNumber, QualifiedName};
@@ -1152,6 +1154,55 @@ fn a_step_inside_another_or_in_a_way_has_its_lines_too() {
 }
 
 #[test]
+fn what_only_closures_name_is_said_by_the_numbers_of_the_list_in_each_commit() {
+    let using = |name: &str, uses: &[Source], only: &[Source]| InnerStep {
+        uses: uses.iter().copied().collect(),
+        only_in_closures: only.iter().copied().collect(),
+        ..cube(name)
+    };
+    // In the base the way of A stands first, and what is on that of B uses its step.
+    let arm = |pattern: &str, step: InnerStep| way(pattern, vec![step]);
+    let base = vec![diamond(
+        "x",
+        vec![
+            arm("A", cube("one")),
+            arm(
+                "B",
+                using("two", &[input(2), from_step(2)], &[input(2), from_step(2)]),
+            ),
+        ],
+    )];
+    let head = vec![diamond(
+        "x",
+        vec![
+            arm("B", using("two", &[input(1)], &[])),
+            arm("A", cube("one")),
+        ],
+    )];
+    let list = both_of(
+        InsideParts {
+            takes: taking(&["old", "a"]).takes,
+            ..parts(base)
+        },
+        InsideParts {
+            takes: taking(&["a"]).takes,
+            ..parts(head)
+        },
+    );
+    assert_eq!(
+        rows(&list),
+        ["= x", "  = [B]", "    = two", "  = [A]", "    = one"]
+    );
+    let two = list.steps[0].ways[0].steps[0].step.sides();
+    let (one, a) = (list.steps[0].ways[1].steps[0].number, &list.takes[1]);
+    assert_eq!(a.change(), Change::Same);
+    let a = Giver::Input(ListedInput::new(2).unwrap());
+    // The step is the same though this isn't.
+    assert_eq!(two.base().unwrap().only_in_closures, [a, Giver::Step(one)]);
+    assert_eq!(two.head().unwrap().only_in_closures, []);
+}
+
+#[test]
 fn calls_left_out_with_one_text_are_matched_in_their_order_and_one_more_is_new() {
     let calls = |texts: &[&str]| leaving_out(texts.iter().map(|own| text(own)));
     let list = both_of(
@@ -1267,6 +1318,7 @@ fn of_commit(steps: &[ComparedStep], side: Side) -> Vec<InnerStep> {
             may_leave: own.may_leave,
             calls: own.calls,
             uses: [].into(),
+            only_in_closures: [].into(),
             ways: ways.collect(),
             inside: of_commit(&step.inside, side),
         })
@@ -1300,6 +1352,7 @@ fn plain(steps: &[InnerStep]) -> Vec<InnerStep> {
         ways.sort_by_key(|way| format!("{way:?}"));
         InnerStep {
             uses: [].into(),
+            only_in_closures: [].into(),
             inside: plain(&step.inside),
             ways,
             ..step.clone()
@@ -1320,6 +1373,35 @@ fn differs_inside(step: &ComparedStep) -> bool {
         || ways.any(|way| way.leaves.change() != Change::Same || way.steps.iter().any(differs))
 }
 
+/// What gives something in one Commit: a step by its number there, a parameter by its name and Type.
+fn giver_in(list: &ComparedInside, side: Side, giver: Giver) -> String {
+    match giver {
+        Giver::Step(number) => {
+            let step = all(&list.steps)[number.get() as usize - 1];
+            side.of(step.step.sides()).unwrap().number.to_string()
+        }
+        Giver::Input(number) => {
+            let input = &list.takes[number.get() as usize - 1];
+            format!("{:?}", side.of(input.sides()).unwrap())
+        }
+    }
+}
+
+/// What only closures name, as [`lines_in`] has the lines.
+fn only_in_closures_in(list: &ComparedInside, side: Side) -> Vec<(u32, String)> {
+    let steps = all(&list.steps);
+    let own = steps.iter().filter_map(|step| side.of(step.step.sides()));
+    let mut lines: Vec<_> = own
+        .flat_map(|own| {
+            assert!(own.only_in_closures.is_sorted());
+            let givers = own.only_in_closures.iter();
+            givers.map(|giver| (own.number.get(), giver_in(list, side, *giver)))
+        })
+        .collect();
+    lines.sort();
+    lines
+}
+
 /// The lines that one Commit has, each as the number of the user there and what gives: a step by
 /// its number there, a parameter by its name and Type.
 fn lines_in(list: &ComparedInside, side: Side) -> Vec<(u32, String)> {
@@ -1333,26 +1415,20 @@ fn lines_in(list: &ComparedInside, side: Side) -> Vec<(u32, String)> {
         Side::Head => Presence::OnlyBase,
     };
     let lines = list.uses.iter().filter(|line| line.presence != other);
-    let lines = lines.map(|line| {
-        let giver = match line.giver {
-            Giver::Step(number) => own(number.get()).to_string(),
-            Giver::Input(number) => {
-                let input = &list.takes[number.get() as usize - 1];
-                format!("{:?}", side.of(input.sides()).unwrap())
-            }
-        };
-        (own(line.user.get()), giver)
-    });
+    let lines = lines.map(|line| (own(line.user.get()), giver_in(list, side, line.giver)));
     let mut lines: Vec<_> = lines.collect();
     lines.sort();
     lines
 }
 
-/// What the steps use as it was handed in, written as in [`lines_in`].
-fn uses_of(parts: &InsideParts) -> Vec<(u32, String)> {
+/// These lines as they were handed in, written as in [`lines_in`].
+fn handed_in(
+    parts: &InsideParts,
+    of: impl Fn(&InnerStep) -> &BTreeSet<Source>,
+) -> Vec<(u32, String)> {
     let inside = made(parts.clone());
     let lines = inside.in_order().flat_map(|step| {
-        step.uses.iter().map(|source| match source {
+        of(step).iter().map(|source| match source {
             Source::Step(number) => (step.number.get(), number.to_string()),
             Source::Input(number) => {
                 let input = &parts.takes[number.get() as usize - 1];
@@ -1487,7 +1563,9 @@ proptest! {
             expected.sort_by_key(|call| call.place);
             prop_assert_eq!(left_out, expected);
 
-            prop_assert_eq!(lines_in(&list, side), uses_of(&parts));
+            prop_assert_eq!(lines_in(&list, side), handed_in(&parts, |step| &step.uses));
+            let only = handed_in(&parts, |step| &step.only_in_closures);
+            prop_assert_eq!(only_in_closures_in(&list, side), only);
         }
     }
 

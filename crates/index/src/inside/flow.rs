@@ -33,6 +33,16 @@ pub(super) enum Origin {
     /// A value that a part of this step gave to a name, such as its condition. For all that is read
     /// for the step it is what is in the flow. The step itself has that from the part.
     Held(StepAt, FlowAt),
+    /// What a closure named, and the step that it is given to.
+    InClosure(LaterAt, FlowAt),
+}
+
+/// What a search looks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Search {
+    All,
+    /// Only what the step names itself, and not what its closures do.
+    Itself,
 }
 
 struct Later {
@@ -120,6 +130,30 @@ impl<'a> Finder<'a> {
         uses: FlowAt,
         read_for: Option<LaterAt>,
     ) -> Result<BTreeSet<Source>, NotOpened> {
+        let sources = self.search(Search::All, step, uses, read_for)?;
+        self.found += sources.len();
+        Ok(sources)
+    }
+
+    /// What of that only the closures of the step name (D-180).
+    pub(super) fn only_in_closures(
+        &mut self,
+        all: &BTreeSet<Source>,
+        step: StepAt,
+        uses: FlowAt,
+        read_for: Option<LaterAt>,
+    ) -> Result<BTreeSet<Source>, NotOpened> {
+        let itself = self.search(Search::Itself, step, uses, read_for)?;
+        Ok(all.difference(&itself).copied().collect())
+    }
+
+    fn search(
+        &mut self,
+        search: Search,
+        step: StepAt,
+        uses: FlowAt,
+        read_for: Option<LaterAt>,
+    ) -> Result<BTreeSet<Source>, NotOpened> {
         self.searches += 1;
         let mut sources = BTreeSet::new();
         let mut waiting = vec![uses];
@@ -132,6 +166,13 @@ impl<'a> Finder<'a> {
                 let other = match *origin {
                     Origin::Flow(flow) => {
                         self.go_to(flow, &mut waiting);
+                        continue;
+                    }
+                    Origin::InClosure(taker, flow) => {
+                        let is_own = self.flows.later[taker].step == Some(step);
+                        if search == Search::All || !is_own {
+                            self.go_to(flow, &mut waiting);
+                        }
                         continue;
                     }
                     Origin::Held(holder, flow) if self.is_read_for(read_for, holder) => {
@@ -151,11 +192,10 @@ impl<'a> Finder<'a> {
                     sources.insert(Source::Step(*self.numbers[other].start()));
                 }
             }
-            if self.found + sources.len() > Inside::MOST_USES {
+            if search == Search::All && self.found + sources.len() > Inside::MOST_USES {
                 return Err(NotOpened::TooMuchUsed);
             }
         }
-        self.found += sources.len();
         Ok(sources)
     }
 

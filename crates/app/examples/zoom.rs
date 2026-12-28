@@ -235,6 +235,7 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
             text: code("f ( )"),
             lines,
             may_leave: None,
+            only_in_closures: BTreeSet::new(),
             calls: vec![],
             uses: inputs.map(Source::Input).collect(),
             inside: vec![],
