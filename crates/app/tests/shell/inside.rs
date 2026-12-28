@@ -161,6 +161,12 @@ fn an_answer_of_another_pull_request_is_dropped() {
     // Asked for in another one, and asked for here while another one opened.
     window.inside(&other, "claims_for_routed", Ok(a_step("late")));
     assert!(window.draws(READING));
+    window.inside(
+        &other,
+        "claims_for_routed",
+        Err(OpenFunctionError::NoThread),
+    );
+    assert!(window.draws(READING));
     let answer = Ok(InsideAnswer {
         pull_request: other,
         function: Arc::new(a_step("late")),
