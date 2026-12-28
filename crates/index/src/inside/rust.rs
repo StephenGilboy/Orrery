@@ -5,8 +5,8 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, BlockKind, CallNode, Callee, ClosureNode, Form, Grammar, Guard, Leap, Link, ListCall,
-    OnAValue, Statement, TokenKind, WayNode, parts,
+    Answer, BlockKind, CallNode, Callee, ClosureNode, DecideKind, Form, Grammar, Guard, Leap, Link,
+    ListCall, LoopEnd, OnAValue, Statement, TokenKind, WayNode, parts,
 };
 use super::hand_over::{Signature, open};
 use super::tokens::Tokens;
@@ -141,7 +141,7 @@ impl Grammar for Rust {
             | "macro_definition" => Form::Nothing,
             "identifier" | "self" => Form::Name,
             "block" => {
-                let label = label(node).map(BlockKind::Labelled);
+                let label = label(node).map(|it| BlockKind::Labelled(vec![it]));
                 block(node, label)
             }
             "unsafe_block" | "async_block" | "gen_block" | "try_block" | "const_block" => {
@@ -248,6 +248,7 @@ impl Grammar for Rust {
                         },
                         way("no", field("alternative").and_then(|no| parts(no).pop())),
                     ],
+                    kind: DecideKind::One,
                 },
                 None => Form::Parts,
             },
@@ -268,8 +269,10 @@ impl Grammar for Rust {
                     apart: vec![pattern],
                     patterns: vec![pattern],
                     body: field("body"),
-                    label: label(node),
-                    is_endless: false,
+                    behind: vec![],
+                    assigns_behind: vec![],
+                    labels: label(node).into_iter().collect(),
+                    ends: LoopEnd::BeforeBody,
                 },
                 _ => Form::Parts,
             },
@@ -286,8 +289,10 @@ impl Grammar for Rust {
                     apart: vec![],
                     patterns: with_let(condition),
                     body: field("body"),
-                    label: label(node),
-                    is_endless: false,
+                    behind: vec![],
+                    assigns_behind: vec![],
+                    labels: label(node).into_iter().collect(),
+                    ends: LoopEnd::BeforeBody,
                 },
                 None => Form::Parts,
             },
@@ -305,8 +310,10 @@ impl Grammar for Rust {
                     apart: vec![],
                     patterns: vec![],
                     body: field("body"),
-                    label: label(node),
-                    is_endless: true,
+                    behind: vec![],
+                    assigns_behind: vec![],
+                    labels: label(node).into_iter().collect(),
+                    ends: LoopEnd::Never,
                 }
             }
             kind if is_apart(kind) => Form::Apart,
@@ -552,6 +559,7 @@ fn decide_by_pattern<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
         apart,
         names: vec![],
         ways,
+        kind: DecideKind::One,
     }
 }
 
