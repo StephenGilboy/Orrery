@@ -541,7 +541,54 @@ mod what_is_open {
         keys
     }
 
+    /// The rows of the Step that comes, as acceptance 3 has them: the Packages that it is in, its row
+    /// in each while it is another Step, and its Files.
+    fn of_the_step_that_comes(touched: &Touched, number: u32) -> BTreeSet<Key> {
+        let packages = touched.folders.iter().flat_map(|folder| &folder.touched);
+        let mut its = BTreeSet::new();
+        for package in packages.chain([&touched.root]) {
+            let id = BlockId::package(&package.name.root);
+            for files in package.steps.iter().filter(|it| it.step == step(number)) {
+                its.insert(Key::Package(id.clone()));
+                its.insert(Key::Step(id.clone(), step(number)));
+                its.extend(files.files.iter().map(|file| Key::File(file.id.clone())));
+            }
+        }
+        its
+    }
+
     proptest! {
+        /// Each row is open as you left it, whether you left it so once or many times, until its
+        /// Step comes. One that you left as it was is open if it is of the current Step.
+        #[test]
+        fn each_row_is_as_you_left_it_until_its_step_comes(
+            acts in prop::collection::vec((0_usize..32, any::<bool>(), 1_u32..=5), 0..60)
+        ) {
+            let touched = touched(EVERY_KIND);
+            let keys = keys();
+            let mut opened = Opened::default();
+            let mut yours = std::collections::BTreeMap::new();
+            let mut now = 1;
+            for (at, is_open, number) in acts {
+                if let Some(key) = keys.get(at) {
+                    opened.set(key.clone(), is_open);
+                    yours.insert(key.clone(), is_open);
+                } else {
+                    now = number;
+                    opened.come_to(&touched, step(now));
+                    let forgotten = of_the_step_that_comes(&touched, now);
+                    yours.retain(|key, _| !forgotten.contains(key));
+                }
+                let its = of_the_step_that_comes(&touched, now);
+                for row in &rows(&touched, step(now), &opened).all {
+                    if let Row::Thing(Thing { key, is_open: Some(is_open), .. }) = row {
+                        let expected = yours.get(key).copied().unwrap_or(its.contains(key));
+                        prop_assert_eq!(*is_open, expected, "{:?} in step {}", key, now);
+                    }
+                }
+            }
+        }
+
         /// Whatever you open and close, and wherever the Marker goes.
         #[test]
         fn a_step_that_comes_is_open_and_what_you_never_touched_is_closed_elsewhere(
