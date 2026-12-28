@@ -9,7 +9,7 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, CallNode, Callee, Form, Grammar, Link, ListCall, OnAValue, Statement, TokenKind,
+    Answer, CallNode, Callee, Form, Grammar, Guard, Link, ListCall, OnAValue, Statement, TokenKind,
     WayNode, parts,
 };
 use super::hand_over::{Signature, open};
@@ -459,7 +459,10 @@ fn decide_by_case<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
     let mut cases = parts(body).into_iter().peekable();
     while let Some(case) = cases.next() {
         let value = case.child_by_field_name("value");
-        also.extend(value);
+        also.extend(value.map(|condition| Guard {
+            pattern: None,
+            condition,
+        }));
         answers.push(value.map_or(Answer::Word("default"), Answer::Written));
         let statements = parts(case).into_iter().filter(|it| Some(*it) != value);
         let body: Vec<_> = statements.collect();

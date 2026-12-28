@@ -5,7 +5,7 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, CallNode, Callee, Form, Grammar, Link, ListCall, OnAValue, Statement, TokenKind,
+    Answer, CallNode, Callee, Form, Grammar, Guard, Link, ListCall, OnAValue, Statement, TokenKind,
     WayNode, parts,
 };
 use super::hand_over::{Signature, open};
@@ -409,9 +409,9 @@ impl Grammar for Rust {
         )
     }
 
-    fn is_left_alone(parent: &str, child: Node, field: Option<&str>) -> bool {
+    fn is_left_alone<'f>(parent: &str, child: Node, field: impl Fn() -> Option<&'f str>) -> bool {
         match parent {
-            "closure_expression" => field == Some("body"),
+            "closure_expression" => field() == Some("body"),
             "function_item" => true,
             "async_block" | "gen_block" => child.kind() == "block",
             _ => false,
@@ -482,7 +482,10 @@ fn decide_by_pattern<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
             continue;
         };
         let guard = pattern.child_by_field_name("condition");
-        also.extend(guard);
+        also.extend(guard.map(|condition| Guard {
+            pattern: parts(pattern).into_iter().next(),
+            condition,
+        }));
         apart.extend(
             parts(pattern)
                 .into_iter()
