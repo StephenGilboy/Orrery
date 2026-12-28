@@ -2568,16 +2568,19 @@ mod what_a_step_uses {
         );
     }
 
-    /// Until they lead to the decision.
     #[test]
-    fn a_name_that_a_decision_binds_hides_an_outer_one_in_its_way_alone() {
+    fn a_name_that_a_decision_binds_leads_to_it_in_its_way_alone() {
         check(
             "match b { S(a) => f(a), _ => g(a) }",
-            &["b: b", "f:", "g: a"],
+            &["b: b", "f: b", "g: a"],
         );
         check(
-            "if let Some(a) = b { f(a) } else { g(a) }",
-            &["let Some(a) = b: b", "f:", "g: a"],
+            "match f(b) { (a, c) => g(c), x => h(x), NONE => p(a) } q(c);",
+            &["f(b): b", "g: f(b)", "h: f(b)", "p: a", "q: c"],
+        );
+        check(
+            "if let Some(a) = b { f(a) } else { g(a) } h(a);",
+            &["let Some(a) = b: b", "f: let Some(a) = b", "g: a", "h: a"],
         );
         check(
             "while let Some(a) = b { f(a) } g(a);",
@@ -2587,18 +2590,149 @@ mod what_a_step_uses {
                 "g: a",
             ],
         );
+        check(
+            "if let Some(a) = b { if let S(c) = a { f(a, c) } }",
+            &[
+                "let Some(a) = b: b",
+                "let S(c) = a: let Some(a) = b",
+                "f: let Some(a) = b, let S(c) = a",
+            ],
+        );
         check("if let a = f(b) { }", &["let a = f(b): b"]);
         check(
+            "let x = match a { S(b) => b, _ => c }; f(x);",
+            &["a: a", "f: a"],
+        );
+    }
+
+    #[test]
+    fn a_guard_uses_what_its_names_and_the_value_were_read_from() {
+        // The diamond doesn't use itself.
+        check(
+            "match a { Some(s) if b.contains(s) => g(s), _ => h(1) }",
+            &["a: a, b", "g: a", "h:"],
+        );
+        check(
+            "match a { Some(s) if xs.iter().any(|x| x.is(s)) => g(s), _ => h(1) }",
+            &["any: a, xs", "is: a, any", "a: a, any", "g: a", "h:"],
+        );
+        // An outer one with that name isn't meant.
+        check(
+            "match a { Some(b) if xs.go(b) => g(b), _ => h(b) }",
+            &["a: a, xs", "g: a", "h: b"],
+        );
+        check(
+            "match a { Some(b) if xs.iter().any(|x| x.is(b)) => g(1), _ => h(b) }",
+            &["any: a, xs", "is: a, any", "a: a, any", "g:", "h: b"],
+        );
+        // `any` and `same` stand before the diamond that has `order`.
+        check(
+            "match xs.binary_search_by(|x| order(x)) { \
+             Ok(i) if a.iter().any(|a| same(a, i)) => g(i), _ => h(a) }",
+            &[
+                "any: a, xs",
+                "same: xs, any",
+                "xs.binary_search_by(|x| order(x)): xs, any",
+                "order: xs.binary_search_by(|x| order(x))",
+                "g: xs.binary_search_by(|x| order(x))",
+                "h: a",
+            ],
+        );
+        check(
             "match b { x if let S(a) = xs => f(a, x), _ => g(a) }",
-            &["b: b, xs", "f:", "g: a"],
+            &["b: b, xs", "f: b", "g: a"],
+        );
+        check(
+            "match b { x if let S(y) = x && c.iter().any(y) => f(y), _ => g(1) }",
+            &["any: b, c", "b: b, any", "f: b", "g:"],
         );
         check(
             "match b { _ if let S(a) = xs && let c = 1 => f(a, c), _ => g(a, c) }",
-            &["b: b, xs", "f:", "g: a, c"],
+            &["b: b, xs", "f: b", "g: a, c"],
+        );
+        // What a guard names is not what the value was read from, for it and for the next ones.
+        check(
+            "match a { Some(s) if s.k(b) => 1, Some(t) if xs.iter().any(t) => 2, _ => 3 }",
+            &["any: a, xs", "a: a, b, any"],
+        );
+        check(
+            "match a { Some(s) if c.has(b) && xs.iter().any(s) => 1, _ => 2 }",
+            &["any: a, xs", "a: a, b, c, any"],
+        );
+        // The names of one guard mean nothing in the next one.
+        check(
+            "match b { a if a.c => f(a), _ if xs.iter().any(a) => g(a), _ => h(1) }",
+            &["any: a, xs", "b: b, any", "f: b", "g: a", "h:"],
+        );
+        // One in a condition of its own keeps its names to itself.
+        check(
+            "match b { _ if let a = xs => f(1), _ if a.c => g(1), _ => h(1) }",
+            &["b: a, b, xs", "f:", "g:", "h:"],
+        );
+    }
+
+    #[test]
+    fn a_name_in_a_condition_leads_to_its_value_there_and_to_the_diamond_behind_it() {
+        check(
+            "if let Some(x) = a && let Some(y) = x.b && xs.iter().any(y) { f(x, y) }",
+            &[
+                "any: a, xs",
+                "let Some(x) = a && let Some(y) = x.b && xs.iter().any(y): a, any",
+                "f: let Some(x) = a && let Some(y) = x.b && xs.iter().any(y)",
+            ],
         );
         check(
             "if c && let S(a) = b { f(a, c) }",
-            &["c && let S(a) = b: b, c", "f: c"],
+            &["c && let S(a) = b: b, c", "f: c, c && let S(a) = b"],
+        );
+        check(
+            "while let Some(x) = a.pop() && b.iter().any(x) { f(x) } g(x);",
+            &[
+                "any: a, b",
+                "while let Some(x) = a.pop() && b.iter().any(x): a, any",
+                "f: while let Some(x) = a.pop() && b.iter().any(x)",
+                "g:",
+            ],
+        );
+        check(
+            "if let Some(a) = a && f(a) { g(a) } h(a);",
+            &[
+                "let Some(a) = a && f(a): a",
+                "g: let Some(a) = a && f(a)",
+                "h: a",
+            ],
+        );
+        check(
+            "if let Some(b) = g(a) && h(b) { f(b) } else { p(b) }",
+            &[
+                "let Some(b) = g(a) && h(b): a",
+                "f: let Some(b) = g(a) && h(b)",
+                "p: b",
+            ],
+        );
+        check(
+            "let s = f(c); if let Some(s) = pick(a, |x| good(x)) && b.iter().any(|y| same(y, s)) { }",
+            &[
+                "f: c",
+                "any: a, b",
+                "same: a, any",
+                "let Some(s) = pick(a, |x| good(x)) && b.iter().any(|y| same(y, s)): a, any",
+                "good: let Some(s) = pick(a, |x| good(x)) && b.iter().any(|y| same(y, s))",
+            ],
+        );
+        // `f` and `any` are read for the diamond, and `s` was read from something in it.
+        check(
+            "if let Some(s) = pick(a, |x| good(x)) && b.iter().skip(f(s)).any(|y| same(y, s)) { }",
+            &[
+                "f: a",
+                "skip: b, f",
+                "any: a, skip",
+                "same: a, any",
+                "let Some(s) = pick(a, |x| good(x)) && b.iter().skip(f(s)).any(|y| same(y, s)): \
+                 a, any",
+                "good: let Some(s) = pick(a, |x| good(x)) \
+                 && b.iter().skip(f(s)).any(|y| same(y, s))",
+            ],
         );
     }
 
@@ -2748,6 +2882,10 @@ mod what_a_step_uses {
             For(char, char, Vec<Does>),
             /// `if (a, 1) { … } else { … }`
             If(char, Vec<Does>, Vec<Does>),
+            /// `if let S(a) = (b, 1) && (a, c) { … } else { … }`
+            IfLet(char, char, Vec<char>, Vec<Does>, Vec<Does>),
+            /// `match (b, 1) { S(a) if (a, c) => { … } _ => { … } }`
+            Match(char, char, Vec<char>, Vec<Does>, Vec<Does>),
         }
 
         fn body() -> impl Strategy<Value = Vec<Does>> {
@@ -2764,6 +2902,10 @@ mod what_a_step_uses {
                     (name(), name(), some()).prop_map(|(it, of, all)| Does::Closure(it, of, all)),
                     (name(), name(), some()).prop_map(|(it, of, all)| Does::For(it, of, all)),
                     (name(), some(), some()).prop_map(|(of, yes, no)| Does::If(of, yes, no)),
+                    (name(), name(), names(), some(), some())
+                        .prop_map(|(it, of, also, yes, no)| Does::IfLet(it, of, also, yes, no)),
+                    (name(), name(), names(), some(), some())
+                        .prop_map(|(it, of, also, yes, no)| Does::Match(it, of, also, yes, no)),
                 ]
             });
             prop::collection::vec(one, 1..8)
@@ -2813,6 +2955,18 @@ mod what_a_step_uses {
                     .get_mut(&step.to_string())
                     .unwrap()
                     .extend(sources);
+            }
+
+            /// A diamond that asks about the first name, binds the second one, and reads the others
+            /// while it means what the first was read from.
+            fn asks(&mut self, of: char, name: char, also: &[char]) -> usize {
+                let mut sources = self.read(of);
+                self.names.push([(name, sources.clone())].into());
+                sources.extend(self.read_all(also));
+                self.names.pop();
+                let step = self.step();
+                self.uses(step, sources);
+                step
             }
 
             fn scope(&mut self, name: Option<(char, usize)>, all: &[Does]) {
@@ -2874,6 +3028,25 @@ mod what_a_step_uses {
                         self.code += "} else {\n";
                         self.scope(None, no);
                         self.code += "}\n";
+                    }
+                    Does::IfLet(name, of, also, yes, no) => {
+                        let step = self.asks(*of, *name, also);
+                        let also = list(also);
+                        self.code += &format!("if let S({name}) = ({of}, {step}) && ({also}) {{\n");
+                        self.scope(Some((*name, step)), yes);
+                        self.code += "} else {\n";
+                        self.scope(None, no);
+                        self.code += "}\n";
+                    }
+                    Does::Match(name, of, also, yes, no) => {
+                        let step = self.asks(*of, *name, also);
+                        let also = list(also);
+                        self.code +=
+                            &format!("match ({of}, {step}) {{ S({name}) if ({also}) => {{\n");
+                        self.scope(Some((*name, step)), yes);
+                        self.code += "} _ => {\n";
+                        self.scope(None, no);
+                        self.code += "} }\n";
                     }
                 }
             }
@@ -2940,7 +3113,7 @@ mod nothing_is_missing {
 
     /// What can stand where an expression can. `E` is one more of them, `@` starts a call that
     /// has to be found, and `$` one that must not be.
-    const EXPRESSIONS: [&str; 61] = [
+    const EXPRESSIONS: [&str; 64] = [
         "a",
         "1",
         "self.b",
@@ -2981,6 +3154,8 @@ mod nothing_is_missing {
         "x.@go(E, x)",
         "{ let x = E; @f(x) }",
         "match (E) { S(x) if @f(x) => E, _ => x }",
+        "match (E) { S(x) if xs.@iter().@any(|y| @f(x, y)) => E, _ => x }",
+        "match (E) { x if let Some(a) = x.@g() && @f(a, x) => a, _ => a }",
         "move |x: [u8; @n()]| -> u8 { E }",
         "async { E }",
         "unsafe { E; E }",
@@ -2989,6 +3164,7 @@ mod nothing_is_missing {
         "{ E; }",
         "if (E) { E } else { E }",
         "if let Some(x) = (E) { E }",
+        "if let Some(x) = (E) && let Some(b) = x.@g() && xs.@iter().@any(b) { E }",
         "match (E) { A if (E) => E, B => E, _ => E }",
         "match (E) {}",
         "loop { E }",
@@ -3003,7 +3179,7 @@ mod nothing_is_missing {
         "a += E",
         "*(E) = E",
     ];
-    const STATEMENTS: [&str; 20] = [
+    const STATEMENTS: [&str; 21] = [
         "E;",
         "let x = E;",
         "let mut x: [u8; @n()] = E;",
@@ -3013,6 +3189,7 @@ mod nothing_is_missing {
         "if (E) { E; } else if (E) { E }",
         "while (E) { E; }",
         "while let Some(x) = (E) { E }",
+        "while let Some(x) = (E) && xs.@iter().@skip(@f(x)).@any(|y| @g(x, y)) { E }",
         "for x in (E) { E; E }",
         "'a: loop { E; }",
         "m!($f(1), $g());",
@@ -3313,6 +3490,8 @@ mod limits {
 }
 
 mod security {
+    use std::time::{Duration, Instant};
+
     use super::*;
 
     /// How many lines of what is used there are in the Function `f` of this source.
@@ -3372,6 +3551,25 @@ mod security {
             let source = format!("fn f(a: T) {{ let x = {start} a {end}; g(x, a); }}");
             assert_eq!(lines_of_use(&source), Ok(1), "{start:.10}");
         }
+    }
+
+    /// The grammar nests such a condition though it shows it flat.
+    #[test]
+    fn given_a_condition_of_100000_parts_with_a_let_when_opened_then_an_answer_comes_back() {
+        // It took over three minutes in a debug build when the time grew by the square.
+        let began = Instant::now();
+        for (start, part) in [("let S(x) = a", " && a"), ("a", " && let S(x) = x")] {
+            let source = format!(
+                "fn f(a: T, x: T) {{ if {start}{} {{ g(x); }} }}",
+                part.repeat(100_000)
+            );
+            assert_eq!(
+                lines_of_use(&source),
+                Ok(if start == "a" { 3 } else { 2 }),
+                "{part}"
+            );
+        }
+        assert!(began.elapsed() < Duration::from_secs(60));
     }
 
     /// Pieces of Rust, sound and not.

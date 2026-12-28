@@ -144,7 +144,7 @@ impl<'a> Tokens<'a> {
             let node = cursor.node();
             let kind = node.kind();
             if let Some(level) = levels.last_mut() {
-                let is_alone = G::is_left_alone(level.kind, node, cursor.field_name());
+                let is_alone = G::is_left_alone(level.kind, node, || cursor.field_name());
                 let inside = Level {
                     kind,
                     alone: level.alone + u32::from(is_alone),

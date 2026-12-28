@@ -75,8 +75,13 @@ pub(super) trait Grammar {
     fn is_one_token(kind: &str) -> bool;
 
     /// Whether `?` and `return` in this child of a node leave only the node, as in a closure or in
-    /// a Function of its own.
-    fn is_left_alone(_parent: &str, _child: Node, _field: Option<&str>) -> bool {
+    /// a Function of its own. It takes long to ask for the field where the grammar nests what it
+    /// doesn't show, as in `let a = b && c && d`, so that is asked only where it matters.
+    fn is_left_alone<'f>(
+        _parent: &str,
+        _child: Node,
+        _field: impl Fn() -> Option<&'f str>,
+    ) -> bool {
         false
     }
 
@@ -153,7 +158,7 @@ pub(super) enum Form<'t> {
         /// The condition or the value.
         asks: Node<'t>,
         /// What belongs to it besides, such as the guards.
-        also: Vec<Node<'t>>,
+        also: Vec<Guard<'t>>,
         /// What is there and doesn't run, such as the patterns.
         apart: Vec<Node<'t>>,
         ways: Vec<WayNode<'t>>,
@@ -180,6 +185,13 @@ pub(super) enum Form<'t> {
     },
     /// A chain, or a value with something around it that doesn't end one.
     Chain,
+}
+
+/// What a decision looks at once it has the value that it asks about.
+pub(super) struct Guard<'t> {
+    /// Its names lead to what that value was read from, but in the guard alone.
+    pub(super) pattern: Option<Node<'t>>,
+    pub(super) condition: Node<'t>,
 }
 
 /// A statement of a block.
