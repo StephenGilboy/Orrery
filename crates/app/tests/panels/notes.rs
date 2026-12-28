@@ -59,6 +59,8 @@ pub(super) fn by(writer: &str, notes: &[AnnotationDraft]) -> Command {
 pub(super) struct Told {
     pub(super) name: String,
     pub(super) text: String,
+    /// What it says of the changes that no note is about.
+    pub(super) without: Option<String>,
     pub(super) rows: Rect,
 }
 
@@ -76,10 +78,18 @@ impl Window {
             .map(|node| {
                 let its = node.children_recursive();
                 let labels = its.filter(|its| its.accesskit_node().role() == Role::Label);
-                let text: Vec<_> = labels.filter_map(|its| its.value()).collect();
+                let mut text: Vec<_> = labels.filter_map(|its| its.value()).collect();
+                let is_count = |text: &str| text.ends_with(" no note");
+                let without = text.last_mut().and_then(|text| {
+                    let (_, last) = text.rsplit_once('\n').filter(|(_, last)| is_count(last))?;
+                    let last = last.to_owned();
+                    text.truncate(text.len() - last.len() - 1);
+                    Some(last)
+                });
                 Told {
                     name: node.accesskit_node().label().unwrap(),
                     text: text.join("\n"),
+                    without,
                     rows: node.rect(),
                 }
             })

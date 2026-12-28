@@ -1,7 +1,7 @@
 ---
 id: FU-0137
 picked_up_by: "APP-0027"
-status: "open"
+status: "done: APP-0027"
 ---
 
 CORE-0016 found four things that other stories of the notes have to deal with (D-157).

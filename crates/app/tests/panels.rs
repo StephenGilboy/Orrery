@@ -53,6 +53,8 @@ struct Asked {
     diffs: Vec<DiffAsk>,
     /// The one that was asked for last.
     last: Option<DiffAsk>,
+    /// Those that are for another thread to free.
+    freed: Vec<StepDiff>,
 }
 
 impl Ask for Asked {
@@ -64,6 +66,10 @@ impl Ask for Asked {
         assert_eq!(wanted.of.base.to_string(), "a".repeat(40));
         self.diffs.push(wanted.clone());
         self.last = Some(wanted.clone());
+    }
+
+    fn free(&mut self, diff: StepDiff) {
+        self.freed.push(diff);
     }
 }
 

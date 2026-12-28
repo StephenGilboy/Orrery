@@ -263,10 +263,12 @@ fn whatever_you_open_and_call_off_the_last_one_is_open_at_the_end() {
         window.type_in("#12");
         window.press(Key::Enter);
         window.until(|window| window.tells("Opening #12") || window.tells(SHOWN));
+        if !window.tells(SHOWN) {
+            window.press(Key::Escape);
+        }
+        // It can be there before Escape is, and then that calls nothing off (FU-0150).
         if window.tells(SHOWN) {
             window.click("Pick another pull request");
-        } else {
-            window.press(Key::Escape);
         }
     }
     window.type_in("#12");

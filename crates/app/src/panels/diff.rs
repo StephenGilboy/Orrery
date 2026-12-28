@@ -7,14 +7,14 @@ use egui::{
     Align2, Color32, FontId, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use service::api::queries::{FileDiff, StepDiff};
-use service::api::{ChangeInFile, LineMark, Lines};
+use service::api::{ChangeInFile, LineMark};
 use service::map::{BlockId, Kind};
 
 use super::choice::Part;
 use super::draw::{ARROW, BESIDE_PICTURE, Look, fit, focus_ring_at, write};
 use super::held;
 use super::letters::{Letters, told, told_start};
-use super::notes::{Buttons, To};
+use super::notes::{Buttons, Lit, To};
 use super::place::Kept;
 use super::rows::{self, Item, LETTERS, Row, Rows, Widths};
 use super::scroll::ROW;
@@ -49,7 +49,7 @@ pub(super) struct Fitted {
     /// Whether the notes are among them that belong there.
     pub(super) has_its_notes: bool,
     /// Those of the note that you are at, with their File, if it is among the rows.
-    lit: Option<(usize, Lines)>,
+    lit: Option<Lit>,
 }
 
 /// Where a line has its parts, from the left edge of the pane.
@@ -341,9 +341,7 @@ fn lines(
                 columns: fitted.columns,
                 kind,
                 is_marked: led_to.is_some_and(|id| rows.is_of(diff, row.item, id)),
-                is_lit: lit
-                    .as_ref()
-                    .is_some_and(|(of, lines)| is_lit(diff, row.item, *of, lines)),
+                lit: lit.as_ref().filter(|lit| lit.has(diff, row.item)),
             };
             shown.draw(ui, &mut fonts.code, place);
             marked.extend(shown.is_marked.then_some(place));
@@ -485,14 +483,8 @@ struct Shown<'a> {
     kind: Kind,
     /// Whether it stands for what the diff was last led to.
     is_marked: bool,
-    /// Whether it is a line of the note that you are at.
-    is_lit: bool,
-}
-
-/// Whether this is one of these lines, of this File.
-fn is_lit(diff: &StepDiff, item: Item, of: usize, lines: &Lines) -> bool {
-    let is_of_file = matches!(item, Item::Line { file, .. } if file == of);
-    is_of_file && rows::line(diff, item).is_some_and(|line| notes::has(lines, &line.mark))
+    /// If it is a line of the note that you are at.
+    lit: Option<&'a Lit>,
 }
 
 impl Shown<'_> {
@@ -512,13 +504,13 @@ impl Shown<'_> {
         };
         // Its sign keeps the colour that says whether it is new or gone.
         let sign_color = color;
-        let (behind, color) = if self.is_lit {
+        let (behind, color) = if self.lit.is_some() {
             (look::LIT, look::TEXT)
         } else {
             (behind, color)
         };
         painter.rect_filled(place, 0, behind);
-        if self.is_lit {
+        if self.lit.is_some() {
             let bar = place.with_max_x(place.min.x + BAR);
             painter.rect_filled(bar, 0, look::TEXT);
         }
@@ -592,12 +584,22 @@ impl Shown<'_> {
             let above = (ROW - pictures::SIZE) / 2.0;
             draw::picture(ui, picture, place.min + vec2(x, above));
         }
-        let middle = name_ends.clamp(row.bytes.start, row.bytes.end);
+        let in_row = |at: usize| at.clamp(row.bytes.start, row.bytes.end);
+        let middle = in_row(name_ends);
+        let part = self.lit.and_then(|lit| lit.part.clone());
+        let part = part.map_or(middle..middle, |part| in_row(part.start)..in_row(part.end));
         for (bytes, color) in [
             (row.bytes.start..middle, look::TEXT),
-            (middle..row.bytes.end, color),
+            (middle..part.start, color),
+            (part.clone(), look::PANE),
+            (part.end..row.bytes.end, color),
         ] {
-            let text = text.get(bytes).unwrap_or_default();
+            let text = text.get(bytes.clone()).unwrap_or_default();
+            if bytes == part && !part.is_empty() {
+                let width = letters.length(ui, text);
+                let its = Rect::from_min_size(place.min + vec2(left, 1.0), vec2(width, ROW - 2.0));
+                painter.rect_filled(its, 0, look::TEXT);
+            }
             for (x, piece) in letters.row(ui, text, color) {
                 let galley = painter.layout_job(piece);
                 let y = (ROW - galley.size().y) / 2.0;

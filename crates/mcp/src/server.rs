@@ -120,7 +120,7 @@ impl Failure {
     /// What Claude is told.
     fn words(&self, tool: Tool) -> String {
         match self {
-            Self::Ask(error) => tool.words(error).to_owned(),
+            Self::Ask(error) => tool.words(error),
             Self::NoSuchPart(1) => "This answer has only 1 part.".to_owned(),
             Self::NoSuchPart(of) => format!("This answer has only {of} parts."),
             Self::Written => "This server can't write the answer.".to_owned(),
