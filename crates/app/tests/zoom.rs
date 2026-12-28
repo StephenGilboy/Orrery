@@ -19,6 +19,8 @@ mod inside;
 mod insides;
 #[path = "zoom/moved.rs"]
 mod moved;
+#[path = "zoom/named_parts.rs"]
+mod named_parts;
 #[path = "zoom/names.rs"]
 mod names;
 #[path = "zoom/pins.rs"]
@@ -27,6 +29,8 @@ mod pins;
 mod selecting;
 #[path = "zoom/told.rs"]
 mod told;
+#[path = "zoom/told_parts.rs"]
+mod told_parts;
 #[path = "zoom/uses.rs"]
 mod uses;
 #[path = "zoom/way.rs"]

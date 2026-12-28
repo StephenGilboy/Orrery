@@ -118,6 +118,13 @@ pub fn selected_in(zoom: Zoom) -> String {
     selected.next().unwrap()
 }
 
+/// What a reader hears of each thing or part on the floor you are on, with its place and whether it
+/// is selected.
+pub fn items(zoom: Zoom) -> Vec<(String, Rect, bool)> {
+    let things = told_in(zoom, PANE).things.into_iter();
+    things.map(|it| (it.words, it.at, it.is_selected)).collect()
+}
+
 /// The texts that a reader hears before all things: where you are, and the line on an empty floor.
 pub fn texts(zoom: Zoom) -> Vec<String> {
     let texts = told_in(zoom, PANE).texts.into_iter();

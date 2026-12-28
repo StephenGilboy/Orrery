@@ -388,3 +388,16 @@ fn a_click_while_an_answer_comes_selects_nothing_of_the_old_one() {
     );
     assert_eq!(clicked(&|zoom| zoom.show_side(Side::Base)), None);
 }
+
+/// Both Commits have it on the map, and what is known of its steps has nothing to do with that.
+#[test]
+fn a_function_stays_selected_when_the_other_version_or_an_answer_comes() {
+    let mut hand = Hand::on(zoom(&OF_565, on(&calls()), Side::Head), PANE);
+    hand.clicks_for_focus(pos2(1.0, 1.0));
+    hand.zoom.select(Some(id(&claims())));
+    hand.types(Key::B);
+    assert_eq!(hand.zoom.selected(), Some(&id(&claims())));
+    let opened = OpenedFunction::Whole(claims_of_565());
+    hand.zoom.show_inside(&id(&claims()), &opened);
+    assert_eq!(hand.zoom.selected(), Some(&id(&claims())));
+}

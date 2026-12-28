@@ -23,6 +23,8 @@ const DIAMOND: Color32 = Color32::from_rgb(0xD6, 0x6C, 0xA0);
 const ON_MANY: Color32 = Color32::from_rgb(0x54, 0xB8, 0xE2);
 /// The arrows from one step to the next.
 pub(super) const ARROW: Color32 = Color32::from_rgb(0x7F, 0x9C, 0xC2);
+/// What a part's value is bound to, or its Type, below its name.
+pub(super) const BOUND_TO: Color32 = Color32::from_rgb(0xA9, 0xBB, 0xD1);
 /// How bright the opening of a funnel is.
 const OPENING: f32 = 0.42;
 

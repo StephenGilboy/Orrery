@@ -2,14 +2,21 @@
 //! D-174). It is read once from the answer of the service, which has said already where all of it
 //! stands and what became of it.
 
+use std::borrow::Cow;
+
 use service::api::inside::{
-    Change, End, InsideInPlace, ListedStep, OpenedFunction, PlacedStep, Sheet, Symbol,
+    Change, CodeText, Compared, ComparedStep, Each, End, InsideInPlace, ListedStep, OpenedFunction,
+    PlacedStep, Sheet, StepInCommit, Symbol,
 };
 use service::api::queries::Side;
 use service::world::{BlockId, Place, Presence};
 
+use super::words::up_to;
+
 /// How many Functions are kept: the one you come from and the one you go to.
 const KEPT: usize = 2;
+/// So many lines are drawn at once.
+pub(super) const MOST_LINES: usize = 500;
 
 /// What a part looks like. No colour is needed to tell them apart (D-138).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,14 +31,47 @@ pub(super) enum Shape {
 }
 
 /// One thing on the floor in a Function.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Part {
-    pub(super) shape: Shape,
+    pub(super) kind: Kind,
     pub(super) place: Place,
     /// What became of it, whatever became of what is inside it.
     pub(super) change: Change,
-    /// Whether something changed inside it, or in what it uses alone (D-174).
-    pub(super) has_pin: bool,
+    /// Whether something changed inside it.
+    pub(super) is_changed_within: bool,
+    /// Whether it is as it was and uses something that only one Commit has it use.
+    pub(super) is_changed_in_use: bool,
+    /// What it is called in the base and in the head.
+    called: [Option<Called>; 2],
+}
+
+/// How many lines a part has in one Commit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Lines {
+    on_floor: usize,
+    /// From inputs without a place.
+    from_hidden: usize,
+}
+
+/// What a part is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    GoesIn,
+    ComesOut,
+    Step,
+    Decision,
+    Filter,
+    Map,
+    Loop,
+    Reduce,
+}
+
+/// What a part is called in one Commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Called {
+    name: CodeText,
+    /// What the value of a step is bound to, or the Type of what goes in.
+    with: Option<CodeText>,
 }
 
 /// Something to click, to select and to have under the pointer.
@@ -60,14 +100,76 @@ impl Used {
 
     /// Whether the Commit on this side has it.
     pub(super) fn is_in(self, side: Side) -> bool {
-        match side {
-            Side::Base => self.presence != Presence::OnlyHead,
-            Side::Head => self.presence != Presence::OnlyBase,
+        is_in(self.presence, side)
+    }
+}
+
+fn is_in(presence: Presence, side: Side) -> bool {
+    match side {
+        Side::Base => presence != Presence::OnlyHead,
+        Side::Head => presence != Presence::OnlyBase,
+    }
+}
+
+impl Kind {
+    pub(super) fn shape(self) -> Shape {
+        match self {
+            Self::GoesIn | Self::ComesOut => Shape::Sheet,
+            Self::Step => Shape::Cube,
+            Self::Decision => Shape::Diamond,
+            Self::Filter => Shape::Funnel,
+            Self::Map | Self::Loop => Shape::Hexagon,
+            Self::Reduce => Shape::Wedge,
         }
     }
 }
 
 impl Part {
+    /// Whether it has a pin (D-174).
+    pub(super) fn has_pin(&self) -> bool {
+        self.is_changed_within || self.is_changed_in_use
+    }
+
+    /// Whether it has any sign of a change.
+    pub(super) fn is_marked(&self) -> bool {
+        self.change != Change::Same || self.has_pin()
+    }
+
+    /// What it is called in the Commit on this side, or in the other if this one lacks it.
+    fn called(&self, side: Side) -> Option<&Called> {
+        let [base, head] = self.called.each_ref().map(Option::as_ref);
+        match side {
+            Side::Base => base.or(head),
+            Side::Head => head.or(base),
+        }
+    }
+
+    /// What stands under it on the map, cut to 200 characters (D-120).
+    pub(super) fn name(&self, side: Side) -> Cow<'_, str> {
+        let called = self.called(side);
+        called.map(|it| it.name.shown()).unwrap_or_default()
+    }
+
+    /// And what stands below that: what its value is bound to, or its Type.
+    pub(super) fn with(&self, side: Side) -> Option<Cow<'_, str>> {
+        Some(self.called(side)?.with.as_ref()?.shown())
+    }
+
+    /// Both in one as code has them. If either is longer than so many characters, this is too.
+    pub(super) fn whole(&self, side: Side, most: usize) -> String {
+        let Some(Called { name, with }) = self.called(side) else {
+            return String::new();
+        };
+        let start = |text| up_to(CodeText::as_str(text), most + 1);
+        match with {
+            None => start(name).to_owned(),
+            Some(with) if self.kind == Kind::GoesIn => {
+                format!("{}: {}", start(name), start(with))
+            }
+            Some(with) => format!("{} = {}", start(with), start(name)),
+        }
+    }
+
     /// Whether the Commit on this side lacks it.
     pub(super) fn is_lacking(&self, side: Side) -> bool {
         match side {
@@ -86,6 +188,11 @@ pub(super) struct Inside {
     first_step: usize,
     /// The lines between them.
     uses: Vec<Used>,
+    /// How many lines each of them has in the base and in the head.
+    lines: Vec<[Lines; 2]>,
+    /// How many inputs there are with those, and whether one of those came, went or changed.
+    pub(super) inputs: usize,
+    pub(super) hides_a_change: bool,
     /// The Commit that couldn't be taken apart, if the other could.
     missing: Option<Side>,
 }
@@ -101,12 +208,24 @@ impl Inside {
             OpenedFunction::Refused(_) => return None,
         };
         let InsideInPlace { list, placed } = inside;
-        let mut parts: Vec<_> = placed.takes.iter().map(sheet).collect();
+        let takes = placed.takes.iter().zip(&list.takes);
+        let takes = takes.map(|(placed, input)| {
+            let called = both(input, |input| Called {
+                name: input.name.clone(),
+                with: input.written_type.clone(),
+            });
+            sheet(Kind::GoesIn, placed, called)
+        });
+        let mut parts: Vec<_> = takes.collect();
         let first_step = parts.len();
-        let mut pins = placed.changed_within(list);
-        pins.extend(placed.changed_in_use(list));
-        let steps = placed.steps.iter();
-        parts.extend(steps.map(|it| step(it, pins.contains(&it.number))));
+        let within = placed.changed_within(list);
+        let in_use = placed.changed_in_use(list);
+        let steps = placed.steps.iter().zip(&list.steps);
+        parts.extend(steps.map(|(placed, listed)| Part {
+            is_changed_within: within.contains(&placed.number),
+            is_changed_in_use: in_use.contains(&placed.number),
+            ..step(placed, listed)
+        }));
         let on_floor = |step: ListedStep| {
             let steps = &placed.steps;
             let at = steps.binary_search_by_key(&step, |it| it.number);
@@ -124,7 +243,17 @@ impl Inside {
             })
         });
         let mut uses: Vec<_> = uses.collect();
-        parts.extend(placed.gives.iter().map(sheet));
+        let from_hidden = placed.lines_from_hidden_inputs(list).into_iter();
+        let from_hidden = from_hidden.filter_map(|line| Some((end(line.to)?, line.presence)));
+        let from_hidden: Vec<_> = from_hidden.collect();
+        let gives = placed.gives.iter().zip(&list.gives);
+        parts.extend(gives.map(|(placed, gives)| {
+            let called = both(gives, |gives| Called {
+                name: gives.clone(),
+                with: None,
+            });
+            sheet(Kind::ComesOut, placed, called)
+        }));
         if missing.is_some() {
             // That only one Commit has them says nothing about what became of them.
             for part in &mut parts {
@@ -134,10 +263,24 @@ impl Inside {
                 used.presence = Presence::InBoth;
             }
         }
+        let mut lines = vec![[Lines::default(); 2]; parts.len()];
+        for (at, side) in [Side::Base, Side::Head].into_iter().enumerate() {
+            for used in uses.iter().filter(|used| used.is_in(side)) {
+                for part in [used.from, used.to] {
+                    lines[part][at].on_floor += 1;
+                }
+            }
+            for (part, presence) in &from_hidden {
+                lines[*part][at].from_hidden += usize::from(is_in(*presence, side));
+            }
+        }
         Some(Self {
             parts,
             first_step,
             uses,
+            lines,
+            inputs: list.takes.len(),
+            hides_a_change: missing.is_none() && placed.hides_a_changed_input(list),
             missing,
         })
     }
@@ -145,6 +288,11 @@ impl Inside {
     /// Whether this Commit can't be shown while the other can.
     pub(super) fn is_missing(&self, side: Side) -> bool {
         self.missing == Some(side)
+    }
+
+    /// Whether only one of the two Commits can be shown.
+    pub(super) fn is_read_in_part(&self) -> bool {
+        self.missing.is_some()
     }
 
     /// What is on the floor with this Commit shown, also as a dashed outline.
@@ -162,6 +310,25 @@ impl Inside {
         uses.filter(move |used| used.touches(part) && used.is_in(side))
     }
 
+    /// How many of those are drawn if this part is selected, and how many there are with those from
+    /// inputs without a place.
+    pub(super) fn lines(&self, side: Side, part: usize) -> [usize; 2] {
+        let [base, head] = self.lines.get(part).copied().unwrap_or_default();
+        let Lines {
+            on_floor,
+            from_hidden,
+        } = match side {
+            Side::Base => base,
+            Side::Head => head,
+        };
+        [on_floor.min(MOST_LINES), on_floor + from_hidden]
+    }
+
+    /// How many of the inputs have a place.
+    pub(super) fn inputs_in_place(&self) -> usize {
+        self.first_step
+    }
+
     /// The steps that this Commit has, one after the other, and then what comes out.
     pub(super) fn flow(&self, side: Side) -> impl Iterator<Item = &Part> {
         let from_first_step = self.parts(side).iter().skip(self.first_step);
@@ -169,28 +336,42 @@ impl Inside {
     }
 }
 
-fn sheet(sheet: &Sheet) -> Part {
+fn sheet(kind: Kind, sheet: &Sheet, called: [Option<Called>; 2]) -> Part {
     Part {
-        shape: Shape::Sheet,
+        kind,
         place: sheet.place,
         change: sheet.change,
-        has_pin: false,
+        is_changed_within: false,
+        is_changed_in_use: false,
+        called,
     }
 }
 
-fn step(step: &PlacedStep, has_pin: bool) -> Part {
+fn step(placed: &PlacedStep, listed: &ComparedStep) -> Part {
+    let called = |step: &StepInCommit| Called {
+        name: step.name.clone(),
+        with: step.bound_to.clone(),
+    };
     Part {
-        shape: match step.symbol {
-            Symbol::Cube => Shape::Cube,
-            Symbol::Diamond => Shape::Diamond,
-            Symbol::Funnel => Shape::Funnel,
-            Symbol::Hexagon(_) => Shape::Hexagon,
-            Symbol::Wedge => Shape::Wedge,
+        kind: match placed.symbol {
+            Symbol::Cube => Kind::Step,
+            Symbol::Diamond => Kind::Decision,
+            Symbol::Funnel => Kind::Filter,
+            Symbol::Hexagon(Each::ListCall) => Kind::Map,
+            Symbol::Hexagon(Each::Loop) => Kind::Loop,
+            Symbol::Wedge => Kind::Reduce,
         },
-        place: step.place,
-        change: step.change,
-        has_pin,
+        place: placed.place,
+        change: placed.change,
+        is_changed_within: false,
+        is_changed_in_use: false,
+        called: both(&listed.step, called),
     }
+}
+
+fn both<T>(it: &Compared<T>, called: impl Fn(&T) -> Called) -> [Option<Called>; 2] {
+    let sides = it.sides();
+    [sides.base(), sides.head()].map(|side| side.map(&called))
 }
 
 /// The Functions whose steps are known, the one that was given last at the end.

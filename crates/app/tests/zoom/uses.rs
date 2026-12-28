@@ -273,7 +273,7 @@ fn lines_of(part: usize, side: Side) -> Vec<(usize, usize, bool)> {
     all
 }
 
-fn whole_claims() -> OpenedFunction {
+pub fn whole_claims() -> OpenedFunction {
     OpenedFunction::Whole(claims_of_565())
 }
 
