@@ -5,8 +5,8 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, BlockKind, CallNode, Callee, Form, Grammar, Guard, Leap, Link, ListCall, OnAValue,
-    Statement, TokenKind, WayNode, parts,
+    Answer, BlockKind, CallNode, Callee, ClosureNode, Form, Grammar, Guard, Leap, Link, ListCall,
+    OnAValue, Statement, TokenKind, WayNode, parts,
 };
 use super::hand_over::{Signature, open};
 use super::tokens::Tokens;
@@ -54,6 +54,7 @@ fn signature(function: Node) -> Signature {
             .collect(),
         defaults: vec![],
         apart: vec![],
+        names: vec![],
         gives: function.child_by_field_name("return_type"),
         body: function.child_by_field_name("body"),
     }
@@ -192,14 +193,16 @@ impl Grammar for Rust {
                 (Some(pattern), Some(value)) => Form::Let { pattern, value },
                 _ => Form::Parts,
             },
-            "closure_expression" => Form::Closure {
+            "closure_expression" => Form::Closure(ClosureNode {
+                own_word: None,
+                names: vec![],
                 takes: field("parameters").into_iter().collect(),
                 apart: ["parameters", "return_type"]
                     .into_iter()
                     .filter_map(field)
                     .collect(),
                 body: field("body"),
-            },
+            }),
             "return_expression" => Form::Leave {
                 leap: Leap::Return,
                 value: parts(node).pop(),
@@ -237,6 +240,7 @@ impl Grammar for Rust {
                     asks,
                     also: vec![],
                     apart: vec![],
+                    names: vec![],
                     ways: vec![
                         WayNode {
                             patterns: with_let(asks),
@@ -257,6 +261,9 @@ impl Grammar for Rust {
                     start: None,
                     header: pattern.start_byte()..value.end_byte(),
                     goes_through: Some(value),
+                    names: vec![],
+                    first: vec![],
+                    assigns: None,
                     held: vec![],
                     apart: vec![pattern],
                     patterns: vec![pattern],
@@ -272,6 +279,9 @@ impl Grammar for Rust {
                     start: None,
                     header: condition.byte_range(),
                     goes_through: None,
+                    names: vec![],
+                    first: vec![],
+                    assigns: None,
                     held: vec![condition],
                     apart: vec![],
                     patterns: with_let(condition),
@@ -288,6 +298,9 @@ impl Grammar for Rust {
                     start: None,
                     header: word.end_byte()..word.end_byte(),
                     goes_through: None,
+                    names: vec![],
+                    first: vec![],
+                    assigns: None,
                     held: vec![],
                     apart: vec![],
                     patterns: vec![],
@@ -524,6 +537,7 @@ fn decide_by_pattern<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
         ways.push(WayNode {
             answers: vec![Answer::Written(pattern)],
             patterns: vec![pattern],
+            names: vec![],
             leaves: value.is_some_and(leaves),
             body: value.into_iter().collect(),
         });
@@ -536,6 +550,7 @@ fn decide_by_pattern<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
         asks,
         also,
         apart,
+        names: vec![],
         ways,
     }
 }
@@ -592,6 +607,7 @@ fn block<'t>(node: Node<'t>, around: Option<BlockKind<'t>>) -> Form<'t> {
     });
     Form::Block {
         around,
+        names: vec![],
         statements: statements.collect(),
         end: end.map(held),
     }

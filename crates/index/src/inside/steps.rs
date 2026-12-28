@@ -11,8 +11,9 @@ use tree_sitter::Node;
 use super::chain::{Chain, ChainCall};
 use super::flow::{FlowAt, Flows, LaterAt, Origin};
 use super::grammar::{
-    Answer, BlockKind, Form, Grammar, Guard, Leap, Link, Statement, WayNode, parts,
+    Answer, BlockKind, ClosureNode, Form, Grammar, Guard, Leap, Link, Statement, WayNode, parts,
 };
+use super::hand_over::Signature;
 use super::names::{Around, Names};
 use super::texts::Region;
 use super::tokens::Tokens;
@@ -165,6 +166,8 @@ pub(super) enum Task<'t> {
     Bind(Node<'t>),
     /// A scope starts, and these patterns bind names in it that lead to this.
     OpenScope(Vec<Node<'t>>, FlowAt),
+    /// The names in these patterns are known ahead in the innermost scope.
+    KnowAhead(Vec<Node<'t>>),
     /// The names in the pattern lead to this from here on.
     Name(Node<'t>, FlowAt),
     CloseScope,
@@ -182,8 +185,8 @@ pub(super) enum Task<'t> {
     Leave(Leap<Node<'t>>),
     /// The same, behind a `?`.
     MayLeave,
-    /// These names get what this step gives.
-    Give(Vec<Node<'t>>, StepAt),
+    /// These names get what is in this flow.
+    Give(Vec<Node<'t>>, FlowAt),
     /// The last value is that of an assignment.
     Assign {
         left: Node<'t>,
@@ -193,6 +196,8 @@ pub(super) enum Task<'t> {
         binds: bool,
         /// What the right side was read from.
         from: FlowAt,
+        /// What else the left side was read from, if it was read already.
+        beside: Option<FlowAt>,
         context: Context,
     },
     /// The body of a closure was read. The names in it go into this flow.
@@ -226,20 +231,23 @@ pub(super) struct Rule<'t, G> {
     in_closures: Vec<FlowAt>,
     /// Where names start that are only written to.
     written_to: HashSet<usize>,
+    /// What a name leads to that has no value yet, or none that is known.
+    nothing: FlowAt,
 }
 
 /// What was found in a Function. Its first list has the steps of its first level, and its first
 /// region is the whole body.
 ///
 /// The calls in what doesn't run with the body, such as the default of a parameter, are listed.
-/// The names in each of the patterns that it `takes` lead to what goes in there.
+/// The names in each of the patterns that it takes lead to what goes in there.
 pub(super) fn steps<'t, G: Grammar>(
     grammar: &'t G,
     body: Node<'t>,
-    takes: impl Iterator<Item = Node<'t>>,
-    apart: &[Node<'t>],
+    of: &Signature<'t>,
     tokens: &'t Tokens<'t>,
 ) -> Result<Rule<'t, G>, NotOpened> {
+    let mut flows = Flows::default();
+    let nothing = flows.flow();
     let mut rule = Rule {
         grammar,
         tokens,
@@ -249,18 +257,20 @@ pub(super) fn steps<'t, G: Grammar>(
         left_out: vec![],
         tasks: vec![],
         value: None,
-        flows: Flows::default(),
+        flows,
         names: Names::new(),
         in_closures: vec![],
         written_to: HashSet::new(),
+        nothing,
     };
-    for (number, pattern) in (1..).zip(takes) {
+    for (number, (pattern, _)) in (1..).zip(&of.takes) {
         let input = InputNumber::new(number).map(Origin::Input);
         let input = input.map(|input| rule.flows.flow_of(input));
-        input.into_iter().for_each(|it| rule.bind(pattern, it));
+        input.into_iter().for_each(|it| rule.bind(*pattern, it));
     }
+    rule.know_ahead(&of.names);
     rule.region(body.byte_range());
-    for node in apart {
+    for node in &of.apart {
         rule.region(node.byte_range());
         rule.apart(*node);
     }
@@ -305,6 +315,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.names.open_scope();
                 patterns.into_iter().for_each(|it| self.bind(it, to));
             }
+            Task::KnowAhead(patterns) => self.know_ahead(&patterns),
+            Task::Name(pattern, to) if self.grammar.is_known_ahead() => {
+                self.assign(self.grammar.names_in(pattern), to);
+            }
             Task::Name(pattern, to) => self.bind(pattern, to),
             Task::CloseScope => self.names.close_scope(),
             Task::OpenPart(around, label) => {
@@ -320,19 +334,14 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 return self.names.leave(&mut self.flows, leap);
             }
             Task::MayLeave => return self.names.may_leave(&mut self.flows, Leap::Return),
-            Task::Give(names, step) => {
-                let gives = self.flows.flow_of(Origin::Step(step));
-                for name in names {
-                    let name = self.tokens.bytes(&name.byte_range());
-                    self.names.assign(name, gives);
-                }
-            }
+            Task::Give(names, to) => self.assign(names, to),
             Task::Assign {
                 left,
                 name,
                 text,
                 binds,
                 from,
+                beside,
                 context,
             } => {
                 let is_value = self.grammar.is_assignment_a_value();
@@ -343,6 +352,9 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 let gives = match self.value.filter(|_| binds) {
                     Some(step) => {
                         self.steps[step].bound_to.push(left.byte_range());
+                        if is_value {
+                            self.flow_into(context.flow, Origin::Step(step));
+                        }
                         step
                     }
                     None => {
@@ -351,19 +363,19 @@ impl<'t, G: Grammar> Rule<'t, G> {
                         let step = self.step(Symbol::Cube, name, region, context)?;
                         let uses = self.steps[step].uses;
                         self.flows.add(uses, Origin::Flow(from));
+                        if let Some(beside) = beside {
+                            self.flows.add(uses, Origin::Flow(beside));
+                        }
                         left_context = left_context.into(uses);
                         let flow = context.flow.filter(|_| is_value);
                         self.tasks.push(Task::Put(step, context.out, flow));
                         step
                     }
                 };
+                let names = self.grammar.assigned(left);
+                let gives = self.flows.flow_of(Origin::Step(gives));
+                self.tasks.push(Task::Give(names, gives));
                 if !is_value {
-                    let names = self.grammar.assigned(left);
-                    if binds {
-                        let names = names.iter().map(|it| it.start_byte());
-                        self.written_to.extend(names);
-                    }
-                    self.tasks.push(Task::Give(names, gives));
                     self.tasks.push(Task::Read(left, left, left_context));
                 }
             }
@@ -427,22 +439,16 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.value = None;
                 self.apart(node);
             }
-            Form::Parts => self.read_parts(node, context, false),
-            Form::Conditions => self.read_parts(node, context, true),
+            Form::Parts => self.read_parts(parts(node), context, false),
+            Form::These(parts) => self.read_parts(parts, context, false),
+            Form::Conditions => self.read_parts(parts(node), context, true),
             Form::Only(part) => self.tasks.push(Task::Read(part, part, context)),
             Form::Block {
                 around,
+                names,
                 statements,
                 end,
-            } => self.block(around, statements, end, context),
-            Form::Bind { pattern, value, .. }
-                if context.holder.is_some() && self.grammar.is_assignment_a_value() =>
-            {
-                if let Some(value) = value {
-                    self.tasks.push(Task::Read(value, value, context));
-                }
-                self.apart(pattern);
-            }
+            } => self.block(around, &names, statements, end, context),
             Form::Bind {
                 pattern,
                 written_type,
@@ -450,8 +456,18 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 otherwise,
             } => {
                 let from = self.flows.flow();
+                let holder = context
+                    .holder
+                    .filter(|_| self.grammar.is_assignment_a_value());
+                let gives = match holder {
+                    Some(holder) => self.flows.flow_of(Origin::Held(holder, from)),
+                    None => from,
+                };
                 self.tasks.push(Task::GivenBy(None));
-                self.tasks.push(Task::Name(pattern, from));
+                // A `let x;` that was known ahead says nothing new.
+                if value.is_some() || !self.grammar.is_known_ahead() {
+                    self.tasks.push(Task::Name(pattern, gives));
+                }
                 if let Some(way) = otherwise {
                     for body in &way.body {
                         self.region(body.byte_range());
@@ -460,9 +476,18 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     self.flows.add(self.steps[step].uses, Origin::Flow(from));
                 }
                 if let Some(value) = value {
-                    self.tasks.push(Task::Bind(pattern));
-                    let context = context.alone(Purpose::Value).into(from);
-                    self.tasks.push(Task::Read(value, value, context));
+                    let context = match holder {
+                        Some(_) => {
+                            self.flow_into(context.flow, Origin::Flow(from));
+                            context
+                        }
+                        None => {
+                            self.tasks.push(Task::Bind(pattern));
+                            context.alone(Purpose::Value)
+                        }
+                    };
+                    self.tasks
+                        .push(Task::Read(value, value, context.into(from)));
                 }
                 self.apart(pattern);
                 written_type.into_iter().for_each(|it| self.apart(it));
@@ -478,16 +503,23 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.tasks.push(Task::Read(value, value, part));
                 self.apart(pattern);
             }
-            Form::Assign { .. } | Form::Sequence
-                if context.holder.is_some() && self.grammar.is_assignment_a_value() =>
-            {
-                self.read_parts(node, context, false);
+            Form::Assign {
+                left,
+                right,
+                binds,
+                when,
+                ..
+            } if context.holder.is_some() && self.grammar.is_assignment_a_value() => {
+                self.assign_held(left, right, binds, when.is_some(), context);
+            }
+            Form::Sequence if context.holder.is_some() && self.grammar.is_assignment_a_value() => {
+                self.read_parts(parts(node), context, false);
             }
             Form::Sequence => {
                 let mut statements: Vec<_> =
                     parts(node).into_iter().map(Statement::ended).collect();
                 let end = statements.pop().map(|last| last.node);
-                self.block(None, statements, end, context);
+                self.block(None, &[], statements, end, context);
             }
             Form::Assign {
                 left,
@@ -507,12 +539,26 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     context = context.inside(Purpose::Unused, self.steps[step].ways[0].steps);
                 }
                 let from = self.flows.flow();
+                let is_value = self.grammar.is_assignment_a_value();
+                let beside = when.is_none().then(|| self.flows.flow());
+                if let Some(beside) = beside {
+                    held = held.into(beside);
+                    if binds {
+                        let names = self.grammar.assigned(left);
+                        self.only_write_to(&names);
+                    }
+                }
+                if when.is_some() {
+                    self.tasks.push(Task::ClosePart);
+                    self.tasks.push(Task::EndPath);
+                }
                 self.tasks.push(Task::Assign {
                     left,
                     name,
                     text,
                     binds,
                     from,
+                    beside,
                     context,
                 });
                 if let Some(right) = right {
@@ -520,7 +566,11 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     let context = context.alone(purpose).into(from);
                     self.tasks.push(Task::Read(right, right, context));
                 }
-                if self.grammar.is_assignment_a_value() {
+                if when.is_some() {
+                    self.tasks.push(Task::MayEnd);
+                    self.tasks.push(Task::OpenPart(Around::Ways, None));
+                }
+                if is_value {
                     self.tasks.push(Task::Read(left, left, held));
                 }
             }
@@ -532,7 +582,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 if has_index {
                     self.indexes(whole, context.into(self.steps[step].uses));
                 }
-                self.read_parts(node, self.held_by(step, context), may_stop);
+                self.read_parts(parts(node), self.held_by(step, context), may_stop);
             }
             Form::Operator {
                 when: Some((asks, answer, right)),
@@ -544,7 +594,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.tasks
                     .push(Task::Read(asks, asks, self.held_by(step, context)));
             }
-            Form::Operator { may_stop, .. } => self.read_parts(node, context, may_stop),
+            Form::Operator { may_stop, .. } => self.read_parts(parts(node), context, may_stop),
             Form::Macro { name } => {
                 self.value = None;
                 if context.purpose != Purpose::Part {
@@ -557,10 +607,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     }
                 }
             }
-            Form::Closure { takes, apart, body } => {
-                apart.into_iter().for_each(|it| self.apart(it));
-                self.closure(whole, has_index, takes, body, context);
-            }
+            Form::Closure(closure) => self.closure(whole, has_index, &closure, context),
             Form::GiveBack(value) => {
                 self.tasks.push(Task::GivenBy(None));
                 if let Some(value) = value {
@@ -595,9 +642,12 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 asks,
                 also,
                 apart,
+                names,
                 ways,
             } => {
                 self.region(node.byte_range());
+                self.names.open_scope();
+                self.tasks.push(Task::CloseScope);
                 let step = self.decide(name, asks, ways, true, context)?;
                 let held = self.held_by(step, context);
                 let from = self.flows.flow();
@@ -615,9 +665,15 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     ]
                 });
                 let asks = Task::Read(asks, asks, held.into(from));
-                // A `let` in what it asks binds names for the rest of that.
-                let start = [Task::OpenScope(vec![], from), asks];
-                self.in_order(start.into_iter().chain(guards).chain([Task::CloseScope]));
+                // A `let` in what it asks binds names for the rest of that, and those of a `switch`
+                // mean nothing there yet.
+                let start = [
+                    Task::OpenScope(vec![], from),
+                    asks,
+                    Task::CloseScope,
+                    Task::KnowAhead(names),
+                ];
+                self.in_order(start.into_iter().chain(guards));
                 apart.into_iter().for_each(|it| self.apart(it));
             }
             Form::Loop {
@@ -625,9 +681,12 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 start,
                 header,
                 goes_through,
+                names,
+                first,
                 held,
                 apart,
                 patterns,
+                assigns,
                 body,
                 label,
                 is_endless,
@@ -643,6 +702,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 let inside = self.steps[step].inside;
                 self.tasks.push(Task::Put(step, context.out, context.flow));
                 let itself = self.flows.flow_of(Origin::Step(step));
+                self.tasks.push(Task::CloseScope);
                 self.tasks.push(Task::ClosePart);
                 self.tasks.push(Task::EndRound);
                 if let Some(body) = body {
@@ -650,6 +710,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     self.tasks.push(Task::CloseScope);
                     self.tasks.push(Task::Read(body, body, context));
                     self.tasks.push(Task::OpenScope(patterns, itself));
+                }
+                if let Some(assigns) = assigns {
+                    let names = self.grammar.assigned(assigns);
+                    self.tasks.push(Task::Give(names, itself));
                 }
                 let in_header = self.held_by(step, context);
                 if !is_endless {
@@ -659,6 +723,9 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.in_order(held.into_iter().map(|it| Task::Read(it, it, in_header)));
                 self.tasks.push(Task::OpenScope(vec![], itself));
                 self.tasks.push(Task::OpenPart(Around::Loop, label));
+                self.in_order(first.into_iter().map(|it| Task::Read(it, it, in_header)));
+                self.tasks.push(Task::KnowAhead(names));
+                self.tasks.push(Task::OpenScope(vec![], itself));
                 if let Some(value) = goes_through {
                     let context = Context {
                         holder: None,
@@ -711,15 +778,78 @@ impl<'t, G: Grammar> Rule<'t, G> {
         }
     }
 
+    /// The names in these patterns lead to nothing until they get a value.
+    fn know_ahead(&mut self, patterns: &[Node]) {
+        for pattern in patterns {
+            for name in self.grammar.names_in(*pattern) {
+                let name = self.tokens.bytes(&name.byte_range());
+                self.names.bind_ahead(name, self.nothing);
+            }
+        }
+    }
+
+    /// These names lead to this from here on, if they are bound.
+    fn assign(&mut self, names: Vec<Node>, to: FlowAt) {
+        for name in names {
+            let name = self.tokens.bytes(&name.byte_range());
+            self.names.assign(name, to);
+        }
+    }
+
+    fn only_write_to(&mut self, names: &[Node]) {
+        let names = names.iter().map(|it| it.start_byte());
+        self.written_to.extend(names);
+    }
+
+    /// An assignment that is a part of a step, such as its condition. Behind that part the names
+    /// lead to the step (D-178, 4).
+    fn assign_held(
+        &mut self,
+        left: Node<'t>,
+        right: Option<Node<'t>>,
+        binds: bool,
+        may_stop: bool,
+        context: Context,
+    ) {
+        let names = self.grammar.assigned(left);
+        let from = self.flows.flow();
+        self.flow_into(context.flow, Origin::Flow(from));
+        let of_left = match binds {
+            true => context,
+            false => context.into(from),
+        };
+        if binds && !may_stop {
+            self.only_write_to(&names);
+        }
+        let gives = match context.holder {
+            Some(holder) => self.flows.flow_of(Origin::Held(holder, from)),
+            None => from,
+        };
+        self.tasks.push(Task::GivenBy(None));
+        if may_stop {
+            self.tasks.push(Task::ClosePart);
+            self.tasks.push(Task::EndPath);
+        }
+        self.tasks.push(Task::Give(names, gives));
+        if let Some(right) = right {
+            self.tasks
+                .push(Task::Read(right, right, context.into(from)));
+        }
+        if may_stop {
+            self.tasks.push(Task::MayEnd);
+            self.tasks.push(Task::OpenPart(Around::Ways, None));
+        }
+        self.tasks.push(Task::Read(left, left, of_left));
+    }
+
     /// Reads the parts of something one after the other.
     /// Each but the first may not run if it `may_stop`.
-    fn read_parts(&mut self, node: Node<'t>, context: Context, may_stop: bool) {
+    fn read_parts(&mut self, parts: Vec<Node<'t>>, context: Context, may_stop: bool) {
         self.tasks.push(Task::GivenBy(None));
         let context = Context {
             purpose: Purpose::Part,
             ..context
         };
-        let parts = parts(node);
         let opened = parts.len().saturating_sub(1) * usize::from(may_stop);
         for _ in 0..opened {
             self.tasks.push(Task::ClosePart);
@@ -754,6 +884,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
     fn block(
         &mut self,
         around: Option<BlockKind<'t>>,
+        names: &[Node<'t>],
         statements: Vec<Statement<'t>>,
         end: Option<Node<'t>>,
         context: Context,
@@ -769,6 +900,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             self.tasks.push(Task::EndPath);
         }
         self.names.open_scope();
+        self.know_ahead(names);
         self.tasks.push(Task::CloseScope);
         self.tasks.push(match end {
             Some(end) => Task::Read(end, end, context),
@@ -820,6 +952,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             self.tasks.push(Task::EndPath);
             self.tasks.push(Task::CloseScope);
             self.in_order(way.body.into_iter().map(|it| Task::Read(it, it, context)));
+            self.tasks.push(Task::KnowAhead(way.names));
             self.tasks.push(Task::OpenScope(way.patterns, itself));
         }
         self.tasks.push(Task::OpenPart(Around::Ways, None));
@@ -830,10 +963,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
         &mut self,
         whole: Node<'t>,
         has_index: bool,
-        takes: Vec<Node<'t>>,
-        body: Option<Node<'t>>,
+        closure: &ClosureNode<'t>,
         context: Context,
     ) {
+        closure.apart.iter().for_each(|it| self.apart(*it));
         let (taker, flow) = match context.taker {
             Some(taker) => {
                 self.tasks.push(Task::GivenBy(None));
@@ -858,7 +991,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
         if has_index {
             self.indexes(whole, Context { flow, ..context });
         }
-        if let Some(body) = body {
+        if let Some(body) = closure.body {
             let context = Context {
                 read_for: self.flows.around(taker.step),
                 ..context.inside(Purpose::Value, taker.steps)
@@ -867,9 +1000,13 @@ impl<'t, G: Grammar> Rule<'t, G> {
             self.tasks.push(Task::Read(body, body, context));
             let itself = self.flows.flow_of(Origin::Later(taker.step));
             self.names.open_scope();
-            takes.into_iter().for_each(|it| self.bind(it, itself));
-            let names = self.flows.flow();
-            self.in_closures.push(names);
+            if let Some(word) = closure.own_word {
+                self.names.bind(word, self.nothing);
+            }
+            closure.takes.iter().for_each(|it| self.bind(*it, itself));
+            self.know_ahead(&closure.names);
+            let read = self.flows.flow();
+            self.in_closures.push(read);
             self.names.open(Around::Closure, None);
         }
     }

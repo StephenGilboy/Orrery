@@ -9,7 +9,7 @@
 use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 
-use core_rules::inside::{CodeText, Each, InnerStep, Inside, NotOpened, Opener, Symbol};
+use core_rules::inside::{CodeText, Each, InnerStep, Inside, NotOpened, Opener, Source, Symbol};
 use core_rules::model::{Indexer, QualifiedName, RepoPath};
 use index::functions::typescript::TypeScriptIndexer;
 use index::inside::typescript::TypeScriptOpener;
@@ -420,6 +420,21 @@ mod list_calls {
             &["hexagon map (map)", "left out: y"],
         );
         check("return (x) => g(x);", &["cube closure", "  cube g (g)"]);
+    }
+
+    #[test]
+    fn a_closure_on_a_way_of_what_a_call_is_given_is_not_given_to_the_call() {
+        check(
+            "f(a ? () => g(1) : h);",
+            &[
+                "diamond a",
+                "  [yes]",
+                "    cube closure",
+                "      cube g (g)",
+                "  [no]",
+                "cube f (f)",
+            ],
+        );
     }
 
     #[test]
@@ -1416,6 +1431,10 @@ mod decisions {
         );
         check("switch (f(1)) {}", &["cube f (f)"]);
         check("switch (a) { default: }", &["diamond a", "  [default]"]);
+        check(
+            "switch (a) { default: case 1: f(); }",
+            &["diamond a", "  [default, 1]", "    cube f (f)"],
+        );
         let body = "switch (a) { case xs.map(f): b(); case c ? 1 : 2: }";
         check(
             body,
@@ -2154,7 +2173,7 @@ mod in_a_condition {
 mod refill {
     use super::*;
 
-    const SOURCE: &str = "
+    pub(super) const SOURCE: &str = "
 export async function refill(env: Env, log: FermataLog, db: D1Database, now: number): Promise<void> {
   const facts = await safetyFacts(db, now - REFILL_SECONDS);
   if (!facts.ok) {
@@ -2621,6 +2640,1225 @@ mod which_functions_open {
     }
 }
 
+/// The lines from a step to what it uses (D-119, D-172, D-178).
+mod what_a_step_uses {
+    use super::*;
+
+    fn used(inside: &Inside) -> Vec<String> {
+        let steps: Vec<_> = inside.in_order().collect();
+        let name = |source: &Source| match source {
+            Source::Input(input) => &inside.takes()[input.get() as usize - 1].name,
+            Source::Step(step) => &steps[step.get() as usize - 1].name,
+        };
+        let line = |step: &&InnerStep| {
+            let line = format!("{}: {}", step.name, joined(step.uses.iter().map(name)));
+            line.trim_end().to_owned()
+        };
+        steps.iter().map(line).collect()
+    }
+
+    /// In a Function with these inputs.
+    fn used_in(path: &str, body: &str) -> Vec<String> {
+        let source = format!("async function* t(a, b, c, xs) {{\n{body}\n}}");
+        used(&open_at(path, source, "t").unwrap().unwrap())
+    }
+
+    #[track_caller]
+    fn check(body: &str, expected: &[&str]) {
+        assert_eq!(used_in("a.ts", body), expected, "{body}");
+    }
+
+    /// The last step of a body uses these.
+    #[track_caller]
+    fn last(body: &str, expected: &str) {
+        assert_eq!(used_in("a.ts", body).last().unwrap(), expected, "{body}");
+    }
+
+    #[test]
+    fn refill_of_538() {
+        assert_eq!(
+            used(&open(super::refill::SOURCE, "refill").unwrap()),
+            [
+                "safetyFacts: db, now",
+                "!facts.ok: safetyFacts",
+                "logFermata: log",
+                "new Set:",
+                "map: safetyFacts",
+                "new Set: map",
+                "for (const kind of new Set(facts.value.map((f) => f.kind))): new Set",
+                "do … while (cursor !== undefined):",
+                "cursor === undefined:",
+                "list: env, for (const kind of new Set(facts.value.map((f) => f.kind))), \
+                 cursor === undefined",
+                "for (const o of page.objects): list",
+                "add: new Set, for (const o of page.objects)",
+                "page.truncated: list",
+                "try:",
+                "logFermata: log",
+                "filter: safetyFacts, new Set",
+                "safetyKey: filter",
+                "has: new Set, safetyKey",
+                "record: env, log, filter",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_step_uses_each_input_and_each_step_that_gave_a_value_named_in_its_code() {
+        check("f(a);", &["f: a"]);
+        check("f(b, a, b);", &["f: a, b"]);
+        check("f(1, \"a\", /a/, `a`);", &["f:"]);
+        check("f(`${a} ${b.c}`);", &["f: a, b"]);
+        check("sql`${a}`;", &["sql: a"]);
+        check("a.b.go(c.d(), !b, typeof xs);", &["go: a, b, c, xs"]);
+        check("a?.b?.go(c!);", &["go: a, c"]);
+        check("const x = f(a); g(x, b);", &["f: a", "g: b, f"]);
+        check("f([a, , ...b], xs[c]);", &["f: a, b, c, xs"]);
+        check("f(a as T, b satisfies T, c!);", &["f: a, b, c"]);
+        check("f(c ? a : b);", &["c: c", "f: c"]);
+        check("const x = a + g(b) * c;", &["a + g(b) * c: a, b, c"]);
+        check(
+            "const x = (a + b)[f(c)];",
+            &["f: c", "(a + b)[f(c)]: a, b, f"],
+        );
+        check("(a.b, c)(xs);", &["(a.b, c): c, xs"]);
+        check("yield f(a);", &["f: a"]);
+        check("await f(await a);", &["f: a"]);
+        check("throw new E(f(a), b);", &["f: a"]);
+        check("throw a ?? new E(b);", &["a ?? new E(b): a, b"]);
+        check("delete a[b];", &["delete a[b]: a, b"]);
+    }
+
+    #[test]
+    fn a_key_is_no_name_but_one_that_stands_for_its_value_is() {
+        check("f({ a: 1 });", &["f:"]);
+        check("f({ a });", &["f: a"]);
+        check("f({ a: b, \"c\": 1, ...xs });", &["f: b, xs"]);
+        check("f({ [a]: 1 });", &["f: a"]);
+        check("f({ a() { return b; }, get c() { return b; } });", &["f:"]);
+        check("f(b.a, xs[0].c);", &["f: b, xs"]);
+        check("const x = { b, c: a }; f(x.a);", &["f: a, b"]);
+    }
+
+    #[test]
+    fn what_is_not_bound_or_no_value_gives_no_line() {
+        check("f(MOST, d, undefined, arguments);", &["f:"]);
+        check("f(x.a);", &["f:"]);
+        check("f<a>(1 as a, <T>b);", &["f: b"]);
+        check("f(1 as typeof a);", &["f:"]);
+        check("type A = a.B; f((x: a.B) => 1);", &["f:"]);
+        for text in [
+            "type A = a.B;",
+            "type A = typeof a;",
+            "interface A { b: typeof a; }",
+            "let x: a.B, y: typeof a;",
+            "g<typeof a>;",
+            "1 as a.B;",
+            "class A { b = a; }",
+            "function g() { return a; }",
+        ] {
+            check(&format!("f(() => {{ {text} }});"), &["f:"]);
+        }
+        check("function g(x) { h(a, x); }", &[]);
+        check("class A { a = b; c() { f(a); } }", &[]);
+        check("super.go(1);", &["go:"]);
+        // The name of a Function, and one that is a Function of its own.
+        check("const g = () => f(a); h(g);", &["h:"]);
+        // A `const` in a Type or a loop's label is none either.
+        check("a: f(b);", &["f: b"]);
+    }
+
+    #[test]
+    fn this_is_what_goes_in_but_in_a_function_that_has_its_own() {
+        check("this.go(a);", &["go: this, a"]);
+        check("f(this.b);", &["f: this"]);
+        check("f(() => g(this));", &["f: this", "g: this"]);
+        check(
+            "f(this, [function () { g(this, a); }]);",
+            &["f: this, a", "g: a"],
+        );
+        check("const { b: x } = this; f(x);", &["f: this"]);
+    }
+
+    #[test]
+    fn markup_names_what_it_shows_and_a_tag_in_small_letters_nothing() {
+        let check = |body: &str, expected: &[&str]| {
+            assert_eq!(used_in("a.tsx", body), expected, "{body}");
+        };
+        check(
+            "const Row = b.Row; f(<Row a={a}>{c}</Row>);",
+            &["f: a, b, c"],
+        );
+        check("const Row = b.Row; f(<Row />);", &["f: b"]);
+        check("f(<a b=\"c\">b</a>);", &["f:"]);
+        check("f(<a />);", &["f:"]);
+        check("f(<a.B {...c} />);", &["f: a, c"]);
+        check("f(<x:a b:c={xs} />);", &["f: xs"]);
+        check("f(<x a={() => g(a)} />);", &["f: a", "g: a"]);
+    }
+
+    #[test]
+    fn what_is_called_is_used_by_its_first_name_if_that_is_bound() {
+        check("a(1);", &["a: a"]);
+        check("const g = f(a); g(b);", &["f: a", "g: b, f"]);
+        check(
+            "const Kinds = f(a); Kinds.of(b);",
+            &["f: a", "Kinds.of: b, f"],
+        );
+        check(
+            "const Kinds = f(a); new Kinds(b);",
+            &["f: a", "new Kinds: b, f"],
+        );
+        check("new a.B.C(b);", &["new a.B.C: a, b"]);
+        check(
+            "Object.keys(a); new Set(b);",
+            &["Object.keys: a", "new Set: b"],
+        );
+        check("a`x`;", &["a: a"]);
+        check("a!(b);", &["a: a, b"]);
+        check("new (a!).B(b);", &["new (a!).B: a, b"]);
+        // What is made is no step, whatever it is.
+        check("new a[b](c);", &["new a[b]: a, b, c"]);
+        check("new (a[b])(c);", &["new (a[b]): a, b, c"]);
+        check("new a.b[c].D(xs);", &["new a.b[c].D: a, c, xs"]);
+        check("new (f(a))(b);", &["new (f(a)): a, b"]);
+        check("new a[f(c)](b);", &["new a[f(c)]: a, b, c"]);
+        check("new (f((a) => a))(b);", &["new (f((a) => a)): b"]);
+    }
+
+    #[test]
+    fn a_chain_is_used_from_step_to_step() {
+        check("f(g(a), h(b));", &["g: a", "h: b", "f: g, h"]);
+        check(
+            "load(a).map(b).filter(f).go(c).on();",
+            &["load: a", "map: b, load", "filter: map", "go: c, filter"],
+        );
+        check("f(a).x[g(b)].map(c);", &["f: a", "g: b", "map: c, f, g"]);
+        check(
+            "const x = Promise.all([f(a), b]); g(x);",
+            &["f: a", "g: b, f"],
+        );
+        check("const x = a.b.c(); const y = [x, c]; f(y);", &["f: a, c"]);
+        let mut body = "let x = a;".to_owned();
+        body += &"{ const y = x.b(); x = y;".repeat(500);
+        body += &"}".repeat(500);
+        last(&body, "x =: x =");
+    }
+
+    #[test]
+    fn a_list_call_in_a_condition_uses_what_the_part_before_it_was_read_from() {
+        check(
+            "if (load(a).map(b).x) { }",
+            &["map: a, b", "load(a).map(b).x: a, map"],
+        );
+        check(
+            "while (xs.some((x) => f(x, a)) && g(b)) { }",
+            &[
+                "some: a, xs",
+                "f: a, some",
+                "while (xs.some((x) => f(x, a)) && g(b)): b, some",
+            ],
+        );
+        check(
+            "switch (a) { case xs.find(b): case c: f(1); }",
+            &["find: b, xs", "a: a, c, find", "f:"],
+        );
+    }
+
+    #[test]
+    fn what_a_callback_names_is_used_by_the_step_it_is_given_to_at_any_depth() {
+        check("xs.map((x) => g(x, a));", &["map: a, xs", "g: a, map"]);
+        check("xs.map(x => g(x, a));", &["map: a, xs", "g: a, map"]);
+        check(
+            "xs.map(async function (x) { await g(x, a); });",
+            &["map: a, xs", "g: a, map"],
+        );
+        check(
+            "f((x) => g((y) => h(x, y, a)));",
+            &["f: a", "g: a, f", "h: a, f, g"],
+        );
+        check(
+            "f(({ x, y: [z] }, ...r) => { g(x); h(z); p(r); });",
+            &["f:", "g: f", "h: f", "p: f"],
+        );
+        check("return () => { f(a); };", &["closure: a", "f: a"]);
+        // What a default names isn't followed.
+        check("f((x = a) => g(x));", &["f:", "g: f"]);
+        // One with a name is a Function of its own, and means nothing outside.
+        check(
+            "const g = b; f([function g(x) { h(g, x); }]); p(g);",
+            &["f:", "p: b"],
+        );
+    }
+
+    /// So a name that gets a value in one of them leads to that alone behind it.
+    #[test]
+    fn all_parts_of_what_is_no_condition_run() {
+        for part in [
+            "[a, (m = b)]",
+            "{ a, b: (m = b) }",
+            "a + (m = b)",
+            "(a, (m = b))",
+            "`${a}${(m = b)}`",
+        ] {
+            check(
+                &format!("let m = f(1); if (({part}).c) {{ }} g(m);"),
+                &[
+                    "f:",
+                    &format!("({part}).c: a, b"),
+                    &format!("g: ({part}).c"),
+                ],
+            );
+        }
+        assert_eq!(
+            used_in(
+                "a.tsx",
+                "let m = f(1); if (h(<A b={a} c={(m = b)}/>)) { } g(m);"
+            ),
+            [
+                "f:",
+                "h(<A b={a} c={(m = b)}/>): a, b",
+                "g: h(<A b={a} c={(m = b)}/>)"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_means_something_only_in_its_block_and_hides_a_farther_one() {
+        check(
+            "const x = f(a); { const x = g(b); p(x); } h(x);",
+            &["f: a", "g: b", "p: g", "h: f"],
+        );
+        check("{ const x = f(a); } g(x);", &["f: a", "g:"]);
+        check("{ let a = f(b); } g(a);", &["f: b", "g: a"]);
+        check("f((a) => g(a), a);", &["f: a", "g: f"]);
+        check(
+            "f((x) => { const a = g(x); }); h(a);",
+            &["f:", "g: f", "h: a"],
+        );
+        check(
+            "for (const a of b) { g(a); } h(a);",
+            &["for (const a of b): b", "g: for (const a of b)", "h: a"],
+        );
+        check(
+            "for (const k in a) { const b = f(k); } g(b);",
+            &["for (const k in a): a", "f: for (const k in a)", "g: b"],
+        );
+        check(
+            "for (let a = f(b); a < c; a++) g(a); h(a);",
+            &[
+                "for (let a = f(b); a < c; a++): b, c",
+                "g: for (let a = f(b); a < c; a++)",
+                "h: a",
+            ],
+        );
+        check(
+            "if (b) { const a = f(1); g(a); } else { h(a); } p(a);",
+            &["b: b", "f:", "g: f", "h: a", "p: a"],
+        );
+        check("try { const a = f(1); } finally { g(a); }", &["f:", "g: a"]);
+        check(
+            "switch (b) { case 1: const a = f(1); g(a); } h(a);",
+            &["b: b", "f:", "g: f", "h: a"],
+        );
+        // What a `switch` asks stands outside its block, and what a `case` asks in it.
+        check(
+            "const x = f(1); switch (x) { case 1: const x = g(1); h(x); }",
+            &["f:", "x: f", "g:", "h: g"],
+        );
+        check(
+            "switch (p(a)) { case a: const a = g(1); h(a); }",
+            &["p(a): a", "g:", "h: g"],
+        );
+        check(
+            "switch (b) { case a: default: const a = f(1); g(a); }",
+            &["b: b", "f:", "g: f"],
+        );
+        // Classes and Functions have names too.
+        for item in [
+            "class a {}",
+            "function a() {}",
+            "function* a() {}",
+            "enum a { B }",
+            "abstract class a {}",
+        ] {
+            check(&format!("{{ {item} f(a); }} g(a);"), &["f:", "g: a"]);
+        }
+        check("{ using a = f(1); g(a); } h(a);", &["f:", "g: f", "h: a"]);
+        check(
+            "{ await using a = f(1); g(a); } h(a);",
+            &["f:", "g: f", "h: a"],
+        );
+    }
+
+    #[test]
+    fn a_name_leads_to_nothing_above_the_line_that_gives_it_a_value() {
+        check(
+            "{ f(() => g(a)); const a = h(1); p(a); }",
+            &["f:", "g:", "h:", "p: h"],
+        );
+        check("{ f(a); let a; g(a); }", &["f:", "g:"]);
+        check(
+            "switch (b) { case 1: f(a); break; default: let a = g(1); h(a); }",
+            &["b: b", "f:", "g:", "h: g"],
+        );
+        check(
+            "for (const x of xs) { f(a); const a = g(x); }",
+            &["for (const x of xs): xs", "f:", "g: for (const x of xs)"],
+        );
+        check("let x; x = f(a); g(x);", &["f: a", "g: f"]);
+    }
+
+    #[test]
+    fn a_var_means_something_in_the_whole_function() {
+        check(
+            "f(x); { if (b) { var x = g(1); } h(x); } p(x);",
+            &["f:", "b: b", "g:", "h: g", "p: g"],
+        );
+        check(
+            "const y = f(1); xs.map(() => { p(y); { var y = g(1); } h(y); }); q(y);",
+            &["f:", "map: xs", "p:", "g:", "h: g", "q: f"],
+        );
+        // One in another Function means nothing here.
+        check(
+            "function g() { var a = 1; } f(() => { var b = 1; }); h(a, b);",
+            &["f:", "h: a, b"],
+        );
+        check("class A { x() { var a = 1; } } h(a);", &["h: a"]);
+        // It is the same as what goes in, and says nothing if it gives no value.
+        check("var a; f(a); var a = g(1); h(a);", &["f: a", "g:", "h: g"]);
+        check("f((x) => { var x; g(x); });", &["f:", "g: f"]);
+        check("var x = f(1); var x; g(x);", &["f:", "g: f"]);
+        check(
+            "for (var x of xs) { f(x); } g(x);",
+            &[
+                "for (var x of xs): xs",
+                "f: for (var x of xs)",
+                "g: for (var x of xs)",
+            ],
+        );
+        check(
+            "for (var i = a; ; ) { f(i); } g(i);",
+            &[
+                "for (var i = a; ;): a",
+                "f: for (var i = a; ;)",
+                "g: for (var i = a; ;)",
+            ],
+        );
+        check(
+            "var { x, ...y } = f(1); g(x); h(y);",
+            &["f:", "g: f", "h: f"],
+        );
+    }
+
+    #[test]
+    fn each_name_in_a_pattern_leads_to_the_step_that_gave_the_value() {
+        for pattern in [
+            "x",
+            "{ x }",
+            "{ y, ...x }",
+            "{ y: x }",
+            "{ x = 1 }",
+            "{ y: x = b }",
+            "{ y: { z: [, x] } }",
+            "{ \"y\": x, [b]: z }",
+            "[x]",
+            "[y, ...x]",
+            "[x = b]",
+            "[{ x }, y]",
+            "[...[y, x]]",
+        ] {
+            check(&format!("const {pattern} = f(a); g(x);"), &["f: a", "g: f"]);
+            check(&format!("({pattern} = f(a)); g(x);"), &["f: a", "g:"]);
+            check(
+                &format!("let x, y, z; ({pattern} = f(a)); g(x);"),
+                &["f: a", "g: f"],
+            );
+            check(&format!("const {pattern} = a.b; g(x);"), &["g: a"]);
+            let source = format!("function t({pattern}: T) {{ g(x); }}");
+            assert_eq!(used(&open(source, "t").unwrap()), [format!("g: {pattern}")]);
+        }
+        // Neither a key nor what a default names is bound.
+        check("const { a: x, y = b } = f(1); g(a, b);", &["f:", "g: a, b"]);
+        // An optional one, one with words before it, and what is left.
+        let source = "class A { t(private a?: T, readonly b = 1, ...c) { f(a); g(b); h(c); } }";
+        assert_eq!(
+            used(&open(source, "A.t").unwrap()),
+            ["f: a", "g: b", "h: ...c"]
+        );
+    }
+
+    #[test]
+    fn a_name_bound_to_a_decision_or_a_closure_leads_to_that_alone() {
+        check("const x = a ? f(b) : c; g(x);", &["a: a", "f: b", "g: a"]);
+        check(
+            "const g = [(x) => f(x, a)]; h(g);",
+            &["closure: a", "f: a, closure", "h: closure"],
+        );
+        check(
+            "const x = a && f(b); g(x);",
+            &["a && f(b): a, b", "g: a && f(b)"],
+        );
+    }
+
+    #[test]
+    fn the_name_in_a_catch_leads_to_nothing() {
+        check("try { } catch (a) { f(a); } g(a);", &["try:", "f:", "g: a"]);
+        check(
+            "try { } catch ({ a, b: [x] }) { f(a, x, b); }",
+            &["try:", "f: b"],
+        );
+        check(
+            "try { } catch (e) { e = f(e); g(e); }",
+            &["try:", "f:", "g: f"],
+        );
+        check("try { } catch { f(a); }", &["try:", "f: a"]);
+    }
+
+    #[test]
+    fn a_name_that_is_assigned_again_leads_to_that_step_below_it() {
+        check(
+            "let x = f(a); g(x); x = h(b); g(x);",
+            &["f: a", "g: f", "h: b", "g: h"],
+        );
+        check("let x = f(a); x = g(x); h(x);", &["f: a", "g: f", "h: g"]);
+        check("a = b; f(a);", &["a =: b", "f: a ="]);
+        check("a += f(b); g(a);", &["f: b", "a +=: a, f", "g: a +="]);
+        check("a++; f(a);", &["a++: a", "f: a++"]);
+        check("--a; f(a);", &["--a: a", "f: --a"]);
+        check(
+            "a! = f(b); (c as T) = g(b); h(a, c);",
+            &["f: b", "g: b", "h: f, g"],
+        );
+        check(
+            "(<T>a) = f(b); (c satisfies T) = g(b); h(a, c);",
+            &["f: b", "g: b", "h: f, g"],
+        );
+        check("const y = a.b; a = f(1); g(y);", &["f:", "g: a"]);
+        last("let x = f(1); if (c) { x = g(1); } h(x);", "h: f, g");
+        last(
+            "let x = f(1); if (c) x = g(1); else x = p(1); h(x);",
+            "h: g, p",
+        );
+        last("let x = f(1); c && (x = g(1)); h(x);", "h: f, g");
+        last(
+            "let x = f(1); xs.map((v) => { x = g(v); }); h(x);",
+            "h: f, g",
+        );
+        last(
+            "let x = f(1); const y = c ? (x = g(1)) : 1; h(x);",
+            "h: f, g",
+        );
+    }
+
+    #[test]
+    fn a_change_inside_a_value_changes_nothing_and_its_cube_uses_what_the_left_side_names() {
+        check("a.b = c;", &["a.b =: a, c"]);
+        check("a[b] = c;", &["a[b] =: a, b, c"]);
+        check("a.b = f(c);", &["f: c"]);
+        check("a[f(b)] = c;", &["f: b", "a[f(b)] =: a, c, f"]);
+        check("a[f(b)] = g(c);", &["f: b", "g: c"]);
+        check("a.b += c;", &["a.b +=: a, c"]);
+        check("a.b++;", &["a.b++: a"]);
+        last("a.b = f(1); g(a);", "g: a");
+        last("a[0]++; g(a);", "g: a");
+        last("delete a.b; g(a);", "g: a");
+        last("a.push(f(1)); g(a);", "g: a");
+        // One in a pattern isn't read, but it gets its value all the same.
+        check(
+            "[a, c.b] = xs; f(a); g(c);",
+            &["[a, c.b] =: xs", "f: [a, c.b] =", "g: c"],
+        );
+        check(
+            "[xs[a], xs[b]] = [xs[b], xs[a]];",
+            &["[xs[a], xs[b]] =: a, b, xs"],
+        );
+        // A closure around has it too.
+        check("f(() => { a.b = c; });", &["f: a, c", "a.b =: a, c"]);
+        check("f(() => { a = c; });", &["f: c", "a =: c"]);
+    }
+
+    #[test]
+    fn an_assignment_as_a_value_leads_to_what_its_name_leads_to() {
+        check(
+            "const x = (a = f(b)); g(x); h(a);",
+            &["f: b", "g: f", "h: f"],
+        );
+        check("a = b = f(c); g(a); h(b);", &["f: c", "g: f", "h: f"]);
+        check("const x = (a = b); g(x);", &["a =: b", "g: a ="]);
+        check("g(a = f(b));", &["f: b", "g: f"]);
+        check("g(a = b, a);", &["a =: b", "g: a ="]);
+        check("const x = a++; g(x);", &["a++: a", "g: a++"]);
+        check("const x = (f(a), b); g(x);", &["f: a", "g: b"]);
+        check("const x = (a.b = c); g(x);", &["a.b =: a, c", "g: a.b ="]);
+    }
+
+    #[test]
+    fn an_assignment_that_asks_first_may_not_run() {
+        for sign in ["??=", "||=", "&&="] {
+            check(
+                &format!("let x = f(1); x {sign} g(b); h(x);"),
+                &["f:", "x: f", "g: b", "h: f, g"],
+            );
+            check(
+                &format!("a {sign} b; h(a);"),
+                &["a: a", &format!("a {sign}: b"), &format!("h: a, a {sign}")],
+            );
+            check(
+                &format!("const y = (a {sign} f(b)); g(y);"),
+                &["a: a", "f: b", "g: a"],
+            );
+            check(
+                &format!("a.b {sign} f(c); g(a);"),
+                &["a.b: a", "f: c", "g: a"],
+            );
+            // What it was read from is changed on that way too.
+            last(&format!("a {sign} (b = f(1)); g(b);"), "g: b, f");
+        }
+    }
+
+    #[test]
+    fn a_name_assigned_in_a_condition_leads_to_that_step_behind_it() {
+        check(
+            "let m = f(1); if ((m += b) && xs.some(m)) { }",
+            &["f:", "some: b, xs, f", "(m += b) && xs.some(m): b, f, some"],
+        );
+        check(
+            "let m; if ((m = f(a)) && (xs.some(m) ? 1 : 2)) { }",
+            &[
+                "some: a, xs",
+                "xs.some(m): some",
+                "(m = f(a)) && (xs.some(m) ? 1 : 2): a, xs.some(m)",
+            ],
+        );
+        check(
+            "let m; while ((m = f(a)) !== null) { g(m); } h(m);",
+            &[
+                "while ((m = f(a)) !== null): a",
+                "g: while ((m = f(a)) !== null)",
+                "h: while ((m = f(a)) !== null)",
+            ],
+        );
+        check(
+            "let m = p(1); if ((m = a) && f(m)) { g(m); } else { h(m); }",
+            &[
+                "p:",
+                "(m = a) && f(m): a",
+                "g: (m = a) && f(m)",
+                "h: (m = a) && f(m)",
+            ],
+        );
+        // In the rest of it, also in a step that stands before it, it leads to what it was read from.
+        check(
+            "let m; if ((m = f(a)) && xs.some((x) => x === m) && g(() => h(m))) { }",
+            &[
+                "some: a, xs",
+                "x === m: a, some",
+                "(m = f(a)) && xs.some((x) => x === m) && g(() => h(m)): a, some",
+                "h: a",
+            ],
+        );
+        // Of what gives the value there may be a step of its own.
+        check(
+            "let m; if ((m = xs.find(a))) { g(m); }",
+            &[
+                "find: a, xs",
+                "(m = xs.find(a)): find",
+                "g: (m = xs.find(a))",
+            ],
+        );
+        // What a list call is called on is one.
+        check(
+            "let m; while ((m = f(a)).filter(b).length) { g(m); }",
+            &[
+                "f: a",
+                "filter: b, f",
+                "while ((m = f(a)).filter(b).length): filter",
+                "g: f",
+            ],
+        );
+        // The header of a loop, an operator, and what a `switch` asks are the same.
+        check(
+            "let i, n; for (i = a, n = f(b); i < n; i++) { g(i, n); } h(i);",
+            &[
+                "for (i = a, n = f(b); i < n; i++): a, b",
+                "g: for (i = a, n = f(b); i < n; i++)",
+                "h: for (i = a, n = f(b); i < n; i++)",
+            ],
+        );
+        check(
+            "let m; const y = (m = a) + m; f(m); g(y);",
+            &["(m = a) + m: a", "f: (m = a) + m", "g: (m = a) + m"],
+        );
+        check(
+            "let m; switch (m = a) { case b: f(m); }",
+            &["m = a: a, b", "f: m = a"],
+        );
+        check("const y = a++ + b; f(a);", &["a++ + b: a, b", "f: a++ + b"]);
+        check(
+            "let m = f(1); if (m += b) { g(m); }",
+            &["f:", "m += b: b, f", "g: m += b"],
+        );
+        // What the left side names besides is used by the step.
+        check("if (a[b] = c) { f(a); }", &["a[b] = c: a, b, c", "f: a"]);
+        check(
+            "let m = f(1), n; if ((n = m)) { m = g(1); h(n); }",
+            &["f:", "(n = m): f", "g:", "h: (n = m)"],
+        );
+    }
+
+    #[test]
+    fn behind_what_may_not_run_in_a_condition_a_name_keeps_what_it_had() {
+        // On the way `yes` this is a line too many (D-172, 8).
+        check(
+            "let m = f(1); if (a && (m = g(b))) { h(m); }",
+            &["f:", "a && (m = g(b)): a, b", "h: f, a && (m = g(b))"],
+        );
+        for sign in ["??=", "||=", "&&="] {
+            check(
+                &format!("let m = f(1); if ((m {sign} b) && g(m)) {{ h(m); }}"),
+                &[
+                    "f:",
+                    &format!("(m {sign} b) && g(m): b, f"),
+                    &format!("h: f, (m {sign} b) && g(m)"),
+                ],
+            );
+        }
+        last(
+            "let m = f(1); if (a(b ? (m = g(1)) : 1)) { } h(m);",
+            "h: f, g",
+        );
+    }
+
+    #[test]
+    fn the_variable_of_a_loop_leads_to_it_also_one_that_is_there_already() {
+        check(
+            "for (a of b) { f(a); } g(a);",
+            &["for (a of b): b", "f: for (a of b)", "g: a, for (a of b)"],
+        );
+        check(
+            "for ([a, c.d] of b) { f(a, c); }",
+            &["for ([a, c.d] of b): b", "f: c, for ([a, c.d] of b)"],
+        );
+        check(
+            "for (const [k, { v = a }] of xs) f(k, v);",
+            &[
+                "for (const [k, { v = a }] of xs): xs",
+                "f: for (const [k, { v = a }] of xs)",
+            ],
+        );
+    }
+
+    #[test]
+    fn in_code_that_is_read_again_names_are_the_same() {
+        check(
+            "f(a!, b!.c); g<A<B>>(await c.d<T>(xs!));",
+            &["f: a, b", "d: c, xs", "g: d"],
+        );
+        check("const x = f<A, B>(a)!; g(x!);", &["f: a", "g: f"]);
+    }
+
+    /// A Function made up at random, and what its steps use when it is run in every way it can. It
+    /// goes by the rules alone and shares nothing with the code.
+    mod made_up {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use super::*;
+
+        /// What a statement does. Names are single letters, and the first two are what goes in.
+        /// Each step has its number in its text.
+        #[derive(Debug, Clone)]
+        enum Does {
+            /// `let a = [b, c];`
+            Name(Word, char, Vec<char>),
+            /// `let a = s1(b, c);`
+            Step(usize, Word, char, Vec<char>),
+            /// `a = s1(b, c);`
+            Assign(usize, char, Vec<char>),
+            /// `a ??= s1(b, c);`, which gives `a` a value or not.
+            Ask(usize, char, Vec<char>),
+            /// `s1(b, (a) => { … });`
+            Closure(usize, char, char, Vec<Does>),
+            /// `{ … }`
+            Block(Vec<Does>),
+            /// `if (…) { … } else { … }`
+            If(Asks, Vec<Does>, Vec<Does>),
+            /// `while (…) { … }`
+            While(Asks, Vec<Does>),
+            /// `for (const a of [b, 1]) { … }`
+            Of(usize, Option<Word>, char, char, Vec<Does>),
+            /// `for (let a = [b]; …; ) { … }`
+            For(Word, char, char, Asks, Vec<Does>),
+        }
+
+        /// The word that a name is declared with.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Word {
+            Let,
+            Const,
+            Var,
+        }
+
+        /// `(a = [b, 1]) && [c, d]`, the first part or the last with or without an assignment.
+        #[derive(Debug, Clone)]
+        struct Asks {
+            step: usize,
+            first: (Option<char>, char),
+            then: Option<(Option<char>, char)>,
+        }
+
+        impl Word {
+            fn text(self) -> &'static str {
+                match self {
+                    Self::Let => "let",
+                    Self::Const => "const",
+                    Self::Var => "var",
+                }
+            }
+        }
+
+        fn body() -> impl Strategy<Value = Vec<Does>> {
+            let name = || prop::sample::select(vec!['a', 'b', 'c', 'd']);
+            let names = move || prop::collection::vec(name(), 0..3);
+            let word = || prop::sample::select(vec![Word::Let, Word::Const, Word::Var]);
+            let part = move || (prop::option::of(name()), name());
+            let asks = move || {
+                (part(), prop::option::of(part())).prop_map(|(first, then)| Asks {
+                    step: 0,
+                    first,
+                    then,
+                })
+            };
+            let leaf = prop_oneof![
+                (word(), name(), names()).prop_map(|(word, name, of)| Does::Name(word, name, of)),
+                (word(), name(), names())
+                    .prop_map(|(word, name, of)| Does::Step(0, word, name, of)),
+                (name(), names()).prop_map(|(name, of)| Does::Assign(0, name, of)),
+                (name(), names()).prop_map(|(name, of)| Does::Assign(0, name, of)),
+                (name(), names()).prop_map(|(name, of)| Does::Ask(0, name, of)),
+            ];
+            let one = leaf.prop_recursive(5, 30, 5, move |inner| {
+                let some = || prop::collection::vec(inner.clone(), 0..5);
+                prop_oneof![
+                    some().prop_map(Does::Block),
+                    (name(), name(), some())
+                        .prop_map(|(it, of, all)| Does::Closure(0, it, of, all)),
+                    (asks(), some(), some()).prop_map(|(asks, yes, no)| Does::If(asks, yes, no)),
+                    (asks(), some()).prop_map(|(asks, all)| Does::While(asks, all)),
+                    (prop::option::of(word()), name(), name(), some())
+                        .prop_map(|(word, it, of, all)| Does::Of(0, word, it, of, all)),
+                    (word(), name(), name(), asks(), some())
+                        .prop_map(|(word, it, of, asks, all)| Does::For(word, it, of, asks, all)),
+                ]
+            });
+            prop::collection::vec(one, 1..8)
+        }
+
+        /// Writes the code, and gives each step its number.
+        #[derive(Default)]
+        struct Writer {
+            code: String,
+            count: usize,
+            loops: usize,
+        }
+
+        fn list(of: &[char]) -> String {
+            let names: Vec<_> = of.iter().map(char::to_string).collect();
+            names.join(", ")
+        }
+
+        impl Writer {
+            fn all(&mut self, all: &mut [Does], end: &str) {
+                all.iter_mut().for_each(|it| self.write(it));
+                self.code += end;
+            }
+
+            fn body(&mut self, all: &mut [Does]) {
+                self.loops += 1;
+                self.all(all, "}\n");
+                self.loops -= 1;
+            }
+
+            /// Its number stands in its first part.
+            fn asks(&mut self, asks: &mut Asks) -> String {
+                asks.step = self.count;
+                let part = |(to, of): (Option<char>, char), number: &str| match to {
+                    Some(to) => format!("({to} = [{of}{number}])"),
+                    None => format!("[{of}{number}]"),
+                };
+                let first = part(asks.first, &format!(", {}", asks.step));
+                match asks.then {
+                    Some(then) => format!("{first} && {}", part(then, "")),
+                    None => first,
+                }
+            }
+
+            fn write(&mut self, does: &mut Does) {
+                self.count += 1;
+                let count = self.count;
+                match does {
+                    Does::Name(word, name, of) => {
+                        // Rounds are not followed (D-172, 8), so nothing is handed on out of one.
+                        if *word == Word::Var && self.loops > 0 {
+                            of.clear();
+                        }
+                        self.code += &format!("{} {name} = [{}];\n", word.text(), list(of));
+                    }
+                    Does::Step(number, word, name, of) => {
+                        *number = count;
+                        self.code += &format!("{} {name} = s{count}({});\n", word.text(), list(of));
+                    }
+                    Does::Assign(number, name, of) => {
+                        *number = count;
+                        self.code += &format!("{name} = s{count}({});\n", list(of));
+                    }
+                    Does::Ask(number, name, of) => {
+                        *number = count;
+                        self.code += &format!("{name} ??= s{count}({});\n", list(of));
+                    }
+                    Does::Closure(number, name, of, all) => {
+                        *number = count;
+                        self.code += &format!("s{count}({of}, ({name}) => {{\n");
+                        self.all(all, "});\n");
+                    }
+                    Does::Block(all) => {
+                        self.code += "{\n";
+                        self.all(all, "}\n");
+                    }
+                    Does::If(asks, yes, no) => {
+                        let asks = self.asks(asks);
+                        self.code += &format!("if ({asks}) {{\n");
+                        self.all(yes, "} else {\n");
+                        self.all(no, "}\n");
+                    }
+                    Does::While(asks, all) => {
+                        let asks = self.asks(asks);
+                        self.code += &format!("while ({asks}) {{\n");
+                        self.body(all);
+                    }
+                    Does::Of(number, word, name, of, all) => {
+                        *number = count;
+                        let word = word.map_or("", Word::text);
+                        self.code += &format!("for ({word} {name} of [{of}, {count}]) {{\n");
+                        self.body(all);
+                    }
+                    Does::For(word, name, of, asks, all) => {
+                        let (word, asks) = (word.text(), self.asks(asks));
+                        self.code += &format!("for ({word} {name} = [{of}]; {asks}; ) {{\n");
+                        self.body(all);
+                    }
+                }
+            }
+        }
+
+        /// Each input by its letter, each step by its number.
+        type Sources = BTreeSet<String>;
+        type Scope = BTreeMap<char, Sources>;
+
+        /// What each name has, in each scope around.
+        type State = Vec<Scope>;
+        type States = BTreeSet<State>;
+
+        /// Runs the code from all states that it can be in at once.
+        #[derive(Default)]
+        struct Run {
+            /// The steps with a closure around.
+            closures: Vec<usize>,
+            used: BTreeMap<String, Sources>,
+            /// Whether every loop around is in its first round. What a step uses is what it uses
+            /// there.
+            is_first: bool,
+            /// There are too many states.
+            is_unfit: bool,
+        }
+
+        fn read(state: &State, name: char) -> Sources {
+            let bound = state.iter().rev().find_map(|scope| scope.get(&name));
+            bound.cloned().unwrap_or_default()
+        }
+
+        fn read_all(state: &State, names: &[char]) -> Sources {
+            names.iter().flat_map(|name| read(state, *name)).collect()
+        }
+
+        /// The names that these declare in their own block, or with `var` in the whole Function.
+        fn declared(all: &[Does]) -> Scope {
+            let name = |does: &Does| match does {
+                Does::Name(word, name, _) | Does::Step(_, word, name, _) => {
+                    (*word != Word::Var).then_some((*name, Sources::new()))
+                }
+                _ => None,
+            };
+            all.iter().filter_map(name).collect()
+        }
+
+        fn declared_by_var(all: &[Does], scope: &mut Scope) {
+            for does in all {
+                match does {
+                    Does::Name(Word::Var, name, _)
+                    | Does::Step(_, Word::Var, name, _)
+                    | Does::Of(_, Some(Word::Var), name, ..)
+                    | Does::For(Word::Var, name, ..) => {
+                        scope.entry(*name).or_default();
+                    }
+                    _ => {}
+                }
+                match does {
+                    Does::Block(all)
+                    | Does::While(_, all)
+                    | Does::Of(.., all)
+                    | Does::For(.., all) => declared_by_var(all, scope),
+                    Does::If(_, yes, no) => {
+                        declared_by_var(yes, scope);
+                        declared_by_var(no, scope);
+                    }
+                    Does::Name(..)
+                    | Does::Step(..)
+                    | Does::Assign(..)
+                    | Does::Ask(..)
+                    | Does::Closure(..) => {}
+                }
+            }
+        }
+
+        fn to(step: usize) -> Sources {
+            [step.to_string()].into()
+        }
+
+        /// The nearest name of these gets this in each state.
+        fn assign(states: &States, name: char, value: &dyn Fn(&State) -> Sources) -> States {
+            let assign = |state: &State| {
+                let value = value(state);
+                let mut state = state.clone();
+                if let Some(bound) = state.iter_mut().rev().find_map(|it| it.get_mut(&name)) {
+                    *bound = value;
+                }
+                state
+            };
+            states.iter().map(assign).collect()
+        }
+
+        /// The same states in one more scope.
+        fn within(states: &States, scope: &Scope) -> States {
+            let with = |state: &State| [&state[..], std::slice::from_ref(scope)].concat();
+            states.iter().map(with).collect()
+        }
+
+        /// The same states without the scopes that end.
+        fn back(states: States, depth: usize) -> States {
+            let ended = states.into_iter().map(|mut state| {
+                state.truncate(depth);
+                state
+            });
+            ended.collect()
+        }
+
+        impl Run {
+            /// This step, or none, reads these names in each state.
+            fn step(&mut self, step: Option<usize>, names: &[char], states: &States) {
+                if !self.is_first {
+                    return;
+                }
+                for sources in states.iter().map(|state| read_all(state, names)) {
+                    if let Some(step) = step {
+                        let used = self.used.entry(step.to_string()).or_default();
+                        used.extend(sources.iter().cloned());
+                    }
+                    for closure in &self.closures {
+                        // Those in it have higher numbers.
+                        let is_before =
+                            |it: &&String| it.parse().map_or(true, |it: usize| it < *closure);
+                        let outer = sources.iter().filter(is_before).cloned();
+                        let used = self.used.entry(closure.to_string()).or_default();
+                        used.extend(outer);
+                    }
+                }
+            }
+
+            fn block(&mut self, scope: &Scope, all: &[Does], from: &States) -> States {
+                let depth = from.first().map_or(0, Vec::len);
+                let mut states = within(&within(from, scope), &declared(all));
+                for does in all {
+                    states = self.run(does, states);
+                    self.is_unfit |= states.len() > 300;
+                    if self.is_unfit {
+                        return States::new();
+                    }
+                }
+                back(states, depth)
+            }
+
+            /// What is assigned in a condition is there as it was read, and behind it as the step's.
+            fn asks(&mut self, asks: &Asks, states: &States) -> States {
+                let part = |run: &mut Self, (to, of): (Option<char>, char), states: &States| {
+                    run.step(Some(asks.step), &[of], states);
+                    match to {
+                        Some(to) => assign(states, to, &|state| read(state, of)),
+                        None => states.clone(),
+                    }
+                };
+                let behind = |name: Option<char>, states: &States| match name {
+                    Some(name) => assign(states, name, &|_| to(asks.step)),
+                    None => states.clone(),
+                };
+                let first = part(self, asks.first, states);
+                let Some(then) = asks.then else {
+                    return behind(asks.first.0, &first);
+                };
+                part(self, then, &first);
+                let first = behind(asks.first.0, states);
+                // The second part may not run.
+                &first | &behind(then.0, &first)
+            }
+
+            fn repeat(
+                &mut self,
+                states: States,
+                mut header: impl FnMut(&mut Self, &States) -> States,
+                mut body: impl FnMut(&mut Self, &States) -> States,
+            ) -> States {
+                let was_first = self.is_first;
+                let (mut seen, mut ends, mut next) = (States::new(), States::new(), states);
+                while !next.is_empty() && !self.is_unfit {
+                    seen.extend(next.iter().cloned());
+                    let asked = header(self, &next);
+                    ends.extend(asked.iter().cloned());
+                    next = &body(self, &asked) - &seen;
+                    self.is_first = false;
+                }
+                self.is_first = was_first;
+                ends
+            }
+
+            fn run(&mut self, does: &Does, states: States) -> States {
+                let depth = states.first().map_or(0, Vec::len);
+                match does {
+                    Does::Name(_, name, of) => {
+                        self.step(None, of, &states);
+                        assign(&states, *name, &|state| read_all(state, of))
+                    }
+                    Does::Step(step, _, name, of) | Does::Assign(step, name, of) => {
+                        self.step(Some(*step), of, &states);
+                        assign(&states, *name, &|_| to(*step))
+                    }
+                    Does::Ask(step, name, of) => {
+                        self.step(None, &[*name], &states);
+                        self.step(Some(*step), of, &states);
+                        &assign(&states, *name, &|_| to(*step)) | &states
+                    }
+                    Does::Closure(step, name, of, all) => {
+                        self.step(Some(*step), &[*of], &states);
+                        self.closures.push(*step);
+                        let mut scope = Scope::new();
+                        declared_by_var(all, &mut scope);
+                        scope.insert(*name, to(*step));
+                        let ends = self.block(&scope, all, &states);
+                        self.closures.pop();
+                        &ends | &states
+                    }
+                    Does::Block(all) => self.block(&Scope::new(), all, &states),
+                    Does::If(asks, yes, no) => {
+                        let states = self.asks(asks, &states);
+                        let none = Scope::new();
+                        &self.block(&none, yes, &states) | &self.block(&none, no, &states)
+                    }
+                    Does::While(asks, all) => self.repeat(
+                        states,
+                        |run, states| run.asks(asks, states),
+                        |run, states| run.block(&Scope::new(), all, states),
+                    ),
+                    Does::Of(step, word, name, of, all) => {
+                        self.step(Some(*step), &[*of], &states);
+                        let body = |run: &mut Self, states: &States| match word {
+                            Some(Word::Let | Word::Const) => {
+                                run.block(&[(*name, to(*step))].into(), all, states)
+                            }
+                            _ => {
+                                let states = assign(states, *name, &|_| to(*step));
+                                run.block(&Scope::new(), all, &states)
+                            }
+                        };
+                        self.repeat(states, |_, states| states.clone(), body)
+                    }
+                    Does::For(word, name, of, asks, all) => {
+                        let mut scope = Scope::new();
+                        if *word != Word::Var {
+                            scope.insert(*name, Sources::new());
+                        }
+                        let states = within(&states, &scope);
+                        self.step(Some(asks.step), &[*of], &states);
+                        // The condition reads it as it was read, and all else as the loop's.
+                        let read = assign(&states, *name, &|state| read(state, *of));
+                        self.asks(asks, &read);
+                        let states = assign(&states, *name, &|_| to(asks.step));
+                        let was_first = std::mem::take(&mut self.is_first);
+                        let mut is_first = was_first;
+                        let ends = self.repeat(
+                            states,
+                            |run, states| run.asks(asks, states),
+                            |run, states| {
+                                run.is_first = std::mem::take(&mut is_first);
+                                run.block(&Scope::new(), all, states)
+                            },
+                        );
+                        self.is_first = was_first;
+                        back(ends, depth)
+                    }
+                }
+            }
+        }
+
+        /// The number that a step has in its name. One that only asks before a `??=` has none.
+        fn number(step: &InnerStep) -> String {
+            let name = step.name.as_str();
+            name.chars().filter(char::is_ascii_digit).collect()
+        }
+
+        fn used(inside: &Inside) -> BTreeMap<String, Sources> {
+            let steps: Vec<_> = inside.in_order().collect();
+            let name = |source: &Source| match source {
+                Source::Input(input) => inside.takes()[input.get() as usize - 1].name.to_string(),
+                Source::Step(step) => number(steps[step.get() as usize - 1]),
+            };
+            let line = |step: &&InnerStep| (number(step), step.uses.iter().map(name).collect());
+            let lines = steps.iter().map(line);
+            lines.filter(|(step, _)| !step.is_empty()).collect()
+        }
+
+        #[test]
+        fn each_step_uses_what_it_can_read_in_any_run() {
+            // The gate has not the time for many. By hand it is run with more.
+            let cases = std::env::var("MADE_UP").map_or(2_000, |cases| cases.parse().unwrap());
+            let config = ProptestConfig {
+                failure_persistence: None,
+                ..ProptestConfig::with_cases(cases)
+            };
+            let fit = std::cell::Cell::new(0);
+            let check = |mut body: Vec<Does>| {
+                let mut writer = Writer::default();
+                writer.all(&mut body, "");
+                let mut run = Run {
+                    is_first: true,
+                    ..Run::default()
+                };
+                let mut scope: Scope = [].into();
+                declared_by_var(&body, &mut scope);
+                scope.extend(['a', 'b'].map(|name| (name, [name.to_string()].into())));
+                run.block(&scope, &body, &[vec![]].into());
+                let source = format!("function f(a, b) {{\n{}}}", writer.code);
+                let opened = open(&source, "f").unwrap();
+                if !run.is_unfit {
+                    fit.set(fit.get() + 1);
+                    prop_assert_eq!(used(&opened), run.used, "{}", source);
+                }
+                Ok(())
+            };
+            TestRunner::new(config).run(&body(), check).unwrap();
+            assert!(fit.get() > cases / 4, "{}", fit.get());
+        }
+    }
+}
+
 mod nothing_is_missing {
     use super::*;
     use tree_sitter::{Language, Node, Parser, Tree};
@@ -2808,7 +4046,8 @@ mod nothing_is_missing {
             ..ProptestConfig::with_cases(1_500)
         };
         let check = |body: String| {
-            let (source, expected) = without_marks(&format!("async function f() {{\n{body}\n}}"));
+            let (source, expected) =
+                without_marks(&format!("async function f(a, b, c, i, xs) {{\n{body}\n}}"));
             let opened = open_at(path, &source, "f").unwrap();
             let opened = opened.map_err(|why| TestCaseError::fail(format!("{why:?}: {source}")))?;
             // Each call is in the own text of its step, but for those behind a `case`.
@@ -2908,6 +4147,27 @@ mod nothing_is_missing {
             field(called, "property"),
         ];
         places.into_iter().flatten().collect()
+    }
+
+    #[test]
+    fn each_call_behind_type_arguments_in_the_texts_of_the_indexer_is_in_one_step() {
+        for (body, expected) in [
+            ("@a(@b<c, d>(e), b<c, d>e);", 2),
+            (
+                "const a = [<T,>(b: T, c?: d): T => @e(b, (f) => f < c, @g<h, i>(j))];",
+                2,
+            ),
+            (
+                "@it('a', async () => { @expect(await @b<C>(d)).@toBe(1); });",
+                4,
+            ),
+        ] {
+            let (source, places) = without_marks(&format!("async function f() {{ {body} }}"));
+            let found = calls(&open(&source, "f").unwrap());
+            let found: Vec<_> = found.iter().map(|call| (call.0, call.1)).collect();
+            assert_eq!(found, places, "{source}");
+            assert_eq!(found.len(), expected, "{source}");
+        }
     }
 
     #[test]
@@ -3212,6 +4472,135 @@ mod security {
             let opened = open(format!("function f() {{}}\n{text}"), "f");
             assert_eq!(opened, Err(NotOpened::NotUnderstood), "{start}");
         }
+    }
+
+    /// How many lines of what is used there are in the Function `f` of this source.
+    fn lines_of_use(source: &str) -> Result<usize, NotOpened> {
+        let inside = open(source, "f")?;
+        Ok(inside.in_order().map(|step| step.uses.len()).sum())
+    }
+
+    /// So many names, each with a comma behind it.
+    fn names(count: usize) -> String {
+        (0..count).map(|name| format!("a{name},")).collect()
+    }
+
+    #[test]
+    fn given_steps_that_use_more_than_100000_values_when_opened_then_it_says_so() {
+        let source = |inputs: usize, steps: usize, more: &str| {
+            let names = names(inputs);
+            let uses = "g(t);".repeat(steps);
+            format!("function f({names}) {{ const t = [{names}]; {uses} {more} }}")
+        };
+        assert_eq!(lines_of_use(&source(1_000, 100, "")), Ok(100_000));
+        let one_more = source(1_000, 100, "g(a0);");
+        assert_eq!(lines_of_use(&one_more), Err(NotOpened::TooMuchUsed));
+        let far_more = source(100_000, 2_000, "");
+        assert_eq!(lines_of_use(&far_more), Err(NotOpened::TooMuchUsed));
+    }
+
+    #[test]
+    fn given_100000_names_in_one_pattern_when_opened_then_each_is_bound() {
+        let names = names(100_000);
+        let known = names.replace(',', "=a99999,");
+        for (body, lines) in [
+            (format!("const [{names}] = x; g(a99999);"), 1),
+            (format!("{{ const {{ {names} }} = x; g(a99999); }}"), 1),
+            (format!("{{ g(a0); let {known} z; }}"), 0),
+            (format!("var [{names}] = x; g(a99999);"), 1),
+            (format!("g(({names}) => h(a99999));"), 1),
+            (format!("let {names} z; [{names}] = g(x); h(a99999);"), 2),
+            (format!("for (const [{names}] of x) {{ g(a99999); }}"), 2),
+            (format!("try {{ g(x); }} catch ([{names}]) {{ g(a0); }}"), 1),
+        ] {
+            let source = format!("function f(x) {{ {body} }}");
+            assert_eq!(lines_of_use(&source), Ok(lines), "{body:.20}");
+        }
+    }
+
+    #[test]
+    fn given_values_that_are_passed_on_100000_times_when_opened_then_an_answer_comes_back() {
+        // Each of the steps goes through all that is before it.
+        let pass = "var a = [a, b]; var b = [a, b];";
+        let all = |steps: usize| {
+            let steps = "g(a);".repeat(steps);
+            format!("function f(a, b) {{ {} {steps} }}", pass.repeat(50_000))
+        };
+        assert_eq!(lines_of_use(&all(10)), Ok(20));
+        assert_eq!(lines_of_use(&all(2_000)), Err(NotOpened::TooMuchUsed));
+        let same = format!(
+            "function f(a) {{ const t = [{}]; g(t); }}",
+            "a,".repeat(500_000)
+        );
+        assert_eq!(lines_of_use(&same), Ok(1));
+    }
+
+    #[test]
+    fn given_names_in_100000_closures_or_scopes_when_opened_then_an_answer_comes_back() {
+        for (start, inner, end, lines) in [
+            ("{ let b = a; ", "g(b);", " }", 1),
+            ("{ const a = [a]; ", "g(a);", " }", 0),
+            ("{ var a = a; ", "g(a);", " }", 1),
+        ] {
+            let (starts, ends) = (start.repeat(100_000), end.repeat(100_000));
+            let source = format!("function f(a) {{ {starts} {inner} {ends} }}");
+            assert_eq!(lines_of_use(&source), Ok(lines), "{start}");
+        }
+        // Closures that lie beside each other, each with a `var` deep in it.
+        let beside = "()=>{{var a=b}a},".repeat(100_000);
+        let source = format!("function f(b) {{ const x = [{beside}]; g(x); }}");
+        assert_eq!(lines_of_use(&source), Ok(1));
+        let of_patterns = |start: &str, end: &str| {
+            let (start, end) = (start.repeat(50_000), end.repeat(50_000));
+            lines_of_use(&format!("function f(b) {{ var {start}a{end} = b; g(a); }}"))
+        };
+        assert_eq!(of_patterns("[", "]"), Ok(1));
+        assert_eq!(of_patterns("{ a: ", " }"), Ok(1));
+    }
+
+    #[test]
+    fn given_100000_parts_that_may_not_run_when_opened_then_an_answer_comes_back() {
+        let nested = |start: &str, inner: &str, end: &str, times: usize| {
+            let (start, end) = (start.repeat(times), end.repeat(times));
+            format!("function f(x) {{ const y = {start}{inner}{end}; g(x); }}")
+        };
+        for (start, inner, end, lines) in [
+            ("(1 && ", "(x = 1)", ")", 2),
+            ("(x = ", "1", ")", 1),
+            ("", "a", " && (x = 1)", 2),
+            ("", "a", " && (x ??= 1)", 3),
+        ] {
+            let source = nested(start, inner, end, 100_000);
+            assert_eq!(lines_of_use(&source), Ok(lines), "{start}{end}");
+        }
+        // Handing 1,000 names on 100,000 times is given up.
+        let names = names(1_000);
+        let of = |times: usize| {
+            let inner = format!("([{names}] = x)");
+            let given = nested("(1 && ", &inner, ")", times);
+            given.replacen("{ ", &format!("{{ let {names} z; "), 1)
+        };
+        assert_eq!(lines_of_use(&of(10)), Ok(2));
+        assert_eq!(lines_of_use(&of(100_000)), Err(NotOpened::TooMuchUsed));
+    }
+
+    /// Whether a value was given in a condition that a step is read for is asked for each value and
+    /// each condition around it, and conditions lie in each other as deep as there are steps.
+    #[test]
+    fn given_600_steps_in_100_conditions_that_use_600_values_of_one_when_opened_then_it_says_so() {
+        let names = names(600);
+        let given = names.replace(',', " = x,");
+        let of = |conditions: usize| {
+            format!(
+                "function f(x) {{ let {names} z; if ([{given}].length) {{ }} const o = [{names}]; \
+                 if ({}[{}]{}) {{ }} }}",
+                "(".repeat(conditions),
+                "xs.some(o),".repeat(600),
+                " ? 1 : 2)".repeat(conditions)
+            )
+        };
+        assert!(lines_of_use(&of(10)).is_ok());
+        assert_eq!(lines_of_use(&of(100)), Err(NotOpened::TooMuchUsed));
     }
 
     #[test]

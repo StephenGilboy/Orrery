@@ -10,7 +10,6 @@ use core_rules::inside::{CodeText, Each, InnerStep, Inside, NotOpened, Opener, S
 use core_rules::model::{Indexer, QualifiedName, RepoPath};
 use index::functions::rust::RustIndexer;
 use index::inside::rust::RustOpener;
-use index::inside::typescript::TypeScriptOpener;
 use proptest::prelude::*;
 use proptest::test_runner::TestRunner;
 
@@ -3228,15 +3227,6 @@ mod what_a_step_uses {
             &format!("{x} match a {{ _ if {{ x = g(1); b }} => {{ }} _ => {{ }} }} h(x);"),
             "h: f, g",
         );
-    }
-
-    #[test]
-    fn typescript_gives_no_lines_yet() {
-        let path = RepoPath::new("a.ts").unwrap();
-        let name = QualifiedName::new("t").unwrap();
-        let source = b"function t(a) { const x = f(a); g(x, h(a)); }";
-        let inside = TypeScriptOpener.open(&path, source, &name).unwrap();
-        assert_eq!(used(&inside.unwrap()), ["f:", "h:", "g:"]);
     }
 
     /// A Function made up at random, and what its steps use when it is run in every way it can.
