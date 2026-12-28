@@ -12,8 +12,8 @@ By D-186 the map says `a call` where Orrery doesn't know where the called code i
 | A method | 24 | 69 | The Type of the value. With a Type that is written at an input or a `let`, some can be told by rule. The rest needs 1b, whose Indexer resolves names |
 | A name that neither the File nor an import has | 17 | 0 | `use super::*` in a test's `mod`, which leads to the File around it |
 | A path, or a `new` of something not imported | 2 | 28 | Little. In TypeScript most are the language's own, such as `new Response`, and could be called that |
-| A name bound in the Function to something else than one closure, or a parameter | 0 | 19 | Nothing by rule: such a call leads to what was handed in |
+| A name bound in the Function to something else than one closure, or a parameter | 0 | 19 | Little by rule. 17 call what another call gave back, 13 of them what `ownerAlert` in the same File returns, and 2 call a parameter |
 
-Methods on a Type that the File defines itself, such as `p.last_revision(slug)` in `page_index.rs`, are about 8 of the 24 in Rust. They need the Type of the value too, since the name alone doesn't say whose method it is.
+Methods on a Type that the File defines itself, such as `p.last_revision(slug)` in `page_index.rs`, are 7 of the 24 in Rust. Six need the Type of the value too, since the name alone doesn't say whose method it is. One is called on `self`.
 
-So the steps with several calls come first, and then written Types. If more than half is still not known in Rust once IDX-0008 has counted, this is worth a story before 1b.
+So the steps with several calls come first, and then written Types. If about half is still not known in Rust once IDX-0008 has counted, this is worth a story before 1b.
