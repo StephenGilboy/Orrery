@@ -13,6 +13,6 @@ For both languages; what only Rust has is marked.
    In the way behind `&&` a name has what it can have behind the condition, though that way runs only if the right side did: in `if c && { x = g(); b } { h(x); }` `x` also leads to what was before. So here too a name can have a line too many.
    A macro isn't seen, so a way that ends in `panic!` goes on: here a name can have a line too many.
 
-*Why:* the lines are there to be believed. Where a rule could give a line too few or a wrong one, it gives one too few (1, 7). There are two exceptions (8). For a macro that doesn't come back, the names of those macros are a guess that nothing here makes yet. An assignment inside a condition is rare in Rust; whoever finds it often in TypeScript can hold what the names have at the end of each right side apart for the way that it leads to.
+*Why:* the lines are there to be believed. Where a rule could give a line too few or a wrong one, it gives one too few (1, 7). There are three exceptions. An item in a block isn't looked at (6). For a macro that doesn't come back, the names of those macros are a guess that nothing here makes yet (8). An assignment inside a condition is rare in Rust (8); whoever finds it often in TypeScript can hold what the names have at the end of each right side apart for the way that it leads to.
 
 *Way back:* nothing is stored (D-120).

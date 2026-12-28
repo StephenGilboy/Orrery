@@ -325,7 +325,7 @@ impl<'t> Names<'t> {
     ) -> Result<(), NotOpened> {
         let part = &self.parts[part];
         let changes = &self.changes[part.changes..];
-        self.moves += HANDED_ON * (1 + changes.len() + values.len());
+        self.moves += HANDED_ON * (changes.len() + values.len());
         if self.moves > MOST_MOVES {
             return Err(NotOpened::TooMuchUsed);
         }

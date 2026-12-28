@@ -3037,6 +3037,17 @@ mod what_a_step_uses {
     #[test]
     fn a_jump_takes_what_it_has_to_where_it_goes() {
         let x = "let mut x = f(1);";
+        // A `break` leaves the innermost of two with the same label that is still open.
+        last(
+            &format!("{x} 'a: {{ 'a: {{ if c {{ x = g(1); break 'a; }} x = q(1); }} h(x); }}"),
+            "h: g, q",
+        );
+        last(
+            &format!(
+                "{x} 'a: {{ 'a: {{ q(1); }} if c {{ x = g(1); break 'a; }} x = p(1); }} h(x);"
+            ),
+            "h: g, p",
+        );
         last(
             &format!("{x} 'a: {{ if c {{ x = g(1); break 'a; }} x = p(1); }} h(x);"),
             "h: g, p",
@@ -3156,6 +3167,18 @@ mod what_a_step_uses {
         last(
             &format!("{x} gen {{ x = g(1); if c {{ return; }} x = p(1); }}; h(x);"),
             "h: g, p",
+        );
+        // A `?` leaves the innermost closure alone.
+        last(
+            &format!("{x} k(|| {{ x = g(1); m(|| {{ a?; }}); x = p(1); }}); h(x);"),
+            "h: f, p",
+        );
+        // No other jump leaves a closure. Rust refuses this one, but a File can have it.
+        last(
+            &format!(
+                "{x} loop {{ k(|| {{ x = g(1); break; }}); if c {{ break; }} x = p(1); }} h(x);"
+            ),
+            "h: f, p",
         );
         // In the Function itself what a `?` leaves with goes nowhere.
         last(&format!("{x} x = g(1); a?; x = p(1); h(x);"), "h: p");
@@ -4188,6 +4211,13 @@ mod security {
                 "&& x? ".repeat(100_000)
             ),
             nested("'a: { ", "x?; ", "} "),
+            // These go out of all blocks, to the end of the one around.
+            format!(
+                "fn f(x: T) {{ async {{ {} {} {} }}; }}",
+                "'a: { ".repeat(60_000),
+                "x?; ".repeat(200_000),
+                "} ".repeat(60_000)
+            ),
             nested("'a: { ", "break; ", "} "),
             nested("'a: { ", "break 'b; ", "} "),
             format!(
