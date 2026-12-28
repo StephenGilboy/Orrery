@@ -38,3 +38,5 @@ It changes these sentences, and D-119 and D-131 each get a note at their end tha
 *Why:* Rust's cases were settled with Rust in hand. These come from TypeScript's grammar and from Polyphony, with the counts in the plan of IDX-0005. Where there was a choice, the one was taken by which nothing is said that isn't so, such as a `case` that seems to do nothing.
 
 *Way back:* Nothing of it is stored (D-120).
+
+**Amended by D-179** (2026-12-28): a `finally` that ends its `case` with a `break` takes the place of what its `try` ends in, in 17.

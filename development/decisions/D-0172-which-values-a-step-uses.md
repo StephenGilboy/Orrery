@@ -18,3 +18,5 @@ For both languages; what only Rust has is marked.
 *Way back:* nothing is stored (D-120).
 
 **Amended by D-178** (2026-12-28), for TypeScript only: its scopes, what gives no line there, assignments in conditions, and `for`, `switch` and `try`.
+
+**Amended by D-180** (2026-12-28): a step also says which of the values it uses are named only in closures given to it.

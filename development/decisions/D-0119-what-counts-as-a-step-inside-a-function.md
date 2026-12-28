@@ -97,3 +97,5 @@ Left out are `required_scope`, `Err`, `name`, `motif` and five `clone`. After #5
 **Amended by D-172** (2026-12-28): the cases that “What a step uses” leaves open, and that a value which only names pass on isn't followed when something inside it is changed.
 
 **Amended by D-184** (2026-12-28): a way that leaves says what it leaves: the call, a callback, a loop, a round of it or a block.
+
+**Amended by D-179** (2026-12-28): a way that ends in a labelled block doesn't leave, whatever the block ends in.

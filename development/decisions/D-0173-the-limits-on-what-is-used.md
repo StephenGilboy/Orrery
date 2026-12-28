@@ -12,3 +12,5 @@ Both have the one reason `TooMuchUsed`, worded so that it holds for both: “the
 
 With the third, which adds assignments: 24,241 lines in Polyphony, and 196 at most; 44,469 in our own crates, and 355. 50,000 ways that all leave a loop, behind 50,000 names assigned in it, are refused after 2.0 s and with 180 MB at most. 45 such ways are taken, in 0.9 s.
 *Way back:* two numbers.
+
+**Amended by D-180** (2026-12-28): a step with steps in its closures is searched twice, and the moves of both searches count together.

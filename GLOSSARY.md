@@ -22,7 +22,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Type | The shape of what goes into a Function or comes out of it. Zoom 1 shows it, and in Zoom 2 it opens into its fields (D-80). |
 | Level | How far into the code the map shows. In Zoom 1: System, Application, File or Function (D-136). Zoom 2 adds Type, and Entry points (D-80, open question 21). |
 | Symbol | The 3D flowchart shape of one step inside a Function, such as a diamond that decides or a funnel that filters. A step inside a Function is not a Step of a Walkthrough. From Zoom 1 (D-80). |
-| Way | One of the answers that a diamond can give, such as `yes`, `no` or a pattern, with the steps that then run. From Zoom 1 (D-119). |
+| Way | One of the answers that a diamond can give, such as `yes`, `no` or a pattern, with the steps that then run. One that ends by leaving says what it leaves, such as the call or a round of a loop. From Zoom 1 (D-119, D-184). |
 | Block | What stands on a Floor of the map and opens: a group of Packages, a File or a Function (D-80, D-136). |
 | Slot | The numbered place on the System's Floor that an Application, a Library or another cube there keeps from one Pull request to the next (D-137). |
 | View | One place shown on the map by the Narrator: where, before or after, what is lit up, and a sentence or two. Always labelled as generated. From Zoom 1 (D-139). |
