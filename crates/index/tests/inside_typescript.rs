@@ -923,6 +923,7 @@ mod operators {
     fn one_anywhere_else_is_as_if_it_were_not_there() {
         check("f(a + g(b));", &["cube g (g)", "cube f (f)"]);
         check("(a + g(b)).h(1);", &["cube g (g)", "cube h (h)"]);
+        check("g((a + b)[f(1)]);", &["cube f (f)", "cube g (g)"]);
         check("const s = { a: b + c.at() };", &["left out: at"]);
         check("const s = `${a + g(b)}`;", &["cube g (g)"]);
         check("a + b;", &[]);
@@ -1022,6 +1023,10 @@ mod assignments {
         check("a = { b: f(1) };", &["cube f (f)", "cube a ="]);
         check("a = (x) => f(x);", &["cube closure = a", "  cube f (f)"]);
         check("f((x) => (a = x));", &["cube f (f)", "  cube a ="]);
+        check(
+            "f(a = (x) => g(x));",
+            &["cube closure = a", "  cube g (g)", "cube f (f)"],
+        );
         check("f((x) => { a = x; });", &["cube f (f)", "  cube a ="]);
         check("(a as T) = f(1);", &["cube f = (a as T) (f)"]);
         check("a! = f(1);", &["cube f = a! (f)"]);
@@ -1032,6 +1037,16 @@ mod assignments {
     fn the_left_side_runs_first() {
         check("a[f()] = g();", &["cube f (f)", "cube g = a[f()] (g)"]);
         check("a.get(k).b = c;", &["cube get (get)", "cube a.get(k).b ="]);
+        check("(a || b).c = d;", &["cube (a || b).c ="]);
+        check(
+            "f(a[(x) => g(x)] = 1);",
+            &[
+                "cube closure",
+                "  cube g (g)",
+                "cube a[(x) => g(x)] =",
+                "cube f (f)",
+            ],
+        );
         check(
             "a[f()] += g();",
             &["cube f (f)", "cube g (g)", "cube a[f()] +="],
