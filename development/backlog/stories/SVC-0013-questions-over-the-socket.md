@@ -4,7 +4,7 @@ context: service
 epic: SVC
 title: Questions over the socket
 type: security
-wave: 28
+wave: 34
 branch: story/SVC-0013-questions-over-the-socket
 model_tier: top
 paths:

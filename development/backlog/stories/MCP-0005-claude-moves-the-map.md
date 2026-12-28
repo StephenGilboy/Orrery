@@ -39,11 +39,11 @@ You can ask Claude to walk you through a change, or to show you something, and t
 Three more tools in `crates/mcp/src/tools.rs`.
 
 ## Notes
-**Not to be started yet.** By D-181 the review window is to have only the map of one Function, and Tours have places outside it. Stephen is asked whether Tours become a milestone of their own, with the map of the System as their place. If so, they are planned anew there.
+**Not to be started yet.** By D-181 the review window is to have only the map of one Function, and Tours have places outside it. Tours are a milestone of their own, after 1b, with the map of the System as their place (D-189). This story is planned anew then.
 
 - D-126, if it is merged by then, has the form of a Narration. Tour and Narration shouldn't tell the same thing twice: the Tour says what is where, the Narration what the Step changes, and its Annotations (D-153) how the lines do it. So a View has no lines, and the words of `set_tour` say so.
 - Try the descriptions with the real Claude app before the last review, on #565 and on one other Pull request, and put what came out in the notes. A Tour that names wrong places is refused with which one it was, so Claude can mend it.
 - `development/connect-claude.md` gets one line on asking for a Tour. Stephen has to allow the new tools in the Claude app once.
 
 ## Out of scope
-The card and the camera (APP-0024). The gate of Zoom 1, where Stephen walks a Pull request with a Tour that Claude wrote, comes after this story.
+The card and the camera (APP-0024). The gate of the Tours, where Stephen walks a Pull request with a Tour that Claude wrote, comes after this story.

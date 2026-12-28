@@ -18,7 +18,7 @@ paths:
   - "crates/app/src/zoom/**"
   - "crates/app/tests/**"
   - "crates/app/examples/**"
-depends_on: [CORE-0020, IDX-0007, APP-0023]
+depends_on: [IDX-0007, APP-0023]
 decisions: [D-10, D-119, D-125, D-131, D-151, D-160, D-161, D-172, D-178, D-184]
 blocked_by_oq: []
 acceptance:
@@ -48,7 +48,7 @@ From one thing that goes into a Function the window knows every step that has to
 - Two pull requests: first the ways, which touch both Indexers, then the stops.
 - In the app only what doesn't compile without it: a band's `leaves` gets the words of D-184.
 - `crates/index/tests/inside_*.rs` have generated Functions that are run (`made_up`). The new words can be checked against them.
-- It changes `crates/core/src/inside` as CORE-0020 does, so it comes after that (D-41).
+- It needs nothing of CORE-0020, but both change `crates/core/src/inside`, so they aren't built at the same time (D-41). This one goes first: following a value is what Stephen waits for.
 - What a value turns into when it is changed in place stays FU-0154.
 
 ## Out of scope
