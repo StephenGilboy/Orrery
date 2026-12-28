@@ -11,6 +11,8 @@ use service::api::inside::{
 use service::api::queries::Side;
 use service::world::{BlockId, Place, Presence};
 
+use super::words::up_to;
+
 /// How many Functions are kept: the one you come from and the one you go to.
 const KEPT: usize = 2;
 /// So many lines are drawn at once.
@@ -158,9 +160,9 @@ impl Part {
         let Some(Called { name, with }) = self.called(side) else {
             return String::new();
         };
-        let start = |text: &CodeText| text.as_str().chars().take(most + 1).collect::<String>();
+        let start = |text| up_to(CodeText::as_str(text), most + 1);
         match with {
-            None => start(name),
+            None => start(name).to_owned(),
             Some(with) if self.kind == Kind::GoesIn => {
                 format!("{}: {}", start(name), start(with))
             }

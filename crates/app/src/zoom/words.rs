@@ -232,16 +232,28 @@ fn steps(steps: &[StepNumber]) -> Option<String> {
 
 /// The start of a name, with the number of each character that can't be seen (D-95).
 pub(super) fn start(name: &str) -> String {
-    let mut letters = name.chars();
-    let mut start: String = letters.by_ref().take(LETTERS).collect();
+    let kept = up_to(name, LETTERS);
     // Nearly every name is so, and a reader can be told of thousands in each frame.
-    if !start.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {
-        start = told(&start);
-    }
-    if letters.next().is_some() {
+    let is_plain = |letter: u8| letter == b' ' || letter.is_ascii_graphic();
+    let mut start = if kept.bytes().all(is_plain) {
+        kept.to_owned()
+    } else {
+        told(kept)
+    };
+    if kept.len() < name.len() {
         start.push('…');
     }
     start
+}
+
+/// The first characters of a text, at most so many.
+pub(super) fn up_to(text: &str, most: usize) -> &str {
+    // Counting them one by one takes long for thousands of texts in each frame.
+    if let Some(start) = text.get(..most).filter(|start| start.is_ascii()) {
+        return start;
+    }
+    let end = text.char_indices().nth(most).map(|(at, _)| at);
+    end.and_then(|end| text.get(..end)).unwrap_or(text)
 }
 
 /// The line on a floor with nothing on it: that of the System, or the one in this thing. It says

@@ -1028,13 +1028,13 @@ mod too_many_inputs {
     /// Each leads to the step on the Function's own floor, and two of one input there are one.
     #[test]
     fn the_lines_from_those_without_a_place_are_known_apart() {
-        let from = |outer: &[u32], inner: &[u32]| {
+        let from = |outer: &[u32], inner: &[&[u32]]| {
             let using = |name, uses: &[u32]| {
                 let uses: Vec<_> = uses.iter().map(|number| input(*number)).collect();
                 super::using(name, &uses)
             };
             let holding = InnerStep {
-                inside: vec![using("g", inner)],
+                inside: inner.iter().map(|uses| using("g", uses)).collect(),
                 ..step(1, Symbol::Hexagon(Each::Loop), "for", 1)
             };
             InsideParts {
@@ -1046,12 +1046,12 @@ mod too_many_inputs {
             let list = both_of(base, head);
             rows(&place_inside(&list).lines_from_hidden_inputs(&list))
         };
-        let one = from(&[1, 500, 501, 503], &[501, 502]);
+        let one = from(&[1, 500, 501, 503], &[&[501, 502]]);
         assert_eq!(
             hidden(one.clone(), one.clone()),
             ["= i501 to 1", "= i503 to 1", "= i501 to 2", "= i502 to 2"]
         );
-        let other = from(&[1, 500, 501], &[501, 502, 503]);
+        let other = from(&[1, 500, 501], &[&[501, 502, 503]]);
         assert_eq!(
             hidden(one, other),
             [
@@ -1062,7 +1062,17 @@ mod too_many_inputs {
                 "+ i503 to 2"
             ]
         );
-        assert_eq!(hidden(from(&[1, 500], &[]), from(&[2], &[3])), [""; 0]);
+        assert_eq!(
+            hidden(from(&[1, 500], &[&[]]), from(&[2], &[&[3]])),
+            [""; 0]
+        );
+
+        // Two steps inside one that use the same input, together and one in each Commit.
+        let twice = |first: &[u32], second: &[u32]| from(&[], &[first, second]);
+        let both = twice(&[501], &[501]);
+        assert_eq!(hidden(both.clone(), both), ["= i501 to 2"]);
+        let moved = hidden(twice(&[501], &[]), twice(&[], &[501]));
+        assert_eq!(moved, ["= i501 to 2"]);
     }
 }
 

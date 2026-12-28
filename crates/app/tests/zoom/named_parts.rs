@@ -67,7 +67,7 @@ fn claims_for_routed_has_all_its_names_whole() {
             ("now", 13.0),
             ("!ctx.token_|scopes.|allows(|required)", 10.0),
             ("filter|scopes", 13.0),
-            ("checked_|add ·|and_then|expires…", 13.0),
+            ("checked_|add · and_|then|expires_at", 11.0),
             ("std::|iter::|once", 13.0),
             ("Scope|Claims::|new", 13.0),
             ("Result<Scope|Claims,|Counterpoint|Error>", 10.0),
@@ -204,6 +204,34 @@ fn a_name_gives_way_in_this_order() {
     assert_eq!(found, expected);
 }
 
+/// Each with the row below as large as it has room, and only the row below is cut.
+#[test]
+fn what_stands_below_a_name_is_whole_if_a_smaller_size_does_that() {
+    let written = |name: &str, bound_to: &str| {
+        let opened = one_step(name, Some(bound_to));
+        let rows = written(on(&claims()), &opened, Side::Head);
+        let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
+        (texts.join("|"), rows[0].size)
+    };
+    let long = "abcdefghijklmnopqrst";
+    for (name, bound_to, expected, size) in [
+        ("f", "delta", "f|delta", 13.0),
+        ("f", &long[..16], "f|abcdefghijklmnop", 11.0),
+        ("f", long, "f|abcdefghijklm…", 13.0),
+        // The same below a name of one word that is too long for a row.
+        (long, "delta", "abcdefghijklmn|opqrst|delta", 13.0),
+        (
+            long,
+            &long[..16],
+            "abcdefghijklmnopq|rst|abcdefghijklmnop",
+            11.0,
+        ),
+        (long, long, "abcdefghijklmn|opqrst|abcdefghijklm…", 13.0),
+    ] {
+        assert_eq!(written(name, bound_to), (expected.to_owned(), size));
+    }
+}
+
 /// By D-147 what is narrower than 40 has a name only if it changed, and then all of it.
 #[test]
 fn a_narrow_part_has_its_whole_name_if_it_changed_and_never_a_cut_one() {
@@ -293,6 +321,11 @@ fn the_whole_name_has_1000_characters() {
         (letters(1_000), None, letters(1_000)),
         (letters(1_001), None, cut(letters(1_001))),
         (letters(5_000), None, cut(letters(5_000))),
+        // Of two bytes each, and one of those at the end.
+        ("é".repeat(1_000), None, "é".repeat(1_000)),
+        ("é".repeat(1_001), None, cut("é".repeat(1_001))),
+        (letters(999) + "é", None, letters(999) + "é"),
+        (letters(999) + "éa", None, cut(letters(999) + "éa")),
         (letters(996), Some("x"), format!("x = {}", letters(996))),
         (
             letters(997),
@@ -380,4 +413,38 @@ fn a_click_on_a_name_selects_the_part() {
     hand.waits();
     let words = below(&mut hand.zoom, SIZE).words;
     assert!(words.starts_with("filter step scopes = filter"), "{words}");
+}
+
+/// What a value is bound to is cut to 200 characters as well, in a pane where so many fit in a row.
+#[test]
+fn what_stands_below_a_name_has_200_characters_too() {
+    for (count, expected) in [(200, letters(200)), (201, format!("{}…", letters(199)))] {
+        let opened = one_step("f", Some(&letters(count)));
+        let mut zoom = from(in_front_of_step(3.0), &opened, Side::Head);
+        let rows = rows(&shapes(&mut zoom, vec2(4_000.0, 2_400.0)));
+        let texts: Vec<_> = rows.iter().map(|row| row.text.as_str()).collect();
+        assert_eq!(texts, ["f", &expected]);
+    }
+}
+
+/// As those of the things on every other floor: half there at 0.67365 of the way from 34% to 74%.
+#[test]
+fn the_names_come_with_the_parts() {
+    let there = |way: f64| -> BTreeSet<u8> {
+        let camera = Camera {
+            size: 0.34 + 0.4 * way,
+            ..on(&claims())
+        };
+        let rows = written(camera, &one_step("f", Some("abc")), Side::Head);
+        let its = rows
+            .iter()
+            .filter(|row| ["f", "abc"].contains(&row.text.as_str()));
+        its.map(|row| row.alpha).collect()
+    };
+    assert_eq!(there(1.0), [255].into());
+    let half = there(0.67365);
+    assert!(
+        !half.is_empty() && half.iter().all(|it| (126..=130).contains(it)),
+        "{half:?}"
+    );
 }

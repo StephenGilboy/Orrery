@@ -18,7 +18,7 @@ pub struct Row {
     /// The parts of the text with a line under them, in the colour of the text.
     underlined: String,
     /// How much of the colour is there, from 0 to 255.
-    alpha: u8,
+    pub alpha: u8,
 }
 
 pub fn rows(shapes: &[Shape]) -> Vec<Row> {

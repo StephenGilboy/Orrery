@@ -271,8 +271,9 @@ impl Names {
         vec![]
     }
 
-    /// The name of a part, and in a row below it what its value is bound to or its Type. It has all
-    /// its words whole if that finds room at any size. The name stands alone if both don't.
+    /// The name of a part, and in a row below it what its value is bound to or its Type. No word of
+    /// the name is broken if it finds room without that at any size, and then the row below isn't
+    /// cut if there is a size for that too. The name stands alone if both find no room.
     fn of_part(
         &mut self,
         ui: &Ui,
@@ -295,19 +296,29 @@ impl Names {
             [look::ON_MAP, looks::BOUND_TO].map(|colour| colour.gamma_multiply(it.there as f32));
 
         let named = |size| laid(ui, &name, size, width, ROWS_OF_PART, false, colour);
-        let both = |size| {
-            let below = laid(ui, with.as_ref()?, size, width, 1, true, paler)?;
+        let both = |size, is_cut| {
+            let below = laid(ui, with.as_ref()?, size, width, 1, is_cut, paler)?;
             let mut both = named(size)?;
             both.rows.extend(below.rows);
             Some(both)
         };
-        let tries: [&dyn Fn(f32) -> Option<Laid>; 2] = [&both, &named];
-        let tries = tries.into_iter().flat_map(|laid| {
-            let all = [true, false].map(|at_words| (laid, at_words));
-            all.into_iter().flat_map(|it| SIZES.map(|size| (it, size)))
-        });
-        let whole = tries.filter_map(|((laid, at_words), size)| {
-            laid(size).filter(|laid| laid.is_at_words == at_words)
+        // Whether the row below is there and may be cut, and whether the name ends its rows at words.
+        let tries = [
+            (Some(false), true),
+            (Some(true), true),
+            (Some(false), false),
+            (Some(true), false),
+            (None, true),
+            (None, false),
+        ];
+        let tries = tries.into_iter();
+        let tries = tries.flat_map(|it| SIZES.map(|size| (it, size)));
+        let whole = tries.filter_map(|((below, at_words), size)| {
+            let laid = match below {
+                Some(is_cut) => both(size, is_cut),
+                None => named(size),
+            };
+            laid.filter(|laid| laid.is_at_words == at_words)
         });
         let cut = || laid(ui, &name, SIZES[SIZES.len() - 1], width, 1, true, colour);
         let is_wide = it.width >= NAMED_FROM;

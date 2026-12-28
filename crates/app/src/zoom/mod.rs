@@ -368,7 +368,7 @@ impl Zoom {
 
     /// Selects nothing if a part is selected that isn't to be seen: in the Function that was given
     /// anew, in one that isn't kept, or in a Commit that can't be shown.
-    /// Such a part can't be clicked either, before the map is drawn again.
+    /// Such a part can't be clicked either, nor pressed by a reader, before the map is drawn again.
     fn lets_go_of_a_part(&mut self, anew: Option<&BlockId>) {
         let (insides, side) = (&self.insides, self.side);
         let is_seen = |spot: &Spot| match spot {
@@ -379,6 +379,7 @@ impl Zoom {
             }
         };
         self.hits.retain(|hit| is_seen(&hit.of));
+        self.items.retain(|(_, spot)| is_seen(spot));
         self.selected.take_if(|spot| !is_seen(spot));
     }
 
