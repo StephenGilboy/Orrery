@@ -1071,6 +1071,32 @@ mod assignments {
     }
 
     #[test]
+    fn names_over_1000_bytes_together_are_the_first_one_alone() {
+        for (more, expected) in [(0, "a = b"), (1, "a")] {
+            let long = "b".repeat(999 + more);
+            let expected = expected.replace('b', &long);
+            check(
+                &format!("a = {long} = f();"),
+                &[&format!("cube f = {expected} (f)")],
+            );
+        }
+        // Each of these names holds all that lie in it.
+        let times = 300;
+        let text = format!("\"{}\"", "x".repeat(10_000));
+        let body = format!(
+            "{}{text}{};",
+            "a[".repeat(times),
+            "] = b = f()".repeat(times)
+        );
+        let opened = inside(&body);
+        assert_eq!(opened.steps().len(), times);
+        for step in opened.steps() {
+            let name = step.bound_to.as_ref().unwrap().as_str();
+            assert!(name.starts_with("a[") && name.ends_with(']'), "{name}");
+        }
+    }
+
+    #[test]
     fn a_compound_one_is_a_cube_of_its_own() {
         for sign in [
             "+=", "-=", "*=", "/=", "%=", "**=", "&=", "|=", "^=", "<<=", ">>=", ">>>=",
@@ -1112,6 +1138,7 @@ mod assignments {
             );
         }
         check("const x = -i++;", &["cube i++ = x"]);
+        check("const x = !delete a.b;", &["cube delete a.b = x"]);
         check("delete f(x).y;", &["cube f (f)", "cube delete f(x).y"]);
         check_texts("delete a![b];", &["delete a ! [ b ]"]);
         check_texts("++a!.b;", &["++ a ! . b"]);
@@ -1257,6 +1284,10 @@ mod sequences_and_throws {
             &["cube a ?? new Limit(b) (new Limit)"],
         );
         check("throw (a + b)[0];", &["cube (a + b)[0]"]);
+        check(
+            "throw (a + b)[f(1)];",
+            &["cube f (f)", "cube (a + b)[f(1)]"],
+        );
     }
 }
 

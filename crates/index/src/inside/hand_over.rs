@@ -17,6 +17,10 @@ use super::steps::{Name, Rule, StepAt, steps};
 use super::texts::Texts;
 use super::tokens::Tokens;
 
+/// Names of one value that are longer than this many bytes together aren't joined. That takes a text
+/// of its own, and names can hold each other.
+const LONGEST_NAMES: usize = 1_000;
+
 /// The nodes of a Function.
 pub(super) struct Signature<'t> {
     pub(super) function: Node<'t>,
@@ -127,11 +131,15 @@ impl Writer<'_> {
         Some(of(0, &mut done))
     }
 
-    /// The names that a value gets, as in `a = b = f()`: the last one that it gets comes first.
+    /// The names that a value gets, as in `a = b = f()`: the last one that it gets comes first. If
+    /// they are too long to be copied, it is that one alone.
     fn bound_to(&self, names: &[Range<usize>]) -> Option<CodeText> {
+        let bytes: usize = names.iter().map(ExactSizeIterator::len).sum();
         match names {
             [] => None,
-            [name] => Some(self.tokens.written(name)),
+            [.., name] if names.len() == 1 || bytes > LONGEST_NAMES => {
+                Some(self.tokens.written(name))
+            }
             names => {
                 let names = names.iter().rev().map(|name| self.tokens.written(name));
                 let names: Vec<_> = names.collect();

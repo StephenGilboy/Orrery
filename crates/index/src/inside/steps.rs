@@ -424,6 +424,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
         }
         Ok(())
     }
+
     /// Reads the parts of something one after the other.
     fn read_parts(&mut self, node: Node<'t>, context: Context) {
         self.tasks.push(Task::GivenBy(None));
