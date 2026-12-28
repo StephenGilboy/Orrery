@@ -153,6 +153,15 @@ impl Writer<'_> {
         match name {
             Name::Written(bytes) => self.tokens.written(bytes),
             Name::Word(word) => CodeText::new(word),
+            Name::Before(word, bytes) => {
+                CodeText::new(&format!("{word} {}", self.tokens.written(bytes).as_str()))
+            }
+            Name::List(names) => {
+                // These are words or parts of the File, never lists.
+                let names: Vec<_> = names.iter().map(|name| self.name(name)).collect();
+                let names: Vec<_> = names.iter().map(CodeText::as_str).collect();
+                CodeText::new(&names.join(", "))
+            }
             Name::Calls(calls) => match &calls[..] {
                 [call] => self.call_name(&call.name),
                 calls => {

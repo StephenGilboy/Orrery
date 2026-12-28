@@ -26,6 +26,11 @@ pub(super) trait Grammar {
         false
     }
 
+    /// Whether what a way ends in is a statement with a `;` if the whole decision is one.
+    fn is_way_ended(&self) -> bool {
+        false
+    }
+
     /// What a call on a value is by its name.
     fn on_a_value(&self, name: &str) -> OnAValue;
 
@@ -92,11 +97,17 @@ pub(super) enum Form<'t> {
         right: Option<Node<'t>>,
         /// Whether what is on the right is all of the new value, as with `=`.
         binds: bool,
+        /// If it asks the left side first, as `??=` does, the way on which it gets the value.
+        when: Option<&'static str>,
     },
     /// `a, b`. All but the last are statements, and that is the value.
     Sequence,
     /// An operator with two sides.
-    Operator,
+    Operator {
+        /// If its right side may not run, as with `&&`, a statement is a diamond that asks the
+        /// first of these, and on this way does the last.
+        when: Option<(Node<'t>, &'static str, Node<'t>)>,
+    },
     /// The call of a macro, and where its name ends.
     Macro { name: usize },
     /// A closure.
@@ -110,6 +121,8 @@ pub(super) enum Form<'t> {
     Throw(Node<'t>),
     /// A diamond with its ways.
     Decide {
+        /// What it is called, if not by what it asks.
+        name: Option<&'static str>,
         /// The condition or the value.
         asks: Node<'t>,
         /// What belongs to it besides, such as the guards.
@@ -122,12 +135,18 @@ pub(super) enum Form<'t> {
     Only(Node<'t>),
     /// A loop.
     Loop {
-        word: Node<'t>,
+        /// What it is called by, in bytes.
+        name: Range<usize>,
+        /// What it is called before that, if it isn't in one piece.
+        start: Option<&'static str>,
         /// What stands between the word and the body, in bytes.
         header: Range<usize>,
-        /// The pattern and the value of a loop over something.
-        goes_through: Option<(Node<'t>, Node<'t>)>,
-        condition: Option<Node<'t>>,
+        /// What it goes through, which is read before it.
+        goes_through: Option<Node<'t>>,
+        /// What belongs to it, such as the condition.
+        held: Vec<Node<'t>>,
+        /// What is there and doesn't run, such as the pattern.
+        apart: Vec<Node<'t>>,
         body: Option<Node<'t>>,
     },
     /// A chain, or a value with something around it that doesn't end one.
@@ -141,6 +160,16 @@ pub(super) struct Statement<'t> {
     pub(super) is_ended: bool,
 }
 
+impl<'t> WayNode<'t> {
+    pub(super) fn new(answer: &'static str, leaves: bool, body: Option<Node<'t>>) -> Self {
+        Self {
+            answers: vec![Answer::Word(answer)],
+            leaves,
+            body: body.into_iter().collect(),
+        }
+    }
+}
+
 impl<'t> Statement<'t> {
     pub(super) fn ended(node: Node<'t>) -> Self {
         Self {
@@ -152,9 +181,11 @@ impl<'t> Statement<'t> {
 
 /// One way of a diamond.
 pub(super) struct WayNode<'t> {
-    pub(super) answer: Answer<'t>,
+    /// More than one if they share what is done.
+    pub(super) answers: Vec<Answer<'t>>,
     pub(super) leaves: bool,
-    pub(super) body: Option<Node<'t>>,
+    /// One after the other.
+    pub(super) body: Vec<Node<'t>>,
 }
 
 /// What a way is called.
