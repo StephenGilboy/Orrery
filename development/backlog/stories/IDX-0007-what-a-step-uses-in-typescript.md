@@ -3,6 +3,7 @@ id: IDX-0007
 context: index
 epic: IDX
 title: What each step uses, in TypeScript
+status: done
 type: shell
 wave: 20
 branch: story/IDX-0007-what-a-step-uses-in-typescript

@@ -1,7 +1,7 @@
 ---
 id: FU-0123
 picked_up_by: "IDX-0007"
-status: "open"
+status: "done: IDX-0007"
 ---
 
 Two cases of D-151 matter to whoever follows names through a TypeScript Function, and IDX-0007 doesn't name them yet.
