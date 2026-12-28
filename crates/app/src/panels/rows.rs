@@ -423,8 +423,9 @@ impl Rows {
         its.map(|(first, _)| *first)
     }
 
-    /// The first row of the first changed line of this change with the notes right above it, or its own first row if none is
-    /// shown, or that of the path of its File if it is folded. None if no File has it.
+    /// The first row of the first changed line of this change with the notes right above it, or its
+    /// own first row if none is shown, or that of the path of its File if it is folded. None if no
+    /// File has it.
     pub(super) fn first_of(&self, diff: &StepDiff, id: &BlockId) -> Option<usize> {
         let mut its = self.items.iter();
         let is_own = |item| change_at(diff, item) == Some(id);
