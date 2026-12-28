@@ -14,7 +14,7 @@ depends_on: [SVC-0008, CORE-0012]
 decisions: [D-11, D-53, D-80, D-94, D-120, D-122, D-137]
 blocked_by_oq: []
 acceptance:
-  - "Opening claims_for_routed of a built Pull request like #565 gives the floors, places and lines that CORE-0012 gives for SVC-0008's tree, with what goes in and out, the calls that were left out and the id of the Pull request"
+  - "Opening claims_for_routed of a built Pull request like #565 gives the floors, places and lines that CORE-0012 gives for SVC-0008's tree, with what goes in and out, the calls that were left out, whether something else changed and the id of the Pull request"
   - "The window can name every type in the answer through the service alone"
   - "Asked for again, the answer is equal and nothing is read, parsed or laid out again"
   - "Each refusal of SVC-0008 comes through as it is"

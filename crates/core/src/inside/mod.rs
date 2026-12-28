@@ -17,10 +17,11 @@ use crate::model::LineRange;
 
 pub use call::{Call, Column, Place};
 pub use compare::{
-    Change, Compared, ComparedInside, ComparedStep, ComparedWay, Sides, StepInCommit, compare,
+    Change, Compared, ComparedInside, ComparedStep, ComparedWay, Giver, Sides, StepInCommit, Use,
+    compare,
 };
 pub use error::InsideError;
-pub use number::{InnerNumber, InputNumber, ListedStep, Source};
+pub use number::{InnerNumber, InputNumber, ListedInput, ListedStep, Source};
 pub use opener::{NotOpened, Opener};
 pub use step::{Each, InnerStep, Symbol, Way};
 pub use text::CodeText;

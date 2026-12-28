@@ -7,11 +7,15 @@ mod insides;
 
 use after_565::{CLAIMS_AFTER_565, FIRST_AFTER, claims_after_565};
 use core_rules::inside::{
-    Change, ComparedInside, ComparedStep, ComparedWay, Each, InnerNumber, InnerStep, Inside,
-    InsideParts, Sides, StepInCommit, Symbol, Way, compare,
+    Call, Change, CodeText, Column, Compared, ComparedInside, ComparedStep, ComparedWay, Each,
+    Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Place, Sides, Source, StepInCommit,
+    Symbol, Way, compare,
 };
+use core_rules::model::LineNumber;
+use core_rules::world::Presence;
 use insides::{
-    CLAIMS_FOR_ROUTED, FIRST, any_inside, claims_for_routed, generated_lines, lines, step, text,
+    CLAIMS_FOR_ROUTED, FIRST, any_inside, claims_for_routed, from_step, generated_lines, input,
+    lines, step, text,
 };
 use proptest::prelude::*;
 
@@ -70,16 +74,20 @@ fn number(steps: &mut [InnerStep], next: &mut u32) {
     }
 }
 
-/// An inside with these steps and nothing else.
-fn inside(mut steps: Vec<InnerStep>) -> Inside {
+/// These steps and nothing else.
+fn parts(mut steps: Vec<InnerStep>) -> InsideParts {
     number(&mut steps, &mut 0);
-    made(InsideParts {
+    InsideParts {
         takes: vec![],
         gives: None,
         steps,
         left_out: vec![],
         text: text("{ }"),
-    })
+    }
+}
+
+fn inside(steps: Vec<InnerStep>) -> Inside {
+    made(parts(steps))
 }
 
 fn made(parts: InsideParts) -> Inside {
@@ -131,11 +139,93 @@ fn rows(list: &ComparedInside) -> Vec<String> {
     rows
 }
 
-fn both(base: Vec<InnerStep>, head: Vec<InnerStep>) -> ComparedInside {
+fn both_of(base: InsideParts, head: InsideParts) -> ComparedInside {
     compare(Sides::Both {
-        base: inside(base),
-        head: inside(head),
+        base: made(base),
+        head: made(head),
     })
+}
+
+fn both(base: Vec<InnerStep>, head: Vec<InnerStep>) -> ComparedInside {
+    both_of(parts(base), parts(head))
+}
+
+/// Parameters as `name: Type`, or only `name`.
+fn taking(inputs: &[&str]) -> InsideParts {
+    let inputs = inputs.iter().map(|input| {
+        let (name, written) = match input.split_once(": ") {
+            Some((name, written)) => (name, Some(text(written))),
+            None => (*input, None),
+        };
+        Input {
+            name: text(name),
+            written_type: written,
+        }
+    });
+    InsideParts {
+        takes: inputs.collect(),
+        ..parts(vec![])
+    }
+}
+
+/// One row for each parameter: what became of it, and how it is written.
+fn sheets(list: &ComparedInside) -> Vec<String> {
+    let written = |input: &Input| match &input.written_type {
+        Some(written) => format!("{}: {written}", input.name),
+        None => input.name.to_string(),
+    };
+    let row = |input: &Compared<Input>| {
+        let sides = input.sides();
+        let row = match (sides.base().map(written), sides.head().map(written)) {
+            (Some(base), Some(head)) if base != head => format!("{base} => {head}"),
+            (base, head) => base.or(head).unwrap(),
+        };
+        format!("{} {row}", sign(input.change()))
+    };
+    list.takes.iter().map(row).collect()
+}
+
+/// One row for each line: which Commit has it, what gives, `i` for a parameter, and to which step.
+fn lines_of(list: &ComparedInside) -> Vec<String> {
+    let row = |line: &core_rules::inside::Use| {
+        let giver = match line.giver {
+            Giver::Input(number) => format!("i{number}"),
+            Giver::Step(number) => number.to_string(),
+        };
+        let sign = match line.presence {
+            Presence::InBoth => '=',
+            Presence::OnlyBase => '-',
+            Presence::OnlyHead => '+',
+        };
+        format!("{sign} {giver} to {}", line.user)
+    };
+    list.uses.iter().map(row).collect()
+}
+
+/// One row for each call that was left out: which Commit has it, and its text.
+fn left_out(list: &ComparedInside) -> Vec<String> {
+    let row = |call: &Sides<Call>| match call {
+        Sides::Base(call) => format!("- {}", call.text),
+        Sides::Head(call) => format!("+ {}", call.text),
+        Sides::Both { base, .. } => format!("= {}", base.text),
+    };
+    list.left_out.iter().map(row).collect()
+}
+
+/// Nothing but these calls that belong to no step, one behind the other.
+fn leaving_out(texts: impl IntoIterator<Item = CodeText>) -> InsideParts {
+    let call = |(column, own): (u32, CodeText)| Call {
+        place: Place {
+            line: LineNumber::new(1).unwrap(),
+            column: Column::new(column),
+        },
+        name: text("f"),
+        text: own,
+    };
+    InsideParts {
+        left_out: (0..).zip(texts).map(call).collect(),
+        ..parts(vec![])
+    }
 }
 
 fn changes(base: Vec<InnerStep>, head: Vec<InnerStep>) -> Vec<String> {
@@ -216,6 +306,61 @@ fn claims_for_routed_before_and_after_565_is_one_list_where_a_filter_went_and_a_
             (7, Some((6, 482)), Some((5, 478))),
         ]
     );
+}
+
+#[test]
+fn claims_for_routed_before_and_after_565_takes_and_gives_the_same_and_uses_the_scope_that_came() {
+    let list = compare(Sides::Both {
+        base: before_565(),
+        head: after_565(),
+    });
+    let expected = [
+        "= ctx: &CallContext",
+        "= spec: &ToolSpec",
+        "= now: UnixSeconds",
+    ];
+    assert_eq!(sheets(&list), expected);
+    let gives = list.gives.as_ref().unwrap();
+    assert_eq!(gives.change(), Change::Same);
+
+    // 3 is the filter, 5 gives expires_at, 6 is std::iter::once and 7 ScopeClaims::new.
+    let expected = [
+        "= i1 to 1",
+        "= i2 to 1",
+        "= i2 to 2",
+        "- i1 to 3",
+        "- i2 to 3",
+        "- i2 to 4",
+        "- 3 to 4",
+        "= i3 to 5",
+        "+ i2 to 6",
+        "= i1 to 7",
+        "= i2 to 7",
+        "= i3 to 7",
+        "- 3 to 7",
+        "= 5 to 7",
+        "+ 6 to 7",
+    ];
+    assert_eq!(lines_of(&list), expected);
+
+    let expected = [
+        "= spec . required_scope ( )",
+        "= Err ( … )",
+        "= spec . name ( )",
+        "= spec . name ( ) . motif ( )",
+        "= ctx . issuer . clone ( )",
+        "= audience . clone ( )",
+        "= ctx . subject . clone ( )",
+        "= ctx . grant . clone ( )",
+        "+ required . clone ( )",
+        "= ctx . request . clone ( )",
+    ];
+    assert_eq!(left_out(&list), expected);
+    let Sides::Both { base, head } = &list.left_out[0] else {
+        panic!("required_scope is in both")
+    };
+    assert_eq!((base.place.line.get(), head.place.line.get()), (466, 468));
+    assert!(!list.something_else);
 }
 
 #[test]
@@ -596,6 +741,260 @@ fn a_function_without_steps_is_compared_with_one_that_has_some_or_none() {
 }
 
 #[test]
+fn a_parameter_with_another_type_has_changed_and_one_with_another_name_went_and_came() {
+    let sheets = |base: &[&str], head: &[&str]| sheets(&both_of(taking(base), taking(head)));
+    assert_eq!(sheets(&["a: T"], &["a: U"]), ["~ a: T => a: U"]);
+    assert_eq!(sheets(&["a: T"], &["a"]), ["~ a: T => a"]);
+    assert_eq!(
+        sheets(&["a: T", "c"], &["b: T", "c"]),
+        ["- a: T", "+ b: T", "= c"]
+    );
+    // Two can have one name, and are matched in their order.
+    let expected = ["= _: T", "~ _: U => _: V", "+ _: W"];
+    assert_eq!(
+        sheets(&["_: T", "_: U"], &["_: T", "_: V", "_: W"]),
+        expected
+    );
+    assert!(sheets(&[], &[]).is_empty());
+}
+
+#[test]
+fn another_return_type_is_a_change_of_what_comes_out() {
+    let giving = |gives: Option<&str>| InsideParts {
+        gives: gives.map(text),
+        ..parts(vec![])
+    };
+    let gives = |base, head| {
+        let list = both_of(giving(base), giving(head));
+        assert!(!list.something_else);
+        list.gives.map(|gives| gives.change())
+    };
+    assert_eq!(gives(Some("T"), Some("T")), Some(Change::Same));
+    assert_eq!(gives(Some("T"), Some("U")), Some(Change::Changed));
+    assert_eq!(gives(Some("T"), None), Some(Change::OnlyBase));
+    assert_eq!(gives(None, Some("T")), Some(Change::OnlyHead));
+    assert_eq!(gives(None, None), None);
+}
+
+/// The same with another text of the body, as with another constant that is given back.
+fn reworded(parts: InsideParts) -> InsideParts {
+    InsideParts {
+        text: text("{ other }"),
+        ..parts
+    }
+}
+
+#[test]
+fn a_body_whose_only_change_is_a_constant_says_that_something_else_changed() {
+    let some = || InsideParts {
+        steps: parts(vec![decide("x"), cube("a")]).steps,
+        gives: Some(text("T")),
+        left_out: leaving_out([text("f ( )")]).left_out,
+        ..taking(&["a", "b"])
+    };
+    assert!(!both_of(some(), some()).something_else);
+    assert!(both_of(some(), reworded(some())).something_else);
+    assert!(both_of(parts(vec![]), reworded(parts(vec![]))).something_else);
+    // The calls that were left out changed places, which shows nowhere else.
+    let calls = |texts: [&str; 2]| leaving_out(texts.map(text));
+    let list = both_of(
+        calls(["f ( )", "g ( )"]),
+        reworded(calls(["g ( )", "f ( )"])),
+    );
+    assert_eq!(left_out(&list), ["= g ( )", "= f ( )"]);
+    assert!(list.something_else);
+}
+
+#[test]
+fn parameters_that_changed_places_are_the_same_and_something_else_changed() {
+    let list = both_of(taking(&["a", "b"]), taking(&["b", "a"]));
+    assert_eq!(sheets(&list), ["= b", "= a"]);
+    assert!(list.something_else);
+    // One that went and one that came move no other.
+    assert!(!both_of(taking(&["a", "b", "c"]), taking(&["b", "c", "d"])).something_else);
+}
+
+#[test]
+fn if_anything_that_is_shown_differs_nothing_else_is_said_to_have_changed() {
+    let using = |uses: &[Source]| InsideParts {
+        steps: vec![InnerStep {
+            uses: uses.iter().copied().collect(),
+            ..cube("a")
+        }],
+        ..taking(&["a", "b"])
+    };
+    let giving = |gives| InsideParts {
+        gives: Some(text(gives)),
+        ..parts(vec![])
+    };
+    let leaves = |leaves| {
+        let yes = way("yes", vec![]);
+        parts(vec![diamond("x", vec![Way { leaves, ..yes }])])
+    };
+    let inner = |name| parts(vec![holding(cube("a"), vec![cube(name)])]);
+    let differ = [
+        (taking(&["a: T"]), taking(&["a: U"])),
+        (taking(&["a"]), taking(&["a", "b"])),
+        (giving("T"), giving("U")),
+        (parts(vec![cube("a")]), parts(vec![cube("a"), cube("b")])),
+        (parts(vec![given("a", "1")]), parts(vec![given("a", "2")])),
+        (inner("b"), inner("c")),
+        (leaves(false), leaves(true)),
+        (using(&[input(1)]), using(&[input(2)])),
+        (using(&[]), using(&[input(1)])),
+        (using(&[input(1)]), using(&[])),
+        (leaving_out([]), leaving_out([text("f ( )")])),
+        (leaving_out([text("f ( )")]), leaving_out([])),
+    ];
+    for (base, head) in differ {
+        let list = both_of(base.clone(), reworded(head));
+        assert!(!list.something_else, "{base:?}");
+    }
+}
+
+#[test]
+fn a_function_in_one_commit_has_everything_there_and_nothing_else_changed() {
+    let mut whole = InsideParts {
+        steps: parts(vec![cube("a"), cube("b")]).steps,
+        gives: Some(text("T")),
+        left_out: leaving_out([text("f ( )")]).left_out,
+        ..taking(&["a"])
+    };
+    whole.steps[1].uses = [input(1), from_step(1)].into();
+    let everything = |list: ComparedInside| {
+        assert!(!list.something_else);
+        let mut rows = [sheets(&list), rows(&list), lines_of(&list), left_out(&list)].concat();
+        rows.push(sign(list.gives.unwrap().change()).to_string());
+        rows
+    };
+    let base = everything(compare(Sides::Base(made(whole.clone()))));
+    let expected = ["- a", "- a", "- b", "- i1 to 2", "- 1 to 2", "- f ( )", "-"];
+    assert_eq!(base, expected);
+    let head = everything(compare(Sides::Head(made(whole))));
+    assert_eq!(head, expected.map(|row| row.replacen('-', "+", 1)));
+}
+
+#[test]
+fn a_line_is_the_same_if_what_gives_and_what_uses_are_whatever_their_numbers_in_each_commit() {
+    // The user is step 2 in the base and 3 in the head, and what it uses is input 1 and step 1
+    // there, and input 2 and step 2 here.
+    let user = |uses: &[Source]| InnerStep {
+        uses: uses.iter().copied().collect(),
+        ..cube("user")
+    };
+    let base = InsideParts {
+        steps: parts(vec![cube("giver"), user(&[input(1), from_step(1)])]).steps,
+        ..taking(&["a"])
+    };
+    let head = vec![cube("new"), cube("giver"), user(&[input(2), from_step(2)])];
+    let head = InsideParts {
+        steps: parts(head).steps,
+        ..taking(&["new", "a"])
+    };
+    let list = both_of(base.clone(), head);
+    assert_eq!(rows(&list), ["+ new", "= giver", "= user"]);
+    assert_eq!(lines_of(&list), ["= i2 to 3", "= 2 to 3"]);
+
+    // The same numbers in both Commits can be other givers.
+    let head = vec![cube("other"), user(&[input(1), from_step(1)])];
+    let head = InsideParts {
+        steps: parts(head).steps,
+        ..taking(&["b"])
+    };
+    let list = both_of(base, head);
+    assert_eq!(rows(&list), ["- giver", "+ other", "= user"]);
+    let expected = ["- i1 to 3", "+ i2 to 3", "- 1 to 3", "+ 2 to 3"];
+    assert_eq!(lines_of(&list), expected);
+}
+
+#[test]
+fn a_step_inside_another_or_in_a_way_has_its_lines_too() {
+    let uses = |number, name| InnerStep {
+        uses: [from_step(number)].into(),
+        ..cube(name)
+    };
+    let steps = || {
+        vec![
+            holding(named(MAP, "map"), vec![uses(1, "in it")]),
+            diamond("x", vec![way("yes", vec![uses(2, "on yes")])]),
+        ]
+    };
+    let list = both(steps(), steps());
+    assert_eq!(lines_of(&list), ["= 1 to 2", "= 2 to 4"]);
+}
+
+#[test]
+fn calls_left_out_with_one_text_are_matched_in_their_order_and_one_more_is_new() {
+    let calls = |texts: &[&str]| leaving_out(texts.iter().map(|own| text(own)));
+    let list = both_of(
+        calls(&["a ( )", "b ( )"]),
+        calls(&["a ( )", "a ( )", "c ( )", "b ( )"]),
+    );
+    let expected = ["= a ( )", "+ a ( )", "+ c ( )", "= b ( )"];
+    assert_eq!(left_out(&list), expected);
+    let list = both_of(calls(&["a ( )", "a ( )", "b ( )"]), calls(&["a ( )"]));
+    assert_eq!(left_out(&list), ["= a ( )", "- a ( )", "- b ( )"]);
+    let list = both_of(calls(&["a ( )", "a ( )"]), calls(&["a ( )", "a ( )"]));
+    let columns = list.left_out.iter().map(|call| {
+        let column = |call: &Call| call.place.column.get();
+        (call.base().map(column), call.head().map(column))
+    });
+    let expected = [(Some(0), Some(0)), (Some(1), Some(1))];
+    assert_eq!(columns.collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn a_text_left_out_is_compared_whole_up_to_4_000_bytes_and_by_its_length_and_ends_past_that() {
+    let is_same = |base: &str, head: &str| {
+        let list = both_of(leaving_out([text(base)]), leaving_out([text(head)]));
+        matches!(list.left_out[..], [Sides::Both { .. }])
+    };
+    // An `a` with `b` in place of the byte behind this many.
+    let with = |length: usize, at: usize| {
+        let mut bytes = vec![b'a'; length];
+        bytes[at] = b'b';
+        String::from_utf8(bytes).unwrap()
+    };
+    let plain = |length| "a".repeat(length);
+    for at in [0, 1_999, 2_000, 3_999] {
+        assert!(!is_same(&plain(4_000), &with(4_000, at)), "{at} of 4,000");
+    }
+    for at in [0, 1_999, 2_001, 4_000] {
+        assert!(!is_same(&plain(4_001), &with(4_001, at)), "{at} of 4,001");
+    }
+    assert!(is_same(&plain(4_001), &with(4_001, 2_000)));
+    assert!(is_same(&with(4_001, 0), &with(4_001, 0)));
+    assert!(!is_same(&plain(4_001), &plain(4_002)));
+    // The cut can go through a character.
+    let long = "é".repeat(3_000);
+    assert!(is_same(&long, &long));
+    assert!(!is_same(&long, &format!("a{}b", "é".repeat(2_999))));
+}
+
+#[test]
+fn a_hundred_thousand_calls_of_one_chain_that_were_left_out_are_compared() {
+    // Compared whole, or each with each other one, they would take minutes.
+    let calls = |start: &str| {
+        let chain = text(&(start.to_owned() + &" . b ( )".repeat(100_000)));
+        let end = |i: usize| start.len() + 8 * i;
+        leaving_out((1..=100_000).map(|i| chain.part(0..end(i)).unwrap()))
+    };
+    let list = both_of(calls("a"), calls("a"));
+    let mut calls_in_both = list.left_out.iter();
+    assert!(calls_in_both.all(|call| matches!(call, Sides::Both { .. })));
+    assert_eq!(list.left_out.len(), 100_000);
+    let list = both_of(calls("a"), calls("c"));
+    assert_eq!(list.left_out.len(), 200_000);
+}
+
+#[test]
+fn a_condition_is_matched_whether_a_step_that_is_left_stands_before_or_behind_it() {
+    let list = changes(vec![cube("a"), decide("x")], vec![decide("y"), cube("b")]);
+    let expected = ["- a", "~ x => y", "  = [yes]", "  = [no]", "+ b"];
+    assert_eq!(list, expected);
+}
+
+#[test]
 fn two_thousand_steps_with_nothing_alike_are_compared() {
     let steps = |of: &str| (0..2_000).map(|i| cube(&format!("{of}{i}"))).collect();
     let list = both(steps("a"), steps("b"));
@@ -691,6 +1090,51 @@ fn differs_inside(step: &ComparedStep) -> bool {
     let mut ways = step.ways.iter();
     step.inside.iter().any(differs)
         || ways.any(|way| way.leaves.change() != Change::Same || way.steps.iter().any(differs))
+}
+
+/// The lines that one Commit has, each as the number of the user there and what gives: a step by
+/// its number there, a parameter by its name and Type.
+fn lines_in(list: &ComparedInside, side: Side) -> Vec<(u32, String)> {
+    let steps = all(&list.steps);
+    let own = |number: u32| {
+        let step = steps[number as usize - 1];
+        side.of(step.step.sides()).unwrap().number.get()
+    };
+    let other = match side {
+        Side::Base => Presence::OnlyHead,
+        Side::Head => Presence::OnlyBase,
+    };
+    let lines = list.uses.iter().filter(|line| line.presence != other);
+    let lines = lines.map(|line| {
+        let giver = match line.giver {
+            Giver::Step(number) => own(number.get()).to_string(),
+            Giver::Input(number) => {
+                let input = &list.takes[number.get() as usize - 1];
+                format!("{:?}", side.of(input.sides()).unwrap())
+            }
+        };
+        (own(line.user.get()), giver)
+    });
+    let mut lines: Vec<_> = lines.collect();
+    lines.sort();
+    lines
+}
+
+/// What the steps use as it was handed in, written as in [`lines_in`].
+fn uses_of(parts: &InsideParts) -> Vec<(u32, String)> {
+    let inside = made(parts.clone());
+    let lines = inside.in_order().flat_map(|step| {
+        step.uses.iter().map(|source| match source {
+            Source::Step(number) => (step.number.get(), number.to_string()),
+            Source::Input(number) => {
+                let input = &parts.takes[number.get() as usize - 1];
+                (step.number.get(), format!("{input:?}"))
+            }
+        })
+    });
+    let mut lines: Vec<_> = lines.collect();
+    lines.sort();
+    lines
 }
 
 type Pairs = Vec<(usize, usize)>;
@@ -795,8 +1239,35 @@ proptest! {
     }
 
     #[test]
+    fn sheets_lines_and_left_out_calls_of_each_commit_are_there_once(base in any_inside(), head in any_inside()) {
+        let list = both_of(base.clone(), head.clone());
+        for (parts, side) in [(base, Side::Base), (head, Side::Head)] {
+            let of_side = |inputs: &mut Vec<Input>| inputs.sort_by_key(|input| format!("{input:?}"));
+            let mut takes: Vec<_> = list.takes.iter().filter_map(|it| side.of(it.sides()).cloned()).collect();
+            let mut expected = parts.takes.clone();
+            if let Side::Base = side {
+                of_side(&mut takes);
+                of_side(&mut expected);
+            }
+            prop_assert_eq!(takes, expected);
+            let gives = list.gives.as_ref().and_then(|gives| side.of(gives.sides()));
+            prop_assert_eq!(gives, parts.gives.as_ref());
+
+            let mut left_out: Vec<_> = list.left_out.iter().filter_map(|call| side.of(call).cloned()).collect();
+            left_out.sort_by_key(|call| call.place);
+            let mut expected = parts.left_out.clone();
+            expected.sort_by_key(|call| call.place);
+            prop_assert_eq!(left_out, expected);
+
+            prop_assert_eq!(lines_in(&list, side), uses_of(&parts));
+        }
+    }
+
+    #[test]
     fn a_function_compared_with_itself_has_only_steps_that_are_the_same(parts in any_inside()) {
         let list = compare(Sides::Both { base: made(parts.clone()), head: made(parts) });
+        prop_assert!(!list.something_else);
+        prop_assert!(list.uses.iter().all(|line| line.presence == Presence::InBoth));
         prop_assert!(!list.steps.iter().any(differs));
         prop_assert!(!all(&list.steps).iter().any(|step| step.changed_inside));
     }

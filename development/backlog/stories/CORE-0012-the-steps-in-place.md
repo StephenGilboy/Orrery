@@ -11,7 +11,7 @@ paths:
   - "crates/core/src/inside/**"
   - crates/core/tests/inside_layout.rs
 depends_on: [CORE-0011]
-decisions: [D-11, D-61, D-80, D-119, D-121, D-122, D-137]
+decisions: [D-11, D-61, D-80, D-119, D-121, D-122, D-137, D-160]
 blocked_by_oq: []
 acceptance:
   - "claims_for_routed before and after #565 has three sheets on the left, five steps in one row, and one sheet on the right, each at the position and size that D-122 and D-137 give, as written in the test"
@@ -19,6 +19,7 @@ acceptance:
   - "A step with steps inside has a floor of its own, 100 wide for its steps, and a diamond's floor has a band for each way, equally deep, with an empty one for a way without a step, and asked before them if its condition has steps inside; nine ways are seven bands and one that says 2 more"
   - "Every step on a floor says whether it is the same, changed, only in the base or only in the head, and has one place whichever of the two is shown; each line of what is used says from which place to which, and in which of the two"
   - "Each step has an id that is the same whenever the same two Commits are opened, and names the step or the Function it is in"
+  - "The floors say whether something else in the Function changed, as CORE-0011 does, so that one in which no step, way, sheet, line or left-out call differs doesn't look unchanged"
   - "A Function without steps has its sheets and an empty floor"
   - "For any generated inside, no two things on a floor overlap and none reaches past it"
 tasks:

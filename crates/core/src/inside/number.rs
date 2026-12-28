@@ -13,6 +13,10 @@ pub struct InputNumber(NonZeroU32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ListedStep(NonZeroU32);
 
+/// The number of a parameter in the list of two Commits, counted from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ListedInput(NonZeroU32);
+
 impl ListedStep {
     /// That of the first step.
     pub(super) const FIRST: Self = Self(NonZeroU32::MIN);
@@ -45,7 +49,7 @@ macro_rules! counted_from_one {
     )*};
 }
 
-counted_from_one!(InnerNumber InputNumber ListedStep);
+counted_from_one!(InnerNumber InputNumber ListedStep ListedInput);
 
 /// Where a value that a step uses comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
