@@ -20,6 +20,12 @@ pub(super) trait Grammar {
     /// Whether the value is the object that a method is called on.
     fn is_self(&self, node: Node) -> bool;
 
+    /// Whether an assignment is a value like any other: what is on its left runs first, others can
+    /// use what it gives, and in a condition it is a part of that.
+    fn is_assignment_a_value(&self) -> bool {
+        false
+    }
+
     /// What a call on a value is by its name.
     fn on_a_value(&self, name: &str) -> OnAValue;
 
@@ -80,12 +86,15 @@ pub(super) enum Form<'t> {
     /// Something that is there already gets a value.
     Assign {
         left: Node<'t>,
-        /// Where the sign ends.
-        sign: usize,
-        right: Node<'t>,
+        /// What a step of its own is called by, in bytes.
+        name: Range<usize>,
+        /// None if there is only the one side, as in `i++`.
+        right: Option<Node<'t>>,
         /// Whether what is on the right is all of the new value, as with `=`.
         binds: bool,
     },
+    /// `a, b`. All but the last are statements, and that is the value.
+    Sequence,
     /// An operator with two sides.
     Operator,
     /// The call of a macro, and where its name ends.
@@ -97,6 +106,8 @@ pub(super) enum Form<'t> {
     },
     /// Gives a value back, such as `return`.
     GiveBack(Option<Node<'t>>),
+    /// Throws a value. The `new` that it starts with only wraps.
+    Throw(Node<'t>),
     /// A diamond with its ways.
     Decide {
         /// The condition or the value.
@@ -128,6 +139,15 @@ pub(super) struct Statement<'t> {
     pub(super) node: Node<'t>,
     /// Whether it ends in `;`.
     pub(super) is_ended: bool,
+}
+
+impl<'t> Statement<'t> {
+    pub(super) fn ended(node: Node<'t>) -> Self {
+        Self {
+            node,
+            is_ended: true,
+        }
+    }
 }
 
 /// One way of a diamond.
