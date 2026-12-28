@@ -242,6 +242,7 @@ mod claims_for_routed_of_565 {
         };
         assert_eq!((motif.number.get(), motif.change), (4, Change::OnlyBase));
         assert_eq!(motif.id, path(&[2, 1]));
+        assert_eq!(placed.step_at(&motif.id), Some(motif));
         assert_at(motif.place, [5.0, 23.0, 23.333333, 14.0, 7.0]);
 
         let [yes, no] = bands(&placed) else {
