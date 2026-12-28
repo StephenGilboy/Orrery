@@ -3388,6 +3388,9 @@ mod what_a_step_uses {
         );
         behind("a(() => { x = f(1); throw b; });", "z");
         behind("a(() => { if (b) { x = f(1); throw b; } });", "z");
+        // A `yield` comes back, and a `catch` may not run.
+        behind("if (b) { x = f(1); yield x; }", "z, f");
+        behind("try { x = f(1); } catch { x = g(1); }", "f, g");
         // Out of a loop, or to its start.
         behind("for (;;) { x = f(1); if (a) break; x = g(1); }", "f");
         behind("for (;;) { if (a) break; x = g(1); }", "z, g");
@@ -3428,6 +3431,15 @@ mod what_a_step_uses {
             "z, f, g",
         );
         behind("o: { for (;;) { x = f(1); break o; } }", "f");
+        for start in ["for (const y of xs)", "while (c)"] {
+            behind(
+                &format!(
+                    "p: {{ o: {start} {{ if (b) break p; for (;;) {{ x = f(1); \
+                     if (a) continue o; }} }} x = g(1); }}"
+                ),
+                "z, f, g",
+            );
+        }
         // Each kind of loop has its label.
         for (start, end) in [
             ("for (const y of xs)", ""),
@@ -3583,6 +3595,30 @@ mod what_a_step_uses {
                 "q: do … while ((m = f(a)) !== b)",
             ],
         );
+        check(
+            "let x = z(1), y; for (; a; y = x = f(1)) { p(x); }",
+            &[
+                "z:",
+                "for (; a; y = x = f(1)): a",
+                "p: z, for (; a; y = x = f(1))",
+            ],
+        );
+        // If a step of its own gives it, the loop doesn't.
+        last(
+            "let m = z(1); do { p(m); } while (b && (m = f(a)).filter(c).length); q(m);",
+            "q: z, f",
+        );
+        last(
+            "let m = z(1); for (; a; b ? (m = f(1)) : c) { p(m); } q(m);",
+            "q: z, f",
+        );
+        for (loops, end) in [
+            ("do", "while (b && (m = f(a)).filter(c).length);"),
+            ("do", "while ((m = f(a)).filter(c).length);"),
+            ("for (; a; b ? (m = f(1)) : c)", ""),
+        ] {
+            last(&format!("let m = z(1); {loops} {{ p(m); }} {end}"), "p: z");
+        }
         // One in a closure there says nothing ahead.
         check(
             "let m = f(1); do { p(m); } while (b(() => { m = 1; }));",

@@ -210,7 +210,7 @@ pub(super) enum Form<'t> {
         body: Option<Node<'t>>,
         /// What belongs to it and runs in each round behind the body, also after a `continue`.
         behind: Vec<Node<'t>>,
-        /// What gets a value in that.
+        /// What gets a value in that, in the loop itself or in a step of its own.
         assigns_behind: Vec<Node<'t>>,
         labels: Vec<Node<'t>>,
         ends: LoopEnd,

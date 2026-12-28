@@ -12,7 +12,7 @@ use super::grammar::Leap;
 const HANDED_ON: usize = 8;
 
 /// A name in its scope, by its place in [`Names::values`].
-type Bound = usize;
+pub(super) type Bound = usize;
 
 /// What a name leads to.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -151,7 +151,8 @@ impl<'t> Names<'t> {
         }
     }
 
-    fn bound(&self, name: &[u8]) -> Option<Bound> {
+    /// None if nothing in the Function binds it here.
+    pub(super) fn bound(&self, name: &[u8]) -> Option<Bound> {
         self.bound.get(name)?.last().copied()
     }
 
@@ -254,13 +255,11 @@ impl<'t> Names<'t> {
     }
 
     /// The name may have this too from here on, as if it had it before.
-    pub(super) fn may_have(&mut self, flows: &mut Flows, name: &[u8], origin: Origin) {
-        if let Some(bound) = self.bound(name) {
-            let before = self.values[bound];
-            let flow = flows.flow_of(Origin::Flow(before.flow));
-            flows.add(flow, origin);
-            self.change(bound, Value { flow, ..before });
-        }
+    pub(super) fn may_have(&mut self, flows: &mut Flows, bound: Bound, origin: Origin) {
+        let before = self.values[bound];
+        let flow = flows.flow_of(Origin::Flow(before.flow));
+        flows.add(flow, origin);
+        self.change(bound, Value { flow, ..before });
     }
 
     /// To the start of the innermost part.

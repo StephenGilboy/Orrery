@@ -2,7 +2,7 @@
 //!
 //! What is left to do is kept in a list, the next thing last, so nothing here calls itself.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use core_rules::inside::{Each, InputNumber, Inside, NotOpened, Symbol};
@@ -15,7 +15,7 @@ use super::grammar::{
     Statement, WayNode, parts,
 };
 use super::hand_over::Signature;
-use super::names::{Around, Names};
+use super::names::{Around, Bound, Names};
 use super::texts::Region;
 use super::tokens::Tokens;
 
@@ -178,7 +178,7 @@ pub(super) enum Task<'t> {
     EndPath,
     /// The way of a `switch` ends and runs on into the next one.
     RunOn,
-    /// These names may lead to this too from here on.
+    /// These names may get a value behind the body of this loop, which is read next.
     MayHave(Vec<Node<'t>>, StepAt),
     /// The code may go on behind that part from here.
     MayEnd,
@@ -234,6 +234,9 @@ pub(super) struct Rule<'t, G> {
     pub(super) names: Names<'t>,
     /// The names that were read in each closure around what is being read.
     in_closures: Vec<FlowAt>,
+    /// What a loop gives a name behind its body. The body is read before it is known whether that
+    /// is the loop or a step of its own, so nothing is in it until then.
+    given_behind: HashMap<(StepAt, Bound), FlowAt>,
     /// Where names start that are only written to.
     written_to: HashSet<usize>,
     /// What a name leads to that has no value yet, or none that is known.
@@ -265,6 +268,7 @@ pub(super) fn steps<'t, G: Grammar>(
         flows,
         names: Names::new(),
         in_closures: vec![],
+        given_behind: HashMap::new(),
         written_to: HashSet::new(),
         nothing,
     };
@@ -331,8 +335,12 @@ impl<'t, G: Grammar> Rule<'t, G> {
             Task::MayHave(names, step) => {
                 for name in names {
                     let name = self.tokens.bytes(&name.byte_range());
-                    self.names
-                        .may_have(&mut self.flows, name, Origin::Step(step));
+                    if let Some(bound) = self.names.bound(name) {
+                        let given = self.flows.flow();
+                        self.names
+                            .may_have(&mut self.flows, bound, Origin::Flow(given));
+                        self.given_behind.insert((step, bound), given);
+                    }
                 }
             }
             Task::EndPath => return self.names.end(&mut self.flows),
@@ -852,7 +860,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
             self.only_write_to(&names);
         }
         let gives = match context.holder {
-            Some(holder) => self.flows.flow_of(Origin::Held(holder, from)),
+            Some(holder) => {
+                self.given_by_loop(&names, holder);
+                self.flows.flow_of(Origin::Held(holder, from))
+            }
             None => from,
         };
         self.tasks.push(Task::GivenBy(None));
@@ -870,6 +881,16 @@ impl<'t, G: Grammar> Rule<'t, G> {
             self.tasks.push(Task::OpenPart(Around::Ways, vec![]));
         }
         self.tasks.push(Task::Read(left, left, of_left));
+    }
+
+    /// If this step is a loop that gives these names a value behind its body, they lead to it in the
+    /// body too.
+    fn given_by_loop(&mut self, names: &[Node<'t>], step: StepAt) {
+        for name in names {
+            let bound = self.names.bound(self.tokens.bytes(&name.byte_range()));
+            let given = bound.and_then(|bound| self.given_behind.get(&(step, bound)));
+            self.flow_into(given.copied(), Origin::Step(step));
+        }
     }
 
     /// Reads the parts of something one after the other.
