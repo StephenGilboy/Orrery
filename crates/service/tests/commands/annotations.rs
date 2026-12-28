@@ -2,6 +2,8 @@
 
 use core_rules::walk::{AnnotationDraft, AnnotationError};
 
+use service::api::queries::ReadError;
+
 use super::*;
 
 const LOANS: &str = "crates/lending/src/loans.rs";
@@ -196,8 +198,13 @@ fn the_pull_request_and_the_step_come_first_and_then_the_text_and_each_in_its_tu
 #[test]
 fn one_whose_file_cant_be_read_any_more_is_refused_and_a_narration_without_any_is_taken() {
     let world = of_every_sort();
+    let gone = explain(1, vec![on(Side::Base, "gone.rs", 1, 1)]);
+    world.walk(gone.clone()).unwrap();
     lose(&world, Side::Base, "crates/lending/src/gone.rs");
-    let error = world.walk(explain(1, vec![on(Side::Base, "gone.rs", 1, 1)]));
+    // Not told as one that has no place.
+    let explained = world.service.explained(number(1)).unwrap_err();
+    assert!(matches!(explained, ReadError::Repo(_)), "{explained}");
+    let error = world.walk(gone);
     let error = error.unwrap_err();
     assert!(matches!(error, CommandError::Unread(_)), "{error}");
     let state = world.walk(explain(1, vec![])).unwrap();

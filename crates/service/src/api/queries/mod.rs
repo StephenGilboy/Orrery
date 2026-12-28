@@ -4,6 +4,7 @@
 mod commits;
 mod diff;
 mod error;
+mod explained;
 mod last_run;
 mod source;
 mod world;
@@ -15,6 +16,7 @@ use super::{PullRequestState, Service};
 pub use core_rules::model::Side;
 pub use diff::{FileDiff, FileLines, StepDiff};
 pub use error::{CommitsError, ReadError};
+pub use explained::{AnnotationPlace, Explained};
 pub use last_run::LastRun;
 pub use source::FunctionSource;
 pub(super) use source::bytes_of;

@@ -99,8 +99,8 @@ fn a_file_without_lines_says_why_and_every_name_of_a_step_is_a_json_string() {
         "changes": changes}),
     );
     let package = json!({"root": "r\"\n", "name": "n\"\n", "kind": "Npm"});
-    let answer = json!({"pull_request": id, "files": files, "step": {"number": 1, "title": "t",
-        "marker": false, "understood": false, "narration": null, "package": package}});
+    let answer = json!({"pull_request": id, "files": files, "annotations": [], "step": {"number": 1, "title": "t",
+        "marker": false, "understood": false, "narration": null, "annotations": 0, "package": package}});
     let content = Content::of_step(&serde_json::from_value(answer).unwrap());
     let lines = [
         r#"Package "n\"\n": npm package in "r\"\n""#,

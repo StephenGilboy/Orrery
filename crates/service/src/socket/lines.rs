@@ -1,8 +1,8 @@
 use std::io::{BufRead, BufReader, ErrorKind, Read, Result};
 
 /// The most bytes that a line can have before its newline. Narration of the greatest length fits,
-/// however it is escaped.
-pub const LINE_LIMIT: usize = 65_536;
+/// with as many Annotations as it can have and however it is escaped (D-159).
+pub const LINE_LIMIT: usize = 131_072;
 
 /// What stood before a newline.
 #[derive(Debug, PartialEq, Eq)]
