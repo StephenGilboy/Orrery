@@ -52,7 +52,9 @@ impl Window {
             other => panic!("no diff is asked for: {other:?}"),
         };
         let diff = making.answer(&ask);
-        self.answer(|shell, _| shell.read(&ask, Ok(diff)));
+        self.answer(|shell, _| {
+            shell.read(&ask, Ok(diff));
+        });
     }
 }
 
@@ -90,7 +92,9 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
     let id = state.id().clone();
     assert_eq!(window.panes_asked(), [PaneAsk::Diff(id.clone(), 1)]);
     let diff = pull_request_565().diff(1);
-    window.answer(|shell, _| shell.read(&wanted(&id, 1), Ok(diff)));
+    window.answer(|shell, _| {
+        shell.read(&wanted(&id, 1), Ok(diff));
+    });
     window.place_of(CALLS);
     // The map has all of the System, with the Repository's name. Nothing is selected on it, and the
     // diff was led nowhere.
@@ -742,7 +746,9 @@ mod one_change {
                     panic!("one diff is asked for: {asked:?}")
                 };
                 let ask = ask.clone();
-                window.answer(move |shell, _| shell.read(&ask, Err(ReadError::NotOpen)));
+                window.answer(move |shell, _| {
+                    shell.read(&ask, Err(ReadError::NotOpen));
+                });
             }
             if goes_astray {
                 window.tab_to("Map");
@@ -963,7 +969,7 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     let lines = |window: &mut Window| -> Vec<AskedLines> {
         let asked = window.panes_asked().into_iter();
         let lines = asked.filter_map(|ask| match ask {
-            PaneAsk::Diff(..) => Some(AskedLines::ByChange),
+            PaneAsk::Diff(..) => Some(AskedLines::ByChange { annotated: vec![] }),
             PaneAsk::Part(ask) => Some(ask.lines),
             PaneAsk::Walk(..) => None,
         });
@@ -971,16 +977,21 @@ fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() 
     };
     let answer = |window: &mut Window, making: &Making| {
         let (id, diff) = (making.state().id().clone(), making.diff(1));
-        for lines in [AskedLines::ByChange, whole.clone()] {
+        for lines in [AskedLines::ByChange { annotated: vec![] }, whole.clone()] {
             let asked = DiffAsk {
                 lines,
                 ..wanted(&id, 1)
             };
             let diff = diff.clone();
-            window.answer(move |shell, _| shell.read(&asked, Ok(diff)));
+            window.answer(move |shell, _| {
+                shell.read(&asked, Ok(diff));
+            });
         }
     };
-    assert_eq!(lines(&mut window), [AskedLines::ByChange]);
+    assert_eq!(
+        lines(&mut window),
+        [AskedLines::ByChange { annotated: vec![] }]
+    );
     answer(&mut window, &long);
     window.tab_to("Whole file");
     window.press(Key::Space);

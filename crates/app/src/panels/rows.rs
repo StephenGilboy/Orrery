@@ -186,12 +186,20 @@ impl Rows {
                     } else {
                         runs.iter().collect()
                     };
-                    let mut lines = given.into_iter().flat_map(|run| &run.lines).peekable();
+                    let mut lines = given.iter().flat_map(|run| &run.lines).peekable();
                     // Without a line that is to be shown nothing is missing.
                     if lines.peek().is_none() {
                         false
                     } else {
-                        let cost = lines.map(|line| line.text.len().saturating_add(LINE)).sum();
+                        let cost = |line: &DiffLine| line.text.len().saturating_add(LINE);
+                        // A line that is there only for an Annotation takes no room from others:
+                        // the service limits those (D-159).
+                        let cost = if shown.is_by_change {
+                            let usual = given.iter().flat_map(|run| run.usual());
+                            usual.flatten().map(cost).sum()
+                        } else {
+                            lines.map(cost).sum()
+                        };
                         left = left.and_then(|left| left.checked_sub(cost));
                         left.is_none()
                     }

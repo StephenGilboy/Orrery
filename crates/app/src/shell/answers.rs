@@ -235,9 +235,14 @@ impl Shell {
     }
 
     /// Takes the diff of a Step, as [`Panes::read`](crate::panels::Panes::read) does.
-    pub fn read(&mut self, wanted: &DiffAsk, answer: Result<StepDiff, ReadError>) {
-        if let Some(open) = &mut self.pull_request {
-            open.window.panes.read(wanted, answer);
+    pub fn read(
+        &mut self,
+        wanted: &DiffAsk,
+        answer: Result<StepDiff, ReadError>,
+    ) -> Option<StepDiff> {
+        match &mut self.pull_request {
+            Some(open) => open.window.panes.read(wanted, answer),
+            None => answer.ok(),
         }
     }
 
