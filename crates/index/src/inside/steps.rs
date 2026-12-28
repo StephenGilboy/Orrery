@@ -10,7 +10,7 @@ use tree_sitter::Node;
 
 use super::chain::{Chain, ChainCall};
 use super::flow::{FlowAt, Flows, LaterAt, Origin};
-use super::grammar::{Answer, Form, Grammar, Link, Statement, WayNode, parts};
+use super::grammar::{Answer, Form, Grammar, Guard, Link, Statement, WayNode, parts};
 use super::names::Names;
 use super::texts::Region;
 use super::tokens::Tokens;
@@ -415,10 +415,13 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 written_type.into_iter().for_each(|it| self.apart(it));
             }
             Form::Let { pattern, value } => {
+                let from = self.flows.flow();
+                self.flow_into(context.flow, Origin::Flow(from));
                 let part = Context {
                     purpose: Purpose::Part,
-                    ..context
+                    ..context.into(from)
                 };
+                self.tasks.push(Task::Name(pattern, from));
                 self.tasks.push(Task::Read(value, value, part));
                 self.apart(pattern);
             }
@@ -528,8 +531,19 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.region(node.byte_range());
                 let step = self.decide(name, asks, ways, context)?;
                 let held = self.held_by(step, context);
-                let asked = [asks].into_iter().chain(also);
-                self.in_order(asked.map(|part| Task::Read(part, part, held)));
+                let from = self.flows.flow();
+                self.flow_into(held.flow, Origin::Flow(from));
+                let guards = also.into_iter().flat_map(|Guard { pattern, condition }| {
+                    [
+                        Task::OpenScope(pattern.into_iter().collect(), from),
+                        Task::Read(condition, condition, held),
+                        Task::CloseScope,
+                    ]
+                });
+                let asks = Task::Read(asks, asks, held.into(from));
+                // A `let` in what it asks binds names for the rest of that.
+                let start = [Task::OpenScope(vec![], from), asks];
+                self.in_order(start.into_iter().chain(guards).chain([Task::CloseScope]));
                 apart.into_iter().for_each(|it| self.apart(it));
             }
             Form::Loop {
@@ -552,15 +566,17 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 let step = self.step(symbol, name, region, context)?;
                 let inside = self.steps[step].inside;
                 self.tasks.push(Task::Put(step, context.out, context.flow));
+                let itself = self.flows.flow_of(Origin::Step(step));
                 if let Some(body) = body {
                     let context = context.inside(Purpose::Unused, inside);
-                    let itself = self.flows.flow_of(Origin::Step(step));
                     self.tasks.push(Task::CloseScope);
                     self.tasks.push(Task::Read(body, body, context));
                     self.tasks.push(Task::OpenScope(patterns, itself));
                 }
                 let in_header = self.held_by(step, context);
+                self.tasks.push(Task::CloseScope);
                 self.in_order(held.into_iter().map(|it| Task::Read(it, it, in_header)));
+                self.tasks.push(Task::OpenScope(vec![], itself));
                 if let Some(value) = goes_through {
                     let context = Context {
                         holder: None,
@@ -659,6 +675,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
         let name = name.map_or(Name::Written(asks.byte_range()), Name::Word);
         let step = self.step(Symbol::Diamond, name, region, context)?;
         self.tasks.push(Task::Put(step, context.out, context.flow));
+        let itself = self.flows.flow_of(Origin::Step(step));
         let purpose = match context.purpose {
             Purpose::Statement if !self.grammar.is_way_ended() => Purpose::Unused,
             purpose => purpose,
@@ -674,11 +691,9 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 steps,
             });
             let context = context.inside(purpose, steps);
-            // Where the names of the way lead, which isn't followed yet.
-            let nowhere = self.flows.flow();
             self.tasks.push(Task::CloseScope);
             self.in_order(way.body.into_iter().map(|it| Task::Read(it, it, context)));
-            self.tasks.push(Task::OpenScope(way.patterns, nowhere));
+            self.tasks.push(Task::OpenScope(way.patterns, itself));
         }
         Ok(step)
     }
