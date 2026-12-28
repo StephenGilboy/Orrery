@@ -3603,6 +3603,23 @@ mod what_a_step_uses {
                 "p: z, for (; a; y = x = f(1))",
             ],
         );
+        let start = "let m = z(1), n = y(1);";
+        let loops = "for (; a; [m, n] = f(1))";
+        for (name, from) in [("m", "z"), ("n", "y")] {
+            last(
+                &format!("{start} {loops} {{ p({name}); }}"),
+                &format!("p: {from}, {loops}"),
+            );
+        }
+        for sign in ["??=", "||=", "&&="] {
+            let loops = format!("for (; a; m {sign} f(1))");
+            last(
+                &format!("{start} {loops} {{ p(m); }}"),
+                &format!("p: z, {loops}"),
+            );
+        }
+        // It gives nothing if the body never ends.
+        last("let m = z(1); for (; a; m = f(1)) { p(m); break; }", "p: z");
         // If a step of its own gives it, the loop doesn't.
         last(
             "let m = z(1); do { p(m); } while (b && (m = f(a)).filter(c).length); q(m);",

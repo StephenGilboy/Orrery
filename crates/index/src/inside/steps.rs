@@ -886,6 +886,9 @@ impl<'t, G: Grammar> Rule<'t, G> {
     /// If this step is a loop that gives these names a value behind its body, they lead to it in the
     /// body too.
     fn given_by_loop(&mut self, names: &[Node<'t>], step: StepAt) {
+        if !self.names.is_reached {
+            return;
+        }
         for name in names {
             let bound = self.names.bound(self.tokens.bytes(&name.byte_range()));
             let given = bound.and_then(|bound| self.given_behind.get(&(step, bound)));

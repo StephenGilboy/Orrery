@@ -95,7 +95,7 @@ pub(super) struct Names<'t> {
     /// The open parts with each label, the innermost one last.
     labels: HashMap<&'t [u8], Vec<usize>>,
     /// Whether the code that is read can be reached.
-    is_reached: bool,
+    pub(super) is_reached: bool,
     clock: usize,
     /// How often a value was handed on (D-173).
     pub(super) moves: usize,
