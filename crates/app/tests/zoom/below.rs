@@ -9,18 +9,18 @@ use super::told::PAGE;
 use super::*;
 
 /// How large the window has it.
-const SIZE: Vec2 = Vec2::new(580.0, 97.0);
+pub const SIZE: Vec2 = Vec2::new(580.0, 97.0);
 const KEYS: &str = "Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after";
 
 /// What is drawn and told there.
-struct Below {
-    words: String,
-    button: Option<String>,
+pub struct Below {
+    pub words: String,
+    pub button: Option<String>,
     /// Each text with its place, the size of its letters and whether it is cut at its end.
     texts: Vec<(String, Rect, f32, bool)>,
 }
 
-fn below(zoom: &mut Zoom, size: Vec2) -> Below {
+pub fn below(zoom: &mut Zoom, size: Vec2) -> Below {
     let mut harness = Harness::builder()
         .with_size(size)
         .with_context_setup(|context| context.set_fonts(look::fonts()))

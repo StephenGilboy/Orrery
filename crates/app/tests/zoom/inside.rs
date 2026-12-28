@@ -917,18 +917,23 @@ fn arrows_between_many_small_steps_point_the_right_way() {
         made(0, &steps, false)
     };
     let inside = whole(steps(Symbol::Cube), steps(Symbol::Wedge));
-    let shapes = shapes(&mut with(&inside, Side::Base), PANE);
+    let camera = Camera {
+        size: 1.6,
+        ..on(&claims())
+    };
+    let shapes = shapes(&mut from(camera, &inside, Side::Base), PANE);
     let in_row = arrows_with_colours(&shapes).into_iter();
     let in_row: Vec<_> = in_row.filter(|(_, it)| it.color == ARROW).collect();
-    assert!(in_row.len() > 1_000);
+    assert!(in_row.len() > 500, "{}", in_row.len());
     for ([from, to], _) in in_row {
         assert!(to.x > from.x, "{from} {to}");
     }
 }
 
-/// With 2,000 steps in each Commit and none the same, one is 0.35 of 60 deep.
+/// With 2,000 steps in each Commit and none the same, one is 0.35 of 60 deep, and an arrow is half as
+/// long as the 0.23 of 100 between two.
 #[test]
-fn steps_too_small_to_be_seen_have_no_arrows_either() {
+fn steps_too_small_to_be_seen_have_no_arrows_and_nor_have_those_too_near() {
     let steps = |symbol| {
         let steps: Vec<_> = (0..2_000).map(|_| (symbol, "f")).collect();
         made(0, &steps, false)
@@ -942,8 +947,9 @@ fn steps_too_small_to_be_seen_have_no_arrows_either() {
         let shapes = shapes(&mut from(camera, &inside, Side::Base), PANE);
         arrows(&shapes).len()
     };
-    assert_eq!(count(0.5), 0);
-    assert!(count(1.0) > 1_000, "{}", count(1.0));
+    // Those that are left lead from a row to the next one.
+    assert_eq!([0.5, 1.0, 1.2].map(count), [0, 28, 28]);
+    assert!(count(2.5) > 100, "{}", count(2.5));
 }
 
 #[test]

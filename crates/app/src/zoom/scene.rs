@@ -100,7 +100,7 @@ pub(super) struct Scene<'a> {
     pub(super) pieces: Vec<Piece>,
     /// What can have a name, from the back to the front.
     pub(super) named: Vec<Named<'a>>,
-    /// The selected thing, if any of it is there.
+    /// The selected thing or part, if any of it is there.
     pub(super) selected: Option<Named<'a>>,
     /// The outlines of the solids that a name keeps off: those that are more there than not.
     pub(super) solids: Vec<Vec<Point>>,
@@ -333,9 +333,14 @@ impl<'a> Drawing<'a> {
         );
     }
 
-    /// Keeps what has a name now, and the selected thing whatever it has.
+    /// Keeps what has a name now, and what is selected whatever it has.
     fn name(&mut self, named: Named<'a>) {
-        if matches!(named.of, Of::Thing(stands) if self.is_selected(stands)) {
+        let is_selected = match named.of {
+            Of::Thing(stands) => self.is_selected(stands),
+            Of::Part(part) => self.spot == Some(&part.spot()),
+            Of::Area(_) => false,
+        };
+        if is_selected {
             self.selected = Some(named);
         } else if named.there > 0.0 {
             self.named.push(named);
@@ -420,7 +425,7 @@ impl<'a> Drawing<'a> {
         self.say_if_empty(lie, thing.place, &on, Some(stands), there);
         self.floor(inside, next, on, areas, there);
         if let Some(steps) = self.insides.get(&thing.id) {
-            self.inside(inside, stands, steps, there.things);
+            self.inside(inside, stands, steps, there);
         }
         self.pin_at_floor(lie, thing.place, &thing.id, &thing.steps, pin);
     }

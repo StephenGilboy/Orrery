@@ -4,14 +4,14 @@
 use egui::accesskit::{self, Action, Live, NodeId, Role};
 use egui::{Id, Rect, Response, Ui, UiBuilder, WidgetInfo};
 use service::api::queries::Side;
-use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, World};
+use service::world::{FLOOR_DEPTH, FLOOR_WIDTH, Place, World};
 
 use super::camera::{Camera, Lie, Pane, rounded};
 use super::here::Way;
 use super::names::Names;
-use super::parts::Insides;
+use super::parts::{Insides, Spot};
 use super::pins::Pins;
-use super::things::{Stands, on_the_system};
+use super::things::on_the_system;
 use super::{outline, words};
 
 /// What a reader is told of.
@@ -23,19 +23,19 @@ pub(super) struct Told<'a> {
     pub(super) insides: &'a Insides,
     /// The Commit that is shown.
     pub(super) side: Side,
-    pub(super) selected: Option<&'a BlockId>,
+    pub(super) selected: Option<&'a Spot>,
     pub(super) pins: Pins<'a>,
 }
 
-/// Says what the map shows, whether or not the pane has room to show it. Gives the things that a
-/// reader can press.
+/// Says what the map shows, whether or not the pane has room to show it. Gives what a reader can
+/// press.
 pub(super) fn tell(
     ui: &mut Ui,
     map: &Response,
     told: &Told<'_>,
     camera: &Camera,
     pane: Option<Pane>,
-) -> Vec<(NodeId, BlockId)> {
+) -> Vec<(NodeId, Spot)> {
     map.widget_info(|| WidgetInfo::labeled(Role::ListBox, true, "Map"));
     let is_asked_for = ui.ctx().accesskit_node_builder(map.id, |_| ());
     if is_asked_for.is_none() {
@@ -68,7 +68,9 @@ pub(super) fn tell(
     let mut active = part(map.id.with("way"), Role::Label, None);
     let names = here.way.iter().map(|it| told.names.on_the_way(*it));
     let is_lacking = here.thing().is_some_and(|it| it.is_lacking(told.side));
-    say(active, words::way(told.system, names, is_lacking));
+    let inside = here.thing().and_then(|it| told.insides.get(&it.thing().id));
+    let where_you_are = words::way(told.system, names, is_lacking, inside, told.side);
+    say(active, where_you_are);
     // It is said when it changes, wherever the reader is.
     map.ctx.accesskit_node_builder(active, |node| {
         node.set_live(Live::Polite);
@@ -77,27 +79,47 @@ pub(super) fn tell(
         None => on_the_system(told.world),
         Some(thing) => thing.inside(),
     };
-    let inside = here.thing().and_then(|it| told.insides.get(&it.thing().id));
     if on.is_empty() && inside.is_none_or(|it| it.parts(told.side).is_empty()) {
         let place = pane.and_then(|pane| in_view(&pane, here.lie));
         let line = part(map.id.with("empty"), Role::Label, place);
         say(line, words::on_empty(here.thing(), inside, told.side));
     }
+    let things = on.into_iter().map(|thing| {
+        let id = &thing.thing().id;
+        Item {
+            name: map.id.with(("thing", id)),
+            spot: Spot::Thing(id.clone()),
+            words: words::thing(thing, told.side, &told.pins),
+            place: thing.thing().place,
+            outline: outline::of_top(thing),
+        }
+    });
+    let function = here.thing().zip(inside);
+    let parts = function.into_iter().flat_map(|(function, inside)| {
+        let id = &function.thing().id;
+        let parts = inside.parts(told.side).iter().enumerate();
+        parts.filter_map(move |(number, part)| {
+            let line = words::part(inside, number, told.side)?;
+            Some(Item {
+                name: map.id.with(("part", id, number)),
+                spot: Spot::Part(id.clone(), number),
+                words: line.kind + &line.rest,
+                place: part.place,
+                outline: outline::of_symbol(part.kind.shape()),
+            })
+        })
+    });
     let mut items = vec![];
-    for thing in on {
-        let place = pane.map(|pane| around(&pane, here.lie, thing));
-        let item = part(
-            map.id.with(("thing", &thing.thing().id)),
-            Role::ListBoxOption,
-            place,
-        );
-        items.push((item.accesskit_id(), thing.thing().id.clone()));
-        let is_selected = told.selected == Some(&thing.thing().id);
+    for it in things.chain(parts) {
+        let place = pane.map(|pane| around(&pane, here.lie, &it));
+        let item = part(it.name, Role::ListBoxOption, place);
+        let is_selected = told.selected == Some(&it.spot);
+        items.push((item.accesskit_id(), it.spot));
         if is_selected {
             active = item;
         }
         map.ctx.accesskit_node_builder(item, |node| {
-            node.set_label(words::thing(thing, told.side, &told.pins));
+            node.set_label(it.words);
             node.set_selected(is_selected);
             node.add_action(Action::Click);
         });
@@ -108,11 +130,21 @@ pub(super) fn tell(
     items
 }
 
-/// Around the solid of a thing on a floor that lies so.
-fn around(pane: &Pane, lie: Lie, thing: Stands<'_>) -> Rect {
-    let place = thing.thing().place;
-    let corners = outline::of_top(thing).into_iter().flat_map(|part| {
-        [0.0, place.height].map(|up| rounded(lie.on_thing(pane, place, part, up)))
+/// What a reader can press: a thing, or a part of a Function.
+struct Item {
+    name: Id,
+    spot: Spot,
+    words: String,
+    place: Place,
+    /// Of its top, in parts of its sides.
+    outline: Vec<[f64; 2]>,
+}
+
+/// Around the solid of what stands on a floor that lies so.
+fn around(pane: &Pane, lie: Lie, it: &Item) -> Rect {
+    let place = it.place;
+    let corners = it.outline.iter().flat_map(|part| {
+        [0.0, place.height].map(|up| rounded(lie.on_thing(pane, place, *part, up)))
     });
     Rect::from_points(&corners.collect::<Vec<_>>())
 }

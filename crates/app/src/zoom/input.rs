@@ -143,9 +143,12 @@ impl Zoom {
                 Event::AccessKitActionRequest(asked) if asked.action == Action::Click => {
                     let mut items = self.items.iter();
                     let item = items.find(|(node, _)| *node == asked.target_node);
-                    if let Some((_, id)) = item.cloned() {
+                    if let Some((_, spot)) = item.cloned() {
                         map.request_focus();
-                        self.chosen(&id, &mut pressed);
+                        match spot {
+                            Spot::Thing(id) => self.chosen(&id, &mut pressed),
+                            part @ Spot::Part(..) => self.selected = Some(part),
+                        }
                     }
                 }
                 _ => {}

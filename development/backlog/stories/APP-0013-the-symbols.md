@@ -3,6 +3,7 @@ id: APP-0013
 context: app
 epic: APP
 title: The symbols
+status: done
 type: shell
 wave: 22
 branch: story/APP-0013-the-symbols

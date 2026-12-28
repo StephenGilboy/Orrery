@@ -2,7 +2,7 @@
 //! takes.
 //!
 //! ```text
-//! zoom CHECKOUT COMMIT EMPTY_FOLDER walk|frames|told|moving|journey|window [THING [SIZE]]
+//! zoom CHECKOUT COMMIT EMPTY_FOLDER walk|frames|told|moving|journey|window [THING [SIZE [MADE_UP]]]
 //! ```
 //!
 //! `walk` opens a window to go in and out by hand, with the way there above the map. It draws only
@@ -17,6 +17,11 @@
 //! but the wait for the screen. What is kept of the checkout goes into the folder, and not where
 //! the app keeps it. THING is an id such as `group:named:fermata`, and the System without one. It
 //! is selected. SIZE is how large it is, and 1 without one: then it fills the pane.
+//!
+//! In a Function its steps are drawn too, and in frames that stand still the pointer rests in the
+//! middle of the pane, so that a part there has its lines and its name. MADE_UP puts others in
+//! their place, as large as somebody could make them: `inputs` has 65,600 that go in, `steps` has
+//! 2,000 steps and `lines` one step in the middle that uses 100,000 inputs.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -25,9 +30,15 @@ use std::{env, fs};
 
 use app::look;
 use app::zoom::{Camera, Zoom};
+use core_rules::inside::{
+    CodeText, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideParts, Sides, Source,
+    Symbol, compare, place_inside,
+};
+use core_rules::model::LineRange;
 use eframe::{App, Frame, NativeOptions};
 use egui::epaint::ClippedShape;
-use egui::{Context, RawInput, Rect, Shape, Ui, Vec2, ViewportBuilder};
+use egui::{Context, Event, RawInput, Rect, Shape, Ui, Vec2, ViewportBuilder};
+use service::api::inside::{InsideInPlace, OpenedFunction};
 use service::api::{CommitId, Service};
 use service::folder::DataFolder;
 use service::world::{BlockId, World};
@@ -47,20 +58,29 @@ fn main() -> Result<(), String> {
     let [checkout, commit, data, how, ref more @ ..] = arguments[..] else {
         return Err(missing(&["what to open"]));
     };
-    let (thing, size) = match more {
-        [] => (BlockId::system(), 1.0),
-        [thing] => (BlockId::parse(thing).map_err(text)?, 1.0),
-        [thing, size] => (
+    let (thing, size, made_up) = match more {
+        [] => (BlockId::system(), 1.0, None),
+        [thing, more @ ..] if more.len() < 3 => (
             BlockId::parse(thing).map_err(text)?,
-            size.parse().map_err(text)?,
+            more.first()
+                .map_or(Ok(1.0), |size| size.parse())
+                .map_err(text)?,
+            more.get(1).map(|which| made_up(which)).transpose()?,
         ),
-        _ => return Err(missing(&["no more than a THING and a SIZE"])),
+        _ => return Err(missing(&["no more than a THING, a SIZE and a MADE_UP"])),
     };
-    let zoom = open(checkout, commit, data, thing.clone(), size)?;
+    let zoom = open(
+        checkout,
+        commit,
+        data,
+        thing.clone(),
+        size,
+        made_up.as_ref(),
+    )?;
     match how {
-        "frames" => frames(zoom, None, false),
-        "told" => frames(zoom, None, true),
-        "moving" => frames(zoom, Some((thing, size)), false),
+        "frames" => frames(zoom, &thing, None, false),
+        "told" => frames(zoom, &thing, None, true),
+        "moving" => frames(zoom, &thing, Some(size), false),
         "journey" if thing == BlockId::system() => {
             return Err(missing(&["a THING to go into"]));
         }
@@ -76,7 +96,7 @@ fn main() -> Result<(), String> {
 fn missing(what: &[&str]) -> String {
     let what = what.join(", ");
     let how = "walk|frames|told|moving|journey|window";
-    format!("missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER {how} [THING [SIZE]]")
+    format!("missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER {how} [THING [SIZE [MADE_UP]]]")
 }
 
 fn text(error: impl ToString) -> String {
@@ -89,6 +109,7 @@ fn open(
     data: &str,
     thing: BlockId,
     size: f64,
+    made_up: Option<&OpenedFunction>,
 ) -> Result<Zoom, String> {
     let head = CommitId::new(commit);
     let mut gaps = vec![];
@@ -117,6 +138,12 @@ fn open(
     println!("{}", count(&world));
     let mut zoom = Zoom::new(world, &name);
     zoom.select(Some(thing.clone()));
+    if is_function(&thing) {
+        let opened = service.inside(&thing).map_err(text)?;
+        let opened = made_up.unwrap_or(&opened.function);
+        zoom.show_inside(&thing, opened);
+        println!("{}", parts(opened));
+    }
     zoom.look_from(Camera {
         size,
         ..Camera::in_front_of(thing)
@@ -135,12 +162,72 @@ fn count(world: &World) -> String {
     )
 }
 
-/// Measures frames that stand still, or that move in front of this thing from this size, with a
+fn is_function(thing: &BlockId) -> bool {
+    thing.to_string().starts_with("function:")
+}
+
+fn parts(opened: &OpenedFunction) -> String {
+    let (OpenedFunction::Whole(inside) | OpenedFunction::InPart { inside, .. }) = opened else {
+        return "no steps can be shown".to_owned();
+    };
+    let list = &inside.list;
+    let (takes, steps, uses) = (list.takes.len(), list.steps.len(), list.uses.len());
+    format!("{takes} go in, {steps} steps on its floor, {uses} lines in all")
+}
+
+/// The inside of a Function that nobody would write.
+fn made_up(which: &str) -> Result<OpenedFunction, String> {
+    let (takes, steps, uses) = match which {
+        "inputs" => (65_600, 3, 0),
+        "steps" => (0, 2_000, 0),
+        "lines" => (100_000, 3, 100_000),
+        _ => return Err(missing(&["inputs, steps or lines for MADE_UP"])),
+    };
+    let code = |text: &str| CodeText::new(text);
+    let input = |number| Input {
+        name: code(&format!("input_{number}")),
+        written_type: Some(code("Vec<String>")),
+    };
+    let lines = LineRange::new(1, 1).map_err(text)?;
+    let step = |number: u32| {
+        let of_middle = if number == 2 { uses } else { 0 };
+        let inputs = (1..=of_middle).filter_map(InputNumber::new);
+        Some(InnerStep {
+            number: InnerNumber::new(number)?,
+            symbol: Symbol::Cube,
+            name: code(&format!("std::iter::repeat_{number}")),
+            bound_to: Some(code("something")),
+            text: code("f ( )"),
+            lines,
+            may_leave: false,
+            calls: vec![],
+            uses: inputs.map(Source::Input).collect(),
+            inside: vec![],
+            ways: vec![],
+        })
+    };
+    let inside = InsideParts {
+        takes: (1..=takes).map(input).collect(),
+        gives: Some(code("String")),
+        steps: (1..=steps).filter_map(step).collect(),
+        left_out: vec![],
+        text: code("{ }"),
+    };
+    let inside = Inside::new(lines, inside).map_err(text)?;
+    let list = compare(Sides::Both {
+        base: inside.clone(),
+        head: inside,
+    });
+    let placed = place_inside(&list);
+    Ok(OpenedFunction::Whole(InsideInPlace { list, placed }))
+}
+
+/// Measures frames that stand still in front of this thing, or that move from this size, with a
 /// screen reader or without.
-fn frames(mut zoom: Zoom, moving: Option<(BlockId, f64)>, is_told: bool) {
+fn frames(mut zoom: Zoom, thing: &BlockId, moving: Option<f64>, is_told: bool) {
     let mut frame = 0;
-    measure(is_told, |ui| {
-        if let Some((thing, size)) = &moving {
+    measure(is_told, moving.is_none() && is_function(thing), |ui| {
+        if let Some(size) = moving {
             let way = (frame % (2 * WAY)).abs_diff(WAY) as f64 / WAY as f64;
             zoom.look_from(Camera {
                 size: size * (0.5 + 0.5 * way),
@@ -157,7 +244,7 @@ fn journey(mut zoom: Zoom, thing: &BlockId) {
     zoom.look_from(Camera::in_front_of(BlockId::system()));
     let ends = [thing.clone(), BlockId::system()];
     let mut next = ends.iter().cycle();
-    measure(false, |ui| {
+    measure(false, false, |ui| {
         if !zoom.is_moving() {
             next.by_ref().take(1).for_each(|to| zoom.go_into(to));
         }
@@ -173,7 +260,7 @@ fn both(zoom: &mut Zoom, ui: &mut Ui) {
 }
 
 /// Measures what this shows in each of many frames, 60 of them in a second.
-fn measure(is_told: bool, mut show: impl FnMut(&mut Ui)) {
+fn measure(is_told: bool, has_pointer: bool, mut show: impl FnMut(&mut Ui)) {
     let context = Context::default();
     if is_told {
         context.enable_accesskit();
@@ -187,11 +274,15 @@ fn measure(is_told: bool, mut show: impl FnMut(&mut Ui)) {
     viewport.native_pixels_per_point = Some(PIXELS_PER_POINT);
     let mut times = [vec![], vec![], vec![]];
     let (mut corners, mut rows, mut told) = (0, 0, 0);
+    if has_pointer {
+        input.events = vec![Event::PointerMoved((PANE / 2.0).to_pos2())];
+    }
     for frame in 0..FIRST + FRAMES {
         input.time = Some(frame as f64 / 60.0);
         let start = Instant::now();
         let mut output = context.run_ui(input.clone(), &mut show);
         let shown = start.elapsed();
+        input.events.clear();
         let tree = output.platform_output.accesskit_update.as_ref();
         told = tree.map_or(0, |tree| tree.nodes.len());
         let shapes = std::mem::take(&mut output.shapes);
