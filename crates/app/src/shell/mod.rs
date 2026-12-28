@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 use egui::accesskit::Live;
 use egui::text::LayoutJob;
 use egui::{Event, Rect, Response, Sense, Ui, UiBuilder};
-use service::api::{CommitId, HistoryEntry};
+use service::api::{CommitId, HistoryEntry, PullRequestId};
+use service::world::BlockId;
 
 use crate::look;
 use crate::panels::Ask;
@@ -60,6 +61,10 @@ pub trait AskShell: Ask {
 
     /// Gives up whatever is being opened.
     fn call_off(&mut self);
+
+    /// Reads what is inside a Function of this Pull request. [`Shell::inside`] has the answer. It can
+    /// take ten seconds.
+    fn inside(&mut self, of: &PullRequestId, function: &BlockId);
 
     /// Whether someone asked their computer for less motion, which is known at once.
     fn wants_less_motion(&self) -> bool;

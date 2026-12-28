@@ -18,7 +18,7 @@ paths:
   - "crates/core/tests/**"
   - "development/design/**"
 depends_on: [APP-0013, APP-0021]
-decisions: [D-10, D-80, D-94, D-119, D-120, D-121, D-136, D-137, D-138, D-147, D-149, D-150, D-158, D-160, D-161, D-164, D-165, D-171, D-174, D-175, D-176, D-177]
+decisions: [D-10, D-80, D-94, D-119, D-120, D-121, D-136, D-137, D-138, D-147, D-149, D-150, D-158, D-160, D-161, D-164, D-165, D-171, D-174, D-175, D-176]
 blocked_by_oq: []
 acceptance:
   - "Going into claims_for_routed in the window asks for its steps and shows them; until they are there its floor is empty and says so"

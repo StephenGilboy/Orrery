@@ -177,7 +177,7 @@ pub(super) fn show(panes: &mut Panes, ui: &mut Ui) -> Vec<Pressed> {
             node.set_live(Live::Polite);
         });
         if let Read::Failed(_) = diff.diff {
-            let name = "Try again";
+            let name = words::TRY_AGAIN;
             let button = draw::button(&mut place, name, name, Look::Other);
             stops.push(button.id);
             pressed.extend(button.clicked().then_some(Pressed::Again));

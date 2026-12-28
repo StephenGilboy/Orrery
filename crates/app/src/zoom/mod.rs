@@ -29,18 +29,19 @@ use std::sync::Arc;
 use egui::accesskit::NodeId;
 use egui::{Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
-use service::api::inside::OpenedFunction;
+use service::api::inside::{OpenFunctionError, OpenedFunction};
 use service::api::queries::Side;
-use service::world::{BlockId, Place, World};
+use service::world::{BlockId, Function, Place, World};
 
 use crate::look;
 use crate::panels::letters::Letters;
+use below::Does;
 use camera::Pane;
 use here::{Here, Way};
 use input::{Clicks, Held};
 use journey::Journey;
 use names::Names;
-use parts::{Inside, Insides, Spot};
+use parts::{Insides, Spot, Steps};
 use pins::Pins;
 use reader::Told;
 use row::{Chosen, Part};
@@ -197,15 +198,62 @@ impl Zoom {
 
     /// Shows what came of opening this Function on its floor, in place of what was there. It keeps
     /// the last two Functions that it was given, and a selected part isn't selected any more if it
-    /// was in this one or in one that isn't kept. One that couldn't be opened in either Commit and
-    /// one that the World lacks change nothing.
+    /// was in this one or in one that isn't kept. One that the World lacks changes nothing.
     pub fn show_inside(&mut self, function: &BlockId, opened: &OpenedFunction) {
-        let way = things::way_to(&self.world, function);
-        let is_function = |way: Vec<Stands<'_>>| matches!(way.last(), Some(Stands::Function(_)));
-        if let Some(inside) = Inside::of(opened).filter(|_| way.is_some_and(is_function)) {
-            self.insides.keep(function.clone(), inside);
-            self.lets_go_of_a_part(Some(function));
+        let steps = self.function(function).map(|it| Steps::of(it, opened));
+        if let Some(steps) = steps {
+            self.keeps(function, steps);
         }
+    }
+
+    /// Says on the floor of this Function why its steps can't be read this time. Where that can
+    /// help, a button below the map has [`Self::wants_inside`] give it again.
+    pub fn say_why_not(&mut self, function: &BlockId, error: OpenFunctionError) {
+        if self.function(function).is_some() {
+            self.keeps(function, Steps::Failed(error));
+        }
+    }
+
+    /// The Function whose steps are to be read now: the one that you go into or come near, if
+    /// nothing is known of it. It is given once, and [`Self::show_inside`] or
+    /// [`Self::say_why_not`] is to be called with what comes of it if [`Self::is_awaited`] says so
+    /// then.
+    pub fn wants_inside(&mut self) -> Option<BlockId> {
+        let near = self.coming().filter(|id| self.function(id).is_some())?;
+        self.insides.lacks(&near).then(|| {
+            self.keeps(&near, Steps::Awaited);
+            near
+        })
+    }
+
+    /// Whether the steps of this Function are waited for. Not any more once you went into another
+    /// one.
+    pub fn is_awaited(&self, function: &BlockId) -> bool {
+        self.insides.steps(function) == Some(&Steps::Awaited)
+    }
+
+    fn keeps(&mut self, function: &BlockId, steps: Steps) {
+        self.insides.keep(function.clone(), steps);
+        self.lets_go_of_a_part(Some(function));
+    }
+
+    fn function(&self, id: &BlockId) -> Option<&Function> {
+        match things::way_to(&self.world, id)?.pop()? {
+            Stands::Function(function) => Some(function),
+            Stands::Group(_) | Stands::File(_) => None,
+        }
+    }
+
+    /// What the map is on its way to, or else the innermost thing under the middle of the pane that
+    /// has begun to open.
+    fn coming(&self) -> Option<BlockId> {
+        if let Some(moving) = &self.moving {
+            return Some(moving.journey.end().on.clone());
+        }
+        // How open a thing is doesn't depend on the pane.
+        let pane = Pane::without_room(Rect::ZERO);
+        let way = Way::to(&self.world, &self.camera, &pane)?;
+        Some(way.coming(&self.world, &pane).id())
     }
 
     /// Selects this thing in place of what was, or nothing. What the World lacks changes nothing.
@@ -343,8 +391,19 @@ impl Zoom {
                 let is_here = steps.contains(&self.step);
                 steps.first().filter(|_| !is_here)
             });
-        let button = below::show(ui, &line, elsewhere.copied());
+        let elsewhere = elsewhere.map(|step| Does::GoesTo(*step));
+        let does = match self.insides.steps(&named) {
+            Some(Steps::Failed(OpenFunctionError::NoThread | OpenFunctionError::Repo(_))) => {
+                Some(Does::TriesAgain)
+            }
+            _ => elsewhere,
+        };
+        let button = below::show(ui, &line, does);
         let is_pressed = button.as_ref().is_some_and(|button| button.is_pressed);
+        if is_pressed && does == Some(Does::TriesAgain) {
+            self.insides.forget(&named);
+            ui.ctx().request_repaint();
+        }
         let before = std::mem::replace(&mut self.button, button.map(|button| button.id));
         // When the Marker comes to its Step by itself, the button goes with the focus on it.
         let is_gone = self.button.is_none()
@@ -354,7 +413,7 @@ impl Zoom {
             ui.ctx().request_repaint();
         }
         self.takes_focus |= is_pressed || is_gone;
-        is_pressed.then_some(named)
+        (is_pressed && does == elsewhere).then_some(named)
     }
 
     /// The thing that the words below the map are about: the selected one or the Function of the

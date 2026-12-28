@@ -3,9 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use service::api::commands::{CommandError, OpenPullRequestError, OpenRepositoryError};
+use service::api::inside::{InsideAnswer, OpenFunctionError};
 use service::api::queries::{CommitsError, LastRun, ReadError, StepDiff};
 use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
 use service::socket::SocketError;
+use service::world::BlockId;
 
 use super::window::Window;
 use super::{
@@ -243,6 +245,20 @@ impl Shell {
         match &mut self.pull_request {
             Some(open) => open.window.panes.read(wanted, answer),
             None => answer.ok(),
+        }
+    }
+
+    /// Takes the answer to [`AskShell::inside`]. It counts if it is of the open Pull request and you
+    /// went into no other Function since.
+    pub fn inside(
+        &mut self,
+        of: &PullRequestId,
+        function: &BlockId,
+        answer: Result<InsideAnswer, OpenFunctionError>,
+    ) {
+        let open = self.pull_request.as_mut();
+        if let Some(open) = open.filter(|open| open.window.id == *of) {
+            open.window.inside(function, answer);
         }
     }
 

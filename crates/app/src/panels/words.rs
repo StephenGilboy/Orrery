@@ -182,6 +182,9 @@ pub(super) fn picture(change: &ChangeInFile) -> Option<Picture> {
 /// Until the diff of a Step is there.
 pub(super) const READING: &str = "Reading the diff";
 
+/// The button for what couldn't be read.
+pub(crate) const TRY_AGAIN: &str = "Try again";
+
 /// Why there is no diff.
 pub(super) fn unreadable(reason: &str) -> String {
     format!("The diff can't be read: {reason}")

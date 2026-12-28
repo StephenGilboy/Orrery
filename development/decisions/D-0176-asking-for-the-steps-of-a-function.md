@@ -4,7 +4,7 @@
 
 **One at a time.** One thread reads Functions, and of those that wait it takes only the newest, as it is with diffs (D-94).
 
-**What is dropped.** An answer counts if the Pull request is still open and no other Function was asked for since. The map keeps what it knows of the last two Functions, also that one can't be opened. A third is asked for anew, and the service mostly has it (D-165).
+**What is dropped.** An answer counts if the Pull request is still open and you went into no other Function since. The map keeps what it knows of the last two Functions, also that one can't be opened. A third is asked for anew, and the service mostly has it (D-165).
 
 **On the empty floor** stands one of these, and a reader hears it when it changes:
 
