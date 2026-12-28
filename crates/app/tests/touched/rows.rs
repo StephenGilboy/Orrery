@@ -218,6 +218,23 @@ mod what_stands_there {
         );
     }
 
+    #[test]
+    fn a_function_says_what_happened_to_it() {
+        let text = "package both (root) (root)\nfile 1 code modified 1 0 a.rs\n".to_owned();
+        for (edit, words) in [
+            ("Added", "new"),
+            ("Removed", "removed"),
+            ("Signature", "changed"),
+            ("Body", "changed"),
+            ("DocOnly", "only the comment"),
+        ] {
+            let (added, removed) = if edit == "Removed" { (0, 1) } else { (1, 0) };
+            let text = format!("{text}function {edit} {added} {removed} its\n");
+            let rows = all(&at_first(&touched(&text), 1));
+            assert_eq!(rows[2], format!("    |*its [{words}] +{added} −{removed}"));
+        }
+    }
+
     /// Of each row that a Step has or another: its picture and the Step to go to for it.
     #[test]
     fn a_file_and_a_function_have_their_picture_and_the_step_to_go_to() {
