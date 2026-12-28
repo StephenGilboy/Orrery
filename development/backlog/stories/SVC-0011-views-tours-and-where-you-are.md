@@ -13,7 +13,7 @@ paths:
   - "development/threat-model.md"
   - "development/review/abuse-cases.md"
 depends_on: [CORE-0015, STO-0003, SVC-0009, SVC-0010, SVC-0004]
-decisions: [D-20, D-50, D-53, D-82, D-92, D-95, D-96, D-139]
+decisions: [D-20, D-50, D-53, D-82, D-92, D-95, D-96, D-139, D-161]
 blocked_by_oq: []
 acceptance:
   - "The three messages map, show_on_map and set_tour answer over the socket as D-139 says, each with the id of the Pull request"
