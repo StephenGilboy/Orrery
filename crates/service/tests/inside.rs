@@ -7,10 +7,14 @@ mod after_565;
 #[path = "../../core/tests/insides/mod.rs"]
 mod insides;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, Once};
+use std::thread::{self, ThreadId};
+use std::time::Duration;
 
 use core_rules::inside::compare;
 use core_rules::model::GroupId;
@@ -21,7 +25,10 @@ use service::api::inside::{
     Opener, Sides, Symbol,
 };
 use service::api::queries::Side;
-use service::api::{CommitId, PullRequestId, QualifiedName, RepoError, RepoPath, Service};
+use service::api::{
+    Command, CommitId, Extent, PullRequestId, QualifiedName, RepoError, RepoPath, Service,
+    StepNumber,
+};
 use service::folder::DataFolder;
 use service::map::BlockId;
 
@@ -520,7 +527,22 @@ mod errors {
             assert_eq!(world.open("a.rs", "f"), Err(gone));
             fixture.object(ObjectKind::Blob, text).unwrap();
             assert!(world.whole("a.rs", "f").something_else);
+            // Opened again, or the answer that is kept would do for the other blob too.
+            world.service.open_pull_request(&ends.head).unwrap();
         }
+    }
+
+    #[test]
+    fn a_checkout_that_is_gone_is_an_error_and_not_a_closed_pull_request() {
+        let (fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
+        let world = World::at(&fixture, &ends.head);
+        let (git, away) = (fixture.folder().join(".git"), fixture.folder().join("away"));
+        fs::rename(&git, &away).unwrap();
+        let checkout = fixture.folder().canonicalize().unwrap();
+        let gone = OpenFunctionError::Repo(RepoError::NotARepository(checkout));
+        assert_eq!(world.open("a.rs", "f"), Err(gone));
+        fs::rename(&away, &git).unwrap();
+        world.whole("a.rs", "f");
     }
 
     /// Whichever side has none, and though the other could be read.
@@ -552,6 +574,342 @@ mod errors {
             assert_eq!(world.open("a.rs", "f"), busy);
             world.whole("a.rs", "f");
         }
+    }
+}
+
+mod what_is_kept {
+    use super::*;
+
+    const NONE: [usize; 0] = [];
+
+    impl Says {
+        /// How often it was given something since the last time this was asked.
+        fn count(&self) -> usize {
+            std::mem::take(&mut *self.given.lock().unwrap()).len()
+        }
+    }
+
+    /// A Pull request with so many Functions that came, each with this in its body and this behind
+    /// it in its File.
+    fn many(count: usize, body: &str, behind: &str) -> (Fixture, PullRequestId) {
+        let text = format!("fn f() {{ {body} }}\n{behind}\n");
+        let paths: Vec<_> = (0..count).map(|at| format!("f{at}.rs")).collect();
+        let files: Vec<_> = paths.iter().map(|at| (at.as_str(), &*text)).collect();
+        change(&[], &files)
+    }
+
+    /// Opens these again, one by one, and says which had to be read.
+    fn read_again(world: &World, says: &Says, numbers: &[usize]) -> Vec<usize> {
+        let read = |number: &usize| {
+            world.open(&format!("f{number}.rs"), "f").unwrap();
+            says.count() > 0
+        };
+        numbers.iter().copied().filter(read).collect()
+    }
+
+    #[test]
+    fn asked_for_again_it_is_the_same_answer_and_nothing_is_read_or_parsed() {
+        let (fixture, ends) = change(
+            &[("a.rs", "fn f() { 1 }\nfn g() { 1 }\n")],
+            &[("a.rs", "fn f() { 2 }\nfn g() { 2 }\n")],
+        );
+        let says = Says::default();
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let first = world.service.inside(&id("a.rs", "f")).unwrap();
+        assert_eq!(says.count(), 2);
+        fs::remove_dir_all(fixture.folder().join(".git/objects")).unwrap();
+        let again = world.service.inside(&id("a.rs", "f")).unwrap();
+        assert_eq!((&again, says.count()), (&first, 0));
+        assert!(Arc::ptr_eq(&first.function, &again.function));
+        world.open("a.rs", "g").unwrap_err();
+    }
+
+    #[test]
+    fn what_cannot_be_taken_apart_is_kept_too() {
+        let (fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
+        let says = Says::new(&[("f", Some(NotOpened::TooDeep))]);
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let refused = Ok(OpenedFunction::Refused(Sides::Head(NotOpened::TooDeep)));
+        assert_eq!(
+            (world.open("a.rs", "f"), says.count()),
+            (refused.clone(), 1)
+        );
+        assert_eq!((world.open("a.rs", "f"), says.count()), (refused, 0));
+    }
+
+    #[test]
+    fn one_with_a_side_that_is_missing_is_kept_too() {
+        let (fixture, ends) = change(&[("a.rs", "fn f() { 1 }\n")], &[("a.rs", "fn f() { 2 }\n")]);
+        let says = Says::new(&[("1", Some(NotOpened::TooDeep))]);
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let in_part = Ok(OpenedFunction::InPart {
+            inside: compare(Sides::Head(called("f"))),
+            missing: Side::Base,
+            reason: NotOpened::TooDeep,
+        });
+        assert_eq!(
+            (world.open("a.rs", "f"), says.count()),
+            (in_part.clone(), 2)
+        );
+        assert_eq!((world.open("a.rs", "f"), says.count()), (in_part, 0));
+    }
+
+    #[test]
+    fn a_walk_keeps_it_and_whatever_is_opened_next_forgets_it() {
+        let (mut fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
+        let files = [
+            FixtureFile::file("a.rs", "fn f() {}\n"),
+            FixtureFile::file("b.rs", "fn g() {}\n"),
+        ];
+        let next = fixture.commit(&[&ends.head], "next", &files).unwrap();
+        let says = Says::default();
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let service = &world.service;
+        let count = || {
+            world.open("a.rs", "f").unwrap();
+            says.count()
+        };
+        assert_eq!(count(), 1);
+        let first = Command::SetUnderstood(StepNumber::FIRST);
+        service.walk(&ends, first).unwrap();
+        assert_eq!(count(), 0);
+
+        service.open_pull_request(&next).unwrap();
+        assert_eq!((count(), count()), (1, 0));
+        service.open_pull_request(&next).unwrap();
+        assert_eq!((count(), count()), (1, 0));
+        service.open_repository(fixture.folder()).unwrap();
+        world.open("a.rs", "f").unwrap_err();
+        service.open_pull_request(&next).unwrap();
+        assert_eq!((count(), count()), (1, 0));
+    }
+
+    #[test]
+    fn of_65_the_one_asked_for_longest_ago_is_let_go() {
+        let (fixture, ends) = many(65, "", "");
+        let says = Says::default();
+        let world = World::with(&fixture, &ends.head, says.clone());
+        let all: Vec<_> = (0..64).collect();
+        assert_eq!(read_again(&world, &says, &all), all);
+        assert_eq!(read_again(&world, &says, &[0, 64]), [64]);
+        assert_eq!(read_again(&world, &says, &[0, 2, 63, 64]), NONE);
+        assert_eq!(read_again(&world, &says, &[1]), [1]);
+    }
+
+    /// Each counts 37.5 million for its half a million bytes, so there is room for three.
+    #[test]
+    fn of_long_functions_fewer_are_kept_and_the_length_of_the_file_does_not_count() {
+        let long = format!("/* {} */", "-".repeat(500_000));
+        for (body, behind, kept) in [(long.as_str(), "", 3), ("", long.as_str(), 7)] {
+            let (fixture, ends) = many(7, body, behind);
+            let says = Says::default();
+            let world = World::with(&fixture, &ends.head, says.clone());
+            assert_eq!(read_again(&world, &says, &[0, 1, 2]).len(), 3);
+            assert_eq!(read_again(&world, &says, &[0, 1, 2]), NONE);
+            read_again(&world, &says, &[3, 4, 5, 6]);
+            let first = 7 - kept;
+            let newest: Vec<_> = (first..7).collect();
+            assert_eq!(read_again(&world, &says, &newest), NONE);
+            assert_eq!(
+                read_again(&world, &says, &[0]).len(),
+                usize::from(first > 0)
+            );
+        }
+    }
+
+    /// Each has 2,000 steps on each side, which count 6 million together, so there is room for 21.
+    #[test]
+    fn of_functions_with_many_steps_fewer_are_kept() {
+        struct Steps(Says, Inside);
+
+        impl Opener for Steps {
+            fn open(
+                &self,
+                path: &RepoPath,
+                bytes: &[u8],
+                name: &QualifiedName,
+            ) -> Option<Result<Inside, NotOpened>> {
+                self.0.open(path, bytes, name)?.unwrap();
+                Some(Ok(self.1.clone()))
+            }
+        }
+
+        let mut parts = claims_for_routed();
+        (parts.takes, parts.left_out) = (vec![], vec![]);
+        let step = |number| insides::step(number, Symbol::Cube, "a", 1);
+        parts.steps = (1..=2_000).map(step).collect();
+        let inside = Inside::new(lines(1, 1), parts).unwrap();
+
+        let paths: Vec<_> = (0..23).map(|at| format!("f{at}.rs")).collect();
+        let files = |text| paths.iter().map(move |at| (at.as_str(), text));
+        let (fixture, ends) = change(
+            &files("fn f() { 1 }\n").collect::<Vec<_>>(),
+            &files("fn f() { 2 }\n").collect::<Vec<_>>(),
+        );
+        let says = Says::default();
+        let world = World::with(&fixture, &ends.head, Steps(says.clone(), inside));
+        let all: Vec<_> = (0..23).collect();
+        assert_eq!(read_again(&world, &says, &all), all);
+        assert_eq!(read_again(&world, &says, &all[2..]), NONE);
+        assert_eq!(read_again(&world, &says, &[1]), [1]);
+    }
+}
+
+mod while_a_function_is_taken_apart {
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    /// Waits with a File that has this word in it, once, until it is let go.
+    struct Held {
+        word: &'static str,
+        reached: Sender<()>,
+        let_go: Mutex<Option<Receiver<()>>>,
+    }
+
+    impl Opener for Held {
+        fn open(
+            &self,
+            _: &RepoPath,
+            bytes: &[u8],
+            name: &QualifiedName,
+        ) -> Option<Result<Inside, NotOpened>> {
+            let is_word = String::from_utf8_lossy(bytes).contains(self.word);
+            // The lock is not held while it waits, or the second one would wait for it too.
+            let let_go = is_word.then(|| self.let_go.lock().unwrap().take());
+            if let Some(let_go) = let_go.flatten() {
+                self.reached.send(()).unwrap();
+                let_go.recv_timeout(LIMIT).unwrap();
+            }
+            Some(Ok(called(name.as_str())))
+        }
+    }
+
+    /// A File of 2 MB, and another. In the next Commit the large one is still there.
+    #[test]
+    fn everything_else_answers_and_the_answer_is_of_the_pull_request_that_it_was_asked_of() {
+        let large = format!("fn f() {{ held(); }}\n// {}\n", "-".repeat(1_990_000));
+        let files = |more: &str| {
+            [("large.rs", large.as_str()), ("small.rs", more)]
+                .map(|(at, text)| FixtureFile::file(at, text))
+        };
+        let (mut fixture, ends) = change(&[], &[("large.rs", &large), ("small.rs", "fn g() {}\n")]);
+        let next = fixture.commit(&[&ends.head], "next", &files("fn g() { 2 }\n"));
+        let next = next.unwrap();
+        let ((reached, is_reached), (let_go, is_let_go)) = (channel(), channel());
+        let opener = Held {
+            word: "held",
+            reached,
+            let_go: Mutex::new(Some(is_let_go)),
+        };
+        let world = World::with(&fixture, &ends.head, opener);
+        let service = &world.service;
+        let answer = thread::scope(|scope| {
+            // Dropped if this fails, so that the other thread ends.
+            let let_go: Sender<()> = let_go;
+            let opening = scope.spawn(|| service.inside(&id("large.rs", "f")));
+            is_reached.recv_timeout(LIMIT).unwrap();
+
+            assert_eq!(service.pull_request().unwrap().id(), &ends);
+            let diff = service.diff(StepNumber::FIRST, &BTreeSet::new(), Extent::Context);
+            assert_eq!(diff.unwrap().files.len(), 2);
+            assert_eq!(service.world().unwrap().pull_request, ends);
+            world.whole("small.rs", "g");
+            // The same one, asked for a second time.
+            world.whole("large.rs", "f");
+            service.open_pull_request(&next).unwrap();
+            assert!(!opening.is_finished());
+            let_go.send(()).unwrap();
+            opening.join().unwrap().unwrap()
+        });
+        assert_eq!(answer.pull_request, ends);
+        // All of this one is new, and in the next Pull request it didn't change.
+        let changes = |function: &OpenedFunction| match function {
+            OpenedFunction::Whole(inside) => steps(inside),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(changes(&answer.function), [one(Change::OnlyHead, "f")]);
+        assert_eq!(world.steps("large.rs", "f"), [one(Change::Same, "f")]);
+    }
+}
+
+mod the_log {
+    use super::*;
+
+    /// The lines that this test has written since then, without the time each took.
+    fn since(before: usize) -> Vec<String> {
+        let lines = heard();
+        let lines = lines[before..].iter().map(|line| {
+            let (start, rest) = line.split_once(" ms=").unwrap();
+            let rest = rest.trim_start_matches(|digit: char| digit.is_ascii_digit());
+            assert!(rest.starts_with(' '), "{line}");
+            format!("{start}{rest}")
+        });
+        lines.collect()
+    }
+
+    #[test]
+    fn each_opening_has_one_line_with_the_steps_in_each_commit_and_how_it_went() {
+        listen();
+        let base = "fn f() { a(); b(); }\nfn went() { a(); }\ntrait T { fn g(); fn h(); }\n";
+        let head = "fn f() { a(); b(); c(); }\ntrait T { fn g() { a(); } fn h(); }\n// more\n";
+        let (fixture, ends) = change(&[("a.rs", base)], &[("a.rs", head)]);
+        let world = World::at(&fixture, &ends.head);
+        let before = heard().len();
+        for name in ["f", "went", "T::g", "T::h"] {
+            world.open("a.rs", name).unwrap();
+        }
+        let line = |name: &str, rest: &str| {
+            format!("INFO a Function function=\"function:a.rs//{name}\" {rest}")
+        };
+        let expected = [
+            line("f", "base_steps=2 head_steps=3 outcome=opened"),
+            line("went", "base_steps=1 head_steps=0 outcome=opened"),
+            line("T::g", "base_steps=0 head_steps=1 outcome=opened in part"),
+            line("T::h", "base_steps=0 head_steps=0 outcome=refused"),
+        ];
+        assert_eq!(since(before), expected);
+
+        // These are kept, so nothing is opened.
+        let before = heard().len();
+        world.open("a.rs", "f").unwrap();
+        world.open("a.rs", "T::h").unwrap();
+        assert_eq!(since(before), [] as [String; 0]);
+
+        world.open("a.rs", "x").unwrap_err();
+        let reason = r#"reason="neither Commit has a Function \"function:a.rs//x\"""#;
+        let failed = line("x", &format!("outcome=failed {reason}"));
+        assert_eq!(since(before), [failed]);
+
+        world.service.open_repository(fixture.folder()).unwrap();
+        let before = heard().len();
+        world.open("a.rs", "f").unwrap_err();
+        assert_eq!(since(before), [] as [String; 0]);
+    }
+
+    #[test]
+    fn it_says_how_long_the_opening_took() {
+        struct Slow;
+
+        impl Opener for Slow {
+            fn open(
+                &self,
+                _: &RepoPath,
+                _: &[u8],
+                name: &QualifiedName,
+            ) -> Option<Result<Inside, NotOpened>> {
+                thread::sleep(Duration::from_millis(50));
+                Some(Ok(called(name.as_str())))
+            }
+        }
+
+        listen();
+        let (fixture, ends) = change(&[], &[("a.rs", "fn f() {}\n")]);
+        let world = World::with(&fixture, &ends.head, Slow);
+        world.whole("a.rs", "f");
+        let line = heard().pop().unwrap();
+        let ms = line.split_once(" ms=").unwrap().1.split_once(' ').unwrap();
+        assert!(ms.0.parse::<u64>().unwrap() >= 50, "{line}");
     }
 }
 
@@ -613,6 +971,28 @@ mod security {
         world.open("a.rs", "h").unwrap_err();
         assert!(fixture.contents().unwrap() == before);
     }
+
+    #[test]
+    fn given_a_path_with_a_line_break_and_words_in_source_then_the_log_has_whole_lines_without_them()
+     {
+        listen();
+        let path = "a \"b\"\nINFO c.rs";
+        let text =
+            "/// secret\nfn f(secret: u8) -> u8 { secret(secret); if secret { secret() } }\n";
+        let (fixture, ends) = change(&[], &[(path, text)]);
+        let world = World::at(&fixture, &ends.head);
+        let before = heard().len();
+        assert_eq!(world.whole(path, "f").steps.len(), 2);
+        let unknown = world.open(path, "g").unwrap_err();
+        let quoted = r#"neither Commit has a Function "function:a \"b\"\nINFO c.rs//g""#;
+        assert_eq!(unknown.to_string(), quoted);
+        let lines = heard().split_off(before);
+        assert_eq!(lines.len(), 2);
+        for line in lines {
+            assert!(line.contains(r#"a \"b\"\nINFO c.rs//"#), "{line}");
+            assert!(!line.contains('\n') && !line.contains("secret"), "{line}");
+        }
+    }
 }
 
 /// Has this for a File with a 1 in it, and that for any other.
@@ -648,4 +1028,51 @@ proptest! {
         let world = World::with(&fixture, &ends.head, Two(base.clone(), head.clone()));
         prop_assert_eq!(world.whole("a.rs", "f"), compare(Sides::Both { base, head }));
     }
+}
+
+/// Keeps every log line of this run, written on one line as a logger would, and who wrote it.
+struct Lines(Mutex<Vec<(ThreadId, String)>>);
+
+static LINES: Lines = Lines(Mutex::new(Vec::new()));
+
+impl log::Log for Lines {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record) {
+        struct Fields(String);
+        impl<'a> log::kv::VisitSource<'a> for Fields {
+            fn visit_pair(
+                &mut self,
+                key: log::kv::Key<'a>,
+                value: log::kv::Value<'a>,
+            ) -> Result<(), log::kv::Error> {
+                self.0 += &format!(" {key}={value}");
+                Ok(())
+            }
+        }
+        let mut line = Fields(format!("{} {}", record.level(), record.args()));
+        record.key_values().visit(&mut line).unwrap();
+        let line = (thread::current().id(), line.0);
+        self.0.lock().unwrap().push(line);
+    }
+
+    fn flush(&self) {}
+}
+
+/// Has to be called before what is to be heard.
+fn listen() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        log::set_logger(&LINES).unwrap();
+        log::set_max_level(log::LevelFilter::Trace);
+    });
+}
+
+/// What this very test has written. Each test has a thread of its own.
+fn heard() -> Vec<String> {
+    let (all, own) = (LINES.0.lock().unwrap(), thread::current().id());
+    let own = all.iter().filter(|(thread, _)| *thread == own);
+    own.map(|(_, line)| line.clone()).collect()
 }
