@@ -3,6 +3,7 @@ id: SVC-0014
 context: service
 epic: SVC
 title: What was touched, for the window
+status: done
 type: shell
 wave: 25
 branch: story/SVC-0014-what-was-touched-for-the-window
