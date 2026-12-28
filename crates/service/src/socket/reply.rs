@@ -147,16 +147,17 @@ fn open_in(service: &Service) -> Result<PullRequestState, Refusal> {
 }
 
 /// The diff and the state are read one after the other, so they can be of two Pull requests. Calls
-/// `meanwhile` between the two, for a test.
+/// `meanwhile` after each of the two, for a test.
 fn read_step(
     service: &Service,
     number: StepNumber,
-    meanwhile: impl FnOnce(),
+    mut meanwhile: impl FnMut(),
 ) -> Result<StepAnswer, Refusal> {
     let nothing = BTreeSet::new();
     let diff = service.diff_within(number, &nothing, Extent::Context, LINES_LIMIT)?;
     meanwhile();
     let explained = service.explained(diff.step);
+    meanwhile();
     let state = match &explained {
         Ok(explained) => explained.state.clone(),
         Err(_) => open_in(service)?,
@@ -258,11 +259,56 @@ fn reason_of(why: AnnotationError) -> Reason {
 mod tests {
     use std::path::Path;
 
+    use core_rules::model::Side;
+    use core_rules::walk::AnnotationDraft;
     use git::fixtures::FixtureFile;
 
     use super::*;
     use crate::fixtures::{PullRequestFixture, files_of_base, files_of_head};
     use crate::folder::DataFolder;
+
+    /// Both are of the state that was looked at, whoever explains the Step anew by then.
+    #[test]
+    fn a_narration_and_its_annotations_come_from_the_same_state() {
+        let fixture = PullRequestFixture::new().unwrap();
+        let folder = fixture.repository.folder().join("data");
+        let service = Service::new(DataFolder::at(&folder).unwrap(), || ());
+        service
+            .open_repository(fixture.repository.folder())
+            .unwrap();
+        let state = service.open_pull_request(&fixture.head).unwrap();
+        let explain = |text: &str, count| {
+            let one = AnnotationDraft {
+                side: Side::Head,
+                path: "crates/lending/src/loans.rs".to_owned(),
+                first: 1,
+                last: 1,
+                part: None,
+                words: text.to_owned(),
+            };
+            let command = Command::SetNarration {
+                step: StepNumber::FIRST,
+                text: text.to_owned(),
+                annotations: vec![one; count],
+                by: "n".to_owned(),
+            };
+            service.walk(state.id(), command).unwrap();
+        };
+        explain("before", 1);
+        let mut reads = 0;
+        let answer = read_step(&service, StepNumber::FIRST, || {
+            reads += 1;
+            if reads == 2 {
+                explain("after", 3);
+            }
+        });
+        let answer = answer.unwrap();
+        assert_eq!(reads, 2);
+        assert_eq!(answer.step.narration.unwrap().text, "before");
+        assert_eq!(answer.step.annotations, 1);
+        let words: Vec<_> = answer.annotations.iter().map(|one| &one.words).collect();
+        assert_eq!(words, ["before"]);
+    }
 
     #[test]
     fn a_step_of_a_pull_request_that_was_replaced_while_it_was_read_is_refused() {

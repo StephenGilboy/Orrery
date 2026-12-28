@@ -111,8 +111,10 @@ pub struct StepState {
     pub annotations: usize,
 }
 
-/// An explanation without its Annotations.
+/// An explanation without its Annotations. Whoever reads one refuses what the Core refuses, such as
+/// one that doesn't say that it was generated.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Narration")]
 pub struct NarrationInStep {
     /// What it says.
     pub text: String,
@@ -330,14 +332,14 @@ impl StepState {
             package: step.package().cloned(),
             marker: state.walkthrough.marker() == number,
             understood: walked.understood(),
-            narration: walked.narration().map(NarrationInStep::of),
+            narration: walked.narration().cloned().map(Into::into),
             annotations: walked.narration().map_or(0, |all| all.annotations().len()),
         })
     }
 }
 
-impl NarrationInStep {
-    fn of(narration: &Narration) -> Self {
+impl From<Narration> for NarrationInStep {
+    fn from(narration: Narration) -> Self {
         Self {
             text: narration.text().to_owned(),
             by: narration.by().cloned(),

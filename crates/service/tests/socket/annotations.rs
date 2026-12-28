@@ -262,23 +262,22 @@ mod security {
         }
         lists.push(json!([with(&good, "first", json!(77_777_777_777_u64))]));
         let start = lines().len();
+        let words = "annotations is no list of what set_narration takes there";
         for list in lists {
             let message = with(&explain(&world, 1, &[]), "annotations", list);
             let refusal = world.refused(&bytes(&message));
-            let words = "annotations is no list of what set_narration takes there";
             assert_eq!(
                 refusal,
                 Refusal::new(Reason::NotAMessage, words),
                 "{message}"
             );
         }
-        // A field that is there twice is told by its own name.
+        // Also with a field that is there twice.
         let message = explain(&world, 1, std::slice::from_ref(&good)).to_string();
         let twice = message.replacen(r#""side""#, r#""side":"base","side""#, 1);
         assert_ne!(twice, message);
         let refusal = world.refused(twice.as_bytes());
-        assert_eq!(refusal.reason, Reason::NotAMessage);
-        assert!(!refusal.words.contains("secret"), "{}", refusal.words);
+        assert_eq!(refusal, Refusal::new(Reason::NotAMessage, words));
         for line in lines().split_off(start) {
             assert!(!line.contains("secret") && !line.contains("7777"), "{line}");
         }
