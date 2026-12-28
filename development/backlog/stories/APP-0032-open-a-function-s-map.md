@@ -44,7 +44,6 @@ From a Function that you read about, one press shows how it works inside, and on
 - **It waits for Stephen's yes** to taking the big map out of the review window, since D-80, D-136 and the gate of Zoom 1 have it (D-181).
 - The row above the map begins with `What was touched`, in place of the System, the group and the File.
 - It shares `panels` with APP-0033, so the two aren't built at the same time (D-41).
-
 - The map's code for the System, groups and Files stays for a tour of a codebase that an agent leads. If that milestone is dropped, a story takes it out.
 
 ## Out of scope

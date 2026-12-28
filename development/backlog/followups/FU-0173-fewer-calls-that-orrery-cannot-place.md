@@ -1,0 +1,19 @@
+---
+id: FU-0173
+picked_up_by: ""
+status: "open"
+---
+
+By D-186 the map says `a call` where Orrery doesn't know where the called code is. In #710, #565 and #538 of Polyphony that is so for 76 of 154 calls in Rust and 137 of 538 in TypeScript, counted by a rough script. What they are, and what would lower the number:
+
+| | Rust | TypeScript | What would help |
+| --- | --- | --- | --- |
+| Several calls in one step | 33 | 21 | Saying it of each call in the card, and on the map only if all are in this File or all are imported |
+| A method | 24 | 69 | The Type of the value. With a Type that is written at an input or a `let`, some can be told by rule. The rest needs 1b, whose Indexer resolves names |
+| A name that neither the File nor an import has | 17 | 0 | `use super::*` in a test's `mod`, which leads to the File around it |
+| A path, or a `new` of something not imported | 2 | 28 | Little. In TypeScript most are the language's own, such as `new Response`, and could be called that |
+| A name bound in the Function to something else than one closure, or a parameter | 0 | 19 | Little by rule. 17 call what another call gave back, 13 of them what `ownerAlert` in the same File returns, and 2 call a parameter |
+
+Methods on a Type that the File defines itself, such as `p.last_revision(slug)` in `page_index.rs`, are 7 of the 24 in Rust. Six need the Type of the value too, since the name alone doesn't say whose method it is. One is called on `self`.
+
+So the steps with several calls come first, and then written Types. If about half is still not known in Rust once IDX-0008 has counted, this is worth a story before 1b.
