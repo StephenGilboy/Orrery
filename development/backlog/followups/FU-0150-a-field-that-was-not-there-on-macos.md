@@ -10,4 +10,4 @@ The test opens a Pull request and calls it off, twenty times, and writes a numbe
 
 It waits because it was seen once. What settles it: the next builder at the window runs this test many times over on a Mac. If the field is missing there for longer than it takes to draw a frame, the window is to be repaired. If not, the test has to wait for the field.
 
-It was the test. If the Pull request is there between the look at the window and the press of Escape, Escape calls nothing off, and the window has no text field. With 300 ms of waiting put in at that place the test fails at that line each time. It now looks again after Escape, and passes with the wait too (APP-0027).
+It was the test. If the Pull request is there between the look at the window and the press of Escape, Escape calls nothing off, and the window has no text field. With 300 ms of waiting put in at that place the test fails at that line each time. It now looks again after Escape, and passes with the wait too (APP-0027). On a Mac mini it passed 100 times of 100, alone each time. That doesn't rule out a failure on a slow and busy machine with the other tests beside it.

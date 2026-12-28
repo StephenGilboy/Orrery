@@ -1395,10 +1395,24 @@ mod part {
         assert_eq!(window.color_of(" = 3;"), look::TEXT);
         assert!(window.place_of("let ").max.x <= place.min.x + 0.5);
         assert!(window.place_of(" = 3;").min.x >= place.max.x - 0.5);
+        assert!(window.colors_in(around(place.max.x - 2.0)).contains(&dark));
+        assert!(!window.colors_in(around(place.max.x + 1.0)).contains(&dark));
         // The other line has the same word.
         window.click("Next, to note 2");
         assert_eq!(window.lit(), [12]);
         assert_eq!(texts(&window), [""; 0]);
+    }
+
+    #[test]
+    fn the_dark_goes_as_far_as_its_letters_with_a_tab_among_them() {
+        let mut window = at_part(&["+let a\tlimit;", "+x"], "a\tlimit");
+        let its = dark(&window);
+        let (first, last) = (its[0].1, its[its.len() - 1].1);
+        for x in [first.min.x, first.min.x + 14.0, last.max.x - 2.0] {
+            let there = Rect::from_min_size(pos2(x, first.min.y), vec2(2.0, 14.0));
+            let is_dark = window.colors_in(there).contains(&look::TEXT.to_array());
+            assert!(is_dark, "{x} of {its:?}");
+        }
     }
 
     #[test]
@@ -1472,7 +1486,7 @@ mod without_a_note {
         Making::of(files.collect())
     }
 
-    /// What each note says when you are there.
+    /// What each note says when you are there, to whoever hears it and to whoever sees it.
     fn said(window: &mut Window, notes: usize) -> Vec<Option<String>> {
         window.go_through(notes);
         let each = (1..=notes).map(|number| {
@@ -1481,7 +1495,12 @@ mod without_a_note {
             }
             let its = window.notes();
             let its = its.iter().find(|its| number_of(its) == number);
-            its.unwrap().without.clone()
+            let its = its.unwrap();
+            let mut drawn = window.drawn();
+            drawn.retain(|(text, at)| text.ends_with(" no note") && its.rows.contains_rect(*at));
+            let seen: Vec<_> = drawn.iter().map(|(text, _)| text).collect();
+            assert_eq!(seen, its.without.iter().collect::<Vec<_>>());
+            its.without.clone()
         });
         each.collect()
     }
@@ -1531,11 +1550,40 @@ mod without_a_note {
     #[test]
     fn it_is_the_same_with_whole_file_and_with_the_change_folded() {
         let making = with([3, 0]);
-        let mut window = explained(&making, &[note(3, 3, "One.")]);
-        let last = some("2 of the 3 changes here have no note");
-        assert_eq!(said(&mut window, 1).pop().unwrap(), last);
+        let mut window = explained(&making, &[note(3, 3, "One."), note(12, 12, "Two.")]);
+        let last = some("1 of the 3 changes here has no note");
+        assert_eq!(said(&mut window, 2).pop().unwrap(), last);
+        let first = window.arrows()[0].0.clone();
+        window.switch(&first);
+        let without = |window: &Window| -> Vec<_> {
+            let its = window.notes().into_iter();
+            its.map(|its| (number_of(&its), its.without)).collect()
+        };
+        assert_eq!(without(&window), [(2, last.clone())]);
         window.whole(&making);
-        assert_eq!(window.notes()[0].without, last);
+        assert_eq!(without(&window), [(2, last)]);
+    }
+
+    #[test]
+    fn it_counts_those_with_a_note_also_after_the_notes_were_off() {
+        let making = with([3, 0]);
+        let mut window = explained(&making, &[note(3, 3, "One.")]);
+        window.press_notes();
+        assert!(window.notes().is_empty());
+        let last = some("2 of the 3 changes here have no note");
+        assert_eq!(said(&mut window, 1), [last]);
+    }
+
+    /// The lines of now are as they were, and those of before reach two that are gone.
+    #[test]
+    fn a_line_that_is_gone_counts_for_its_change() {
+        let parts = [(' ', 2), ('-', 3), (' ', 4), ('-', 3), (' ', 4)];
+        let making = Making::of(vec![file(&parts, &[0..3, 3..5])]);
+        let one = some("1 of the 2 changes here has no note");
+        for (its, last) in [(old(note(3, 10, "One.")), None), (note(3, 10, "One."), one)] {
+            let mut window = explained(&making, &[its]);
+            assert_eq!(said(&mut window, 1), [last]);
+        }
     }
 
     #[test]

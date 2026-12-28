@@ -9,3 +9,5 @@ When the Marker moves to another Step, `Panes::ask_if_due` in `crates/app/src/pa
 SVC-0012 hands the diff that a new answer replaces to the wire, which frees it on another thread. The same way would do here.
 
 What settles it: a move to another Step on a Step with several hundred megabytes of lines, with no frame longer than without them.
+
+It does now, and a test holds that the diff is handed on (APP-0027). The frame wasn't measured again on such a Step.
