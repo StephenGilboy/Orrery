@@ -470,7 +470,7 @@ fn things_are_told_apart_in_one_colour() {
 }
 
 /// Solids light, lines and signs dark, and floors and names left out.
-fn in_one_colour(shape: Shape) -> Option<Shape> {
+pub fn in_one_colour(shape: Shape) -> Option<Shape> {
     let (light, dark) = (Color32::from_gray(0xD0), Color32::from_gray(0x20));
     match shape {
         Shape::Mesh(mesh) => {

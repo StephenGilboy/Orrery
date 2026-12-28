@@ -110,6 +110,27 @@ fn block() -> Vec<[f64; 2]> {
     middles.into_iter().flat_map(corner).collect()
 }
 
+/// What stands on the floor in this thing, with an outline given in parts of its sides.
+pub fn on_floor_of(thing: &Solid, place: Place, outline: &[[f64; 2]]) -> Solid {
+    let ground = thing.with_all_corners().outline;
+    let [[left, back], [right, front]] = [ground[0], ground[2]];
+    let on = Place {
+        x: left,
+        y: back,
+        width: right - left,
+        depth: front - back,
+        height: thing.height,
+    };
+    let place = put(place, on);
+    let corner = |[x, y]: &[f64; 2]| [place.x + x * place.width, place.y + y * place.depth];
+    Solid {
+        id: thing.id.clone(),
+        outline: outline.iter().map(corner).collect(),
+        height: place.height,
+        size: thing.size * place.width / on.width,
+    }
+}
+
 /// The place of a thing on the floor around the one it stands in.
 fn put(thing: Place, on: Place) -> Place {
     let scale = FLOOR * on.width / 100.0;

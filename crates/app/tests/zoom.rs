@@ -1,6 +1,8 @@
 //! The new map, drawn with no display.
 #![cfg(test)]
 
+#[path = "../../core/tests/insides/after_565.rs"]
+mod after_565;
 #[path = "zoom/below.rs"]
 mod below;
 #[path = "zoom/by_hand.rs"]
@@ -11,6 +13,10 @@ mod empty;
 mod hand;
 #[path = "zoom/in_and_out.rs"]
 mod in_and_out;
+#[path = "zoom/inside.rs"]
+mod inside;
+#[path = "../../core/tests/insides/mod.rs"]
+mod insides;
 #[path = "zoom/moved.rs"]
 mod moved;
 #[path = "zoom/names.rs"]
