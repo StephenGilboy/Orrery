@@ -112,11 +112,23 @@ On December 28, 2026, six fresh Claudes got the real tools with D-154's words an
 | #565 | 5, 5, 0 | 6, 6, 1 |
 | #695 | 1, 7, 6, 7, 0 | 2, 7, 6, 8, 5 |
 
-- **None of the 28 calls was refused,** and each of the notes stands at the lines that its words are about. In five of the six runs a few lines were chosen that the diff leaves out, line 469 of #565 among them.
-- **Two notes for a line that asks and acts** came once, where it helped. Elsewhere one note had both, such as "The sign-in ends only if the request names the app it belongs to".
+- **None of the 28 calls of `set_narration` was refused,** and each of the notes stands at the lines that its words are about. In five of the six runs a few lines were chosen that the diff leaves out, line 469 of #565 among them.
+- **Nearly every question that decides what is different has a note,** and most lines that ask and act on it got one that says both, such as "The sign-in ends only if the request names the app it belongs to". Two notes for one line came once, where it helped. The counts are below.
 - **The order of the code** was kept but for one note, which came after a line that runs later.
 - **Documents** got no notes from the large model and one to five from the middle one. They do no harm, but nobody needs them.
 - **A Step can only have notes in its own Files.** In Step 3 of #695 the line that decides stands in a File of Step 2. Both put their note there and wrote that Step 3 relies on it.
+
+Counted in the Steps of code, at the questions that decide what is different:
+
+| | Questions without a note | Lines that ask and act, with one note | With two |
+| --- | --- | --- | --- |
+| #259, large | Line 117 of `token.ts`, whether new tokens were given; the note at 118 says it | 7 | 0 |
+| #259, middle | None | 8 | 0 |
+| #565, both | None | 0, since 469 asks and 470 acts | 0 |
+| #695, large | Line 29 of `input.ts`, whether one of the three texts is wrong, which the note at 207 of `motif.ts` says; and 173 there, which only hands on what the setup said | 9 | 0 |
+| #695, middle | The same two | 8 | 1, line 206 of `motif.ts` |
+
+The lines that ask and act are 118, 140, 142, 148, 149 and 187 of `token.ts`, 272 of `index.ts`, and for the middle model 158 of `token.ts`; in #695 they are 17 and 18 of `input.ts`, 138 of `call.ts`, 186, 206 and 207 of the shared `motif.ts`, and 42, 44 and 62 of Repertoire's.
 
 So D-154's words stayed as they were. What is still missing is Stephen's judgement, once the window shows the notes (APP-0027).
 

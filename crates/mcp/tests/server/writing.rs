@@ -281,6 +281,7 @@ fn wrong() -> Vec<(Value, String)> {
             vec![
                 path(""),
                 path("../secret"),
+                path(&format!("../{LOANS}")),
                 path("Cargo.toml"),
                 lines(25, 26),
                 lines(u32::MAX, u32::MAX),
@@ -297,7 +298,11 @@ fn wrong() -> Vec<(Value, String)> {
         ),
         (
             "A part that isn't in the line once",
-            vec![part("weeks".to_owned()), part("e".to_owned())],
+            vec![
+                part("weeks".to_owned()),
+                part("e".to_owned()),
+                part("50 ".to_owned()),
+            ],
         ),
     ];
     let rows = rows.into_iter().flat_map(|(start, all)| {
@@ -362,6 +367,7 @@ fn an_annotation_that_is_not_of_the_right_kind_does_not_fit_the_schema() {
         ];
         for number in [
             json!(-1),
+            json!(1.0),
             json!(1.5),
             json!(4_294_967_296_u64),
             json!("24"),
@@ -592,7 +598,7 @@ mod security {
         [
             (
                 "set_narration",
-                json!({"pull_request": id, "step": 2, "text": "x", "annotations": []}),
+                json!({"pull_request": id, "step": 2, "text": "x", "annotations": [on(1)]}),
             ),
             ("move_marker", json!({"pull_request": id, "step": 2})),
         ]

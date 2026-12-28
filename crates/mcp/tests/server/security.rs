@@ -401,6 +401,7 @@ fn given_a_refusal_for_an_annotation_that_nobody_sent_then_it_is_no_answer() {
                 ("set_narration", explain(2), json!(3), false),
                 ("set_narration", explain(2), json!(0), false),
                 ("set_narration", explain(2), json!(null), false),
+                ("set_narration", explain(1), json!(null), false),
                 ("set_narration", explain(0), json!(1), false),
                 ("step", step.clone(), json!(1), false),
             ] {
