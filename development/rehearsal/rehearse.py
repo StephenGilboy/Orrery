@@ -351,13 +351,14 @@ def check_reading(server, checks, checkout):
     checks.same("step 1 names the two functions that changed", changes, CHANGES_OF_STEP_1)
     for side, (first, last) in FUNCTION_LINES.items():
         source = server.call("function_source", side=side, **FUNCTION)
-        text = source["repository_content"]
+        numbered = source["repository_content"].rstrip("\n")
         checks.same(f"claims_for_routed is at lines {first} to {last} of the {side}",
                     (source["side"], source["first_line"], source["last_line"]), (side, first, last))
-        in_git = "\n".join(checkout.text(side, FUNCTION["path"])[first - 1 : last])
-        checks.same(f"its source in the {side} is git's", text.rstrip("\n"), in_git)
+        in_git = checkout.text(side, FUNCTION["path"])[first - 1 : last]
+        with_numbers = [f"{number} | {line}" for number, line in enumerate(in_git, first)]
+        checks.same(f"its source in the {side} is git's, each line after its number", numbered.split("\n"), with_numbers)
         if side == "head":
-            checks.same("and the one written down here", text.rstrip("\n"), FUNCTION_AT_HEAD)
+            checks.same("and the one written down here", "\n".join(in_git), FUNCTION_AT_HEAD)
 
 
 def check_two_at_once(server, checks, program, data):

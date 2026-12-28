@@ -75,7 +75,7 @@ fn of_function(first: u32, text: &str) -> String {
         },
         text: text.to_owned(),
     };
-    Content::of_function(answer).text().to_owned()
+    Content::of_function(&answer).text().to_owned()
 }
 
 #[test]
