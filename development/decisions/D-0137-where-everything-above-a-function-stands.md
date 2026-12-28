@@ -27,3 +27,5 @@ A slot for each File would keep it in its place for ever. It would also leave ho
 **Amended by D-161** (2026-12-28): one row for up to six steps holds inside steps and in bands too, in “Inside a Function”.
 
 **Amended by D-174** (2026-12-28): only the first 500 inputs have a place, and they share the side of the floor.
+
+**Amended by D-177** (2026-12-28): around each band 0.6 units of the floor are free.

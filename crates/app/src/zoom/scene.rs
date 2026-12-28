@@ -15,6 +15,7 @@ use super::names::{Named, Of};
 use super::parts::{Floor, Spot};
 use super::pins::{Pin, Pins};
 use super::things::{Holds, Map, Stands, back_to_front, on_the_system};
+use super::words::Also;
 use super::{looks, outline, words};
 use crate::look;
 use crate::look::pictures::Picture;
@@ -106,6 +107,8 @@ pub(super) struct Scene<'a> {
     pub(super) solids: Vec<Vec<Point>>,
     /// The open floors with nothing on them.
     pub(super) empty: Vec<Empty>,
+    /// What the bands of the open diamonds are for.
+    pub(super) answers: Vec<Answer>,
     /// What can be clicked, in the order it is drawn in.
     pub(super) hits: Vec<Hit>,
 }
@@ -123,6 +126,16 @@ pub(super) struct Empty {
     pub(super) words: String,
     pub(super) floor: Vec<Point>,
     /// How much of the words is there.
+    pub(super) there: f64,
+}
+
+/// What a band of a diamond is for.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Answer {
+    pub(super) name: String,
+    /// What else there is to say of it.
+    pub(super) more: Option<Also>,
+    pub(super) place: Rect,
     pub(super) there: f64,
 }
 
@@ -147,6 +160,7 @@ pub(super) fn scene<'a>(
         selected: None,
         solids: vec![],
         empty: vec![],
+        answers: vec![],
         hits: vec![],
     };
     let lie = way.system();
@@ -171,6 +185,7 @@ pub(super) fn scene<'a>(
         selected: drawing.selected,
         solids: drawing.solids,
         empty: drawing.empty,
+        answers: drawing.answers,
         hits: drawing.hits,
     }
 }
@@ -205,6 +220,7 @@ struct Drawing<'a> {
     selected: Option<Named<'a>>,
     solids: Vec<Vec<Point>>,
     empty: Vec<Empty>,
+    answers: Vec<Answer>,
     hits: Vec<Hit>,
 }
 

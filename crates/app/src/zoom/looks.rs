@@ -15,6 +15,9 @@ const FUNCTION_FLOOR: Color32 = Color32::from_rgb(0x12, 0x38, 0x3C);
 /// The ground of a Package on the floor of its group. It lets the floor through.
 pub(super) const AREA: Color32 = Color32::from_rgba_unmultiplied_const(0xFF, 0xFF, 0xFF, 0x0D);
 
+/// And that of a band on the floor of a diamond.
+pub(super) const BAND: Color32 = Color32::from_rgba_unmultiplied_const(0xFF, 0xFF, 0xFF, 0x18);
+
 /// What goes in and out of a Function.
 const SHEET: Color32 = Color32::from_rgb(0x9B, 0x82, 0xDC);
 const CUBE: Color32 = Color32::from_rgb(0x68, 0x80, 0xA0);

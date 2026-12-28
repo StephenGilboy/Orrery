@@ -10,8 +10,9 @@ use service::world::{Area, BlockId, File, Group, World};
 
 use super::camera::{Point, rounded};
 use super::parts::{Part, Spot};
-use super::scene::{Empty, Hit, Piece, Scene, corners_of};
+use super::scene::{Answer, Empty, Hit, Piece, Scene, corners_of};
 use super::things::{Holds, On, Stands};
+use super::words::Also;
 use super::{looks, outline};
 use crate::look;
 use crate::look::marks;
@@ -34,6 +35,19 @@ const ROWS: usize = 3;
 /// And for a part of a Function: a little less than its cell is wide (D-174).
 const ROW_OF_PART: f64 = 1.42;
 const ROWS_OF_PART: usize = 4;
+/// The most rows of what a band is for.
+const ROWS_OF_ANSWER: usize = 3;
+/// And between it and what else is said, if that stands behind it.
+const BEFORE_MORE: f32 = 12.0;
+/// How that is laid out, from the first choice to the last.
+const SAID: [Said; 6] = [
+    Said::Below(ROWS_OF_ANSWER, false, 1),
+    Said::Behind,
+    Said::Below(ROWS_OF_ANSWER, true, ROWS_OF_ANSWER),
+    Said::Below(1, true, ROWS_OF_ANSWER),
+    Said::Alone(ROWS_OF_ANSWER, false),
+    Said::Alone(1, true),
+];
 /// Between a thing and its name.
 const BELOW: f32 = 3.0;
 /// From the front right corner of an area to its name, and what stays free on both sides together.
@@ -203,6 +217,7 @@ impl Names {
             selected,
             solids,
             empty,
+            answers,
             hits,
             ..
         } = scene;
@@ -212,6 +227,9 @@ impl Names {
         room.taken.extend(on_top.iter().map(|(ground, _)| *ground));
         let lines = empty.iter().filter_map(|it| on_empty(ui, it, &mut room));
         let mut pieces: Vec<_> = lines.collect();
+        for answer in answers {
+            pieces.extend(self.answer(ui, answer, &mut room));
+        }
         named.sort_by_key(|it| match it.of {
             _ if hovered.is_some() && it.of.spot().as_ref() == hovered => 0,
             _ if it.is_changed() => 1,
@@ -369,6 +387,74 @@ impl Names {
         }
     }
 
+    /// What a band is for, as large as it can be on the ground that it has for that, and what else
+    /// there is to say below it, or behind it if there is no room below. If there is room for one
+    /// alone, it is what the band is for.
+    fn answer(&mut self, ui: &Ui, it: &Answer, room: &mut Room<'_>) -> Vec<Piece> {
+        let paler = |colour: Color32| colour.gamma_multiply(it.there as f32);
+        let mut name = self.signs(ui, &it.name);
+        name.end_words_as_code_does();
+        let more = it.more.map(|more: Also| {
+            let colour = if more.is_change {
+                look::CHANGED_EDGE
+            } else {
+                looks::BOUND_TO
+            };
+            (self.signs(ui, more.words), paler(colour))
+        });
+        let Rect { min, max } = it.place;
+        let width = max.x - min.x;
+        let laid_out = |how, at_words, size| {
+            let of_name = |size, rows, is_cut| {
+                let laid = laid(ui, &name, size, width, rows, is_cut, paler(look::ON_MAP));
+                laid.filter(|laid| laid.is_at_words == at_words)
+            };
+            let more = more.as_ref().map(|(more, colour)| (more, *colour));
+            match how {
+                Said::Alone(rows, is_cut) => Some(vec![(0.0, of_name(size, rows, is_cut)?)]),
+                Said::Below(rows, is_cut, of_more) => {
+                    let mut all = of_name(size, rows, is_cut)?;
+                    if let Some((more, colour)) = more {
+                        let more = laid(ui, more, size, width, of_more, false, colour)?;
+                        all.rows
+                            .extend(Some(more).filter(|it| it.is_at_words)?.rows);
+                    }
+                    Some(vec![(0.0, all)])
+                }
+                Said::Behind => {
+                    let (more, colour) = more?;
+                    let name = of_name(size, 1, false)?;
+                    let begins = name.size().x + BEFORE_MORE;
+                    let more = laid(ui, more, size, width - begins, 1, false, colour)?;
+                    Some(vec![(0.0, name), (begins, more)])
+                }
+            }
+        };
+        // In smaller letters rather than with a word broken.
+        let tries = SAID.into_iter().flat_map(|how| {
+            let of = move |at_words| SIZES.map(|size| (how, at_words, size));
+            [true, false].into_iter().flat_map(of)
+        });
+        for (how, at_words, size) in tries {
+            let Some(parts) = laid_out(how, at_words, size) else {
+                continue;
+            };
+            let placed = parts.into_iter().map(|(right, part)| {
+                let size = part.size();
+                let left = pos2(min.x + right, (min.y + max.y - size.y) / 2.0);
+                (part, Rect::from_min_size(left, size))
+            });
+            let placed: Vec<_> = placed.collect();
+            let all = placed.iter().fold(Rect::NOTHING, |all, (_, it)| all | *it);
+            if all.height() <= max.y - min.y && room.is_free(all) {
+                room.taken.push(all);
+                let pieces = placed.into_iter().flat_map(|(part, at)| texts(part, at));
+                return pieces.collect();
+            }
+        }
+        vec![]
+    }
+
     /// What a thing is called on the map.
     fn text(&self, of: Of<'_>) -> String {
         match of {
@@ -477,8 +563,9 @@ fn laid(
     let scale = size / SIZES[0];
     let (width, end) = (width / scale, signs.end);
     let all = &signs.all;
-    let both = [true, false].map(|at_words| rows(all, width, at_words));
-    let mut rows = both.into_iter().flatten().find(|rows| rows.len() <= most);
+    let both = [true, false].into_iter();
+    let mut both = both.filter_map(|at_words| rows(all, width, at_words, most));
+    let mut rows = both.next();
     let mut goes_on = signs.goes_on;
     if let Some(last) = rows.as_ref().and_then(|rows| rows.last())
         && goes_on
@@ -541,10 +628,14 @@ fn length(signs: &[Sign]) -> f32 {
     signs.iter().map(|sign| sign.width).sum()
 }
 
-/// On which rows the signs come, all of them. None if one alone is wider than a row.
-fn rows(signs: &[Sign], width: f32, at_words: bool) -> Option<Vec<Range<usize>>> {
+/// On which rows the signs come, all of them. None if they need more than so many, or if one alone
+/// is wider than a row.
+fn rows(signs: &[Sign], width: f32, at_words: bool, most: usize) -> Option<Vec<Range<usize>>> {
+    // Of a long name no more is laid out than it takes to know that.
+    let rows = rows_of(signs, width, at_words, most);
+    let ends = rows.last().map_or(0, |last| last.end);
     let is_too_wide = signs.iter().any(|sign| sign.width > width);
-    (!is_too_wide).then(|| rows_of(signs, width, at_words, usize::MAX))
+    (ends == signs.len() && !is_too_wide).then_some(rows)
 }
 
 /// The first so many of these rows, each as full as it can be. If it is to end at a word it does
@@ -603,6 +694,17 @@ fn texts(laid: Laid, place: Rect) -> Vec<Piece> {
         Piece::Text { at, job }
     };
     rows.map(row).collect()
+}
+
+/// How what a band is for stands beside what else there is to say of it.
+#[derive(Debug, Clone, Copy)]
+enum Said {
+    /// Above it, on so many rows and cut or not, with that on so many rows.
+    Below(usize, bool, usize),
+    /// Before it on one row.
+    Behind,
+    /// Without it.
+    Alone(usize, bool),
 }
 
 /// What is left of the pane for names.

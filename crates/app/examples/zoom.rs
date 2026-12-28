@@ -22,8 +22,8 @@
 //! middle of the pane, so that a part there has its lines and its name. MADE_UP puts others in
 //! their place, as large as somebody could make them: `inputs` has 65,600 that go in, `steps` has
 //! 2,000 steps and `lines` one step in the middle that uses 100,000 inputs. `names` has 2,000 steps
-//! with names of 1,000 letters, and `within` has all but one of them in the first, a loop, and looks
-//! at its floor. `apart` has 2,000 steps with such names and 100,000 lines in each of two versions,
+//! with names of 1,000 letters, `within` has all but one of them in the first, a loop, and looks at its
+//! floor, and `ways` has them in eight ways of a decision, whose answers are as long. `apart` has 2,000 steps with such names and 100,000 lines in each of two versions,
 //! which have no step in common.
 
 use std::collections::BTreeSet;
@@ -36,7 +36,7 @@ use app::look;
 use app::zoom::{Camera, ReadInside, Zoom};
 use core_rules::inside::{
     CodeText, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideParts, Sides, Source,
-    Symbol, compare, place_inside,
+    Symbol, Way, compare, place_inside,
 };
 use core_rules::model::LineRange;
 use core_rules::walk::InnerPath;
@@ -56,6 +56,8 @@ const FRAMES: usize = 500;
 const FIRST: usize = 20;
 /// In how many frames a moving camera goes one way.
 const WAY: usize = 60;
+/// As many ways of a decision as have a band of their own.
+const WAYS: usize = 8;
 
 fn main() -> Result<(), String> {
     let arguments: Vec<_> = env::args().skip(1).collect();
@@ -203,10 +205,10 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
         "inputs" => (65_600, 3, 0),
         "steps" => (0, 2_000, 0),
         "lines" => (100_000, 3, 100_000),
-        "names" | "within" => (0, 2_000, 0),
+        "names" | "within" | "ways" => (0, 2_000, 0),
         "apart" => (50, 2_000, 50),
         _ => {
-            let all = "inputs, steps, lines, names, within or apart for MADE_UP";
+            let all = "inputs, steps, lines, names, within, ways or apart for MADE_UP";
             return Err(missing(&[all]));
         }
     };
@@ -218,7 +220,7 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
     let lines = LineRange::new(1, 1).map_err(text)?;
     // They differ, so that egui can't keep one picture of the letters for all.
     let name = |number: u32| match which {
-        "names" | "within" | "apart" => format!("{number}{}", "::repeat".repeat(125)),
+        "names" | "within" | "ways" | "apart" => format!("{number}{}", "::repeat".repeat(125)),
         _ => format!("std::iter::repeat_{number}"),
     };
     let step = |number: u32| {
@@ -240,13 +242,28 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
         })
     };
     // A step counts before those in it.
-    let steps = if which == "within" {
+    let steps = if matches!(which, "within" | "ways") {
         let around = step(1).into_iter();
-        let inside: Vec<_> = (2..=steps).filter_map(step).collect();
+        let mut inside: Vec<_> = (2..=steps).filter_map(step).collect();
+        let mut ways = vec![];
+        if which == "ways" {
+            let on_each = inside.len().div_ceil(WAYS);
+            ways.extend(inside.chunks(on_each).map(|steps| Way {
+                answer: steps[0].name.clone(),
+                leaves: true,
+                steps: steps.to_vec(),
+            }));
+            inside.clear();
+        }
         around
             .map(|around| InnerStep {
-                symbol: Symbol::Hexagon(Each::Loop),
+                symbol: if ways.is_empty() {
+                    Symbol::Hexagon(Each::Loop)
+                } else {
+                    Symbol::Diamond
+                },
                 inside: inside.clone(),
+                ways: ways.clone(),
                 ..around
             })
             .collect()
