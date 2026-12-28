@@ -13,7 +13,7 @@ paths:
   - "crates/app/examples/**"
   - "crates/app/tests/**"
 depends_on: [APP-0025, SVC-0009]
-decisions: [D-11, D-28, D-80, D-119, D-120, D-121, D-122, D-136, D-137, D-138, D-161]
+decisions: [D-11, D-28, D-80, D-119, D-120, D-121, D-122, D-136, D-137, D-138, D-161, D-171]
 blocked_by_oq: []
 acceptance:
   - "claims_for_routed of #565, from an answer written by hand, is drawn on one floor with its sheets, its diamond, its funnel and its cubes, and with the arrows of D-138 between them; the image is compared with the stored one"
