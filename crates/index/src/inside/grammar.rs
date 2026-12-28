@@ -165,7 +165,7 @@ pub(super) enum Form<'t> {
         leap: Leap<Node<'t>>,
         value: Option<Node<'t>>,
     },
-    /// Throws a value. The `new` that it starts with only wraps.
+    /// Throws a value, and the code goes on nowhere. The `new` that it starts with only wraps.
     Throw(Node<'t>),
     /// A diamond with its ways.
     Decide {
@@ -179,7 +179,9 @@ pub(super) enum Form<'t> {
         apart: Vec<Node<'t>>,
         /// The patterns with the names that are known ahead in all of its ways.
         names: Vec<Node<'t>>,
+        /// In the order in which they stand.
         ways: Vec<WayNode<'t>>,
+        kind: DecideKind,
     },
     /// Only this part of it, read as if the rest weren't there.
     Only(Node<'t>),
@@ -206,9 +208,12 @@ pub(super) enum Form<'t> {
         /// What is there already and gets a value from it in each round.
         assigns: Option<Node<'t>>,
         body: Option<Node<'t>>,
-        label: Option<Node<'t>>,
-        /// Whether only a `break` leaves it.
-        is_endless: bool,
+        /// What belongs to it and runs in each round behind the body, also after a `continue`.
+        behind: Vec<Node<'t>>,
+        /// What gets a value in that.
+        assigns_behind: Vec<Node<'t>>,
+        labels: Vec<Node<'t>>,
+        ends: LoopEnd,
     },
     /// A chain, or a value with something around it that doesn't end one.
     Chain,
@@ -236,13 +241,34 @@ pub(super) enum Leap<L> {
     Continue(Option<L>),
     /// Behind the closure, or what is like one, or the Function.
     Return,
+    /// Nowhere.
+    Throw,
+}
+
+/// How the ways of a decision follow each other.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum DecideKind {
+    /// One of them runs.
+    One,
+    /// A `switch`: each runs on into the next, and a `break` leaves it. Without a `default` it may
+    /// be that none runs.
+    Switch { has_default: bool },
+}
+
+/// Where a loop is left if no jump leaves it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum LoopEnd {
+    /// Behind its header.
+    BeforeBody,
+    /// Behind what stands behind its body.
+    BehindBody,
+    Never,
 }
 
 /// A block that can be left.
-#[derive(Clone, Copy)]
 pub(super) enum BlockKind<'t> {
-    /// By a `break` with this label.
-    Labelled(Node<'t>),
+    /// By a `break` with one of these labels.
+    Labelled(Vec<Node<'t>>),
     /// By a `return`, as an `async` block.
     LikeAClosure,
 }

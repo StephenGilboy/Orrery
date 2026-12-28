@@ -2824,6 +2824,16 @@ mod what_a_step_uses {
         check("new (f(a))(b);", &["new (f(a)): a, b"]);
         check("new a[f(c)](b);", &["new a[f(c)]: a, b, c"]);
         check("new (f((a) => a))(b);", &["new (f((a) => a)): b"]);
+        check("new (c as b.C)(a);", &["new (c as b.C): a, c"]);
+        check(
+            "new (c satisfies b.C)(a);",
+            &["new (c satisfies b.C): a, c"],
+        );
+        check("new (f<b.C>(a))(c);", &["new (f(a)): a, c"]);
+        check(
+            "new (class extends a {})(b);",
+            &["new (class extends a {}): b"],
+        );
     }
 
     #[test]
@@ -3358,6 +3368,242 @@ mod what_a_step_uses {
         check("const x = f<A, B>(a)!; g(x!);", &["f: a", "g: f"]);
     }
 
+    /// `h` uses these behind this body, in a Function where `x` leads to `z` before it.
+    #[track_caller]
+    fn behind(body: &str, expected: &str) {
+        let expected = format!("h: {expected}");
+        last(&format!("let x = z(1); {body} h(x);"), expected.trim_end());
+    }
+
+    #[test]
+    fn a_jump_takes_what_a_name_has_to_where_the_code_goes_on() {
+        // Out of the Function, or of the closure.
+        behind("if (a) { x = f(1); return; }", "z");
+        behind("if (a) { x = f(1); return g(x); } else { x = p(1); }", "p");
+        behind("if (a) { x = f(1); throw x; }", "z");
+        behind("if (a) { x = f(1); throw new E(x); }", "z");
+        behind(
+            "a(() => { if (b) { x = f(1); return; } x = g(1); });",
+            "z, f, g",
+        );
+        behind("a(() => { x = f(1); throw b; });", "z");
+        behind("a(() => { if (b) { x = f(1); throw b; } });", "z");
+        // Out of a loop, or to its start.
+        behind("for (;;) { x = f(1); if (a) break; x = g(1); }", "f");
+        behind("for (;;) { if (a) break; x = g(1); }", "z, g");
+        behind(
+            "while (a) { x = f(1); if (b) continue; x = g(1); }",
+            "z, f, g",
+        );
+        behind("while (a) { x = f(1); if (b) return; x = g(1); }", "z, g");
+        behind("while (a) { x = f(1); if (b) throw 1; x = g(1); }", "z, g");
+        behind(
+            "for (;;) { x = f(1); for (const y of xs) { if (y) break; } x = g(x); if (a) break; }",
+            "g",
+        );
+        behind(
+            "for (const y of xs) { x = f(1); if (y) break; x = g(1); }",
+            "z, f, g",
+        );
+        // One in a closure leaves nothing outside.
+        behind(
+            "for (;;) { if (a) break; xs.map(() => { break; }); x = f(1); }",
+            "z, f",
+        );
+    }
+
+    #[test]
+    fn a_jump_with_a_label_goes_where_that_stands() {
+        behind(
+            "o: for (;;) { for (const y of xs) { x = f(1); if (y) break o; x = g(1); } x = p(1); }",
+            "f",
+        );
+        behind(
+            "o: while (a) { for (const y of xs) { x = f(1); if (y) continue o; x = g(1); } x = p(1); }",
+            "z, f, p",
+        );
+        behind("o: { x = f(1); if (a) break o; x = g(1); }", "f, g");
+        behind(
+            "o: if (a) { x = f(1); if (b) break o; x = g(1); }",
+            "z, f, g",
+        );
+        behind("o: { for (;;) { x = f(1); break o; } }", "f");
+        // Both of two, and the nearer of two that are the same.
+        for label in ["o", "p"] {
+            behind(
+                &format!(
+                    "o: p: for (;;) {{ for (;;) {{ x = f(1); if (a) break {label}; x = g(1); }} }}"
+                ),
+                "f",
+            );
+            behind(
+                &format!(
+                    "o: p: while (a) {{ for (;;) {{ x = f(1); if (b) continue {label}; x = g(1); }} }}"
+                ),
+                "z, f",
+            );
+            behind(
+                &format!("o: p: {{ x = f(1); if (a) break {label}; x = g(1); }}"),
+                "f, g",
+            );
+        }
+        behind("o: { o: { x = f(1); break o; } x = g(1); }", "g");
+        behind(
+            "o: switch (a) { default: for (;;) { x = f(1); break o; } }",
+            "f",
+        );
+    }
+
+    #[test]
+    fn a_loop_can_be_left_only_where_it_asks() {
+        for start in [
+            "for (;;)",
+            "for (;; b)",
+            "for (let i = 1; ; )",
+            "while (true)",
+        ] {
+            behind(&format!("{start} {{ x = f(1); if (a) break; }}"), "f");
+        }
+        behind(
+            "do { x = f(1); if (a) break; x = g(1); } while (true);",
+            "f",
+        );
+        behind(
+            "do { x = f(1); if (a) break; x = g(1); } while ((true));",
+            "f",
+        );
+        behind("do { x = f(1); } while (a);", "f");
+        behind(
+            "do { x = f(1); if (a) continue; x = g(1); } while (b);",
+            "f, g",
+        );
+        behind(
+            "do { x = f(1); if (a) break; x = g(1); } while (b);",
+            "f, g",
+        );
+        behind("while (a) { x = f(1); }", "z, f");
+        behind("while (!true) { x = f(1); }", "z, f");
+        behind("for (; a; ) { x = f(1); }", "z, f");
+        behind(
+            "for (;;) { if (a) { x = f(1); break; } if (b) { x = g(1); break; } }",
+            "f, g",
+        );
+    }
+
+    #[test]
+    fn what_stands_behind_the_body_of_a_loop_runs_after_it() {
+        // Also after a `continue`, but not after a `break`.
+        behind(
+            "for (; a; x = f(1)) { x = g(1); }",
+            "z, for (; a; x = f(1))",
+        );
+        behind(
+            "for (; a; x = b) { x = f(1); if (c) continue; x = g(1); }",
+            "z, for (; a; x = b)",
+        );
+        behind(
+            "o: for (; a; x = b) { for (;;) { x = f(1); if (c) continue o; } }",
+            "z, for (; a; x = b)",
+        );
+        behind(
+            "for (;; x = b) { x = f(1); if (a) continue; x = g(1); if (c) break; }",
+            "g",
+        );
+        check(
+            "let x = z(1); for (; a; h(x)) { x = f(1); if (b) continue; x = g(1); }",
+            &["z:", "for (; a; h(x)): a", "f:", "b: b", "g:"],
+        );
+        check(
+            "let x = z(1); for (; a; xs.map(x)) { x = f(1); }",
+            &["z:", "map: xs", "for (; a; xs.map(x)): a, map", "f:"],
+        );
+        check(
+            "let x; do { x = f(1); } while (xs.some((v) => same(v, x))); h(x);",
+            &[
+                "some: xs",
+                "same: some",
+                "do … while (xs.some((v) => same(v, x))): some",
+                "f:",
+                "h: f",
+            ],
+        );
+        // What gets a value there leads to the loop in the body, and to what was before.
+        let loops = "for (let i = f(b); a; i = g(i))";
+        check(
+            &format!("{loops} {{ p(i); }}"),
+            &[&format!("{loops}: a, b"), &format!("p: {loops}")],
+        );
+        check(
+            "let i = f(1); for (; a; i++) { p(i); }",
+            &["f:", "for (; a; i++): a, f", "p: f, for (; a; i++)"],
+        );
+        check(
+            "let i = f(1); for (; a; [i, c.d] = b, c = 1) { p(i); q(c); } p(i, c);",
+            &[
+                "f:",
+                "for (; a; [i, c.d] = b, c = 1): a, b",
+                "p: f, for (; a; [i, c.d] = b, c = 1)",
+                "q: c, for (; a; [i, c.d] = b, c = 1)",
+                "p: c, f, for (; a; [i, c.d] = b, c = 1)",
+            ],
+        );
+        check(
+            "let m; do { p(m); } while ((m = f(a)) !== b); q(m);",
+            &[
+                "do … while ((m = f(a)) !== b): a, b",
+                "p: do … while ((m = f(a)) !== b)",
+                "q: do … while ((m = f(a)) !== b)",
+            ],
+        );
+        // One in a closure there says nothing ahead.
+        check(
+            "let m = f(1); do { p(m); } while (b(() => { m = 1; }));",
+            &["f:", "do … while (b(() => { m = 1; })): b", "p: f", "m =:"],
+        );
+    }
+
+    #[test]
+    fn a_case_starts_with_what_was_there_and_with_what_runs_on_into_it() {
+        behind("switch (a) { case 1: x = f(1); }", "z, f");
+        behind("switch (a) { default: x = f(1); }", "f");
+        behind(
+            "switch (a) { case 1: x = f(1); break; default: x = g(1); }",
+            "f, g",
+        );
+        behind("switch (a) { case 1: x = f(1); default: x = g(1); }", "g");
+        behind("switch (a) { default: x = f(1); case 1: b(1); }", "z, f");
+        behind("switch (a) { case 1: x = f(1); return; default: }", "z");
+        behind("switch (a) { case 1: x = f(1); break; case 2: }", "z, f");
+        check(
+            "let x = z(1); switch (a) { case 1: x = f(1); case 2: g(x); case 3: x = p(x); break; \
+             case 4: q(x); }",
+            &["z:", "a: a", "f:", "g: z, f", "p: z, f", "q: z"],
+        );
+        check(
+            "let x = z(1); switch (a) { case 1: x = f(1); case 2: if (b) { x = p(1); break; } \
+             case 3: q(x); } h(x);",
+            &["z:", "a: a", "f:", "b: b", "p:", "q: z, f", "h: z, f, p"],
+        );
+        // Its `break` leaves no loop, and a `continue` in it does.
+        behind(
+            "for (;;) { switch (a) { case 1: x = f(1); break; default: x = g(1); } if (b) break; x = p(1); }",
+            "f, g",
+        );
+        behind(
+            "while (a) { switch (b) { case 1: x = f(1); continue; default: x = g(1); } x = p(1); }",
+            "z, f, p",
+        );
+        behind(
+            "for (;;) { switch (a) { case 1: for (;;) { break; } x = f(1); } break; }",
+            "z, f",
+        );
+        // A name of the block is the same in each `case`.
+        check(
+            "switch (a) { case 1: let y = f(1); case 2: g(y); break; case 3: y = p(1); g(y); }",
+            &["a: a", "f:", "g: f", "p:", "g: p"],
+        );
+    }
+
     /// A Function made up at random, and what its steps use when it is run in every way it can. It
     /// goes by the rules alone and shares nothing with the code.
     mod made_up {
@@ -3383,12 +3629,36 @@ mod what_a_step_uses {
             Block(Vec<Does>),
             /// `if (…) { … } else { … }`
             If(Asks, Vec<Does>, Vec<Does>),
-            /// `while (…) { … }`
-            While(Asks, Vec<Does>),
+            /// `while (…) { … }`, or with `true`.
+            While(Option<Asks>, Vec<Does>),
+            /// `do { … } while (…);`, or with `true`.
+            Do(Option<Asks>, Vec<Does>),
             /// `for (const a of [b, 1]) { … }`
             Of(usize, Option<Word>, char, char, Vec<Does>),
-            /// `for (let a = [b]; …; ) { … }`
-            For(Word, char, char, Asks, Vec<Does>),
+            /// `for (let a = [b, 1]; …; …) { … }`
+            For(usize, Word, char, char, [Option<Asks>; 2], Vec<Does>),
+            /// `switch ([a, 1]) { case 0: … }`, and which one is the `default`.
+            Switch(usize, char, Option<usize>, Vec<Vec<Does>>),
+            /// `p: { … }` or another statement.
+            Labelled(char, Box<Does>),
+            Leave(Jump),
+        }
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Jump {
+            Break(Option<char>),
+            Continue(Option<char>),
+            Return,
+            Throw,
+        }
+
+        /// What a jump can leave.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Leaves {
+            Loop,
+            Switch,
+            Block,
+            Closure,
         }
 
         /// The word that a name is declared with.
@@ -3437,18 +3707,49 @@ mod what_a_step_uses {
                 (name(), names()).prop_map(|(name, of)| Does::Assign(0, name, of)),
                 (name(), names()).prop_map(|(name, of)| Does::Ask(0, name, of)),
             ];
+            let label = || prop::option::of(prop::sample::select(vec!['p', 'q']));
+            let jump = move || {
+                prop_oneof![
+                    label().prop_map(Jump::Break),
+                    label().prop_map(Jump::Break),
+                    label().prop_map(Jump::Continue),
+                    Just(Jump::Return),
+                    Just(Jump::Throw),
+                ]
+            };
             let one = leaf.prop_recursive(5, 30, 5, move |inner| {
                 let some = || prop::collection::vec(inner.clone(), 0..5);
+                let may_leave = (some(), prop::option::of(jump())).prop_map(|(mut all, jump)| {
+                    all.extend(jump.map(Does::Leave));
+                    all
+                });
+                let cases = prop::collection::vec(may_leave, 1..4);
+                let may_ask = move || prop::option::of(asks());
+                let can_be_left = prop_oneof![
+                    (may_ask(), some()).prop_map(|(it, all)| Does::While(it, all)),
+                    (may_ask(), some()).prop_map(|(it, all)| Does::Do(it, all)),
+                    (word(), name(), name(), [may_ask(), may_ask()], some()).prop_map(
+                        |(word, it, of, asks, all)| Does::For(0, word, it, of, asks, all)
+                    ),
+                    (name(), prop::option::of(0..4_usize), cases)
+                        .prop_map(|(of, other, all)| Does::Switch(0, of, other, all)),
+                    some().prop_map(Does::Block),
+                ]
+                .boxed();
                 prop_oneof![
+                    can_be_left.clone(),
+                    (prop::sample::select(vec!['p', 'q']), can_be_left)
+                        .prop_map(|(label, it)| Does::Labelled(label, Box::new(it))),
+                    (asks(), some(), jump()).prop_map(|(asks, mut yes, jump)| {
+                        yes.push(Does::Leave(jump));
+                        Does::If(asks, yes, vec![])
+                    }),
                     some().prop_map(Does::Block),
                     (name(), name(), some())
                         .prop_map(|(it, of, all)| Does::Closure(0, it, of, all)),
                     (asks(), some(), some()).prop_map(|(asks, yes, no)| Does::If(asks, yes, no)),
-                    (asks(), some()).prop_map(|(asks, all)| Does::While(asks, all)),
                     (prop::option::of(word()), name(), name(), some())
                         .prop_map(|(word, it, of, all)| Does::Of(0, word, it, of, all)),
-                    (word(), name(), name(), asks(), some())
-                        .prop_map(|(word, it, of, asks, all)| Does::For(word, it, of, asks, all)),
                 ]
             });
             prop::collection::vec(one, 1..8)
@@ -3460,6 +3761,9 @@ mod what_a_step_uses {
             code: String,
             count: usize,
             loops: usize,
+            /// What a jump can leave in the closure where the writing stands, and its label.
+            around: Vec<(Option<char>, Leaves)>,
+            label: Option<char>,
         }
 
         fn list(of: &[char]) -> String {
@@ -3473,20 +3777,46 @@ mod what_a_step_uses {
                 self.code += end;
             }
 
-            fn body(&mut self, all: &mut [Does]) {
+            fn body(&mut self, all: &mut [Does], end: &str) {
                 self.loops += 1;
-                self.all(all, "}\n");
+                self.within(Leaves::Loop, |writer| writer.all(all, end));
                 self.loops -= 1;
             }
 
+            /// The label that was just written belongs to this, if any.
+            fn within(&mut self, leaves: Leaves, write: impl FnOnce(&mut Self)) {
+                let label = self.label.take();
+                self.around.push((label, leaves));
+                write(self);
+                self.around.pop();
+            }
+
+            /// The same jump, or a `return` if it has nothing to go to.
+            fn jump(&self, jump: Jump) -> Jump {
+                let mut around = self.around.iter().rev();
+                let mut nearest = |label| around.find(|(own, _)| *own == label).map(|it| it.1);
+                let is_there = match jump {
+                    Jump::Break(None) => around.any(|(_, leaves)| *leaves != Leaves::Block),
+                    Jump::Continue(None) => around.any(|(_, leaves)| *leaves == Leaves::Loop),
+                    Jump::Break(label) => nearest(label).is_some(),
+                    Jump::Continue(label) => nearest(label) == Some(Leaves::Loop),
+                    Jump::Return | Jump::Throw => true,
+                };
+                if is_there { jump } else { Jump::Return }
+            }
+
             /// Its number stands in its first part.
-            fn asks(&mut self, asks: &mut Asks) -> String {
-                asks.step = self.count;
+            fn asks(&self, asks: &mut Asks) -> String {
+                self.asks_of(asks, self.count, &format!(", {}", self.count))
+            }
+
+            fn asks_of(&self, asks: &mut Asks, step: usize, number: &str) -> String {
+                asks.step = step;
                 let part = |(to, of): (Option<char>, char), number: &str| match to {
                     Some(to) => format!("({to} = [{of}{number}])"),
                     None => format!("[{of}{number}]"),
                 };
-                let first = part(asks.first, &format!(", {}", asks.step));
+                let first = part(asks.first, number);
                 match asks.then {
                     Some(then) => format!("{first} && {}", part(then, "")),
                     None => first,
@@ -3494,6 +3824,11 @@ mod what_a_step_uses {
             }
 
             fn write(&mut self, does: &mut Does) {
+                if let Does::Labelled(label, inner) = does {
+                    self.code += &format!("{label}: ");
+                    self.label = Some(*label);
+                    return self.write(inner);
+                }
                 self.count += 1;
                 let count = self.count;
                 match does {
@@ -3519,11 +3854,13 @@ mod what_a_step_uses {
                     Does::Closure(number, name, of, all) => {
                         *number = count;
                         self.code += &format!("s{count}({of}, ({name}) => {{\n");
+                        let around = std::mem::take(&mut self.around);
                         self.all(all, "});\n");
+                        self.around = around;
                     }
                     Does::Block(all) => {
                         self.code += "{\n";
-                        self.all(all, "}\n");
+                        self.within(Leaves::Block, |writer| writer.all(all, "}\n"));
                     }
                     Does::If(asks, yes, no) => {
                         let asks = self.asks(asks);
@@ -3532,20 +3869,59 @@ mod what_a_step_uses {
                         self.all(no, "}\n");
                     }
                     Does::While(asks, all) => {
-                        let asks = self.asks(asks);
+                        let asks = asks.as_mut().map(|asks| self.asks(asks));
+                        let asks = asks.unwrap_or("true".to_owned());
                         self.code += &format!("while ({asks}) {{\n");
-                        self.body(all);
+                        self.body(all, "}\n");
+                    }
+                    Does::Do(asks, all) => {
+                        let asks = asks.as_mut().map(|asks| self.asks(asks));
+                        let asks = asks.unwrap_or("true".to_owned());
+                        self.code += "do {\n";
+                        self.body(all, &format!("}} while ({asks});\n"));
+                    }
+                    Does::Switch(number, of, other, all) => {
+                        *number = count;
+                        self.code += &format!("switch ([{of}, {count}]) {{\n");
+                        self.within(Leaves::Switch, |writer| {
+                            for (at, all) in all.iter_mut().enumerate() {
+                                writer.code += match *other == Some(at) {
+                                    true => "default:\n",
+                                    false => "case 0:\n",
+                                };
+                                writer.all(all, "");
+                            }
+                        });
+                        self.code += "}\n";
+                    }
+                    Does::Labelled(..) => {}
+                    Does::Leave(jump) => {
+                        *jump = self.jump(*jump);
+                        let to = |label: Option<char>| label.map_or(String::new(), String::from);
+                        self.code += &match *jump {
+                            Jump::Break(label) => format!("break {};\n", to(label)),
+                            Jump::Continue(label) => format!("continue {};\n", to(label)),
+                            Jump::Return => "return;\n".to_owned(),
+                            Jump::Throw => "throw 0;\n".to_owned(),
+                        };
                     }
                     Does::Of(number, word, name, of, all) => {
                         *number = count;
                         let word = word.map_or("", Word::text);
                         self.code += &format!("for ({word} {name} of [{of}, {count}]) {{\n");
-                        self.body(all);
+                        self.body(all, "}\n");
                     }
-                    Does::For(word, name, of, asks, all) => {
-                        let (word, asks) = (word.text(), self.asks(asks));
-                        self.code += &format!("for ({word} {name} = [{of}]; {asks}; ) {{\n");
-                        self.body(all);
+                    Does::For(number, word, name, of, asks, all) => {
+                        *number = count;
+                        let [asks, behind] = asks.each_mut().map(|asks| {
+                            let asks = asks.as_mut();
+                            asks.map_or(String::new(), |it| self.asks_of(it, count, ""))
+                        });
+                        let word = word.text();
+                        self.code += &format!(
+                            "for ({word} {name} = [{of}, {count}]; {asks}; {behind}) {{\n"
+                        );
+                        self.body(all, "}\n");
                     }
                 }
             }
@@ -3568,8 +3944,31 @@ mod what_a_step_uses {
             /// Whether every loop around is in its first round. What a step uses is what it uses
             /// there.
             is_first: bool,
-            /// There are too many states.
+            /// There are too many states, or code that can't be reached.
             is_unfit: bool,
+            /// What a jump can go to, in the closure or the Function that runs.
+            around: Vec<Around>,
+            label: Option<char>,
+        }
+
+        /// The states in which jumps leave something, or start it again.
+        struct Around {
+            label: Option<char>,
+            leaves: Leaves,
+            /// How many scopes there are around it.
+            depth: usize,
+            left: States,
+            again: States,
+        }
+
+        /// What a loop does before its body or behind it.
+        enum Header<'a> {
+            /// It can be left there.
+            Asks(&'a Asks),
+            Runs(&'a Asks),
+            /// It can be left there, and asks nothing that has a name.
+            Goes,
+            Never,
         }
 
         fn read(state: &State, name: char) -> Sources {
@@ -3598,14 +3997,17 @@ mod what_a_step_uses {
                     Does::Name(Word::Var, name, _)
                     | Does::Step(_, Word::Var, name, _)
                     | Does::Of(_, Some(Word::Var), name, ..)
-                    | Does::For(Word::Var, name, ..) => {
+                    | Does::For(_, Word::Var, name, ..) => {
                         scope.entry(*name).or_default();
                     }
                     _ => {}
                 }
                 match does {
+                    Does::Labelled(_, does) => declared_by_var(std::slice::from_ref(does), scope),
+                    Does::Switch(.., all) => all.iter().for_each(|it| declared_by_var(it, scope)),
                     Does::Block(all)
                     | Does::While(_, all)
+                    | Does::Do(_, all)
                     | Does::Of(.., all)
                     | Does::For(.., all) => declared_by_var(all, scope),
                     Does::If(_, yes, no) => {
@@ -3616,6 +4018,7 @@ mod what_a_step_uses {
                     | Does::Step(..)
                     | Does::Assign(..)
                     | Does::Ask(..)
+                    | Does::Leave(_)
                     | Does::Closure(..) => {}
                 }
             }
@@ -3659,8 +4062,10 @@ mod what_a_step_uses {
                 if !self.is_first {
                     return;
                 }
-                for sources in states.iter().map(|state| read_all(state, names)) {
+                for mut sources in states.iter().map(|state| read_all(state, names)) {
                     if let Some(step) = step {
+                        // What it asks behind its body can have the values of steps in it.
+                        sources.retain(|it| it.parse().map_or(true, |it: usize| it < step));
                         let used = self.used.entry(step.to_string()).or_default();
                         used.extend(sources.iter().cloned());
                     }
@@ -3677,15 +4082,59 @@ mod what_a_step_uses {
 
             fn block(&mut self, scope: &Scope, all: &[Does], from: &States) -> States {
                 let depth = from.first().map_or(0, Vec::len);
-                let mut states = within(&within(from, scope), &declared(all));
+                let states = within(&within(from, scope), &declared(all));
+                back(self.all(all, states), depth)
+            }
+
+            fn all(&mut self, all: &[Does], mut states: States) -> States {
                 for does in all {
-                    states = self.run(does, states);
-                    self.is_unfit |= states.len() > 300;
+                    self.is_unfit |= states.is_empty() || states.len() > 300;
                     if self.is_unfit {
                         return States::new();
                     }
+                    states = self.run(does, states);
                 }
-                back(states, depth)
+                states
+            }
+
+            /// Runs this, and gives the states in which jumps leave it and start it again too.
+            fn within(
+                &mut self,
+                leaves: Leaves,
+                depth: usize,
+                run: impl FnOnce(&mut Self) -> States,
+            ) -> (States, Around) {
+                let label = self.label.take();
+                self.around.push(Around {
+                    label,
+                    leaves,
+                    depth,
+                    left: States::new(),
+                    again: States::new(),
+                });
+                let states = run(self);
+                (states, self.around.pop().unwrap())
+            }
+
+            fn jump(&mut self, jump: Jump, states: States) {
+                let is_continue = matches!(jump, Jump::Continue(_));
+                let mut around = self.around.iter_mut().rev();
+                let to = match jump {
+                    Jump::Break(None) => around.find(|it| it.leaves != Leaves::Block),
+                    Jump::Continue(None) => around.find(|it| it.leaves == Leaves::Loop),
+                    Jump::Break(label) | Jump::Continue(label) => {
+                        around.find(|it| it.label == label)
+                    }
+                    Jump::Return => around.find(|it| it.leaves == Leaves::Closure),
+                    Jump::Throw => None,
+                };
+                if let Some(to) = to {
+                    let states = back(states, to.depth);
+                    match is_continue {
+                        true => to.again.extend(states),
+                        false => to.left.extend(states),
+                    }
+                }
             }
 
             /// What is assigned in a condition is there as it was read, and behind it as the step's.
@@ -3711,23 +4160,55 @@ mod what_a_step_uses {
                 &first | &behind(then.0, &first)
             }
 
+            /// Runs a loop from these states until no new one comes.
             fn repeat(
                 &mut self,
-                states: States,
-                mut header: impl FnMut(&mut Self, &States) -> States,
+                mut states: States,
+                header: &Header<'_>,
+                behind: &Header<'_>,
                 mut body: impl FnMut(&mut Self, &States) -> States,
             ) -> States {
+                let depth = states.first().map_or(0, Vec::len);
+                // What gets a value behind the body leads to the loop in there, ahead of that.
+                let asks = match behind {
+                    Header::Asks(asks) | Header::Runs(asks) => Some(*asks),
+                    Header::Goes | Header::Never => None,
+                };
+                if let Some(asks) = asks {
+                    let names = [asks.first.0, asks.then.and_then(|it| it.0)];
+                    for name in names.into_iter().flatten() {
+                        let value = |state: &State| &read(state, name) | &to(asks.step);
+                        states = assign(&states, name, &value);
+                    }
+                }
                 let was_first = self.is_first;
+                let label = self.label.take();
                 let (mut seen, mut ends, mut next) = (States::new(), States::new(), states);
                 while !next.is_empty() && !self.is_unfit {
                     seen.extend(next.iter().cloned());
-                    let asked = header(self, &next);
-                    ends.extend(asked.iter().cloned());
-                    next = &body(self, &asked) - &seen;
+                    let asked = self.header(header, next, &mut ends);
+                    self.label = label;
+                    let (after, jumps) = self.within(Leaves::Loop, depth, |run| body(run, &asked));
+                    ends.extend(jumps.left);
+                    let after = &after | &jumps.again;
+                    // Then what stands behind the body can't be reached.
+                    self.is_unfit |= after.is_empty() && asks.is_some();
+                    next = &self.header(behind, after, &mut ends) - &seen;
                     self.is_first = false;
                 }
                 self.is_first = was_first;
                 ends
+            }
+
+            fn header(&mut self, header: &Header<'_>, states: States, ends: &mut States) -> States {
+                let asked = match header {
+                    Header::Asks(asks) | Header::Runs(asks) => self.asks(asks, &states),
+                    Header::Goes | Header::Never => states,
+                };
+                if matches!(header, Header::Asks(_) | Header::Goes) {
+                    ends.extend(asked.iter().cloned());
+                }
+                asked
             }
 
             fn run(&mut self, does: &Does, states: States) -> States {
@@ -3752,21 +4233,56 @@ mod what_a_step_uses {
                         let mut scope = Scope::new();
                         declared_by_var(all, &mut scope);
                         scope.insert(*name, to(*step));
-                        let ends = self.block(&scope, all, &states);
+                        let around = std::mem::take(&mut self.around);
+                        let run = |run: &mut Self| run.block(&scope, all, &states);
+                        let (ends, jumps) = self.within(Leaves::Closure, depth, run);
+                        self.around = around;
                         self.closures.pop();
-                        &ends | &states
+                        &(&ends | &jumps.left) | &states
                     }
-                    Does::Block(all) => self.block(&Scope::new(), all, &states),
+                    Does::Block(all) => {
+                        let run = |run: &mut Self| run.block(&Scope::new(), all, &states);
+                        let (ends, jumps) = self.within(Leaves::Block, depth, run);
+                        &ends | &jumps.left
+                    }
+                    Does::Labelled(label, does) => {
+                        self.label = Some(*label);
+                        self.run(does, states)
+                    }
+                    Does::Leave(jump) => {
+                        self.jump(*jump, states);
+                        States::new()
+                    }
+                    Does::Switch(step, of, other, all) => {
+                        self.step(Some(*step), &[*of], &states);
+                        let scopes = all.iter().flat_map(|all| declared(all));
+                        let states = within(&states, &scopes.collect());
+                        let (falls, jumps) = self.within(Leaves::Switch, depth, |run| {
+                            let none = States::new();
+                            all.iter()
+                                .fold(none, |falls, all| run.all(all, &states | &falls))
+                        });
+                        let has_default = other.is_some_and(|it| it < all.len());
+                        let none = if has_default { States::new() } else { states };
+                        &back(&falls | &none, depth) | &jumps.left
+                    }
                     Does::If(asks, yes, no) => {
                         let states = self.asks(asks, &states);
                         let none = Scope::new();
                         &self.block(&none, yes, &states) | &self.block(&none, no, &states)
                     }
-                    Does::While(asks, all) => self.repeat(
-                        states,
-                        |run, states| run.asks(asks, states),
-                        |run, states| run.block(&Scope::new(), all, states),
-                    ),
+                    Does::While(asks, all) => {
+                        let asks = asks.as_ref().map_or(Header::Never, Header::Asks);
+                        self.repeat(states, &asks, &Header::Never, |run, states| {
+                            run.block(&Scope::new(), all, states)
+                        })
+                    }
+                    Does::Do(asks, all) => {
+                        let asks = asks.as_ref().map_or(Header::Never, Header::Asks);
+                        self.repeat(states, &Header::Never, &asks, |run, states| {
+                            run.block(&Scope::new(), all, states)
+                        })
+                    }
                     Does::Of(step, word, name, of, all) => {
                         self.step(Some(*step), &[*of], &states);
                         let body = |run: &mut Self, states: &States| match word {
@@ -3778,30 +4294,21 @@ mod what_a_step_uses {
                                 run.block(&Scope::new(), all, &states)
                             }
                         };
-                        self.repeat(states, |_, states| states.clone(), body)
+                        self.repeat(states, &Header::Goes, &Header::Never, body)
                     }
-                    Does::For(word, name, of, asks, all) => {
+                    Does::For(step, word, name, of, [asks, behind], all) => {
                         let mut scope = Scope::new();
                         if *word != Word::Var {
                             scope.insert(*name, Sources::new());
                         }
                         let states = within(&states, &scope);
-                        self.step(Some(asks.step), &[*of], &states);
-                        // The condition reads it as it was read, and all else as the loop's.
-                        let read = assign(&states, *name, &|state| read(state, *of));
-                        self.asks(asks, &read);
-                        let states = assign(&states, *name, &|_| to(asks.step));
-                        let was_first = std::mem::take(&mut self.is_first);
-                        let mut is_first = was_first;
-                        let ends = self.repeat(
-                            states,
-                            |run, states| run.asks(asks, states),
-                            |run, states| {
-                                run.is_first = std::mem::take(&mut is_first);
-                                run.block(&Scope::new(), all, states)
-                            },
-                        );
-                        self.is_first = was_first;
+                        self.step(Some(*step), &[*of], &states);
+                        let states = assign(&states, *name, &|_| to(*step));
+                        let asks = asks.as_ref().map_or(Header::Never, Header::Asks);
+                        let behind = behind.as_ref().map_or(Header::Never, Header::Runs);
+                        let ends = self.repeat(states, &asks, &behind, |run, states| {
+                            run.block(&Scope::new(), all, states)
+                        });
                         back(ends, depth)
                     }
                 }

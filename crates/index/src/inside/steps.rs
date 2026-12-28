@@ -11,7 +11,8 @@ use tree_sitter::Node;
 use super::chain::{Chain, ChainCall};
 use super::flow::{FlowAt, Flows, LaterAt, Origin};
 use super::grammar::{
-    Answer, BlockKind, ClosureNode, Form, Grammar, Guard, Leap, Link, Statement, WayNode, parts,
+    Answer, BlockKind, ClosureNode, DecideKind, Form, Grammar, Guard, Leap, Link, LoopEnd,
+    Statement, WayNode, parts,
 };
 use super::hand_over::Signature;
 use super::names::{Around, Names};
@@ -172,9 +173,13 @@ pub(super) enum Task<'t> {
     Name(Node<'t>, FlowAt),
     CloseScope,
     /// From here on there is more than one path through the code.
-    OpenPart(Around, Option<Node<'t>>),
+    OpenPart(Around, Vec<Node<'t>>),
     /// One of these paths ends. The next one starts where it did.
     EndPath,
+    /// The way of a `switch` ends and runs on into the next one.
+    RunOn,
+    /// These names may lead to this too from here on.
+    MayHave(Vec<Node<'t>>, StepAt),
     /// The code may go on behind that part from here.
     MayEnd,
     /// The body of a loop ends, and starts again.
@@ -321,9 +326,14 @@ impl<'t, G: Grammar> Rule<'t, G> {
             }
             Task::Name(pattern, to) => self.bind(pattern, to),
             Task::CloseScope => self.names.close_scope(),
-            Task::OpenPart(around, label) => {
-                let label = label.map(|it| self.tokens.bytes(&it.byte_range()));
-                self.names.open(around, label);
+            Task::OpenPart(around, labels) => self.open_part(around, &labels),
+            Task::RunOn => return self.names.run_on(&mut self.flows),
+            Task::MayHave(names, step) => {
+                for name in names {
+                    let name = self.tokens.bytes(&name.byte_range());
+                    self.names
+                        .may_have(&mut self.flows, name, Origin::Step(step));
+                }
             }
             Task::EndPath => return self.names.end(&mut self.flows),
             Task::MayEnd => return self.names.may_end(&mut self.flows),
@@ -472,7 +482,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     for body in &way.body {
                         self.region(body.byte_range());
                     }
-                    let step = self.decide(None, pattern, vec![way], false, context)?;
+                    let step = self.decide(None, pattern, vec![way], None, context)?;
                     self.flows.add(self.steps[step].uses, Origin::Flow(from));
                 }
                 if let Some(value) = value {
@@ -533,7 +543,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 if let Some(answer) = when {
                     self.region(node.byte_range());
                     let way = WayNode::new(answer, false, None);
-                    let step = self.decide(None, left, vec![way], false, context)?;
+                    let step = self.decide(None, left, vec![way], None, context)?;
                     held = self.held_by(step, context);
                     text.start = left.end_byte();
                     context = context.inside(Purpose::Unused, self.steps[step].ways[0].steps);
@@ -568,7 +578,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 }
                 if when.is_some() {
                     self.tasks.push(Task::MayEnd);
-                    self.tasks.push(Task::OpenPart(Around::Ways, None));
+                    self.tasks.push(Task::OpenPart(Around::Ways, vec![]));
                 }
                 if is_value {
                     self.tasks.push(Task::Read(left, left, held));
@@ -590,7 +600,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             } if context.purpose == Purpose::Statement => {
                 self.region(node.byte_range());
                 let ways = vec![WayNode::new(answer, false, Some(right))];
-                let step = self.decide(None, asks, ways, false, context)?;
+                let step = self.decide(None, asks, ways, None, context)?;
                 self.tasks
                     .push(Task::Read(asks, asks, self.held_by(step, context)));
             }
@@ -635,6 +645,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             }
             Form::Throw(value) => {
                 let context = context.alone(Purpose::Thrown);
+                self.tasks.push(Task::Leave(Leap::Throw));
                 self.tasks.push(Task::Read(value, value, context));
             }
             Form::Decide {
@@ -644,18 +655,19 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 apart,
                 names,
                 ways,
+                kind,
             } => {
                 self.region(node.byte_range());
                 self.names.open_scope();
                 self.tasks.push(Task::CloseScope);
-                let step = self.decide(name, asks, ways, true, context)?;
+                let step = self.decide(name, asks, ways, Some(kind), context)?;
                 let held = self.held_by(step, context);
                 let from = self.flows.flow();
                 self.flow_into(held.flow, Origin::Flow(from));
                 let guards = also.into_iter().flat_map(|Guard { pattern, condition }| {
                     // It may not run.
                     [
-                        Task::OpenPart(Around::Ways, None),
+                        Task::OpenPart(Around::Ways, vec![]),
                         Task::MayEnd,
                         Task::OpenScope(pattern.into_iter().collect(), from),
                         Task::Read(condition, condition, held),
@@ -688,8 +700,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 patterns,
                 assigns,
                 body,
-                label,
-                is_endless,
+                behind,
+                assigns_behind,
+                labels,
+                ends,
             } => {
                 self.region(node.byte_range());
                 let region = self.region(header);
@@ -705,24 +719,39 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.tasks.push(Task::CloseScope);
                 self.tasks.push(Task::ClosePart);
                 self.tasks.push(Task::EndRound);
+                if ends == LoopEnd::BehindBody {
+                    self.tasks.push(Task::MayEnd);
+                }
+                let in_header = self.held_by(step, context);
+                let has_more = !behind.is_empty();
+                self.in_order(behind.into_iter().map(|it| Task::Read(it, it, in_header)));
+                if has_more {
+                    self.tasks.push(Task::ClosePart);
+                    self.tasks.push(Task::EndPath);
+                }
                 if let Some(body) = body {
                     let context = context.inside(Purpose::Unused, inside);
                     self.tasks.push(Task::CloseScope);
                     self.tasks.push(Task::Read(body, body, context));
                     self.tasks.push(Task::OpenScope(patterns, itself));
                 }
+                if has_more {
+                    self.tasks.push(Task::OpenPart(Around::Body, vec![]));
+                }
                 if let Some(assigns) = assigns {
                     let names = self.grammar.assigned(assigns);
                     self.tasks.push(Task::Give(names, itself));
                 }
-                let in_header = self.held_by(step, context);
-                if !is_endless {
+                if ends == LoopEnd::BeforeBody {
                     self.tasks.push(Task::MayEnd);
                 }
                 self.tasks.push(Task::CloseScope);
                 self.in_order(held.into_iter().map(|it| Task::Read(it, it, in_header)));
                 self.tasks.push(Task::OpenScope(vec![], itself));
-                self.tasks.push(Task::OpenPart(Around::Loop, label));
+                let names_behind = assigns_behind.into_iter();
+                let names_behind = names_behind.flat_map(|it| self.grammar.assigned(it));
+                self.tasks.push(Task::MayHave(names_behind.collect(), step));
+                self.tasks.push(Task::OpenPart(Around::Loop, labels));
                 self.in_order(first.into_iter().map(|it| Task::Read(it, it, in_header)));
                 self.tasks.push(Task::KnowAhead(names));
                 self.tasks.push(Task::OpenScope(vec![], itself));
@@ -837,7 +866,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
         }
         if may_stop {
             self.tasks.push(Task::MayEnd);
-            self.tasks.push(Task::OpenPart(Around::Ways, None));
+            self.tasks.push(Task::OpenPart(Around::Ways, vec![]));
         }
         self.tasks.push(Task::Read(left, left, of_left));
     }
@@ -857,7 +886,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
         }
         let read = parts.into_iter().enumerate().flat_map(|(place, part)| {
             let may_stop = (may_stop && place > 0)
-                .then_some([Task::OpenPart(Around::Ways, None), Task::MayEnd]);
+                .then_some([Task::OpenPart(Around::Ways, vec![]), Task::MayEnd]);
             let read = Task::Read(part, part, context);
             may_stop.into_iter().flatten().chain([read])
         });
@@ -878,7 +907,13 @@ impl<'t, G: Grammar> Rule<'t, G> {
             Leap::Break(label) => Leap::Break(label.map(text)),
             Leap::Continue(label) => Leap::Continue(label.map(text)),
             Leap::Return => Leap::Return,
+            Leap::Throw => Leap::Throw,
         }
+    }
+
+    fn open_part(&mut self, around: Around, labels: &[Node]) {
+        let labels = labels.iter().map(|it| self.tokens.bytes(&it.byte_range()));
+        self.names.open(around, labels.collect());
     }
 
     fn block(
@@ -890,12 +925,12 @@ impl<'t, G: Grammar> Rule<'t, G> {
         context: Context,
     ) {
         if let Some(around) = around {
-            let (around, label) = match around {
-                BlockKind::Labelled(label) => (Around::Block(context.flow), Some(label)),
-                BlockKind::LikeAClosure => (Around::Closure, None),
-            };
-            let label = label.map(|it| self.tokens.bytes(&it.byte_range()));
-            self.names.open(around, label);
+            match around {
+                BlockKind::Labelled(labels) => {
+                    self.open_part(Around::Block(context.flow), &labels);
+                }
+                BlockKind::LikeAClosure => self.open_part(Around::Closure, &[]),
+            }
             self.tasks.push(Task::ClosePart);
             self.tasks.push(Task::EndPath);
         }
@@ -915,14 +950,14 @@ impl<'t, G: Grammar> Rule<'t, G> {
         }));
     }
 
-    /// A diamond with its ways. What it asks comes before it and is not read here. If it isn't
-    /// complete, the code can also go on without any of these ways.
+    /// A diamond with its ways. What it asks comes before it and is not read here. Without a `kind`
+    /// it has a single way, which may not run.
     fn decide(
         &mut self,
         name: Option<&'static str>,
         asks: Node<'t>,
         ways: Vec<WayNode<'t>>,
-        is_complete: bool,
+        kind: Option<DecideKind>,
         context: Context,
     ) -> Result<StepAt, NotOpened> {
         let region = self.region(asks.byte_range());
@@ -935,10 +970,13 @@ impl<'t, G: Grammar> Rule<'t, G> {
             purpose => purpose,
         };
         self.tasks.push(Task::ClosePart);
-        if !is_complete {
+        if matches!(kind, None | Some(DecideKind::Switch { has_default: false })) {
             self.tasks.push(Task::EndPath);
         }
-        for way in ways {
+        let runs_on = matches!(kind, Some(DecideKind::Switch { .. }));
+        let last = ways.len().saturating_sub(1);
+        let mut tasks = vec![];
+        for (place, way) in ways.into_iter().enumerate() {
             let steps = self.list();
             self.steps[step].ways.push(FoundWay {
                 answer: match &way.answers[..] {
@@ -949,13 +987,22 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 steps,
             });
             let context = context.inside(purpose, steps);
-            self.tasks.push(Task::EndPath);
-            self.tasks.push(Task::CloseScope);
-            self.in_order(way.body.into_iter().map(|it| Task::Read(it, it, context)));
-            self.tasks.push(Task::KnowAhead(way.names));
-            self.tasks.push(Task::OpenScope(way.patterns, itself));
+            tasks.push(Task::OpenScope(way.patterns, itself));
+            tasks.push(Task::KnowAhead(way.names));
+            let body = way.body.into_iter();
+            tasks.extend(body.map(|it| Task::Read(it, it, context)));
+            tasks.push(Task::CloseScope);
+            tasks.push(match runs_on && place < last {
+                true => Task::RunOn,
+                false => Task::EndPath,
+            });
         }
-        self.tasks.push(Task::OpenPart(Around::Ways, None));
+        self.in_order(tasks);
+        let around = match runs_on {
+            true => Around::Switch,
+            false => Around::Ways,
+        };
+        self.tasks.push(Task::OpenPart(around, vec![]));
         Ok(step)
     }
 
@@ -1007,7 +1054,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             self.know_ahead(&closure.names);
             let read = self.flows.flow();
             self.in_closures.push(read);
-            self.names.open(Around::Closure, None);
+            self.names.open(Around::Closure, vec![]);
         }
     }
 

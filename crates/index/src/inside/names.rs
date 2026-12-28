@@ -40,6 +40,10 @@ pub(super) enum Around {
     /// A block that a `break` with its label leaves, and where the value goes that it gives.
     Block(Option<FlowAt>),
     Loop,
+    /// The body of the loop around, if that has something behind it. A `continue` ends it.
+    Body,
+    /// The ways of a `switch`, which a `break` leaves.
+    Switch,
     /// The body of a closure.
     Closure,
 }
@@ -47,7 +51,7 @@ pub(super) enum Around {
 /// Part of the code that is being read and that has more than one path through it.
 struct Part<'t> {
     around: Around,
-    label: Option<&'t [u8]>,
+    labels: Vec<&'t [u8]>,
     /// How many changes there were when it began.
     changes: usize,
     /// How many names there were. Those that came later mean nothing behind it.
@@ -61,10 +65,12 @@ struct Part<'t> {
     /// Those that leave this loop for a part around it. Each such part, by its place, and whether
     /// they start its next round.
     further: BTreeMap<(usize, bool), Paths>,
-    /// The innermost closure and the innermost loop that are open here, this part among them. A
-    /// jump finds its way with them, since looking through all parts takes time by their number.
+    /// The innermost closure and the innermost loop that are open here, this part among them, and
+    /// what a `break` leaves. A jump finds its way with them, since looking through all parts takes
+    /// time by their number.
     closure: Option<usize>,
     in_loop: Option<usize>,
+    to_leave: Option<usize>,
 }
 
 #[derive(Default)]
@@ -169,7 +175,7 @@ impl<'t> Names<'t> {
     }
 
     /// From here on there is more than one path, until [`close`](Self::close).
-    pub(super) fn open(&mut self, around: Around, label: Option<&'t [u8]>) {
+    pub(super) fn open(&mut self, around: Around, labels: Vec<&'t [u8]>) {
         let here = self.parts.len();
         let outer = self.parts.last();
         let closure = match around {
@@ -180,12 +186,16 @@ impl<'t> Names<'t> {
             Around::Loop => Some(here),
             _ => outer.and_then(|part| part.in_loop),
         };
-        if let Some(label) = label {
+        let to_leave = match around {
+            Around::Loop | Around::Switch => Some(here),
+            _ => outer.and_then(|part| part.to_leave),
+        };
+        for label in &labels {
             self.labels.entry(label).or_default().push(here);
         }
         self.parts.push(Part {
             around,
-            label,
+            labels,
             changes: self.changes.len(),
             names: self.values.len(),
             began: self.clock,
@@ -195,6 +205,7 @@ impl<'t> Names<'t> {
             further: BTreeMap::new(),
             closure,
             in_loop,
+            to_leave,
         });
     }
 
@@ -221,6 +232,37 @@ impl<'t> Names<'t> {
         Ok(())
     }
 
+    /// A way of a `switch` ends here and runs on into the next one, which is read next. That starts
+    /// with what was there before the `switch` too.
+    pub(super) fn run_on(&mut self, flows: &mut Flows) -> Result<(), NotOpened> {
+        let Some(at) = self.parts.len().checked_sub(1) else {
+            return Ok(());
+        };
+        if !self.is_reached {
+            self.go_back();
+            return Ok(());
+        }
+        let mut paths = Paths::default();
+        self.add(flows, &mut paths, at, vec![])?;
+        self.go_back();
+        paths.count += 1;
+        let began = self.parts[at].began;
+        for (bound, value) in self.joined(flows, paths, &Paths::default(), began)? {
+            self.change(bound, value);
+        }
+        Ok(())
+    }
+
+    /// The name may have this too from here on, as if it had it before.
+    pub(super) fn may_have(&mut self, flows: &mut Flows, name: &[u8], origin: Origin) {
+        if let Some(bound) = self.bound(name) {
+            let before = self.values[bound];
+            let flow = flows.flow_of(Origin::Flow(before.flow));
+            flows.add(flow, origin);
+            self.change(bound, Value { flow, ..before });
+        }
+    }
+
     /// To the start of the innermost part.
     fn go_back(&mut self) {
         let Some(part) = self.parts.last() else {
@@ -238,8 +280,10 @@ impl<'t> Names<'t> {
         let Some(part) = self.parts.pop() else {
             return Ok(());
         };
-        if let Some(open) = part.label.and_then(|label| self.labels.get_mut(label)) {
-            open.pop();
+        for label in &part.labels {
+            if let Some(open) = self.labels.get_mut(label) {
+                open.pop();
+            }
         }
         for ((to, is_round), paths) in part.further {
             let values = self.joined(flows, paths, &part.rounds, part.began)?;
@@ -266,7 +310,15 @@ impl<'t> Names<'t> {
         leap: Leap<&[u8]>,
     ) -> Result<(), NotOpened> {
         match self.target(leap).filter(|_| self.is_reached) {
-            Some(to) => self.leap(flows, to, matches!(leap, Leap::Continue(_)), vec![]),
+            Some(to) => {
+                // Behind the body of a loop there can be more that belongs to the round.
+                let is_round = matches!(leap, Leap::Continue(_));
+                let body = self.parts.get(to + 1).map(|part| part.around);
+                match is_round && body == Some(Around::Body) {
+                    true => self.leap(flows, to + 1, false, vec![]),
+                    false => self.leap(flows, to, is_round, vec![]),
+                }
+            }
             None => Ok(()),
         }
     }
@@ -276,10 +328,12 @@ impl<'t> Names<'t> {
         let here = self.parts.last()?;
         let to = match leap {
             Leap::Return => return here.closure,
+            Leap::Throw => None,
             Leap::Break(Some(label)) | Leap::Continue(Some(label)) => {
                 self.labels.get(label)?.last().copied()
             }
-            Leap::Break(None) | Leap::Continue(None) => here.in_loop,
+            Leap::Break(None) => here.to_leave,
+            Leap::Continue(None) => here.in_loop,
         };
         // No jump leaves a closure but `return`.
         to.filter(|to| Some(*to) > here.closure)
