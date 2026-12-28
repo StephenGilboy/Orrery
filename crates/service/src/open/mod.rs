@@ -16,6 +16,7 @@ use core_rules::change::functions::leave_out_unread;
 use core_rules::change::kinds::KindRules;
 use core_rules::model::{CommitId, Indexer, RepoPath, Snapshot};
 use core_rules::steps::{Steps, StepsError, steps_of};
+use core_rules::touched::{Touched, touched};
 use core_rules::world::{Opened, World, place_world};
 use git::repo::Repository;
 use store::cache::{Cache, CacheError};
@@ -41,6 +42,8 @@ pub struct OpenedPullRequest {
     pub steps: Steps,
     /// The whole System, with each group of Packages at its slot. A copy of this shares it (D-145).
     pub world: Arc<World>,
+    /// What it touched, Package by Package. Shared likewise.
+    pub touched: Arc<Touched>,
     /// The Commit it starts from. A changed File whose Functions one of the two Commits lacks has
     /// none in either, because its Steps and the map were made without them.
     pub base: Snapshot,
@@ -136,6 +139,7 @@ fn open(
             }
             Err(other) => return Err(OpenError::Steps(other)),
         };
+        let touched = touched(&base, &new, &diff, &steps)?;
         let opened = Opened {
             base: &base,
             head: &new,
@@ -151,10 +155,11 @@ fn open(
             read_in_part,
             steps,
             Arc::new(world),
+            Arc::new(touched),
             warnings,
         ))
     })?;
-    let (summary, base, new, read_in_part, steps, world, warnings) = made;
+    let (summary, base, new, read_in_part, steps, world, touched, warnings) = made;
     let core = CoreRun {
         duration,
         steps: steps.as_slice().len(),
@@ -174,6 +179,7 @@ fn open(
         summary,
         steps,
         world,
+        touched,
         base,
         head: new,
         read_in_part,
