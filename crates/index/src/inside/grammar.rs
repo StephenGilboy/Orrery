@@ -20,14 +20,20 @@ pub(super) trait Grammar {
     /// Whether the value is the object that a method is called on.
     fn is_self(&self, node: Node) -> bool;
 
-    /// Whether what a step uses is known for this language (D-172).
-    fn follows_names(&self) -> bool {
-        true
-    }
-
     /// The nodes of the names in a pattern, in any order.
     fn names_in<'t>(&self, _pattern: Node<'t>) -> Vec<Node<'t>> {
         vec![]
+    }
+
+    /// Whether a name means something in all of its scope, also above the line that gives it a value
+    /// (D-178). Then that line is like an assignment, and each scope has its names in `names`.
+    fn is_known_ahead(&self) -> bool {
+        false
+    }
+
+    /// The name that is read of what a free call calls, if any.
+    fn name_called<'t>(&self, path: Node<'t>) -> Option<Node<'t>> {
+        matches!(self.form(path), Form::Name).then_some(path)
     }
 
     /// Whether a pattern binds a name like this one. If not, it stands for something else.
@@ -99,6 +105,8 @@ pub(super) enum Form<'t> {
     Nothing,
     /// Only what its parts are.
     Parts,
+    /// The same, but only these of them.
+    These(Vec<Node<'t>>),
     /// The same, but each part runs only if the ones before it say so.
     Conditions,
     /// A name that stands for its value.
@@ -108,6 +116,8 @@ pub(super) enum Form<'t> {
     /// Its statements, and what it ends in.
     Block {
         around: Option<BlockKind<'t>>,
+        /// The patterns with the names that are known ahead in it.
+        names: Vec<Node<'t>>,
         statements: Vec<Statement<'t>>,
         end: Option<Node<'t>>,
     },
@@ -146,12 +156,7 @@ pub(super) enum Form<'t> {
     /// The call of a macro, and where its name ends.
     Macro { name: usize },
     /// A closure.
-    Closure {
-        /// The patterns of what it takes.
-        takes: Vec<Node<'t>>,
-        apart: Vec<Node<'t>>,
-        body: Option<Node<'t>>,
-    },
+    Closure(ClosureNode<'t>),
     /// Gives a value back, such as `yield`.
     GiveBack(Option<Node<'t>>),
     /// The code goes on somewhere else, and takes a value along if there is one.
@@ -171,6 +176,8 @@ pub(super) enum Form<'t> {
         also: Vec<Guard<'t>>,
         /// What is there and doesn't run, such as the patterns.
         apart: Vec<Node<'t>>,
+        /// The patterns with the names that are known ahead in all of its ways.
+        names: Vec<Node<'t>>,
         ways: Vec<WayNode<'t>>,
     },
     /// Only this part of it, read as if the rest weren't there.
@@ -185,12 +192,18 @@ pub(super) enum Form<'t> {
         header: Range<usize>,
         /// What it goes through, which is read before it.
         goes_through: Option<Node<'t>>,
-        /// What belongs to it, such as the condition.
+        /// The patterns with the names that are known ahead in its header and its body.
+        names: Vec<Node<'t>>,
+        /// What belongs to it and runs once, before the rounds.
+        first: Vec<Node<'t>>,
+        /// What belongs to it and runs in each round, such as the condition.
         held: Vec<Node<'t>>,
         /// What is there and doesn't run, such as the pattern.
         apart: Vec<Node<'t>>,
         /// The patterns whose names its body can use.
         patterns: Vec<Node<'t>>,
+        /// What is there already and gets a value from it in each round.
+        assigns: Option<Node<'t>>,
         body: Option<Node<'t>>,
         label: Option<Node<'t>>,
         /// Whether only a `break` leaves it.
@@ -198,6 +211,19 @@ pub(super) enum Form<'t> {
     },
     /// A chain, or a value with something around it that doesn't end one.
     Chain,
+}
+
+/// A closure as the grammar has it.
+pub(super) struct ClosureNode<'t> {
+    /// A word that means something of its own in it, such as `this`.
+    pub(super) own_word: Option<&'static [u8]>,
+    /// The patterns of what it takes.
+    pub(super) takes: Vec<Node<'t>>,
+    /// The patterns with the names that are known ahead in it.
+    pub(super) names: Vec<Node<'t>>,
+    /// What is there and doesn't run, such as the Types.
+    pub(super) apart: Vec<Node<'t>>,
+    pub(super) body: Option<Node<'t>>,
 }
 
 /// Where the code goes on, by the label if there is one.
@@ -239,6 +265,7 @@ impl<'t> WayNode<'t> {
         Self {
             answers: vec![Answer::Word(answer)],
             patterns: vec![],
+            names: vec![],
             leaves,
             body: body.into_iter().collect(),
         }
@@ -260,6 +287,8 @@ pub(super) struct WayNode<'t> {
     pub(super) answers: Vec<Answer<'t>>,
     /// The patterns whose names it can use.
     pub(super) patterns: Vec<Node<'t>>,
+    /// The patterns whose names lead to nothing in it.
+    pub(super) names: Vec<Node<'t>>,
     pub(super) leaves: bool,
     /// One after the other.
     pub(super) body: Vec<Node<'t>>,

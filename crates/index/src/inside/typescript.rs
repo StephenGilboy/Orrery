@@ -9,8 +9,8 @@ use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
 use super::grammar::{
-    Answer, CallNode, Callee, Form, Grammar, Guard, Link, ListCall, OnAValue, Statement, TokenKind,
-    WayNode, parts,
+    Answer, CallNode, Callee, ClosureNode, Form, Grammar, Guard, Link, ListCall, OnAValue,
+    Statement, TokenKind, WayNode, parts,
 };
 use super::hand_over::{Signature, open};
 use super::mend::mend;
@@ -135,6 +135,7 @@ impl<'a> TypeScript<'a> {
             takes,
             defaults,
             apart,
+            names: body.map(known_in_all).unwrap_or_default(),
             gives: field("return_type").and_then(written_type),
             body,
         }
@@ -206,28 +207,44 @@ impl Grammar for TypeScript<'_> {
             "function_declaration"
             | "generator_function_declaration"
             | "function_signature"
-            | "method_definition" => Form::Nothing,
+            | "method_definition"
+            | "jsx_closing_element"
+            | "jsx_namespace_name" => Form::Nothing,
+            "identifier" | "this" | "shorthand_property_identifier" => Form::Name,
             "arrow_function" | "function_expression" | "generator_function" => {
                 if self.named.contains(&Place::of(node, self.tokens)) {
                     return Form::Nothing;
                 }
-                Form::Closure {
-                    takes: vec![],
+                let taken = field("parameters").map(parts).unwrap_or_default();
+                let taken = taken
+                    .iter()
+                    .filter_map(|it| it.child_by_field_name("pattern"));
+                Form::Closure(ClosureNode {
+                    own_word: (node.kind() != "arrow_function").then_some(b"this"),
+                    takes: field("parameter").into_iter().chain(taken).collect(),
+                    names: field("body").map(known_in_all).unwrap_or_default(),
                     apart: field("parameters").into_iter().collect(),
                     body: field("body"),
+                })
+            }
+            // An expression statement has a `;`, whether one is written or not.
+            "statement_block" | "expression_statement" => {
+                let statements = parts(node);
+                Form::Block {
+                    around: None,
+                    names: known_in_block(&statements),
+                    statements: statements.into_iter().map(Statement::ended).collect(),
+                    end: None,
                 }
             }
-            "statement_block" => Form::Block {
-                around: None,
-                statements: parts(node).into_iter().map(Statement::ended).collect(),
-                end: None,
-            },
-            // It has a `;`, whether one is written or not.
-            "expression_statement" => Form::Block {
-                around: None,
-                statements: parts(node).into_iter().map(Statement::ended).collect(),
-                end: None,
-            },
+            "jsx_opening_element" | "jsx_self_closing_element" => {
+                let is_word = |name: &Node| {
+                    name.kind() == "identifier" && self.text(*name).starts_with(char::is_lowercase)
+                };
+                let word = field("name").filter(is_word);
+                let parts = parts(node).into_iter().filter(|it| Some(*it) != word);
+                Form::These(parts.collect())
+            }
             "variable_declarator" => match field("name") {
                 Some(pattern) => Form::Bind {
                     pattern,
@@ -291,7 +308,11 @@ impl Grammar for TypeScript<'_> {
                     asks: word,
                     also: vec![],
                     apart: field("parameter").into_iter().collect(),
-                    ways: vec![WayNode::new("catch", leaves(&[body], false), Some(body))],
+                    names: vec![],
+                    ways: vec![WayNode {
+                        names: field("parameter").into_iter().collect(),
+                        ..WayNode::new("catch", leaves(&[body], false), Some(body))
+                    }],
                 },
                 _ => Form::Parts,
             },
@@ -356,9 +377,47 @@ impl Grammar for TypeScript<'_> {
         matches!(without_signs(node).kind(), "this" | "super")
     }
 
-    /// Not before IDX-0007.
-    fn follows_names(&self) -> bool {
-        false
+    fn is_known_ahead(&self) -> bool {
+        true
+    }
+
+    /// The first name of a path.
+    fn name_called<'t>(&self, mut path: Node<'t>) -> Option<Node<'t>> {
+        while matches!(path.kind(), "member_expression" | "non_null_expression") {
+            path = parts(path).into_iter().next()?;
+        }
+        matches!(self.form(path), Form::Name).then_some(path)
+    }
+
+    /// Also that of a class, which has one like a Type's.
+    fn names_in<'t>(&self, pattern: Node<'t>) -> Vec<Node<'t>> {
+        let mut names = vec![];
+        let mut waiting = vec![pattern];
+        while let Some(node) = waiting.pop() {
+            match node.kind() {
+                "identifier"
+                | "this"
+                | "type_identifier"
+                | "shorthand_property_identifier_pattern" => names.push(node),
+                "pair_pattern" => waiting.extend(node.child_by_field_name("value")),
+                "assignment_pattern" | "object_assignment_pattern" => {
+                    waiting.extend(node.child_by_field_name("left"));
+                }
+                "type_assertion" => waiting.extend(parts(node).pop()),
+                "as_expression"
+                | "satisfies_expression"
+                | "non_null_expression"
+                | "parenthesized_expression"
+                | "rest_pattern" => waiting.extend(parts(node).into_iter().next()),
+                "array_pattern" | "object_pattern" => waiting.extend(parts(node)),
+                _ => {}
+            }
+        }
+        names
+    }
+
+    fn assigned<'t>(&self, left: Node<'t>) -> Vec<Node<'t>> {
+        self.names_in(left)
     }
 
     fn is_assignment_a_value(&self) -> bool {
@@ -453,6 +512,7 @@ fn decide<'t>(asks: Node<'t>, yes: Option<Node<'t>>, no: Option<Node<'t>>) -> Fo
         asks,
         also: vec![],
         apart: vec![],
+        names: vec![],
         ways: vec![way("yes", yes), way("no", no)],
     }
 }
@@ -460,7 +520,7 @@ fn decide<'t>(asks: Node<'t>, yes: Option<Node<'t>>, no: Option<Node<'t>>) -> Fo
 /// A `switch`. Without cases it is only its value. A case without statements is one way with the
 /// next.
 fn decide_by_case<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
-    let (mut also, mut ways, mut answers) = (vec![], vec![], vec![]);
+    let (mut also, mut names, mut ways, mut answers) = (vec![], vec![], vec![], vec![]);
     let mut cases = parts(body).into_iter().peekable();
     while let Some(case) = cases.next() {
         let value = case.child_by_field_name("value");
@@ -471,11 +531,13 @@ fn decide_by_case<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
         answers.push(value.map_or(Answer::Word("default"), Answer::Written));
         let statements = parts(case).into_iter().filter(|it| Some(*it) != value);
         let body: Vec<_> = statements.collect();
+        names.extend(known_in_block(&body));
         if body.is_empty() && cases.peek().is_some() {
             continue;
         }
         ways.push(WayNode {
             patterns: vec![],
+            names: vec![],
             answers: take(&mut answers),
             leaves: leaves(&body, true),
             body,
@@ -489,6 +551,7 @@ fn decide_by_case<'t>(asks: Node<'t>, body: Node<'t>) -> Form<'t> {
         asks,
         also,
         apart: vec![],
+        names,
         ways,
     }
 }
@@ -505,9 +568,12 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
             start: Some("do … while"),
             header: condition.byte_range(),
             goes_through: None,
+            names: vec![],
+            first: vec![],
             held: vec![condition],
             apart: vec![],
             patterns: vec![],
+            assigns: None,
             body,
             label: None,
             is_endless: false,
@@ -519,19 +585,115 @@ fn repeat(node: Node<'_>) -> Option<Form<'_>> {
         Some(condition) if node.kind() == "while_statement" => condition.end_byte(),
         _ => children.find(|it| it.kind() == ")")?.end_byte(),
     };
-    let held = ["initializer", "condition", "increment"].map(field);
+    let (first, left) = (field("initializer"), field("left"));
+    let kind = field("kind").map(|word| word.kind());
     Some(Form::Loop {
         name: word.start_byte()..end,
         start: None,
         header: word.end_byte()..end,
         goes_through: field("right"),
-        held: held.into_iter().flatten().collect(),
-        apart: field("left").into_iter().chain(field("value")).collect(),
-        patterns: vec![],
+        names: known_in_block(first.as_slice()),
+        first: first.into_iter().collect(),
+        held: ["condition", "increment"]
+            .into_iter()
+            .filter_map(field)
+            .collect(),
+        apart: left.into_iter().chain(field("value")).collect(),
+        patterns: left
+            .filter(|_| matches!(kind, Some("let" | "const")))
+            .into_iter()
+            .collect(),
+        assigns: left.filter(|_| matches!(kind, None | Some("var"))),
         body,
         label: None,
         is_endless: false,
     })
+}
+
+/// The patterns whose names mean something in all of a block with these statements.
+fn known_in_block<'t>(statements: &[Node<'t>]) -> Vec<Node<'t>> {
+    let mut names = vec![];
+    for statement in statements {
+        match statement.kind() {
+            "lexical_declaration" => names.extend(declared(*statement)),
+            // `using x = …` and `await using x = …`
+            "expression_statement" => {
+                let mut inner = parts(*statement).pop();
+                if let Some(awaited) = inner.filter(|it| it.kind() == "await_expression") {
+                    inner = parts(awaited).pop();
+                }
+                names.extend(inner.filter(|it| is_using(*it)).and_then(left));
+            }
+            "function_declaration"
+            | "generator_function_declaration"
+            | "class_declaration"
+            | "abstract_class_declaration"
+            | "enum_declaration" => names.extend(statement.child_by_field_name("name")),
+            _ => {}
+        }
+    }
+    names
+}
+
+/// The patterns whose names mean something in all of a Function with this body: those of each `var`
+/// in it that isn't in another Function.
+fn known_in_all(body: Node) -> Vec<Node> {
+    let mut names = vec![];
+    if body.kind() != "statement_block" {
+        return names;
+    }
+    let mut cursor = body.walk();
+    loop {
+        let node = cursor.node();
+        let is_var = |word: Node| word.kind() == "var";
+        match node.kind() {
+            "variable_declaration" => names.extend(declared(node)),
+            "for_in_statement" if node.child_by_field_name("kind").is_some_and(is_var) => {
+                names.extend(left(node));
+            }
+            _ => {}
+        }
+        if !is_of_its_own(node.kind()) && !is_type(node.kind()) && cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return names;
+            }
+        }
+    }
+}
+
+/// The patterns of a declaration.
+fn declared(declaration: Node) -> impl Iterator<Item = Node> {
+    let each = parts(declaration).into_iter();
+    each.filter_map(|it| it.child_by_field_name("name"))
+}
+
+fn left(node: Node) -> Option<Node> {
+    node.child_by_field_name("left")
+}
+
+fn is_using(node: Node) -> bool {
+    node.child(0).is_some_and(|word| word.kind() == "using")
+}
+
+/// Whether a `var` in it means nothing outside.
+fn is_of_its_own(kind: &str) -> bool {
+    has_its_own_this(kind) || kind == "arrow_function"
+}
+
+/// Whether `this` in it isn't the one outside.
+fn has_its_own_this(kind: &str) -> bool {
+    matches!(
+        kind,
+        "function_declaration"
+            | "generator_function_declaration"
+            | "function_expression"
+            | "generator_function"
+            | "method_definition"
+            | "class_body"
+    )
 }
 
 /// Whether a way with these statements ends by leaving. A `break` that ends a `case` only says
@@ -602,19 +764,10 @@ fn this_in(body: Node) -> Option<Node> {
     let mut cursor = body.walk();
     loop {
         let node = cursor.node();
-        let has_its_own = matches!(
-            node.kind(),
-            "function_declaration"
-                | "generator_function_declaration"
-                | "function_expression"
-                | "generator_function"
-                | "method_definition"
-                | "class_body"
-        );
         if node.kind() == "this" {
             return Some(node);
         }
-        if !has_its_own && !is_type(node.kind()) && cursor.goto_first_child() {
+        if !has_its_own_this(node.kind()) && !is_type(node.kind()) && cursor.goto_first_child() {
             continue;
         }
         while !cursor.goto_next_sibling() {
@@ -630,7 +783,12 @@ fn is_type(kind: &str) -> bool {
     kind.ends_with("_type")
         || matches!(
             kind,
-            "type_annotation" | "type_arguments" | "type_query" | "interface_declaration"
+            "type_annotation"
+                | "type_arguments"
+                | "type_query"
+                | "interface_declaration"
+                | "type_alias_declaration"
+                | "nested_type_identifier"
         )
 }
 

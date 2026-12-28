@@ -67,12 +67,20 @@ struct Part<'t> {
     in_loop: Option<usize>,
 }
 
+#[derive(Default)]
+struct Scope<'t> {
+    /// How many names there were when it began.
+    began: usize,
+    /// Those that it has bound so far.
+    names: Vec<&'t [u8]>,
+}
+
 /// The names of a Function while it is read from its start to its end.
 pub(super) struct Names<'t> {
     /// What each name means, the nearest one last.
     bound: HashMap<&'t [u8], Vec<Bound>>,
-    /// The names that each scope around that place has bound so far, the innermost one last.
-    scopes: Vec<Vec<&'t [u8]>>,
+    /// The scopes around that place, the innermost one last.
+    scopes: Vec<Scope<'t>>,
     /// What each has where the reading stands.
     values: Vec<Value>,
     /// What was assigned on the way there, and what was there before.
@@ -92,7 +100,7 @@ impl<'t> Names<'t> {
     pub(super) fn new() -> Self {
         Self {
             bound: HashMap::new(),
-            scopes: vec![vec![]],
+            scopes: vec![Scope::default()],
             values: vec![],
             changes: vec![],
             parts: vec![],
@@ -104,12 +112,15 @@ impl<'t> Names<'t> {
     }
 
     pub(super) fn open_scope(&mut self) {
-        self.scopes.push(vec![]);
+        self.scopes.push(Scope {
+            began: self.values.len(),
+            names: vec![],
+        });
     }
 
     /// What was bound in the innermost scope means nothing from here on.
     pub(super) fn close_scope(&mut self) {
-        for name in self.scopes.pop().unwrap_or_default() {
+        for name in self.scopes.pop().unwrap_or_default().names {
             if let Some(bound) = self.bound.get_mut(name) {
                 bound.pop();
             }
@@ -122,7 +133,15 @@ impl<'t> Names<'t> {
         self.bound.entry(name).or_default().push(self.values.len());
         self.values.push(Value { flow, since });
         if let Some(scope) = self.scopes.last_mut() {
-            scope.push(name);
+            scope.names.push(name);
+        }
+    }
+
+    /// The same, unless the innermost scope has the name already.
+    pub(super) fn bind_ahead(&mut self, name: &'t [u8], flow: FlowAt) {
+        let began = self.scopes.last().map_or(0, |scope| scope.began);
+        if self.bound(name).is_none_or(|bound| bound < began) {
+            self.bind(name, flow);
         }
     }
 

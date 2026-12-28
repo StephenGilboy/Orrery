@@ -30,6 +30,9 @@ pub(super) enum Origin {
     Later(LaterAt),
     /// All that is in another flow.
     Flow(FlowAt),
+    /// A value that a part of this step gave to a name, such as its condition. For all that is read
+    /// for the step it is what is in the flow.
+    Held(StepAt, FlowAt),
 }
 
 struct Later {
@@ -128,17 +131,18 @@ impl<'a> Finder<'a> {
                 }
                 let other = match *origin {
                     Origin::Flow(flow) => {
-                        if self.seen[flow] != self.searches {
-                            self.seen[flow] = self.searches;
-                            waiting.push(flow);
-                        }
+                        self.go_to(flow, &mut waiting);
+                        continue;
+                    }
+                    Origin::Held(holder, flow) if self.is_read_for(step, read_for, holder) => {
+                        self.go_to(flow, &mut waiting);
                         continue;
                     }
                     Origin::Input(input) => {
                         sources.insert(Source::Input(input));
                         continue;
                     }
-                    Origin::Step(other) => Some(other),
+                    Origin::Step(other) | Origin::Held(other, _) => Some(other),
                     Origin::Later(later) => self.flows.later[later].step,
                 };
                 if let Some(other) = other
@@ -153,6 +157,30 @@ impl<'a> Finder<'a> {
         }
         self.found += sources.len();
         Ok(sources)
+    }
+
+    /// This flow comes next, unless the search came through it.
+    fn go_to(&mut self, flow: FlowAt, waiting: &mut Vec<FlowAt>) {
+        if self.seen[flow] != self.searches {
+            self.seen[flow] = self.searches;
+            waiting.push(flow);
+        }
+    }
+
+    /// Whether the step is that one or is read for it.
+    fn is_read_for(&mut self, step: StepAt, mut read_for: Option<LaterAt>, other: StepAt) -> bool {
+        if step == other {
+            return true;
+        }
+        while let Some(later) = read_for {
+            self.moves += 1;
+            let later = &self.flows.later[later];
+            if later.step == Some(other) {
+                return true;
+            }
+            read_for = later.around;
+        }
+        false
     }
 
     /// Whether the other one was read before this one and still has a higher number: it is this

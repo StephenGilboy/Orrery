@@ -7,7 +7,6 @@ use core_rules::inside::{Each, NotOpened, Symbol};
 use tree_sitter::Node;
 
 use super::flow::{FlowAt, LaterAt, Origin};
-use super::grammar::Form;
 use super::grammar::{CallNode, Callee, Grammar, Link, ListCall, OnAValue};
 use super::steps::{Context, FoundWay, List, Name, Purpose, Rule, StepAt, Taker, Task};
 
@@ -275,7 +274,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
             Callee::Free(called) | Callee::Made { what: called, .. } => Some(called),
             _ => None,
         });
-        let called = called.filter(|it| matches!(self.grammar.form(*it), Form::Name));
+        let called = called.and_then(|it| self.grammar.name_called(it));
         let is_awaited = links.is_awaited;
         let tried = links.tried;
         let pieces = self.pieces(links, context.purpose);
