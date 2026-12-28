@@ -1,0 +1,124 @@
+other crates/antiphon-core antiphon-core
+other crates/antiphon-wasm antiphon-wasm
+other crates/arpeggio-core arpeggio-core
+other crates/arpeggio-wasm arpeggio-wasm
+other crates/counterpoint counterpoint
+other crates/counterpoint-wasm counterpoint-wasm
+other crates/fugue-core fugue-core
+other crates/fugue-wasm fugue-wasm
+other crates/repertoire-core repertoire-core
+other crates/repertoire-wasm repertoire-wasm
+other crates/subject-id subject-id
+package both edge/packages/backup @polyphony/backup
+file 2 code modified 4 2 edge/packages/backup/src/shell/stores.ts
+function Body 1 1 readR2
+file 7 tests modified 5 1 edge/packages/backup/test/copy.test.ts
+file 7 tests modified 3 3 edge/packages/backup/test/declarations.test.ts
+file 7 tests modified 1 1 edge/packages/backup/test/entrypoint.test.ts
+other edge/packages/a11y-testkit @polyphony/a11y-testkit
+other edge/packages/access-gate @polyphony/access-gate
+other edge/packages/antiphon @polyphony/antiphon
+other edge/packages/counterpoint @polyphony/counterpoint
+other edge/packages/fugue @polyphony/fugue
+other edge/packages/logging @polyphony/logging
+other edge/packages/repertoire @polyphony/repertoire
+other edge/packages/site-shell @polyphony/site-shell
+other edge/packages/testkit @polyphony/testkit
+other edge/packages/tonic @polyphony/tonic
+other edge/packages/wasm-runtime @polyphony/wasm-runtime
+package both edge/workers/backup @polyphony/backup-worker
+file 3 code modified 1 1 edge/workers/backup/vitest.config.ts
+file 3 code modified 2 2 edge/workers/backup/wrangler.jsonc
+file 7 tests modified 15 1 edge/workers/backup/test/night.test.ts
+package both edge/workers/fermata @polyphony/fermata
+file 4 code added 33 0 edge/workers/fermata/src/domain/safety_log/entry.ts
+function Added 4 0 safetyKey
+function Added 3 0 safetyBody
+file 4 code modified 12 0 edge/workers/fermata/src/shell/backup.ts
+file 4 code modified 6 7 edge/workers/fermata/src/shell/grants_view/authenticator.ts
+function Removed 0 4 hexId
+function Body 1 0 startEnrolment
+function Body 3 1 confirmEnrolmentRoute
+file 4 code modified 5 3 edge/workers/fermata/src/shell/grants_view/forget.ts
+function Body 1 1 forgetMe
+file 4 code modified 14 13 edge/workers/fermata/src/shell/grants_view/page.ts
+function Body 1 1 grantsPage
+function Body 2 1 grantsPage.ownerStep
+function Body 4 2 grantsPage.makeBackupSet
+function Body 5 3 grantsPage.lockdown
+function Removed 0 4 hex16
+file 4 code modified 5 0 edge/workers/fermata/src/shell/grants_view/session.ts
+function Added 4 0 hexId
+file 4 code modified 1 0 edge/workers/fermata/src/shell/oauth/log.ts
+file 4 code modified 4 1 edge/workers/fermata/src/shell/owner_grant/cron.ts
+function Body 3 1 ownerCron
+file 4 code modified 2 0 edge/workers/fermata/src/shell/owner_grant/release.ts
+function Body 1 0 ownerGrant
+file 4 code added 63 0 edge/workers/fermata/src/shell/safety_log/index.ts
+function Added 1 0 SafetyBucket.put
+function Added 1 0 SafetyBucket.list
+function Added 13 0 record
+function Added 4 0 spendFacts
+function Added 24 0 refill
+file 4 code modified 1 0 edge/workers/fermata/src/shell/storage/index.ts
+file 4 code added 34 0 edge/workers/fermata/src/shell/storage/safety_log.ts
+function Added 25 0 safetyFacts
+file 4 code modified 7 0 edge/workers/fermata/wrangler.jsonc
+file 7 tests modified 2 1 edge/workers/fermata/test/node/bundle.test.ts
+file 7 tests modified 21 0 edge/workers/fermata/test/oauth/harness.ts
+file 7 tests added 321 0 edge/workers/fermata/test/oauth/safety_log.test.ts
+package both edge/workers/motif-fugue @polyphony/motif-fugue
+file 5 code added 17 0 edge/workers/motif-fugue/src/domain/storage-keys.ts
+function Added 4 0 pageKey
+function Added 4 0 postKey
+file 5 code modified 1 1 edge/workers/motif-fugue/src/shell/backup.ts
+file 5 code modified 1 14 edge/workers/motif-fugue/src/shell/storage.ts
+function Removed 0 4 pageKey
+function Removed 0 4 postKey
+package both edge/workers/overture @polyphony/overture
+file 6 code modified 17 1 edge/workers/overture/src/domain/legal/facts.ts
+file 6 code modified 11 1 edge/workers/overture/src/domain/legal/privacy.ts
+function Body 10 0 privacySections
+file 7 tests modified 20 9 edge/workers/overture/test/domain/privacy.test.ts
+other edge/workers/cadence @polyphony/cadence
+other edge/workers/mail-capture @polyphony/mail-capture
+other edge/workers/motif-antiphon @polyphony/motif-antiphon
+other edge/workers/motif-echo @polyphony/motif-echo
+other edge/workers/motif-repertoire @polyphony/motif-repertoire
+other edge/workers/motif-tonic @polyphony/motif-tonic
+package both (root) (root)
+file 1 code modified 36 2 .github/workflows/drift.yml
+file 1 code added 44 0 development/scripts/backup/copies.mjs
+file 1 code added 97 0 development/scripts/backup/lib/copies.mjs
+file 1 code modified 6 10 development/scripts/backup/lib/recovery-keys.mjs
+file 1 code added 3 0 development/scripts/backup/started.json
+file 1 code modified 1 2 development/scripts/bootstrap/bootstrap.sh
+file 1 code modified 1 1 development/scripts/bootstrap/lib/bootstrap.mjs
+file 1 code modified 11 31 development/scripts/bootstrap/lib/recovery.mjs
+file 1 code added 11 0 development/scripts/deploy/copies.sh
+file 1 code modified 34 1 development/scripts/deploy/lib/cf-api.mjs
+file 1 code modified 2 5 development/scripts/deploy/lib/workers.mjs
+file 1 code modified 1 1 development/scripts/deploy/staging-only.json
+file 1 code modified 0 6 development/scripts/environments/parity-allowed.json
+file 1 code modified 8 7 infra/modules/storage/main.tf
+file 1 code modified 1 1 infra/roots/production/main.tf
+file 1 code modified 3 2 infra/roots/production/terraform.tfvars
+file 1 code modified 1 1 infra/roots/staging/main.tf
+file 1 code modified 3 2 infra/roots/staging/terraform.tfvars
+file 7 tests modified 1 0 development/scripts/tests/affected/cases.py
+file 7 tests modified 34 143 development/scripts/tests/bootstrap/unit/bootstrap.test.mjs
+file 7 tests modified 1 7 development/scripts/tests/bootstrap/unit/recovery-keys.test.mjs
+file 7 tests modified 5 6 development/scripts/tests/deploy/deploy.test.sh
+file 7 tests added 252 0 development/scripts/tests/deploy/unit/copies.test.mjs
+file 7 tests modified 3 3 development/scripts/tests/deploy/unit/workers.test.mjs
+file 7 tests modified 2 2 development/scripts/tests/environments/unit/backup-config.test.mjs
+file 7 tests modified 24 0 infra/modules/storage/tests/storage.tftest.hcl
+file 7 tests modified 12 0 infra/roots/production/tests/backup.tftest.hcl
+file 7 tests modified 12 0 infra/roots/staging/tests/backup.tftest.hcl
+file 8 paper modified 1 0 GLOSSARY.md
+file 8 paper modified 16 0 development/backlog/plans/OPS-0005.md
+file 8 paper modified 238 0 development/backlog/pr-notes/OPS-0005.md
+file 8 paper modified 7 37 development/runbooks/bootstrap.md
+file 8 paper modified 1 1 development/runbooks/deploy.md
+file 8 paper modified 26 7 development/runbooks/restore.md
+file 8 paper modified 1 1 development/threat-model.md
