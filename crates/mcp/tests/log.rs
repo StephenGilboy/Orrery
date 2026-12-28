@@ -120,7 +120,9 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
         calls.push(json!({"name": name, "arguments": {SECRET: SECRET}}));
         calls.push(json!({"name": SECRET, "arguments": {}}));
         let id = json!({"base": "1".repeat(40), "head": "2".repeat(40)});
-        let told = json!({"pull_request": id, "step": 1, "text": SECRET});
+        let told = json!({"pull_request": id, "step": 1, "text": SECRET,
+            "annotations": [{"side": "head", "path": SECRET, "first": 1, "last": 1,
+                "part": SECRET, "words": SECRET}]});
         calls.push(json!({"name": "set_narration", "arguments": told}));
         let path = json!({"side": "head", "path": SECRET, "name": SECRET});
         calls.push(json!({"name": "function_source", "arguments": path}));

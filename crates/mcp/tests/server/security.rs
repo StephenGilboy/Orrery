@@ -374,6 +374,61 @@ fn given_annotations_that_the_app_can_not_have_then_it_is_no_answer() {
 }
 
 #[test]
+fn given_a_refusal_for_an_annotation_that_nobody_sent_then_it_is_no_answer() {
+    run(async {
+        let one = json!({"side": "head", "path": "a.rs", "first": 1, "last": 1, "words": "w"});
+        let explain = |count: usize| {
+            json!({"pull_request": no_id(), "step": 1, "text": "x",
+                "annotations": vec![one.clone(); count]})
+        };
+        let step = json!({"step": 1});
+        for reason in [
+            "annotation_words",
+            "annotation_lines",
+            "annotation_not_in_step",
+            "annotation_part",
+            "annotation_part_not_once",
+        ] {
+            for (tool, arguments, number, is_told) in [
+                ("set_narration", explain(2), json!(1), true),
+                ("set_narration", explain(2), json!(2), true),
+                ("set_narration", explain(2), json!(3), false),
+                ("set_narration", explain(2), json!(0), false),
+                ("set_narration", explain(2), json!(null), false),
+                ("set_narration", explain(0), json!(1), false),
+                ("step", step.clone(), json!(1), false),
+            ] {
+                let refused = json!({"reason": reason, "words": ORDER, "annotation": number});
+                let told = told_by(&refused, tool, &arguments).await;
+                assert!(!told.contains(ORDER));
+                if is_told {
+                    assert!(told.contains(&format!("nnotation {number} ")), "{told}");
+                } else {
+                    assert_eq!(told, no_answer(tool), "{reason} {number}");
+                }
+            }
+        }
+        for (tool, arguments, is_told) in [
+            ("set_narration", explain(9), true),
+            ("set_narration", explain(8), false),
+            ("step", step, false),
+        ] {
+            let refused = json!({"reason": "too_many_annotations", "words": ORDER});
+            let told = told_by(&refused, tool, &arguments).await;
+            assert_eq!(told.starts_with("There are more than 8"), is_told, "{told}");
+            assert_eq!(told == no_answer(tool), !is_told, "{told}");
+        }
+    });
+}
+
+/// What a tool says if this is why the app refuses.
+async fn told_by(refused: &Value, tool: &str, arguments: &Value) -> String {
+    let line = format!("{}\n", json!({"refused": refused}));
+    let app = Impostor::new(vec![line.into_bytes()], true);
+    app.claude(PATIENCE).await.told(tool, arguments).await
+}
+
+#[test]
 fn given_a_source_with_more_or_fewer_lines_than_it_says_then_it_is_no_answer() {
     run(async {
         let most = u32::MAX;

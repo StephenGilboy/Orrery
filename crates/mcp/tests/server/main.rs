@@ -33,7 +33,7 @@ pub fn calls(of: &PullRequestId) -> [(&'static str, Value); 6] {
         ),
         (
             "set_narration",
-            json!({"pull_request": of, "step": 2, "text": "The tests."}),
+            json!({"pull_request": of, "step": 2, "text": "The tests.", "annotations": []}),
         ),
         ("move_marker", json!({"pull_request": of, "step": 2})),
     ]
@@ -76,6 +76,15 @@ fn listing_the_tools_gives_exactly_six_each_with_an_input_schema() {
         let step = json!({"type": "integer", "minimum": 1, "maximum": u32::MAX});
         let part = json!({"type": "integer", "minimum": 1, "default": 1});
         let text = json!({"type": "string"});
+        let annotation = json!({
+            "side": {"type": "string", "enum": ["base", "head"]}, "path": text,
+            "first": step, "last": step,
+            "part": {"type": "string", "minLength": 1, "maxLength": 200},
+            "words": {"type": "string", "minLength": 1, "maxLength": 300},
+        });
+        let annotation = json!({"type": "object", "properties": annotation,
+            "required": ["side", "path", "first", "last", "words"],
+            "additionalProperties": false});
         let id = json!({"type": "object", "properties": {"base": id, "head": id},
             "required": ["base", "head"], "additionalProperties": false});
         let expected = [
@@ -91,8 +100,9 @@ fn listing_the_tools_gives_exactly_six_each_with_an_input_schema() {
             (
                 "set_narration",
                 json!({"pull_request": id, "step": step,
-                    "text": {"type": "string", "minLength": 1, "maxLength": 4_000}}),
-                json!(["pull_request", "step", "text"]),
+                    "text": {"type": "string", "minLength": 1, "maxLength": 4_000},
+                    "annotations": {"type": "array", "maxItems": 8, "items": annotation}}),
+                json!(["pull_request", "step", "text", "annotations"]),
             ),
             (
                 "move_marker",
@@ -108,6 +118,13 @@ fn listing_the_tools_gives_exactly_six_each_with_an_input_schema() {
                 // The next test has the words.
                 assert!(property["description"].take().is_string());
                 property.as_object_mut().unwrap().remove("description");
+            }
+            if name == "set_narration" {
+                let item = &mut schema["properties"]["annotations"]["items"]["properties"];
+                for (_, property) in item.as_object_mut().unwrap() {
+                    let words = property.as_object_mut().unwrap().remove("description");
+                    assert!(words.unwrap().is_string());
+                }
             }
             assert_eq!(schema["properties"], properties, "{name}");
             assert_eq!(schema.get("required").unwrap_or(&Value::Null), &required);
@@ -129,28 +146,65 @@ fn listing_the_tools_gives_exactly_six_each_with_an_input_schema() {
     });
 }
 
-/// The second quote of D-126 with its line breaks: what set_narration says of itself.
+const D_126: &str =
+    include_str!("../../../../development/decisions/D-0126-an-explanation-to-remember.md");
+const D_154: &str = include_str!(
+    "../../../../development/decisions/D-0154-what-claude-is-asked-for-annotations.md"
+);
+
+/// The quotes of a decision, with their line breaks.
+fn quotes(decision: &str) -> Vec<String> {
+    let mut quotes = vec![];
+    let mut inside = false;
+    for line in decision.lines() {
+        let quoted = line.strip_prefix('>');
+        if let Some(line) = quoted {
+            if !inside {
+                quotes.push(vec![]);
+            }
+            quotes
+                .last_mut()
+                .unwrap()
+                .push(line.strip_prefix(' ').unwrap_or(line));
+        }
+        inside = quoted.is_some();
+    }
+    quotes.into_iter().map(|lines| lines.join("\n")).collect()
+}
+
+/// What set_narration says of itself: the second quote of D-126 up to `Where to look`, with the
+/// line on its length and the end that D-154 gives it.
 fn form() -> String {
-    let decision =
-        include_str!("../../../../development/decisions/D-0126-an-explanation-to-remember.md");
-    let quoted = |line: &str| line.starts_with('>');
-    let quotes = decision.lines().skip_while(|line| !quoted(line));
-    let after_first = quotes.skip_while(|line| quoted(line));
-    let second = after_first.skip_while(|line| !quoted(line));
-    let lines = second.map_while(|line| line.strip_prefix('>'));
-    let lines: Vec<_> = lines
-        .map(|line| line.strip_prefix(' ').unwrap_or(line))
-        .collect();
-    lines.join("\n")
+    let form = &quotes(D_126)[1];
+    let (start, _) = form.split_once("**Where to look**").unwrap();
+    let old = "At most 120 words, unless the user asks for more, in this form:";
+    assert_eq!(start.matches(old).count(), 1);
+    let new =
+        "At most 120 words without the annotations, unless the user asks for more, in this form:";
+    assert!(D_154.contains(&format!("becomes `{new}`")));
+    format!("{}{}", start.replace(old, new), quotes(D_154)[0])
+}
+
+/// The second cell of the row of D-154 that starts with this, without its code marks.
+fn row(start: &str) -> &'static str {
+    let mut rows = D_154.lines().filter_map(|line| line.strip_prefix("| "));
+    let row = rows.find_map(|row| row.strip_prefix(start)).unwrap();
+    let cell = row
+        .strip_prefix(" | ")
+        .and_then(|row| row.strip_suffix(" |"));
+    cell.unwrap().trim_matches('`')
 }
 
 /// A model reads them as if we had said them to it, so each change shows here.
 #[test]
 fn the_descriptions_are_these_words() {
     let form = form();
+    let annotations = quotes(D_154).remove(1);
+    assert!(annotations.starts_with("As few as show how it works, often three to six"));
     assert!(form.starts_with("Shows an explanation beside one step in Orrery, in place of "));
-    assert!(form.ends_with("everything else, links too, is shown as typed."));
-    assert_eq!(form.lines().count(), 21);
+    assert!(form.ends_with("and now wants to see it happen."));
+    assert_eq!(form.lines().count(), 20);
+    assert!(!form.contains("Where to look"));
     let part = "Which part of the answer. A long answer comes in parts: read them in order. If \
                 `pull_request` in the answer is not that of the part before, another one was opened, \
                 so start again with part 1.";
@@ -230,6 +284,7 @@ fn the_descriptions_are_these_words() {
                             file that was renamed the base has the old one."
                 }
                 "name" => "The name of the function, as step gives it.",
+                "annotations" => annotations.as_str(),
                 "text" => "The explanation in the form above, of at most 4,000 characters.",
                 "pull_request" => {
                     "`pull_request` of the answer that you read the step in. If another one \
@@ -239,6 +294,20 @@ fn the_descriptions_are_these_words() {
             };
             assert_eq!(argument["description"], words);
         }
+    }
+    let schema = &Tool::SetNarration.listed().input_schema;
+    let fields = &schema["properties"]["annotations"]["items"]["properties"];
+    for (field, start) in [
+        ("side", "`side`"),
+        ("path", "`path`"),
+        ("first", "`first`, `last`"),
+        ("last", "`first`, `last`"),
+        ("part", "`part`"),
+        ("words", "`words`"),
+    ] {
+        let words = row(start);
+        assert!(words.len() > 60, "{field}: {words}");
+        assert_eq!(fields[field]["description"], words, "{field}");
     }
 }
 
@@ -487,7 +556,7 @@ fn the_usual_limits_are_less_than_the_claude_app_waits() {
 #[test]
 fn each_reason_to_refuse_has_words_of_its_own() {
     run(async {
-        // Those for a busy app are in the test of one.
+        // Those for a busy app are in the test of one, and those for Annotations in writing.rs.
         for (reason, words) in [
             (
                 Reason::NothingOpen,
@@ -517,30 +586,6 @@ fn each_reason_to_refuse_has_words_of_its_own() {
             (
                 Reason::NarrationTooLong,
                 "The narration has more than 4,000 characters, and nothing changed. Shorten it.",
-            ),
-            (
-                Reason::TooManyAnnotations,
-                "An annotation of the narration is wrong, and nothing changed.",
-            ),
-            (
-                Reason::AnnotationWords,
-                "An annotation of the narration is wrong, and nothing changed.",
-            ),
-            (
-                Reason::AnnotationLines,
-                "An annotation of the narration is wrong, and nothing changed.",
-            ),
-            (
-                Reason::AnnotationNotInStep,
-                "An annotation of the narration is wrong, and nothing changed.",
-            ),
-            (
-                Reason::AnnotationPart,
-                "An annotation of the narration is wrong, and nothing changed.",
-            ),
-            (
-                Reason::AnnotationPartNotOnce,
-                "An annotation of the narration is wrong, and nothing changed.",
             ),
             (
                 Reason::LineTooLong,
