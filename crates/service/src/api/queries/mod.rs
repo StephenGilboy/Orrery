@@ -17,12 +17,13 @@ pub use diff::{FileDiff, FileLines, StepDiff};
 pub use error::{CommitsError, ReadError};
 pub use last_run::LastRun;
 pub use source::FunctionSource;
+pub(super) use source::bytes_of;
 pub use world::{FoundFunction, WorldAnswer};
 
 impl Service {
     /// The Pull request that is open now, and the checkout it is read from. Both are copied at
     /// once, so they belong together.
-    fn open_now(&self) -> Result<(PathBuf, PullRequestState), ReadError> {
+    pub(super) fn open_now(&self) -> Result<(PathBuf, PullRequestState), ReadError> {
         let shown = self.shown();
         let checkout = shown.repository.as_ref().map(|r| r.checkout.clone());
         let state = shown.pull_request.clone();

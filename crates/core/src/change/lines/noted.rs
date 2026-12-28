@@ -25,19 +25,13 @@ pub(super) fn place(
     lines: &[Marked<'_>],
     noted: &[Lines],
 ) -> Vec<Option<Noted>> {
-    // A deleted File has this path too, and no line in the head.
-    let path_on = |side| match side {
-        Side::Base => file.base_path(),
-        Side::Head => Some(file.path()),
-    };
-    let is_here = |one: &Lines| path_on(one.side) == Some(&one.path);
     // The same are asked for in each File of a Step, and most Files have none of them.
-    if !noted.iter().any(is_here) {
+    if !noted.iter().any(|one| one.is_of(file)) {
         return noted.iter().map(|_| None).collect();
     }
     let places = Places::of(lines);
     let placed = noted.iter().map(|one| {
-        let one = Some(one).filter(|one| is_here(one))?;
+        let one = Some(one).filter(|one| one.is_of(file))?;
         let its = places.of_lines(one)?;
         let change = lines.get(places.stands_at(its)?)?.mark.shared_change()?;
         Some(Noted {

@@ -18,6 +18,7 @@ use std::sync::Arc;
 pub use changes::{ChangeInFile, ChangedPart, changes_in};
 pub use error::LinesError;
 pub use none::{NoHunks, why_no_hunks};
+pub(crate) use runs::line_text;
 pub use runs::{CONTEXT_LINES, DiffLine, Extent, LineMark, LineRun};
 
 use crate::map::BlockId;

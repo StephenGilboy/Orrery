@@ -16,7 +16,7 @@ mod state;
 mod tour;
 mod view;
 
-pub use annotation::{Annotation, AnnotationDraft, AnnotationError, Lines};
+pub use annotation::{Annotation, AnnotationDraft, AnnotationError, Characters, Lines};
 pub use command::Command;
 pub use error::WalkError;
 pub use event::{Event, EventKind, EventSubject, EventTime, OpenedStep, OpenedSteps};
