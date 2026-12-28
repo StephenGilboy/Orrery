@@ -12,6 +12,8 @@ const FOLD: [f64; 2] = [0.8, 0.28];
 /// How round the corners of a Function's block are, as a part of its width, and of its depth, which
 /// is as long.
 const ROUND: [f64; 2] = [0.1, 0.1 / 0.6];
+/// Where a pin stands on a top, as parts of its sides, unless that is outside its outline.
+pub(super) const PIN: [f64; 2] = [0.13, 0.84];
 /// How far the sheet of what goes in or out is slanted, as a part of its width.
 const SLANT: f64 = 0.14;
 /// How much further in a funnel's foot is on each side, and how wide the rim around its opening.
@@ -72,6 +74,15 @@ pub(super) fn arrow_to(shape: Shape) -> f64 {
     match shape {
         Shape::Sheet => SLANT / 2.0,
         _ => 0.0,
+    }
+}
+
+/// Where a pin stands on a symbol's top, which is inside its outline.
+pub(super) fn foot_of_pin(shape: Shape) -> [f64; 2] {
+    match shape {
+        Shape::Diamond => [0.32, 0.72],
+        Shape::Hexagon => [0.24, 0.84],
+        _ => PIN,
     }
 }
 

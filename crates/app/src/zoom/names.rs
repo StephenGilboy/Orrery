@@ -9,6 +9,7 @@ use service::world::{Area, BlockId, File, Group, World};
 
 use super::camera::{Point, rounded};
 use super::outline;
+use super::parts::Spot;
 use super::scene::{Empty, Hit, Piece, Scene, corners_of};
 use super::things::Stands;
 use crate::look;
@@ -125,7 +126,7 @@ impl Names {
         ui: &Ui,
         pane: Rect,
         scene: &mut Scene<'_>,
-        hovered: Option<&BlockId>,
+        hovered: Option<&Spot>,
     ) -> Vec<Piece> {
         let Scene {
             named,
@@ -141,8 +142,9 @@ impl Names {
         room.taken.extend(on_top.iter().map(|(ground, _)| *ground));
         let lines = empty.iter().filter_map(|it| on_empty(ui, it, &mut room));
         let mut pieces: Vec<_> = lines.collect();
+        let is_hovered = |stands: Stands<'_>| matches!(hovered, Some(Spot::Thing(id)) if *id == stands.thing().id);
         named.sort_by_key(|it| match it.of {
-            Of::Thing(stands) if hovered == Some(&stands.thing().id) => 0,
+            Of::Thing(stands) if is_hovered(stands) => 0,
             Of::Thing(_) if it.is_changed() => 1,
             Of::Thing(_) => 2,
             Of::Area(_) => 3,
@@ -282,7 +284,7 @@ fn hit(it: &Named<'_>, place: Rect) -> Option<Hit> {
         return None;
     };
     Some(Hit {
-        of: stands.thing().id.clone(),
+        of: Spot::Thing(stands.thing().id.clone()),
         outline: corners_of(place).into(),
     })
 }

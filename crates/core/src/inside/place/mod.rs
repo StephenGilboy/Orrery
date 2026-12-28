@@ -1,7 +1,8 @@
-//! Where the steps inside a Function stand (D-122, D-137, D-161).
+//! Where the steps inside a Function stand (D-122, D-137, D-161, D-174).
 
 mod floor;
 mod lines;
+mod signs;
 
 use std::iter;
 use std::num::NonZeroU32;
@@ -17,18 +18,23 @@ pub use lines::{End, Line};
 /// How many bands a diamond's floor has at most. With more, the last says how many ways it stands
 /// for.
 const MOST_BANDS: usize = 8;
+/// How many of the things that go in have a place at most. With more, none would ever be deep
+/// enough to be seen (D-174).
+const MOST_INPUTS: usize = 500;
 
 /// An open Function with everything in its place, from both Commits together, so that nothing
 /// moves between before and after. Names and texts are in the [`ComparedInside`] it was made from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacedInside {
-    /// What goes in, in the order of the list: the first is number 1 there.
+    /// What goes in, in the order of the list: the first is number 1 there. Only the first 500 of
+    /// the list have a place.
     pub takes: Vec<Sheet>,
     /// What comes out, if its Type is written in one of the two.
     pub gives: Option<Sheet>,
     /// The steps on the Function's own floor, in the order of the list.
     pub steps: Vec<PlacedStep>,
-    /// The lines of what is used, by their end and then by their start.
+    /// The lines of what is used, by their end and then by their start. Those from what goes in
+    /// without a place aren't there.
     pub lines: Vec<Line>,
     /// Whether the two Commits differ in something that nothing on the floors shows, such as a
     /// constant that is given back.
@@ -112,7 +118,8 @@ pub enum BandKind {
 /// Gives everything inside a Function its place.
 pub fn place_inside(list: &ComparedInside) -> PlacedInside {
     let sheet = |(place, change)| Sheet { place, change };
-    let takes = floor::inputs(list.takes.len()).zip(list.takes.iter().map(Compared::change));
+    let inputs = list.takes.len().min(MOST_INPUTS);
+    let takes = floor::inputs(inputs).zip(list.takes.iter().map(Compared::change));
     let gives = floor::output().zip(list.gives.as_ref().map(Compared::change));
     let hidden = Hidden::of(list);
     let steps = on_level(
@@ -125,7 +132,7 @@ pub fn place_inside(list: &ComparedInside) -> PlacedInside {
         takes: takes.map(sheet).collect(),
         gives: gives.map(sheet),
         steps,
-        lines: hidden.lines(&list.uses),
+        lines: hidden.lines(&list.uses, inputs),
         something_else: list.something_else,
     }
 }

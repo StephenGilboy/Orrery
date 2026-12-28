@@ -202,6 +202,10 @@ How the map looks is in D-138 and D-147. These are its words (D-149).
 
 Arrows, `#7F9CC2`, lead on the floor from each step to the next one, and from the last to what comes out. An arrow to the next row is fainter. What came, went or changed has an orange outline, and what the shown version lacks is that outline alone, dashed, with a dashed opening for a funnel. If the other version's steps can't be shown, nothing is orange.
 
+A step that both versions have gets a pin without a number if something changed further in, or if it is the same and what it uses changed. The pin is there in both versions and looks like the one of the Function: filled, a ring, or grey.
+
+A line leads over the floor from what gives a value to the step that uses it, with an arrow's head, for the selected part and the one under the pointer and for no other. It is white, or orange if only the shown version has it. At most 500 are drawn, first those of the selected part.
+
 **A reader hears** a list, `Map`. First in it is where you are, which is the floor that the middle of the view is on, in the deepest thing that is more than half open. On a floor with nothing on it the line above follows, also where the eye has none for lack of room.
 
 | Where | Words |
@@ -244,10 +248,12 @@ The rules and their reasons are in D-150.
 | Drag, or two fingers | Moves the map |
 | The wheel, or a pinch | Zooms around the pointer |
 | Rest on a thing | Its whole name shows |
+| Click what stands on the floor in the Function you are in | Selects it |
+| Rest on that | The lines of what it uses, and of what uses it, show |
 
 | With the keys | |
 | --- | --- |
-| Arrows | Select the next thing that way |
+| Arrows | Select the next thing that way, or in a Function the next part |
 | Return | Goes into the selected thing |
 | Escape | Goes out |
 | Space | Folds the change of the Function that the words below the map name, or opens it. It ends no move |
@@ -255,7 +261,7 @@ The rules and their reasons are in D-150.
 | `0` | Shows the whole System |
 | `B` | Before, or after |
 
-The selected thing has a white line around it. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs around the pane, 2 inside its edge.
+The selected thing has a white line around it, and so has a selected part of a Function. While a part is selected, Return does nothing, and the other keys do what they do for its Function. The keys are the map's once you clicked it or went to it with Tab, and then a thin white line runs around the pane, 2 inside its edge.
 
 **Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. After them stands what isn't drawn in a group or a File, such as `12 files of tests and 3 other files didn't change and aren't drawn` or `1 test didn't change and isn't drawn`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
 
