@@ -1,17 +1,21 @@
 //! The notes of an explanation in the diff, each right above its lines (D-153, D-167): where each
 //! stands among the rows, and how one is drawn.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use egui::accesskit::Role;
-use egui::{Galley, Id, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, WidgetInfo, vec2};
-use service::api::queries::{FileLines, LinesPlace, Side, StepDiff};
+use egui::{
+    Galley, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
+    vec2,
+};
+use service::api::queries::{FileDiff, FileLines, LinesPlace, Side, StepDiff};
 use service::api::{Annotation, DiffLine, LineMark, Lines, Narration, NarratorName};
 use service::map::BlockId;
 
-use super::draw::{ROUND, fit};
+use super::draw::{self, Look, ROUND, fit};
 use super::letters::told;
-use super::marks::{Look, Piece};
+use super::marks::{self, Piece};
 use super::rows::{self, Item, Rows, Shown, TAB};
 use super::scroll::ROW;
 use super::{Fonts, words};
@@ -21,8 +25,14 @@ use crate::look;
 const AROUND: (f32, f32) = (5.0, 4.0);
 /// What is free inside it.
 const INSIDE: (f32, f32) = (10.0, 7.0);
-/// What is free between two texts in it.
+/// The same above and below the first line of one that is cut.
+const IN_CUT: f32 = 2.0;
+/// What is free between two texts in it, and between two buttons.
 const GAP: f32 = 4.0;
+const BETWEEN: f32 = 8.0;
+
+/// How many rows of code below the one you are at have no whole note among them.
+const FREE_OF_NOTES: usize = 12;
 
 /// Which notes are in the diff. They are those of the Narration that it was read for, so that each
 /// has a place in it: [`StepDiff::annotated`] has them in the same order.
@@ -34,8 +44,26 @@ pub(super) struct Notes {
     places: Option<Vec<LinesPlace>>,
     /// The Narration whose lines were asked for last. Its notes come with the answer.
     asked: Option<Narration>,
+    /// How old each of them is, and the newest one there is.
+    shown_since: Since,
+    asked_since: Since,
+    newest: Since,
+    /// The number of the one that you are at.
+    at: Option<usize>,
     /// Whether you put them away. They stay so until another Step comes.
     pub(super) is_off: bool,
+}
+
+/// Counts what came about the current Step, so that of two Narrations it is known which is newer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Since(u64);
+
+/// Where a button of a note leads: to the note with this number, among those that were there when
+/// it was pressed or newer ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct To {
+    pub(super) note: usize,
+    pub(super) since: Since,
 }
 
 /// The Annotations of a Narration, if there is one.
@@ -65,26 +93,55 @@ impl Notes {
     /// Takes the Narration as it is now. Gives whether its notes take the place of those that are
     /// there, which they do at once if they are at the same lines.
     pub(super) fn follow(&mut self, newest: Option<&Narration>) -> bool {
+        self.newest.0 += 1;
         if have_the_same_lines(self.asked.as_ref(), newest) {
             self.asked = newest.cloned();
+            self.asked_since = self.newest;
         }
+        if !have_the_same_lines(self.shown.as_ref(), newest) {
+            return false;
+        }
+        self.shown_since = self.newest;
         let is_other = self.shown.as_ref() != newest;
-        let is_in_place = have_the_same_lines(self.shown.as_ref(), newest);
-        if is_other && is_in_place {
+        if is_other {
             self.shown = newest.cloned();
         }
-        is_other && is_in_place
+        is_other
+    }
+
+    /// The first note of the newest explanation.
+    pub(super) fn first(&self) -> To {
+        To {
+            note: 0,
+            since: self.newest,
+        }
+    }
+
+    /// Whether the notes are there that this leads to. None if there is none with its number.
+    pub(super) fn is_there(&self, to: To) -> Option<bool> {
+        if self.shown_since < to.since {
+            return Some(false);
+        }
+        (to.note < of(self.shown.as_ref()).len()).then_some(true)
+    }
+
+    /// You are at this one now, and all of them are there. Gives whether that changes anything.
+    pub(super) fn go_to(&mut self, note: usize) -> bool {
+        let is_off = std::mem::take(&mut self.is_off);
+        self.at.replace(note) != Some(note) || is_off
     }
 
     /// The lines of this one are asked for.
     pub(super) fn ask_for(&mut self, narration: Option<&Narration>) {
         self.asked = narration.cloned();
+        self.asked_since = self.newest;
     }
 
     /// The lines that were asked for are there. Gives whether the note with this number is still
     /// at the same lines.
     pub(super) fn arrive(&mut self, note: Option<usize>) -> bool {
         let asked = self.asked.clone();
+        self.shown_since = self.asked_since;
         self.places = None;
         self.change_to(asked, note)
     }
@@ -108,6 +165,7 @@ impl Notes {
             })
         });
         self.places = Some(now.collect());
+        self.shown_since = self.newest;
         self.change_to(newest.cloned(), note)
     }
 
@@ -120,19 +178,45 @@ impl Notes {
     pub(super) fn leave(&mut self) {
         self.shown = None;
         self.places = None;
+        self.at = None;
         self.is_off = false;
+    }
+
+    /// Where each of those that are there stands.
+    fn places<'a>(&'a self, diff: &'a StepDiff) -> &'a [LinesPlace] {
+        self.places.as_deref().unwrap_or(&diff.annotated)
     }
 
     fn change_to(&mut self, narration: Option<Narration>, note: Option<usize>) -> bool {
         let before = std::mem::replace(&mut self.shown, narration);
-        let lines = |its: Option<&Narration>| {
-            let one = note.and_then(|note| of(its).get(note));
-            one.map(|one| one.lines().clone())
+        let now = self.shown.as_ref();
+        let is_same = |note: usize| {
+            let [before, now] = [before.as_ref(), now].map(|its| of(its).get(note));
+            before.map(Annotation::lines) == now.map(Annotation::lines)
         };
-        lines(before.as_ref()) == lines(self.shown.as_ref())
+        self.at = self.at.filter(|note| is_same(*note));
+        note.is_none_or(is_same)
     }
 
-    /// Puts them among the rows, in place of those that are there.
+    /// The changes that are opened to get to a note: the one that it stands under, and each that
+    /// has a changed line among its own (D-153).
+    pub(super) fn changes_of(
+        &self,
+        note: usize,
+        diff: &StepDiff,
+        is_by_change: bool,
+        changed_in: impl Fn(&Lines, usize) -> BTreeSet<BlockId>,
+    ) -> Option<(BlockId, BTreeSet<BlockId>)> {
+        let lines = of(self.shown.as_ref()).get(note)?.lines();
+        let place = self.places(diff).get(note)?;
+        let file = diff.files.get(place.file?)?;
+        let mut own = changed_in(lines, place.file?);
+        own.extend(change_of(lines, place, file, is_by_change).cloned());
+        Some((BlockId::file(&file.path), own))
+    }
+
+    /// Puts them among the rows, in place of those that are there. Gives the lines to be lit up,
+    /// with their File: those of the note you are at, if it stands among the rows.
     pub(super) fn put(
         &self,
         ui: &Ui,
@@ -141,93 +225,273 @@ impl Notes {
         shown: Shown<'_>,
         rows: &mut Rows,
         width: f32,
-    ) {
-        let places = self.places.as_ref().unwrap_or(&diff.annotated);
-        let stands = stands(self.all(), places, diff, shown, rows);
-        let put = stands.into_iter().map(|(before, note, is_shown)| {
-            let item = Item::Note { note, is_shown };
-            let its = self.lay_out(ui, fonts, note, is_shown, width);
+    ) -> Option<(usize, Lines)> {
+        let stands = stands(self.all(), self.places(diff), diff, shown, rows);
+        let own = self.at.and_then(|at| {
+            let its = stands.iter().find(|stand| stand.note == at)?;
+            let lines = self.all().get(at)?.lines();
+            Some((*its, lines))
+        });
+        let cut_until = own.map(|(stand, lines)| code_below(stand, lines, diff, rows));
+        let mut is_below = false;
+        let put = stands.into_iter().map(|stand| {
+            let how = if Some(stand.note) == self.at {
+                is_below = true;
+                How::Here
+            } else if is_below && cut_until.is_some_and(|until| stand.before <= until) {
+                How::Cut
+            } else {
+                How::Whole
+            };
+            let Stand { before, note, .. } = stand;
+            let is_shown = stand.is_shown;
+            let its = self.lay_out(ui, fonts, (note, is_shown), how, width);
+            let item = Item::Note {
+                note,
+                is_shown,
+                is_cut: how == How::Cut,
+            };
             (before, item, its.map_or(0, |its| its.rows))
         });
         rows.put_notes(&put.collect::<Vec<_>>());
+        let (stand, lines) = own?;
+        let file = self.places(diff).get(stand.note)?.file?;
+        Some((file, lines.clone()))
+    }
+
+    fn how(&self, note: usize, is_cut: bool) -> How {
+        if is_cut {
+            How::Cut
+        } else if self.at == Some(note) {
+            How::Here
+        } else {
+            How::Whole
+        }
     }
 
     fn lay_out(
         &self,
         ui: &Ui,
         fonts: &mut Fonts,
-        note: usize,
-        is_shown: bool,
+        (note, is_shown): (usize, bool),
+        how: How,
         width: f32,
     ) -> Option<Laid> {
         let its = self.all().get(note)?;
-        let inside = (width - 2.0 * (AROUND.0 + INSIDE.0)).max(1.0);
+        let above = if how == How::Cut { IN_CUT } else { INSIDE.1 };
+        let corner = vec2(AROUND.0 + INSIDE.0, AROUND.1 + above);
+        let inside = (width - 2.0 * corner.x).max(1.0);
         let by = self.shown.as_ref().and_then(Narration::by);
         let by = words::generated(by.map(NarratorName::as_str));
         let (number, all) = (note + 1, self.all().len());
         let head = format!("{number} of {all} · {by}");
         let head = fonts.small.drawn(ui, &head, look::SECONDARY_TEXT);
-        let mut told_text = Vec::new();
-        let mut texts = vec![ui.painter().layout_job(fit(head, inside, 1))];
+
+        // The buttons stand at the right of the first line, or below it if they don't fit there:
+        // who wrote it can always be read.
+        let buttons = self.buttons(note, how);
+        let widths = buttons
+            .iter()
+            .map(|button| draw::small_width(ui, button.shown));
+        let widths: Vec<_> = widths.map(|width| width.min(inside)).collect();
+        let gaps = (widths.len() as f32 - 1.0) * BETWEEN;
+        let all_wide = widths.iter().sum::<f32>() + gaps;
+        let natural = ui.painter().layout_job(head.clone()).size().x;
+        let is_beside = natural + BETWEEN + all_wide <= inside;
+        let head = ui.painter().layout_job(fit(head, inside, 1));
+        let mut texts = Vec::new();
+        let mut y = 0.0;
+        let mut x = if is_beside { inside - all_wide } else { 0.0 };
+        if is_beside {
+            texts.push((vec2(0.0, (draw::SMALL - head.size().y) / 2.0), head));
+        } else {
+            y = head.size().y + GAP;
+            texts.push((Vec2::ZERO, head));
+        }
+        let mut placed = Vec::new();
+        for (button, width) in buttons.into_iter().zip(widths) {
+            if x > 0.0 && x + width > inside + 0.5 {
+                x = 0.0;
+                y += draw::SMALL + GAP;
+            }
+            let place = Rect::from_min_size(pos2(x, y), vec2(width, draw::SMALL));
+            placed.push((button, place.translate(corner)));
+            x += width + BETWEEN;
+        }
+        y += draw::SMALL;
+
         let pieces = pieces(its);
         let text: String = pieces.iter().map(|piece| piece.text.as_str()).collect();
-        told_text.push(told(&text));
-        let text = fonts.explanation.line(ui, &pieces);
-        texts.push(ui.painter().layout_job(fit(text, inside, usize::MAX)));
+        let mut told_text = told(&text);
+        let mut below = Vec::new();
         if !is_shown {
-            told_text.push(words::NOT_SHOWN.to_owned());
-            let text = fonts
-                .small
-                .drawn(ui, words::NOT_SHOWN, look::SECONDARY_TEXT);
-            texts.push(ui.painter().layout_job(fit(text, inside, usize::MAX)));
+            told_text = format!("{told_text}\n{}", words::NOT_SHOWN);
         }
-        let height: f32 = texts.iter().map(|text| text.size().y).sum();
-        let gaps = (texts.len() as f32 - 1.0) * GAP;
-        let height = height + gaps + 2.0 * (AROUND.1 + INSIDE.1);
+        // A reader hears all of one that is cut too.
+        if how != How::Cut {
+            below.push(fonts.explanation.line(ui, &pieces));
+            if !is_shown {
+                let small = &mut fonts.small;
+                below.push(small.drawn(ui, words::NOT_SHOWN, look::SECONDARY_TEXT));
+            }
+        }
+        for text in below {
+            let text = ui.painter().layout_job(fit(text, inside, usize::MAX));
+            y += GAP;
+            let height = text.size().y;
+            texts.push((vec2(0.0, y), text));
+            y += height;
+        }
         Some(Laid {
-            texts,
+            texts: texts
+                .into_iter()
+                .map(|(at, text)| (at + corner, text))
+                .collect(),
+            buttons: placed,
             name: told(&format!("Note {number} of {all}, {by}")),
-            told: told_text.join("\n"),
-            rows: (height / ROW).ceil() as usize,
+            told: told_text,
+            rows: ((y + 2.0 * corner.y) / ROW).ceil() as usize,
         })
     }
 
-    /// Draws one over all of its rows. Its words are generated text: nothing in them can be
-    /// pressed or have the focus, and nothing in them stands outside the frame.
+    /// The buttons of a note from the left to the right.
+    fn buttons(&self, note: usize, how: How) -> Vec<Button> {
+        let to = |note| To {
+            note,
+            since: self.shown_since,
+        };
+        if how != How::Here {
+            return vec![Button {
+                shown: words::GO_ON,
+                told: format!("{}, to note {}", words::GO_ON, note + 1),
+                to: Some(to(note)),
+                is_next: true,
+            }];
+        }
+        let next = Some(note + 1).filter(|next| *next < self.all().len());
+        let both = [
+            (words::BACK, note.checked_sub(1), false),
+            (words::NEXT, next, true),
+        ];
+        let both = both.into_iter().map(|(shown, leads_to, is_next)| Button {
+            shown,
+            told: match leads_to {
+                Some(note) => format!("{shown}, to note {}", note + 1),
+                None => shown.to_owned(),
+            },
+            to: leads_to.map(to),
+            is_next,
+        });
+        both.collect()
+    }
+
+    /// Draws one over all of its rows, but for its buttons, which it gives. Its words are generated
+    /// text: nothing in them can be pressed or have the focus, and nothing in them stands outside
+    /// the frame.
     pub(super) fn draw(
         &self,
         ui: &mut Ui,
         fonts: &mut Fonts,
-        (note, is_shown): (usize, bool),
+        (note, is_shown, is_cut): (usize, bool, bool),
         place: Rect,
         pane: Id,
-    ) {
-        let Some(laid) = self.lay_out(ui, fonts, note, is_shown, place.width()) else {
-            return;
-        };
+    ) -> Option<Buttons> {
+        let how = self.how(note, is_cut);
+        let laid = self.lay_out(ui, fonts, (note, is_shown), how, place.width())?;
         let frame = place.shrink2(vec2(AROUND.0, AROUND.1));
-        let line = Stroke::new(1.0, look::SECONDARY_TEXT);
+        let line = if how == How::Here {
+            Stroke::new(2.0, look::TEXT)
+        } else {
+            Stroke::new(1.0, look::SECONDARY_TEXT)
+        };
         let painter = ui.painter();
         painter.rect(frame, ROUND, look::TILE, line, StrokeKind::Inside);
-        let mut at = frame.min + vec2(INSIDE.0, INSIDE.1);
-        for text in laid.texts {
-            let height = text.size().y;
-            painter.galley(at, text, look::TEXT);
-            at.y += height + GAP;
+        for (at, text) in laid.texts {
+            painter.galley(place.min + at, text, look::TEXT);
         }
-        let group = ui.interact(place, pane.with(("note", note)), Sense::hover());
+        let id = pane.with(("note", note));
+        let group = ui.interact(place, id, Sense::hover());
         group.widget_info(|| WidgetInfo::labeled(Role::Group, true, &laid.name));
         let of_group = UiBuilder::new().accessibility_parent(group.id);
         let inside = ui.new_child(of_group);
         let label = inside.interact(frame, group.id.with("text"), Sense::hover());
         label.widget_info(|| WidgetInfo::labeled(Role::Label, true, &laid.told));
+        let its = laid.buttons.into_iter();
+        let its = its.map(|(button, at)| (button, at.translate(place.min.to_vec2())));
+        Some(Buttons {
+            note,
+            id,
+            its: its.collect(),
+        })
     }
+}
+
+/// The buttons of a note in view.
+pub(super) struct Buttons {
+    pub(super) note: usize,
+    /// That of the group.
+    id: Id,
+    its: Vec<(Button, Rect)>,
+}
+
+impl Buttons {
+    /// Draws them, and gives each with where it leads. If the note is one to give the focus to, its
+    /// `Next` gets it, or its `Back` at the last.
+    pub(super) fn show(self, ui: &mut Ui, is_focus_due: bool) -> Vec<(Response, Option<To>)> {
+        let ui = ui.new_child(UiBuilder::new().accessibility_parent(self.id));
+        let [back, next] = ["back", "next"].map(|name| self.id.with(name));
+        let leads_on = self
+            .its
+            .iter()
+            .any(|(button, _)| button.is_next && button.to.is_some());
+        // The one of a note that you aren't at has the place of both.
+        let is_one = self.its.len() == 1;
+        let had_focus = ui.memory(|memory| memory.has_focus(back)) && is_one;
+        let its = self.its.into_iter().map(|(button, place)| {
+            let look = match button.to {
+                None => Look::Dim,
+                Some(_) if button.is_next && !is_one => Look::Main,
+                Some(_) => Look::Other,
+            };
+            let id = if button.is_next { next } else { back };
+            let words = (button.shown, button.told.as_str());
+            let response = draw::small_button_at(&ui, place, id, words, look);
+            // Not before it is there: the click that led here takes the focus from all else.
+            if had_focus || (is_focus_due && button.is_next == leads_on) {
+                response.request_focus();
+                ui.ctx().request_repaint();
+            }
+            (response, button.to)
+        });
+        its.collect()
+    }
+}
+
+/// A button of a note.
+struct Button {
+    shown: &'static str,
+    told: String,
+    /// None if it does nothing.
+    to: Option<To>,
+    /// Whether it is `Next`, or the only one of a note that you aren't at.
+    is_next: bool,
+}
+
+/// How much there is of a note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum How {
+    Whole,
+    /// You are at it.
+    Here,
+    /// Its first line alone, so that the code of the one that you are at isn't pushed away.
+    Cut,
 }
 
 /// One as it is drawn in a pane of this width.
 struct Laid {
-    /// From the top down.
-    texts: Vec<Arc<Galley>>,
+    /// Each with its place from the corner of the first row.
+    texts: Vec<(Vec2, Arc<Galley>)>,
+    buttons: Vec<(Button, Rect)>,
     /// What a screen reader is told of it, and in it.
     name: String,
     told: String,
@@ -240,13 +504,13 @@ fn pieces(note: &Annotation) -> Vec<Piece> {
     let at = words::lines_at(note.lines());
     let Some(part) = note.part() else {
         let text = format!("{at}: {}", note.words());
-        return vec![piece(Look::Plain, text)];
+        return vec![piece(marks::Look::Plain, text)];
     };
     vec![
-        piece(Look::Plain, format!("{at}, ")),
+        piece(marks::Look::Plain, format!("{at}, ")),
         // As the line itself has it.
-        piece(Look::Code, part.replace('\t', TAB)),
-        piece(Look::Plain, format!(": {}", note.words())),
+        piece(marks::Look::Code, part.replace('\t', TAB)),
+        piece(marks::Look::Plain, format!(": {}", note.words())),
     ]
 }
 
@@ -259,16 +523,24 @@ struct Wanted<'a> {
     change: Option<&'a BlockId>,
 }
 
-/// Which item each note stands before, counted without the notes that are there, and whether any
-/// of its lines is there. In the order in which they stand. A note of what is folded isn't among
-/// them (D-167).
+/// Where a note stands among the rows.
+#[derive(Clone, Copy)]
+struct Stand {
+    /// Before which item, counted without the notes that are there.
+    before: usize,
+    note: usize,
+    /// Whether any of its lines is there, which that item is then.
+    is_shown: bool,
+}
+
+/// Where each note stands, from the top down. A note of what is folded isn't among them (D-167).
 fn stands(
     notes: &[Annotation],
     places: &[LinesPlace],
     diff: &StepDiff,
     shown: Shown<'_>,
     rows: &Rows,
-) -> Vec<(usize, usize, bool)> {
+) -> Vec<Stand> {
     let mut stands = Vec::new();
     let mut wanted = Vec::new();
     for (note, its) in notes.iter().enumerate() {
@@ -276,22 +548,14 @@ fn stands(
         let place = places.get(note);
         let file = place.and_then(|place| place.file);
         let Some((file, of)) = file.and_then(|at| Some((at, diff.files.get(at)?))) else {
-            stands.push((0, note, false));
+            stands.push(Stand {
+                before: 0,
+                note,
+                is_shown: false,
+            });
             continue;
         };
-        // The service can't always tell the change. By change the lines say it then, also while
-        // they are folded.
-        let first = || match &of.lines {
-            FileLines::Runs(runs) if shown.is_by_change => {
-                let mut runs = runs.iter();
-                let is_there = |line: &DiffLine| has(lines, &line.mark);
-                runs.find(|run| run.lines.iter().any(is_there))
-                    .map(|run| &*run.change)
-            }
-            _ => None,
-        };
-        let change = place.and_then(|place| place.change.as_deref());
-        let change = change.or_else(first);
+        let change = place.and_then(|place| change_of(lines, place, of, shown.is_by_change));
         if shown.folded_files.contains(&BlockId::file(&of.path))
             || change.is_some_and(|id| shown.folded.contains(id))
         {
@@ -307,24 +571,72 @@ fn stands(
     if !wanted.is_empty() {
         stand_in_files(wanted, diff, rows, &mut stands);
     }
-    stands.sort_by_key(|(before, note, _)| (*before, *note));
+    stands.sort_by_key(|stand| (stand.before, stand.note));
     stands
 }
 
+/// The change that a note stands under. The service can't always tell it. By change the lines say it
+/// then, also while they are folded.
+fn change_of<'a>(
+    lines: &Lines,
+    place: &'a LinesPlace,
+    file: &'a FileDiff,
+    is_by_change: bool,
+) -> Option<&'a BlockId> {
+    let first = || match &file.lines {
+        FileLines::Runs(runs) if is_by_change => {
+            let mut runs = runs.iter();
+            let is_there = |line: &DiffLine| has(lines, &line.mark);
+            let run = runs.find(|run| run.lines.iter().any(is_there));
+            run.map(|run| &*run.change)
+        }
+        _ => None,
+    };
+    place.change.as_deref().or_else(first)
+}
+
+/// The last item below this note above which no other is whole: the last of its own lines, or that
+/// with the twelfth row of code (D-167).
+fn code_below(from: Stand, lines: &Lines, diff: &StepDiff, rows: &Rows) -> usize {
+    let mut until = from.before;
+    let mut code = 0;
+    let mut is_in_file = from.is_shown;
+    let items = rows.items().iter().enumerate();
+    let items = items.filter(|(_, (_, item))| !matches!(item, Item::Note { .. }));
+    for (at, (place, (_, item))) in items.enumerate().skip(from.before) {
+        if code < FREE_OF_NOTES {
+            until = at;
+        }
+        match rows::line(diff, *item) {
+            Some(line) => {
+                code += rows.rows_of(place).map_or(0, |rows| rows.len());
+                if is_in_file && has(lines, &line.mark) {
+                    until = at;
+                }
+            }
+            // Below its File are lines of others.
+            None => is_in_file &= !matches!(item, Item::Space | Item::Path(_)),
+        }
+        if code >= FREE_OF_NOTES && !is_in_file {
+            break;
+        }
+    }
+    until
+}
+
 /// Goes once through the rows for all of them.
-fn stand_in_files(
-    wanted: Vec<Wanted<'_>>,
-    diff: &StepDiff,
-    rows: &Rows,
-    stands: &mut Vec<(usize, usize, bool)>,
-) {
+fn stand_in_files(wanted: Vec<Wanted<'_>>, diff: &StepDiff, rows: &Rows, stands: &mut Vec<Stand>) {
     // Those of the File that aren't above a line yet, each with whether the lines that come are
     // of its change.
     let mut own: Vec<(&Wanted<'_>, bool)> = Vec::new();
     // After the path and what is said of the File.
     let mut below_path = 0;
-    let left_out = |own: &mut Vec<(&Wanted<'_>, bool)>, below_path, stands: &mut Vec<_>| {
-        stands.extend(own.drain(..).map(|(its, _)| (below_path, its.note, false)));
+    let left_out = |own: &mut Vec<(&Wanted<'_>, bool)>, before, stands: &mut Vec<_>| {
+        stands.extend(own.drain(..).map(|(its, _)| Stand {
+            before,
+            note: its.note,
+            is_shown: false,
+        }));
     };
     let items = rows.items().iter().map(|(_, item)| *item);
     let items = items.filter(|item| !matches!(item, Item::Note { .. }));
@@ -352,7 +664,11 @@ fn stand_in_files(
                 own.retain(|(its, is_of_it)| {
                     let is_it = *is_of_it && has(its.lines, &line.mark);
                     if is_it {
-                        stands.push((at, its.note, true));
+                        stands.push(Stand {
+                            before: at,
+                            note: its.note,
+                            is_shown: true,
+                        });
                     }
                     !is_it
                 });
@@ -364,7 +680,7 @@ fn stand_in_files(
 }
 
 /// Whether this line of their File is one of these.
-fn has(lines: &Lines, mark: &LineMark) -> bool {
+pub(super) fn has(lines: &Lines, mark: &LineMark) -> bool {
     let number = match lines.side {
         Side::Base => mark.old_line(),
         Side::Head => mark.new_line(),

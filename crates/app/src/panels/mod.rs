@@ -9,6 +9,7 @@ mod choice;
 mod diff;
 pub(crate) mod draw;
 mod explanation;
+mod held;
 pub(crate) mod letters;
 mod marks;
 mod notes;
@@ -34,8 +35,9 @@ use about::About;
 use choice::Choice;
 use diff::Pressed;
 use explanation::Explanation;
+use held::Held;
 use letters::Letters;
-use notes::Notes;
+use notes::{Notes, To};
 use on_map::Folded;
 use place::Kept;
 use scroll::Scroll;
@@ -152,6 +154,8 @@ struct StepsPane {
     seen: Option<Command>,
     /// The same as it was when the mouse button went down on it, until it is let go.
     held: Option<Option<Command>>,
+    /// The same for `Go through the code`.
+    through: Option<Held<To>>,
     /// All of it that can have the focus.
     stops: Vec<Id>,
     view: View,
@@ -200,6 +204,8 @@ struct DiffPane {
     keys: Vec<Key>,
     is_whole_file: bool,
     notes: Notes,
+    /// Where the button of a note leads that the mouse is held down on.
+    held: Option<Held<Option<To>>>,
     stops: Vec<Id>,
 }
 
@@ -209,6 +215,12 @@ enum Target {
     Change(BlockId),
     /// What stands for a thing that you went into on the map (D-111).
     Block(BlockId),
+    /// A note, once the notes that it was pressed at stand beside their lines, or newer ones.
+    Note {
+        to: To,
+        /// What had the focus. If it still has it, the button of the note gets it.
+        focus: Option<Id>,
+    },
 }
 
 /// A move of the Marker that you asked for on the map, until it is seen or refused.
@@ -275,6 +287,15 @@ impl DiffPane {
         }
     }
 
+    /// The focus goes from this to that by itself, which doesn't keep a note from getting it.
+    fn focus_goes_to(&mut self, from: Option<Id>, to: Id) {
+        if let Some(Target::Note { focus, .. }) = &mut self.target
+            && *focus == from
+        {
+            *focus = Some(to);
+        }
+    }
+
     /// Takes note of what is at the top, before the rows are others.
     fn keep_place(&mut self) {
         let (Read::Done { diff, .. }, Some(fitted)) = (&self.diff, &self.rows) else {
@@ -307,6 +328,7 @@ impl Panes {
             keys: Vec::new(),
             is_whole_file: false,
             notes: Notes::default(),
+            held: None,
             stops: Vec::new(),
         };
         Self {
@@ -369,6 +391,8 @@ impl Panes {
             self.diff.rows = None;
             self.diff.scroll.back_to_top();
             self.diff.notes.leave();
+            held::forget(&mut self.diff.held);
+            held::forget(&mut self.steps.through);
         }
         let newest = narration_of(&self.state);
         if self.diff.notes.follow(newest) {
@@ -611,6 +635,59 @@ impl Panes {
         for command in pressed.commands {
             self.send(ask, command);
         }
+        if let Some(first) = pressed.through {
+            // The description has the room of the diff.
+            if std::mem::take(&mut self.about.is_there) {
+                self.forget_understood();
+            }
+            self.go_to_note(first, ui);
+        }
+        if let Some((from, to)) = pressed.focus_went {
+            self.diff.focus_goes_to(Some(from), to);
+        }
+    }
+
+    fn go_to_note(&mut self, to: To, ui: &Ui) {
+        let focus = ui.memory(|memory| memory.focused());
+        self.diff.target = Some(Target::Note { to, focus });
+        ui.ctx().request_repaint();
+    }
+
+    /// If the notes are there that you want to go to, you are at the one that you pressed for, and
+    /// what it is about is open. If there is none with its number, nothing happens.
+    fn come_to_note(&mut self) {
+        let pane = &mut self.diff;
+        let Some(Target::Note { to, .. }) = pane.target else {
+            return;
+        };
+        let Read::Done { diff, wanted } = &pane.diff else {
+            return;
+        };
+        if pane.is_awaited() || pane.notes.is_there(to) != Some(true) {
+            return;
+        }
+        let walk = &self.state.walkthrough;
+        let mut steps = self.state.opened.steps.as_slice().iter();
+        let step = steps.find(|step| step.number() == walk.marker());
+        let files = step.map_or(&[][..], |step| step.files());
+        let changed_in = |lines: &Lines, file: usize| {
+            let file = files.get(file);
+            file.map_or_else(BTreeSet::new, |file| lines.changed_in(file))
+        };
+        let is_by_change = wanted.lines.is_by_change();
+        let its = pane
+            .notes
+            .changes_of(to.note, diff, is_by_change, changed_in);
+        // The name above the diff would be of something else.
+        pane.led_to = None;
+        if pane.notes.go_to(to.note) {
+            pane.put_notes_anew();
+        }
+        if let Some((file, changes)) = its
+            && pane.choice.open_all(&file, &changes)
+        {
+            pane.follow_choice();
+        }
     }
 
     /// Draws the title and the description of the Pull request in all the room there is, and takes
@@ -676,6 +753,7 @@ impl Panes {
     /// Gives the change that `Next change` or `Previous change` went to, for the map.
     #[must_use]
     pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> Option<BlockId> {
+        self.come_to_note();
         self.ask_if_due(ask);
         for key in keys(ui, &self.diff.stops) {
             // Before the diff is there, a key would scroll it when it comes.
@@ -689,6 +767,10 @@ impl Panes {
         }
         let mut went_to = None;
         for press in pressed {
+            if let Pressed::Go(to) = press {
+                self.go_to_note(to, ui);
+                continue;
+            }
             let pane = &mut self.diff;
             match press {
                 Pressed::Again => pane.asked = None,
@@ -717,6 +799,7 @@ impl Panes {
                     went_to = Some(id);
                 }
                 Pressed::WholeFile => pane.is_whole_file = !pane.is_whole_file,
+                Pressed::Go(_) => {}
                 Pressed::Notes => {
                     pane.notes.is_off = !pane.notes.is_off;
                     pane.put_notes_anew();

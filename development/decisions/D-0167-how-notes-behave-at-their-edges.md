@@ -22,7 +22,7 @@ What D-153 leaves open about the notes in the diff. Each is the plainest choice,
 
 **A press** on a button of a note is for what was there when the pointer went down, and leads there if it is let go at the same place, whatever stands there by then. The one button of a note that you aren't at takes the place and the focus of `Next`, and of `Back` when that goes. `Go through the code` waits for the notes of the explanation that you saw, or of a newer one, and puts About this pull request away. If a note with that number isn't there then, nothing happens.
 
-**Your place.** A note at the top is a place as a line is. If it goes, what stands below it takes its place. That holds also if another Narration has a note with this number at other lines.
+**Your place.** `Next change` and a click on the map go to the first line of a change (D-102), and if notes stand right above that line, to the first of these. A note at the top is a place as a line is. If it goes, what stands below it takes its place. That holds also if another Narration has a note with this number at other lines.
 
 **`Notes`** is in the bar only in a Step whose explanation has some. Off, it stays so until another Step comes.
 

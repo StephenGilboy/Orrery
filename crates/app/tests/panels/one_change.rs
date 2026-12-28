@@ -23,6 +23,7 @@ mod named;
 mod notes;
 mod place;
 mod selected;
+mod way;
 
 /// A File of so many changed Functions, `one_0` and so on, each with a line for another. All that
 /// is between them stays.

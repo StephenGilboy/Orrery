@@ -16,7 +16,7 @@ const NOT_SHOWN: &str = "Its lines aren't shown here";
 const ROW: f32 = 18.0;
 
 /// A note on these lines of the head of `src/a.rs`.
-fn note(first: u32, last: u32, words: &str) -> AnnotationDraft {
+pub(super) fn note(first: u32, last: u32, words: &str) -> AnnotationDraft {
     AnnotationDraft {
         side: Side::Head,
         path: "src/a.rs".to_owned(),
@@ -27,25 +27,25 @@ fn note(first: u32, last: u32, words: &str) -> AnnotationDraft {
     }
 }
 
-fn in_file(path: &str, note: AnnotationDraft) -> AnnotationDraft {
+pub(super) fn in_file(path: &str, note: AnnotationDraft) -> AnnotationDraft {
     AnnotationDraft {
         path: path.to_owned(),
         ..note
     }
 }
 
-fn old(note: AnnotationDraft) -> AnnotationDraft {
+pub(super) fn old(note: AnnotationDraft) -> AnnotationDraft {
     AnnotationDraft {
         side: Side::Base,
         ..note
     }
 }
 
-fn explanation(notes: &[AnnotationDraft]) -> Command {
+pub(super) fn explanation(notes: &[AnnotationDraft]) -> Command {
     by("Claude", notes)
 }
 
-fn by(writer: &str, notes: &[AnnotationDraft]) -> Command {
+pub(super) fn by(writer: &str, notes: &[AnnotationDraft]) -> Command {
     Command::SetNarration {
         step: step(1),
         text: "What changed".to_owned(),
@@ -56,20 +56,20 @@ fn by(writer: &str, notes: &[AnnotationDraft]) -> Command {
 
 /// One note as it is told and where its rows are.
 #[derive(Debug, Clone, PartialEq)]
-struct Told {
-    name: String,
-    text: String,
-    rows: Rect,
+pub(super) struct Told {
+    pub(super) name: String,
+    pub(super) text: String,
+    pub(super) rows: Rect,
 }
 
 impl Window {
-    fn explain_at(&mut self, notes: &[AnnotationDraft], making: &Making) {
+    pub(super) fn explain_at(&mut self, notes: &[AnnotationDraft], making: &Making) {
         self.someone_else_does(explanation(notes));
         self.serve_diff(making);
     }
 
     /// Those in view, from the top down.
-    fn notes(&self) -> Vec<Told> {
+    pub(super) fn notes(&self) -> Vec<Told> {
         let groups = self.diff_pane().children_recursive();
         let mut notes: Vec<_> = groups
             .filter(|node| node.accesskit_node().role() == Role::Group)
@@ -90,7 +90,7 @@ impl Window {
 
     /// Which notes are in view by their number, and the line right below each. None if that is
     /// something else.
-    fn above(&self) -> Vec<(usize, Option<Line>)> {
+    pub(super) fn above(&self) -> Vec<(usize, Option<Line>)> {
         let lines = self.lines();
         let top = self.below_the_bar();
         let its = self.notes().into_iter().map(|note| {
@@ -106,12 +106,12 @@ impl Window {
         self.harness.query_by_role_and_label(Role::CheckBox, NOTES)
     }
 
-    fn press_notes(&mut self) {
+    pub(super) fn press_notes(&mut self) {
         self.notes_box().unwrap().click_accesskit();
         self.harness.run();
     }
 
-    fn are_notes_on(&self) -> bool {
+    pub(super) fn are_notes_on(&self) -> bool {
         let node = self.notes_box().unwrap();
         node.accesskit_node().toggled() == Some(Toggled::True)
     }
@@ -130,7 +130,7 @@ impl Window {
 }
 
 /// Lines 21 to 30 are of `f0`, 31 to 40 of `f1`, all of them new, with 100 lines after them.
-fn two_functions() -> Making {
+pub(super) fn two_functions() -> Making {
     let parts = [(' ', 20), ('+', 10), ('+', 10), (' ', 100)];
     Making::of(vec![
         file(&parts, &[1..2, 2..3]),
@@ -140,12 +140,12 @@ fn two_functions() -> Making {
 }
 
 /// 200 new lines, 21 to 220, of `f0` and of `f1`.
-fn long() -> Making {
+pub(super) fn long() -> Making {
     let parts = [(' ', 20), ('+', 100), ('+', 100), (' ', 9)];
     Making::of(vec![file(&parts, &[1..2, 2..3])])
 }
 
-fn explained(making: &Making, notes: &[AnnotationDraft]) -> Window {
+pub(super) fn explained(making: &Making, notes: &[AnnotationDraft]) -> Window {
     let mut window = window(after(&making.state(), explanation(notes)));
     window.serve_diff(making);
     window
@@ -344,6 +344,27 @@ mod where_they_stand {
             }
             assert_eq!(window.notes(), []);
         }
+    }
+
+    /// Folding asks for other lines, and those that are there stay until they come.
+    #[test]
+    fn with_whole_file_folding_another_change_leaves_it_there_while_the_lines_are_read() {
+        let making = two_functions();
+        let mut window = window(after(
+            &making.state(),
+            explanation(&[note(33, 33, "Here.")]),
+        ));
+        window.press_whole();
+        let wanted = window.harness.state().asked.last.clone().unwrap();
+        let mut answer = making.answer(&wanted);
+        answer.annotated[0].change = None;
+        window.read(answer);
+        window.focus_diff();
+        window.press_at_once(Key::ArrowDown, 8);
+        let first = ids(&making)[0].clone();
+        window.harness.state_mut().panes.switch(&first);
+        window.harness.run();
+        assert_eq!(window.above(), [(1, Some(33))]);
     }
 
     #[test]
@@ -813,6 +834,27 @@ mod another_explanation {
         }
     }
 
+    /// Its places aren't known until its lines are read once more, and those of the one that the
+    /// diff was read for aren't its own.
+    #[test]
+    fn one_that_could_not_be_read_is_at_no_place_of_another_after_a_step_and_back() {
+        let making = two_functions();
+        let mut window = explained(&making, &[note(21, 21, "One.")]);
+        window.someone_else_does(explanation(&[note(35, 35, "Two.")]));
+        let wanted = window.harness.state().asked.last.clone().unwrap();
+        window.fail(&wanted);
+        assert_eq!(words(&window), ["Line 35: Two."]);
+        let shown = window.harness.state_mut();
+        for to in [2, 1] {
+            shown.state = after(&shown.state, move_to(to));
+            shown.update(shown.state.clone());
+        }
+        window.harness.run();
+        assert_eq!(window.notes(), []);
+        window.serve_diff(&making);
+        assert_eq!(window.above(), [(1, Some(35))]);
+    }
+
     #[test]
     fn with_whole_file_they_move_to_their_new_lines_when_those_come() {
         let making = two_functions();
@@ -940,9 +982,13 @@ mod security {
         };
         let plain = explained(&making, &[note(25, 25, "Plain.")]);
         assert_eq!(buttons(&window), buttons(&plain));
+        let button = window.button("Go on from here, to note 1").rect();
         for x in 1..8 {
             for y in 1..12 {
                 let part = vec2(x as f32 / 8.0, y as f32 / 12.0);
+                if button.contains(its.rows.min + part * its.rows.size()) {
+                    continue;
+                }
                 window
                     .harness
                     .hover_at(its.rows.min + part * its.rows.size());

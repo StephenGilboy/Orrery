@@ -1,16 +1,20 @@
 //! The diff pane: the changed lines of the current Step, File by File.
 
+use std::ops::Range;
+
 use egui::accesskit::{Live, Role};
 use egui::{
     Align2, Color32, FontId, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use service::api::queries::{FileDiff, StepDiff};
-use service::api::{ChangeInFile, LineMark};
+use service::api::{ChangeInFile, LineMark, Lines};
 use service::map::{BlockId, Kind};
 
 use super::choice::Part;
 use super::draw::{ARROW, BESIDE_PICTURE, Look, fit, focus_ring_at, write};
+use super::held;
 use super::letters::{Letters, told, told_start};
+use super::notes::{Buttons, To};
 use super::place::Kept;
 use super::rows::{self, Item, LETTERS, Row, Rows, Widths};
 use super::scroll::ROW;
@@ -44,6 +48,8 @@ pub(super) struct Fitted {
     pub(super) rows: Rows,
     /// Whether the notes are among them that belong there.
     pub(super) has_its_notes: bool,
+    /// Those of the note that you are at, with their File, if it is among the rows.
+    lit: Option<(usize, Lines)>,
 }
 
 /// Where a line has its parts, from the left edge of the pane.
@@ -110,6 +116,8 @@ pub(super) enum Pressed {
     WholeFile,
     /// Put the notes away, or bring them back.
     Notes,
+    /// Go to a note.
+    Go(To),
 }
 
 /// Draws the pane, and gives what was pressed in it.
@@ -236,11 +244,12 @@ fn lines(
             height: room.height(),
             rows: Rows::new(diff, shown, columns.widths, LETTERS, &mut measure),
             has_its_notes: false,
+            lit: None,
         }
     });
     if !fitted.has_its_notes {
         let rows = &mut fitted.rows;
-        pane.notes.put(&ui, fonts, diff, shown, rows, room.width());
+        fitted.lit = pane.notes.put(&ui, fonts, diff, shown, rows, room.width());
         fitted.has_its_notes = true;
     }
     fitted.height = room.height();
@@ -248,10 +257,22 @@ fn lines(
     let all = rows.len() as f32 * ROW;
     pane.scroll.fit(all, room.height());
     let is_awaited = pane.is_awaited();
-    let target = pane.target.take_if(|_| !is_awaited);
+    let target = pane.target.take_if(|target| match target {
+        // It is opened first, and that can ask for other lines.
+        Target::Note { to, .. } => !is_awaited && pane.notes.is_there(*to) != Some(false),
+        Target::Change(_) | Target::Block(_) => !is_awaited,
+    });
+    let focused = ui.memory(|memory| memory.focused());
+    let mut focus_due = None;
     let row = target.and_then(|target| match target {
         Target::Change(id) => rows.first_of(diff, &id),
         Target::Block(id) => rows.of_block(diff, &id),
+        Target::Note { to, focus } => {
+            // Unless you have put it somewhere else since then.
+            let is_there = focused.is_none() || focused == focus;
+            focus_due = is_there.then_some(to.note);
+            rows.of_note(to.note)
+        }
     });
     if let Some(row) = row {
         pane.kept = Kept::at(rows, diff, row as f32 * ROW);
@@ -272,6 +293,9 @@ fn lines(
     let kind = pane.choice.kind();
     let choice = &pane.choice;
     let notes = &pane.notes;
+    let lit = &fitted.lit;
+    let held = &mut pane.held;
+    let mut pressed_notes = Vec::new();
     let mut in_focus = None;
     let mut is_switched = false;
     let area = pane.scroll.area(&mut ui, "diff pane");
@@ -284,11 +308,17 @@ fn lines(
         let above = view.min.y - first * ROW;
         let top_of = |row: usize| room.min.y + (row as f32 - first) * ROW - above;
         let in_view = first as usize..(view.max.y / ROW).ceil() as usize;
+        let mut notes_in_view = Vec::new();
         let mut told_of = None;
         // The File whose only change was clicked. Its one arrow gets the focus.
         let mut clicked = None;
         for row in rows.get(diff, in_view) {
-            if let Item::Note { note, is_shown } = row.item {
+            if let Item::Note {
+                note,
+                is_shown,
+                is_cut,
+            } = row.item
+            {
                 // Its first row can be above the pane.
                 if told_of.replace(row.first) != Some(row.first) {
                     let its = rows.item_at(row.first).and_then(|at| rows.rows_of(at));
@@ -296,7 +326,9 @@ fn lines(
                     let place = room
                         .with_min_y(top_of(its.start))
                         .with_max_y(top_of(its.end));
-                    notes.draw(ui, fonts, (note, is_shown), place, pane_id);
+                    let how = (note, is_shown, is_cut);
+                    let its_buttons = notes.draw(ui, fonts, how, place, pane_id);
+                    notes_in_view.extend(its_buttons.map(|buttons| (its, buttons)));
                 }
                 continue;
             }
@@ -309,6 +341,9 @@ fn lines(
                 columns: fitted.columns,
                 kind,
                 is_marked: led_to.is_some_and(|id| rows.is_of(diff, row.item, id)),
+                is_lit: lit
+                    .as_ref()
+                    .is_some_and(|(of, lines)| is_lit(diff, row.item, *of, lines)),
             };
             shown.draw(ui, &mut fonts.code, place);
             marked.extend(shown.is_marked.then_some(place));
@@ -328,7 +363,28 @@ fn lines(
         }
         // The File of the last arrow of a change, and its path for the tree.
         let mut path = (None, String::new());
+        // The buttons of the notes stand among the arrows for Tab, from the top down.
+        let mut notes_in_view = notes_in_view.into_iter().peekable();
+        let mut show_buttons = |ui: &mut Ui,
+                                stops: &mut Vec<Id>,
+                                in_focus: &mut Option<[f32; 2]>,
+                                its: Range<usize>,
+                                buttons: Buttons| {
+            let is_due = focus_due == Some(buttons.note);
+            for (button, to) in buttons.show(ui, is_due) {
+                stops.push(button.id);
+                if button.gained_focus() && !is_due {
+                    *in_focus = Some([its.start, its.end].map(|row| row as f32 * ROW));
+                }
+                pressed_notes.extend(held::pressed(ui, held, &button, to).flatten());
+            }
+        };
         for (item, its) in rows.arrows() {
+            while let Some((rows, buttons)) =
+                notes_in_view.next_if(|(rows, _)| rows.start < its.start)
+            {
+                show_buttons(ui, stops, &mut in_focus, rows, buttons);
+            }
             let (at, change) = match item {
                 Item::Path(file) => (file, None),
                 Item::Change { file, change } => (file, Some(change)),
@@ -396,7 +452,12 @@ fn lines(
                 is_switched = true;
             }
         }
+        for (rows, buttons) in notes_in_view {
+            show_buttons(ui, stops, &mut in_focus, rows, buttons);
+        }
     });
+    let let_go = held::let_go(&ui, &mut pane.held).flatten();
+    pressed.extend(pressed_notes.into_iter().chain(let_go).map(Pressed::Go));
     pane.scroll.drawn(&output);
     // It is remembered until you scroll or press an arrow, which stays where it is then (D-108).
     let offset = pane.scroll.at();
@@ -424,6 +485,14 @@ struct Shown<'a> {
     kind: Kind,
     /// Whether it stands for what the diff was last led to.
     is_marked: bool,
+    /// Whether it is a line of the note that you are at.
+    is_lit: bool,
+}
+
+/// Whether this is one of these lines, of this File.
+fn is_lit(diff: &StepDiff, item: Item, of: usize, lines: &Lines) -> bool {
+    let is_of_file = matches!(item, Item::Line { file, .. } if file == of);
+    is_of_file && rows::line(diff, item).is_some_and(|line| notes::has(lines, &line.mark))
 }
 
 impl Shown<'_> {
@@ -441,7 +510,18 @@ impl Shown<'_> {
             (Item::Line { .. }, _) => (look::PANE, look::TEXT),
             _ => (look::PANE, look::SECONDARY_TEXT),
         };
+        // Its sign keeps the colour that says whether it is new or gone.
+        let sign_color = color;
+        let (behind, color) = if self.is_lit {
+            (look::LIT, look::TEXT)
+        } else {
+            (behind, color)
+        };
         painter.rect_filled(place, 0, behind);
+        if self.is_lit {
+            let bar = place.with_max_x(place.min.x + BAR);
+            painter.rect_filled(bar, 0, look::TEXT);
+        }
         if row.item == Item::Gap {
             let line = Stroke::new(1.0, look::SECONDARY_TEXT);
             painter.hline(place.x_range().shrink(SIDE), place.center().y, line);
@@ -470,7 +550,7 @@ impl Shown<'_> {
                     Align2::LEFT_CENTER,
                     sign(&line.mark),
                     font,
-                    color,
+                    sign_color,
                 );
             }
         }

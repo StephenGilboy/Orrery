@@ -975,7 +975,9 @@ proptest! {
             let put: Vec<_> = notes
                 .iter()
                 .enumerate()
-                .map(|(note, (before, rows))| (*before, Item::Note { note, is_shown: true }, *rows))
+                .map(|(note, (before, rows))| {
+                    (*before, Item::Note { note, is_shown: true, is_cut: false }, *rows)
+                })
                 .collect();
             rows.put_notes(&put);
             prop_assert_eq!((plain(&rows), arrows(&rows)), (before.0.clone(), before.1.clone()));
