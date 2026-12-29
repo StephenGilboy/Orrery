@@ -6,7 +6,7 @@ use service::api::inside::Change;
 use service::world::{Place, Presence, Rectangle};
 
 use super::super::camera::{Lie, Point, openness, rounded};
-use super::super::names::{Counts, Named, NamedPart, Of, Top};
+use super::super::names::{Named, NamedPart, Of, Top};
 use super::super::parts::{Band, Floor, MOST_LINES, Part, Shape, Spot, Used};
 use super::super::things::{Holds, Stands};
 use super::super::{looks, outline, words};
@@ -157,20 +157,19 @@ impl<'a> Drawing<'a> {
     }
 
     /// Whether a part is a step that has nothing to do with the value that is followed (D-184).
-    fn counts(&self, floor: &Floor, number: usize) -> Counts {
-        let Some(following) = self.following.filter(|it| it.function == floor.on.thing) else {
-            return Counts::AsAlways;
-        };
-        match floor.step_at(number) {
-            Some(step) if following.faint.contains(&step) => Counts::Less,
-            Some(_) if !following.faint.is_empty() => Counts::More,
-            _ => Counts::AsAlways,
-        }
+    fn is_faint(&self, floor: &Floor, number: usize) -> bool {
+        let following = self.following.filter(|it| it.function == floor.on.thing);
+        let step = following.and_then(|it| Some((it, floor.step_at(number)?)));
+        step.is_some_and(|(following, step)| following.faint.contains(&step))
     }
 
     /// How much is there of a part while a value is followed.
     fn lit(&self, floor: &Floor, number: usize) -> f64 {
-        lit(self.counts(floor, number))
+        if self.is_faint(floor, number) {
+            FAINT
+        } else {
+            1.0
+        }
     }
 
     /// Until it is half open you see its solid, and then the floor in it, as with the things of the
@@ -188,8 +187,8 @@ impl<'a> Drawing<'a> {
         let inside = self.map.floor_of(part);
         let open = inside.map_or(0.0, |_| openness(lie.size(self.pane, part.place)));
         let beside = if open > 0.0 { 1.0 } else { calm };
-        let counts = self.counts(floor, number);
-        let lit = lit(counts);
+        let is_faint = self.is_faint(floor, number);
+        let lit = self.lit(floor, number);
         let There {
             things: there,
             names,
@@ -295,10 +294,11 @@ impl<'a> Drawing<'a> {
             width: place.width * lie.scale,
             there: names,
             top: on_top,
-            counts,
+            is_faint,
         });
         if is_solid {
-            if counts != Counts::Less {
+            // The name of a step that belongs to the value can stand over one that doesn't.
+            if !is_faint {
                 self.solids.push(seen.clone());
             }
             self.hits.push(Hit {
@@ -509,11 +509,4 @@ fn bow([a, b, c, d]: [Point; 4], part: f64) -> Point {
             + 3.0 * left * part.powi(2) * c[axis]
             + part.powi(3) * d[axis]
     })
-}
-
-fn lit(counts: Counts) -> f64 {
-    match counts {
-        Counts::Less => FAINT,
-        Counts::AsAlways | Counts::More => 1.0,
-    }
 }

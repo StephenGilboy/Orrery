@@ -12,7 +12,7 @@ use service::world::{Area, BlockId, Changed, Place};
 use super::camera::{Lie, Pane, Point, SYSTEM, openness, rounded};
 use super::following::Following;
 use super::here::Way;
-use super::names::{Counts, Named, Of};
+use super::names::{Named, Of};
 use super::parts::{Floor, Spot};
 use super::pins::{Pin, Pins};
 use super::things::{Holds, Map, Stands, back_to_front, on_the_system};
@@ -272,7 +272,7 @@ impl<'a> Drawing<'a> {
                 width: at.width * lie.scale,
                 there: there.names * calm,
                 top: None,
-                counts: Counts::AsAlways,
+                is_faint: false,
             });
         }
         for it in seen {
@@ -285,7 +285,7 @@ impl<'a> Drawing<'a> {
                 width: it.width,
                 there: there.names * beside * (1.0 - 2.0 * open).max(0.0),
                 top: None,
-                counts: Counts::AsAlways,
+                is_faint: false,
             });
             // Until it is half open you see its solid, and then its floor (D-150).
             let is_solid = open < 0.5;
