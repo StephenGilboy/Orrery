@@ -27,6 +27,8 @@ mod moved;
 mod named_parts;
 #[path = "zoom/names.rs"]
 mod names;
+#[path = "zoom/only.rs"]
+mod only;
 #[path = "zoom/pins.rs"]
 mod pins;
 #[path = "zoom/selecting.rs"]

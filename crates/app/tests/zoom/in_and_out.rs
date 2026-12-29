@@ -979,7 +979,7 @@ fn during_a_move_a_reader_hears_of_its_end() {
 
 /// Something that can be done to the map.
 #[derive(Debug, Clone)]
-enum Done {
+pub enum Done {
     Clicks(f32, f32),
     Presses(f32, f32),
     LetsGo(f32, f32),
@@ -1007,7 +1007,44 @@ fn is_in_view(hand: &Hand, world: &World) -> Result<(), TestCaseError> {
     Ok(())
 }
 
-fn done() -> impl Strategy<Value = Done> {
+/// Does it, and then this has to be so. It has to be so on the way too.
+pub fn does(
+    hand: &mut Hand,
+    it: Done,
+    is_so: impl Fn(&Hand) -> Result<(), TestCaseError>,
+) -> Result<(), TestCaseError> {
+    let pane = hand.pane;
+    let at = |x: f32, y: f32| pos2(x * pane.x, y * pane.y);
+    match it {
+        Done::Clicks(x, y) => drop(hand.clicks_alone(at(x, y))),
+        Done::Presses(x, y) => drop(hand.presses(at(x, y))),
+        Done::LetsGo(x, y) => drop(hand.lets_go(at(x, y))),
+        Done::Types(key) => drop(hand.types(key)),
+        Done::Drags(from, to) => {
+            hand.presses(at(from.0, from.1));
+            hand.lets_go(at(to.0, to.1));
+        }
+        Done::Turns(source, x, y) => drop(hand.frame(vec![wheel(source, vec2(x, y))])),
+        Done::Pinches(times) => drop(hand.frame(vec![Event::Zoom(times)])),
+        // Not in each frame, for the time it takes.
+        Done::Waits(frames) => {
+            for frame in 0..frames {
+                hand.waits();
+                if frame % 6 == 0 {
+                    is_so(hand)?;
+                }
+            }
+        }
+        Done::Resizes(x, y) => {
+            // egui gives no parts of points.
+            hand.pane = vec2(x, y).round();
+            hand.waits();
+        }
+    }
+    is_so(hand)
+}
+
+pub fn done() -> impl Strategy<Value = Done> {
     let part = || 0.0..1.0_f32;
     let side = || prop_oneof![1.0..60.0_f32, 60.0..1500.0_f32];
     let key = prop::sample::select(vec![
@@ -1057,35 +1094,7 @@ proptest! {
         let world = world(&packages);
         let mut hand = hand(&world, on("system:"));
         for it in all {
-            let pane = hand.pane;
-            let at = |x: f32, y: f32| pos2(x * pane.x, y * pane.y);
-            match it {
-                Done::Clicks(x, y) => drop(hand.clicks_alone(at(x, y))),
-                Done::Presses(x, y) => drop(hand.presses(at(x, y))),
-                Done::LetsGo(x, y) => drop(hand.lets_go(at(x, y))),
-                Done::Types(key) => drop(hand.types(key)),
-                Done::Drags(from, to) => {
-                    hand.presses(at(from.0, from.1));
-                    hand.lets_go(at(to.0, to.1));
-                }
-                Done::Turns(source, x, y) => drop(hand.frame(vec![wheel(source, vec2(x, y))])),
-                Done::Pinches(times) => drop(hand.frame(vec![Event::Zoom(times)])),
-                // Also on the way, but not in each frame, for the time it takes.
-                Done::Waits(frames) => {
-                    for frame in 0..frames {
-                        hand.waits();
-                        if frame % 6 == 0 {
-                            is_in_view(&hand, &world)?;
-                        }
-                    }
-                }
-                Done::Resizes(x, y) => {
-                    // egui gives no parts of points.
-                    hand.pane = vec2(x, y).round();
-                    hand.waits();
-                }
-            }
-            is_in_view(&hand, &world)?;
+            does(&mut hand, it, |hand| is_in_view(hand, &world))?;
         }
     }
 }
