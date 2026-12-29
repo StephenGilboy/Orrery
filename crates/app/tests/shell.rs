@@ -22,6 +22,8 @@ mod open;
 mod opening;
 #[path = "shell/reopening.rs"]
 mod reopening;
+#[path = "shell/start.rs"]
+mod start;
 #[path = "shell/to_map.rs"]
 mod to_map;
 #[path = "shell/together.rs"]

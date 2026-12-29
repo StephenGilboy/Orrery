@@ -23,6 +23,7 @@ mod named;
 mod notes;
 mod place;
 mod selected;
+mod start;
 mod to_map;
 mod way;
 
@@ -938,8 +939,10 @@ mod how_long_it_lasts {
             }
             assert_eq!(window.are_open(), [true; 8]);
             assert_eq!(window.sentence(), "8 changes, none folded");
-            assert_eq!(window.diff()[1], "file src/a.rs");
-            // And under each change are its lines again.
+            // Your place is kept (D-182), and under each change are its lines again.
+            assert_eq!(window.diff()[1], "+line");
+            window.focus_diff();
+            window.press_at_once(Key::PageUp, 9);
             let mut fresh = window_with(&making);
             if is_whole {
                 fresh.whole(&making);

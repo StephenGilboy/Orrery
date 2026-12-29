@@ -15,7 +15,7 @@ const GO_ON: &str = "Go on from here";
 const ROW: f32 = 18.0;
 
 impl Window {
-    fn go_through(&mut self, notes: usize) {
+    pub(super) fn go_through(&mut self, notes: usize) {
         self.click(&format!("Go through the code ({notes})"));
     }
 
@@ -45,7 +45,7 @@ impl Window {
     }
 
     /// The number of the note in view that you are at, which alone has `Next` and `Back`.
-    fn at(&self) -> Option<usize> {
+    pub(super) fn at(&self) -> Option<usize> {
         let its = self.diff_pane();
         let nodes = its.children_recursive();
         let next = nodes.into_iter().find(|node| {
@@ -60,7 +60,7 @@ impl Window {
     }
 
     /// The lines in view that are lit up.
-    fn lit(&mut self) -> Vec<Line> {
+    pub(super) fn lit(&mut self) -> Vec<Line> {
         let top = self.below_the_bar();
         let right = WINDOW[0];
         let bottom = self.diff_pane().rect().max.y;
@@ -792,18 +792,6 @@ mod at_it {
         assert_eq!(window.harness.state().asked.freed, [there]);
     }
 
-    #[test]
-    fn another_step_ends_it() {
-        let (making, mut window) = at_the_second();
-        for key in [Key::ArrowRight, Key::ArrowLeft] {
-            window.press(key);
-            window.serve();
-            window.serve_diff(&making);
-        }
-        assert_eq!((window.at(), window.lit()), (None, vec![]));
-        assert!(!window.notes().is_empty());
-    }
-
     /// The name above the diff would be of a Function that isn't on the screen.
     #[test]
     fn what_the_map_led_to_is_not_named_any_more() {
@@ -1102,7 +1090,8 @@ fn given_an_explanation_with_notes_when_you_are_at_one_then_the_panes_match_the_
         old(note(15, 16, "This is how it was before.")),
         note(18, 18, "And this gives it back."),
     ];
-    let mut window = explained(&making, &notes);
+    let mut window = window(after(&making.state(), explanation(&notes)));
+    window.serve_diff(&making);
     window.go_through(4);
     window.click("Next, to note 2");
     window.focus_diff();
