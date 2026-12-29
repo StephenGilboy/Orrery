@@ -144,7 +144,10 @@ fn by_all_pairs(file: &File, rows: &[(char, &str)]) -> Vec<String> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(4_000))]
+    #![proptest_config(ProptestConfig {
+        failure_persistence: None,
+        ..ProptestConfig::with_cases(4_000)
+    })]
 
     #[test]
     fn any_file_has_the_origins_that_a_reading_of_all_pairs_finds((file, rows) in any_file()) {
