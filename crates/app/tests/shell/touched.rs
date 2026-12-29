@@ -67,6 +67,8 @@ mod where_it_stands {
         assert!(!is_map(&window));
         assert!(window.tells(LIST));
         assert!(!window.is_dimmed(LIST));
+        // Room for the 34 rows that a Step of #538 has, each 22 high, below the title (D-181).
+        assert!(window.part(Role::Tree, LIST).height() >= 34.0 * 22.0);
         let rows = window.touched_rows();
         assert!(rows[0].starts_with(PACKAGE), "{rows:?}");
         assert_eq!(rows[1..4], [CALLS_ROW, CALL_ROW, ROUTED_ROW]);
