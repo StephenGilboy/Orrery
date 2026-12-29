@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use egui::accesskit::{Live, Role};
 use egui::{
-    Align2, Color32, FontId, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+    Align2, Color32, FontId, Id, Key, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use service::api::queries::{FileDiff, StepDiff};
 use service::api::{ChangeInFile, LineMark};
@@ -36,6 +36,8 @@ const NUMBER: f32 = 10.0;
 const SIDE: f32 = 5.0;
 /// Where the picture of a File stands, beside its arrow.
 const PAGE: f32 = SIDE + ARROW + SIDE;
+/// With less room than this the button for the map of a Function is short.
+const SHORT: f32 = 400.0;
 /// How wide the bar is at the left of what the diff was last led to.
 const BAR: f32 = 3.0;
 
@@ -64,6 +66,11 @@ struct Columns {
     path: f32,
     /// Where the name of a change starts.
     name: f32,
+    /// How wide the button is that opens the map of a Function, and what is free after it.
+    button: f32,
+    after_button: f32,
+    /// Whether that is short.
+    is_short: bool,
     widths: Widths,
 }
 
@@ -82,21 +89,35 @@ impl Columns {
         });
         let longest = all.max_by_key(|lines| lines.chars().count());
         let lines = letters.length(ui, &longest.unwrap_or_default());
+        let is_short = width < SHORT;
+        let button = draw::map_button_width(ui, is_short);
+        let change = width - name - lines - 3.0 * SIDE;
         Self {
             number,
             sign,
             text,
             path,
             name,
+            button,
+            after_button: 2.0 * SIDE,
+            is_short,
             widths: Widths {
+                name: change - button - SIDE,
                 line: width - text - SIDE / 2.0,
-                change: width - name - lines - 3.0 * SIDE,
+                change,
                 words: width - name - SIDE,
                 path: width - path - lines - 3.0 * SIDE,
                 under_path: width - path - SIDE,
                 other: width - 2.0 * SIDE,
             },
         }
+    }
+
+    /// Where the button of a Function is, before its lines, which are so wide.
+    fn button_at(&self, row: Rect, lines: f32) -> Rect {
+        let end = row.max.x - lines - self.after_button;
+        let size = vec2(self.button, ROW - 2.0);
+        Rect::from_min_size(pos2(end - self.button, row.min.y + 1.0), size)
     }
 }
 
@@ -118,6 +139,8 @@ pub(super) enum Pressed {
     Notes,
     /// Go to a note.
     Go(To),
+    /// Open the map of this Function.
+    Map(BlockId),
 }
 
 /// Draws the pane, and gives what was pressed in it.
@@ -296,6 +319,7 @@ fn lines(
     let lit = &fitted.lit;
     let held = &mut pane.held;
     let mut pressed_notes = Vec::new();
+    let columns = fitted.columns;
     let mut in_focus = None;
     let mut is_switched = false;
     let area = pane.scroll.area(&mut ui, "diff pane");
@@ -444,6 +468,25 @@ fn lines(
                 };
                 draw::arrow(ui, place.left_top() + vec2(middle, ROW / 2.0), is_open);
                 focus_ring_at(ui, &arrow, place.shrink(2.0));
+            }
+            let function = change.map(|change| words::change(&file.changes, change).0);
+            if let Some(name) = function.filter(|name| !name.is_empty()) {
+                let lines = change.map(|change| lines_of(file, change));
+                let lines = fonts.code.length(ui, &lines.unwrap_or_default());
+                let button = columns.button_at(place, lines);
+                let id = arrow.id.with("map");
+                let button = ui.interact(button, id, Sense::click());
+                let button = draw::map_button(ui, button, name, columns.is_short);
+                stops.push(button.id);
+                // A click leaves the diff at the same lines, whatever is in view of the change.
+                if button.gained_focus() && !button.clicked() {
+                    in_focus = Some([its.start, its.end].map(|row| row as f32 * ROW));
+                }
+                let is_typed = draw::is_typed(ui, Key::M);
+                let is_wanted = is_typed && (arrow.has_focus() || button.has_focus());
+                if draw::is_pressed(ui, &button) || is_wanted {
+                    pressed.push(Pressed::Map(part.id().clone()));
+                }
             }
             if is_pressed {
                 pressed.push(Pressed::Switch(part));

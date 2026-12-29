@@ -638,8 +638,6 @@ mod going_away {
     fn the_map_and_the_diff_come_back_as_they_were_left() {
         let mut window = on_the_map(&state_565());
         window.serve_diff();
-        window.go_into("library Counterpoint");
-        window.select("calls.rs");
         window.press(Key::Plus);
         window.focus("function claims_for_call, only the comment above it changed, +7 −6");
         window.press(Key::Space);

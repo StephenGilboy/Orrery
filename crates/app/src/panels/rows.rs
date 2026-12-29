@@ -84,8 +84,9 @@ pub(super) struct Row {
 pub(super) struct Widths {
     /// That of a line, beside its number and its sign.
     pub line: f32,
-    /// That of the name of a change, beside its picture and its number of lines, and of the words
-    /// where they stand in place of a name.
+    /// That of the name of a Function, beside its picture, its button and its number of lines.
+    pub name: f32,
+    /// That of the words where they stand in place of a name.
     pub change: f32,
     /// That of the words under a name.
     pub words: f32,
@@ -305,7 +306,7 @@ impl Rows {
             let changes = diff.files.get(file).map_or(&[][..], |file| &file.changes);
             let (name, words) = words::change(changes, change);
             if !name.is_empty() {
-                sizes.wrap(name, 0, widths.change, &mut self.starts);
+                sizes.wrap(name, 0, widths.name, &mut self.starts);
                 sizes.wrap(words, name.len(), widths.words, &mut self.starts);
                 return;
             }

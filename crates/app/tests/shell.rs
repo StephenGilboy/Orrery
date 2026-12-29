@@ -22,6 +22,8 @@ mod open;
 mod opening;
 #[path = "shell/reopening.rs"]
 mod reopening;
+#[path = "shell/to_map.rs"]
+mod to_map;
 #[path = "shell/together.rs"]
 mod together;
 #[path = "shell/touched.rs"]
@@ -34,7 +36,6 @@ mod walked;
 mod warnings;
 #[path = "shell/window.rs"]
 mod window;
-mod worlds;
 
 use app::look;
 use app::shell::{NoChooser, choose_folder};

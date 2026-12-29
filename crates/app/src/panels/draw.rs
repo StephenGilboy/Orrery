@@ -3,10 +3,11 @@
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
 use egui::{
-    Color32, CornerRadius, Event, FontId, Id, Key, Pos2, Rect, Response, Sense, Shape, Stroke,
+    Color32, CornerRadius, Event, FontId, Key, Pos2, Rect, Response, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, Visuals, WidgetInfo, vec2,
 };
 
+use super::letters::told_start;
 use crate::look::{
     self,
     pictures::{self, Picture},
@@ -115,24 +116,48 @@ pub(crate) fn small_button(ui: &mut Ui, name: &str, look: Look) -> Response {
     })
 }
 
-/// The same at this place and with this id, and with words of its own for a screen reader.
-pub(crate) fn small_button_at(
-    ui: &Ui,
-    place: Rect,
-    id: Id,
-    (shown, told): (&str, &str),
-    look: Look,
-) -> Response {
-    let response = ui.interact(place, id, Sense::click());
+/// Draws the same for what is at a place of its own, with words of its own for a screen reader.
+pub(crate) fn small_button_at(ui: &Ui, it: &Response, (shown, told): (&str, &str), look: Look) {
     let text = |color| plain(shown, look::text(IN_SMALL.0), color);
-    draw_button(ui, &response, told, text, look);
-    response
+    draw_button(ui, it, told, text, look);
 }
 
 /// How wide a small button with this name is.
 pub(crate) fn small_width(ui: &Ui, name: &str) -> f32 {
     let text = plain(name, look::text(IN_SMALL.0), look::TEXT);
     ui.painter().layout_job(text).size().x + IN_SMALL.1
+}
+
+/// Draws a button in a row, which opens the map of the Function that the row stands for (D-199). Its
+/// place is as wide as [`map_button_width`] says.
+pub(crate) fn map_button(ui: &Ui, it: Response, name: &str, is_short: bool) -> Response {
+    let told = format!("Open the map of {}", told_start(name));
+    let shown = map_words(is_short);
+    // A diff can have thousands, and one out of view is there for the keys and a reader alone.
+    if !ui.is_rect_visible(it.rect) {
+        it.widget_info(|| WidgetInfo::labeled(Role::Button, true, &told));
+        return it;
+    }
+    small_button_at(ui, &it, (shown, &told), Look::Other);
+    it.on_hover_text_at_pointer("Open its map (M)")
+}
+
+/// How wide that is.
+pub(crate) fn map_button_width(ui: &Ui, is_short: bool) -> f32 {
+    small_width(ui, map_words(is_short))
+}
+
+fn map_words(is_short: bool) -> &'static str {
+    if is_short { "Map" } else { "Open its map" }
+}
+
+/// Whether this key was pressed just now, by itself. One that is held down is pressed once.
+pub(crate) fn is_typed(ui: &Ui, wanted: Key) -> bool {
+    let is_it = |event: &Event| {
+        matches!(event, Event::Key { key, pressed: true, repeat: false, modifiers, .. }
+            if *key == wanted && !modifiers.any())
+    };
+    ui.input(|input| input.events.iter().any(is_it))
 }
 
 /// How far a name starts to the right of where its picture does.

@@ -16,7 +16,7 @@ impl Window {
         its.unwrap_or_else(|| panic!("{name}")).2
     }
 
-    fn click_at(&mut self, at: egui::Pos2) {
+    pub(super) fn click_at(&mut self, at: egui::Pos2) {
         self.harness.hover_at(at);
         for pressed in [true, false] {
             let button = egui::Event::PointerButton {

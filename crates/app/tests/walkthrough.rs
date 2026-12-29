@@ -11,13 +11,14 @@ use std::time::Duration;
 use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Theme};
 use service::socket::{Socket, path_in};
 
-use world::{Hold, Window, World};
+use world::{Hold, World};
 
 /// Threads of the wire.
 const ASIDE: &str = "aside";
 const ASKS: &str = "asks";
 const DIFF: &str = "diff";
 const INSIDE: &str = "inside";
+const LIST: &str = "What this pull request touched";
 const NOT_KEPT: &str =
     "This change to your marks can't be kept. Opening the pull request again can help.";
 const OPEN: &str = "Open a repository";
@@ -62,17 +63,18 @@ fn you_open_it_walk_its_steps_mark_each_and_find_all_of_it_again_after_a_restart
 }
 
 #[test]
-fn a_folded_change_has_no_lines_in_the_diff_until_you_go_into_its_function() {
+fn a_folded_change_has_no_lines_in_the_diff_until_you_open_it_and_its_map_does_not() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.draws(WEEKS));
     window.click("Fold all");
     window.until(|window| window.tells("2 changes, all folded") && !window.draws(WEEKS));
-    window.click("Map");
-    window.go_into("library Lending");
-    window.go_into("file of code");
-    window.until(|window| window.tells("2 changes, all folded") && !window.draws(WEEKS));
-    window.go_into("function fee, ");
+    window.click("Open the map of fee");
+    window.until(|window| window.is_map() && !window.things().is_empty());
+    assert!(window.tells("2 changes, all folded") && !window.draws(WEEKS));
+    window.press(Key::Escape);
+    assert!(!window.is_map());
+    window.press_row("function fee, ");
     window.until(|window| window.tells("2 changes, 1 folded") && window.draws(WEEKS));
 }
 
@@ -93,56 +95,52 @@ fn whatever_is_folded_the_narrator_reads_the_same() {
     assert_eq!(claude.reads_everything(), before);
 }
 
-/// By the keys alone, with the map in motion.
+/// By the keys alone.
 #[test]
 fn from_a_file_of_another_step_a_button_moves_the_marker_there() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.tells(SHOWN));
-    window.click("Map");
-    window.tab_to("Map");
-    window.press_until(Key::ArrowLeft, |window| {
-        window
-            .on_map()
-            .is_some_and(|on| on.contains("library Lending"))
-    });
-    window.press(Key::Enter);
-    window.press_until(Key::ArrowDown, |window| {
-        window
-            .on_map()
-            .is_some_and(|on| on.contains("file of tests"))
-    });
+    window.go_to_the_file("Tests, in step 2");
     window.tab_to("Go to step 2");
     window.press(Key::Space);
     window.until(|window| window.tells("Step 2 of 3") && window.has_diff_of(2));
-    assert_eq!(window.focused().as_deref(), Some("Map"));
+    assert_eq!(window.focused().as_deref(), Some(LIST));
     assert!(!window.has_a_button("Go to step 2"));
 }
 
+/// Also from below its map, which stays.
 #[test]
 fn from_a_function_of_another_step_the_button_leads_to_its_lines() {
-    let world = World::opened();
-    let mut window = world.start_on_step_1();
-    window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
-    window.click("Map");
-    window.go_into("library Lending");
-    window.go_into("file of tests");
-    // Not the first, whose lines are at the top anyway.
-    let test = window.things().pop().unwrap();
-    window.go_into(&test);
-    assert!(window.tells("Step 1 of 3"));
-    window.click("Go to step 2");
-    window.until(|window| window.tells("Step 2 of 3") && window.has_diff_of(2));
-    assert_eq!(window.focused().as_deref(), Some("Map"));
-    let now = test.replace("in step 2", "in this step");
-    assert!(now != test && window.tells(&now), "{:?}", window.told());
-    // Its first line is the first of the diff in view, and not the path of its File.
-    let told = window.told();
-    let bar = told
-        .iter()
-        .position(|told| told == "10 changes, none folded");
-    let name = test.split(',').next().unwrap().trim_start_matches("test ");
-    assert!(told[bar.unwrap() + 1].contains(name), "{told:?}");
+    for is_from_its_map in [false, true] {
+        let world = World::opened();
+        let mut window = world.start_on_step_1();
+        window.click("Next step");
+        window.until(|window| window.tells("Step 2 of 3") && window.has_diff_of(2));
+        // Tests have no functions in the list.
+        window.go_to_the_file("Code, in step 1");
+        window.press(Key::ArrowRight);
+        // Not the first, whose lines are at the top anyway.
+        window.press(Key::ArrowDown);
+        window.press(Key::ArrowDown);
+        let selected = window.selected().unwrap();
+        assert!(selected.starts_with("function fee, "), "{selected}");
+        if is_from_its_map {
+            window.press(Key::M);
+            assert!(window.is_map());
+        }
+        assert!(window.tells("Step 2 of 3"));
+        window.click("Go to step 1");
+        window.until(|window| window.tells("Step 1 of 3") && window.has_diff_of(1));
+        let focused = if is_from_its_map { "Map" } else { LIST };
+        assert_eq!(window.focused().as_deref(), Some(focused));
+        // Its first line is the first of the diff in view, and not the path of its File.
+        let told = window.told();
+        let bar = told
+            .iter()
+            .position(|told| told == "2 changes, none folded");
+        assert!(told[bar.unwrap() + 1].contains("fee"), "{told:?}");
+    }
 }
 
 #[test]
@@ -204,10 +202,7 @@ fn going_into_a_function_shows_its_steps() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.tells(SHOWN));
-    window.click("Map");
-    window.go_into("library Lending");
-    window.go_into("file of code");
-    window.go_into("function fee, ");
+    window.click("Open the map of fee");
     window.until(|window| !window.things().is_empty());
     let removed = |step| format!("{step}, removed, not in this version");
     assert_eq!(
@@ -235,13 +230,7 @@ fn steps_that_hang_do_not_hold_up_those_of_the_next_repository() {
     window.until(|window| window.tells(SHOWN));
     let hang = Arc::<Hold>::default();
     window.hang_on_the_next(INSIDE, hang.clone());
-    let into = |window: &mut Window| {
-        window.click("Map");
-        window.go_into("library Lending");
-        window.go_into("file of code");
-        window.go_into("function fee, ");
-    };
-    into(&mut window);
+    window.click("Open the map of fee");
     hang.wait_until_reached(1);
     window.click("Pick another pull request");
     window.click("Open another repository");
@@ -250,7 +239,7 @@ fn steps_that_hang_do_not_hold_up_those_of_the_next_repository() {
     window.press(Key::Enter);
     window.until(|window| window.tells(SHOWN));
     window.press(Key::Escape);
-    into(&mut window);
+    window.click("Open the map of fee");
     window.until(|window| !window.things().is_empty());
     hang.let_go();
 }
@@ -1105,21 +1094,27 @@ mod world {
             let mut nodes = self.harness.root().children_recursive();
             let focused = nodes.find(|node| node.is_focused())?;
             let role = focused.accesskit_node().role();
-            if matches!(role, Role::ListBoxOption | Role::Label) {
+            if matches!(role, Role::ListBoxOption | Role::Label | Role::TreeItem) {
                 let mut around = std::iter::successors(focused.parent(), NodeT::parent);
-                let list = around.find(|node| node.accesskit_node().role() == Role::ListBox);
+                let is_list = |node: &Node<'_>| {
+                    matches!(node.accesskit_node().role(), Role::ListBox | Role::Tree)
+                };
+                let list = around.find(is_list);
                 return list?.accesskit_node().label();
             }
             focused.accesskit_node().label()
         }
 
-        /// The thing that is selected on the map.
-        pub fn on_map(&self) -> Option<String> {
-            let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
-            let mut items = map.children_recursive();
-            let is_selected = |node: &Node<'_>| node.accesskit_node().is_selected() == Some(true);
-            let selected = items.find(is_selected)?;
-            selected.accesskit_node().label()
+        /// The row that is selected in the list.
+        pub fn selected(&self) -> Option<String> {
+            let mut rows = self.harness.query_all_by_role(Role::TreeItem);
+            let is_it = |row: &Node<'_>| row.accesskit_node().is_selected() == Some(true);
+            rows.find(is_it)?.accesskit_node().label()
+        }
+
+        pub fn is_map(&self) -> bool {
+            let map = self.harness.query_by_role_and_label(Role::ListBox, "Map");
+            map.is_some()
         }
 
         /// What is on the floor that you are on, in words.
@@ -1131,45 +1126,33 @@ mod world {
                 .collect()
         }
 
-        /// Presses the first thing of that floor of which this is said, and waits until the map
-        /// stands in it.
-        pub fn go_into(&mut self, words: &str) {
-            let things = self.things();
-            let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
-            let mut items = map.children_recursive();
-            let has_words = |node: &Node<'_>| {
-                let label = node.accesskit_node().label();
-                label.is_some_and(|label| label.contains(words))
-            };
-            let thing = items.find(has_words);
-            thing
-                .unwrap_or_else(|| panic!("no {words} in {things:?}"))
+        /// Presses the first row of the list that is told so at its start.
+        pub fn press_row(&mut self, start: &str) {
+            let mut rows = self.harness.get_all_by_role(Role::TreeItem);
+            let is_it = |row: &Node<'_>| row.accesskit_node().label().unwrap().starts_with(start);
+            let row = rows.find(is_it);
+            row.unwrap_or_else(|| panic!("no {start}"))
                 .click_accesskit();
-            drop(items);
-            // The longest move is far shorter.
-            for _ in 0..180 {
-                self.harness.step();
-            }
+            drop(rows);
             self.draw();
         }
 
-        /// Presses this key until this is so.
-        pub fn press_until(&mut self, key: Key, is_so: impl Fn(&Self) -> bool) {
-            for _ in 0..20 {
-                if is_so(self) {
-                    return;
+        /// By the keys, to the first File in this row of another Step, which has to open for it.
+        pub fn go_to_the_file(&mut self, of: &str) {
+            self.tab_to(super::LIST);
+            for start in [of, "file "] {
+                for _ in 0..20 {
+                    self.press(Key::ArrowDown);
+                    if self.selected().is_some_and(|it| it.starts_with(start)) {
+                        break;
+                    }
                 }
-                self.press(key);
-                for _ in 0..60 {
-                    self.harness.step();
+                let selected = self.selected().unwrap();
+                assert!(selected.starts_with(start), "{selected}");
+                if start != "file " {
+                    self.press(Key::ArrowRight);
                 }
             }
-            panic!(
-                "never so: {:?} {:?} {:?}",
-                self.on_map(),
-                self.focused(),
-                self.things()
-            );
         }
 
         /// The Commits of the list, if it is there.

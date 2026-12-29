@@ -499,7 +499,8 @@ impl Buttons {
             };
             let id = if button.is_next { next } else { back };
             let words = (button.shown, button.told.as_str());
-            let response = draw::small_button_at(&ui, place, id, words, look);
+            let response = ui.interact(place, id, Sense::click());
+            draw::small_button_at(&ui, &response, words, look);
             // Not before it is there: the click that led here takes the focus from all else.
             if had_focus || (is_focus_due && button.is_next == leads_on) {
                 response.request_focus();

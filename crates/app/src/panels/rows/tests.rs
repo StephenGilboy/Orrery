@@ -87,6 +87,7 @@ fn width_of(c: char) -> Option<f32> {
 pub(in crate::panels) fn rows_of(diff: &StepDiff, width: f32, letters: usize) -> Rows {
     let widths = Widths {
         line: width,
+        name: 1_000.0,
         change: 1_000.0,
         words: 1_000.0,
         path: 1_000.0,
@@ -155,6 +156,7 @@ fn each_kind_of_row_has_a_width_of_its_own() {
     let diff = diff(vec![its]);
     let widths = Widths {
         line: 4.0,
+        name: 7.0,
         change: 7.0,
         words: 5.0,
         path: 9.0,
@@ -202,12 +204,14 @@ fn the_words_under_a_name_start_a_row_whatever_the_width() {
     for width in 1..60 {
         let mut widths = Widths {
             line: 1.0,
+            name: 0.0,
             change: 0.0,
             words: 60.0,
             path: 60.0,
             under_path: 60.0,
             other: 1.0,
         };
+        widths.name = width as f32;
         widths.change = width as f32;
         let rows = Rows::new(&diff, ALL, widths, LETTERS, &mut width_of);
         let told = told(&diff, &rows);
@@ -475,6 +479,7 @@ fn missing(diff: &StepDiff, folded: &[&str], letters: usize) -> Vec<(usize, u64,
         .map(|path| BlockId::file(&RepoPath::new(path).unwrap()));
     let widths = Widths {
         line: 100.0,
+        name: 100.0,
         change: 100.0,
         words: 100.0,
         path: 100.0,
@@ -585,6 +590,7 @@ pub(in crate::panels) fn rows_with(
     };
     let widths = Widths {
         line: 1_000.0,
+        name: 1_000.0,
         change: 1_000.0,
         words: 1_000.0,
         path: 1_000.0,
@@ -822,6 +828,7 @@ fn a_folded_file_has_only_its_path_and_what_is_said_of_it() {
             }
             let widths = Widths {
                 line: 1_000.0,
+                name: 1_000.0,
                 change: 1_000.0,
                 words: 1_000.0,
                 path: 1_000.0,
@@ -1022,6 +1029,7 @@ fn no_row_is_drawn_wider_than_the_pane_but_for_one_letter_that_is() {
             let diff = diff(vec![file("a", &[&[&format!("+{text}")]])]);
             let widths = Widths {
                 line: width,
+                name: 1_000.0,
                 change: 1_000.0,
                 words: 1_000.0,
                 path: 1_000.0,

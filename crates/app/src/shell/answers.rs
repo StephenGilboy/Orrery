@@ -215,7 +215,6 @@ impl Shell {
     /// System on its map. Its answer can come before that of its Repository, so either calls this.
     fn join(&mut self) {
         if let (Some(repository), Some(open)) = (&self.repository, &mut self.pull_request) {
-            open.window.map.name_system(&repository.name);
             let Window { id, warnings, .. } = &open.window;
             self.dismissed.update(&repository.checkout, id, warnings);
         }
