@@ -36,7 +36,7 @@ pub(super) trait Scopes {
     /// The declaration in a statement of a module.
     fn declared<'t>(&self, statement: Node<'t>) -> Node<'t>;
 
-    /// Whether what stands behind this node may not be there after all, as behind a `#[cfg(…)]`.
+    /// Whether what stands behind this node may not be there as it is, as behind a `#[cfg(…)]`.
     /// None if it says nothing about that.
     fn is_condition(&self, _node: Node, _source: &[u8]) -> Option<bool> {
         Some(false)
@@ -121,6 +121,9 @@ pub(super) struct Around<'a> {
     /// What is bound around the Function, but in its module.
     outer: HashSet<&'a [u8]>,
     module: HashMap<&'a [u8], OfModule<'a>>,
+    /// Whether the parser didn't understand a part of the File. Then something may stand there that
+    /// nobody has read.
+    has_error: bool,
 }
 
 impl<'a> Around<'a> {
@@ -139,6 +142,7 @@ impl<'a> Around<'a> {
             has_unknown: false,
             outer: HashSet::new(),
             module: HashMap::new(),
+            has_error: file.has_error(),
         };
         around.look_inside(grammar, source, read);
         let path = path_to(file, function);
@@ -146,8 +150,7 @@ impl<'a> Around<'a> {
         let Some(module) = module else {
             return around;
         };
-        if file.has_error() {
-            // Something may stand there that nobody has read.
+        if around.has_error {
             return around;
         }
         let body = module + usize::from(path[module] != file);
@@ -251,7 +254,7 @@ impl<'a> Around<'a> {
     pub(super) fn called<G: Scopes>(&self, grammar: &G, source: &[u8], by: &By) -> Called {
         let (By::Name(bytes) | By::Through(bytes)) = by else {
             return match by {
-                By::Package => Called::Imported,
+                By::Package if !self.has_error => Called::Imported,
                 _ => Called::NotKnown,
             };
         };

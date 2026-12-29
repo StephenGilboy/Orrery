@@ -545,9 +545,14 @@ impl Scopes for Rust {
         };
         match node.kind() {
             "function_item" => {
+                // Such as `#![cfg(…)]`, which is about the Function too.
+                let is_told_more = field("body").is_some_and(starts_with_attribute);
+                let means = match is_told_more {
+                    true => Means::Other,
+                    false => Means::Function(node, 0),
+                };
                 let name = field("name").into_iter();
-                name.map(|it| Binding::of(it, Means::Function(node, 0)))
-                    .collect()
+                name.map(|it| Binding::of(it, means)).collect()
             }
             "foreign_mod_item" => {
                 let items = field("body").map(parts).unwrap_or_default().into_iter();
@@ -626,7 +631,8 @@ impl Scopes for Rust {
         statement
     }
 
-    /// Other attributes may stand between it and what it is about.
+    /// Every attribute counts that isn't known to leave what it is about as it is: others hold a
+    /// condition too, as `cfg_attr` and `test` do, and a macro can put anything in its place.
     fn is_condition(&self, node: Node, source: &[u8]) -> Option<bool> {
         if is_comment(node) {
             return None;
@@ -637,7 +643,8 @@ impl Scopes for Rust {
         let attribute = node.named_child(0);
         let name = attribute.and_then(|it| it.child(0));
         let name = name.and_then(|name| source.get(name.byte_range()));
-        (name == Some(b"cfg")).then_some(true)
+        let changes_nothing = name.is_some_and(|name| CHANGE_NOTHING.contains(&name));
+        (!changes_nothing).then_some(true)
     }
 
     /// Beyond ASCII two can be the same with other bytes.
@@ -648,6 +655,29 @@ impl Scopes for Rust {
     fn bare<'n>(&self, name: &'n [u8]) -> &'n [u8] {
         name.strip_prefix(b"r#").unwrap_or(name)
     }
+}
+
+/// Attributes of Rust itself that leave a Function where it is, under its name.
+const CHANGE_NOTHING: [&[u8]; 13] = [
+    b"allow",
+    b"cold",
+    b"deny",
+    b"deprecated",
+    b"doc",
+    b"expect",
+    b"forbid",
+    b"inline",
+    b"must_use",
+    b"no_mangle",
+    b"target_feature",
+    b"track_caller",
+    b"warn",
+];
+
+/// Whether a block has an attribute of its own, which only comments can stand before.
+fn starts_with_attribute(block: Node) -> bool {
+    let first = parts(block).into_iter().next();
+    first.is_some_and(|it| it.kind() == "inner_attribute_item")
 }
 
 /// The names that a `use` brings in.
