@@ -39,16 +39,17 @@ mod every_function_that_changed {
             &[(LOANS, "trait T {\n    fn a();\n}\n")],
             &[(
                 LOANS,
-                "trait T {\n    fn a() {\n        x();\n    }\n    fn b();\n}\n",
+                "trait T {\n    fn a() {\n        x();\n    }\n    fn b();\n    fn c();\n}\n",
             )],
         );
         let report = report(&every(&world.service).unwrap());
-        assert_eq!((report.counts, report.wrong), ([0, 1, 1], vec![]));
+        assert_eq!((report.counts, report.wrong), ([0, 1, 2], vec![]));
         assert_eq!(
             report.told,
             [
                 "loans.rs//T::a: opened in part. In the base the Function has no body",
                 "loans.rs//T::b: not opened. In the head the Function has no body",
+                "loans.rs//T::c: not opened. In the head the Function has no body",
             ]
         );
     }
@@ -102,6 +103,12 @@ mod every_function_that_changed {
                 &word,
                 [0, 0, 1],
                 format!("not opened. In the base the Function has no body. In the head {why}"),
+            ),
+            (
+                &word,
+                declared,
+                [0, 0, 1],
+                format!("not opened. In the base {why}. In the head the Function has no body"),
             ),
         ] {
             let world = World::with(&[(LOANS, base)], &[(LOANS, head)], NOT_UNDERSTOOD);
@@ -190,6 +197,23 @@ mod what_is_written_of_a_function {
             "new: cube k [k]",
         ];
         assert_eq!(found(Shown::Floor, FLOOR), none);
+    }
+
+    #[test]
+    fn a_change_that_is_not_drawn_has_to_be_written_too() {
+        let base = "fn f() -> u32 {\n    1\n}\n";
+        let world = World::of(&[(LOANS, base)], &[(LOANS, &base.replace('1', "2"))]);
+        let written = WrittenInside {
+            path: LOANS,
+            name: "f",
+            shown: Shown::All,
+            rows: &[
+                "same: gives u32",
+                "changed: something that isn't drawn here",
+            ],
+        };
+        let none: [&str; 0] = [];
+        assert_eq!(unlike(&written, &every(&world.service).unwrap()), none);
     }
 
     #[test]

@@ -74,30 +74,30 @@ pub fn every(service: &Service) -> Result<Vec<Opened>, String> {
 pub fn report(opened: &[Opened]) -> Report {
     let mut report = Report::default();
     for one in opened {
-        let (at, reasons, is_wrong) = match one.answer.as_deref() {
-            Ok(OpenedFunction::Whole(_)) => (0, String::new(), false),
+        let (at, how, reasons, is_wrong) = match one.answer.as_deref() {
+            Ok(OpenedFunction::Whole(_)) => {
+                report.counts[0] += 1;
+                continue;
+            }
             Ok(OpenedFunction::InPart {
                 missing, reason, ..
-            }) => (1, why(*missing, *reason), *reason != NotOpened::NoBody),
+            }) => {
+                let is_wrong = *reason != NotOpened::NoBody;
+                (1, "opened in part", why(*missing, *reason), is_wrong)
+            }
             Ok(OpenedFunction::Refused(reasons)) => {
                 let mut all = reasons.base().into_iter().chain(reasons.head());
-                (2, why_not(reasons), all.any(|it| *it != NotOpened::NoBody))
+                let is_wrong = all.any(|it| *it != NotOpened::NoBody);
+                (2, "not opened", why_not(reasons), is_wrong)
             }
-            Err(error) => (2, shown(&error.to_string()), true),
+            Err(error) => (2, "not opened", error.to_string(), true),
         };
         report.counts[at] += 1;
-        if at > 0 {
-            let how = if at == 1 {
-                "opened in part"
-            } else {
-                "not opened"
-            };
-            let line = format!("{}: {how}. {reasons}", one.id);
-            if is_wrong {
-                report.wrong.push(line.clone());
-            }
-            report.told.push(line);
+        let line = format!("{}: {how}. {reasons}", one.id);
+        if is_wrong {
+            report.wrong.push(line.clone());
         }
+        report.told.push(line);
     }
     let slowest = opened.iter().max_by_key(|one| one.took);
     report.slowest = slowest.map(|one| format!("{} ms {}", one.took.as_millis(), one.id));
