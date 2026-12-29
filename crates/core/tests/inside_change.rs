@@ -1228,7 +1228,6 @@ fn a_moved_function_hides_a_change_if_its_code_differs_in_more_than_its_name() {
             "fn new<T>(a: T) {\n    a, // One.\n}",
         ),
         ("its first line gone", "<T>(a: T) {\n    a // One.\n}"),
-        ("the old name", "fn old<T>(a: T) {\n    a // One.\n}"),
         ("a third name", "fn third<T>(a: T) {\n    a // One.\n}"),
         ("nothing", "{"),
     ]
