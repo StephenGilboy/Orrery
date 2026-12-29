@@ -19,7 +19,7 @@ decisions: [D-94, D-95, D-138, D-150, D-158, D-174, D-175, D-176, D-177, D-184, 
 blocked_by_oq: []
 acceptance:
   - "On publishing of a built Pull request like #710 the inputs stand above the map with their Types, Follow slug is the main button, as the first with a plain Type, and 13 presses of Next go through the stops of CORE-0021 in order, each with the card of D-184; Back goes the same way back, and the last has From the start and says that no step after it uses slug by name"
-  - "At each stop the steps that don't belong to the value are faint, and beside the map stands the code of APP-0037 with the lines and the names of the step"
+  - "At each stop the steps that don't belong to the value are faint, and beside the map stands the code of APP-0037, of the version that is shown, with the lines and the names of the step"
   - "A stop with steps further in has Go into it with their number; in there Next goes through that floor, its last stop has Back out and doesn't say that no step uses slug any more, and Escape and Back out come back to the same stop"
   - "B in the middle of a walk stays at the step, or goes to the last stop before it if it is no stop in the other version, because that lacks it or because it doesn't use the value there, or to the first; on a floor that the other version lacks the card says so and nothing is faint; with gate, which the version before lacks, nothing is faint, the card says so, and B again comes back to the stop"
   - "A click on a lit step goes there and one on a faint step selects it, after which Next goes on from the stop you were at; a second click or Return goes into a step with a floor; without a value a click does what D-177 says"
