@@ -1737,6 +1737,25 @@ mod how_it_looks {
         assert!(drawn.iter().any(|(text, _)| text == whole), "{drawn:?}");
     }
 
+    /// Only what there is stands there, and a mark in a name by its number.
+    #[test]
+    fn at_the_pointer_a_mark_is_its_number_and_nothing_is_empty() {
+        let text = "package both (root) (root)\nfile 1 code added 1 0 a.rs\n\
+            file 2 code from:old\u{202E}er.rs 1 0 a-rather\u{202E}long-name.rs\n";
+        let file = "a-rather[U+202E]long-name.rs\nmoved from old[U+202E]er.rs";
+        for (number, row, whole) in [
+            (2, "file a-rather", file),
+            (2, "Code, in step 1", "Code, in step 1: 1 file"),
+        ] {
+            let mut window = window_of(text, number, vec2(170.0, 200.0));
+            let at = window.row(row).rect().center();
+            window.harness.hover_at(at);
+            window.harness.run_steps(60);
+            let drawn = window.drawn();
+            assert!(drawn.iter().any(|(text, _)| text == whole), "{drawn:?}");
+        }
+    }
+
     /// `a, b` is two Packages, and one whose name has a comma is one (D-188).
     #[test]
     fn a_comma_in_a_name_that_was_not_touched_stands_as_its_number() {
