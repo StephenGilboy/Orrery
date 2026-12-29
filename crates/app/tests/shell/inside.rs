@@ -1,5 +1,6 @@
 //! Going into a Function asks for its steps, and what comes of the answers (D-176).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use app::zoom::ReadInside;
@@ -39,6 +40,7 @@ fn a_step(name: &str) -> OpenedFunction {
         text: text(name),
         lines: LineRange::new(line.get(), line.get()).unwrap(),
         may_leave: None,
+        only_in_closures: BTreeSet::new(),
         calls: vec![],
         uses: [].into(),
         inside: vec![],

@@ -761,7 +761,7 @@ mod what_is_kept {
         }
     }
 
-    /// Each has 2,000 steps on each side, which count 8 million together. With its few bytes there is
+    /// Each has 2,000 steps on each side, which count 8.2 million together. With its few bytes there is
     /// room for 15.
     #[test]
     fn of_functions_with_many_steps_fewer_are_kept() {
@@ -875,6 +875,7 @@ mod with_the_service_alone {
             lines,
             may_leave,
             calls,
+            only_in_closures,
         } = step;
         let (number, lines): (InnerNumber, LineRange) = (*number, *lines);
         assert!(number.get() > 0 && !text.as_str().is_empty());
@@ -882,8 +883,13 @@ mod with_the_service_alone {
         let leaves = may_leave.map_or(String::new(), |it| format!("?{}", left(it)));
         let (first, last) = (lines.first().get(), lines.last().get());
         let calls: Vec<_> = calls.iter().map(call).collect();
+        let in_closures: Vec<_> = only_in_closures.iter().map(gives).collect();
+        let in_closures = match in_closures.is_empty() {
+            true => String::new(),
+            false => format!(" ({})", in_closures.join(", ")),
+        };
         format!(
-            "{}{name}{leaves} {first}-{last} [{}]",
+            "{}{name}{leaves} {first}-{last} [{}]{in_closures}",
             bound_to.collect::<String>(),
             calls.join(", ")
         )
@@ -990,17 +996,20 @@ mod with_the_service_alone {
         format!("{} {} to {}", sign(presence), end(from), end(to))
     }
 
+    fn gives(giver: &Giver) -> String {
+        match giver {
+            Giver::Input(input) => format!("i{}", input.get()),
+            Giver::Step(step) => step.to_string(),
+        }
+    }
+
     fn used(used: &Use) -> String {
         let Use {
             user,
             giver,
             presence,
         } = *used;
-        let giver = match giver {
-            Giver::Input(input) => format!("i{}", input.get()),
-            Giver::Step(step) => step.to_string(),
-        };
-        format!("{} {giver} to {user}", sign(presence))
+        format!("{} {} to {user}", sign(presence), gives(&giver))
     }
 
     fn all(inside: &InsideInPlace) -> Vec<String> {
@@ -1086,7 +1095,7 @@ fn the_window_can_read_all_of_an_answer_with_the_service_alone() {
         "yes leaves on 0 0 100 30, 0 0 12 30",
         "1.1 cube Same missing_scope 470-470 [missing_scope 470] at 18.3 9.0 20.1 12.0 6.0",
         "no on 0 30 100 30, 0 30 12 30",
-        "2 funnel OnlyBase scopes = filter 471-476 [iter 473, filter 474, cloned 475, collect 476] \
+        "2 funnel OnlyBase scopes = filter 471-476 [iter 473, filter 474, cloned 475, collect 476] (i2) \
          at 30.6 27.0 10.1 6.0 3.0",
         "2.1 cube OnlyBase scope.motif() == audience 474-474 [motif 474] at 5.0 23.0 23.3 14.0 7.0",
         "3 cube Same expires_at = checked_add · and_then? 473-477 \

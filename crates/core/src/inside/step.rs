@@ -72,9 +72,11 @@ pub struct InnerStep {
     pub may_leave: Option<Leaves>,
     /// The calls that belong to it, in the order in which they run.
     pub calls: Vec<Call>,
-    /// Where the values it uses come from (D-119, D-172). Always empty for TypeScript, until its
-    /// Indexer says.
+    /// Where the values it uses come from (D-119, D-172).
     pub uses: BTreeSet<Source>,
+    /// Those of them that it doesn't name itself: only the closures given to it do (D-180). Empty
+    /// for a step without steps in its closures, where nobody asks.
+    pub only_in_closures: BTreeSet<Source>,
     /// The ways of a diamond, in the order of the code. Any other step has none.
     pub ways: Vec<Way>,
     /// The steps of the closures given to it. A diamond has those of its condition or value.

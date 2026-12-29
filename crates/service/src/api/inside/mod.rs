@@ -25,7 +25,7 @@ pub(super) use openers::Openers;
 
 // `Place` is where a call stands in its File. Where a thing stands on a floor is in `crate::world`.
 pub use core_rules::inside::{
-    Band, BandKind, Call, Change, CodeText, Column, Compared, ComparedInside, ComparedStep,
+    Band, BandKind, Call, CanEnd, Change, CodeText, Column, Compared, ComparedInside, ComparedStep,
     ComparedWay, Each, End, Giver, InnerNumber, Input, Inside, Leaves, Line, ListedInput,
     ListedStep, NotOpened, Opener, Place, PlacedInside, PlacedStep, Sheet, Sides, StepFloor,
     StepInCommit, Symbol, Use,
@@ -242,6 +242,8 @@ impl OpenedFunction {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use core_rules::inside::{InnerStep, InputNumber, InsideParts, Source, Way};
     use core_rules::model::LineRange;
 
@@ -263,6 +265,7 @@ mod tests {
                 text: text.clone(),
                 lines,
                 may_leave: None,
+                only_in_closures: BTreeSet::new(),
                 calls: vec![],
                 uses: above.chain([input]).collect(),
                 ways: vec![],

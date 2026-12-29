@@ -44,6 +44,14 @@ pub enum InsideError {
         /// What it uses.
         used: Source,
     },
+    /// What only the closures of a step use is a part of what it uses.
+    #[error("the step on line {} has {used} in a closure and doesn't use it", line.get())]
+    NotUsedInAClosure {
+        /// The step's first line.
+        line: LineNumber,
+        /// What a closure of it uses.
+        used: Source,
+    },
     /// A step or a call has a line that is not one of the Function's.
     #[error("the step or call on line {} lies outside the Function", line.get())]
     OutsideFunction {

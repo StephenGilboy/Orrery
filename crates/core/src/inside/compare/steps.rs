@@ -2,11 +2,11 @@ use std::mem;
 
 use super::matching::{Pair, by_key, in_order, merge};
 use super::uses::Listed;
-use super::{Change, Compared, Sides};
+use super::{Change, Compared, Giver, Sides};
 use crate::inside::{
     Call, CodeText, Each, InnerNumber, InnerStep, Leaves, ListedStep, Symbol, Way,
 };
-use crate::model::LineRange;
+use crate::model::{LineRange, Side};
 
 /// A step in the list of two Commits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +45,18 @@ pub struct StepInCommit {
     pub may_leave: Option<Leaves>,
     /// The calls that belong to it, in the order in which they run.
     pub calls: Vec<Call>,
+    /// What it uses that only the closures given to it name, sorted (D-180). Empty if there is no
+    /// step in them. The steps can be the same though this isn't.
+    pub only_in_closures: Vec<Giver>,
+}
+
+/// Where in a step the call of the Function can end (D-184).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CanEnd {
+    /// It has a `?` that leaves the call, or one of its ways ends the call.
+    Here,
+    /// Only a step further in is such a one.
+    Inside,
 }
 
 /// One way of a diamond in the list of two Commits.
@@ -60,13 +72,39 @@ pub struct ComparedWay {
 }
 
 impl ComparedStep {
+    /// Whether the call can end in it, in this Commit. It calls itself, and an
+    /// [`Inside`](crate::inside::Inside) is never too deep for that.
+    pub fn can_end(&self, side: Side) -> Option<CanEnd> {
+        let own = self.step.sides().on(side)?;
+        let is_end = |leaves: Option<Leaves>| leaves == Some(Leaves::Call);
+        let mut of_ways = self
+            .ways
+            .iter()
+            .filter_map(|way| way.leaves.sides().on(side));
+        if is_end(own.may_leave) || of_ways.any(|leaves| is_end(*leaves)) {
+            return Some(CanEnd::Here);
+        }
+        let of_ways = self.ways.iter().any(|way| way.can_end_inside(side));
+        (of_ways || any_can_end(&self.inside, side)).then_some(CanEnd::Inside)
+    }
+
     /// Whether it, or something inside it, came, went or changed.
     pub(super) fn differs(&self) -> bool {
         self.step.change() != Change::Same || self.changed_inside
     }
 }
 
+fn any_can_end(steps: &[ComparedStep], side: Side) -> bool {
+    steps.iter().any(|step| step.can_end(side).is_some())
+}
+
 impl ComparedWay {
+    /// Whether the call can end in one of its steps, in this Commit, and not only where the way
+    /// itself ends.
+    pub fn can_end_inside(&self, side: Side) -> bool {
+        any_can_end(&self.steps, side)
+    }
+
     /// Whether it, or a step in it, came, went or changed.
     pub(in crate::inside) fn differs(&self) -> bool {
         self.leaves.change() != Change::Same || self.steps.iter().any(ComparedStep::differs)
@@ -134,6 +172,7 @@ impl StepInCommit {
             lines: step.lines,
             may_leave: step.may_leave,
             calls: step.calls,
+            only_in_closures: vec![],
         }
     }
 }

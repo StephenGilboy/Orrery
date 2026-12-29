@@ -209,8 +209,9 @@ pub(super) enum Task<'t> {
         beside: Option<FlowAt>,
         context: Context,
     },
-    /// The body of a closure was read. The names in it go into this flow.
-    CloseClosure(Option<FlowAt>),
+    /// The body of a closure was read, which is given to this step. The names in it go into this
+    /// flow.
+    CloseClosure(Option<FlowAt>, LaterAt),
     /// That closure was given to nothing.
     ClosureAlone {
         whole: Node<'t>,
@@ -403,16 +404,15 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     self.tasks.push(Task::Read(left, left, left_context));
                 }
             }
-            Task::CloseClosure(flow) => {
+            Task::CloseClosure(flow, taker) => {
                 self.names.end(&mut self.flows)?;
                 // It may not be called at all.
                 self.names.end(&mut self.flows)?;
                 self.names.close(&mut self.flows)?;
                 self.names.close_scope();
                 if let Some(names) = self.in_closures.pop() {
-                    let names = Origin::Flow(names);
-                    self.flow_into(flow, names);
-                    self.flow_into(self.in_closures.last().copied(), names);
+                    self.flow_into(flow, Origin::InClosure(taker, names));
+                    self.flow_into(self.in_closures.last().copied(), Origin::Flow(names));
                 }
             }
             Task::ClosureAlone {
@@ -1102,7 +1102,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 read_for: self.flows.around(taker.step),
                 ..context.inside(Purpose::Value, taker.steps)
             };
-            self.tasks.push(Task::CloseClosure(flow));
+            self.tasks.push(Task::CloseClosure(flow, taker.step));
             self.tasks.push(Task::Read(body, body, context));
             let itself = self.flows.flow_of(Origin::Later(taker.step));
             self.names.open_scope();

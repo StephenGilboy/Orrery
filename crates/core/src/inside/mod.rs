@@ -7,10 +7,12 @@ mod call;
 mod check;
 mod compare;
 mod error;
+mod follow;
 mod number;
 mod opener;
 mod order;
 mod place;
+mod plain;
 mod step;
 mod text;
 
@@ -18,10 +20,11 @@ use crate::model::LineRange;
 
 pub use call::{Call, Column, Place};
 pub use compare::{
-    Change, Compared, ComparedInside, ComparedStep, ComparedWay, Giver, Sides, StepInCommit, Use,
-    compare,
+    CanEnd, Change, Compared, ComparedInside, ComparedStep, ComparedWay, Giver, Sides,
+    StepInCommit, Use, compare,
 };
 pub use error::InsideError;
+pub use follow::Followed;
 pub use number::{InnerNumber, InputNumber, ListedInput, ListedStep, Source};
 pub use opener::{NotOpened, Opener};
 pub use place::{

@@ -13,7 +13,7 @@ use crate::world::{Changed, Function, Presence};
 use uses::Listed;
 
 pub use sides::{Change, Compared, Sides};
-pub use steps::{ComparedStep, ComparedWay, StepInCommit};
+pub use steps::{CanEnd, ComparedStep, ComparedWay, StepInCommit};
 pub use uses::{Giver, Use};
 
 /// A Function before and after: one list, with what each Commit has of it.
@@ -50,7 +50,8 @@ pub fn compare(function: Sides<Inside>) -> ComparedInside {
     let (base, head) = parts.take(|parts| parts.gives.take());
     let gives = Sides::of(base, head).map(|gives| Compared::new(gives, CodeText::eq));
     let (base, head) = parts.take(|parts| mem::take(&mut parts.steps));
-    let steps = steps::compare(base, head, &mut listed);
+    let mut steps = steps::compare(base, head, &mut listed);
+    listed.complete(&mut steps);
     let (base, head) = parts.take(|parts| mem::take(&mut parts.left_out));
 
     let mut compared = ComparedInside {

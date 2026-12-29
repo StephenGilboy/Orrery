@@ -221,11 +221,11 @@ A step that both versions have gets a pin without a number if something changed 
 
 **Going into a step** with steps in it (D-177) is like going into a File. Its floor has the colour of its top, darkened, with an orange edge if the step itself changed, and the steps on it look as those on the Function's floor do. What stands beside it gets paler as it opens. Names of parts are there from 26 points of width on, and of those that changed from 16 on.
 
-**Going into a decision** (D-177) shows its ways as bands from the back to the front, each on lighter ground with a little free around it, and its steps in a row on it. At the left stands the answer that leads there, 13 to 10 high, and below it, paler, what the way leaves if it ends by leaving, or `empty` if nothing is done there. If a condition has steps of its own, they have the first band, which says `first`. With more than eight, the last band says `3 more`.
+**Going into a decision** (D-177) shows its ways as bands from the back to the front, each on lighter ground with a little free around it, and its steps in a row on it. At the left stands the answer that leads there, 13 to 10 high, and below it, paler, what the way leaves if it ends by leaving, or `no steps` if there are none on it. If a condition has steps of its own, they have the first band, which says `first`. With more than eight, the last band says `3 more`.
 
 | A band | Look | Words for a reader |
 | --- | --- | --- |
-| A way | Its answer, and `ends the call` or `empty` | `way yes, ends the call`, `way no, empty` |
+| A way | Its answer, and `ends the call` or `no steps` | `way yes, ends the call`, `way no, no steps` |
 | The way is new, or was removed | An orange edge, and in the version without it orange dashes and no ground | `, new` or `, removed`, and `, not in this version` |
 | The way leaves in one version only, or something else in each | An orange edge, and in the version after it `now ends the call` or `no longer ends the call` in orange | `, changed` |
 | More ways than have a band | `3 more`, and with an orange edge `something in them changed` in orange | `3 more ways, something in them changed` |
@@ -239,8 +239,8 @@ What a way leaves is one of these seven, and nothing else in it is said to leave
 | The same in a closure or an `async` block | `ends this callback` |
 | `continue` | `goes on with the next round` |
 | `break` out of a loop | `leaves the loop` |
-| `break` out of a `switch` | `leaves the switch` |
-| `break` out of anything else with a label | `leaves this block` |
+| `break` out of a `switch`, without a label | `leaves the switch` |
+| `break` with the label of anything but a loop | `leaves this block` |
 | `throw` in a `try` with a `catch` | `goes to the catch` |
 
 If there is no room for the second line below the first, it stands behind it, and if there is none for that either, the answer stands alone until you are nearer. A band can't be pressed. A reader hears it before the steps on it, and the arrow keys pass over it.

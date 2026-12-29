@@ -16,3 +16,5 @@ Amends D-165 in its three numbers. Adds to D-161 and D-164.
 *Why:* The window has nothing left to work out, and can't show a list with the places of another. With the old numbers a Function made for it took twice its estimate, so the 128 MB could be 250 MB (FU-0152).
 
 *Way back:* One struct and three numbers in the service. Nothing is stored.
+
+**Amended by D-180** (2026-12-28): a step says in each Commit what only its closures name. That is a list more in each, so a step counts 2,050 bytes, and two entries more for a line of what is used, so a line counts 52.
