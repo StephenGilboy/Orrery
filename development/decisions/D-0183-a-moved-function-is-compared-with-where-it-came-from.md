@@ -49,3 +49,5 @@ A rough script went through the last 250 commits of Polyphony up to 42634600. It
 *Why:* What Stephen looks for in a review is what changed. Orange on everything says nothing. A half is the least at which “most of its code” is true.
 
 *Way back:* One function in the Core that names the pair. Without it a Function is new as today. Nothing is stored.
+
+**Amended by D-192** (2026-12-29): what a line is, when the old Function still has one, and what is compared, in “The rule” and “What isn't drawn”. The example of a copy, `shareable_link_with`, was moved.
