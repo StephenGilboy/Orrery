@@ -151,7 +151,7 @@ impl Grammar for Rust {
         let mut first = path;
         loop {
             let inner = match first.kind() {
-                "scoped_identifier" | "scoped_type_identifier" => first.child_by_field_name("path"),
+                "scoped_identifier" => first.child_by_field_name("path"),
                 "generic_type" => first.child_by_field_name("type"),
                 "identifier" | "type_identifier" => return By::Through(first.byte_range()),
                 "crate" => return By::Package,
