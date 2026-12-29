@@ -455,6 +455,33 @@ mod back {
         assert_eq!((window.at(), window.lit()), (Some(2), vec![70]));
     }
 
+    /// Away again while it had none, and before its lines came.
+    #[test]
+    fn notes_that_went_and_are_back_when_you_come_are_still_the_ones_you_were_at() {
+        let making = two_steps();
+        for is_read in [false, true] {
+            let mut window = opened(&making, &seven(), &[]);
+            window.go_through(7);
+            window.click("Next, to note 2");
+            window.someone_else_does(move_to(2));
+            window.someone_else_does(says(1, &[]));
+            window.someone_else_does(move_to(1));
+            if is_read {
+                window.serve_diff(&making);
+                assert_eq!(window.at_top(), (70, 0.0));
+            }
+            window.someone_else_does(move_to(2));
+            window.someone_else_does(says(1, &seven()));
+            window.go(Key::ArrowLeft, &making);
+            let at = if is_read { None } else { Some(2) };
+            assert_eq!(
+                window.at(),
+                at,
+                "it was gone while you were there: {is_read}"
+            );
+        }
+    }
+
     /// Nobody has seen its lines yet.
     #[test]
     fn a_step_that_you_only_passed_is_one_that_you_have_not_been_to() {

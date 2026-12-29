@@ -64,6 +64,7 @@ pub(super) struct Notes {
 }
 
 /// What is kept of the notes of a Step that you left.
+#[derive(Default)]
 pub(super) struct LeftNotes {
     there: Option<Narration>,
     at: Option<usize>,
@@ -192,16 +193,14 @@ impl Notes {
     /// You go to another Step, from which this was kept if you have been there. Gives what is to be
     /// kept of the one that you leave. What was asked for can still come, if you are back by then.
     pub(super) fn go_from_step(&mut self, back: Option<LeftNotes>) -> LeftNotes {
+        let back = back.unwrap_or_default();
         let shown = self.shown.take();
+        // You can leave before its notes are there again.
+        let before = std::mem::replace(&mut self.before, back.there);
         let left = LeftNotes {
-            // You can leave before its notes are there again.
-            there: self.before.take().or(shown),
-            at: self.at.take(),
+            there: before.or(shown),
+            at: std::mem::replace(&mut self.at, back.at),
         };
-        if let Some(back) = back {
-            self.before = back.there;
-            self.at = back.at;
-        }
         self.places = None;
         self.is_off = false;
         left
