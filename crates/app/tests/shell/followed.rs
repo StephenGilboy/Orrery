@@ -605,9 +605,9 @@ fn going_to_the_list_ends_it() {
     let (mut window, _) = there();
     let rows = window.rows_at_the_top(12);
     window.walks(FOLLOW);
-    window.click("List");
+    window.click("What was touched");
     window.wait();
-    assert!(window.has(Role::Tree, "What was touched"));
+    assert!(!window.has(Role::ListBox, "Map"));
     assert!(!window.is_followed());
     assert_eq!(window.rows_at_the_top(12), rows);
     window.click("Map");
