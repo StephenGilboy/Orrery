@@ -2741,6 +2741,22 @@ mod what_a_step_uses {
                 "h: c, while let S(y) = a.next(|x| g(x, b))",
             ],
         );
+        // The first closure's name comes to `any` by the value, and not by a closure of its own.
+        check(
+            "if a.open(|q| g(q, b)).iter().any(|x| h(x, c)) { p(a); }",
+            &[
+                "any: a, b, (c)",
+                "h: c, any",
+                "a.open(|q| g(q, b)).iter().any(|x| h(x, c)): a, (b), any",
+                "g: b, a.open(|q| g(q, b)).iter().any(|x| h(x, c))",
+                "p: a",
+            ],
+        );
+        // This closure is a way, so none is left that asks.
+        check(
+            "a.ok_or_else(|| missing(c))?;",
+            &["a.ok_or_else(|| missing(c)): a, c", "missing: c"],
+        );
         // What stands on a way or in the body is no closure's.
         check("if a { g(b) }", &["a: a", "g: b"]);
         check(
