@@ -1441,6 +1441,84 @@ mod to_the_map {
         assert_eq!(window.is_open("file a.rs"), Some(true));
     }
 
+    /// What the way back opened is no opening of yours, and a File that you opened yourself is.
+    #[test]
+    fn what_it_opened_closes_with_the_next_step_unless_you_opened_it() {
+        let text = "package both a a\nfile 1 code added 1 0 a/a.rs\nfunction Added 1 0 f\n\
+            package both b b\nfile 2 code added 1 0 b/b.rs\n\
+            package both (root) (root)\nfile 3 code added 1 0 c.rs\n";
+        let was = led_to(function("a/a.rs", "f"), "a/a.rs");
+        let go_to = |window: &mut Window, number| {
+            window.harness.state_mut().list.go_to(step(number));
+            window.harness.run();
+        };
+        let rows = |window: &Window| {
+            let its = window.rows().into_iter();
+            its.map(|row| row.accesskit_node().label())
+                .collect::<Vec<_>>()
+        };
+        let mut window = window(text, 1);
+        go_to(&mut window, 2);
+        let closed = rows(&window);
+        comes_back(&mut window, &was);
+        assert_eq!(window.selected().unwrap(), "function f");
+        // Selecting another row leaves it as it is.
+        window.clicks("file b.rs");
+        window.row("function f");
+        // Another way back keeps what the first one opened.
+        comes_back(&mut window, &was);
+        go_to(&mut window, 3);
+        assert_eq!(window.is_open("package a"), Some(false));
+        go_to(&mut window, 2);
+        assert_eq!(rows(&window), closed);
+
+        // To reveal what another Step has closes what is around it, as it always did (D-188).
+        comes_back(&mut window, &was);
+        window.harness.state_mut().list.reveal(&was);
+        window.harness.run();
+        assert_eq!(rows(&window), closed);
+
+        // You closed it, the way back opened it, and you do so yourself after that.
+        for again in [Action::Collapse, Action::Expand] {
+            comes_back(&mut window, &was);
+            window.asks("package a", Action::Collapse);
+            assert_eq!(window.is_open("package a"), Some(false));
+            comes_back(&mut window, &was);
+            if again == Action::Expand {
+                window.asks("package a", Action::Collapse);
+                window.asks("package a", Action::Expand);
+            }
+            go_to(&mut window, 3);
+            let is_yours = again == Action::Expand;
+            assert_eq!(window.is_open("package a"), Some(is_yours));
+            go_to(&mut window, 2);
+        }
+    }
+
+    #[test]
+    fn the_pointer_and_a_reader_get_all_of_its_words_and_of_a_long_name_the_start() {
+        let name = "n".repeat(20_000);
+        let text = format!(
+            "package both (root) (root)\nfile 1 code added 1 0 a.rs\n\
+             file 2 code added 1 0 b.rs\nfunction Added 1 0 {name}\n"
+        );
+        let mut window = window_of(&text, 1, vec2(300.0, 400.0));
+        window.clicks("Code, in step 2");
+        window.clicks_the_arrow("file b.rs", 2);
+        window.clicks("function n");
+        let its = buttons(&window, "function n");
+        let shown: Vec<_> = its.iter().map(|its| its.0.as_str()).collect();
+        assert_eq!(shown, ["Step 2", "Map"]);
+        window.harness.get_by_label("Go to step 2");
+        let told = window.harness.get_by_label_contains("Open the map of n");
+        let told = told.accesskit_node().label().unwrap();
+        // The same start as that of every other name from the Repository.
+        assert_eq!(told, format!("Open the map of {}…", "n".repeat(10_000)));
+        window.harness.hover_at(its[1].1.center());
+        window.harness.run_steps(60);
+        window.place_of("Open its map (M)");
+    }
+
     /// A name takes what is left of the buttons, also where the one to another Step is there.
     #[test]
     fn a_long_name_ends_before_the_first_button() {

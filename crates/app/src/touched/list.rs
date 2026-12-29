@@ -145,7 +145,8 @@ impl List {
     }
 
     /// Selects the row of the Function whose map was there and brings it into view (D-199). What is
-    /// closed around it opens, and nothing else changes. Without a row it is the nearest one.
+    /// closed around it opens until another Step comes, and nothing else changes. Without a row it
+    /// is the nearest one.
     pub fn come_back_to(&mut self, was: &LedTo) {
         let way = self.way_of(was);
         for around in way.iter().rev() {
@@ -153,7 +154,8 @@ impl List {
                 .thing(around)
                 .is_some_and(|it| it.is_open == Some(false))
             {
-                self.set(around.clone(), true);
+                self.opened.open_for_a_row(around.clone());
+                self.make_rows();
             }
         }
         if let Some(nearest) = self.rows.first_of(&way) {
