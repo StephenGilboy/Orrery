@@ -20,7 +20,9 @@ D-183 says when a new Function comes from one of the base, and when something th
 
 This can say too much: for what else a formatter adds, such as a `;` in a Type; for what stands on the same line before or behind the Function; for a name that the code doesn't have as the Indexer does; and for a Function that names itself, in a left-out call or without one.
 
-It says nothing of three things where only the third rule looks, which is outside the bodies and the defaults, and in comments: other spaces within a text in quotes, a comma before a closing bracket, and a word that is the own name in both.
+It says nothing of three things where only the third rule looks, which is outside the bodies and the defaults, and in comments: other spaces within a text in quotes, a comma before a closing bracket, and a word that is the own name in both. Nor does it say anything of other spaces within the text of a page in TSX, which isn't in quotes. A browser shows the two alike by default.
+
+Two more go unsaid in bodies, because their own texts are the same as well: a line end that ends a statement, as in TypeScript's `return` with `g(a);` on the next line against `return g(a);`, and the last comma in the brackets of a macro, `v![a,]` against `v![a]`. And an attribute above the doc comment is no part of the Function (D-66).
 
 It is only asked if both could be taken apart. Otherwise nobody knows (D-176).
 

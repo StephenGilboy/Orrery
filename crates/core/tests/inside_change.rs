@@ -11,10 +11,12 @@ use after_565::{CLAIMS_AFTER_565, FIRST_AFTER, claims_after_565};
 use core_rules::inside::{
     Call, CanEnd, Change, CodeText, Column, Compared, ComparedInside, ComparedStep, ComparedWay,
     Each, Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Leaves, ListedInput, Place,
-    Sides, Source, StepInCommit, Symbol, Way, compare,
+    Sides, Source, StepInCommit, Symbol, Way, Written, compare,
 };
 use core_rules::map::BlockId;
-use core_rules::model::{self, LineNumber, QualifiedName};
+use core_rules::model::{
+    self, FunctionId, FunctionLines, LineNumber, LineRange, QualifiedName, RepoPath,
+};
 use core_rules::world::{self, Changed, Function, Presence, Thing};
 use insides::{
     CLAIMS_FOR_ROUTED, FIRST, any_inside, claims_for_routed, from_step, generated_lines, input,
@@ -1031,6 +1033,407 @@ fn a_function_hides_a_change_that_nothing_drawn_shows() {
             is_hidden,
             "{name}"
         );
+    }
+}
+
+/// A Function by its name and its code, with the text of its File. Lines with `///` are its doc
+/// comment, the next one is its signature and what follows its body. For each name its File has
+/// something else around it.
+fn moved(name: &str, code: &str) -> (model::Function, Vec<u8>) {
+    let around = name.as_bytes();
+    let above = format!("// {around:?}\n\n");
+    let first = above.lines().count() as u32 + 1;
+    let docs = code.lines().take_while(|line| line.starts_with("///"));
+    let signature = first + docs.count() as u32;
+    let last = first + code.lines().count() as u32 - 1;
+    let range = |first, last| (first <= last).then(|| LineRange::new(first, last).unwrap());
+    let lines = FunctionLines::new(
+        range(first, signature - 1),
+        range(signature, signature),
+        range(signature + 1, last),
+    );
+    let function = model::Function {
+        id: FunctionId {
+            path: RepoPath::new("a.rs").unwrap(),
+            name: QualifiedName::new(name).unwrap(),
+        },
+        lines: lines.unwrap(),
+        is_test: false,
+    };
+    (function, format!("{above}{code}\n// {around:?}\n").into())
+}
+
+/// The name and the code in each Commit.
+type Pair<'a> = [(&'a str, &'a str); 2];
+
+fn moved_hides(list: &ComparedInside, [base, head]: Pair<'_>) -> bool {
+    let (base, head) = (moved(base.0, base.1), moved(head.0, head.1));
+    let written = |(function, text)| Written { function, text };
+    list.moved_hides_a_change(written((&base.0, &base.1)), written((&head.0, &head.1)))
+}
+
+/// Some Function with a step, an input and a left-out call, the same in both Commits.
+fn some_inside() -> InsideParts {
+    InsideParts {
+        steps: parts(vec![decide("x"), cube("a")]).steps,
+        left_out: leaving_out([text("f ( )")]).left_out,
+        ..taking(&["a", "b"])
+    }
+}
+
+/// These differ in nothing but their code, so in nothing that `compare` sees. If a step differs
+/// as well, that is drawn, and nothing is hidden.
+fn assert_moved(expected: bool, pairs: &[(&str, Pair<'_>)]) {
+    let same = both_of(some_inside(), some_inside());
+    let differs = both_of(
+        some_inside(),
+        InsideParts {
+            steps: parts(vec![decide("x"), given("a", "1")]).steps,
+            ..some_inside()
+        },
+    );
+    for (what, pair) in pairs {
+        assert_eq!(moved_hides(&same, *pair), expected, "{what}");
+        let [base, head] = *pair;
+        assert_eq!(moved_hides(&same, [head, base]), expected, "{what}, back");
+        assert!(!moved_hides(&differs, *pair), "{what}, and a step");
+    }
+}
+
+/// D-192.
+#[test]
+fn a_moved_function_hides_nothing_if_only_its_name_its_doc_or_its_line_ends_differ() {
+    let old = ("old", "fn old(a: u8) -> u8 {\n    a\n}");
+    let same = [
+        ("nothing", [old, old]),
+        (
+            "its name",
+            [old, ("new", "fn new(a: u8) -> u8 {\n    a\n}")],
+        ),
+        (
+            "its doc comment",
+            [
+                ("old", "/// One.\nfn old() {\n}"),
+                ("new", "/// Another.\n/// Longer.\nfn new() {\n}"),
+            ],
+        ),
+        (
+            "a doc comment that came",
+            [("old", "fn old() {\n}"), ("new", "/// One.\nfn new() {\n}")],
+        ),
+        (
+            "a signature on more lines, with the last comma",
+            [old, ("new", "fn new(\n    a: u8,\n) -> u8 {\n    a\n}")],
+        ),
+        (
+            "the same without the last comma",
+            [old, ("new", "fn new(\n    a: u8\n) -> u8 {\n    a\n}")],
+        ),
+        (
+            "a last comma before each closing bracket",
+            [
+                ("old", "fn old<T>(a: [T; 1]) { b([1], S { c }) }"),
+                (
+                    "new",
+                    "fn new<T,>(\n a: [T; 1,],\n) {\n b(\n [1,],\n S { c, },\n )\n}",
+                ),
+            ],
+        ),
+        (
+            "a body on the line of the signature",
+            [
+                ("old", "const old = (a) => a;"),
+                ("new", "const new = (a) =>\n    a;"),
+            ],
+        ),
+        (
+            "an empty body on more lines",
+            [("old", "fn old() {}"), ("new", "fn new() {\n}")],
+        ),
+        (
+            "further in, with other line ends",
+            [
+                ("old", "fn old() {\n    a\n}"),
+                ("new", "    fn new() {\r\n\ta\r\n    }\r"),
+            ],
+        ),
+        (
+            "a name that it uses itself",
+            [
+                ("old", "function old(old) { return old(old - 1); }"),
+                ("new", "function new(new) { return new(new - 1); }"),
+            ],
+        ),
+        (
+            "one name in a Type and in a Function in another",
+            [
+                ("Shelf::old", "fn old(&self) {}"),
+                ("outer::Desk::new", "fn new(&self) {}"),
+            ],
+        ),
+        (
+            "the second of its name",
+            [("old#2", "fn old() {}"), ("Desk::new#13", "fn new() {}")],
+        ),
+        (
+            "a private name and one with other signs",
+            [
+                ("Shelf.#old", "#old() {}"),
+                ("Shelf.#_new$é", "#_new$é() {}"),
+            ],
+        ),
+        (
+            "the second of a private name that ends in a digit",
+            [
+                ("Shelf.#old2#2", "#old2() {}"),
+                ("Shelf.#new2", "#new2() {}"),
+            ],
+        ),
+        (
+            "a comment with signs of more than one byte",
+            [
+                ("old", "fn old() { /* →é… */ }"),
+                ("new", "fn new() {\n    /* → é … */\n}"),
+            ],
+        ),
+        (
+            "a name in brackets",
+            [
+                ("Shelf.[Symbol.old]", "[Symbol.old]() {}"),
+                ("Shelf.[Symbol.new]", "[Symbol.new]() {}"),
+            ],
+        ),
+    ];
+    assert_moved(false, &same);
+}
+
+/// D-192. No step, sheet or line has any of these.
+#[test]
+fn a_moved_function_hides_a_change_if_its_code_differs_in_more_than_its_name() {
+    let old = ("old", "fn old<T>(a: T) {\n    a // One.\n}");
+    let more = [
+        ("async", "async fn new<T>(a: T) {\n    a // One.\n}"),
+        ("pub", "pub fn new<T>(a: T) {\n    a // One.\n}"),
+        ("a bound", "fn new<T: Copy>(a: T) {\n    a // One.\n}"),
+        (
+            "an attribute",
+            "#[inline] fn new<T>(a: T) {\n    a // One.\n}",
+        ),
+        (
+            "a comment in the signature",
+            "fn new<T>(a: T /* b */) {\n    a // One.\n}",
+        ),
+        (
+            "another comment in the body",
+            "fn new<T>(a: T) {\n    a // Two.\n}",
+        ),
+        ("no comment in the body", "fn new<T>(a: T) {\n    a\n}"),
+        ("its last line", "fn new<T>(a: T) {\n    a // One.\n};"),
+        (
+            "one sign for another",
+            "fn new<T>(a: T) {\n    a // One!\n}",
+        ),
+        ("another case", "fn new<T>(a: T) {\n    a // one.\n}"),
+        ("a word in two", "fn new<T>(a: T) {\n    a // O ne.\n}"),
+        (
+            "a comma that isn't the last",
+            "fn new<T>(a: T) {\n    a, // One.\n}",
+        ),
+        ("its first line gone", "<T>(a: T) {\n    a // One.\n}"),
+        ("a third name", "fn third<T>(a: T) {\n    a // One.\n}"),
+        ("nothing", "{"),
+    ]
+    .map(|(what, code)| (what, [old, ("new", code)]));
+    assert_moved(true, &more);
+
+    let names = [
+        (
+            "the names the other way round",
+            [("old", "fn old(new) {}"), ("new", "fn new(old) {}")],
+        ),
+        (
+            "a name with more in it",
+            [("old", "fn old_one() {}"), ("new", "fn new_one() {}")],
+        ),
+        (
+            "the Type that it is in",
+            [
+                ("Shelf::old", "fn old(a: Shelf) {}"),
+                ("Desk::new", "fn new(a: Desk) {}"),
+            ],
+        ),
+        (
+            "a number that is no part of its name",
+            [("old#2", "fn old() { 2 }"), ("new#3", "fn new() { 3 }")],
+        ),
+        (
+            "a method that is private now",
+            [("Shelf.old", "old() {}"), ("Shelf.#new", "#new() {}")],
+        ),
+        (
+            "a number that was parted from its word",
+            [
+                ("old", "fn old() { /* a1 */ }"),
+                ("new", "fn new() { /* a 1 */ }"),
+            ],
+        ),
+        (
+            "two that have no word for a name",
+            [("[]", "[]() { a }"), ("{}", "{}() { a }")],
+        ),
+        (
+            "a comma behind a closing bracket or before an opening one",
+            [
+                ("old", "fn old() { a (), () }"),
+                ("new", "fn new() { a () () }"),
+            ],
+        ),
+    ];
+    assert_moved(true, &names);
+}
+
+/// Then the lines above it are no part of it either.
+#[test]
+fn a_moved_function_without_a_signature_is_compared_by_its_body() {
+    let same = both_of(some_inside(), some_inside());
+    let of = |name: &str, code: &str| {
+        let (mut function, text) = moved(name, code);
+        let body = function.lines.signature();
+        function.lines = FunctionLines::new(None, None, body).unwrap();
+        (function, text)
+    };
+    let hides = |old: &str, new: &str| {
+        let (base, head) = (of("old", old), of("new", new));
+        let written = |(function, text)| Written { function, text };
+        same.moved_hides_a_change(written((&base.0, &base.1)), written((&head.0, &head.1)))
+    };
+    assert!(!hides("old: () => a,", "new: () => a,"));
+    assert!(hides("old: () => a,", "new: async () => a,"));
+}
+
+/// The Indexers read only UTF-8. If one gives something else, its bytes count.
+#[test]
+fn a_moved_function_that_is_not_utf_8_hides_a_change_if_a_byte_differs() {
+    let same = both_of(some_inside(), some_inside());
+    let (function, text) = moved("old", "fn old() { \"?\" }");
+    let with = |byte: u8| -> Vec<u8> {
+        let bytes = text.iter().map(|it| if *it == b'?' { byte } else { *it });
+        bytes.collect()
+    };
+    let hides = |base: &[u8], head: &[u8]| {
+        let function = &function;
+        let written = |text| Written { function, text };
+        same.moved_hides_a_change(written(base), written(head))
+    };
+    assert!(!hides(&with(0xff), &with(0xff)));
+    assert!(hides(&with(0xff), &with(0xfe)));
+    assert!(hides(&with(0xff), &with(b'?')));
+}
+
+/// The own texts of these bodies differ, as the Openers write them, where the code differs only in
+/// what the comparison of the code leaves out.
+#[test]
+fn a_moved_function_hides_a_change_if_the_own_text_of_its_body_differs() {
+    let reads = |own: &str| InsideParts {
+        text: text(own),
+        ..some_inside()
+    };
+    for (what, [old_text, new_text], pair) in [
+        (
+            "its name as what is given back",
+            ["{ return p . title ; }", "{ return p . name ; }"],
+            [
+                ("title", "title(p) {\n  return p.title;\n}"),
+                ("name", "name(p) {\n  return p.name;\n}"),
+            ],
+        ),
+        (
+            "its name in quotes",
+            [r#"{ "old" }"#, r#"{ "new" }"#],
+            [
+                ("old", r#"fn old() { "old" }"#),
+                ("new", r#"fn new() { "new" }"#),
+            ],
+        ),
+        (
+            "its name, but not called",
+            ["{ return a ; }", "{ return b ; }"],
+            [
+                ("a", "function a() { return a; }"),
+                ("b", "function b() { return b; }"),
+            ],
+        ),
+        (
+            "spaces in quotes",
+            [r#"{ "a b" }"#, r#"{ "a  b" }"#],
+            [
+                ("old", r#"fn old() { "a b" }"#),
+                ("new", r#"fn new() { "a  b" }"#),
+            ],
+        ),
+        (
+            "a comma in quotes",
+            [r#"{ "(a,)" }"#, r#"{ "(a)" }"#],
+            [
+                ("old", r#"fn old() { "(a,)" }"#),
+                ("new", r#"fn new() { "(a)" }"#),
+            ],
+        ),
+        (
+            "a tuple of one",
+            ["{ ( 1 , ) }", "{ ( 1 ) }"],
+            [("old", "fn old() { (1,) }"), ("new", "fn new() { (1) }")],
+        ),
+    ] {
+        assert!(
+            moved_hides(&both_of(reads(old_text), reads(new_text)), pair),
+            "{what}"
+        );
+        // The code alone doesn't tell the two apart.
+        assert!(
+            !moved_hides(&both_of(reads(old_text), reads(old_text)), pair),
+            "{what}"
+        );
+    }
+}
+
+/// Each with code that differs in nothing, so that only the lists can tell.
+#[test]
+fn a_moved_function_hides_what_a_function_in_both_commits_hides() {
+    let without_calls = || InsideParts {
+        left_out: vec![],
+        ..some_inside()
+    };
+    let taking_first = |names: &[&str]| InsideParts {
+        takes: taking(names).takes,
+        ..some_inside()
+    };
+    let another_step = || InsideParts {
+        steps: parts(vec![decide("x"), cube("b")]).steps,
+        ..some_inside()
+    };
+    for (what, base, head, is_hidden) in [
+        ("nothing", some_inside(), some_inside(), false),
+        ("a constant", some_inside(), reworded(some_inside()), true),
+        ("a call that went", some_inside(), without_calls(), true),
+        ("a call that came", without_calls(), some_inside(), true),
+        (
+            "the order of what goes in",
+            some_inside(),
+            taking_first(&["b", "a"]),
+            true,
+        ),
+        ("what goes in", some_inside(), taking_first(&["a"]), false),
+        ("a step", some_inside(), another_step(), false),
+        (
+            "a step, a constant and a call that went",
+            reworded(another_step()),
+            without_calls(),
+            false,
+        ),
+    ] {
+        let pair = [("old", "fn old() {}"), ("new", "fn new() {}")];
+        assert_eq!(moved_hides(&both_of(base, head), pair), is_hidden, "{what}");
     }
 }
 

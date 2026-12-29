@@ -22,7 +22,7 @@ use crate::model::LineRange;
 pub use call::{Call, Column, Place};
 pub use compare::{
     CanEnd, Change, Compared, ComparedInside, ComparedStep, ComparedWay, Giver, Sides,
-    StepInCommit, Use, compare,
+    StepInCommit, Use, Written, compare,
 };
 pub use error::InsideError;
 pub use follow::Followed;

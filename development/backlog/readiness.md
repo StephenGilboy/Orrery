@@ -95,7 +95,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 24 | APP-0024 A Tour on the map | APP-0022, APP-0023, APP-0030, APP-0028 and SVC-0011 merged | no |
 | 24 | APP-0033 Notes that start at the first | APP-0027 and APP-0023 merged | no |
 | 24 | CORE-0019 What a Pull request touched | CORE-0003 merged | yes |
-| 24 | CORE-0020 What a new Function comes from | CORE-0006 and CORE-0011 merged | no |
+| 24 | CORE-0020 What a new Function comes from | CORE-0006 and CORE-0011 merged | yes |
 | 24 | MCP-0008 Claude is told what the window tells you | CORE-0018, MCP-0006 and APP-0016 merged | no |
 | 25 | CORE-0021 Following a value through a Function | IDX-0007 and APP-0023 merged | yes |
 | 25 | MCP-0005 Claude moves the map | APP-0024 and MCP-0003 merged | no |

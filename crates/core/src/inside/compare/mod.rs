@@ -2,6 +2,7 @@
 
 mod left_out;
 mod matching;
+mod moved;
 mod sides;
 mod steps;
 mod uses;
@@ -12,6 +13,7 @@ use super::{Call, CodeText, Input, Inside};
 use crate::world::{Changed, Function, Presence};
 use uses::Listed;
 
+pub use moved::Written;
 pub use sides::{Change, Compared, Sides};
 pub use steps::{CanEnd, ComparedStep, ComparedWay, StepInCommit};
 pub use uses::{Giver, Use};
