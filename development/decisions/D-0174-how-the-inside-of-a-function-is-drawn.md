@@ -38,3 +38,5 @@ Nothing limits how many inputs a Function has, and 65,600 were measured (D-171).
 **Amended by D-177** (2026-12-28): the signs and the lines are there on every floor in a Function, and not only on its own.
 
 **Amended by D-184 and D-186** (2026-12-28): the inputs above the map, what is faint while a value is followed, and a second blue for calls that aren't known to be in the same File.
+
+**Amended by D-196** (2026-12-29): an input without room for its name below its sheet has it on the sheet.

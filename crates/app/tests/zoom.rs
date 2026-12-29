@@ -11,6 +11,8 @@ mod below;
 mod by_hand;
 #[path = "zoom/empty.rs"]
 mod empty;
+#[path = "zoom/followed.rs"]
+mod followed;
 #[path = "zoom/hand.rs"]
 mod hand;
 #[path = "zoom/in_and_out.rs"]

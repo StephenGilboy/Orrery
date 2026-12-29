@@ -35,6 +35,8 @@ const ROWS: usize = 3;
 /// And for a part of a Function: a little less than its cell is wide (D-174).
 const ROW_OF_PART: f64 = 1.42;
 const ROWS_OF_PART: usize = 4;
+/// How high the letters on a sheet are, as a part of their row.
+const HIGH: f32 = 0.6;
 /// The most rows of what a band is for.
 const ROWS_OF_ANSWER: usize = 3;
 /// And between it and what else is said, if that stands behind it.
@@ -105,6 +107,15 @@ impl Of<'_> {
     }
 }
 
+/// The top of a sheet, on which its name stands if there is no room below it. The sheets of what
+/// goes in stand close behind each other.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Top {
+    pub(super) corners: [Point; 4],
+    /// What the name is written in there.
+    pub(super) colour: Color32,
+}
+
 /// Something that can have its name on the map.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Named<'a> {
@@ -115,6 +126,10 @@ pub(super) struct Named<'a> {
     pub(super) width: f64,
     /// How much of the name is there.
     pub(super) there: f64,
+    pub(super) top: Option<Top>,
+    /// Whether it is of a step that has nothing to do with the value that is followed. It then has
+    /// the room that the others leave.
+    pub(super) is_faint: bool,
 }
 
 impl Named<'_> {
@@ -232,6 +247,7 @@ impl Names {
         }
         named.sort_by_key(|it| match it.of {
             _ if hovered.is_some() && it.of.spot().as_ref() == hovered => 0,
+            _ if it.is_faint => 4,
             _ if it.is_changed() => 1,
             Of::Thing(_) | Of::Part(_) => 2,
             Of::Area(_) => 3,
@@ -307,7 +323,7 @@ impl Names {
         let least = vec2(1.0, height(ui, SIZES[SIZES.len() - 1]));
         if !room.is_free(under(at, least)) {
             // No name is smaller, and there can be hundreds without room.
-            return vec![];
+            return self.on_top(ui, it, part, room);
         }
         let width = (it.width * ROW_OF_PART) as f32;
         let mut name = self.signs(ui, &part.part.name(part.side));
@@ -348,6 +364,43 @@ impl Names {
             let place = under(at, laid.size());
             if room.is_free(place) {
                 room.taken.push(place);
+                return texts(laid, place);
+            }
+        }
+        vec![]
+    }
+
+    /// The name of a sheet on its top, as large as it can be there on one row, and cut if it is too
+    /// long for the smallest letters.
+    fn on_top(
+        &mut self,
+        ui: &Ui,
+        it: &Named<'_>,
+        part: NamedPart<'_>,
+        room: &Room<'_>,
+    ) -> Vec<Piece> {
+        let Some(Top { corners, colour }) = it.top else {
+            return vec![];
+        };
+        let name = self.signs(ui, &part.part.name(part.side));
+        let colour = colour.gamma_multiply(it.there as f32);
+        let points = corners.map(rounded);
+        let middle = Rect::from_points(&points).center();
+        let [back, right, front, left] = points;
+        let deep = (front.y - back.y).max(1.0);
+        // What a row of this height has between the slanting sides.
+        let width = |row: f32| (right.x - back.x) - (back.x - left.x).abs() * HIGH * row / deep;
+        let least = SIZES[SIZES.len() - 1];
+        let whole = SIZES.map(|size| (size, false));
+        for (size, is_cut) in whole.into_iter().chain([(least, true)]) {
+            let row = height(ui, size);
+            let laid = laid(ui, &name, size, width(row), 1, is_cut, colour);
+            let Some(laid) = laid.filter(|_| row <= deep) else {
+                continue;
+            };
+            let place = Rect::from_center_size(middle, laid.size());
+            // No other name comes here, since none is laid over a solid.
+            if room.has_none(place) {
                 return texts(laid, place);
             }
         }
@@ -731,13 +784,16 @@ impl<'a> Room<'a> {
         }
     }
 
+    /// Whether no name is there, in the pane.
+    fn has_none(&self, place: Rect) -> bool {
+        self.pane.contains_rect(place) && !self.taken.iter().any(|taken| taken.intersects(place))
+    }
+
     fn is_free(&self, place: Rect) -> bool {
         let is_on = |(around, outline): &(Rect, &[Point])| {
             around.intersects(place) && !outline::cut(outline.to_vec(), place).is_empty()
         };
-        self.pane.contains_rect(place)
-            && !self.taken.iter().any(|taken| taken.intersects(place))
-            && !self.solids.iter().any(is_on)
+        self.has_none(place) && !self.solids.iter().any(is_on)
     }
 }
 

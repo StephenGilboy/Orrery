@@ -7,7 +7,7 @@ use std::sync::Arc;
 use service::api::LineRange;
 use service::api::inside::{
     CodeText, ComparedInside, ComparedStep, Followed, InnerPath, InsideInPlace, ListedInput,
-    OpenedFunction,
+    OpenedFunction, StepFloor,
 };
 use service::api::queries::Side;
 use service::world::Presence;
@@ -184,6 +184,40 @@ impl Walk {
         stops.all.is_empty() || stops.places.contains_key(step)
     }
 
+    /// The steps of a floor, and of those around it, that don't belong.
+    pub fn beside_from(&mut self, floor: Option<&InnerPath>) -> Vec<InnerPath> {
+        let mut floors = vec![floor.cloned()];
+        while let Some(Some(step)) = floors.last() {
+            floors.push(around(step));
+        }
+        let floors = floors.iter();
+        floors.flat_map(|it| self.beside_on(it.as_ref())).collect()
+    }
+
+    /// The steps of a floor that don't belong.
+    fn beside_on(&mut self, floor: Option<&InnerPath>) -> Vec<InnerPath> {
+        let steps = match floor {
+            None => self
+                .inside
+                .placed
+                .steps
+                .iter()
+                .map(|it| it.id.clone())
+                .collect(),
+            Some(floor) => self
+                .inside
+                .placed
+                .step_at(floor)
+                .and_then(|step| step.floor.as_ref())
+                .map(ids_on)
+                .unwrap_or_default(),
+        };
+        steps
+            .into_iter()
+            .filter(|step| !self.belongs(step))
+            .collect()
+    }
+
     /// Whether there is a stop before this one.
     pub fn can_go_back(&self) -> bool {
         self.position().is_some_and(|at| at > 0)
@@ -324,6 +358,11 @@ impl Walk {
         if self.has_floor(step) {
             self.goes_to(Some(step.clone()));
         }
+    }
+
+    /// Whether [`Self::goes_into`] leads anywhere from here.
+    pub fn leads_into(&mut self, step: &InnerPath) -> bool {
+        self.is_stop(step) || self.has_floor(step)
     }
 
     /// Whether there is anything to go into.
@@ -504,6 +543,14 @@ impl Walk {
 
 fn is_in(step: &ComparedStep, side: Side) -> bool {
     step.step.sides().on(side).is_some()
+}
+
+fn ids_on(floor: &StepFloor) -> Vec<InnerPath> {
+    let steps: Vec<_> = match floor {
+        StepFloor::Steps(steps) => steps.iter().collect(),
+        StepFloor::Bands(bands) => bands.iter().flat_map(|band| &band.steps).collect(),
+    };
+    steps.into_iter().map(|it| it.id.clone()).collect()
 }
 
 /// The floor that this step stands on.

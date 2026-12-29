@@ -105,6 +105,31 @@ fn a_held_key_presses_once_and_the_focus_stays() {
     assert_eq!(window.focus(), Some("From the start".to_owned()));
 }
 
+/// `N` and `P` on every button, once for a key that is held. The other keys are the card's.
+#[test]
+fn the_keys_of_the_walk_on_its_buttons() {
+    let opened = publishing();
+    let mut walk = opened.walk("slug", Side::Head);
+    for _ in 0..3 {
+        walk.goes_on();
+    }
+    let into = "Go into it: 1 step with slug";
+    for button in ["Next", "Back", into] {
+        let mut window = Window::new(&opened, Some(walk.clone()), SIZE);
+        for (key, pressed) in [(Key::N, Pressed::Main), (Key::P, Pressed::Back)] {
+            window.focus_on(button);
+            window.hold(key);
+            assert_eq!(window.pressed(), [pressed], "{button}");
+        }
+        // The next stop has no way in, so the focus is on the main button then.
+        window.focus_on(button);
+        window.press(Key::N);
+        goes(&mut window);
+        let focus = if button == into { "Next" } else { button };
+        assert_eq!(window.focus().as_deref(), Some(focus));
+    }
+}
+
 /// The button into a step is gone in there, so the focus goes to the main one.
 #[test]
 fn a_held_key_goes_into_one_step_and_the_next_press_goes_on() {
@@ -218,6 +243,26 @@ fn a_long_card_scrolls_and_the_next_starts_at_its_top() {
     window.wheel(-40.0);
     let scrolled = title(&window, "decision");
     assert!(scrolled.is_none_or(|at| at < 0.0), "{scrolled:?}");
+    // By the keys of the diff too, from the button that has the focus.
+    window.focus_on("Next");
+    for _ in 0..3 {
+        window.press(Key::PageUp);
+    }
+    for (key, is_at_the_top) in [
+        (Key::PageUp, true),
+        (Key::ArrowDown, false),
+        (Key::ArrowUp, true),
+        (Key::PageDown, false),
+    ] {
+        window.press(key);
+        assert_eq!(
+            title(&window, "decision") == Some(top),
+            is_at_the_top,
+            "{key:?}"
+        );
+        assert_eq!(window.focus().as_deref(), Some("Next"));
+    }
+    assert_eq!(window.pressed(), []);
     let walk = window.harness.state_mut().walk.as_mut().unwrap();
     walk.goes_on();
     window.harness.run();

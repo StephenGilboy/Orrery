@@ -6,7 +6,7 @@ use service::api::inside::Change;
 use service::world::{Place, Presence, Rectangle};
 
 use super::super::camera::{Lie, Point, openness, rounded};
-use super::super::names::{Named, NamedPart, Of};
+use super::super::names::{Named, NamedPart, Of, Top};
 use super::super::parts::{Band, Floor, MOST_LINES, Part, Shape, Spot, Used};
 use super::super::things::{Holds, Stands};
 use super::super::{looks, outline, words};
@@ -17,6 +17,8 @@ use super::{
 };
 use crate::look;
 
+/// How much is there of what has nothing to do with the value that is followed.
+const FAINT: f64 = 0.22;
 /// How wide an arrow is in units of the floor, and at least and at most in points.
 const ARROW: f64 = 0.65;
 const ARROWS: [f64; 2] = [1.5, 9.0];
@@ -84,7 +86,10 @@ impl<'a> Drawing<'a> {
             self.band(lie, floor, band, beside);
         }
         for [from, to] in floor.arrows(self.side) {
-            self.arrow(lie, from, to, there.things * calm);
+            let there = there.things * calm * self.lit(floor, from).min(self.lit(floor, to));
+            if let (Some(from), Some(to)) = (floor.parts.get(from), floor.parts.get(to)) {
+                self.arrow(lie, from, to, there);
+            }
         }
         // They come from the back to the front, as D-147 wants it. Of many sheets each hides some of
         // the one behind it.
@@ -151,6 +156,22 @@ impl<'a> Drawing<'a> {
         at([0.0, 1.0])[1] - at([0.0, 0.0])[1] >= LEAST
     }
 
+    /// Whether a part is a step that has nothing to do with the value that is followed (D-184).
+    fn is_faint(&self, floor: &Floor, number: usize) -> bool {
+        let following = self.following.filter(|it| it.function == floor.on.thing);
+        let step = following.and_then(|it| Some((it, floor.step_at(number)?)));
+        step.is_some_and(|(following, step)| following.faint.contains(&step))
+    }
+
+    /// How much is there of a part while a value is followed.
+    fn lit(&self, floor: &Floor, number: usize) -> f64 {
+        if self.is_faint(floor, number) {
+            FAINT
+        } else {
+            1.0
+        }
+    }
+
     /// Until it is half open you see its solid, and then the floor in it, as with the things of the
     /// World (D-150).
     fn part(&mut self, around: Around<'a>, number: usize, all: There, calm: f64) {
@@ -166,12 +187,14 @@ impl<'a> Drawing<'a> {
         let inside = self.map.floor_of(part);
         let open = inside.map_or(0.0, |_| openness(lie.size(self.pane, part.place)));
         let beside = if open > 0.0 { 1.0 } else { calm };
+        let is_faint = self.is_faint(floor, number);
+        let lit = self.lit(floor, number);
         let There {
             things: there,
             names,
         } = There {
-            things: all.things * beside * (1.0 - open),
-            names: all.names * beside * (1.0 - 2.0 * open).max(0.0),
+            things: all.things * lit * beside * (1.0 - open),
+            names: all.names * lit * beside * (1.0 - 2.0 * open).max(0.0),
         };
         let (shape, place) = (part.kind.shape(), part.place);
         if !self.is_large_enough(lie, place) {
@@ -251,6 +274,13 @@ impl<'a> Drawing<'a> {
                 self.around(&top, &edge, there);
             }
         }
+        let on_top = (shape == Shape::Sheet)
+            .then(|| <[Point; 4]>::try_from(top.as_slice()).ok())
+            .flatten();
+        let on_top = on_top.map(|corners| Top {
+            corners,
+            colour: if is_lacking { look::ON_MAP } else { look::TEXT },
+        });
         let seen = if is_lacking { top } else { silhouette };
         self.mark_part(&spot, if is_solid { &seen } else { &ground });
         self.name(Named {
@@ -263,15 +293,20 @@ impl<'a> Drawing<'a> {
             at: on(&[[0.5, 1.0]], 0.0).first().copied().unwrap_or_default(),
             width: place.width * lie.scale,
             there: names,
+            top: on_top,
+            is_faint,
         });
         if is_solid {
-            self.solids.push(seen.clone());
+            // The name of a step that belongs to the value can stand over one that doesn't.
+            if !is_faint {
+                self.solids.push(seen.clone());
+            }
             self.hits.push(Hit {
                 of: spot.clone(),
                 outline: seen,
             });
         }
-        let there = all.things * beside * (1.0 - 2.0 * open);
+        let there = all.things * lit * beside * (1.0 - 2.0 * open);
         if part.has_pin() && there > 0.0 {
             self.pin_on_part(lie, function, (spot, part), there);
         }
@@ -367,6 +402,7 @@ impl<'a> Drawing<'a> {
         let parts = &floor.parts;
         for used in shown {
             if let (Some(from), Some(to)) = (parts.get(used.from), parts.get(used.to)) {
+                let there = there * self.lit(floor, used.from).min(self.lit(floor, used.to));
                 self.used(lie, used, [from.place, to.place], there);
             }
         }

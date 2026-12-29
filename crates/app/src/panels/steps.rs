@@ -43,6 +43,8 @@ pub(super) struct Pressed {
     pub(super) through: Option<To>,
     /// From where to where the focus went because the first isn't there any more.
     pub(super) focus_went: Option<(Id, Id)>,
+    /// Whether a Step of the list was pressed, also the one that you are in.
+    pub(super) is_step: bool,
 }
 
 /// Draws the pane and gives what was asked for.
@@ -238,6 +240,7 @@ fn list(panes: &mut Panes, ui: &mut Ui, is_moved: bool, pressed: &mut Pressed) -
                 list.request_focus();
                 let to = (!is_current).then_some(Command::MoveMarker(number));
                 pressed.commands.extend(to);
+                pressed.is_step = true;
                 if about.is_there {
                     pressed.about = Some(false);
                 }

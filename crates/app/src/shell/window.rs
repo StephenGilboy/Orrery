@@ -3,15 +3,17 @@
 use egui::accesskit::Role;
 use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::inside::OpenFunctionError;
-use service::api::{PullRequestId, PullRequestState};
+use service::api::queries::StepDiff;
+use service::api::{Command, PullRequestId, PullRequestState};
 use service::open::OpenWarning;
 use service::world::BlockId;
 
 use super::bar::{self, Facts};
+use super::following::{Around, BEGIN};
 use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
 use crate::look;
-use crate::panels::Panes;
 use crate::panels::draw::{self, Look};
+use crate::panels::{Ask, DiffAsk, Panes};
 use crate::touched::{LedTo, List};
 use crate::zoom::{ReadInside, Zoom};
 
@@ -36,6 +38,7 @@ pub(super) struct Window {
     pub(super) panes: Panes,
     pub(super) list: List,
     pub(super) map: Zoom,
+    around: Around,
     /// Whether the map has the room of the list.
     is_map: bool,
     /// What the diff was led to when the list and the map were last told.
@@ -60,6 +63,7 @@ impl Window {
             },
             list: List::new(state.opened.touched.clone(), state.walkthrough.marker()),
             map,
+            around: Around::default(),
             is_map: false,
             told: None,
             is_map_due: false,
@@ -102,7 +106,8 @@ impl Window {
         true
     }
 
-    /// Puts the map in the place of the list, where the diff was last led to, or the list back.
+    /// Puts the map in the place of the list, where the diff was last led to, or the list back,
+    /// which ends following.
     fn switch(&mut self) {
         self.is_map = !self.is_map;
         if self.is_map {
@@ -113,6 +118,7 @@ impl Window {
             }
             self.map.take_the_focus();
         } else {
+            self.around.ends(&mut self.map);
             if let Some(led_to) = &self.told {
                 self.list.reveal(led_to);
             }
@@ -199,7 +205,17 @@ pub(super) fn show(
         }
     }
     let [steps, map, diff] = places(below);
-    window.panes.show_steps(&mut pane(ui, steps, "steps"), ask);
+    let was_about = window.panes.is_about();
+    let mut watched = Watched {
+        ask,
+        is_marker_moved: false,
+    };
+    let is_for_the_diff = window
+        .panes
+        .show_steps(&mut pane(ui, steps, "steps"), &mut watched);
+    if is_for_the_diff || watched.is_marker_moved || (was_about && !window.panes.is_about()) {
+        window.around.ends(&mut window.map);
+    }
     if window.panes.is_about() {
         let mut place = pane(ui, map.union(diff), "about");
         window.panes.show_about(&mut place, ask);
@@ -228,7 +244,12 @@ fn show_things_and_diff(
     } else {
         show_list(window, ui, things, ask)
     };
-    let next = window.panes.show_diff(&mut pane(ui, diff, "diff"), ask);
+    let next = if window.around.is_followed() {
+        window.around.show_code(&mut pane(ui, diff, "code"));
+        None
+    } else {
+        window.panes.show_diff(&mut pane(ui, diff, "diff"), ask)
+    };
     window.tell_led_to();
     if let Some(change) = next {
         // The next frame goes there. It is no press on the list or the map, so the diff stays.
@@ -297,10 +318,37 @@ fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell
     way.set_clip_rect(clip);
     let by_way = window.map.show_way(&mut way);
     let edge = way.min_rect().max.y.min(room.max.y);
-    let left = room.with_min_y(edge);
-    let below = if left.height() > BELOW { BELOW } else { 0.0 };
+    let mut left = room.with_min_y(edge);
+    let subject = window.around.subject(&window.map);
+    if let Some(of) = &subject {
+        let side = window.map.side();
+        let high = window.around.height(ui, of, side, left.width());
+        let [above, rest] = left.split_top_bottom_at_y(left.min.y + high).into();
+        let mut place = pane(ui, above, "what goes in");
+        window.around.show_inputs(&mut place, of, &mut window.map);
+        left = rest;
+    }
+    let is_followed = window.around.is_followed();
+    if let Some(of) = subject.as_ref().filter(|_| !is_followed) {
+        let [rest, begin] = left.split_top_bottom_at_y(left.max.y - BEGIN).into();
+        let mut place = pane(ui, begin, "begin");
+        window.around.show_begin(&mut place, of, &mut window.map);
+        left = rest;
+    }
+    let below = if is_followed {
+        Around::height_below(left.height())
+    } else if left.height() > BELOW {
+        BELOW
+    } else {
+        0.0
+    };
     let [on_it, below] = left.split_top_bottom_at_y(left.max.y - below).into();
     let by_hand = window.map.show(&mut pane(ui, on_it, "map"), &folded);
+    let gone_into = by_hand.gone_into.clone().or(by_way.gone_into.clone());
+    let moves = [by_way.moves.clone(), by_hand.moves.clone()].concat();
+    window
+        .around
+        .moved(moves, gone_into.as_ref(), &mut window.map);
     for pressed in [by_way, by_hand] {
         match pressed.gone_into {
             Some(id) if pressed.is_out => window.panes.select(&id),
@@ -311,7 +359,10 @@ fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell
             window.panes.switch(change);
         }
     }
-    if below.is_positive() {
+    if is_followed {
+        let mut place = pane(ui, below, "card");
+        window.around.show_below(&mut place, &mut window.map);
+    } else if below.is_positive() {
         let mut place = pane(ui, below, "below the map");
         if let Some(id) = window.map.show_below(&mut place, &folded) {
             window.panes.go_to(&id, ask);
@@ -325,6 +376,27 @@ fn is_pressed_at(ui: &mut Ui, place: Rect, name: &str) -> bool {
     let mut ui = ui.new_child(UiBuilder::new().max_rect(place));
     let button = draw::small_button(&mut ui, name, Look::Other);
     draw::is_pressed(&ui, &button)
+}
+
+/// Passes on what the panes ask for, and sees whether that moves the Marker.
+struct Watched<'a> {
+    ask: &'a mut dyn AskShell,
+    is_marker_moved: bool,
+}
+
+impl Ask for Watched<'_> {
+    fn walk(&mut self, of: &PullRequestId, command: Command) {
+        self.is_marker_moved |= matches!(command, Command::MoveMarker(_));
+        self.ask.walk(of, command);
+    }
+
+    fn diff(&mut self, wanted: &DiffAsk) {
+        self.ask.diff(wanted);
+    }
+
+    fn free(&mut self, diff: StepDiff) {
+        self.ask.free(diff);
+    }
 }
 
 /// The places of the steps, the map and the diff, from left to right.
