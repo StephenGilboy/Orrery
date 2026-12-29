@@ -18,4 +18,6 @@ Methods on a Type that the File defines itself, such as `p.last_revision(slug)` 
 
 So the steps with several calls come first, and then written Types. If about half is still not known in Rust once IDX-0008 has counted, this is worth a story before 1b.
 
-**Counted by IDX-0008** (Dec 29, 2026) with the rule of D-198: 77 of 152 in Rust and 140 of 538 in TypeScript aren't known. 33 and 21 of them are steps with several calls. So about half is still not known in Rust. Whether that becomes a story is decided once APP-0035 shows the calls in the window, since only there can be seen whether “not known” gets in the way of reading.
+**Counted by IDX-0008** (Dec 29, 2026) with the rule of D-198: 77 of 152 in Rust and 140 of 538 in TypeScript aren't known. 33 and 21 of them are steps with several calls. So about half is still not known in Rust. **Seen in the window by APP-0035** (Dec 29, 2026) on `publishing` of #710 and `readR2` of #538: `a call` is one short row below the name and takes no other name's room, so it doesn't get in the way. It says little, though: `new Set` and `bucket.list` have the same words as `recordListed`, which is Polyphony's own. The colour is what one sees first.
+
+Whether that becomes a story is decided once APP-0035 shows the calls in the window, since only there can be seen whether “not known” gets in the way of reading.
