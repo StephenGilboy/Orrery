@@ -89,7 +89,7 @@ pub(crate) fn gaps(gaps: DiffGaps) -> Option<String> {
 }
 
 /// Under a line that is the last of its File and doesn't end.
-pub(super) const NO_NEWLINE: &str = "No newline at the end of the file";
+pub(crate) const NO_NEWLINE: &str = "No newline at the end of the file";
 
 /// In place of the lines of a File that there is no room for.
 pub(super) fn missing(added: LineCount, removed: LineCount) -> String {

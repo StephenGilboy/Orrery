@@ -645,7 +645,7 @@ fn is_windows(file: &FileDiff) -> bool {
 }
 
 /// How wide each character is as it is drawn.
-struct Sizes<'a> {
+pub(crate) struct Sizes<'a> {
     /// Asking for each letter again would take most of the time.
     ascii: [f32; 128],
     /// The width of each letter of a number.
@@ -654,7 +654,7 @@ struct Sizes<'a> {
 }
 
 impl<'a> Sizes<'a> {
-    fn new(measure: &'a mut dyn FnMut(char) -> Option<f32>) -> Self {
+    pub(crate) fn new(measure: &'a mut dyn FnMut(char) -> Option<f32>) -> Self {
         let cell = measure('0').unwrap_or_default();
         let mut sizes = Self {
             ascii: [0.0; 128],
@@ -687,7 +687,7 @@ impl<'a> Sizes<'a> {
     /// Adds the byte at which each row of the text starts, if the text starts at this one of its
     /// item. A row ends after a blank that follows a word, or anywhere if it has none. One letter
     /// that is wider than a row has its own.
-    fn wrap(&mut self, text: &str, begins: usize, width: f32, starts: &mut Vec<usize>) {
+    pub(crate) fn wrap(&mut self, text: &str, begins: usize, width: f32, starts: &mut Vec<usize>) {
         starts.push(begins);
         let mut start = 0;
         let mut used = 0.0;
