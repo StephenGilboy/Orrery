@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use super::{EntryError, ExplanationText};
 use crate::inside::{InnerNumber, InputNumber};
 use crate::walk::narration::characters_of;
@@ -12,8 +14,9 @@ pub struct StepExplanation {
     holds: Option<String>,
 }
 
-/// The same as somebody hands it in, with nothing checked.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The same as somebody hands it in, with nothing checked. It is its JSON in the state file too,
+/// which is stored and never rebuilt (D-201).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepDraft {
     /// The number of the step in the version that is explained.
     pub number: u32,
@@ -23,8 +26,11 @@ pub struct StepDraft {
     /// What the step does, or the question that a decision asks.
     pub line: String,
     /// For a decision with a way that ends the call: what that means for who called.
+    // Named, so that serde refuses one that is missing and doesn't read it as none.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub ends: Option<String>,
     /// For a step whose value has a name: what that is.
+    #[serde(deserialize_with = "Option::deserialize")]
     pub holds: Option<String>,
 }
 
@@ -36,8 +42,8 @@ pub struct InputExplanation {
     holds: String,
 }
 
-/// The same as somebody hands it in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The same as somebody hands it in, and as it is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputDraft {
     /// The number of the input in the version that is explained.
     pub number: u32,
@@ -92,6 +98,18 @@ impl StepExplanation {
     }
 }
 
+impl From<StepExplanation> for StepDraft {
+    fn from(step: StepExplanation) -> Self {
+        Self {
+            number: step.number.get(),
+            name: step.name,
+            line: step.line,
+            ends: step.ends,
+            holds: step.holds,
+        }
+    }
+}
+
 impl InputExplanation {
     /// Looks at all that can be seen without the version.
     pub(super) fn new(draft: InputDraft) -> Result<Self, EntryError> {
@@ -116,6 +134,16 @@ impl InputExplanation {
     /// What it is.
     pub fn holds(&self) -> &str {
         &self.holds
+    }
+}
+
+impl From<InputExplanation> for InputDraft {
+    fn from(input: InputExplanation) -> Self {
+        Self {
+            number: input.number.get(),
+            name: input.name,
+            holds: input.holds,
+        }
     }
 }
 

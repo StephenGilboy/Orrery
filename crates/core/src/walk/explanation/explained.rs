@@ -46,12 +46,14 @@ impl<'a> Explained<'a> {
     }
 }
 
-/// What has to be given as the name of a step or an input: its first 100 characters, or all of
-/// it if there are no more.
+/// What has to be given as the name of a step or an input: its first 100 characters without white
+/// space at their end, or all of it if there are no more.
 pub fn name_to_repeat(name: &CodeText) -> &str {
     let name = name.as_str();
-    let end = name.char_indices().nth(REPEATED).map(|(at, _)| at);
-    &name[..end.unwrap_or(name.len())]
+    match name.char_indices().nth(REPEATED) {
+        Some((end, _)) => name[..end].trim_end(),
+        None => name,
+    }
 }
 
 /// The steps and inputs of the version that is explained, by their numbers.

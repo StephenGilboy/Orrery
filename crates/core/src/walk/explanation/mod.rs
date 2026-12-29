@@ -3,12 +3,16 @@
 mod entry;
 mod error;
 mod explained;
+mod stored;
 
 use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
 
 use super::NarratorName;
 use crate::model::{FunctionId, Side};
 use explained::Version;
+use stored::StoredExplanation;
 
 pub use entry::{InputDraft, InputExplanation, StepDraft, StepExplanation};
 pub use error::{EntryError, ExplanationError, ExplanationText};
@@ -18,7 +22,8 @@ pub use explained::{Explained, name_to_repeat};
 /// what some values are. It was always generated, and says so.
 ///
 /// Its texts can hold anything, and are shown as typed. They are never logged.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "StoredExplanation", into = "StoredExplanation")]
 pub struct FunctionExplanation {
     function: FunctionId,
     side: Side,
@@ -59,6 +64,16 @@ impl FunctionExplanation {
             Entry::Step(step) => version.step(step),
             Entry::Input(input) => version.input(input),
         })
+    }
+
+    /// Whether all that it says still has its place in this Function: a later Orrery can count the
+    /// steps in another way.
+    pub fn fits(&self, of: &Explained<'_>) -> bool {
+        let version = Version::of(of);
+        self.function == *of.id()
+            && self.side == of.side()
+            && self.steps.iter().all(|step| version.step(step).is_ok())
+            && self.inputs.iter().all(|input| version.input(input).is_ok())
     }
 
     /// Looks at the form of each line and input, and has it looked at right after that, before
