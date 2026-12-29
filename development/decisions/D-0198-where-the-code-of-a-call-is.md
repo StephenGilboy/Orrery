@@ -2,7 +2,7 @@
 
 D-186 gives calls words and colours by where the called code is. This says exactly when the names in a File settle that. An answer is only given where it is certain; all else is “not known”. The Indexer gives it as `called` of a step.
 
-**Which steps have an answer.** A cube to which a call belongs. With several calls, or if it is an operator or an assignment with a call in it, it isn't known. A cube without a call, a decision, a loop and a list call have none at all.
+**Which steps have an answer.** A cube to which a call belongs. With several calls, or if it is an operator or an assignment and a call belongs to it, it isn't known. A call that no step has, as in `x += v.len()`, gives no answer. A cube without a call, a decision, a loop and a list call have none at all.
 
 | The call | Answer |
 | --- | --- |

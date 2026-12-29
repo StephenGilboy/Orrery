@@ -41,6 +41,18 @@ impl<'a> Way<'a> {
         self.lies[0]
     }
 
+    /// The Function that the map is of, and how the floor that it stands on lies and the one in it.
+    /// None on the map of the System.
+    pub(super) fn only(&self) -> Option<(Stands<'a>, [Lie; 2])> {
+        self.map.only?;
+        let at = self
+            .holds
+            .iter()
+            .rposition(|it| matches!(it, Holds::Thing(_)))?;
+        let lies = [*self.lies.get(at)?, *self.lies.get(at + 1)?];
+        Some((self.holds.get(at)?.thing()?, lies))
+    }
+
     /// How the floor in this lies, which stands on one that lies so, and how many things it is in if
     /// it is on the way. `depth` is how many the one around it is in, if that is on the way. On the
     /// way the floors are worked out from the camera's own, and exact.
@@ -105,6 +117,17 @@ impl<'a> Here<'a> {
             None => on_the_system(self.map.world),
             Some(it) => it.thing().map(Stands::inside).unwrap_or_default(),
         }
+    }
+
+    /// What it is in, from the first that the map is of: the Function on the map of one, and else
+    /// all but the System.
+    pub(super) fn on_the_map(&self) -> &[Holds<'a>] {
+        let is_only = |it: &Holds<'_>| {
+            let thing = it.thing().map(|it| &it.thing().id);
+            thing.is_some_and(|id| self.map.only.is_none_or(|only| only == id))
+        };
+        let first = self.way.iter().position(is_only).unwrap_or_default();
+        &self.way[first..]
     }
 
     /// The steps and what else stands on it, if it is in a Function and they are known.

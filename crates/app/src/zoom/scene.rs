@@ -166,22 +166,16 @@ pub(super) fn scene<'a>(
         answers: vec![],
         hits: vec![],
     };
-    let lie = way.system();
-    let edge = Edge {
-        colour: look::SHEET_EDGE,
-        width: FLOOR_EDGE,
-        is_dashed: false,
-    };
-    drawing.ground(lie, SYSTEM, Some(look::SHEET), &edge, 1.0);
-    drawing.floor_hit(lie, SYSTEM, &BlockId::system());
     let there = There {
         things: 1.0,
         names: 1.0,
     };
-    let on = back_to_front(on_the_system(map.world));
-    drawing.say_if_empty(lie, SYSTEM, &on, None, there);
-    drawing.floor(lie, Some(0), on, &[], there);
-    drawing.pin_at_floor(lie, SYSTEM, &BlockId::system(), &map.world.steps, 1.0);
+    if let Some((only, [lie, _])) = way.only() {
+        // It stands in a File in a group (D-199).
+        drawing.floor(lie, Some(2), vec![only], &[], there);
+    } else {
+        drawing.system(there);
+    }
     Scene {
         pieces: drawing.pieces,
         named: drawing.named,
@@ -241,6 +235,22 @@ struct Seen<'a> {
 }
 
 impl<'a> Drawing<'a> {
+    /// The System's floor and all that is on it.
+    fn system(&mut self, there: There) {
+        let lie = self.way.system();
+        let edge = Edge {
+            colour: look::SHEET_EDGE,
+            width: FLOOR_EDGE,
+            is_dashed: false,
+        };
+        self.ground(lie, SYSTEM, Some(look::SHEET), &edge, 1.0);
+        self.floor_hit(lie, SYSTEM, &BlockId::system());
+        let on = back_to_front(on_the_system(self.map.world));
+        self.say_if_empty(lie, SYSTEM, &on, None, there);
+        self.floor(lie, Some(0), on, &[], there);
+        self.pin_at_floor(lie, SYSTEM, &BlockId::system(), &self.map.world.steps, 1.0);
+    }
+
     fn pane(&self) -> Rect {
         self.pane.rect.expand(BEYOND)
     }

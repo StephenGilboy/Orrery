@@ -2,7 +2,7 @@
 //! takes.
 //!
 //! ```text
-//! zoom CHECKOUT COMMIT EMPTY_FOLDER walk|frames|told|followed|moving|journey|window [THING [SIZE [MADE_UP]]]
+//! zoom CHECKOUT COMMIT EMPTY_FOLDER walk|frames|told|followed|alone|moving|journey|window [THING [SIZE [MADE_UP]]]
 //! ```
 //!
 //! `walk` opens a window to go in and out by hand, with the way there above the map. It draws only
@@ -10,7 +10,8 @@
 //! `frames` draws without a window and leaves out what the graphics card and its driver do.
 //! `told` does the same for someone with a screen reader, who is told of all things on that floor.
 //! `followed` does it too, while a value is followed that every second step has nothing to do with.
-//! `moving` does it without one, while the camera goes from there to half as near and back, over
+//! `alone` is `told` on the map of the Function THING alone, as it opens from the list or the diff.
+//! `moving` does it without a reader, while the camera goes from there to half as near and back, over
 //! and over, 60 frames each way.
 //! `journey` goes from the System into THING and out again as a click and Escape do, over and over,
 //! with the way there above the map, and measures the frames on the way.
@@ -92,6 +93,14 @@ fn main() -> Result<(), String> {
             follow(&mut zoom);
             frames(zoom, &thing, None, true);
         }
+        "alone" => {
+            let from = zoom.camera().clone();
+            if !zoom.open_only(&thing) {
+                return Err(missing(&["a Function for THING"]));
+            }
+            zoom.look_from(from);
+            frames(zoom, &thing, None, true);
+        }
         "moving" => frames(zoom, &thing, Some(size), false),
         "journey" if thing == BlockId::system() => {
             return Err(missing(&["a THING to go into"]));
@@ -101,7 +110,7 @@ fn main() -> Result<(), String> {
         "window" => window(zoom, false)?,
         _ => {
             return Err(missing(&[
-                "walk, frames, told, followed, moving, journey or window",
+                "walk, frames, told, followed, alone, moving, journey or window",
             ]));
         }
     }
@@ -111,7 +120,7 @@ fn main() -> Result<(), String> {
 /// All that is missing in one text, so that nobody finds it out one by one.
 fn missing(what: &[&str]) -> String {
     let what = what.join(", ");
-    let how = "walk|frames|told|followed|moving|journey|window";
+    let how = "walk|frames|told|followed|alone|moving|journey|window";
     format!("missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER {how} [THING [SIZE [MADE_UP]]]")
 }
 
@@ -273,6 +282,7 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
             lines,
             may_leave: None,
             only_in_closures: BTreeSet::new(),
+            called: None,
             calls: vec![],
             uses: inputs.map(Source::Input).collect(),
             inside: vec![],
