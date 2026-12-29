@@ -1090,7 +1090,8 @@ fn given_an_explanation_with_notes_when_you_are_at_one_then_the_panes_match_the_
         old(note(15, 16, "This is how it was before.")),
         note(18, 18, "And this gives it back."),
     ];
-    let mut window = explained(&making, &notes);
+    let mut window = window(after(&making.state(), explanation(&notes)));
+    window.serve_diff(&making);
     window.go_through(4);
     window.click("Next, to note 2");
     window.focus_diff();
