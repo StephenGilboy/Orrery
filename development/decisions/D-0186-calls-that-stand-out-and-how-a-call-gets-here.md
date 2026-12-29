@@ -39,3 +39,5 @@ Adds to D-138, D-174 and D-175. D-138 has one colour for all cubes.
 *Why:* “When the function is making dependency calls it's difficult to understand where those are”, and “Here is how data moved from Entry to Publish”. In the trial the two blues and the row above did that, but the trial was made by hand. What can be said by rule from the syntax is little and certain; Claude can say the rest and be named for it. Looking for the only Function of that name in the whole Repository was not chosen: `get` or `list` of a library would lead to a Function of ours that has nothing to do with it.
 
 *Way back:* The words and colours are one table in the app. Without `calls` and `route` in an explanation nothing is claimed.
+
+**Made exact by D-198** (2026-12-29): the rows of the first table, but for the one of Claude's explanation.

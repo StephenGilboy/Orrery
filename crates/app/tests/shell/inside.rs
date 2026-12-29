@@ -41,6 +41,7 @@ fn a_step(name: &str) -> OpenedFunction {
         lines: LineRange::new(line.get(), line.get()).unwrap(),
         may_leave: None,
         only_in_closures: BTreeSet::new(),
+        called: None,
         calls: vec![],
         uses: [].into(),
         inside: vec![],

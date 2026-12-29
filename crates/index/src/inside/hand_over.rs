@@ -5,8 +5,8 @@ use std::mem::take;
 use std::ops::Range;
 
 use core_rules::inside::{
-    Call, CodeText, Column, InnerNumber, InnerStep, Input, Inside, InsideError, InsideParts,
-    NotOpened, Place, Source, Way,
+    Call, Called, CodeText, Column, InnerNumber, InnerStep, Input, Inside, InsideError,
+    InsideParts, NotOpened, Place, Source, Symbol, Way,
 };
 use core_rules::model::{LineNumber, LineRange};
 use tree_sitter::Node;
@@ -151,6 +151,10 @@ impl Writer<'_> {
                 lines: lines(region.rows.0, region.rows.1)?,
                 may_leave: region.may_leave,
                 calls: calls.collect::<Option<_>>()?,
+                called: match (found.symbol, &found.calls[..]) {
+                    (Symbol::Cube, [_, ..]) => Some(Called::NotKnown),
+                    _ => None,
+                },
                 uses: all,
                 only_in_closures,
                 ways,

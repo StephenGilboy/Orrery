@@ -52,6 +52,13 @@ pub enum InsideError {
         /// What a closure of it uses.
         used: Source,
     },
+    /// Only a cube with a call says where that leads, and with several calls that nobody knows
+    /// (D-198).
+    #[error("the step on line {} can't say that of where its calls lead", line.get())]
+    WrongAboutCalls {
+        /// The step's first line.
+        line: LineNumber,
+    },
     /// A step or a call has a line that is not one of the Function's.
     #[error("the step or call on line {} lies outside the Function", line.get())]
     OutsideFunction {

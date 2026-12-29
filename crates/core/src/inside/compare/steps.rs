@@ -4,7 +4,7 @@ use super::matching::{Pair, by_key, in_order, merge};
 use super::uses::Listed;
 use super::{Change, Compared, Giver, Sides};
 use crate::inside::{
-    Call, CodeText, Each, InnerNumber, InnerStep, Leaves, ListedStep, Symbol, Way,
+    Call, Called, CodeText, Each, InnerNumber, InnerStep, Leaves, ListedStep, Symbol, Way,
 };
 use crate::model::{LineRange, Side};
 
@@ -45,6 +45,9 @@ pub struct StepInCommit {
     pub may_leave: Option<Leaves>,
     /// The calls that belong to it, in the order in which they run.
     pub calls: Vec<Call>,
+    /// Where the code is that it calls, if it is a cube that calls something. The steps can be the
+    /// same though this isn't.
+    pub called: Option<Called>,
     /// What it uses that only the closures given to it name, sorted (D-180). Empty if there is no
     /// step in them. The steps can be the same though this isn't.
     pub only_in_closures: Vec<Giver>,
@@ -172,6 +175,7 @@ impl StepInCommit {
             lines: step.lines,
             may_leave: step.may_leave,
             calls: step.calls,
+            called: step.called,
             only_in_closures: vec![],
         }
     }

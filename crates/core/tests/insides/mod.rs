@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use core_rules::inside::{
-    Call, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, InsideParts, Leaves,
-    Place, Source, Symbol, Way,
+    Call, Called, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, InsideParts,
+    Leaves, Place, Source, Symbol, Way,
 };
 use core_rules::model::{LineNumber, LineRange};
 use proptest::collection::vec;
@@ -39,6 +39,7 @@ pub fn step(number: u32, symbol: Symbol, name: &str, line: u32) -> InnerStep {
         may_leave: None,
         only_in_closures: BTreeSet::new(),
         calls: vec![],
+        called: None,
         uses: BTreeSet::new(),
         ways: vec![],
         inside: vec![],
@@ -145,6 +146,7 @@ pub fn claims_for_routed() -> InsideParts {
                     steps: vec![InnerStep {
                         text: missing_scope.clone(),
                         calls: vec![chain(468, "missing_scope", &missing_scope, "( spec )")],
+                        called: Some(Called::NotKnown),
                         uses: [spec].into(),
                         ..step(2, Symbol::Cube, "missing_scope", 468)
                     }],
@@ -177,6 +179,7 @@ pub fn claims_for_routed() -> InsideParts {
             inside: vec![InnerStep {
                 text: motif.clone(),
                 calls: vec![chain(474, "motif", &motif, "motif ( )")],
+                called: Some(Called::NotKnown),
                 uses: [spec, from_step(3)].into(),
                 ..step(4, Symbol::Cube, "scope.motif() == audience", 474)
             }],
@@ -193,6 +196,7 @@ pub fn claims_for_routed() -> InsideParts {
                 chain(480, "ok_or", &checked_add, "TimeOutOfRange )"),
                 chain(481, "and_then", &checked_add, "try_from )"),
             ],
+            called: Some(Called::NotKnown),
             uses: [now].into(),
             ..step(5, Symbol::Cube, "checked_add · and_then", 477)
         },
@@ -200,6 +204,7 @@ pub fn claims_for_routed() -> InsideParts {
             text: new.clone(),
             lines: lines(482, 491),
             calls: vec![call(482, "ScopeClaims::new", &new, new.as_str())],
+            called: Some(Called::NotKnown),
             uses: [ctx, spec, now, from_step(3), from_step(5)].into(),
             ..step(6, Symbol::Cube, "ScopeClaims::new", 482)
         },
@@ -301,7 +306,13 @@ impl Counted {
             let only = draft.uses.iter().filter(|(_, is_only)| *is_only);
             only_in_closures.extend(only.map(|(index, _)| source(index)));
         }
+        let called = match (draft.symbol, draft.calls) {
+            (Symbol::Cube, 1) => Some(Called::Imported),
+            (Symbol::Cube, 2..) => Some(Called::NotKnown),
+            _ => None,
+        };
         InnerStep {
+            called,
             text: text(draft.text),
             bound_to: draft.bound.then(|| text("x")),
             may_leave: draft.may_leave,

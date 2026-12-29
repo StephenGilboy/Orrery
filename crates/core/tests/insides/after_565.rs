@@ -1,6 +1,6 @@
 //! `claims_for_routed` after #565 of Polyphony, for the tests that compare it with what it was.
 
-use core_rules::inside::{CodeText, InnerStep, InsideParts, Leaves, Symbol, Way};
+use core_rules::inside::{Called, CodeText, InnerStep, InsideParts, Leaves, Symbol, Way};
 
 use super::insides::{call_in, claims_for_routed, from_step, input, lines, step, text};
 
@@ -70,6 +70,7 @@ pub fn claims_after_565() -> InsideParts {
     let missing = InnerStep {
         text: missing_scope.clone(),
         calls: vec![up_to(470, "missing_scope", &missing_scope, "( spec )")],
+        called: Some(Called::NotKnown),
         uses: [spec].into(),
         ..step(2, Symbol::Cube, "missing_scope", 470)
     };
@@ -100,6 +101,7 @@ pub fn claims_after_565() -> InsideParts {
                 up_to(476, "ok_or", &checked_add, "TimeOutOfRange )"),
                 up_to(477, "and_then", &checked_add, "try_from )"),
             ],
+            called: Some(Called::NotKnown),
             uses: [now].into(),
             ..step(3, Symbol::Cube, "checked_add · and_then", 473)
         },
@@ -109,6 +111,7 @@ pub fn claims_after_565() -> InsideParts {
                 up_to(483, "std::iter::once", &once, "clone ( ) )"),
                 up_to(483, "collect", &once, "collect ( )"),
             ],
+            called: Some(Called::NotKnown),
             uses: [spec].into(),
             ..step(4, Symbol::Cube, "std::iter::once", 483)
         },
@@ -116,6 +119,7 @@ pub fn claims_after_565() -> InsideParts {
             text: new.clone(),
             lines: lines(478, 487),
             calls: vec![call(478, "ScopeClaims::new", &new, new.as_str())],
+            called: Some(Called::NotKnown),
             uses: [ctx, spec, now, from_step(3), from_step(4)].into(),
             ..step(5, Symbol::Cube, "ScopeClaims::new", 478)
         },

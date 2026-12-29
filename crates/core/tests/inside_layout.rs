@@ -1203,6 +1203,7 @@ fn moved(steps: &mut [InnerStep], by: u32, inputs: usize) {
         step.uses = uses.collect();
         step.only_in_closures = [].into();
         step.calls = vec![];
+        step.called = None;
         moved(&mut step.inside, by, inputs);
         for way in &mut step.ways {
             moved(&mut way.steps, by, inputs);

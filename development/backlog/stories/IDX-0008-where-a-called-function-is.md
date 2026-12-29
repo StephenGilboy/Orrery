@@ -11,13 +11,14 @@ paths:
   - "crates/core/src/inside/**"
   - "crates/core/tests/**"
   - "crates/index/src/inside/**"
+  - "crates/index/src/functions/**"
   - "crates/index/tests/**"
   - "crates/service/src/**"
   - "crates/service/tests/**"
   - "crates/app/tests/**"
   - "crates/app/examples/**"
 depends_on: [CORE-0021]
-decisions: [D-10, D-83, D-119, D-125, D-131, D-151, D-160, D-172, D-178, D-186]
+decisions: [D-10, D-83, D-119, D-125, D-131, D-151, D-160, D-172, D-178, D-183, D-186, D-198]
 blocked_by_oq: []
 acceptance:
   - "In publishing of page-tools.ts of #710 ready, bytesFor and signAndSwap are in this File, with the name of the Function; publishPageIndex is imported; gate, a parameter, and recordListed, a method of ctx.store, are not known"
@@ -25,8 +26,9 @@ acceptance:
   - "Never in this File and never imported: a name bound by const { draft } = ctx, by a closure's parameter, by a loop, by a match arm, by an inner function, by a use in the body, or by a parameter or a const of a Function that this one stands in, where the File has or imports the same name"
   - "Never in this File: a method of the same last name such as Store.get for get(), a Function of an inner or outer mod in Rust, one of two with the same name, self.x() and this.x(); a::b() and new A() are imported if a or A is or if a is crate, and otherwise not known"
   - "A step with several calls, and an operator with a call in it, is not known; one that calls nothing, a decision, a loop and a list call have no answer at all"
-  - "Every answer for all Functions of Polyphony that says in this File names a Function that the File has; the share not known in #710, #565 and #538 is at most that of D-186 and is in the notes; and thirty of them picked at random are right when read by hand"
-  - "Opening a Function takes at most a tenth longer than before on the largest Files of Polyphony, and a hostile File with 50,000 names bound and 50,000 calls stays within the limits of D-164"
+  - "Every answer for all Functions of Polyphony that says in this File names a Function that the File has; the share not known in #710, #565 and #538 is at most 27.5% in TypeScript and 51.4% in Rust, two points more than in D-186, and is in the notes; and thirty of them picked at random, twenty of them in Rust, are right when read by hand"
+  - "Opening a Function takes at most a tenth longer than before on the largest Files of Polyphony, and a hostile File with 50,000 names bound and 50,000 calls is opened within the 60 seconds that the hostile Functions of the Indexer's tests have"
+  - "Two steps that differ only in called are the same, and the comparison has the answer of each Commit"
 tasks:
   - "What binds a name, in both languages"
   - "Free Functions and imports of the File"
