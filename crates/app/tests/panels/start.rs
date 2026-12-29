@@ -585,8 +585,15 @@ mod notes_that_come {
     #[test]
     fn during_the_first_reading_what_you_do_counts_more() {
         let making = two_steps();
-        let ways: [fn(&mut Window); 4] = [
+        let ways: [fn(&mut Window); 5] = [
             |window| window.scroll_down(1),
+            // It is in view, so nothing scrolls. A jump would take what has the focus away.
+            |window| {
+                let first = window.arrows()[0].0.clone();
+                window.arrow(&first).focus();
+                window.harness.run();
+                assert!(window.is_at_its_start());
+            },
             |window| {
                 let second = window.arrows()[1].0.clone();
                 window.arrow(&second).focus();

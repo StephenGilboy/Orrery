@@ -72,6 +72,15 @@ fn it_opens_at_note_1_with_the_list_and_with_a_map_and_the_map_leaves_it() {
     assert!(window.has(Role::ListBox, "Map"));
     window.click("What was touched");
     assert!(window.is_at_note_1());
+    // Where you scrolled to, it leaves too.
+    window.tab_to("Diff of Step 2 of 3");
+    window.press(Key::PageUp);
+    let there = window.rows_at_the_top(6);
+    assert!(!window.is_at_note_1());
+    window.open_map("claims_for_routed");
+    assert_eq!(window.rows_at_the_top(6), there);
+    window.click("What was touched");
+    assert_eq!(window.rows_at_the_top(6), there);
     moved(&mut window, &state, 1);
     window.serve_diff_of(&making);
     assert!(window.is_at_note_1());
@@ -146,8 +155,11 @@ fn notes_that_come_while_the_description_is_there_count() {
 /// The code of the walk has the place of the diff meanwhile.
 #[test]
 fn a_step_that_claude_went_to_while_you_follow_a_value_opens_so_when_that_ends() {
-    let (making, state, mut window) = opened();
-    window.resize(super::window::WINDOW);
+    let making = with_tests();
+    // It writes the notes meanwhile too.
+    let state = making.state();
+    let mut window = with(&state);
+    window.serve_diff_of(&making);
     window.open_map("claims_for_routed");
     window.read_publishing();
     let at = window.part_named("Follow slug")[0].center();
@@ -155,7 +167,10 @@ fn a_step_that_claude_went_to_while_you_follow_a_value_opens_so_when_that_ends()
     window.wait();
     let is_code = |window: &Window| !window.has(Role::CheckBox, "Whole file");
     assert!(is_code(&window));
-    moved(&mut window, &state, 2);
+    let state = after(&state, Command::MoveMarker(step(2)));
+    window.answer(|shell, _| shell.update(state.clone()));
+    window.wait();
+    window.answer(|shell, _| shell.update(explained(&state)));
     window.wait();
     assert!(is_code(&window));
     window.click("slug string");

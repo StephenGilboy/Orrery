@@ -2,7 +2,7 @@
 
 What D-182 leaves open about notes that start at the first. Each is the plainest choice, for you to change once you have used it.
 
-1. **When it is settled.** Where a Step opens is settled when its diff is first drawn and nothing is being read for it any more. So notes count that came while its lines were read, or while About this pull request or the code of a followed value stood in front of the diff. If you scroll, fold, move the focus to something out of view or go somewhere before that, you stay there. A Step that you left before it was settled is still one that you haven't been to.
+1. **When it is settled.** Where a Step opens is settled when its diff is first drawn and nothing is being read for it any more. So notes count that came while its lines were read, or while About this pull request or the code of a followed value stood in front of the diff. If you scroll, fold, move the focus to an arrow or a button in the diff or go somewhere before that, you stay there, also if nothing had to scroll for it. A Step that you left before it was settled is still one that you haven't been to.
 2. **Notes that came while you were away.** If you were in a Step while it had no notes, it opens where you left it when you come back, also if it has notes by then.
 3. **The note you were at.** You come back to it only if the note with its number has the same lines. Having been at a note of a Step stays so with another explanation.
 4. **A single note** says `Start here` whenever you aren't at it. When you are, it has `Back` alone, which is dim.
