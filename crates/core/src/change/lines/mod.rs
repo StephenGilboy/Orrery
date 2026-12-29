@@ -9,7 +9,7 @@ mod error;
 mod hide;
 mod none;
 mod noted;
-mod order;
+pub(super) mod order;
 mod runs;
 mod within;
 

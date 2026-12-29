@@ -6,7 +6,7 @@
 
 mod error;
 mod file;
-mod holders;
+pub(super) mod holders;
 mod unread;
 
 pub use error::FunctionsError;
