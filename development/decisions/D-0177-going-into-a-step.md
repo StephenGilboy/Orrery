@@ -29,3 +29,5 @@ Amends D-137 for what is free around a band, D-147 for the width from which a pa
 *Way back:* Constants and one module each in the app, and one in the Core. Nothing is stored.
 
 **Amended by D-184** (2026-12-28): what a click does while a value is followed, and the words of a band: which jump a way leaves by where it said `leaves`, and `no steps` where it said `empty`.
+
+**Amended by D-190** (2026-12-29): `B`, while a value is followed, in a version that can't be taken apart.
