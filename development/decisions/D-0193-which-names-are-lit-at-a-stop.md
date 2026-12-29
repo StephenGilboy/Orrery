@@ -21,7 +21,7 @@ While a value is followed, the names that count in the lit lines are lit more st
 3. What a way does, `y` in `if let Some(y) = …`, also `m` in `if ((m = re.exec(slug)) !== null) { g(m); }`.
 4. A second name for a value, as in `const alias = slug`.
 5. A TypeScript name with a capital in a pattern, `{ Page }`.
-6. A name for something that is made of a step's result and isn't that result: `a` in `const [a, b] = await Promise.all([one(slug), two(n)])` or `let (a, b) = (one(slug), two(n))`, and `opts` in `const opts = { key: make(slug) }` or a struct. The steps give their results without a name there, so at `one` only `slug` is lit, and at a later `use(a)` nothing.
+6. A name for several results that are taken apart at once, or for something that a result is only a part of: `a` in `const [a, b] = await Promise.all([one(slug), two(n)])` or `let (a, b) = (one(slug), two(n))`, and `opts` in `const opts = { key: make(slug) }` or a struct. The steps give their results without a name there, so at `one` only `slug` is lit, and at a later `use(a)` nothing.
 
 For the first three the list has only the step as the giver. Its own name is that of its result, which isn't there yet inside it, so it isn't lit there. The card says what is used in each case, in the sixth as `the result of one`. FU-0181 has what it would take to light them.
 
