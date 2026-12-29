@@ -211,7 +211,10 @@ mod led_there {
     #[test]
     fn go_to_step_n_opens_at_the_thing_and_not_at_note_1() {
         let mut making = two_steps();
-        let mut tests = file(&[(' ', 10), ('+', 40), ('+', 100), (' ', 60)], &[1..2, 2..3]);
+        let mut tests = file(
+            &[(' ', 10), ('+', 40), ('+', 100), (' ', 60)],
+            &[1..2, 2..3],
+        );
         tests.path = TESTS.to_owned();
         making.files[1] = tests;
         let second = making.diff(2).files[0].changes[1].id.clone();
@@ -221,14 +224,11 @@ mod led_there {
                 go_to(&mut window, &block);
                 window.serve_diff(&making);
                 assert_eq!(window.note_at_top(), None);
-                let its = &window.marked()[0];
-                let top = window.arrow(its).rect().min.y;
-                let line = window.first().0;
-                let is_file = block == BlockId::file(&answers::path(TESTS));
-                if is_file {
-                    assert!((top - window.below_the_bar()).abs() < 1.0);
+                assert_eq!(window.marked().len(), 1);
+                if block == BlockId::file(&answers::path(TESTS)) {
+                    assert!(window.is_at_its_start());
                 } else {
-                    assert_eq!(line, 51);
+                    assert_eq!(window.first(), (51, 0.0));
                 }
                 let before = window.first();
                 window.go(Key::ArrowLeft, &making);
@@ -305,10 +305,11 @@ mod back {
                 phase: TouchPhase::Move,
                 modifiers: Modifiers::NONE,
             });
-            window.harness.run();
-            let before = (window.note_at_top(), window.first());
+            // The wheel scrolls smoothly.
+            window.harness.run_steps(30);
+            let before = (window.notes(), window.lines());
             window.there_and_back(&making);
-            assert_eq!((window.note_at_top(), window.first()), before, "{by}");
+            assert_eq!((window.notes(), window.lines()), before, "{by}");
         }
     }
 
@@ -348,7 +349,9 @@ mod back {
     #[test]
     fn a_line_that_is_not_shown_any_more_has_the_next_one_there() {
         let mut making = two_steps();
-        making.files[0] = file(&[(' ', 100), ('+', 100), (' ', 9)], &[1..2]);
+        let function = 1..2;
+        let parts = [(' ', 100), ('+', 100), (' ', 9)];
+        making.files[0] = file(&parts, std::slice::from_ref(&function));
         let mut window = opened(&making, &[], &[]);
         window.whole(&making);
         window.scroll_down(10);

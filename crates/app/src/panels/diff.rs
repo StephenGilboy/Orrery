@@ -280,10 +280,13 @@ fn lines(
     let all = rows.len() as f32 * ROW;
     pane.scroll.fit(all, room.height());
     let is_awaited = pane.is_awaited();
+    let is_reading = pane.is_reading;
     let target = pane.target.take_if(|target| match target {
         // It is opened first, and that can ask for other lines.
         Target::Note { to, .. } => !is_awaited && pane.notes.is_there(*to) != Some(false),
         Target::Change(_) | Target::Block(_) => !is_awaited,
+        // Notes that came since then are on their way (D-202).
+        Target::Start => !is_reading,
     });
     let focused = ui.memory(|memory| memory.focused());
     let mut focus_due = None;
@@ -296,6 +299,7 @@ fn lines(
             focus_due = is_there.then_some(to.note);
             rows.of_note(to.note)
         }
+        Target::Start => rows.of_note(0),
     });
     if let Some(row) = row {
         pane.kept = Kept::at(rows, diff, row as f32 * ROW);
@@ -510,6 +514,9 @@ fn lines(
     pane.kept = kept.filter(|_| !is_switched);
     if let Some([top, end]) = in_focus {
         pane.scroll.show(top, end);
+        // You have gone on from where it would open.
+        pane.target
+            .take_if(|target| matches!(target, Target::Start));
         ui.ctx().request_repaint();
     }
     pane.rows = Some(fitted);

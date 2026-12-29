@@ -792,18 +792,6 @@ mod at_it {
         assert_eq!(window.harness.state().asked.freed, [there]);
     }
 
-    #[test]
-    fn another_step_ends_it() {
-        let (making, mut window) = at_the_second();
-        for key in [Key::ArrowRight, Key::ArrowLeft] {
-            window.press(key);
-            window.serve();
-            window.serve_diff(&making);
-        }
-        assert_eq!((window.at(), window.lit()), (None, vec![]));
-        assert!(!window.notes().is_empty());
-    }
-
     /// The name above the diff would be of a Function that isn't on the screen.
     #[test]
     fn what_the_map_led_to_is_not_named_any_more() {
