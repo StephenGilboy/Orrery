@@ -1,12 +1,15 @@
 //! How long the code of a Function takes to be drawn, at sizes that somebody could make up.
 //!
 //! ```text
-//! follow lines|line [told]
+//! follow lines|line|word [told]
 //! ```
 //!
-//! `lines` is a Function of 100,000 lines, and `line` has one line of a megabyte, which is lit and
-//! full of a name that counts. `told` measures it for someone with a screen reader. It draws
+//! `lines` is a Function of 100,000 lines. `line` has one line of a megabyte before a hundred short
+//! ones, which is lit and full of a name that counts, and in `word` most of it is one word. `told` measures it for someone with a screen reader. It draws
 //! without a window and leaves out what the graphics card and its driver do.
+//!
+//! The two stops are far from each other, so that going from one to the other moves the code. After
+//! each kind of frame it says how many different views of the code these were.
 //!
 //! For each it measures the first frame, a frame at rest, one while the code scrolls, the one after
 //! going to the next stop, the one after changing the version, first and later, and the first one
@@ -16,7 +19,6 @@ use std::collections::BTreeSet;
 use std::env;
 use std::fmt::Display;
 use std::num::NonZeroU32;
-use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,7 +29,8 @@ use core_rules::model::{
     RepoPath, Side,
 };
 use core_rules::walk::InnerPath;
-use egui::{Context, Event, Key, Modifiers, RawInput, Rect, Vec2, vec2};
+use egui::epaint::ClippedShape;
+use egui::{Context, Event, Key, Modifiers, RawInput, Rect, Shape, Vec2, vec2};
 use service::api::queries::FunctionSource;
 
 /// The pane beside the map in a window of 1440 by 900, on a screen with two pixels a point.
@@ -38,17 +41,11 @@ const FRAMES: usize = 200;
 const LINES: u32 = 100_000;
 const MEGABYTE: usize = 1_000_000;
 
-fn main() -> ExitCode {
+fn main() -> Result<(), String> {
     let mut wanted = env::args().skip(1);
     let what = wanted.next().unwrap_or_default();
     let is_told = wanted.next().is_some_and(|it| it == "told");
-    match measure(&what, is_told) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => {
-            eprintln!("{why}");
-            ExitCode::FAILURE
-        }
-    }
+    measure(&what, is_told)
 }
 
 /// What stands in the pane.
@@ -61,6 +58,28 @@ struct Beside {
     step: usize,
     size: Vec2,
     frame: u32,
+    /// What was in view since this was emptied.
+    views: BTreeSet<View>,
+}
+
+/// As much of a frame as tells where the code is scrolled to: how far up the line at the top
+/// begins, and the last row.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct View(i64, String);
+
+impl View {
+    fn of(shapes: &[ClippedShape]) -> Self {
+        let mut top = 0;
+        let mut last = String::new();
+        for it in shapes {
+            match &it.shape {
+                Shape::Rect(rect) => top = top.min(rect.rect.min.y as i64),
+                Shape::Text(text) => text.galley.text().clone_into(&mut last),
+                _ => {}
+            }
+        }
+        Self(top, last)
+    }
 }
 
 fn measure(what: &str, is_told: bool) -> Result<(), String> {
@@ -74,8 +93,15 @@ fn measure(what: &str, is_told: bool) -> Result<(), String> {
             let line = |n| format!("    const value{n} = slug.trim(); // and some more words\n");
             ((1..=LINES).map(line).collect(), 10, LINES - 10)
         }
-        "line" => ("f(slug, 1); ".repeat(MEGABYTE / 12), 1, 1),
-        _ => return Err("follow lines|line [told]".to_owned()),
+        "line" => {
+            let line = "f(slug, 1); ".repeat(MEGABYTE / 12);
+            (format!("{line}\n{}", "slug\n".repeat(100)), 1, 100)
+        }
+        "word" => {
+            let line = "\u{e9}".repeat(MEGABYTE / 2);
+            (format!("slug {line}\n{}", "slug\n".repeat(100)), 1, 100)
+        }
+        _ => return Err("follow lines|line|word [told]".to_owned()),
     };
     let step = |number, line| {
         let path = InnerPath::new(vec![NonZeroU32::MIN.saturating_add(number)]).map_err(why)?;
@@ -91,6 +117,7 @@ fn measure(what: &str, is_told: bool) -> Result<(), String> {
         step: 0,
         size: PANE,
         frame: 0,
+        views: BTreeSet::new(),
     };
     println!("first: {:.2} ms", ms(beside.frame(vec![])));
     beside.many("at rest", |_| vec![]);
@@ -159,15 +186,18 @@ impl Beside {
             code.show(ui, Shown::Code(source), Some(at));
         });
         let shapes = std::mem::take(&mut output.shapes);
+        let view = View::of(&shapes);
         let drawn = self.context.tessellate(shapes, output.pixels_per_point);
         let took = start.elapsed();
         drop(drawn);
+        self.views.insert(view);
         output.drop_without_applying_deltas();
         took
     }
 
     /// Measures many frames, each after this.
     fn many(&mut self, what: &str, mut change: impl FnMut(&mut Self) -> Vec<Event>) {
+        self.views.clear();
         let mut frame = || {
             let events = change(self);
             self.frame(events)
@@ -177,7 +207,8 @@ impl Beside {
         let at = |part: usize| times.get((times.len() - 1) * part / 100);
         let [middle, most, worst] = [50, 95, 100].map(|part| at(part).copied().map_or(0.0, ms));
         println!(
-            "{what}: middle {middle:.2} ms, 95 of 100 under {most:.2} ms, worst {worst:.2} ms"
+            "{what}: middle {middle:.2} ms, 95 of 100 under {most:.2} ms, worst {worst:.2} ms, {} views",
+            self.views.len()
         );
     }
 }

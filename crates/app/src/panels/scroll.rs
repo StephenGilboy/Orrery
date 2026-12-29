@@ -55,9 +55,8 @@ impl Scroll {
         }
     }
 
-    /// The same in a pane of this height, which can be another than the last one.
+    /// The same from where it goes next, in a pane that is this high now.
     pub(crate) fn bring(&mut self, top: f32, end: f32, height: f32) {
-        self.height = height;
         let at = self.at();
         if top < at {
             self.next = Some(top);

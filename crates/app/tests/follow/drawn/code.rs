@@ -7,13 +7,14 @@ use core_rules::model::{
     CommitId, Function, FunctionId, FunctionLines, LineRange, PullRequestId, QualifiedName,
     RepoPath,
 };
-use egui::{Color32, Shape};
+use egui::{Color32, Shape, Stroke, pos2};
 use service::api::queries::FunctionSource;
 
 use super::*;
 
 const PANE: Vec2 = vec2(500.0, 400.0);
 const TITLE: f32 = 46.0;
+const ROW: f32 = 18.0;
 
 fn lines(first: usize, last: usize) -> LineRange {
     LineRange::new(first as u32, last as u32).unwrap()
@@ -21,8 +22,17 @@ fn lines(first: usize, last: usize) -> LineRange {
 
 /// A Function that starts at line 100 of its File, with these lines changed.
 fn source(text: &str, side: Side, changed: &[(usize, usize)]) -> Arc<FunctionSource> {
+    source_from(100, text, side, changed)
+}
+
+fn source_from(
+    first: usize,
+    text: &str,
+    side: Side,
+    changed: &[(usize, usize)],
+) -> Arc<FunctionSource> {
     let commit = |c: &str| CommitId::new(&c.repeat(40)).unwrap();
-    let last = 99 + text.lines().count().max(1);
+    let last = first - 1 + text.lines().count().max(1);
     Arc::new(FunctionSource {
         pull_request: PullRequestId {
             base: commit("a"),
@@ -34,7 +44,7 @@ fn source(text: &str, side: Side, changed: &[(usize, usize)]) -> Arc<FunctionSou
                 path: RepoPath::new("src/shell/page-tools.ts").unwrap(),
                 name: QualifiedName::new("publishing").unwrap(),
             },
-            lines: FunctionLines::new(None, None, Some(lines(100, last))).unwrap(),
+            lines: FunctionLines::new(None, None, Some(lines(first, last))).unwrap(),
             is_test: false,
         },
         text: text.to_owned(),
@@ -132,6 +142,15 @@ impl Pane {
         texts.collect()
     }
 
+    fn color_of(&self, words: &str) -> Color32 {
+        let mut shapes = self.harness.output().shapes.iter();
+        let its = shapes.find_map(|clipped| match &clipped.shape {
+            Shape::Text(text) if text.galley.text() == words => Some(text),
+            _ => None,
+        });
+        its.unwrap().galley.job.sections[0].format.color
+    }
+
     /// The places filled with this colour.
     fn filled(&self, color: Color32) -> Vec<Rect> {
         let shapes = self.harness.output().shapes.iter();
@@ -166,6 +185,13 @@ impl Pane {
     fn presses(&mut self, key: Key) {
         self.harness.key_press(key);
         self.harness.run();
+    }
+
+    fn has_a_ring(&self) -> bool {
+        self.harness.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, Shape::Rect(rect)
+                if rect.stroke == Stroke::new(2.0, look::TEXT) && rect.rect.width() > PANE.x - 10.0)
+        })
     }
 
     fn focused(&self) -> Option<String> {
@@ -206,6 +232,17 @@ fn each_line_has_its_number_and_the_changed_ones_their_sign() {
         let changed: Vec<_> = pane.filled(behind).iter().map(|at| at.min.y).collect();
         assert_eq!(changed, [TITLE + 18.0, TITLE + 54.0]);
         assert!(pane.filled(look::LIT).is_empty());
+        // A number is whole, and beside its sign.
+        let texts = pane.texts();
+        let left = |words: &str| texts.iter().find(|(its, _)| its == words).unwrap().1;
+        assert!(left("101").min.x >= 7.0 && left("101").max.x < left(sign).min.x);
+        let of_text = if side == Side::Base {
+            look::REMOVED_TEXT
+        } else {
+            look::ADDED_TEXT
+        };
+        assert_eq!(pane.color_of("}"), of_text);
+        assert_eq!(pane.color_of("  return next;"), look::TEXT);
         let told = [
             "publishing, src/shell/page-tools.ts".to_owned(),
             "100  async function f(slug) {".to_owned(),
@@ -223,6 +260,19 @@ fn each_line_has_its_number_and_the_changed_ones_their_sign() {
     }
 }
 
+/// Also if the last number has more digits than the first.
+#[test]
+fn the_numbers_have_room_beside_the_bar() {
+    let pane = Pane::new(source_from(98, SHORT, Side::Head, &[]), PANE);
+    let numbers = pane
+        .texts()
+        .into_iter()
+        .filter(|(text, _)| text.parse::<u32>().is_ok());
+    let lefts: Vec<_> = numbers.map(|(_, at)| at.min.x.round()).collect();
+    assert_eq!(lefts.len(), 4);
+    assert!(lefts.iter().all(|left| *left >= 8.0), "{lefts:?}");
+}
+
 /// The names are boxes behind the letters, in the lit lines alone.
 #[test]
 fn the_lines_of_a_stop_are_lit_and_the_names_in_them_more() {
@@ -232,6 +282,13 @@ fn the_lines_of_a_stop_are_lit_and_the_names_in_them_more() {
     let tops: Vec<_> = lit.iter().map(|at| at.min.y).collect();
     assert_eq!(tops, [TITLE + 18.0, TITLE + 36.0]);
     assert!(pane.filled(look::ADDED).is_empty());
+    // A dark bar at the left of both, and the sign keeps its colour.
+    let bars = pane.filled(look::TEXT);
+    let bars: Vec<_> = bars.iter().map(|at| (at.min, at.size())).collect();
+    let bar = |top| (pos2(0.0, TITLE + top), vec2(3.0, 18.0));
+    assert_eq!(bars, [bar(18.0), bar(36.0)]);
+    assert_eq!(pane.color_of("+"), look::ADDED_TEXT);
+    assert_eq!(pane.color_of("  const next = g(slug);"), look::TEXT);
     let texts = pane.texts();
     let line = texts
         .iter()
@@ -278,6 +335,9 @@ fn the_code_moves_only_to_show_the_lines_of_a_stop() {
         assert!(!was_whole || before == after, "{first} to {last}");
         assert!(end <= PANE.y + 0.1 || (top - TITLE).abs() < 0.1);
         moves += usize::from(before != after);
+        // Down it goes no further than it has to.
+        let is_down = before[0].0 < after[0].0 && end - top < PANE.y - TITLE;
+        assert!(!is_down || (end - PANE.y).abs() < 0.1, "{first} to {last}");
     }
     assert!((20..60).contains(&moves), "{moves}");
 }
@@ -289,6 +349,20 @@ fn at_another_width_the_line_at_the_top_stays() {
         .collect();
     let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
     pane.lights(lines(150, 150), &[]);
+    // A reader hears the line that has only a part of a row in view too.
+    let first = |pane: &Pane| pane.told()[1].split(' ').next().unwrap().to_owned();
+    for height in [PANE.y, PANE.y + ROW] {
+        pane.harness.set_size(vec2(PANE.x, height));
+        pane.lights(lines(100, 100), &[]);
+        pane.lights(lines(150, 150), &[]);
+        let told = first(&pane);
+        pane.harness.set_size(vec2(400.0, height));
+        pane.harness.run();
+        assert_eq!(first(&pane), told, "{height}");
+    }
+    pane.harness.set_size(PANE);
+    pane.lights(lines(100, 100), &[]);
+    pane.lights(lines(150, 150), &[]);
     let top = pane.numbers()[0];
     for width in [300.0, 900.0, 220.0, 500.0] {
         pane.harness.set_size(vec2(width, PANE.y));
@@ -297,6 +371,11 @@ fn at_another_width_the_line_at_the_top_stays() {
         assert!(now.0.abs_diff(top.0) <= 1, "{width}: {now:?} {top:?}");
         let texts = pane.texts();
         assert!(texts.iter().all(|(_, at)| at.max.x <= width), "{width}");
+        // Nor does a step lead away from there if its lines are in view.
+        pane.harness.set_size(vec2(600.0, PANE.y));
+        pane.lights(lines(now.0 + 1, now.0 + 1), &[]);
+        let after = pane.numbers()[0].0;
+        assert!(after.abs_diff(now.0) <= 1, "{width}: {after} {now:?}");
     }
 }
 
@@ -305,14 +384,12 @@ fn keys_scroll_it_while_it_has_the_focus() {
     let text = "a line\n".repeat(200);
     let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
     let first = |pane: &Pane| pane.numbers()[0].0;
-    let press = |pane: &mut Pane, key: Key| {
-        pane.harness.key_press(key);
-        pane.harness.run();
-    };
-    press(&mut pane, Key::ArrowDown);
+    pane.presses(Key::ArrowDown);
     assert_eq!(first(&pane), 100);
-    press(&mut pane, Key::Tab);
+    assert!(!pane.has_a_ring());
+    pane.presses(Key::Tab);
     assert_eq!(pane.focused().as_deref(), Some("Code of publishing"));
+    assert!(pane.has_a_ring());
     for (key, expected) in [
         (Key::ArrowDown, 103),
         (Key::ArrowDown, 106),
@@ -320,9 +397,18 @@ fn keys_scroll_it_while_it_has_the_focus() {
         (Key::PageDown, 120),
         (Key::PageUp, 103),
     ] {
-        press(&mut pane, key);
+        pane.presses(key);
         assert!(first(&pane).abs_diff(expected) <= 1, "{}", first(&pane));
     }
+    // A click gives it the focus too.
+    let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
+    pane.harness.hover_at(pos2(200.0, 200.0));
+    pane.harness.drag_at(pos2(200.0, 200.0));
+    pane.harness.drop_at(pos2(200.0, 200.0));
+    pane.harness.run();
+    assert!(pane.has_a_ring());
+    pane.presses(Key::ArrowDown);
+    assert!(first(&pane) > 100);
 }
 
 #[test]
@@ -371,12 +457,19 @@ fn any_text_can_be_code() {
             vec!["100  a[U+202E]b[U+0007]"],
             vec!["a[U+202E]b[U+0007]"],
         ),
+        ("", vec![], vec![]),
         ("a\nb", vec!["100  a", "101  b", none], vec!["a", "b", none]),
         (
             "a\r\nb",
             vec!["100  a", "101  b", none],
             vec!["a", "b", none],
         ),
+        (
+            "a\r\nb\r",
+            vec!["100  a", "101  b[U+000D]", none],
+            vec!["a", "b[U+000D]", none],
+        ),
+        ("a\r", vec!["100  a[U+000D]", none], vec!["a[U+000D]", none]),
     ] {
         let pane = Pane::new(source(text, Side::Head, &[]), PANE);
         assert_eq!(pane.told()[1..], told, "{text:?}");
@@ -401,12 +494,14 @@ fn the_name_and_the_path_can_be_any_text_too() {
         };
         Pane::new(Arc::new(source), PANE)
     };
-    let pane = its("a\u{202E}b", "src/\u{7}x.ts");
+    let mut pane = its("a\u{202E}b", "src/\u{7}x.ts");
     assert_eq!(pane.told()[0], "a[U+202E]b, src/[U+0007]x.ts");
     let texts = pane.texts();
     for text in ["a[U+202E]b", "src/[U+0007]x.ts"] {
         assert!(texts.iter().any(|(its, _)| its == text), "{texts:?}");
     }
+    pane.presses(Key::Tab);
+    assert_eq!(pane.focused().as_deref(), Some("Code of a[U+202E]b"));
     // What is too long loses its start.
     let long = format!("src/{}/end.ts", "long".repeat(60));
     let texts = its(&"name".repeat(60), &long).texts();
@@ -480,6 +575,7 @@ fn a_name_has_its_box_behind_its_letters() {
     assert_eq!(boxes.len(), 2);
     assert!(boxes[1].min.y > boxes[0].min.y);
     assert_eq!(boxes[1].min.x, boxes[0].min.x);
+    assert!(pane.texts().iter().all(|(_, at)| at.max.x <= PANE.x - 5.0));
 }
 
 /// A changed line that is lit too shows both, and is said once however many rows it has.
@@ -553,6 +649,19 @@ fn both_versions_have_their_rows_at_every_width() {
             assert_eq!(pane.told(), fresh.told());
         }
     }
+    // On another screen the letters have other widths.
+    for scale in [1.0, 1.13, 1.37, 2.0] {
+        let size = vec2(300.0, PANE.y);
+        let mut fresh = Pane::new(Arc::clone(&head), size);
+        for pane in [&mut pane, &mut fresh] {
+            pane.harness.set_size(size);
+            pane.harness.set_pixels_per_point(scale);
+            pane.shows(Arc::clone(&head));
+        }
+        fresh.harness.state_mut().code = Code::default();
+        fresh.harness.run();
+        assert_eq!(pane.drawn_code(), fresh.drawn_code(), "{scale}");
+    }
 }
 
 /// One line that is a File by itself. Its names are found on the rows in view.
@@ -572,4 +681,161 @@ fn a_line_that_goes_on_and_on_has_its_names_where_you_are() {
         pane.presses(Key::PageDown);
     }
     assert_eq!(seen.len(), 30);
+}
+
+/// A part of `publishing` of #710, at a stop of `slug`, whose names are lit.
+#[test]
+fn it_matches_the_stored_image() {
+    let text = "\
+/** Publishes this version of the page, if nothing stands in the way. */
+export async function publishing(ctx: ToolContext, slug: string): Promise<ToolAnswer> {
+  const ready = await readyToPublish(ctx);
+  if (\"answer\" in ready) return ready.answer;
+  const text = await bytesFor(ctx, slug, version, ready.pages.indexOf(slug));
+  if (typeof text !== \"string\") return text.answer;
+  const next = await publishPageIndex(ctx, {
+    slug,
+    version,
+  });
+  if (!next.ok) return nextRefusedAnswer(next);
+  return pagePublishedAnswer(slug, version, next.value);
+}
+";
+    let beside = Beside {
+        code: Code::default(),
+        shown: Given::Code(source(text, Side::Head, &[(104, 109)])),
+        step: path(&[4]),
+        lit: Some(lines(106, 109)),
+        names: vec!["slug".to_owned(), "text".to_owned()],
+    };
+    let size = vec2(420.0, 330.0);
+    super::stored::assert_matches_stored(beside, Pane::show, size, &[], "code");
+}
+
+#[test]
+fn a_reader_hears_the_rows_in_view_and_no_others() {
+    let text = format!("{}the end", "a line\n".repeat(60));
+    // Ten rows, and ten and a half.
+    for (rows, expected) in [(180.0, 10), (189.0, 11)] {
+        let mut pane = Pane::new(source(&text, Side::Head, &[]), vec2(PANE.x, TITLE + rows));
+        assert_eq!(pane.told().len(), 1 + expected);
+        pane.presses(Key::Tab);
+        for _ in 0..20 {
+            pane.presses(Key::PageDown);
+        }
+        // The last row says that the text just ends.
+        let told = pane.told();
+        assert_eq!(told[told.len() - 2], "160  the end");
+        assert_eq!(told[told.len() - 1], "No newline at the end of the file");
+        let last = pane.texts().pop().unwrap().1;
+        assert!(last.max.y <= TITLE + rows, "{last}");
+    }
+}
+
+/// What is there from the first frame on is in view from the first frame on.
+#[test]
+fn it_goes_by_how_high_it_is_now() {
+    let text = "a line\n".repeat(60);
+    let its = |last: usize| {
+        let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
+        let beside = pane.harness.state_mut();
+        beside.code = Code::default();
+        beside.step = path(&[1]);
+        beside.lit = Some(lines(last, last));
+        pane.harness.step();
+        pane
+    };
+    assert_eq!(its(110).numbers()[0].0, 100);
+    let mut pane = its(140);
+    assert_eq!(pane.filled(look::LIT)[0].max.y, PANE.y);
+    // Lower, and at another step in the same frame.
+    pane.harness.set_size(vec2(PANE.x, 200.0));
+    pane.lights(lines(139, 139), &[]);
+    assert_eq!(pane.filled(look::LIT)[0].max.y, 200.0);
+    // Lines that aren't in the text lead nowhere.
+    let before = pane.numbers();
+    for (first, last) in [(1, 99), (160, 900)] {
+        pane.lights(lines(first, last), &[]);
+        assert_eq!(pane.numbers(), before);
+    }
+}
+
+/// Another text on the same side is another one, and so is the same after a while without any.
+#[test]
+fn a_new_text_is_laid_out_and_gone_through_anew() {
+    let long: String = (0..60)
+        .map(|at| format!("{at} {}\n", "word ".repeat(at)))
+        .collect();
+    let mut pane = Pane::new(source(SHORT, Side::Head, &[]), PANE);
+    let head = source(&long, Side::Head, &[]);
+    pane.shows(Arc::clone(&head));
+    let fresh = Pane::new(Arc::clone(&head), PANE);
+    assert_eq!(pane.drawn_code(), fresh.drawn_code());
+    pane.lights(lines(150, 150), &[]);
+    pane.presses(Key::Tab);
+    for _ in 0..30 {
+        pane.presses(Key::PageUp);
+    }
+    assert_eq!(pane.filled(look::LIT), []);
+    pane.harness.state_mut().shown = Given::NotIn(Side::Base);
+    pane.harness.run();
+    pane.shows(head);
+    assert!(!pane.filled(look::LIT).is_empty());
+}
+
+/// Rows end in the middle of words here. Wherever you are, the boxes are those that a pane has
+/// which shows the whole line.
+#[test]
+fn names_across_the_edge_of_the_view_are_found_as_in_the_whole_line() {
+    let words = "longlongslug.longlonglong_slug;r#slug,slugr#slug;a.slug,..slug;slugs,$slug;_slug,ete\u{e9};slug#a,#slug;b$c,b_c;x..b_c;xslug,slug.slug;";
+    let names = [
+        "r#slug",
+        "the_name_at_the_end",
+        "slug",
+        "ete\u{e9}",
+        "b$c",
+        "b_c",
+        "#slug",
+        "$slug",
+        "_slug",
+    ];
+    let text = format!("{}the_name_at_the_end\n", words.repeat(12));
+    let source = source(&text, Side::Head, &[]);
+    let widths = [101.0, 108.0, 122.0, 136.0];
+    // With one name alone no other makes the part longer that is looked at.
+    let all = widths.map(|width| (width, &names[..]));
+    let one = widths.map(|width| (width, &["slug"][..]));
+    for (width, names) in all.into_iter().chain(one) {
+        let boxes = |height: f32| {
+            let mut pane = Pane::new(Arc::clone(&source), vec2(width, height));
+            pane.lights(lines(100, 100), names);
+            pane.presses(Key::Tab);
+            let mut seen = BTreeSet::new();
+            for _ in 0..200 {
+                let top = pane.filled(look::LIT)[0].min.y;
+                let at = |it: &Rect| {
+                    let of = [it.min.x, it.min.y - top, it.width()];
+                    of.map(|it| it.round() as i32)
+                };
+                let its: BTreeSet<_> = pane.filled(NAME).iter().map(at).collect();
+                seen.insert((((TITLE - top) / 18.0).round() as i32, its));
+                pane.presses(Key::ArrowDown);
+            }
+            seen
+        };
+        let whole = boxes(9_000.0);
+        assert_eq!(whole.len(), 1);
+        let whole = &whole.first().unwrap().1;
+        assert!(whole.len() > 30);
+        let parts = boxes(TITLE + 36.0);
+        assert!(parts.len() > 20);
+        for (first, part) in parts {
+            let is_in = |it: &&[i32; 3]| {
+                let row = it[1] / 18;
+                (first..first + 2).contains(&row)
+            };
+            let expected: BTreeSet<_> = whole.iter().filter(is_in).copied().collect();
+            assert_eq!(part, expected, "{width}, from row {first}");
+        }
+    }
 }

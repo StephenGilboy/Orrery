@@ -81,17 +81,17 @@ pub(super) fn function(edit: FunctionEdit) -> Happened {
     words.into()
 }
 
-/// The names in a row and what happened, whole, for when they don't fit in it.
-pub(super) fn whole(thing: &Thing) -> String {
-    let manifest = thing.manifest.as_deref().map(told_start);
+/// The names in a row and what happened, whole, for when they don't fit in it. Each is a line, with
+/// its letters as the Repository has them.
+pub(super) fn whole(thing: &Thing) -> Vec<String> {
     let happened = thing.happened.as_ref().map(|happened| {
-        let from = happened.from.as_deref().map(told_start);
-        format!("{}{}", happened.words, from.unwrap_or_default())
+        let from = happened.from.as_deref().unwrap_or_default();
+        format!("{}{from}", happened.words)
     });
     let happened = [happened, thing.files.clone()].into_iter().flatten();
     let happened = Some(happened.collect::<Vec<_>>().join(", ")).filter(|its| !its.is_empty());
-    let all = [Some(told_start(&thing.name)), manifest, happened];
-    all.into_iter().flatten().collect::<Vec<_>>().join("\n")
+    let all = [Some(thing.name.clone()), thing.manifest.clone(), happened];
+    all.into_iter().flatten().collect()
 }
 
 /// The row for what another Step has of a Package.

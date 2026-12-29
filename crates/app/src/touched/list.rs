@@ -118,6 +118,9 @@ impl List {
 
     /// Selects the row of this and brings it into view, with what is around it open. If it has none,
     /// it is the nearest one around it.
+    ///
+    /// It is for what the current Step has. Of another one it forgets that you opened the rows
+    /// around this, so they close and the nearest one that is left is selected.
     pub fn reveal(&mut self, led_to: &LedTo) {
         let way = self.way_of(led_to);
         // What is around it is of the Step, and so it is open unless you closed it.
@@ -298,7 +301,7 @@ impl List {
                 };
                 let mut response = ui.interact(place, list.id.with(&thing.key), Sense::CLICK);
                 if fitted.is_cut(at) {
-                    response = response.on_hover_text_at_pointer(words::whole(thing));
+                    response = response.on_hover_ui_at_pointer(|ui| draw::whole(ui, fonts, thing));
                 }
                 let both = (list, &response);
                 draw::tell(ui, both, (thing, is_selected), || {

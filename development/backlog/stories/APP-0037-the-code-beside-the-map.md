@@ -3,6 +3,7 @@ id: APP-0037
 context: app
 epic: APP
 title: The code of a whole Function beside its map
+status: done
 type: shell
 wave: 26
 branch: story/APP-0037-the-code-beside-the-map
@@ -13,7 +14,7 @@ paths:
   - "crates/app/tests/**"
   - "crates/app/examples/**"
   - "development/design/**"
-depends_on: [SVC-0017, APP-0031]
+depends_on: [SVC-0017]
 decisions: [D-54, D-95, D-184, D-190, D-193]
 blocked_by_oq: []
 acceptance:
@@ -33,7 +34,7 @@ While you follow a value on the map of a Function, you read the code of the step
 `app::follow::code::Code::show(ui, shown, at)`: the code of one version, or why there is none; and the step that the card is about, if there is one, with its id, its lines and the names that count. The code comes as the same `Arc<FunctionSource>` in each frame. It is given everything and asks for nothing. The code is a `FunctionSource` of SVC-0017.
 
 ## Notes
-Cut from APP-0034, whose third part came to four pull requests with it. Its first two acceptances are lines of that story. The others say what those leave open. APP-0034 puts the pane in the window. It opens parts of `crates/app/src/panels` for the crate, so it waits for APP-0031 (D-41).
+Cut from APP-0034, whose third part came to four pull requests with it. Its first two acceptances are lines of that story. The others say what those leave open. APP-0034 puts the pane in the window. It opens parts of `crates/app/src/panels` for the crate. APP-0031 changes that folder too, and this story waited for it (D-41) until its last part was left, which changes none of the same lines. The Orchestrator then let this one go first.
 
 ## Out of scope
 Which lines and names those are (APP-0034 and SVC-0017), and when the pane is seen. Colours for the language. The code of what a step calls (APP-0022).

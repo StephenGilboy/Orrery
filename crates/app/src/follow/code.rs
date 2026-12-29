@@ -113,8 +113,9 @@ impl Fitted {
         let mut ends = source.text.split_inclusive('\n');
         let is_windows = ends.all(|line| line.ends_with("\r\n") || !line.ends_with('\n'));
         for line in source.text.split_inclusive('\n') {
-            let own = line.strip_suffix('\n').unwrap_or(line);
-            let own = own.strip_suffix('\r').filter(|_| is_windows).unwrap_or(own);
+            // The last one can end in a carriage return and nothing else.
+            let end = if is_windows { "\r\n" } else { "\n" };
+            let own = line.strip_suffix(end).unwrap_or(line);
             lines.push((at..at + own.len(), starts.len()));
             sizes.wrap(own, 0, width - text - SIDE, &mut starts);
             at += line.len();
@@ -152,14 +153,10 @@ impl Fitted {
 
     /// The rows of these lines of the File. None if it has none of them.
     fn rows_of_lines(&self, lines: LineRange) -> Option<Range<usize>> {
-        let before = u64::from(self.source.function.lines.first().get());
-        let end = before + self.lines.len() as u64;
-        let first = u64::from(lines.first().get()).max(before);
-        let last = (u64::from(lines.last().get()) + 1).min(end);
-        let at = |line: u64| usize::try_from(line - before).ok();
-        let rows =
-            |first, last| Some(self.rows_of(at(first)?).start..self.rows_of(at(last)?).start);
-        (first < last).then(|| rows(first, last)).flatten()
+        let before = self.source.function.lines.first().get();
+        let row_at = |line: u32| self.rows_of(line.saturating_sub(before) as usize).start;
+        let rows = row_at(lines.first().get())..row_at(lines.last().get().saturating_add(1));
+        (!rows.is_empty()).then_some(rows)
     }
 
     /// Whether the last line has no newline.
@@ -237,22 +234,14 @@ impl Code {
 
     /// How this text falls into rows of this width. Each version keeps its own.
     fn fitted(&mut self, ui: &Ui, source: &Arc<FunctionSource>, room: Rect) -> Fitted {
-        let [base, head] = &mut self.fitted;
-        let kept = match source.side {
-            Side::Base => base,
-            Side::Head => head,
-        };
-        let old = match kept.take() {
+        let old = self.kept(source.side).take();
+        let old = match old {
             Some(old) if old.is_of(ui, source, room.width()) => return old,
-            old => old,
+            old => old.filter(|_| self.is_last(source)),
         };
         let new = Fitted::new(ui, &mut self.letters, source, room.width());
         // At another width the line at the top stays there.
-        let is_shown = |it: &Fitted| {
-            let last = self.last.as_ref();
-            last.is_some_and(|last| Arc::ptr_eq(last, &it.source) && Arc::ptr_eq(last, source))
-        };
-        if let Some(old) = old.filter(is_shown) {
+        if let Some(old) = old {
             let line = old.line_at((self.scroll.at() / ROW) as usize);
             self.scroll.fit(new.height(), room.height());
             self.scroll.go_to(new.rows_of(line).start as f32 * ROW);
@@ -260,13 +249,25 @@ impl Code {
         new
     }
 
+    fn kept(&mut self, side: Side) -> &mut Option<Fitted> {
+        let [base, head] = &mut self.fitted;
+        match side {
+            Side::Base => base,
+            Side::Head => head,
+        }
+    }
+
+    fn is_last(&self, source: &Arc<FunctionSource>) -> bool {
+        self.last
+            .as_ref()
+            .is_some_and(|last| Arc::ptr_eq(last, source))
+    }
+
     fn lines(&mut self, ui: &mut Ui, source: &Arc<FunctionSource>, room: Rect, at: Option<At<'_>>) {
         let fitted = self.fitted(ui, source, room);
-        self.scroll.fit(fitted.height(), room.height());
         let lit = at.and_then(|at| fitted.rows_of_lines(at.lines));
         let step = at.map(|at| at.step);
-        let is_same = self.last.as_ref().is_some_and(|it| Arc::ptr_eq(it, source));
-        if !is_same || self.step.as_ref() != step {
+        if !self.is_last(source) || self.step.as_ref() != step {
             self.last = Some(Arc::clone(source));
             self.step = step.cloned();
             if let Some(rows) = &lit {
@@ -275,7 +276,6 @@ impl Code {
             }
         }
         let mut inside = ui.new_child(UiBuilder::new().max_rect(room));
-        inside.shrink_clip_rect(room);
         let area = self.scroll.area(&mut inside, "code");
         let letters = &mut self.letters;
         let output = area.show_viewport(&mut inside, |ui, view| {
@@ -316,11 +316,7 @@ impl Code {
             }
         });
         self.scroll.drawn(&output);
-        let [base, head] = &mut self.fitted;
-        *match source.side {
-            Side::Base => base,
-            Side::Head => head,
-        } = Some(fitted);
+        *self.kept(source.side) = Some(fitted);
     }
 }
 
@@ -390,6 +386,7 @@ impl Line<'_> {
         let words = format!("{number}{sign} {}{of_it}", told_start(self.text));
         told_line.widget_info(|| WidgetInfo::labeled(Role::Label, true, words.as_str()));
     }
+
     /// The rows in view, each name that counts with a box behind it.
     fn rows(&self, ui: &Ui, letters: &mut Letters, place: Rect, color: Color32) {
         let fitted = self.fitted;
@@ -425,16 +422,14 @@ impl Line<'_> {
     }
 }
 
-/// Where these names stand in this part of a line. A line can be a File by itself, so no more of it
-/// is looked at than the words that reach into the part, and what tells a field from a range before
-/// them.
+/// Where these names stand in this part of a line. A line can be a File by itself, and one word too,
+/// so no more of it is looked at than a name that reaches into the part can take, and the two bytes
+/// before it that tell a field from a range. What the cuts make of a longer word lies outside the
+/// part.
 fn names_in(line: &str, part: Range<usize>, names: &BTreeSet<&str>) -> Vec<Range<usize>> {
-    let is_in_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '#');
-    let before = line.get(..part.start).unwrap_or_default();
-    let start = before.trim_end_matches(is_in_word);
-    let start = start.trim_end_matches('.').len();
-    let after = line.get(part.end..).unwrap_or_default();
-    let end = part.end + after.find(|c| !is_in_word(c)).unwrap_or(after.len());
+    let longest = names.iter().map(|name| name.len()).max().unwrap_or(0);
+    let start = line.floor_char_boundary(part.start.saturating_sub(longest + 2));
+    let end = line.ceil_char_boundary(part.end + longest + 2);
     let its = line.get(start..end).unwrap_or_default();
     let places = places_of(names, its).into_iter();
     places.map(|it| start + it.start..start + it.end).collect()

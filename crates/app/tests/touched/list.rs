@@ -1255,6 +1255,47 @@ mod for_a_reader {
         assert_eq!(window.is_open("file src/a.rs"), Some(true));
     }
 
+    /// Whoever can't see the list knows of what is left out too.
+    #[test]
+    fn a_reader_hears_how_many_are_not_there() {
+        let file = |name: &str, functions: usize| {
+            let its: String = (0..functions)
+                .map(|at| format!("function Added 1 0 {name}{at}\n"))
+                .collect();
+            format!("file 1 code added 1 0 {name}.rs\n{its}")
+        };
+        let mut text = "package both (root) (root)\n".to_owned();
+        text += &file("a", 501);
+        text += &["b", "c", "d", "e"].map(|name| file(name, 500)).concat();
+        let window = window(&text, 1);
+        let told: Vec<_> = window
+            .harness
+            .query_all_by_role(Role::Label)
+            .filter_map(|node| node.value())
+            .filter(|value| value.contains("more"))
+            .collect();
+        assert_eq!(told, ["1 more function", "507 more are not shown"]);
+    }
+
+    /// Or it would be an opening of yours, which stays when another Step comes.
+    #[test]
+    fn asked_to_open_what_is_open_it_does_nothing() {
+        let mut window = window(EVERY_KIND, 2);
+        for (row, action, is_open) in [
+            ("package core", Action::Expand, true),
+            ("package tools", Action::Collapse, false),
+        ] {
+            assert_eq!(window.is_open(row), Some(is_open));
+            assert_eq!(window.asks(row, action), []);
+            assert_eq!(window.is_open(row), Some(is_open));
+            assert_eq!(window.selected(), None);
+        }
+        assert!(!window.list().accesskit_node().is_focused());
+        window.goes_to(1);
+        assert_eq!(window.is_open("package core"), Some(false));
+        assert_eq!(window.is_open("package tools"), Some(true));
+    }
+
     #[test]
     fn two_things_asked_for_in_one_frame_are_both_done() {
         let mut window = window(EVERY_KIND, 2);
@@ -1775,6 +1816,42 @@ mod how_it_looks {
             window.harness.run_steps(60);
             let drawn = window.drawn();
             assert!(drawn.iter().any(|(text, _)| text == whole), "{drawn:?}");
+        }
+    }
+
+    /// Or two names in letters that no font of ours has would look alike there (D-95). The row has
+    /// lost the first of them.
+    #[test]
+    fn at_the_pointer_a_letter_that_no_font_has_is_its_number() {
+        let text = "package both (root) (root)\nfile 1 code added 1 0 x.rs\n\
+            file 2 code from:old/中.rs 1 0 src/中文中文.rs\n";
+        let mut window = window_of(text, 2, vec2(260.0, 200.0));
+        let place = window.row("file src/").rect();
+        let drawn = window.drawn();
+        let mut its = drawn.iter().map(|(text, _)| text);
+        assert!(its.any(|text| text.starts_with('…') && text.ends_with("[U+6587].rs")));
+        window.harness.hover_at(place.center());
+        window.harness.run_steps(60);
+        let whole = "src/[U+4E2D][U+6587][U+4E2D][U+6587].rs\nmoved from old/[U+4E2D].rs";
+        let drawn = window.drawn();
+        assert!(drawn.iter().any(|(text, _)| text == whole), "{drawn:?}");
+    }
+
+    /// As much as a reader hears of it.
+    #[test]
+    fn at_the_pointer_a_name_ends_after_10_000_letters() {
+        for (letters, end) in [(10_000, ""), (10_001, "…")] {
+            let name = "é".repeat(letters);
+            let text = format!("package both (root) (root)\nfile 2 code added 1 0 {name}\n");
+            let mut window = window_of(&text, 2, vec2(260.0, 200.0));
+            let place = window.row("file é").rect();
+            window.harness.hover_at(place.center());
+            window.harness.run_steps(60);
+            let whole = format!("{}{end}\nnew", "é".repeat(10_000));
+            assert!(
+                window.drawn().iter().any(|(text, _)| *text == whole),
+                "{letters}"
+            );
         }
     }
 
