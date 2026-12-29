@@ -1686,7 +1686,7 @@ mod how_it_looks {
                     steps_and_rows.push(Err((row.label().unwrap(), action)));
                 }
             }
-            if chance % 3 > 0 {
+            if !chance.is_multiple_of(3) {
                 does(&mut window, steps_and_rows.last().unwrap());
             }
 
