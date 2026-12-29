@@ -383,8 +383,6 @@ pub(super) fn whole(ui: &mut Ui, fonts: &mut Fonts, thing: &Thing) {
             job.append("…", 0.0, format.clone());
         }
     }
-    // Or it would be as narrow as the text that stood there before.
-    ui.set_max_width(ui.spacing().tooltip_width);
     ui.label(job);
 }
 

@@ -18,7 +18,7 @@ paths:
   - "crates/app/examples/**"
   - "development/design/**"
 depends_on: [SVC-0014, APP-0023]
-decisions: [D-94, D-95, D-112, D-117, D-146, D-152, D-158, D-181, D-187, D-188]
+decisions: [D-94, D-95, D-112, D-117, D-146, D-152, D-158, D-181, D-187, D-188, D-191]
 blocked_by_oq: []
 acceptance:
   - "With a Pull request open, the list of D-181 stands where the map of the System stood, with every Package touched or named as not touched; until APP-0032 a button above it, Map, puts the map there as it is today, and What was touched above the map goes back; of 51 Packages of a folder that were not touched the last is counted, and 1 more"
