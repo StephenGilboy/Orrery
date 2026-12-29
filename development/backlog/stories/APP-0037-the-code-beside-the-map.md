@@ -3,6 +3,7 @@ id: APP-0037
 context: app
 epic: APP
 title: The code of a whole Function beside its map
+status: done
 type: shell
 wave: 26
 branch: story/APP-0037-the-code-beside-the-map

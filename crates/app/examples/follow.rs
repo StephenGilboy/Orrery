@@ -19,7 +19,6 @@ use std::collections::BTreeSet;
 use std::env;
 use std::fmt::Display;
 use std::num::NonZeroU32;
-use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -42,17 +41,11 @@ const FRAMES: usize = 200;
 const LINES: u32 = 100_000;
 const MEGABYTE: usize = 1_000_000;
 
-fn main() -> ExitCode {
+fn main() -> Result<(), String> {
     let mut wanted = env::args().skip(1);
     let what = wanted.next().unwrap_or_default();
     let is_told = wanted.next().is_some_and(|it| it == "told");
-    match measure(&what, is_told) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(why) => {
-            eprintln!("{why}");
-            ExitCode::FAILURE
-        }
-    }
+    measure(&what, is_told)
 }
 
 /// What stands in the pane.

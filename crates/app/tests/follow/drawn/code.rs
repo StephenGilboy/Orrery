@@ -14,6 +14,7 @@ use super::*;
 
 const PANE: Vec2 = vec2(500.0, 400.0);
 const TITLE: f32 = 46.0;
+const ROW: f32 = 18.0;
 
 fn lines(first: usize, last: usize) -> LineRange {
     LineRange::new(first as u32, last as u32).unwrap()
@@ -348,13 +349,21 @@ fn at_another_width_the_line_at_the_top_stays() {
         .collect();
     let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
     pane.lights(lines(150, 150), &[]);
-    // Only the end of its last row is in view, and a reader hears it.
+    // A reader hears the line that has only a part of a row in view too.
     let first = |pane: &Pane| pane.told()[1].split(' ').next().unwrap().to_owned();
+    for height in [PANE.y, PANE.y + ROW] {
+        pane.harness.set_size(vec2(PANE.x, height));
+        pane.lights(lines(100, 100), &[]);
+        pane.lights(lines(150, 150), &[]);
+        let told = first(&pane);
+        pane.harness.set_size(vec2(400.0, height));
+        pane.harness.run();
+        assert_eq!(first(&pane), told, "{height}");
+    }
+    pane.harness.set_size(PANE);
+    pane.lights(lines(100, 100), &[]);
+    pane.lights(lines(150, 150), &[]);
     let top = pane.numbers()[0];
-    let told = first(&pane);
-    pane.harness.set_size(vec2(400.0, PANE.y));
-    pane.harness.run();
-    assert_eq!(first(&pane), told);
     for width in [300.0, 900.0, 220.0, 500.0] {
         pane.harness.set_size(vec2(width, PANE.y));
         pane.harness.run();
@@ -792,10 +801,14 @@ fn names_across_the_edge_of_the_view_are_found_as_in_the_whole_line() {
     ];
     let text = format!("{}the_name_at_the_end\n", words.repeat(12));
     let source = source(&text, Side::Head, &[]);
-    for width in [101.0, 108.0, 122.0, 136.0] {
+    let widths = [101.0, 108.0, 122.0, 136.0];
+    // With one name alone no other makes the part longer that is looked at.
+    let all = widths.map(|width| (width, &names[..]));
+    let one = widths.map(|width| (width, &["slug"][..]));
+    for (width, names) in all.into_iter().chain(one) {
         let boxes = |height: f32| {
             let mut pane = Pane::new(Arc::clone(&source), vec2(width, height));
-            pane.lights(lines(100, 100), &names);
+            pane.lights(lines(100, 100), names);
             pane.presses(Key::Tab);
             let mut seen = BTreeSet::new();
             for _ in 0..200 {
@@ -813,7 +826,7 @@ fn names_across_the_edge_of_the_view_are_found_as_in_the_whole_line() {
         let whole = boxes(9_000.0);
         assert_eq!(whole.len(), 1);
         let whole = &whole.first().unwrap().1;
-        assert!(whole.len() > 60);
+        assert!(whole.len() > 30);
         let parts = boxes(TITLE + 36.0);
         assert!(parts.len() > 20);
         for (first, part) in parts {
