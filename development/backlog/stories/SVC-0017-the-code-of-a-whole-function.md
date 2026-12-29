@@ -3,6 +3,7 @@ id: SVC-0017
 context: service
 epic: SVC
 title: The code of a whole Function, before and after, for the window
+status: done
 type: shell
 wave: 26
 branch: story/SVC-0017-the-code-of-a-whole-function

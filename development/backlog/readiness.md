@@ -103,7 +103,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 26 | APP-0031 A list of what was touched, where the big map stood | SVC-0014 and APP-0023 merged | no |
 | 26 | APP-0034 Follow a value through a Function, one press at a time | CORE-0021, APP-0023 and SVC-0017 merged | no |
 | 26 | IDX-0008 Whether what a step calls is in the same File | CORE-0021 merged | no |
-| 26 | SVC-0017 The code of a whole Function, before and after, for the window | CORE-0021 merged | no |
+| 26 | SVC-0017 The code of a whole Function, before and after, for the window | CORE-0021 merged | yes |
 | 27 | APP-0032 From a Function in the list or the diff to its map, and back | APP-0031 merged | no |
 | 27 | APP-0035 Calls to other code and where a call can end stand out | APP-0034 and IDX-0008 merged | no |
 | 27 | CORE-0022 An explanation of a Function's steps | IDX-0008 and CORE-0016 merged | no |
