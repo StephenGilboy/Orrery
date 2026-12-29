@@ -20,6 +20,17 @@ pub(super) trait Scopes {
     /// What is bound in this node itself, such as what a Function takes.
     fn binds_inside<'t>(&self, node: Node<'t>) -> Vec<Binding<'t>>;
 
+    /// Where in the source a name may get another value, in order. Nothing where a Function can't
+    /// lose its name to one.
+    fn may_assign_at(&self, _source: &[u8]) -> impl Iterator<Item = usize> {
+        std::iter::empty()
+    }
+
+    /// The names that this node gives another value. One of those places is in such a node.
+    fn assigns<'t>(&self, _node: Node<'t>) -> Vec<Node<'t>> {
+        vec![]
+    }
+
     /// How far a node goes for what is bound in it.
     fn is_scope(&self, node: Node) -> bool;
 
@@ -121,6 +132,8 @@ pub(super) struct Around<'a> {
     /// What is bound around the Function, but in its module.
     outer: HashSet<&'a [u8]>,
     module: HashMap<&'a [u8], OfModule<'a>>,
+    /// What gets another value somewhere in the File.
+    assigned: HashSet<&'a [u8]>,
     /// Whether the parser didn't understand a part of the File. Then something may stand there that
     /// nobody has read.
     has_error: bool,
@@ -142,9 +155,15 @@ impl<'a> Around<'a> {
             has_unknown: false,
             outer: HashSet::new(),
             module: HashMap::new(),
+            assigned: HashSet::new(),
             has_error: file.has_error(),
         };
         around.look_inside(grammar, source, read);
+        around.look_for_assignments(grammar, source, file);
+        if around.has_error {
+            // The other tree can have more of it.
+            around.look_for_assignments(grammar, source, read);
+        }
         let path = path_to(file, function);
         let module = path.iter().rposition(|node| grammar.is_module(*node));
         let Some(module) = module else {
@@ -183,6 +202,35 @@ impl<'a> Around<'a> {
                     self.own.insert(name, own);
                 }
                 None => self.has_unknown = true,
+            }
+        }
+    }
+
+    fn look_for_assignments<G: Scopes>(&mut self, grammar: &G, source: &'a [u8], top: Node) {
+        // Most of a File is passed over by where these are, since going through all of it
+        // would make opening a Function up to a tenth slower.
+        let mut signs = grammar.may_assign_at(source).peekable();
+        let mut cursor = top.walk();
+        loop {
+            let node = cursor.node();
+            while signs.next_if(|sign| *sign < node.start_byte()).is_some() {}
+            if signs.peek().is_some_and(|sign| *sign < node.end_byte()) {
+                for name in grammar.assigns(node) {
+                    match text(grammar, source, name.byte_range()) {
+                        Some(name) => {
+                            self.assigned.insert(name);
+                        }
+                        None => self.has_unknown = true,
+                    }
+                }
+                if cursor.goto_first_child() {
+                    continue;
+                }
+            }
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return;
+                }
             }
         }
     }
@@ -261,6 +309,9 @@ impl<'a> Around<'a> {
         let Some(name) = text(grammar, source, bytes.clone()).filter(|_| !self.has_unknown) else {
             return Called::NotKnown;
         };
+        if self.assigned.contains(name) {
+            return Called::NotKnown;
+        }
         let is_bare = matches!(by, By::Name(_));
         match self.own.get(name) {
             Some(Own::Function(within)) if is_bare && within.contains(&bytes.start) => {

@@ -631,16 +631,39 @@ impl Scopes for TypeScript<'_> {
                 Means::Other,
                 declared(node).flat_map(|it| self.names_in(it)).collect(),
             ),
-            // `using a = b` comes as one too. Any other can put something else in place of what the
-            // name means.
-            "assignment_expression" => means(
-                Means::Other,
-                left(node).map(|it| self.names_in(it)).unwrap_or_default(),
-            ),
             "import_alias" => means(Means::Other, parts(node).into_iter().take(1).collect()),
-            "import_statement" => means(Means::Imported, imported(node)),
+            "import_statement" => imported(node),
             _ => vec![],
         }
+    }
+
+    /// At each `=`, `++`, `--` and `for`, but not at a `==` or a `=>`, which are many.
+    fn may_assign_at(&self, source: &[u8]) -> impl Iterator<Item = usize> {
+        let places = source.iter().enumerate();
+        places.filter_map(|(at, byte)| {
+            let is_one = match byte {
+                b'=' => {
+                    let before = at.checked_sub(1).and_then(|it| source.get(it));
+                    let next = source.get(at + 1);
+                    before != Some(&b'=') && !matches!(next, Some(b'=' | b'>'))
+                }
+                b'+' | b'-' => source.get(at + 1) == Some(byte),
+                b'f' => source.get(at..at + 3) == Some(b"for"),
+                _ => false,
+            };
+            is_one.then_some(at)
+        })
+    }
+
+    fn assigns<'t>(&self, node: Node<'t>) -> Vec<Node<'t>> {
+        let to = match node.kind() {
+            // `using a = b` comes as one too.
+            "assignment_expression" | "augmented_assignment_expression" => left(node),
+            "for_in_statement" if node.child_by_field_name("kind").is_none() => left(node),
+            "update_expression" => node.child_by_field_name("argument"),
+            _ => None,
+        };
+        to.map(|it| self.names_in(it)).unwrap_or_default()
     }
 
     fn binds_inside<'t>(&self, node: Node<'t>) -> Vec<Binding<'t>> {
@@ -726,15 +749,24 @@ fn is_a_function(node: Node) -> bool {
 }
 
 /// The names that an `import` brings in.
-fn imported(statement: Node) -> Vec<Node> {
+fn imported(statement: Node<'_>) -> Vec<Binding<'_>> {
+    // What is only imported as a Type is never what a call reaches. That is a global of the same
+    // name, if there is one.
+    let means = |is_type| match is_type {
+        true => Means::Other,
+        false => Means::Imported,
+    };
+    let is_type = is_for_types(statement);
     let mut names = vec![];
     let mut waiting = parts(statement);
     while let Some(node) = waiting.pop() {
         match node.kind() {
-            "identifier" => names.push(node),
+            "identifier" => names.push(Binding::of(node, means(is_type))),
             "import_specifier" => {
                 let field = |name| node.child_by_field_name(name);
-                names.extend(field("alias").or(field("name")));
+                let is_type = is_type || is_for_types(node);
+                let name = field("alias").or(field("name"));
+                names.extend(name.map(|it| Binding::of(it, means(is_type))));
             }
             "import_clause" | "namespace_import" | "named_imports" | "import_require_clause" => {
                 waiting.extend(parts(node));
@@ -743,6 +775,12 @@ fn imported(statement: Node) -> Vec<Node> {
         }
     }
     names
+}
+
+/// Whether an import, or a name in its list, has the word `type` before it.
+fn is_for_types(import: Node) -> bool {
+    let mut cursor = import.walk();
+    import.children(&mut cursor).any(|it| it.kind() == "type")
 }
 
 /// On which way the right side of this operator runs, if it may not.
