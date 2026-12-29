@@ -902,7 +902,7 @@ mod version {
             };
             let mut draft = line_for(1, "f");
             draft.ends = Some("It is over.".to_owned());
-            let said = FunctionExplanation::new(of_steps(vec![draft]), "Claude", &of);
+            let said = FunctionExplanation::new(of_steps(vec![draft]), "Claude", &of, &nothing());
             assert_eq!(said.map(|_| ()), taken.map_err(|why| wrong_step(1, why)));
         }
     }

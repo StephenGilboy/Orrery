@@ -2,7 +2,41 @@ use serde::{Deserialize, Serialize};
 
 use super::{EntryError, ExplanationText};
 use crate::inside::{InnerNumber, InputNumber};
+use crate::model::{FunctionId, QualifiedName, RepoPath};
 use crate::walk::narration::characters_of;
+
+/// A Function as somebody names it, with nothing checked. It is the JSON of one in a stored
+/// explanation too. That of a [`FunctionId`] is the same, but its errors quote what was handed in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionDraft {
+    /// The path of its File in the version that is explained.
+    pub path: String,
+    /// Its name in that File, with what it stands in.
+    pub name: String,
+}
+
+impl FunctionDraft {
+    /// None if no Function can be called that.
+    pub(super) fn id(self) -> Option<FunctionId> {
+        let (path, name) = (
+            RepoPath::try_from(self.path),
+            QualifiedName::try_from(self.name),
+        );
+        Some(FunctionId {
+            path: path.ok()?,
+            name: name.ok()?,
+        })
+    }
+}
+
+impl From<FunctionId> for FunctionDraft {
+    fn from(FunctionId { path, name }: FunctionId) -> Self {
+        Self {
+            path: path.into(),
+            name: name.into(),
+        }
+    }
+}
 
 /// What an explanation says of one step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,6 +46,7 @@ pub struct StepExplanation {
     line: String,
     ends: Option<String>,
     holds: Option<String>,
+    calls: Option<FunctionId>,
 }
 
 /// The same as somebody hands it in, with nothing checked. It is its JSON in the state file too,
@@ -32,6 +67,9 @@ pub struct StepDraft {
     /// For a step whose value has a name: what that is.
     #[serde(deserialize_with = "Option::deserialize")]
     pub holds: Option<String>,
+    /// For a step that calls something, if Orrery doesn't know where that is: the Function.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub calls: Option<FunctionDraft>,
 }
 
 /// What an explanation says of one input.
@@ -63,12 +101,17 @@ impl StepExplanation {
         if let Some(holds) = &draft.holds {
             ExplanationText::Holds.check(holds)?;
         }
+        let calls = draft
+            .calls
+            .map(|calls| calls.id().ok_or(EntryError::NotAFunction));
+        let calls = calls.transpose()?;
         Ok(Self {
             number: InnerNumber::new(draft.number).ok_or(EntryError::NoSuchNumber)?,
             name: draft.name,
             line: draft.line,
             ends: draft.ends,
             holds: draft.holds,
+            calls,
         })
     }
 
@@ -96,6 +139,12 @@ impl StepExplanation {
     pub fn holds(&self) -> Option<&str> {
         self.holds.as_deref()
     }
+
+    /// The Function that the step calls. It is there, but only the writer says that this is the
+    /// one. Where Orrery knows it by now, its own answer goes first (D-201).
+    pub fn calls(&self) -> Option<&FunctionId> {
+        self.calls.as_ref()
+    }
 }
 
 impl From<StepExplanation> for StepDraft {
@@ -106,6 +155,7 @@ impl From<StepExplanation> for StepDraft {
             line: step.line,
             ends: step.ends,
             holds: step.holds,
+            calls: step.calls.map(Into::into),
         }
     }
 }
