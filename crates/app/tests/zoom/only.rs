@@ -19,7 +19,7 @@ use super::uses::{middle, whole_claims};
 use super::way::{asks, buttons, names, told};
 use super::*;
 
-const KEYS: &str = "Click or Return in   Esc out, then to the list   Arrows select   + − zoom   0 all   B before and after";
+const KEYS: &str = "Click or Return in   Esc out, then to the list   Arrows select   + − zoom   0 all   B before, after";
 
 /// Of a small World, in which each Function that can be in one Commit alone is.
 const GOES: &str = "function:app/src/both.rs//goes";

@@ -15,7 +15,7 @@ use crate::panels::words::{TRY_AGAIN, go_to};
 /// What the keys do.
 const KEYS: &str = "Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after";
 /// And on the map of one Function (D-199).
-const KEYS_OF_ONE: &str = "Click or Return in   Esc out, then to the list   Arrows select   + − zoom   0 all   B before and after";
+const KEYS_OF_ONE: &str = "Click or Return in   Esc out, then to the list   Arrows select   + − zoom   0 all   B before, after";
 /// On how many rows they go at the most, how much is free above them, and how large their letters
 /// are.
 const KEYS_ROWS: usize = 2;

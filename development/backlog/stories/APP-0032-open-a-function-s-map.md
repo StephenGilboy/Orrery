@@ -3,6 +3,7 @@ id: APP-0032
 context: app
 epic: APP
 title: From a Function in the list or the diff to its map, and back
+status: done
 type: shell
 wave: 27
 branch: story/APP-0032-open-a-function-s-map

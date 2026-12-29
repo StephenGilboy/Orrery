@@ -13,7 +13,6 @@ mod held;
 pub(crate) mod letters;
 mod marks;
 mod notes;
-mod on_map;
 mod place;
 pub(crate) mod rows;
 pub(crate) mod scroll;
@@ -21,7 +20,6 @@ mod steps;
 pub(crate) mod words;
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
@@ -40,7 +38,6 @@ use explanation::Explanation;
 use held::Held;
 use letters::Letters;
 use notes::{Notes, To};
-use on_map::Folded;
 use place::Kept;
 use scroll::Scroll;
 
@@ -61,6 +58,15 @@ pub trait Ask {
 /// Which command an answer is to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommandNumber(pub u64);
+
+/// What a press in the diff wants of what is beside it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Led {
+    /// The change that `Next change` or `Previous change` went to.
+    pub went_to: Option<BlockId>,
+    /// The Function whose map is wanted.
+    pub map_of: Option<BlockId>,
+}
 
 /// Which diff the panes ask for. The answer comes back with it, so that one to an earlier choice
 /// can be told from the one that is waited for.
@@ -133,7 +139,6 @@ pub struct Panes {
     fonts: Fonts,
     steps: StepsPane,
     diff: DiffPane,
-    folded: Folded,
     about: About,
 }
 
@@ -349,7 +354,6 @@ impl Panes {
         };
         Self {
             about: About::new(&state),
-            folded: Folded::of(&state, diff.choice.folded()),
             state,
             sent: None,
             going: None,
@@ -445,16 +449,6 @@ impl Panes {
     /// The changes of the current Step that are folded, also those of a folded File.
     pub fn folded(&self) -> &BTreeSet<BlockId> {
         self.diff.choice.folded()
-    }
-
-    /// The things on the map in which all that the current Step changed is folded. The same one is
-    /// given until they can be others.
-    pub fn folded_things(&mut self) -> Arc<BTreeSet<BlockId>> {
-        let changes = self.diff.choice.folded();
-        if !self.folded.is_of(changes) {
-            self.folded = Folded::of(&self.state, changes);
-        }
-        self.folded.things()
     }
 
     /// Folds this change of the current Step, or opens it and its File. The diff goes on to where
@@ -799,9 +793,9 @@ impl Panes {
     /// for the diff when the Step is another one, and with the whole File also when another choice
     /// of its changes is shown.
     ///
-    /// Gives the change that `Next change` or `Previous change` went to, for the map.
+    /// Gives what is wanted of the rest of the window.
     #[must_use]
-    pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> Option<BlockId> {
+    pub fn show_diff(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> Led {
         self.count_changes();
         self.come_to_note();
         self.ask_if_due(ask);
@@ -812,10 +806,10 @@ impl Panes {
             }
         }
         let pressed = diff::show(self, ui);
+        let mut led = Led::default();
         if pressed.is_empty() {
-            return None;
+            return led;
         }
-        let mut went_to = None;
         for press in pressed {
             let pane = &mut self.diff;
             match press {
@@ -842,11 +836,15 @@ impl Panes {
                     pane.target = Some(Target::Change(id.clone()));
                     pane.led_to = Some(id.clone());
                     pane.follow_choice();
-                    went_to = Some(id);
+                    led.went_to = Some(id);
                 }
                 Pressed::WholeFile => pane.is_whole_file = !pane.is_whole_file,
                 Pressed::Go(to) => {
                     self.go_to_note(to, ui);
+                    continue;
+                }
+                Pressed::Map(id) => {
+                    led.map_of = Some(id);
                     continue;
                 }
                 Pressed::Notes => {
@@ -859,7 +857,7 @@ impl Panes {
         // The next frame asks for it. The other parts of the window may have been drawn with what
         // was shown before.
         ui.ctx().request_repaint();
-        went_to
+        led
     }
 
     /// Asks for the diff of the current Step as you want to see it, unless that is what was asked

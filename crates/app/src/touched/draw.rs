@@ -39,6 +39,8 @@ const LEAST_OF_OTHER: f32 = 40.0;
 const LEAST_OF_NAME: f32 = 100.0;
 /// How large the letters of our words are.
 const WORDS: f32 = 12.5;
+/// With less room than this the buttons in a row are short.
+const SHORT: f32 = 480.0;
 /// How much egui can move the letters of a line apart, over the width of each by itself.
 const SPARE: f32 = 4.0;
 
@@ -232,6 +234,17 @@ pub(super) fn end_of_arrow(row: Rect, depth: usize) -> f32 {
     row.min.x + begins(depth) + draw::ARROW + 4.0
 }
 
+/// Whether some of the path of a folder isn't there in a pane so wide.
+pub(super) fn is_heading_cut(ui: &Ui, fonts: &mut Fonts, path: &str, width: f32) -> bool {
+    let room = (width - 2.0 * SIDE).max(0.0);
+    loses_its_start(ui, &mut fonts.name, path, room)
+}
+
+fn loses_its_start(ui: &Ui, letters: &mut Letters, name: &str, room: f32) -> bool {
+    let its = letters.end(ui, name, look::SECONDARY_TEXT, room);
+    its.text != letters.drawn(ui, name, look::SECONDARY_TEXT).text
+}
+
 fn say(
     ui: &Ui,
     (fonts, touched): (&mut Fonts, &Touched),
@@ -249,7 +262,10 @@ fn say(
         Row::Heading(path) => {
             let room = (width - 2.0 * SIDE).max(0.0);
             let job = fonts.name.end(ui, path, look::SECONDARY_TEXT, room);
-            one(SIDE, job)
+            Said {
+                is_cut: is_heading_cut(ui, fonts, path, width),
+                ..one(SIDE, job)
+            }
         }
         Row::More { depth, words, .. } => {
             let left = begins(*depth) + AFTER_DOT;
@@ -259,12 +275,20 @@ fn say(
         Row::Others { depth, folder } => {
             let left = begins(*depth) + AFTER_DOT;
             let lines = others(ui, fonts, touched, (*depth, *folder), width);
-            let lines = lines.into_iter().enumerate();
             let room = room_of_others(*depth, width);
+            // Only one with a line to itself can be cut.
+            let is_cut = lines.iter().any(|line| match &line[..] {
+                [name] if name.is_name => {
+                    let room = room - fonts.words.length(ui, name.after);
+                    loses_its_start(ui, &mut fonts.name, &name.text, room)
+                }
+                _ => false,
+            });
+            let lines = lines.into_iter().enumerate();
             let lines = lines.map(|(at, pieces)| (left, at, line(ui, fonts, &pieces, room)));
             Said {
                 has_button,
-                is_cut: false,
+                is_cut,
                 pieces: lines.collect(),
             }
         }
@@ -288,8 +312,11 @@ fn say_thing(ui: &Ui, fonts: &mut Fonts, thing: &Thing, width: f32, has_button: 
     let mut is_cut = false;
     let mut pieces = Vec::new();
     let mut end = width - SIDE;
+    if let Key::Function(_) = thing.key {
+        end -= draw::map_button_width(ui, is_short(width)) + GAP;
+    }
     if let Some(step) = thing.elsewhere.filter(|_| has_button) {
-        end -= draw::small_width(ui, &go_to(step)) + GAP;
+        end -= draw::small_width(ui, &to_step(step, width)) + GAP;
     } else if let Some(its) = thing.lines {
         let its = lines(its.added, its.removed);
         let count = |text: &str| plain(text, look::code(12.0), look::SECONDARY_TEXT);
@@ -367,11 +394,11 @@ fn say_thing(ui: &Ui, fonts: &mut Fonts, thing: &Thing, width: f32, has_button: 
 }
 
 /// All that a row stands for, at the pointer. What the fonts can't draw is there as its number, as
-/// it is in the row (D-95).
-pub(super) fn whole(ui: &mut Ui, fonts: &mut Fonts, thing: &Thing) {
+/// it is in the row (D-95). It stands on egui's dark ground, as a name at the pointer on the map does.
+pub(super) fn whole(ui: &mut Ui, fonts: &mut Fonts, lines: &[String]) {
     let mut job = LayoutJob::default();
-    let format = fonts.words.format(look::TEXT);
-    for (at, line) in words::whole(thing).iter().enumerate() {
+    let format = fonts.words.format(look::ON_MAP);
+    for (at, line) in lines.iter().enumerate() {
         if at > 0 {
             job.append("\n", 0.0, format.clone());
         }
@@ -485,15 +512,52 @@ fn line(ui: &Ui, fonts: &mut Fonts, pieces: &[Piece<'_>], room: f32) -> LayoutJo
     job
 }
 
-/// The button to the Step of the selected row, at its right side. Gives its id and whether it was
+fn is_short(width: f32) -> bool {
+    width < SHORT
+}
+
+fn to_step(step: StepNumber, width: f32) -> String {
+    if is_short(width) {
+        format!("Step {step}")
+    } else {
+        go_to(step)
+    }
+}
+
+/// The button that opens the map of a Function, at the right side of its row, and whether it was
+/// pressed. The keys get only to that of the selected row.
+pub(super) fn to_map(ui: &Ui, id: Id, row: Rect, (name, is_selected): (&str, bool)) -> (Id, bool) {
+    let is_short = is_short(row.width());
+    let wide = draw::map_button_width(ui, is_short);
+    let place = button_at(row, 0.0, wide);
+    let sense = if is_selected {
+        Sense::click()
+    } else {
+        Sense::CLICK
+    };
+    let response = draw::map_button(ui, ui.interact(place, id, sense), name, is_short);
+    (id, draw::is_pressed(ui, &response))
+}
+
+/// The button to the Step of the selected row, left of that. Gives its id and whether it was
 /// pressed.
-pub(super) fn button(ui: &Ui, id: Id, row: Rect, step: StepNumber) -> (Id, bool) {
-    let shown = go_to(step);
-    let size = vec2(draw::small_width(ui, &shown), HIGH - 2.0);
-    let at = pos2(row.max.x - SIDE - size.x, row.min.y + 1.0);
-    let place = Rect::from_min_size(at, size);
-    let response = draw::small_button_at(ui, place, id, (&shown, &shown), Look::Other);
-    (response.id, draw::is_pressed(ui, &response))
+pub(super) fn button(ui: &Ui, id: Id, row: Rect, (step, key): (StepNumber, &Key)) -> (Id, bool) {
+    let shown = to_step(step, row.width());
+    let after = match key {
+        Key::Function(_) => draw::map_button_width(ui, is_short(row.width())) + GAP,
+        _ => 0.0,
+    };
+    let place = button_at(row, after, draw::small_width(ui, &shown));
+    let told = go_to(step);
+    let response = ui.interact(place, id, Sense::click());
+    draw::small_button_at(ui, &response, (&shown, &told), Look::Other);
+    (id, draw::is_pressed(ui, &response))
+}
+
+/// Where a button so wide is in a row, with so much right of it.
+fn button_at(row: Rect, after: f32, wide: f32) -> Rect {
+    let at = pos2(row.max.x - SIDE - after - wide, row.min.y + 1.0);
+    Rect::from_min_size(at, vec2(wide, HIGH - 2.0))
 }
 
 /// The room of the rows, and that of the keys below them.
@@ -504,9 +568,13 @@ pub(super) fn above_keys(room: Rect) -> (Rect, Rect) {
 
 /// Writes the keys.
 pub(super) fn keys(ui: &Ui, id: Id, room: Rect) {
-    let line = plain(words::KEYS, look::text(12.0), look::SECONDARY_TEXT);
-    let line = fit(line, (room.width() - 2.0 * SIDE).max(0.0), 1);
-    let galley = ui.painter().layout_job(line);
+    let line = |words| plain(words, look::text(12.0), look::SECONDARY_TEXT);
+    let wide = (room.width() - 2.0 * SIDE).max(0.0);
+    let mut galley = ui.painter().layout_job(line(words::KEYS));
+    if galley.size().x > wide {
+        let short = fit(line(words::SHORT_KEYS), wide, 1);
+        galley = ui.painter().layout_job(short);
+    }
     let at = pos2(room.min.x + SIDE, room.center().y - galley.size().y / 2.0);
     ui.painter().galley(at, galley, look::TEXT);
     let line = ui.interact(room, id, Sense::hover());
@@ -514,9 +582,10 @@ pub(super) fn keys(ui: &Ui, id: Id, room: Rect) {
 }
 
 /// Tells a reader of a row that can't be selected.
-pub(super) fn tell_text<'a>(ui: &Ui, id: Id, place: Rect, told: impl Fn() -> &'a str) {
+pub(super) fn tell_text<'a>(ui: &Ui, id: Id, place: Rect, told: impl Fn() -> &'a str) -> Response {
     let line = ui.interact(place, id, Sense::hover());
     line.widget_info(|| WidgetInfo::labeled(Role::Label, true, told()));
+    line
 }
 
 /// How many rows a row stands in, with itself. A Package stands in none, however far in the heading

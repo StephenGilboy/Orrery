@@ -14,7 +14,10 @@ use crate::panels::words::{count, grouped, lines};
 pub(super) const TITLE: &str = "What this pull request touched";
 
 /// What the keys do.
-pub(super) const KEYS: &str = "↑ ↓ select   → open   ← close   Return see its lines";
+pub(super) const KEYS: &str =
+    "↑ ↓ select   → open   ← close   Return see its lines   M open its map";
+/// The same with less room.
+pub(super) const SHORT_KEYS: &str = "↑ ↓ → ←   Return lines   M map";
 
 /// Of a File in a row that is too narrow for its old path.
 pub(super) const MOVED: &str = "moved";

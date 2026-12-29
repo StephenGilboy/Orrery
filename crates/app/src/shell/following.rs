@@ -189,14 +189,11 @@ impl Around {
         }));
     }
 
-    /// Does what was done on the map, after which `gone_into` is what you went to.
-    pub(super) fn moved(&mut self, moves: Vec<Move>, gone_into: Option<&BlockId>, map: &mut Zoom) {
+    /// Does what was done on the map.
+    pub(super) fn moved(&mut self, moves: Vec<Move>, map: &mut Zoom) {
         let Some(walking) = &mut self.walking else {
             return;
         };
-        if gone_into.is_some() {
-            return self.ends(map);
-        }
         let walk = &mut walking.walk;
         if walk.side() != map.side() {
             let before = walk.floor().cloned();

@@ -378,8 +378,12 @@ mod by_pointer {
     #[test]
     fn what_another_step_has_is_selected_and_its_button_goes_there() {
         let mut window = window(EVERY_KIND, 4);
+        let to_step = |window: &Window| {
+            let its = window.harness.query_by_label("Go to step 2");
+            its.map(|button| button.rect())
+        };
         window.clicks("Code, in step 2");
-        assert!(window.harness.query_by_role(Role::Button).is_none());
+        assert_eq!(to_step(&window), None);
         window.clicks_the_arrow("file src/a.rs", 3);
         for (row, id) in [
             ("function second", function(A, "second")),
@@ -387,10 +391,7 @@ mod by_pointer {
         ] {
             assert_eq!(window.clicks(row), selected(id.clone()));
             assert_eq!(window.selected().unwrap(), row);
-            let button = window.harness.get_by_role(Role::Button);
-            let words = button.accesskit_node().label().unwrap();
-            assert_eq!(words, "Go to step 2");
-            let place = button.rect();
+            let place = to_step(&window).unwrap();
             let row = window.row(row).rect();
             assert!(row.contains_rect(place), "{row} {place}");
             assert_eq!(window.clicks_at(place.center()), goes_to(id));
@@ -401,7 +402,7 @@ mod by_pointer {
         assert!(drawn.iter().all(|(text, _)| text != "+2 −1"), "{drawn:?}");
         // On what the Step has there is none.
         window.clicks("file tests/c.rs");
-        assert!(window.harness.query_by_role(Role::Button).is_none());
+        assert_eq!(to_step(&window), None);
         window.place_of("+2 −1");
     }
 
@@ -1252,7 +1253,7 @@ mod for_a_reader {
         is(11, "package old, removed, 1 file moved out", 1, None);
         let texts = window.harness.get_all_by_role(Role::Label);
         let texts: Vec<_> = texts.filter_map(|node| node.value()).collect();
-        let keys = "↑ ↓ select   → open   ← close   Return see its lines";
+        let keys = "↑ ↓ select   → open   ← close   Return see its lines   M open its map";
         assert_eq!(texts, ["crates", "Not touched: git, index", keys]);
     }
 
@@ -1367,8 +1368,617 @@ mod for_a_reader {
     }
 }
 
+mod to_the_map {
+    use super::*;
+
+    /// The words of the buttons that are drawn in this row, with their places.
+    fn buttons(window: &Window, row: &str) -> Vec<(String, Rect)> {
+        let place = window.row(row).rect();
+        let drawn = window.drawn().into_iter();
+        let mut its: Vec<_> = drawn
+            .filter(|(text, at)| {
+                let words = ["Map", "Open its map", "Step 2", "Go to step 2"];
+                words.contains(&&**text) && place.contains(at.center())
+            })
+            .collect();
+        its.sort_by(|(_, a), (_, b)| a.min.x.total_cmp(&b.min.x));
+        its
+    }
+
+    fn map_of(id: BlockId) -> Vec<Pressed> {
+        vec![Pressed {
+            map_of: Some(id),
+            ..Pressed::default()
+        }]
+    }
+
+    #[test]
+    fn the_button_and_m_ask_for_it_and_nothing_else() {
+        let second = function(A, "second");
+        for width in [300.0, 580.0] {
+            let mut window = window_of(EVERY_KIND, 4, vec2(width, 800.0));
+            window.clicks("Code, in step 2");
+            window.clicks_the_arrow("file src/a.rs", 3);
+            let its = buttons(&window, "function second");
+            assert_eq!(its.len(), 1, "{its:?}");
+            let pressed = window.clicks_at(its[0].1.center());
+            assert_eq!(pressed, map_of(second.clone()));
+            assert_eq!(window.selected().unwrap(), "function second");
+            window.focuses();
+            assert_eq!(window.presses(Key::M), map_of(second.clone()));
+            // On a File there is nothing to open.
+            window.clicks("file src/a.rs");
+            assert_eq!(buttons(&window, "file src/a.rs").len(), 1);
+            assert_eq!(window.presses(Key::M), []);
+        }
+    }
+
+    fn comes_back(window: &mut Window, was: &LedTo) {
+        window.harness.state_mut().list.come_back_to(was);
+        window.harness.run();
+    }
+
+    #[test]
+    fn on_the_way_back_the_row_comes_into_view_and_only_what_is_around_it_opens() {
+        let functions: String = (0..501)
+            .map(|at| format!("function Added 1 0 f{at}\n"))
+            .collect();
+        let text = format!("package both (root) (root)\nfile 1 code added 501 0 a.rs\n{functions}");
+        let mut window = window(&text, 1);
+        for row in ["function f400", "function f3,"] {
+            let name = row.trim_start_matches("function ").trim_end_matches(',');
+            comes_back(&mut window, &led_to(function("a.rs", name), "a.rs"));
+            assert!(window.is_in_view(row), "{row}");
+            assert!(window.has_focus());
+        }
+        // Beyond the limit there is only the row of the File.
+        window.asks("file a.rs", Action::Collapse);
+        comes_back(&mut window, &led_to(function("a.rs", "f500"), "a.rs"));
+        assert_eq!(window.selected().unwrap(), "file a.rs");
+        window.asks("file a.rs", Action::Collapse);
+        comes_back(&mut window, &led_to(function("a.rs", "f3"), "a.rs"));
+        assert_eq!(window.selected().unwrap(), "function f3");
+        assert_eq!(window.is_open("file a.rs"), Some(true));
+    }
+
+    /// What the way back opened is no opening of yours, and a File that you opened yourself is.
+    #[test]
+    fn what_it_opened_closes_with_the_next_step_unless_you_opened_it() {
+        let text = "package both a a\nfile 1 code added 1 0 a/a.rs\nfunction Added 1 0 f\n\
+            package both b b\nfile 2 code added 1 0 b/b.rs\n\
+            package both (root) (root)\nfile 3 code added 1 0 c.rs\n";
+        let was = led_to(function("a/a.rs", "f"), "a/a.rs");
+        let go_to = |window: &mut Window, number| {
+            window.harness.state_mut().list.go_to(step(number));
+            window.harness.run();
+        };
+        let rows = |window: &Window| {
+            let its = window.rows().into_iter();
+            its.map(|row| row.accesskit_node().label())
+                .collect::<Vec<_>>()
+        };
+        let mut window = window(text, 1);
+        go_to(&mut window, 2);
+        let closed = rows(&window);
+        comes_back(&mut window, &was);
+        assert_eq!(window.selected().unwrap(), "function f");
+        // Selecting another row leaves it as it is.
+        window.clicks("file b.rs");
+        window.row("function f");
+        // Another way back keeps what the first one opened.
+        comes_back(&mut window, &was);
+        go_to(&mut window, 3);
+        assert_eq!(window.is_open("package a"), Some(false));
+        go_to(&mut window, 2);
+        assert_eq!(rows(&window), closed);
+
+        // To reveal what another Step has closes what is around it, as it always did (D-188).
+        comes_back(&mut window, &was);
+        window.harness.state_mut().list.reveal(&was);
+        window.harness.run();
+        assert_eq!(rows(&window), closed);
+
+        // You closed it, the way back opened it, and you do so yourself after that.
+        for again in [Action::Collapse, Action::Expand] {
+            comes_back(&mut window, &was);
+            window.asks("package a", Action::Collapse);
+            assert_eq!(window.is_open("package a"), Some(false));
+            comes_back(&mut window, &was);
+            if again == Action::Expand {
+                window.asks("package a", Action::Collapse);
+                window.asks("package a", Action::Expand);
+            }
+            go_to(&mut window, 3);
+            let is_yours = again == Action::Expand;
+            assert_eq!(window.is_open("package a"), Some(is_yours));
+            go_to(&mut window, 2);
+        }
+    }
+
+    #[test]
+    fn the_pointer_and_a_reader_get_all_of_its_words_and_of_a_long_name_the_start() {
+        let name = "n".repeat(20_000);
+        let text = format!(
+            "package both (root) (root)\nfile 1 code added 1 0 a.rs\n\
+             file 2 code added 1 0 b.rs\nfunction Added 1 0 {name}\n"
+        );
+        let mut window = window_of(&text, 1, vec2(300.0, 400.0));
+        window.clicks("Code, in step 2");
+        window.clicks_the_arrow("file b.rs", 2);
+        window.clicks("function n");
+        let its = buttons(&window, "function n");
+        let shown: Vec<_> = its.iter().map(|its| its.0.as_str()).collect();
+        assert_eq!(shown, ["Step 2", "Map"]);
+        window.harness.get_by_label("Go to step 2");
+        let told = window.harness.get_by_label_contains("Open the map of n");
+        let told = told.accesskit_node().label().unwrap();
+        // The same start as that of every other name from the Repository.
+        assert_eq!(told, format!("Open the map of {}…", "n".repeat(10_000)));
+        window.harness.hover_at(its[1].1.center());
+        window.harness.run_steps(60);
+        window.place_of("Open its map (M)");
+    }
+
+    /// A name takes what is left of the buttons, also where the one to another Step is there.
+    #[test]
+    fn a_long_name_ends_before_the_first_button() {
+        let name = "a_rather_long_name_".repeat(9);
+        let text = format!(
+            "package both (root) (root)\nfile 1 code added 1 0 a.rs\n\
+             file 2 code added 1 0 b.rs\nfunction Added 1 0 {name}\n"
+        );
+        for width in [300.0, 479.0, 480.0, 700.0] {
+            let mut window = window_of(&text, 1, vec2(width, 400.0));
+            window.clicks("Code, in step 2");
+            window.clicks_the_arrow("file b.rs", 2);
+            let row = format!("function {name}");
+            window.clicks(&row);
+            let its = buttons(&window, &row);
+            assert_eq!(its.len(), 2, "{width}");
+            let place = window.row(&row).rect();
+            let drawn = window.drawn().into_iter();
+            let mut names = drawn.filter(|(text, at)| {
+                (text.ends_with("name_") || text == "new") && place.contains(at.center())
+            });
+            let end = names.by_ref().map(|(_, at)| at.max.x).fold(0.0, f32::max);
+            let free = its[0].1.min.x - 10.0 - end;
+            assert!((7.0..18.0).contains(&free), "{width}: {free}");
+        }
+    }
+
+    /// The rows can move while the button is down.
+    #[test]
+    fn a_press_opens_the_map_of_the_function_that_it_began_on() {
+        let mut window = window(EVERY_KIND, 2);
+        window.focuses();
+        let at = buttons(&window, "function gone")[0].1.center();
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        window.harness.hover_at(at);
+        window.harness.run();
+        for is_moved in [false, true] {
+            window.harness.event(button(true));
+            window.harness.run();
+            if is_moved {
+                window.asks("file src/a.rs", Action::Collapse);
+            }
+            let under = |window: &Window, name: &str| {
+                let its = buttons(window, name);
+                its[0].1.expand(5.0).contains(at)
+            };
+            assert_eq!(under(&window, "function gone"), !is_moved);
+            window.harness.event(button(false));
+            window.harness.run();
+            assert_eq!(window.asked(), map_of(function(B, "gone")));
+        }
+    }
+
+    /// Up to each width by itself, and at the longest number that a Step has here.
+    #[test]
+    fn below_480_the_words_are_short_and_both_stand_beside_each_other() {
+        for (width, words) in [
+            (280.0, ["Step 2", "Map"]),
+            (479.0, ["Step 2", "Map"]),
+            (480.0, ["Go to step 2", "Open its map"]),
+            (900.0, ["Go to step 2", "Open its map"]),
+        ] {
+            let mut window = window_of(EVERY_KIND, 4, vec2(width, 800.0));
+            window.clicks("Code, in step 2");
+            window.clicks_the_arrow("file src/a.rs", 3);
+            window.clicks("function second");
+            let its = buttons(&window, "function second");
+            let texts: Vec<_> = its.iter().map(|(text, _)| &**text).collect();
+            assert_eq!(texts, words, "{width}");
+            // Each has 10 on both sides of its words, and 8 stand between them.
+            let between = its[1].1.min.x - its[0].1.max.x;
+            assert!((between - 28.0).abs() < 1.0, "{width}: {between}");
+            let end = width - its[1].1.max.x;
+            assert!((end - 22.0).abs() < 1.0, "{width}: {end}");
+            // A row that isn't selected has the one, and its lines before it.
+            let its = buttons(&window, "function first");
+            assert_eq!(its.len(), 1, "{width}");
+            assert_eq!(its[0].0, words[1]);
+        }
+    }
+
+    /// It is one stop of its own, whatever the number of Functions.
+    #[test]
+    fn tab_reaches_that_of_the_selected_function_alone() {
+        let mut window = window(EVERY_KIND, 4);
+        window.harness.state_mut().has_a_button = true;
+        window.clicks("Code, in step 2");
+        window.clicks_the_arrow("file src/a.rs", 3);
+        window.clicks("function second");
+        for told in ["Go to step 2", "Open the map of second", "Beside"] {
+            window.presses(Key::Tab);
+            let button = window.harness.get_by_label(told);
+            assert!(button.accesskit_node().is_focused(), "{told}");
+        }
+        window.clicks("file src/a.rs");
+        for told in ["Go to step 2", "Beside"] {
+            window.presses(Key::Tab);
+            let button = window.harness.get_by_label(told);
+            assert!(button.accesskit_node().is_focused(), "{told}");
+        }
+    }
+
+    /// It can be scrolled away with its row, and Tab still finds it.
+    #[test]
+    fn the_keys_get_to_it_out_of_view_and_the_arrows_go_on_from_it() {
+        let mut window = window_of(EVERY_KIND, 2, vec2(580.0, 4.0 * HIGH + KEYS));
+        window.clicks("package core");
+        window.clicks("package core");
+        window.focuses();
+        while window.selected().as_deref() != Some("function gone") {
+            window.presses(Key::ArrowDown);
+        }
+        window.harness.hover_at(window.list().rect().center());
+        window.harness.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, 2_000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        window.harness.run_steps(40);
+        assert!(!window.is_in_view("function gone"));
+        window.presses(Key::Tab);
+        let has_it = |window: &Window, name: &str| {
+            let told = format!("Open the map of {name}");
+            let button = window.harness.query_by_label(&told);
+            button.is_some_and(|button| button.accesskit_node().is_focused())
+        };
+        assert!(has_it(&window, "gone") && window.is_in_view("function gone"));
+        window.presses(Key::ArrowDown);
+        assert_eq!(window.selected().unwrap(), "function called");
+        assert!(window.has_focus());
+        window.presses(Key::Tab);
+        assert!(has_it(&window, "called"));
+        assert_eq!(window.presses(Key::Enter), map_of(function(B, "called")));
+    }
+
+    #[test]
+    fn the_line_with_the_keys_names_m_in_every_pane() {
+        for (width, words) in [
+            (280.0, "↑ ↓ → ←   Return lines   M map"),
+            (
+                580.0,
+                "↑ ↓ select   → open   ← close   Return see its lines   M open its map",
+            ),
+        ] {
+            let window = window_of(EVERY_KIND, 2, vec2(width, 400.0));
+            assert!(window.place_of(words).max.x <= width - 12.0);
+        }
+    }
+}
+
+mod whole {
+    use super::*;
+
+    const DEEP: &str = "package both edge/a-rather-long-folder/of-the-workers/alpha alpha\n\
+        file 1 code modified 1 0 edge/a-rather-long-folder/of-the-workers/alpha/x.rs\n\
+        package both edge/a-rather-long-folder/of-the-workers/beta beta\n\
+        file 1 code added 1 0 edge/a-rather-long-folder/of-the-workers/beta/a-file-with-a-rather-long-name.rs\n\
+        other edge/a-rather-long-folder/of-the-workers/a-package-with-a-rather-long-name-too x\n\
+        package both (root) (root)\n";
+    const FOLDER: &str = "edge/a-rather-long-folder/of-the-workers";
+    const LONG: &str = "a-file-with-a-rather-long-name.rs\nnew";
+    const OTHERS: &str = "Not touched: a-package-with-a-rather-long-name-too";
+
+    /// The text that stands outside the rows, in letters as large as those of our words.
+    fn shown(window: &Window, whole: &str) -> bool {
+        window.drawn().iter().any(|(text, _)| text == whole)
+    }
+
+    fn hovers_over(window: &mut Window, over: &str) {
+        let texts = window.harness.query_all_by_role(Role::Label);
+        let mut its = texts.filter(|node| node.value().is_some_and(|it| it.starts_with(over)));
+        let at = its.next().unwrap().rect().center();
+        drop(its);
+        window.harness.hover_at(at);
+        window.harness.run_steps(60);
+    }
+
+    fn hovers(window: &mut Window, over: &str) -> bool {
+        hovers_over(window, over);
+        let whole = if over == "edge" { FOLDER } else { OTHERS };
+        // In a wide pane it stands in the row, and only once.
+        let count = window
+            .drawn()
+            .iter()
+            .filter(|(text, _)| text == whole)
+            .count();
+        assert!(count < 2);
+        count == 1
+    }
+
+    #[test]
+    fn a_heading_and_what_was_not_touched_are_there_at_the_pointer_if_they_are_cut() {
+        for over in ["edge", "Not touched"] {
+            let mut narrow = window_of(DEEP, 1, vec2(240.0, 400.0));
+            let whole = if over == "edge" { FOLDER } else { OTHERS };
+            assert!(!shown(&narrow, whole), "{over}");
+            assert!(hovers(&mut narrow, over), "{over}");
+            let mut wide = window_of(DEEP, 1, vec2(700.0, 400.0));
+            let before = wide.drawn().len();
+            hovers(&mut wide, over);
+            assert_eq!(wide.drawn().len(), before, "{over}");
+        }
+    }
+
+    /// At every width, also where only the comma has no room any more.
+    #[test]
+    fn what_was_not_touched_is_there_at_the_pointer_if_and_only_if_it_is_cut() {
+        let text = "package both a a\nfile 1 code modified 1 0 a/x.rs\n\
+            other a-package-with-a-rather-long-name x\nother two two\n\
+            package both (root) (root)\n";
+        let whole = "Not touched: a-package-with-a-rather-long-name, two";
+        let mut seen = std::collections::BTreeSet::new();
+        for width in 180_u16..=420 {
+            let mut window = window_of(text, 1, vec2(f32::from(width), 300.0));
+            let is_cut = window
+                .drawn()
+                .iter()
+                .any(|(text, _)| text.contains('…') && text.contains("name"));
+            // On one line it stands there itself.
+            let is_whole = shown(&window, whole);
+            let texts = window.harness.query_all_by_role(Role::Label);
+            let mut its = texts.filter(|it| it.value().is_some_and(|it| it.starts_with("Not")));
+            let at = its.next().unwrap().rect().center();
+            drop(its);
+            window.harness.hover_at(at);
+            window.harness.run_steps(60);
+            let count = window
+                .drawn()
+                .iter()
+                .filter(|(text, _)| text == whole)
+                .count();
+            assert_eq!(count, usize::from(is_cut || is_whole), "{width}");
+            seen.insert(is_cut);
+        }
+        assert_eq!(seen.len(), 2);
+    }
+
+    /// How many more there are is a part of it.
+    #[test]
+    fn of_very_many_that_were_not_touched_the_number_is_there_too() {
+        let mut text = "package both a a\nfile 1 code modified 1 0 a/x.rs\n".to_owned();
+        text += &format!("other a{} x\n", "a".repeat(80));
+        text.extend((1..53).map(|at| format!("other p{at:02} x\n")));
+        text += "package both (root) (root)\n";
+        let mut window = window_of(&text, 1, vec2(300.0, 300.0));
+        hovers_over(&mut window, "Not touched");
+        let drawn = window.drawn();
+        let its = drawn
+            .iter()
+            .find(|(text, _)| text.ends_with("p49 and 3 more"));
+        assert!(its.is_some(), "{drawn:?}");
+    }
+
+    #[test]
+    fn for_the_keys_a_cut_row_stands_beside_itself_while_the_list_has_the_focus() {
+        let mut window = window_of(DEEP, 1, vec2(240.0, 400.0));
+        let both = format!("{FOLDER}\nbeta\nchanged, 1 file");
+        let of_package = format!("{FOLDER}\nalpha\nchanged, 1 file");
+        // One that you clicked is only there at the pointer.
+        window.clicks("file a-file");
+        window.harness.input_mut().events.push(Event::PointerGone);
+        window.harness.run_steps(60);
+        assert!(!shown(&window, LONG));
+        // Out to its Package, whose folder is cut, and in again.
+        window.presses(Key::ArrowLeft);
+        window.presses(Key::ArrowLeft);
+        assert_eq!(window.selected().unwrap(), "package beta");
+        assert!(shown(&window, &both), "{:?}", window.drawn());
+        window.presses(Key::ArrowRight);
+        window.presses(Key::ArrowRight);
+        assert_eq!(
+            window.selected().unwrap(),
+            "file a-file-with-a-rather-long-name.rs"
+        );
+        assert!(shown(&window, LONG) && !shown(&window, &both));
+        // Beside the row, and not over it.
+        let row = window.row("file a-file").rect();
+        assert!(!row.shrink(1.0).intersects(window.place_of(LONG)));
+        // Return doesn't take it away, but a click does, and so does the end of the focus.
+        window.presses(Key::Enter);
+        assert!(shown(&window, LONG));
+        window.clicks("file a-file");
+        window.harness.input_mut().events.push(Event::PointerGone);
+        window.harness.run_steps(60);
+        assert!(!shown(&window, LONG));
+        // Return selects nothing.
+        window.presses(Key::Enter);
+        assert!(!shown(&window, LONG));
+        window.presses(Key::ArrowUp);
+        window.presses(Key::ArrowDown);
+        assert!(shown(&window, LONG));
+        window.harness.state_mut().has_a_button = true;
+        window.presses(Key::Tab);
+        assert!(!window.has_focus());
+        assert!(!shown(&window, LONG));
+        // A row that isn't cut has nothing.
+        for _ in 0..5 {
+            window.focuses();
+            window.presses(Key::ArrowUp);
+        }
+        assert_eq!(window.selected().unwrap(), "package alpha");
+        assert!(shown(&window, &of_package));
+        window.presses(Key::ArrowDown);
+        assert_eq!(window.selected().unwrap(), "file x.rs");
+        assert!(window.drawn().iter().all(|(text, _)| !text.contains('\n')));
+    }
+
+    /// The folder of a Package stands there also if its own row isn't cut, but never beside the one
+    /// that stands in no folder.
+    #[test]
+    fn a_cut_folder_is_there_beside_each_of_its_packages_and_no_other() {
+        let text = format!(
+            "package both {FOLDER}/p p\nfile 1 code modified 1 0 {FOLDER}/p/x.rs\n\
+             package both (root) (root)\nfile 1 code modified 1 0 y.rs\n"
+        );
+        let mut window = window_of(&text, 1, vec2(260.0, 400.0));
+        window.focuses();
+        let mut beside = vec![];
+        for _ in 0..4 {
+            window.presses(Key::ArrowDown);
+            let drawn = window.drawn();
+            let its = drawn.iter().find(|(text, _)| text.contains(FOLDER));
+            beside.push((window.selected().unwrap(), its.map(|its| its.0.clone())));
+        }
+        println!("{beside:?}");
+        for (row, its) in &beside {
+            let whole = format!("{FOLDER}\np\nchanged, 1 file");
+            let expected = (row == "package p").then_some(whole);
+            assert_eq!(its, &expected, "{row}");
+        }
+        let rows: std::collections::BTreeSet<_> = beside.iter().map(|its| &its.0).collect();
+        assert_eq!(rows.len(), 4, "{rows:?}");
+    }
+
+    /// The map showed the whole name, and the way back selects the row and no key does.
+    #[test]
+    fn on_the_way_back_from_the_map_nothing_stands_beside_the_row() {
+        let mut window = window_of(DEEP, 1, vec2(240.0, 400.0));
+        let its = "edge/a-rather-long-folder/of-the-workers/beta/a-file-with-a-rather-long-name.rs";
+        window.clicks("file a-file");
+        window.presses(Key::ArrowUp);
+        window.presses(Key::ArrowDown);
+        assert!(shown(&window, LONG));
+        let list = &mut window.harness.state_mut().list;
+        list.come_back_to(&led_to(file(its), its));
+        window.harness.run();
+        window.harness.input_mut().events.push(Event::PointerGone);
+        window.harness.run_steps(60);
+        assert!(window.has_focus() && !shown(&window, LONG));
+    }
+
+    /// As wide as it needs, and not as the one of the row before.
+    #[test]
+    fn it_has_one_line_for_each_thing_it_says() {
+        let mut window = window_of(DEEP, 1, vec2(500.0, 400.0));
+        window.harness.state_mut().width = Some(240.0);
+        window.harness.run();
+        window.clicks("file a-file");
+        for (key, lines) in [(Key::ArrowUp, 3), (Key::ArrowDown, 2), (Key::ArrowUp, 3)] {
+            window.presses(key);
+            let shapes = window.harness.output().shapes.iter();
+            let rows = shapes.filter_map(|clipped| match &clipped.shape {
+                Shape::Text(its) if its.galley.text().contains('\n') => Some(its.galley.rows.len()),
+                _ => None,
+            });
+            assert_eq!(rows.collect::<Vec<_>>(), [lines]);
+        }
+    }
+
+    #[test]
+    fn it_goes_with_its_row_when_that_is_scrolled_away() {
+        let many: String = (0..40)
+            .map(|at| {
+                format!("file 1 code added 1 0 a/{at:02}-a-file-with-a-rather-long-name.rs\n")
+            })
+            .collect();
+        let text = format!("package both a a\n{many}package both (root) (root)\n");
+        let mut window = window_of(&text, 1, vec2(240.0, 200.0));
+        let first = "00-a-file-with-a-rather-long-name.rs\nnew";
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        window.presses(Key::ArrowDown);
+        assert!(shown(&window, first));
+        for (down, is_there) in [(400.0, false), (-400.0, true)] {
+            window.harness.hover_at(pos2(20.0, 100.0));
+            window.harness.event(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -down),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: Modifiers::NONE,
+            });
+            window.harness.input_mut().events.push(Event::PointerGone);
+            window.harness.run_steps(60);
+            assert_eq!(shown(&window, first), is_there, "{down}");
+        }
+    }
+
+    /// The window has egui's dark theme, whatever the system has.
+    #[test]
+    fn what_stands_there_is_light_on_dark() {
+        let mut window = window_of(DEEP, 1, vec2(240.0, 400.0));
+        window.harness.ctx.set_theme(egui::Theme::Dark);
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        let text = format!("{FOLDER}\nalpha\nchanged, 1 file");
+        let at = window.place_of(&text);
+        let shapes: Vec<_> = window.harness.output().shapes.iter().collect();
+        let light = |color: egui::Color32| egui::Rgba::from(color).intensity();
+        let of_text = shapes.iter().find_map(|clipped| match &clipped.shape {
+            Shape::Text(its) if its.galley.text() == text => {
+                Some(light(its.galley.job.sections[0].format.color))
+            }
+            _ => None,
+        });
+        // What is drawn last around it. A frame with a shadow is two shapes in one.
+        let all = shapes.iter().flat_map(|clipped| match &clipped.shape {
+            Shape::Vec(its) => &its[..],
+            its => std::slice::from_ref(its),
+        });
+        let mut grounds = all.filter_map(|shape| match shape {
+            Shape::Rect(its) if its.rect.contains_rect(at) && its.fill.a() == 255 => {
+                Some(light(its.fill))
+            }
+            _ => None,
+        });
+        let ground = grounds.next_back().unwrap();
+        assert!(
+            of_text.unwrap() > 0.7 && ground < 0.1,
+            "{of_text:?} {ground}"
+        );
+    }
+
+    #[test]
+    fn in_a_wide_pane_the_keys_show_nothing_beside_a_row() {
+        let mut window = window_of(DEEP, 1, vec2(700.0, 400.0));
+        window.focuses();
+        for _ in 0..6 {
+            window.presses(Key::ArrowDown);
+            assert!(window.drawn().iter().all(|(text, _)| !text.contains('\n')));
+        }
+    }
+}
+
 mod how_it_looks {
     use super::*;
+
+    /// What a button has on each side of its words.
+    const AROUND_WORDS: f32 = 10.0;
+
+    fn is_of_a_button(text: &str) -> bool {
+        ["Map", "Open its map"].contains(&text)
+    }
 
     /// Names of 1,000 letters in each place that has one.
     fn long() -> String {
@@ -1398,10 +2008,13 @@ mod how_it_looks {
                 }
                 let lines = drawn.iter().filter(|(text, _)| text.contains(" −"));
                 for (text, place) in lines {
-                    assert!(
-                        (place.max.x - (width - 12.0)).abs() < 1.0,
-                        "{width}: {text}"
-                    );
+                    // In the row of a Function a button comes after them.
+                    let is_beside = |its: &&(String, Rect)| {
+                        is_of_a_button(&its.0) && its.1.y_range().contains(place.center().y)
+                    };
+                    let button = drawn.iter().find(is_beside);
+                    let end = button.map_or(width - 12.0, |its| its.1.min.x - AROUND_WORDS - 8.0);
+                    assert!((place.max.x - end).abs() < 1.0, "{width}: {text}");
                 }
             }
         }
@@ -1802,11 +2415,19 @@ mod how_it_looks {
         ];
         let whole = window_of(text, 2, vec2(900.0, 400.0));
         for row in rows {
-            let all: Vec<_> = in_row(&whole, row).into_iter().map(|its| its.0).collect();
+            let all: Vec<_> = in_row(&whole, row)
+                .into_iter()
+                .map(|its| its.0)
+                .filter(|text| !is_of_a_button(text))
+                .collect();
             let mut seen = std::collections::BTreeSet::new();
             for width in (200_u16..=560).step_by(30).chain([900]) {
                 let mut window = window_of(text, 2, vec2(f32::from(width), 400.0));
-                let there: Vec<_> = in_row(&window, row).into_iter().map(|its| its.0).collect();
+                let there: Vec<_> = in_row(&window, row)
+                    .into_iter()
+                    .map(|its| its.0)
+                    .filter(|text| !is_of_a_button(text))
+                    .collect();
                 let before = window.drawn().len();
                 let at = window.row(row).rect().center();
                 window.harness.hover_at(at);

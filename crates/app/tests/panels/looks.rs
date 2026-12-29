@@ -566,7 +566,7 @@ mod security {
             assert_eq!(first.height(), 2.0 * ROW, "{name:?}");
             let row = window.row_at(first.min.y + ROW / 2.0);
             let pieces = row.iter().map(|(text, _)| text.as_str());
-            let pieces = pieces.filter(|text| *text != "+1 −1");
+            let pieces = pieces.filter(|text| !["+1 −1", "Open its map", "Map"].contains(text));
             let shown = name
                 .replace('\n', "[U+000A]")
                 .replace('\u{202e}', "[U+202E]")
