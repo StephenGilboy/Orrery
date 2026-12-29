@@ -68,6 +68,14 @@ impl Window {
         self.harness.run();
     }
 
+    /// Whether it does something, as a reader hears it.
+    fn is_dim_in_the_diff(&self, name: &str) -> bool {
+        let pane = self.diff_pane();
+        let mut nodes = pane.children_recursive();
+        let is_it = |node: &Node<'_>| node.accesskit_node().label().as_deref() == Some(name);
+        nodes.find(is_it).unwrap().accesskit_node().is_disabled()
+    }
+
     /// The one that it has behind its name.
     fn colour_of(&mut self, name: &str) -> [u8; 4] {
         let its = self.its_button(name);
@@ -149,6 +157,8 @@ mod once_you_have_been_at_one {
         let next = "Next, to note 2".to_owned();
         let all = ["Back".to_owned(), next, go_on(2), go_on(3)];
         assert_eq!(window.its_buttons(), all);
+        assert!(window.is_dim_in_the_diff("Back"));
+        assert!(!window.is_dim_in_the_diff("Next, to note 2"));
         // You are at none, and still you have been.
         window.explain_at(&[note(30, 30, "One."), note(31, 31, "Two.")], &making);
         assert_eq!(window.at(), None);
@@ -211,6 +221,7 @@ mod at_the_last {
             [go_on(1).as_str(), "Back, to note 1", last]
         );
         assert_eq!(written(&window), ["Go on from here", "Back", "Back to 1"]);
+        assert!(!window.is_dim_in_the_diff("Back, to note 1") && !window.is_dim_in_the_diff(last));
         let plain = window.colour_of("Back, to note 1");
         assert_ne!(orange, plain);
         assert_eq!(window.colour_of(last), plain);
@@ -242,6 +253,7 @@ mod at_the_only_one {
         let mut window = opened(&making, &[note(33, 33, "One.")]);
         window.go_through(1);
         assert_eq!(window.its_buttons(), ["Back"]);
+        assert!(window.is_dim_in_the_diff("Back"));
         assert_eq!(written(&window), ["Back"]);
         assert_eq!(window.focused().as_deref(), Some("Back"));
         let place = window.first();
