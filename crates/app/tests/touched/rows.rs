@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use app::look::pictures::Picture;
-use app::touched::{Key, Opened, Row, Rows, Thing, rows, way_to};
+use app::touched::{Key, Opened, Row, Rows, Thing, others, rows, way_to};
 use core_rules::model::{Kind, PackageRoot, QualifiedName};
 use core_rules::touched::Touched;
 use proptest::prelude::*;
@@ -13,21 +13,24 @@ use super::made::{EVERY_KIND, PULL_REQUEST_538, path, step, touched};
 
 /// A row as text: two blanks for each step in, `v` if it is open and `>` if it is closed, `*` if
 /// something in it changed, then its words. One of the current Step has `|` before it.
-fn drawn(row: &Row) -> String {
+fn drawn(touched: &Touched, row: &Row) -> String {
     match row {
         Row::Heading(path) => format!("# {path}"),
-        // `told` is what a reader hears, see there.
-        Row::Others {
-            depth,
-            names,
-            more,
-            told: _,
-        } => {
+        Row::Others { depth, folder } => {
+            let (names, more) = others(touched, *folder);
+            let names: Vec<_> = names.collect();
             let more = more.as_ref().map(|more| format!(" {more}"));
             let names = names.join(", ") + &more.unwrap_or_default();
             format!("{}Not touched: {names}", "  ".repeat(*depth))
         }
-        Row::More { depth, words } => format!("{}{words}", "  ".repeat(*depth)),
+        Row::More {
+            depth,
+            words,
+            is_of_the_step,
+        } => {
+            let bar = if *is_of_the_step { "|" } else { "" };
+            format!("{}{bar}{words}", "  ".repeat(*depth))
+        }
         Row::Thing(thing) => drawn_thing(thing),
     }
 }
@@ -48,7 +51,8 @@ fn drawn_thing(thing: &Thing) -> String {
         happened,
         files,
         lines,
-        told: _,
+        // What a reader hears has it, see there.
+        place: _,
     } = thing;
     let is_of_a_file = matches!(key, Key::File(_) | Key::Function(_));
     assert_eq!(picture.is_some(), is_of_a_file, "{thing:?}");
@@ -78,8 +82,8 @@ fn drawn_thing(thing: &Thing) -> String {
     format!("{}{bar}{arrow}{dot}{said}", "  ".repeat(*depth))
 }
 
-fn all(rows: &Rows) -> Vec<String> {
-    rows.all.iter().map(drawn).collect()
+fn all(touched: &Touched, rows: &Rows) -> Vec<String> {
+    rows.all.iter().map(|row| drawn(touched, row)).collect()
 }
 
 /// The rows in this Step, before you did anything.
@@ -87,10 +91,18 @@ fn at_first(touched: &Touched, number: u32) -> Rows {
     rows(touched, step(number), &Opened::default())
 }
 
+fn all_at_first(touched: &Touched, number: u32) -> Vec<String> {
+    all(touched, &at_first(touched, number))
+}
+
+fn told_at_first(touched: &Touched, number: u32) -> Vec<String> {
+    told(touched, &at_first(touched, number))
+}
+
 /// What a reader hears of each row that has words of its own for one.
-fn told(rows: &Rows) -> Vec<&str> {
+fn told(touched: &Touched, rows: &Rows) -> Vec<String> {
     let its = rows.all.iter().filter_map(|row| match row {
-        Row::Thing(Thing { told, .. }) | Row::Others { told, .. } => Some(told.as_str()),
+        Row::Thing(_) | Row::Others { .. } => Some(row.told(touched)),
         _ => None,
     });
     its.collect()
@@ -151,7 +163,7 @@ mod what_stands_there {
     #[test]
     fn every_package_is_there_and_the_files_and_functions_of_the_step() {
         assert_eq!(
-            all(&at_first(&touched(EVERY_KIND), 2)),
+            all_at_first(&touched(EVERY_KIND), 2),
             [
                 "> *tools [changed] 1 file +1 −1",
                 "# crates",
@@ -174,8 +186,7 @@ mod what_stands_there {
 
     #[test]
     fn the_files_of_the_step_stand_in_its_place_among_the_others() {
-        let rows = at_first(&touched(EVERY_KIND), 4);
-        let its = &all(&rows)[2..5];
+        let its = &all_at_first(&touched(EVERY_KIND), 4)[2..5];
         assert_eq!(
             its,
             [
@@ -184,8 +195,7 @@ mod what_stands_there {
                 "    |*tests/c.rs [removed] +0 −9",
             ]
         );
-        let rows = at_first(&touched(EVERY_KIND), 5);
-        let its = &all(&rows)[6..];
+        let its = &all_at_first(&touched(EVERY_KIND), 5)[6..];
         assert_eq!(
             its,
             [
@@ -199,7 +209,7 @@ mod what_stands_there {
     #[test]
     fn a_reader_hears_all_that_a_row_says() {
         assert_eq!(
-            told(&at_first(&touched(EVERY_KIND), 2)),
+            told_at_first(&touched(EVERY_KIND), 2),
             [
                 "package tools, changed, 1 file, +1 −1, in step 1",
                 "package core, core-rules, changed, 3 files, +7 −10, in this step",
@@ -217,9 +227,8 @@ mod what_stands_there {
                 "package (root), changed, 2 files, +8 −1, in step 5",
             ]
         );
-        let rows = at_first(&touched(EVERY_KIND), 1);
         assert_eq!(
-            told(&rows)[2],
+            told_at_first(&touched(EVERY_KIND), 1)[2],
             "package core, core-rules, changed, 3 files, +7 −10, in steps 2 and 4"
         );
     }
@@ -232,8 +241,9 @@ mod what_stands_there {
         for key in [of_step_2, file("crates/core/src/a.rs")] {
             opened.set(key, true);
         }
+        let touched = touched(EVERY_KIND);
         assert_eq!(
-            told(&rows(&touched(EVERY_KIND), step(4), &opened))[1..7],
+            told(&touched, &rows(&touched, step(4), &opened))[1..7],
             [
                 "package core, core-rules, changed, 3 files, +7 −10, in this step",
                 "Code, in step 2: 2 files, +7 −1",
@@ -252,9 +262,9 @@ mod what_stands_there {
             package both (root) (root)\nfile 4 paper added 1 0 z.md\n";
         let mut opened = Opened::default();
         opened.set(package("a"), true);
-        let rows = rows(&touched(text), step(4), &opened);
+        let touched = touched(text);
         assert_eq!(
-            told(&rows)[..4],
+            told(&touched, &rows(&touched, step(4), &opened))[..4],
             [
                 "package a, changed, 4 files, +4 −0, in steps 1, 2 and 3",
                 "Code, in step 1: 1 file, +1 −0",
@@ -276,7 +286,7 @@ mod what_stands_there {
         ] {
             let (added, removed) = if edit == "Removed" { (0, 1) } else { (1, 0) };
             let text = format!("{text}function {edit} {added} {removed} its\n");
-            let rows = all(&at_first(&touched(&text), 1));
+            let rows = all_at_first(&touched(&text), 1);
             assert_eq!(rows[2], format!("    |*its [{words}] +{added} −{removed}"));
         }
     }
@@ -337,7 +347,7 @@ mod what_stands_there {
             package head b b\nfile 2 code added 2 0 b/one.rs\nout c.rs\n\
             package both (root) (root)\nout b/two.rs\n";
         assert_eq!(
-            all(&at_first(&touched(text), 3)),
+            all_at_first(&touched(text), 3),
             [
                 "> *a [changed, 2 files moved out] 1 file +1 −0",
                 "> *b [new, 1 file moved out] 1 file +2 −0",
@@ -349,16 +359,16 @@ mod what_stands_there {
     #[test]
     fn a_root_in_which_nothing_changed_is_named_as_not_touched() {
         let text = "package both a a\nfile 1 code added 1 0 a/x.rs\npackage both (root) (root)\n";
-        let rows = at_first(&touched(text), 1);
-        assert_eq!(all(&rows)[2..], ["(root) [not touched]"]);
-        assert_eq!(told(&rows)[2], "package (root), not touched");
+        let touched = touched(text);
+        assert_eq!(all_at_first(&touched, 1)[2..], ["(root) [not touched]"]);
+        assert_eq!(told_at_first(&touched, 1)[2], "package (root), not touched");
     }
 
     #[test]
     fn a_repository_without_a_workspace_is_the_root_alone() {
         let text = "package both (root) (root)\nfile 1 code modified 1 2 a.rs\n";
         assert_eq!(
-            all(&at_first(&touched(text), 1)),
+            all_at_first(&touched(text), 1),
             [
                 "|v *(root) [changed] 1 file +1 −2",
                 "  |*a.rs [changed] +1 −2"
@@ -581,7 +591,8 @@ mod what_is_open {
                 }
                 let its = of_the_step_that_comes(&touched, now);
                 for row in &rows(&touched, step(now), &opened).all {
-                    if let Row::Thing(Thing { key, is_open: Some(is_open), .. }) = row {
+                    if let Row::Thing(thing) = row && let Some(is_open) = &thing.is_open {
+                        let key = &thing.key;
                         let expected = yours.get(key).copied().unwrap_or(its.contains(key));
                         prop_assert_eq!(*is_open, expected, "{:?} in step {}", key, now);
                     }
@@ -652,12 +663,12 @@ mod limits {
     fn of_501_functions_of_a_file_the_last_is_counted_in_words() {
         for (count, last) in [
             (500, "    |*f499 [new] +1 −0"),
-            (501, "    1 more function"),
-            (640, "    140 more functions"),
-            (1_734, "    1,234 more functions"),
+            (501, "    |1 more function"),
+            (640, "    |140 more functions"),
+            (1_734, "    |1,234 more functions"),
         ] {
             let text = format!("{ROOT}{}", functions(1, "a.rs", count));
-            let rows = all(&at_first(&touched(&text), 1));
+            let rows = all_at_first(&touched(&text), 1);
             assert_eq!(rows.len(), 2 + count.min(501));
             assert_eq!(rows.last().unwrap(), last);
         }
@@ -668,8 +679,9 @@ mod limits {
         let text = format!("{ROOT}{}", functions(1, "a.rs", 501));
         let mut opened = Opened::default();
         opened.set(file("a.rs"), false);
+        let touched = touched(&text);
         assert_eq!(
-            all(&rows(&touched(&text), step(1), &opened)),
+            all(&touched, &rows(&touched, step(1), &opened)),
             [
                 "|v *(root) [changed] 1 file +501 −0",
                 "  |> *a.rs [new] +501 −0"
@@ -680,25 +692,31 @@ mod limits {
     #[test]
     fn of_2001_rows_the_last_is_counted_in_words() {
         // The root, the row of its Step and the Files, though none of them is open.
-        let rows = at_first(&touched(&format!("{ROOT}{}", documents(1_998))), 1);
-        assert_eq!(all(&rows), ["> *(root) [changed] 1998 files +1998 −0"]);
+        let rows = all_at_first(&touched(&format!("{ROOT}{}", documents(1_998))), 1);
+        assert_eq!(rows, ["> *(root) [changed] 1998 files +1998 −0"]);
         let touched_2001 = touched(&format!("{ROOT}{}", documents(1_999)));
-        let rows = at_first(&touched_2001, 1);
-        assert_eq!(all(&rows)[1..], ["1 more is not shown"]);
+        let rows = all_at_first(&touched_2001, 1);
+        assert_eq!(rows[1..], ["1 more is not shown"]);
         let mut opened = Opened::default();
         opened.set(package("(root)"), true);
         opened.set(of_step("(root)", 2), true);
         let rows = super::rows(&touched_2001, step(1), &opened);
         assert_eq!(rows.all.len(), 2_001);
-        assert_eq!(all(&rows)[1_999], "    *d/01997.md [new] +1 −0");
+        assert_eq!(
+            all(&touched_2001, &rows)[1_999],
+            "    *d/01997.md [new] +1 −0"
+        );
         // As the Step's own they have one row less around them.
         let rows = at_first(&touched_2001, 2);
         assert_eq!(
-            (rows.all.len(), all(&rows).pop().unwrap().trim_start()),
+            (
+                rows.all.len(),
+                all(&touched_2001, &rows).pop().unwrap().trim_start()
+            ),
             (2_000, "|*d/01998.md [new] +1 −0")
         );
-        let rows = at_first(&touched(&format!("{ROOT}{}", documents(3_199))), 1);
-        assert_eq!(all(&rows)[1..], ["1,201 more are not shown"]);
+        let rows = all_at_first(&touched(&format!("{ROOT}{}", documents(3_199))), 1);
+        assert_eq!(rows[1..], ["1,201 more are not shown"]);
     }
 
     /// The Step's stand below thousands of others, with the heading of their folder.
@@ -711,7 +729,7 @@ mod limits {
         text +=
             "package both z/last last\nfile 1 code modified 1 0 z/last/a.rs\nfunction Body 1 0 f\n";
         text += ROOT;
-        let rows = all(&at_first(&touched(&text), 1));
+        let rows = all_at_first(&touched(&text), 1);
         assert_eq!(rows.len(), 2_001);
         assert_eq!(
             rows[1_995..],
@@ -732,9 +750,9 @@ mod limits {
                 .collect::<String>()
             + ROOT
             + &functions(1, "b.rs", 501);
-        let rows = all(&at_first(&touched(&text), 1));
+        let rows = all_at_first(&touched(&text), 1);
         let end = &rows[rows.len() - 2..];
-        assert_eq!(end, ["    1 more function", "503 more are not shown"]);
+        assert_eq!(end, ["    |1 more function", "503 more are not shown"]);
         // With more than 2,000 of its own it has the first of them, and the others have none, also
         // not the line of what wasn't touched.
         let mut text =
@@ -742,11 +760,57 @@ mod limits {
         for at in 0..5 {
             text += &functions(1, &format!("{at}.rs"), 499);
         }
-        let rows = all(&at_first(&touched(&text), 1));
+        let rows = all_at_first(&touched(&text), 1);
         assert_eq!(rows.len(), 2_001);
         assert_eq!(rows[0], "|v *(root) [changed] 5 files +2495 −0");
         assert_eq!(rows[1_999], "    |*f497 [new] +1 −0");
         assert_eq!(rows[2_000], "506 more are not shown");
+    }
+
+    /// It counts for the Step, which else would end above it.
+    #[test]
+    fn what_counts_the_functions_that_are_left_out_is_of_their_step() {
+        let text = ROOT.to_owned() + &functions(1, "a.rs", 501);
+        let its = at_first(&touched(&text), 1);
+        assert_eq!(its.of_the_step(), Some(0..503));
+        // In another Step it is of none.
+        let mut opened = Opened::default();
+        for key in [package("(root)"), of_step("(root)", 1), file("a.rs")] {
+            opened.set(key, true);
+        }
+        let touched = touched(&text);
+        let its = rows(&touched, step(2), &opened);
+        assert_eq!(all(&touched, &its)[503], "      1 more function");
+        assert_eq!(its.of_the_step(), None);
+    }
+
+    #[test]
+    fn the_heading_of_a_folder_is_not_there_without_anything_below_it() {
+        let ends = |count: usize, folder: &str| {
+            let mut text = String::new();
+            for at in 0..count {
+                text += &format!("package both {at:04} {at:04}\nout x\n");
+            }
+            let rows = all_at_first(&touched(&(text + folder + ROOT)), 1);
+            rows[count..].to_vec()
+        };
+        let package = "package both z/a a\nout x\n";
+        assert_eq!(
+            ends(1_998, package),
+            [
+                "# z",
+                "  *a [changed, 1 file moved out]",
+                "1 more is not shown"
+            ]
+        );
+        assert_eq!(ends(1_999, package), ["3 more are not shown"]);
+        // What stands there can be the line of what wasn't touched.
+        let other = "other z/a a\n";
+        assert_eq!(
+            ends(1_998, other),
+            ["# z", "  Not touched: a", "1 more is not shown"]
+        );
+        assert_eq!(ends(1_999, other), ["3 more are not shown"]);
     }
 
     /// One more row for a Step elsewhere, in the last Package of its folder.
@@ -759,13 +823,14 @@ mod limits {
     /// is told here by what is on the screen, and not by how the rows are made.
     #[test]
     fn the_rows_of_the_step_and_their_heading_come_before_each_other_row() {
-        let its = |row: &Row| match row {
+        let its = |touched: &Touched, row: &Row| match row {
             Row::Thing(thing) => format!("{:?}", thing.key),
-            other => drawn(other),
+            other => drawn(touched, other),
         };
         let text = every_kind_and_one_below();
+        let below = touched(&text);
         for number in 1..=5 {
-            let whole = all_open(&touched(&text), number).all;
+            let whole = all_open(&below, number).all;
             let is_first = |at: usize| match &whole[at] {
                 Row::Thing(thing) => thing.is_of_the_step,
                 // The heading of a folder that has one of the Step's.
@@ -781,16 +846,20 @@ mod limits {
                 let above = 2_000 - firsts - for_others;
                 let above = (0..above).map(|at| format!("package both {at:04} {at:04}\nout x\n"));
                 let above: Vec<_> = above.collect();
-                let rows = all_open(&touched(&(above.concat() + &text)), number).all;
+                let touched = touched(&(above.concat() + &text));
+                let rows = all_open(&touched, number).all;
 
                 let mut left = for_others;
                 let mut expected = vec![];
                 for (at, row) in whole.iter().enumerate() {
                     if is_first(at) {
-                        expected.push(its(row));
+                        expected.push(its(&below, row));
+                    } else if left == 1 && matches!(row, Row::Heading(_)) {
+                        // There would be nothing below it.
+                        left = 0;
                     } else if left > 0 {
                         left -= 1;
-                        expected.push(its(row));
+                        expected.push(its(&below, row));
                     }
                 }
                 let missing = whole.len() - expected.len();
@@ -798,7 +867,8 @@ mod limits {
                     let are = if missing == 1 { "is" } else { "are" };
                     expected.push(format!("{missing} more {are} not shown"));
                 }
-                let there: Vec<_> = rows[above.len()..].iter().map(its).collect();
+                let there = rows[above.len()..].iter().map(|row| its(&touched, row));
+                let there: Vec<_> = there.collect();
                 assert_eq!(there, expected, "step {number}, room for {for_others}");
             }
         }
@@ -810,10 +880,10 @@ mod limits {
         let text = "package both a a\nfile 2 code added 1 0 a/a.rs\n".to_owned()
             + ROOT
             + &files.collect::<String>();
-        let rows = at_first(&touched(&text), 1);
-        assert_eq!(rows.all.len(), 2_001);
-        assert_eq!(all(&rows)[0], "*a [changed] 1 file +1 −0");
-        assert_eq!(all(&rows)[2_000], "2 more are not shown");
+        let rows = all_at_first(&touched(&text), 1);
+        assert_eq!(rows.len(), 2_001);
+        assert_eq!(rows[0], "*a [changed] 1 file +1 −0");
+        assert_eq!(rows[2_000], "2 more are not shown");
     }
 
     #[test]
@@ -826,11 +896,11 @@ mod limits {
         ] {
             let others = (0..count).map(|at| format!("other a/p{at} p{at}\n"));
             let text = others.collect::<String>() + ROOT + "file 1 code modified 1 0 a.rs\n";
-            let made = at_first(&touched(&text), 1);
-            let rows = all(&made);
+            let touched = touched(&text);
+            let rows = all_at_first(&touched, 1);
             assert_eq!(rows[0], "# a");
             // A reader hears the same.
-            assert_eq!(told(&made)[0], rows[1].trim_start());
+            assert_eq!(told_at_first(&touched, 1)[0], rows[1].trim_start());
             assert!(
                 rows[1].starts_with("  Not touched: p0, p1, "),
                 "{}",
@@ -863,7 +933,7 @@ mod limits {
             for at in 0..files.len() {
                 opened.set(file(&format!("{at}.rs")), true);
             }
-            let rows = all(&super::rows(&touched, step(number), &opened));
+            let rows = all(&touched, &super::rows(&touched, step(number), &opened));
             let steps: BTreeSet<_> = files.iter().map(|(step, _)| *step).filter(|it| *it != number).collect();
             let its = files.iter().map(|(_, count)| 1 + (*count).min(501));
             let there = 1 + steps.len() + its.sum::<usize>();
@@ -901,24 +971,50 @@ mod security {
             name.clone_into(&mut folder.touched[0].name.folder);
             folder.touched[0].name.manifest = Some(name.to_owned());
             name.clone_into(&mut folder.others[0].folder);
-            let rows = at_first(&touched, 1);
             let words = format!("package {heard}, {heard}, changed, 1 file, +1 −0, in this step");
-            assert_eq!(told(&rows)[0], words);
-            let Row::Others { names, told, .. } = &rows.all[2] else {
-                panic!("{:?}", rows.all)
-            };
-            assert_eq!(*told, format!("Not touched: {heard}"));
-            assert_eq!(*names, [name]);
+            let told = told_at_first(&touched, 1);
+            assert_eq!(told[0], words);
+            assert_eq!(told[2], format!("Not touched: {heard}"));
+            let shown = &all_at_first(&touched, 1)[2];
+            assert_eq!(*shown, format!("Not touched: {name}"));
         }
+    }
+
+    /// They are one text for a reader, which ends after 10,000 letters with the name it is in.
+    #[test]
+    fn a_reader_hears_that_a_line_of_names_goes_on() {
+        let heard = |count: usize| {
+            let names = (0..count).map(|at| format!("other a/{at:0>1000} p{at}\n"));
+            let text = names.collect::<String>() + "package both (root) (root)\n";
+            let its = told_at_first(&touched(&text), 1).swap_remove(0);
+            (its.chars().count(), its.ends_with('…'))
+        };
+        // `Not touched: `, the names and what is between them.
+        assert_eq!(heard(9), (13 + 9 * 1_002 - 2, false));
+        assert_eq!(heard(10), (13 + 10 * 1_002 - 2, false));
+        for count in [11, 12, 50] {
+            assert_eq!(heard(count), (13 + 10 * 1_002 - 2 + 1, true), "{count}");
+        }
+    }
+
+    #[test]
+    fn a_reader_hears_the_number_of_a_mark_in_a_heading() {
+        let text = "package both a\u{202E}b/c c\nfile 1 code modified 1 0 a\u{202E}b/c/x.rs\n\
+            package both (root) (root)\n";
+        let touched = touched(text);
+        let rows = at_first(&touched, 1);
+        assert_eq!(rows.all[0], Row::Heading("a\u{202E}b".to_owned()));
+        assert_eq!(rows.all[0].told(&touched), "a[U+202E]b");
     }
 
     #[test]
     fn a_function_and_a_folder_named_like_our_words_stand_as_names() {
         let text = "package both (root) (root)\nfile 1 code from:a,_b.rs 1 0 c,_new.rs\n\
             function Added 1 0 140 more functions, new\n";
-        let rows = at_first(&touched(text), 1);
+        let touched = touched(text);
+        let rows = at_first(&touched, 1);
         assert_eq!(
-            told(&rows)[1..],
+            told(&touched, &rows)[1..],
             [
                 "file c[U+002C]_new.rs, moved from a[U+002C]_b.rs, +1 −0, in this step",
                 "function 140 more functions[U+002C] new, new, +1 −0, in this step",

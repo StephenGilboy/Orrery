@@ -16,16 +16,23 @@ use crate::look::marks;
 const BEFORE: [char; 2] = ['a', 'ℂ'];
 
 /// How many letters of one line are in the accessibility tree (D-95).
-const TOLD: usize = 10_000;
+pub(crate) const TOLD: usize = 10_000;
 
 /// How many letters at the end of a text are tried on one row. More fit in no pane.
 const TRIED: usize = 1_000;
+
+/// Below this are the letters of nearly all languages in use, and the signs. What is above it, such
+/// as pictures, is rare in a name.
+const COMMON: usize = 0x1_0000;
 
 /// Which characters one font can draw by themselves, and how wide each is.
 pub(crate) struct Letters {
     font: FontId,
     pixels_per_point: f32,
-    known: BTreeMap<char, Option<f32>>,
+    /// By their number, for those below [`COMMON`]. None if it wasn't tried yet. A row can need the
+    /// widths of thousands of letters in a frame, and this is much quicker than the other.
+    common: Vec<Option<Option<f32>>>,
+    rare: BTreeMap<char, Option<f32>>,
 }
 
 impl Letters {
@@ -34,7 +41,8 @@ impl Letters {
         Self {
             font,
             pixels_per_point: 0.0,
-            known: BTreeMap::new(),
+            common: Vec::new(),
+            rare: BTreeMap::new(),
         }
     }
 
@@ -42,11 +50,20 @@ impl Letters {
     pub(crate) fn width(&mut self, ui: &Ui, c: char) -> Option<f32> {
         if self.pixels_per_point != ui.pixels_per_point() {
             self.pixels_per_point = ui.pixels_per_point();
-            self.known.clear();
+            self.common.clear();
+            self.rare.clear();
         }
         let font = &self.font;
-        let known = self.known.entry(c);
-        *known.or_insert_with(|| tried(ui, font, c))
+        let number = u32::from(c) as usize;
+        if number >= COMMON {
+            let known = self.rare.entry(c);
+            return *known.or_insert_with(|| tried(ui, font, c));
+        }
+        if number >= self.common.len() {
+            self.common.resize(number + 1, None);
+        }
+        let known = self.common.get_mut(number)?;
+        *known.get_or_insert_with(|| tried(ui, font, c))
     }
 
     /// The text on one line, with the number of each character that can't be drawn.
@@ -58,13 +75,13 @@ impl Letters {
     }
 
     /// How text in this colour looks in the font.
-    pub(super) fn format(&self, color: Color32) -> TextFormat {
+    pub(crate) fn format(&self, color: Color32) -> TextFormat {
         TextFormat::simple(self.font.clone(), color)
     }
 
     /// Adds the text to a line in this format, which is one of [`Self::format`] with more to it,
     /// and with so much free before it.
-    pub(super) fn add(
+    pub(crate) fn add(
         &mut self,
         ui: &Ui,
         job: &mut LayoutJob,
@@ -90,9 +107,18 @@ impl Letters {
 
     /// The same, but a text that is wider than this loses its start, with `…` in its place: what
     /// tells two long names apart is at their end (D-113). A number is there whole or not at all.
-    pub(super) fn end(&mut self, ui: &Ui, text: &str, color: Color32, width: f32) -> LayoutJob {
+    pub(crate) fn end(&mut self, ui: &Ui, text: &str, color: Color32, width: f32) -> LayoutJob {
         let back: Vec<_> = text.char_indices().rev().take(TRIED + 1).collect();
-        if back.len() <= TRIED {
+        // About how many fit, by the width of each. egui moves some of them a little.
+        let cell = self.width(ui, '0').unwrap_or_default();
+        let mut left = width - self.width(ui, '…').unwrap_or_default();
+        let near = back.iter().take(TRIED).take_while(|(_, c)| {
+            let wide = self.width(ui, *c);
+            left -= wide.unwrap_or_else(|| marks::number(*c).len() as f32 * cell);
+            left >= 0.0
+        });
+        let near = near.count();
+        if back.len() <= TRIED && near + 1 >= back.len() / 2 {
             let whole = self.drawn(ui, text, color);
             if is_whole(ui, &whole, width) {
                 return whole;
@@ -103,22 +129,40 @@ impl Letters {
             let end = from.and_then(|(from, _)| text.get(*from..));
             self.drawn(ui, &format!("…{}", end.unwrap_or_default()), color)
         };
-        let counts: Vec<_> = (1..=back.len().min(TRIED)).collect();
-        let fit = counts.partition_point(|letters| is_whole(ui, &cut(*letters), width));
+        let most = back.len().min(TRIED);
+        let mut fits = |letters: usize| is_whole(ui, &cut(letters), width);
+        let mut fit = near;
+        while fit > 0 && !fits(fit) {
+            fit -= 1;
+        }
+        while fit < most && fits(fit + 1) {
+            fit += 1;
+        }
         cut(fit)
     }
 }
 
 impl Letters {
     /// How long a text is as [`Self::row`] writes it.
-    pub(super) fn length(&mut self, ui: &Ui, text: &str) -> f32 {
+    pub(crate) fn length(&mut self, ui: &Ui, text: &str) -> f32 {
+        self.length_within(ui, text, f32::INFINITY)
+    }
+
+    /// The same, but of a text that is longer than this only so much that it is known to be.
+    pub(crate) fn length_within(&mut self, ui: &Ui, text: &str, room: f32) -> f32 {
         let cell = self.width(ui, '0').unwrap_or_default();
-        let its = text.chars().map(|c| match self.width(ui, c) {
-            _ if c == '\t' => TAB.len() as f32 * cell,
-            Some(width) => width,
-            None => marks::number(c).len() as f32 * cell,
-        });
-        its.sum()
+        let mut sum = 0.0;
+        for c in text.chars() {
+            if sum > room {
+                break;
+            }
+            sum += match self.width(ui, c) {
+                _ if c == '\t' => TAB.len() as f32 * cell,
+                Some(width) => width,
+                None => marks::number(c).len() as f32 * cell,
+            };
+        }
+        sum
     }
 
     /// The pieces of a row of a diff, each with its place from the start of the row. A letter
@@ -212,22 +256,29 @@ fn tried(ui: &Ui, font: &FontId, c: char) -> Option<f32> {
 /// The text for the accessibility tree: with the number of each mark and of each blank that isn't
 /// a space, and all other letters as they are.
 pub(crate) fn told(text: &str) -> String {
-    let told = |c: char| {
-        if marks::is_mark(c) || (c.is_whitespace() && c != ' ') {
-            marks::number(c)
-        } else {
-            c.to_string()
-        }
-    };
-    text.chars().map(told).collect()
+    // The first range is a short cut: none of those has a number.
+    let has_number =
+        |c: char| !matches!(c, ' '..='~') && (marks::is_mark(c) || (c.is_whitespace() && c != ' '));
+    let mut told = String::with_capacity(text.len());
+    for piece in text.split_inclusive(has_number) {
+        let last = piece.chars().next_back().filter(|c| has_number(*c));
+        let before = last.and_then(|c| piece.strip_suffix(c));
+        told.push_str(before.unwrap_or(piece));
+        told.extend(last.map(marks::number));
+    }
+    told
 }
 
 /// The start of a text for the accessibility tree, or all of it if it isn't too long.
 pub(crate) fn told_start(text: &str) -> String {
-    let mut letters = text.chars();
-    let start: String = letters.by_ref().take(TOLD).collect();
-    let end = if letters.next().is_some() { "…" } else { "" };
-    format!("{}{end}", told(&start.replace('\t', TAB)))
+    // Such a text is cut nowhere, and nearly all are.
+    let cut = (text.len() > TOLD).then(|| text.char_indices().nth(TOLD));
+    let start = cut.flatten().and_then(|(end, _)| text.get(..end));
+    let mut told = told(&start.unwrap_or(text).replace('\t', TAB));
+    if start.is_some() {
+        told.push('…');
+    }
+    told
 }
 
 #[cfg(test)]

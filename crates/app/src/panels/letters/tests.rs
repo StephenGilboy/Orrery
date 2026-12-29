@@ -118,8 +118,10 @@ fn no_mark_is_drawn() {
 #[test]
 fn the_width_is_measured_again_when_a_point_gets_more_pixels() {
     let mut letters = Letters::new(look::text(14.0));
-    let mut width = 0.0;
-    in_a_window(|ui| width = letters.width(ui, 'i').unwrap());
+    // A sign that is rare is kept elsewhere.
+    let tried = ['i', '🄾'];
+    let mut widths = [0.0; 2];
+    in_a_window(|ui| widths = tried.map(|c| letters.width(ui, c).unwrap()));
     let ctx = Context::default();
     ctx.set_fonts(look::fonts());
     ctx.set_pixels_per_point(1.7);
@@ -127,9 +129,11 @@ fn the_width_is_measured_again_when_a_point_gets_more_pixels() {
         .textures_delta
         .clear();
     let mut output = ctx.run_ui(RawInput::default(), |ui| {
-        let fresh = Letters::new(look::text(14.0)).width(ui, 'i').unwrap();
-        assert!(fresh != width, "{width} in both");
-        assert_eq!(letters.width(ui, 'i'), Some(fresh));
+        for (c, width) in tried.into_iter().zip(widths) {
+            let fresh = Letters::new(look::text(14.0)).width(ui, c).unwrap();
+            assert!(fresh != width, "{c}: {width} in both");
+            assert_eq!(letters.width(ui, c), Some(fresh), "{c}");
+        }
     });
     output.textures_delta.clear();
 }
@@ -204,6 +208,25 @@ fn in_a_row_of_the_diff_a_number_looks_different_and_a_tab_is_four_spaces() {
     });
 }
 
+/// What comes after a text in its row stands where the text is said to end.
+#[test]
+fn a_text_is_as_long_as_its_row_has_it() {
+    in_a_window(|ui| {
+        for font in fonts() {
+            let mut letters = Letters::new(font.clone());
+            for text in ["\t", "\u{202e}", "a\t中\u{202e}\tb"] {
+                let row = letters.row(ui, &format!("{text}\u{202e}"), look::TEXT);
+                let (end, _) = row
+                    .iter()
+                    .rfind(|(_, piece)| !piece.text.is_empty())
+                    .unwrap();
+                let by = letters.length(ui, text) - end;
+                assert!(by.abs() < 0.01, "{text:?} in {font:?} by {by}");
+            }
+        }
+    });
+}
+
 #[test]
 fn the_tree_has_the_letters_and_only_marks_and_odd_blanks_as_numbers() {
     let text = "中 😀 e\u{301} \u{202e}\u{a0}\t";
@@ -250,6 +273,40 @@ fn a_text_that_is_too_long_loses_its_start_and_never_a_part_of_a_number() {
         }
         // `…` takes more room than the first letter does.
         assert_eq!(before, 2);
+    });
+}
+
+/// Some letters stand nearer to each other than each is wide, and some further away. So at each
+/// quarter of a point as much is there as fits, tried here with each number of letters. Where not
+/// one fits only the `…` is there, also if that is too wide itself.
+#[test]
+fn as_much_of_a_text_is_there_as_fits_however_its_letters_stand() {
+    in_a_window(|ui| {
+        for font in [look::text(12.5), look::semibold(14.0), look::code(12.0)] {
+            for text in [
+                "ToToWaWaAVAVAYLTLT",
+                "ffifflrnrnf.f,r.r,",
+                "a/long-name/of.rs",
+                "<–<–<–<–<–<–<–<–",
+                "a name\u{202e}",
+            ] {
+                let mut letters = Letters::new(font.clone());
+                let cuts: Vec<_> = text
+                    .char_indices()
+                    .map(|(from, _)| from)
+                    .chain([text.len()])
+                    .map(|from| letters.drawn(ui, &format!("…{}", &text[from..]), look::TEXT))
+                    .collect();
+                let whole = letters.drawn(ui, text, look::TEXT);
+                for room in (0..560).map(|quarter| quarter as f32 / 4.0) {
+                    let all = [&whole].into_iter().chain(&cuts[1..]);
+                    let expected = all.into_iter().find(|job| is_whole(ui, job, room));
+                    let its = letters.end(ui, text, look::TEXT, room);
+                    let expected = expected.map_or("…", |job| &job.text);
+                    assert_eq!(its.text, expected, "{font:?} in {room}");
+                }
+            }
+        }
     });
 }
 
