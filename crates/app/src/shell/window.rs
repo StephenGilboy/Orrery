@@ -147,10 +147,10 @@ pub(super) fn show(
         ask,
         is_marker_moved: false,
     };
-    window
+    let is_for_the_diff = window
         .panes
         .show_steps(&mut pane(ui, steps, "steps"), &mut watched);
-    if watched.is_marker_moved || (was_about && !window.panes.is_about()) {
+    if is_for_the_diff || watched.is_marker_moved || (was_about && !window.panes.is_about()) {
         window.around.ends(&mut window.map);
     }
     if window.panes.is_about() {

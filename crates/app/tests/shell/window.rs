@@ -504,6 +504,11 @@ impl Window {
         its.map(|(place, galley)| (place, galley.elided)).collect()
     }
 
+    pub fn shapes(&self) -> Vec<egui::Shape> {
+        let shapes = self.harness.output().shapes.iter();
+        shapes.map(|clipped| clipped.shape.clone()).collect()
+    }
+
     /// How much is drawn, in view or not.
     pub fn count_shapes(&self) -> usize {
         self.harness.output().shapes.len()

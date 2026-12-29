@@ -619,7 +619,8 @@ impl Panes {
     }
 
     /// Draws the steps pane in all the room there is, and takes its keys and clicks.
-    pub fn show_steps(&mut self, ui: &mut Ui, ask: &mut dyn Ask) {
+    /// Gives whether a press leads the diff somewhere, if it is there.
+    pub fn show_steps(&mut self, ui: &mut Ui, ask: &mut dyn Ask) -> bool {
         self.take_escape(ui);
         let view = &mut self.steps.view;
         view.is_right_spent &= ui.input(|input| input.key_down(Key::ArrowRight));
@@ -630,6 +631,7 @@ impl Panes {
         }
         self.hold_escape(ui, &self.steps.stops);
         let pressed = steps::show(self, ui);
+        let is_for_the_diff = pressed.is_step || pressed.through.is_some();
         if let Some(is_there) = pressed.about {
             self.about.is_there = is_there;
             if is_there {
@@ -649,6 +651,7 @@ impl Panes {
         if let Some((from, to)) = pressed.focus_went {
             self.diff.focus_goes_to(Some(from), to);
         }
+        is_for_the_diff
     }
 
     fn go_to_note(&mut self, to: To, ui: &Ui) {

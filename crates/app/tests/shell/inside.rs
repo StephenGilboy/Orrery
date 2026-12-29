@@ -20,10 +20,10 @@ use super::opening::ROW_128;
 use super::window::{Ask, Window, commits};
 
 const READING: &str = "Reading the steps";
-const ROUTED: &str = "function claims_for_routed";
-const CALL: &str = "function claims_for_call";
+pub const ROUTED: &str = "function claims_for_routed";
+pub const CALL: &str = "function claims_for_call";
 
-fn function(name: &str) -> BlockId {
+pub fn function(name: &str) -> BlockId {
     BlockId::parse(&format!("function:{CALLS}//{name}")).unwrap()
 }
 
@@ -66,7 +66,7 @@ fn a_step(name: &str) -> OpenedFunction {
 }
 
 /// #565 in the window, in the File of code.
-fn in_the_file() -> (Window, PullRequestId) {
+pub fn in_the_file() -> (Window, PullRequestId) {
     let state = state_565();
     let mut window = with(&state);
     for thing in ["library Counterpoint", "calls.rs"] {
