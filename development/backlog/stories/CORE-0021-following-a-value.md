@@ -3,6 +3,7 @@ id: CORE-0021
 context: core
 epic: CORE
 title: Following a value through a Function
+status: done
 type: domain
 wave: 25
 branch: story/CORE-0021-following-a-value

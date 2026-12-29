@@ -13,7 +13,7 @@ use crate::world::{Changed, Function, Presence};
 use uses::Listed;
 
 pub use sides::{Change, Compared, Sides};
-pub use steps::{ComparedStep, ComparedWay, StepInCommit};
+pub use steps::{CanEnd, ComparedStep, ComparedWay, StepInCommit};
 pub use uses::{Giver, Use};
 
 /// A Function before and after: one list, with what each Commit has of it.

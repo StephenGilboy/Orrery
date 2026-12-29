@@ -1,3 +1,5 @@
+use crate::model::Side;
+
 /// What two Commits have of one thing. At least one of them has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sides<T> {
@@ -38,6 +40,14 @@ impl<T> Sides<T> {
         match self {
             Self::Head(head) | Self::Both { head, .. } => Some(head),
             Self::Base(_) => None,
+        }
+    }
+
+    /// What this Commit has of it.
+    pub fn on(&self, side: Side) -> Option<&T> {
+        match side {
+            Side::Base => self.base(),
+            Side::Head => self.head(),
         }
     }
 
