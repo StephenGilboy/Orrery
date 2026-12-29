@@ -266,7 +266,7 @@ impl List {
         }
         draw::keys(&ui, id.with("keys"), on_keys);
         focus_ring_at(&ui, &list, on_rows.shrink(3.0));
-        self.is_by_key &= has_focus || ui.memory(|memory| memory.has_focus(id));
+        self.is_by_key &= ui.memory(|memory| memory.has_focus(id));
         self.show_whole(&ui, &list);
         self.holds_escape(&ui, &list);
         pressed
