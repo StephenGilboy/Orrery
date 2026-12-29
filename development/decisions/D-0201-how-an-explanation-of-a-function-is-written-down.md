@@ -22,7 +22,7 @@ A refusal has the number that was given with a line or an input, wherever it sta
 
 **What Orrery knows of a call** is `in this function` and `in this file` (D-198). `imported` says that the name comes from elsewhere and not from where, so Claude may name the Function there. A decision, a loop or a list call that calls something has no answer by D-198, so Claude may name one there too. A step calls nothing if no call belongs to it, whatever its symbol.
 
-**The name that is looked for** in a route is the last part of the Function's name, behind the last `::` or `.`, without the `#2` of a second one of that name and without `r#` before it. It has to stand there as a word: no letter, digit, `_` or `$` next to it makes it a part of a longer one. The text of a Function goes from its signature to its end. Its doc comment doesn't count, since that often names a Function that isn't called. A comment inside does.
+**The name that is looked for** in a route is the last part of the Function's name, behind the last `::` or `.`, without the `#2` of a second one of that name and without `r#` before it. It has to stand there as a word: no letter, digit, `_` or `$` right before or behind it. The text of a Function goes from its signature to its end. Its doc comment doesn't count, since that often names a Function that isn't called. A comment inside does.
 
 So the check lets through what isn't true, as D-186 says. A Function's own name stands in its text, so a second one with the same last part passes behind it, such as `B.save` behind `A.save`. It also refuses some routes that are true, and they have to be left out:
 - through `new Page(…)`, whose Function is `Page.constructor`;
