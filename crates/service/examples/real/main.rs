@@ -1,6 +1,6 @@
-//! The real check (D-22, D-90): opens four Pull requests of Polyphony, compares them with what
-//! is written down, and says how long each stage took. Asked for one Function, it prints what is
-//! inside that one. `check-real.sh` runs it.
+//! The real check (D-22, D-90): opens four Pull requests of Polyphony and every Function that they
+//! changed, compares them with what is written down, and says how long each stage took. Asked for one
+//! Function, it prints what is inside that one. `check-real.sh` runs it.
 
 mod ask;
 mod inside;
@@ -20,12 +20,13 @@ use std::{env, fmt, fs};
 
 use core_rules::model::CommitId;
 use git::repo::Repository;
+use service::api::Service;
 use service::open::{OpenedPullRequest, open_pull_request};
 use service::snapshot::{SnapshotRun, read_snapshot};
 use store::cache::Cache;
 
 use ask::asked;
-use inside::one;
+use inside::{at, every, one, open_pull_request as open_in, report, unlike};
 use missing::missing;
 use opened::{differences, differences_of_second};
 use written::{
@@ -82,10 +83,13 @@ fn run(all: &[Written], clone: &Path, data: &Path) -> Result<(), String> {
 
     println!("Cold is with an empty cache, warm the same again. The system may have the clone");
     println!("in its memory either way.");
+    let service = at(clone, &new_folder(data, "functions")?)?;
     let mut wrong = Vec::new();
     for (written, (number, commit)) in all.iter().zip(&commits) {
         let folder = new_folder(data, &number.to_string())?;
-        let found = check(written, clone, commit, &folder)?;
+        let mut found = check(written, clone, commit, &folder)?;
+        open_in(&service, &format!("#{number}"), commit)?;
+        found.extend(check_functions(written, &service)?);
         wrong.extend(found.into_iter().map(|line| format!("#{number}: {line}")));
     }
     wrong.extend(check_snapshot(
@@ -165,6 +169,30 @@ fn print(number: u64, cold: &OpenedPullRequest, warm: &OpenedPullRequest) {
             run.index.parsed().get(),
         );
     }
+}
+
+/// Opens every Function that the open Pull request changed or added, prints how many opened and how
+/// long the slowest and those that are written down took, and gives what is not as written.
+fn check_functions(written: &Written, service: &Service) -> Result<Vec<String>, String> {
+    let opened = every(service)?;
+    let report = report(&opened);
+    let [whole, in_part, not] = report.counts;
+    println!("  Functions changed or added: {whole} open whole, {in_part} in part, {not} don't");
+    for line in report.told {
+        println!("    {line}");
+    }
+    if let Some(slowest) = report.slowest {
+        println!("  the slowest to open: {slowest}");
+    }
+    let mut found = report.wrong;
+    for written in written.insides {
+        let id = written.id();
+        for one in opened.iter().filter(|one| one.id == id) {
+            println!("  {} {id}", ms(one.took));
+        }
+        found.extend(unlike(written, &opened));
+    }
+    Ok(found)
 }
 
 /// Reads the Snapshot of one Commit alone, twice, and gives what is not as written.

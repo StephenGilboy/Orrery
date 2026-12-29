@@ -13,7 +13,7 @@ pub struct Row {
     /// Its first and last line in the base and in the head, if it has any there.
     lines: [Option<(u32, u32)>; 2],
     /// What became of it and what it is, further in for each level.
-    text: String,
+    pub text: String,
     /// What it is before and after, where that isn't the same.
     sides: Option<[String; 2]>,
 }
@@ -89,6 +89,11 @@ pub fn rows(list: &ComparedInside, edit: Option<FunctionEdit>) -> Vec<Row> {
     }
     rows.extend(left_out);
     rows
+}
+
+/// The rows of the steps on the Function's own floor, without what is in them.
+pub fn floor(list: &ComparedInside) -> Vec<Row> {
+    list.steps.iter().map(|one| step(one, 0)).collect()
 }
 
 /// These steps and all in them. It calls itself, and an `Inside` is never too deep for that.
