@@ -92,7 +92,7 @@ impl Zoom {
 
     /// Brings the selected part into the pane, if it is due.
     pub(super) fn shows_what_is_selected(&mut self, pane: Option<&Pane>) {
-        if self.moving.is_some() || !std::mem::take(&mut self.shows_selected) {
+        if !std::mem::take(&mut self.shows_selected) {
             return;
         }
         let camera = pane.and_then(|pane| {
@@ -131,8 +131,7 @@ impl Zoom {
         let inside = self.insides.get(&on.thing)?;
         let step = inside.floor(self.side, on.step.as_ref())?.step_at(number)?;
         // What you see of a step that you are in is its floor.
-        let here = self.going_or_here().filter(|here| here.thing == on.thing);
-        let here = here.and_then(|here| here.step);
+        let here = self.going_or_here().and_then(|here| here.step);
         if here.is_some_and(|here| here.numbers().starts_with(step.numbers())) {
             return Some(Move::Floor(Some(step)));
         }

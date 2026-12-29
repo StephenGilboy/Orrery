@@ -118,6 +118,11 @@ fn steps_that_have_nothing_to_do_with_the_value_are_faint_with_their_arrows_and_
         let [was, is] = [&before, &after].map(|shapes| colour(shapes, name));
         assert_eq!(is_part_of(is, was), name == "a", "{name}");
     }
+    // An arrow to a faint one is faint too.
+    zoom.follow(following(&[&[2]]));
+    let is = arrows_with_colours(&shapes(&mut zoom, PANE));
+    let are_faint: Vec<_> = was.iter().zip(&is).map(|(was, is)| is != was).collect();
+    assert_eq!(are_faint, [true, true, false]);
     // Of another Function nothing is faint, and nothing is if every step is gone through.
     let other = Following {
         function: id(COUNTERPOINT),
@@ -196,6 +201,84 @@ fn only_head(head: &InsideParts) -> OpenedFunction {
     super::inside::whole(base, head.clone())
 }
 
+/// Nor does a sheet have one that is higher than it, or one that isn't whole in the pane.
+#[test]
+fn a_sheet_that_is_too_small_or_not_wholly_there_has_no_name_on_it() {
+    let row = 13.0;
+    for of in [6, 12, 20, 40] {
+        let mut parts = made(of, &[(Symbol::Cube, "f")], true);
+        for (at, input) in parts.takes.iter_mut().enumerate() {
+            input.name = super::insides::text(&format!("i{at}"));
+        }
+        let drawn = lines(&shapes(&mut with(&same(parts), Side::Head), PANE));
+        for at in 0..of - 1 {
+            let place = takes(at, of);
+            let top = Rect::from_points(&corners(place, &super::inside::SQUARE, place.height));
+            let its = drawn.iter().find(|it| it.text == format!("i{at}"));
+            assert_eq!(its.is_some(), top.height() >= row, "{at} of {of}: {top}");
+        }
+    }
+    let mut parts = made(6, &[(Symbol::Cube, "f")], true);
+    for input in &mut parts.takes {
+        input.name = super::insides::text("an_input");
+    }
+    let mut zoom = with(&same(parts), Side::Head);
+    let pane = Rect::from_min_size(Pos2::ZERO, PANE);
+    let mut counts = BTreeSet::new();
+    for x in 50..62 {
+        zoom.look_from(Camera {
+            x: f64::from(x),
+            ..on(&claims())
+        });
+        let drawn = lines(&shapes(&mut zoom, PANE));
+        let names = drawn.iter().filter(|it| it.text.starts_with("an"));
+        assert!(names.clone().all(|it| pane.contains_rect(it.place)));
+        counts.insert(names.count());
+    }
+    assert!(counts.len() > 2, "{counts:?}");
+}
+
+/// The name of a step that belongs to the value may stand over one that doesn't, and has its room
+/// before that one's name.
+#[test]
+fn a_step_of_the_value_has_the_room_that_faint_ones_leave() {
+    let long = "first_second_third_fourth";
+    let steps = |below: &str| {
+        let step = |at: usize| cube(if at == 1 { long } else { below });
+        of((0..18).map(step).collect())
+    };
+    // Those below it changed, so that otherwise their names would come first.
+    let opened = super::inside::whole(steps("old"), steps("new"));
+    let mut zoom = with(&opened, Side::Head);
+    let rows = |zoom: &mut Zoom| {
+        let drawn = lines(&shapes(zoom, PANE)).into_iter();
+        let its = drawn
+            .map(|it| it.text)
+            .filter(|it| long.contains(it.trim_end_matches('…')));
+        its.collect::<Vec<_>>()
+    };
+    assert!(rows(&mut zoom).concat().ends_with('…'));
+    let others: Vec<_> = (1..=18).filter(|it| *it != 2).map(|it| [it]).collect();
+    let others: Vec<&[u32]> = others.iter().map(|it| &it[..]).collect();
+    zoom.follow(following(&others));
+    assert_eq!(rows(&mut zoom).concat(), long);
+}
+
+#[test]
+fn the_pin_of_a_faint_step_is_faint() {
+    let mut zoom = with(&super::uses::all_use_more(), Side::Head);
+    let whole = |zoom: &mut Zoom| {
+        let shapes = shapes(zoom, PANE);
+        let heads = shapes
+            .iter()
+            .filter(|it| matches!(it, Shape::Rect(it) if it.fill == look::CHANGED_EDGE));
+        heads.count()
+    };
+    let before = whole(&mut zoom);
+    zoom.follow(following(&[&[1], &[3]]));
+    assert_eq!(whole(&mut zoom), before - 2);
+}
+
 // What a press does.
 
 #[test]
@@ -222,11 +305,18 @@ fn a_click_on_a_step_is_for_the_walk_and_a_second_one_goes_into_it() {
     let empty = corners(in_row(0, 3, false), &[[0.5, 3.0]], 0.0)[0];
     assert_eq!(hand.clicks_alone(empty), Pressed::default());
     assert!(is_same(&shapes(&mut hand.zoom, PANE), &selected));
-    // Without a value a click goes in, as always.
-    hand.zoom.follow(None);
-    assert_eq!(hand.clicks_alone(step_in_row(EACH)), Pressed::default());
-    hand.arrives();
-    assert_eq!(*hand.zoom.camera(), in_step(&[2]));
+    // Without a value a click goes in, as always, and also if it is followed elsewhere.
+    let elsewhere = Following {
+        function: id(COUNTERPOINT),
+        ..following(&[]).unwrap()
+    };
+    for following in [None, Some(elsewhere)] {
+        let mut hand = followed();
+        hand.zoom.follow(following);
+        assert_eq!(hand.clicks_alone(step_in_row(EACH)), Pressed::default());
+        hand.arrives();
+        assert_eq!(*hand.zoom.camera(), in_step(&[2]));
+    }
 }
 
 #[test]
@@ -306,6 +396,35 @@ fn a_press_on_the_row_above_or_beside_the_floor_leads_there() {
         hand.clicks_alone(inner),
         moves(&[Move::Step(path(&[2, 1]))])
     );
+}
+
+/// What you see around the floor that you are on are the floors around it.
+#[test]
+fn a_click_on_a_floor_around_leads_out_to_it() {
+    let opened = same(nested());
+    for (from, floors) in [(&[2, 2][..], vec![Some(path(&[2]))]), (&[2], vec![None])] {
+        let mut found = BTreeSet::new();
+        for at in 0..58 {
+            let camera = Camera {
+                size: 0.6,
+                ..in_step(from)
+            };
+            let mut hand = Hand::on(super::steps::at(camera, &opened, Side::Head), PANE);
+            hand.zoom.follow(following(&[&[1]]));
+            hand.waits();
+            if hand.zoom.floor_in(&id(&claims())) != Some(Some(path(from))) {
+                continue;
+            }
+            // Along the middle, where no other solid is.
+            for its in hand.clicks_alone(pos2(at as f32 * 10.0 + 5.0, 440.0)).moves {
+                match its {
+                    Move::Floor(floor) => found.insert(floor),
+                    other => panic!("{at}: {other:?}"),
+                };
+            }
+        }
+        assert_eq!(found, floors.into_iter().collect());
+    }
 }
 
 /// A reader's press does what a click does.
@@ -410,4 +529,25 @@ fn the_map_gives_the_function_that_you_are_in() {
     let mut zoom = Zoom::new(OF_565.clone(), "Polyphony");
     zoom.look_from(on(&claims()));
     assert!(zoom.opened().is_none());
+}
+
+/// Pressing `Next` twice doesn't make the map jump on its way.
+#[test]
+fn asking_again_on_the_way_changes_nothing() {
+    let [mut once, mut twice] = [(); 2].map(|()| followed());
+    let function = id(&claims());
+    for hand in [&mut once, &mut twice] {
+        hand.zoom.select_step(&function, Some(&path(&[2, 1])));
+        hand.zoom.go_to_floor(&function, Some(&path(&[2])));
+        hand.waits();
+        hand.waits();
+    }
+    twice.zoom.go_to_floor(&function, Some(&path(&[2])));
+    while once.zoom.is_moving() {
+        once.waits();
+        twice.waits();
+        let [a, b] = [&once, &twice].map(|it| it.zoom.camera().clone());
+        assert_eq!((&a.on, &a.step), (&b.on, &b.step));
+        assert!((a.size - b.size).abs() < 1e-9 && (a.x - b.x).abs() < 1e-9);
+    }
 }
