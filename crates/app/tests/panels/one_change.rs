@@ -23,6 +23,7 @@ mod named;
 mod notes;
 mod place;
 mod selected;
+mod start;
 mod to_map;
 mod way;
 

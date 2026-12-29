@@ -155,9 +155,11 @@ pub(super) fn long() -> Making {
     Making::of(vec![file(&parts, &[1..2, 2..3])])
 }
 
+/// They come once the diff is there, which so stays at its start (D-182).
 pub(super) fn explained(making: &Making, notes: &[AnnotationDraft]) -> Window {
-    let mut window = window(after(&making.state(), explanation(notes)));
+    let mut window = window(making.state());
     window.serve_diff(making);
+    window.explain_at(notes, making);
     window
 }
 

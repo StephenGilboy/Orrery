@@ -15,7 +15,7 @@ const GO_ON: &str = "Go on from here";
 const ROW: f32 = 18.0;
 
 impl Window {
-    fn go_through(&mut self, notes: usize) {
+    pub(super) fn go_through(&mut self, notes: usize) {
         self.click(&format!("Go through the code ({notes})"));
     }
 
@@ -45,7 +45,7 @@ impl Window {
     }
 
     /// The number of the note in view that you are at, which alone has `Next` and `Back`.
-    fn at(&self) -> Option<usize> {
+    pub(super) fn at(&self) -> Option<usize> {
         let its = self.diff_pane();
         let nodes = its.children_recursive();
         let next = nodes.into_iter().find(|node| {
@@ -60,7 +60,7 @@ impl Window {
     }
 
     /// The lines in view that are lit up.
-    fn lit(&mut self) -> Vec<Line> {
+    pub(super) fn lit(&mut self) -> Vec<Line> {
         let top = self.below_the_bar();
         let right = WINDOW[0];
         let bottom = self.diff_pane().rect().max.y;
