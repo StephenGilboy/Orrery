@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# The real check (D-22, D-90): opens three Pull requests of Polyphony, compares them with what is
+# The real check (D-22, D-90): opens four Pull requests of Polyphony, compares them with what is
 # written down of them, and prints how long each stage took. Run by hand, never in CI.
 #   ./check-real.sh CLONE    a full clone of Polyphony that is not bare
-# Exit 0 if all is as written. Nothing is written into the clone.
+#   ./check-real.sh CLONE --inside PATH FUNCTION [COMMIT]
+# The second prints what is inside one Function before and after, to hold against the code. FUNCTION
+# is its whole name, such as BoundMotifs::check_call. COMMIT is an id, the start of one, or '#565'.
+# Without it, it is the first of the four that changed the Function, or else the first that has it.
+# Exit 0 if all is as written, or the Function is there. Nothing is written into the clone.
 # It also runs on macOS, so it keeps to bash 3.2.
 set -euo pipefail
 # With it, cd would look elsewhere too, and print where it went.
@@ -12,10 +16,13 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
 missing=()
 clone=''
-if [[ $# -ne 1 || -z ${1:-} ]]; then
+if [[ -z ${1:-} ]]; then
   missing+=("the path to a full clone of Polyphony: ./check-real.sh CLONE")
 elif ! clone=$(cd -- "$1" 2>/dev/null && pwd -P); then
   missing+=("a folder at $1")
+fi
+if [[ $# -gt 1 ]] && [[ $2 != --inside || $# -lt 4 || $# -gt 5 ]]; then
+  missing+=("nothing behind the clone, or a Function: --inside PATH FUNCTION [COMMIT]")
 fi
 # Called through a link, it would take the folder of the link for Orrery's.
 if [[ ! -f $root/crates/service/examples/real/main.rs ]]; then
@@ -37,4 +44,5 @@ data=$(cd -- "$data" && pwd -P)
 # Cargo reads its settings, and which Rust to use, from the folder it is called in. Those of the
 # clone could name a program to run (D-03).
 cd "$root"
-cargo run --release --locked --quiet --package service --example real -- "$clone" "$data"
+shift
+cargo run --release --locked --quiet --package service --example real -- "$clone" "$data" ${1+"$@"}

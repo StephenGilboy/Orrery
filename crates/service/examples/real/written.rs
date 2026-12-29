@@ -1,5 +1,6 @@
-//! What is written down of the three Pull requests of Polyphony: the story PLAT-0003 has it from
-//! git's own numbers and from reading them, and not from a run of Orrery.
+//! What is written down of the four Pull requests of Polyphony, from git's own numbers and from
+//! reading them, and not from a run of Orrery. The story PLAT-0003 has that of the first three.
+//! That of #710 is from `git diff --numstat` with the Kinds of D-16.
 
 use crate::opened::Name;
 
@@ -74,5 +75,15 @@ pub const PULL_REQUEST_64: Written = Written {
     lines: &[
         (Name::Files, &["code 64", "tests 34", "paper trail 6"]),
         (Name::Lines, &["+9771 -273"]),
+    ],
+};
+
+/// The one of the third walk, with the Function that Stephen was in.
+pub const PULL_REQUEST_710: Written = Written {
+    number: 710,
+    commit: "4740416b5461b65b964ddede91108e0d795cdfd5",
+    lines: &[
+        (Name::Files, &["code 13", "tests 7", "paper trail 6"]),
+        (Name::Lines, &["+834 -42"]),
     ],
 };
