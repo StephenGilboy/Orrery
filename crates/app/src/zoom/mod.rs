@@ -364,10 +364,7 @@ impl Zoom {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
         let selected = self.selected.as_ref();
-        let pins = Pins {
-            current: self.step,
-            left_out,
-        };
+        let pins = Pins::new(self.step, left_out, self.only.as_ref());
         let told = Told {
             world: &self.world,
             system: &self.system,
@@ -462,10 +459,7 @@ impl Zoom {
     pub fn show_below(&mut self, ui: &mut Ui, left_out: &BTreeSet<BlockId>) -> Option<BlockId> {
         let named = self.named()?;
         let stands = things::way_to(&self.world, &named)?.pop();
-        let pins = Pins {
-            current: self.step,
-            left_out,
-        };
+        let pins = Pins::new(self.step, left_out, self.only.as_ref());
         let line = stands.map_or_else(
             || words::system(&self.system),
             |stands| {

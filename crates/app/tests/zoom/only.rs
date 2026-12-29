@@ -4,14 +4,16 @@ use app::zoom::{Following, Move};
 use core_rules::inside::{NotOpened, Sides};
 use egui::accesskit::Action;
 use egui::{Event, Key, Modifiers, MouseWheelSource};
+use service::api::StepNumber;
 use service::api::inside::OpenedFunction;
 use service::world::Place;
 
+use super::asking::presses;
 use super::below::{SIZE, below};
 use super::hand::{Hand, button, pressed_with, wheel};
 use super::in_and_out::{Done, calls, claims, does, done};
 use super::inside::{SQUARE, in_row, same};
-use super::steps::{EACH, NOT_CODE, in_step, nested, on_step, path};
+use super::steps::{EACH, NOT_CODE, cube, holding, in_step, nested, of, on_step, path};
 use super::told::texts;
 use super::uses::{middle, whole_claims};
 use super::way::{asks, buttons, names, told};
@@ -300,6 +302,92 @@ fn is_kept(hand: &Hand) -> Result<(), TestCaseError> {
         prop_assert!((least..=1.0 - least).contains(&part), "{at:?} {camera:?}");
     }
     Ok(())
+}
+
+/// Also after many moves in a step you are in that step, so that you are in front of the Function
+/// when its steps go (D-177).
+#[test]
+fn moving_by_hand_in_a_step_leaves_you_in_it() {
+    let refused = OpenedFunction::Refused(Sides::Head(NotOpened::NoBody));
+    for step in [&[2][..], &[2, 2]] {
+        let mut hand = focused();
+        hand.zoom.look_from(in_step(step));
+        hand.waits();
+        for turn in 0..60_u8 {
+            let by = f32::from(turn % 7) - 3.0;
+            let rolls = vec2(3.7 * by, 2.3 * by);
+            hand.frame(vec![
+                Event::PointerMoved(PANE.to_pos2() / 2.0 + rolls),
+                wheel(MouseWheelSource::Trackpad, rolls),
+                Event::Zoom(1.0 + 0.01 * by),
+            ]);
+            assert_eq!(hand.zoom.camera().step, Some(path(step)), "{turn}");
+        }
+        assert_ne!(*hand.zoom.camera(), in_step(step));
+        hand.zoom.show_inside(read(&id(&claims()), &refused));
+        assert_eq!(*hand.zoom.camera(), on(&claims()));
+    }
+}
+
+/// Brought back from beyond the edge you can be in the middle of a step near it.
+#[test]
+fn brought_back_into_a_step_you_are_in_that_step() {
+    let all = (0..7).map(|_| holding("each", vec![cube("a"), cube("b")]));
+    let mut zoom = only(&same(of(all.collect())));
+    zoom.look_from(Camera {
+        size: 3.5,
+        x: 20.0,
+        y: 0.0,
+        ..on(&claims())
+    });
+    assert_eq!(zoom.camera().step, Some(path(&[1])));
+    let refused = OpenedFunction::Refused(Sides::Head(NotOpened::NoBody));
+    zoom.show_inside(read(&id(&claims()), &refused));
+    assert_eq!(*zoom.camera(), on(&claims()));
+}
+
+#[test]
+fn a_click_on_its_name_above_the_map_is_told_to_nobody() {
+    let mut hand = focused();
+    hand.has_way = true;
+    hand.types(Key::Plus);
+    let its = buttons(&hand)[0].1.center();
+    assert_eq!(hand.clicks_alone(its), Pressed::default());
+    hand.arrives();
+    assert_eq!(*hand.zoom.camera(), on(&claims()));
+}
+
+#[test]
+fn from_a_function_of_another_step_the_button_below_leads_there() {
+    let mut zoom = only(&same(nested()));
+    assert_eq!(below(&mut zoom, SIZE).button, None);
+    zoom.go_to(StepNumber::new(3).unwrap());
+    assert_eq!(
+        below(&mut zoom, SIZE).button.as_deref(),
+        Some("Go to step 1")
+    );
+    assert_eq!(presses(&mut zoom, "Go to step 1"), [id(&claims())]);
+}
+
+/// Who opens a Function wants to see it, whatever is folded in the diff.
+#[test]
+fn nothing_of_it_is_grey_or_said_to_be_folded() {
+    let folded = BTreeSet::from([id(&claims())]);
+    let shapes =
+        |left_out: &BTreeSet<BlockId>| shapes_without(&mut only(&whole_claims()), PANE, left_out);
+    assert_eq!(shapes(&folded), shapes(&BTreeSet::new()));
+    // On the map of the System it is.
+    let of_all = |left_out: &BTreeSet<BlockId>| {
+        shapes_without(
+            &mut zoom_of_all(&on(&claims()), &whole_claims()),
+            PANE,
+            left_out,
+        )
+    };
+    assert_ne!(of_all(&folded), of_all(&BTreeSet::new()));
+    let says = |zoom: &mut Zoom| super::below::with(zoom, &folded).words;
+    assert!(!says(&mut only(&whole_claims())).contains("folded"));
+    assert!(says(&mut zoom_of_all(&on(&claims()), &whole_claims())).contains("folded"));
 }
 
 /// Functions of real Files, which stand at places that aren't whole numbers.

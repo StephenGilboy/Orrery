@@ -28,13 +28,22 @@ impl Below {
 }
 
 pub fn below(zoom: &mut Zoom, size: Vec2) -> Below {
+    drawn(zoom, size, &BTreeSet::new())
+}
+
+/// The same with these folded.
+pub fn with(zoom: &mut Zoom, folded: &BTreeSet<BlockId>) -> Below {
+    drawn(zoom, SIZE, folded)
+}
+
+fn drawn(zoom: &mut Zoom, size: Vec2, folded: &BTreeSet<BlockId>) -> Below {
     let mut harness = Harness::builder()
         .with_size(size)
         .with_context_setup(|context| context.set_fonts(look::fonts()))
         .build_ui(|ui| {
             let all = ui.ctx().content_rect();
             ui.scope_builder(egui::UiBuilder::new().max_rect(all), |ui| {
-                assert_eq!(zoom.show_below(ui, &BTreeSet::new()), None);
+                assert_eq!(zoom.show_below(ui, folded), None);
             });
         });
     harness.run();

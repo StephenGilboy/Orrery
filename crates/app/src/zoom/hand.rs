@@ -124,22 +124,29 @@ pub(super) fn showing(
 /// The camera with the floor of the Function that the map is of around the middle of the pane. That
 /// floor never ends nearer to the middle than where all of it fits the pane (D-199). This is about
 /// parts of the floor, so it is the same in every pane.
-fn kept_on(camera: Camera, pane: &Pane, only: Stands<'_>, lies: [Lie; 2]) -> Camera {
-    let [around, lie] = lies;
+fn kept_on(
+    map: Map<'_>,
+    camera: Camera,
+    pane: &Pane,
+    (only, [around, lie]): (Stands<'_>, [Lie; 2]),
+) -> Camera {
     let size = around.size(pane, only.thing().place);
     if size <= FITS {
         return Camera::in_front_of(only.thing().id.clone());
     }
     // It is no more than half of the floor, so there is always a place between the two ends.
     let least = 0.5 / size;
-    let kept = |at: f64, length: f64| (at / length).clamp(least, 1.0 - least) * length;
     let [x, y] = lie.middle();
-    let to = [kept(x, FLOOR_WIDTH), kept(y, FLOOR_DEPTH)];
-    if to == [x, y] {
+    // As parts of its sides, since those that are kept have to stay the same to the last bit.
+    let at = [x / FLOOR_WIDTH, y / FLOOR_DEPTH];
+    let kept = at.map(|at| at.clamp(least, 1.0 - least));
+    if kept == at {
         return camera;
     }
-    // On the Function's own floor, since the middle can be outside of what the camera is on.
-    lie.around_point(to).camera(pane, Some(Holds::Thing(only)))
+    let to = [kept[0] * FLOOR_WIDTH, kept[1] * FLOOR_DEPTH];
+    let camera = lie.around_point(to).camera(pane, Some(Holds::Thing(only)));
+    // The middle can be on another floor now than the camera was on.
+    change(map, &camera, pane, |lie| lie)
 }
 
 /// The camera with some of the System in the pane. If there is none, the middle of the pane goes
@@ -148,8 +155,8 @@ pub(super) fn kept_in(map: Map<'_>, camera: Camera, pane: &Pane) -> Camera {
     let Some(way) = Way::to(map, &camera, pane) else {
         return camera;
     };
-    if let Some((only, lies)) = way.only() {
-        return kept_on(camera, pane, only, lies);
+    if let Some(only) = way.only() {
+        return kept_on(map, camera, pane, only);
     }
     let lie = way.system();
     if lie.covers(pane, SYSTEM) {
