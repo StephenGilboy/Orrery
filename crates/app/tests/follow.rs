@@ -3,6 +3,8 @@
 
 #[path = "follow/cards.rs"]
 mod cards;
+#[path = "follow/drawn.rs"]
+mod drawn;
 #[path = "follow/edges.rs"]
 mod edges;
 #[path = "../../core/tests/insides/mod.rs"]
@@ -14,6 +16,7 @@ mod tree;
 #[path = "follow/writer.rs"]
 mod writer;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use app::follow::{Card, Main, NoStop, Piece, Walk};
