@@ -1,0 +1,14 @@
+---
+id: FU-0192
+picked_up_by: "SVC-0016"
+status: "open"
+---
+
+CORE-0022 settled how an explanation of a Function is looked at (D-201). Six things follow for whoever gives the steps and takes the explanation.
+
+- **Names.** SVC-0016 cuts them at 200 characters. Of the name of a step or an input Claude has to give back the first 100, and a longer one is refused. So `function_steps` sends what `name_to_repeat` of the Core gives, which has no ellipsis, and says how much is left out in a field of its own.
+- **Numbers.** That of a step is `StepInCommit::number` on the explained side, and those of the inputs are in `Explained::inputs`. The number of an input or a step in the list of both Commits is another one.
+- **`Functions::has`** asks the Snapshot of the explained side, and opens nothing. **`text`** is what `function_source` has, without the doc comment.
+- **Orrery's answer goes before Claude's** at a step where `called` is `InFunction` or `InFile`. A stored explanation can have one there, if a later Orrery knows more.
+- **Claude can name a Function at a decision, a loop or a list call.** D-186 has words only for a cube, so APP-0036 decides what is shown there.
+- **The words of the tool** (MCP-0009) should say that a route has to be left out if one of its Functions is called by another name than its own, as `Page.constructor` is.

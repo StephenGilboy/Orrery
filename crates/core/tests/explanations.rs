@@ -1,0 +1,857 @@
+//! What Claude writes about the steps of a Function (D-185, D-201): CORE-0022.
+#![cfg(test)]
+
+mod insides;
+
+use core_rules::inside::{
+    CodeText, ComparedInside, Each, InnerStep, Input, InputNumber, Inside, InsideParts, Leaves,
+    Sides, Symbol, Way, compare,
+};
+use core_rules::model::{FunctionId, QualifiedName, RepoPath, Side};
+use core_rules::walk::{
+    EntryError, Explained, ExplanationDraft, ExplanationError, ExplanationText,
+    FunctionExplanation, InputDraft, StepDraft, name_to_repeat,
+};
+use insides::{
+    CLAIMS_FOR_ROUTED, FIRST, any_inside, any_leaves, claims_for_routed, generated_lines, lines,
+    step, text,
+};
+use proptest::prelude::*;
+
+/// A letter of one byte and one of four.
+const LETTERS: [&str; 2] = ["a", "𝄞"];
+
+/// Texts of nothing that can be seen.
+const BLANKS: [&str; 5] = ["", " ", "\n\t\u{a0}\u{2028}", "\u{0}\u{7f}", "\u{9f}"];
+
+/// The names of the steps of `claims_for_routed`, by their numbers from 1. The first is a decision
+/// whose `yes` ends the call. The values of the third and the fifth have a name.
+const NAMES: [&str; 6] = [
+    "!ctx.token_scopes.allows(required)",
+    "missing_scope",
+    "filter",
+    "scope.motif() == audience",
+    "checked_add · and_then",
+    "ScopeClaims::new",
+];
+
+fn id(path: &str, name: &str) -> FunctionId {
+    FunctionId {
+        path: RepoPath::new(path).unwrap(),
+        name: QualifiedName::new(name).unwrap(),
+    }
+}
+
+fn claims() -> FunctionId {
+    id("src/calls.rs", "claims_for_routed")
+}
+
+fn inside(steps: Vec<InnerStep>) -> Inside {
+    let parts = InsideParts {
+        steps,
+        ..plain(&[])
+    };
+    Inside::new(generated_lines(), parts).unwrap()
+}
+
+/// A Function without steps that takes these.
+fn plain(takes: &[&str]) -> InsideParts {
+    let takes = takes.iter().map(|name| Input {
+        name: text(name),
+        written_type: None,
+    });
+    InsideParts {
+        takes: takes.collect(),
+        gives: None,
+        steps: vec![],
+        left_out: vec![],
+        text: text("{ }"),
+    }
+}
+
+fn routed() -> Inside {
+    let count = CLAIMS_FOR_ROUTED.lines().count() as u32;
+    Inside::new(lines(FIRST, FIRST + count - 1), claims_for_routed()).unwrap()
+}
+
+/// A line for this step of `claims_for_routed`.
+fn line(number: u32) -> StepDraft {
+    line_for(number, NAMES[number as usize - 1])
+}
+
+fn line_for(number: u32, name: &str) -> StepDraft {
+    StepDraft {
+        number,
+        name: name.to_owned(),
+        line: "What it does.".to_owned(),
+        ends: None,
+        holds: None,
+    }
+}
+
+fn holds(number: u32, name: &str) -> InputDraft {
+    InputDraft {
+        number,
+        name: name.to_owned(),
+        holds: "What it is.".to_owned(),
+    }
+}
+
+fn of_steps(steps: Vec<StepDraft>) -> ExplanationDraft {
+    ExplanationDraft {
+        steps,
+        inputs: vec![],
+    }
+}
+
+fn of_inputs(inputs: Vec<InputDraft>) -> ExplanationDraft {
+    ExplanationDraft {
+        steps: vec![],
+        inputs,
+    }
+}
+
+/// Hands it in for a Function that only the head has.
+fn hand_in(
+    draft: ExplanationDraft,
+    inside: Inside,
+) -> Result<FunctionExplanation, ExplanationError> {
+    let (function, inside) = (claims(), compare(Sides::Head(inside)));
+    FunctionExplanation::new(draft, "Claude", &only_head(&function, &inside))
+}
+
+fn only_head<'a>(function: &'a FunctionId, inside: &'a ComparedInside) -> Explained<'a> {
+    Explained {
+        function: Sides::Head(function),
+        inside,
+    }
+}
+
+fn wrong_step(number: u32, why: EntryError) -> ExplanationError {
+    ExplanationError::Step { number, why }
+}
+
+fn wrong_input(number: u32, why: EntryError) -> ExplanationError {
+    ExplanationError::Input { number, why }
+}
+
+/// One of `claims_for_routed` with all that one can have.
+fn full() -> ExplanationDraft {
+    ExplanationDraft {
+        steps: vec![
+            StepDraft {
+                line: "Is the permission missing?".to_owned(),
+                ends: Some("The call is refused.".to_owned()),
+                ..line(1)
+            },
+            StepDraft {
+                line: "Adds a short lifetime.".to_owned(),
+                holds: Some("when the pass runs out".to_owned()),
+                ..line(5)
+            },
+            line(4),
+        ],
+        inputs: vec![holds(3, "now"), holds(1, "ctx")],
+    }
+}
+
+mod taken {
+    use super::*;
+
+    #[test]
+    fn it_has_its_function_its_version_its_writer_and_all_in_the_order_given() {
+        let taken = hand_in(full(), routed()).unwrap();
+        assert_eq!(*taken.function(), claims());
+        assert_eq!(taken.side(), Side::Head);
+        assert_eq!(taken.by().unwrap().as_str(), "Claude");
+        assert!(taken.is_generated());
+
+        let steps = taken.steps().iter();
+        let steps = steps.map(|it| (it.number().get(), it.line(), it.ends(), it.holds()));
+        let expected = [
+            (
+                1,
+                "Is the permission missing?",
+                Some("The call is refused."),
+                None,
+            ),
+            (
+                5,
+                "Adds a short lifetime.",
+                None,
+                Some("when the pass runs out"),
+            ),
+            (4, "What it does.", None, None),
+        ];
+        assert_eq!(steps.collect::<Vec<_>>(), expected);
+        let inputs = taken.inputs().iter();
+        let inputs: Vec<_> = inputs.map(|it| (it.number().get(), it.holds())).collect();
+        assert_eq!(inputs, [(3, "What it is."), (1, "What it is.")]);
+    }
+
+    #[test]
+    fn a_writer_without_a_name_that_can_be_seen_has_none() {
+        let inside = compare(Sides::Head(routed()));
+        let function = claims();
+        let of = only_head(&function, &inside);
+        let taken = FunctionExplanation::new(full(), "\u{202e}", &of).unwrap();
+        assert_eq!(taken.by(), None);
+    }
+
+    #[test]
+    fn texts_are_kept_as_they_were_given() {
+        let given = " 'q\"; drop\r\n<b>[x](y)</b>\u{0}\u{202e} ";
+        let mut draft = full();
+        draft.steps[0].line = given.to_owned();
+        draft.steps[0].ends = Some(given.to_owned());
+        draft.steps[1].holds = Some(given.to_owned());
+        draft.inputs[0].holds = given.to_owned();
+        let taken = hand_in(draft, routed()).unwrap();
+        assert_eq!(taken.steps()[0].line(), given);
+        assert_eq!(taken.steps()[0].ends(), Some(given));
+        assert_eq!(taken.steps()[1].holds(), Some(given));
+        assert_eq!(taken.inputs()[0].holds(), given);
+    }
+}
+
+mod limits {
+    use super::*;
+
+    fn many(count: u32) -> Inside {
+        let steps = (1..=count).map(|number| step(number, Symbol::Cube, "f", number));
+        inside(steps.collect())
+    }
+
+    fn lines_to(last: u32) -> Vec<StepDraft> {
+        (1..=last).map(|number| line_for(number, "f")).collect()
+    }
+
+    #[test]
+    fn there_are_40_lines_at_most() {
+        let taken = hand_in(of_steps(lines_to(40)), many(41)).unwrap();
+        assert_eq!(taken.steps().len(), 40);
+        let over = ExplanationError::TooManySteps { steps: 41 };
+        assert_eq!(hand_in(of_steps(lines_to(41)), many(41)), Err(over));
+    }
+
+    #[test]
+    fn there_are_20_inputs_at_most() {
+        let takes = || Inside::new(generated_lines(), plain(&["a"; 21])).unwrap();
+        let to = |last| of_inputs((1..=last).map(|number| holds(number, "a")).collect());
+        assert_eq!(hand_in(to(20), takes()).unwrap().inputs().len(), 20);
+        let over = ExplanationError::TooManyInputs { inputs: 21 };
+        assert_eq!(hand_in(to(21), takes()), Err(over));
+    }
+
+    #[test]
+    fn one_with_nothing_in_it_is_refused_and_one_with_only_inputs_is_not() {
+        let nothing = Err(ExplanationError::Nothing);
+        assert_eq!(hand_in(of_steps(vec![]), routed()), nothing);
+        assert!(hand_in(of_inputs(vec![holds(2, "spec")]), routed()).is_ok());
+    }
+
+    /// What is said of `claims_for_routed` with this text at one place, and how it is refused.
+    type Put = fn(String) -> ExplanationDraft;
+
+    #[test]
+    fn each_text_has_its_own_limit_and_is_not_empty() {
+        let line_with = |given| {
+            let draft = line(5);
+            of_steps(vec![StepDraft {
+                line: given,
+                ..draft
+            }])
+        };
+        let ends = |ends| {
+            let ends = Some(ends);
+            of_steps(vec![StepDraft { ends, ..line(1) }])
+        };
+        let holds_with = |holds| {
+            let holds = Some(holds);
+            of_steps(vec![StepDraft { holds, ..line(5) }])
+        };
+        let input = |text| {
+            of_inputs(vec![InputDraft {
+                holds: text,
+                ..holds(2, "spec")
+            }])
+        };
+        let of_step: [(Put, u32, ExplanationText, usize); 3] = [
+            (line_with, 5, ExplanationText::Line, 160),
+            (ends, 1, ExplanationText::Ends, 100),
+            (holds_with, 5, ExplanationText::Holds, 60),
+        ];
+        let of_step = of_step.map(|(put, number, text, limit)| {
+            let refused: fn(u32, EntryError) -> ExplanationError = wrong_step;
+            (put, number, text, limit, refused)
+        });
+        let of_input: (Put, _, _, _, fn(u32, EntryError) -> ExplanationError) =
+            (input, 2, ExplanationText::Holds, 60, wrong_input);
+        for (put, number, text, limit, refused) in of_step.into_iter().chain([of_input]) {
+            for letter in LETTERS {
+                for count in [1, limit] {
+                    let taken = hand_in(put(letter.repeat(count)), routed());
+                    assert!(taken.is_ok(), "{text} {count}: {taken:?}");
+                }
+                let characters = limit + 1;
+                let why = EntryError::TooLong { text, characters };
+                let taken = hand_in(put(letter.repeat(characters)), routed());
+                assert_eq!(taken, Err(refused(number, why)));
+                // White space around a text counts too.
+                let around = format!(" {}\n", letter.repeat(limit - 1));
+                assert_eq!(hand_in(put(around), routed()), Err(refused(number, why)));
+            }
+            for blank in BLANKS {
+                for blank in [blank.to_owned(), format!("{blank}{}", " ".repeat(200))] {
+                    let taken = hand_in(put(blank), routed());
+                    assert_eq!(taken, Err(refused(number, EntryError::Empty { text })));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_or_an_input_is_there_once() {
+        let twice = hand_in(of_steps(vec![line(3), line(1), line(3)]), routed());
+        assert_eq!(twice, Err(wrong_step(3, EntryError::Twice)));
+        let twice = of_inputs(vec![holds(2, "spec"), holds(1, "ctx"), holds(2, "spec")]);
+        let twice = hand_in(twice, routed());
+        assert_eq!(twice, Err(wrong_input(2, EntryError::Twice)));
+        // A step and an input can have one number.
+        let both = ExplanationDraft {
+            steps: vec![line(1)],
+            inputs: vec![holds(1, "ctx")],
+        };
+        assert!(hand_in(both, routed()).is_ok());
+    }
+}
+
+mod its_step {
+    use super::*;
+
+    #[test]
+    fn each_step_of_each_level_is_found_by_its_number_and_name() {
+        for number in 1..=6 {
+            let taken = hand_in(of_steps(vec![line(number)]), routed());
+            assert!(taken.is_ok(), "{number}: {taken:?}");
+        }
+    }
+
+    #[test]
+    fn a_slip_by_one_is_refused_at_the_first_whose_name_is_another() {
+        for (number, name) in [
+            (1, NAMES[1]),
+            (2, NAMES[0]),
+            (6, NAMES[4]),
+            (3, "Filter"),
+            (3, " filter"),
+            (3, "filter "),
+        ] {
+            let taken = hand_in(of_steps(vec![line_for(number, name)]), routed());
+            assert_eq!(taken, Err(wrong_step(number, EntryError::AnotherName)));
+        }
+        let slipped = (2..=6).map(|number| StepDraft {
+            number,
+            ..line(number - 1)
+        });
+        let taken = hand_in(of_steps(slipped.collect()), routed());
+        assert_eq!(taken, Err(wrong_step(2, EntryError::AnotherName)));
+    }
+
+    #[test]
+    fn a_number_that_the_version_does_not_have_is_refused() {
+        for number in [0, 7, u32::MAX] {
+            let taken = hand_in(of_steps(vec![line_for(number, NAMES[5])]), routed());
+            assert_eq!(taken, Err(wrong_step(number, EntryError::NoSuchNumber)));
+        }
+        for number in [0, 4, u32::MAX] {
+            let taken = hand_in(of_inputs(vec![holds(number, "now")]), routed());
+            assert_eq!(taken, Err(wrong_input(number, EntryError::NoSuchNumber)));
+        }
+    }
+
+    #[test]
+    fn an_input_is_found_by_its_number_and_name() {
+        for (number, name) in [(1, "ctx"), (2, "spec"), (3, "now")] {
+            assert!(hand_in(of_inputs(vec![holds(number, name)]), routed()).is_ok());
+        }
+        for (number, name) in [(1, "spec"), (2, "ctx"), (3, ""), (3, " now"), (3, "now ")] {
+            let taken = hand_in(of_inputs(vec![holds(number, name)]), routed());
+            assert_eq!(taken, Err(wrong_input(number, EntryError::AnotherName)));
+        }
+    }
+
+    #[test]
+    fn of_a_long_name_the_first_100_characters_are_given_and_no_more() {
+        for letter in LETTERS {
+            let name = |count| letter.repeat(count);
+            for (own, given, is_taken) in [
+                (99, 99, true),
+                (99, 98, false),
+                (100, 100, true),
+                (100, 99, false),
+                (101, 100, true),
+                (101, 101, false),
+                (300, 100, true),
+                (300, 300, false),
+            ] {
+                let of_step = inside(vec![step(1, Symbol::Cube, &name(own), 1)]);
+                let draft = of_steps(vec![line_for(1, &name(given))]);
+                assert_eq!(hand_in(draft, of_step).is_ok(), is_taken, "{own} {given}");
+                let takes = plain(&[&name(own)]);
+                let takes = Inside::new(generated_lines(), takes).unwrap();
+                let draft = of_inputs(vec![holds(1, &name(given))]);
+                assert_eq!(hand_in(draft, takes).is_ok(), is_taken, "{own} {given}");
+            }
+            assert_eq!(name_to_repeat(&text(&name(99))), name(99));
+            assert_eq!(name_to_repeat(&text(&name(101))), name(100));
+        }
+    }
+
+    fn ways(leaves: Vec<Option<Leaves>>) -> InnerStep {
+        let ways = leaves.into_iter().map(|leaves| Way {
+            answer: text("a"),
+            leaves,
+            steps: vec![],
+        });
+        InnerStep {
+            ways: ways.collect(),
+            ..step(1, Symbol::Diamond, "f", 1)
+        }
+    }
+
+    fn with_ends(inner: InnerStep) -> Result<FunctionExplanation, ExplanationError> {
+        let ends = Some("It is over.".to_owned());
+        let draft = StepDraft {
+            ends,
+            ..line_for(1, "f")
+        };
+        hand_in(of_steps(vec![draft]), inside(vec![inner]))
+    }
+
+    #[test]
+    fn ends_stands_only_at_a_decision_with_a_way_that_ends_the_call() {
+        let none = Err(wrong_step(1, EntryError::NothingEnds));
+        let others = [
+            Leaves::Callback,
+            Leaves::Round,
+            Leaves::Loop,
+            Leaves::Switch,
+            Leaves::Block,
+            Leaves::Catch,
+        ];
+        let call = Some(Leaves::Call);
+        for leaves in [vec![call], vec![call, None], vec![None, None, call]] {
+            assert!(with_ends(ways(leaves)).is_ok());
+        }
+        for other in others {
+            assert_eq!(with_ends(ways(vec![Some(other), None])), none, "{other:?}");
+        }
+        assert_eq!(with_ends(ways(vec![None])), none);
+        for symbol in [
+            Symbol::Cube,
+            Symbol::Funnel,
+            Symbol::Wedge,
+            Symbol::Hexagon(Each::Loop),
+            Symbol::Hexagon(Each::ListCall),
+        ] {
+            let may = InnerStep {
+                may_leave: call,
+                ..step(1, symbol, "f", 1)
+            };
+            assert_eq!(with_ends(may), none, "{symbol:?}");
+        }
+        // A `?` in the condition only may leave, and so does a step on a way.
+        let may = InnerStep {
+            may_leave: call,
+            ..ways(vec![None])
+        };
+        assert_eq!(with_ends(may), none);
+        let mut deeper = ways(vec![None]);
+        let inner = InnerStep {
+            number: step(2, Symbol::Diamond, "g", 2).number,
+            ..ways(vec![call])
+        };
+        deeper.ways[0].steps = vec![inner];
+        assert_eq!(with_ends(deeper), none);
+    }
+
+    #[test]
+    fn holds_stands_only_at_a_step_whose_value_has_a_name() {
+        for number in 1..=6 {
+            let draft = StepDraft {
+                holds: Some("What it is.".to_owned()),
+                ..line(number)
+            };
+            let taken = hand_in(of_steps(vec![draft]), routed());
+            if [3, 5].contains(&number) {
+                assert!(taken.is_ok());
+            } else {
+                assert_eq!(taken, Err(wrong_step(number, EntryError::NothingNamed)));
+            }
+        }
+    }
+}
+
+mod first {
+    use super::*;
+
+    /// Puts right one thing after the other, in the order in which they are looked at.
+    #[test]
+    fn the_first_that_is_wrong_is_named_in_the_order_of_the_decision() {
+        let mut draft = ExplanationDraft {
+            steps: vec![line(2); 41],
+            inputs: vec![holds(1, "ctx"); 21],
+        };
+        let refused = |draft: &ExplanationDraft| hand_in(draft.clone(), routed()).unwrap_err();
+        let (steps, inputs) = (41, 21);
+        assert_eq!(refused(&draft), ExplanationError::TooManySteps { steps });
+        let (empty, long) = (" ".to_owned(), "a".repeat(161));
+        let bad = |line: &str, ends: &str, holds: &str| StepDraft {
+            line: line.to_owned(),
+            ends: Some(ends.to_owned()),
+            holds: Some(holds.to_owned()),
+            ..line_for(9, "nothing")
+        };
+        draft.steps = vec![line(6), bad(&empty, &empty, &empty), line_for(6, &empty)];
+        assert_eq!(refused(&draft), ExplanationError::TooManyInputs { inputs });
+        draft.inputs = vec![holds(3, "now"), holds(9, ""), holds(3, "")];
+        draft.inputs[1].holds.clear();
+        draft.inputs[2].holds.clear();
+
+        let is = |text| EntryError::Empty { text };
+        let over = |text| EntryError::TooLong {
+            text,
+            characters: 161,
+        };
+        assert_eq!(refused(&draft), wrong_step(9, is(ExplanationText::Line)));
+        draft.steps[1] = bad(&long, &empty, &empty);
+        assert_eq!(refused(&draft), wrong_step(9, over(ExplanationText::Line)));
+        draft.steps[1] = bad("a", &empty, &empty);
+        assert_eq!(refused(&draft), wrong_step(9, is(ExplanationText::Ends)));
+        draft.steps[1] = bad("a", &long, &empty);
+        assert_eq!(refused(&draft), wrong_step(9, over(ExplanationText::Ends)));
+        draft.steps[1] = bad("a", "a", &empty);
+        assert_eq!(refused(&draft), wrong_step(9, is(ExplanationText::Holds)));
+        draft.steps[1] = bad("a", "a", &long);
+        assert_eq!(refused(&draft), wrong_step(9, over(ExplanationText::Holds)));
+        draft.steps[1] = bad("a", "a", "a");
+        assert_eq!(refused(&draft), wrong_step(9, EntryError::NoSuchNumber));
+        draft.steps[1].number = 4;
+        assert_eq!(refused(&draft), wrong_step(4, EntryError::AnotherName));
+        draft.steps[1].name = NAMES[3].to_owned();
+        assert_eq!(refused(&draft), wrong_step(4, EntryError::NothingEnds));
+        draft.steps[1].ends = None;
+        assert_eq!(refused(&draft), wrong_step(4, EntryError::NothingNamed));
+        draft.steps[1].holds = None;
+        draft.steps[2].line = empty;
+        assert_eq!(refused(&draft), wrong_step(6, EntryError::Twice));
+        draft.steps.pop();
+
+        assert_eq!(refused(&draft), wrong_input(9, is(ExplanationText::Holds)));
+        draft.inputs[1].holds = long;
+        assert_eq!(
+            refused(&draft),
+            wrong_input(9, over(ExplanationText::Holds))
+        );
+        draft.inputs[1].holds = "a".to_owned();
+        assert_eq!(refused(&draft), wrong_input(9, EntryError::NoSuchNumber));
+        draft.inputs[1].number = 2;
+        assert_eq!(refused(&draft), wrong_input(2, EntryError::AnotherName));
+        draft.inputs[1].name = "spec".to_owned();
+        assert_eq!(refused(&draft), wrong_input(3, EntryError::Twice));
+        draft.inputs.pop();
+        assert!(hand_in(draft, routed()).is_ok());
+    }
+
+    #[test]
+    fn the_number_is_the_one_given_wherever_it_stands() {
+        let wrong = |number| line_for(number, "another");
+        for (steps, first) in [
+            (vec![wrong(5), wrong(1), line(3)], 5),
+            (vec![line(6), wrong(3), wrong(1)], 3),
+            (vec![line(6), line(1), wrong(4)], 4),
+        ] {
+            let taken = hand_in(of_steps(steps), routed());
+            assert_eq!(taken, Err(wrong_step(first, EntryError::AnotherName)));
+        }
+        let taken = hand_in(
+            of_inputs(vec![holds(3, "now"), holds(2, "a"), holds(1, "a")]),
+            routed(),
+        );
+        assert_eq!(taken, Err(wrong_input(2, EntryError::AnotherName)));
+    }
+
+    #[test]
+    fn no_refusal_has_a_text_that_was_handed_in() {
+        let secret = "s3cr3t";
+        let long = secret.repeat(50);
+        let mut drafts = vec![
+            of_steps(vec![line_for(1, secret)]),
+            of_steps(vec![line_for(99, secret)]),
+            of_inputs(vec![holds(1, secret)]),
+        ];
+        let mut with = |change: fn(&mut StepDraft, String)| {
+            let mut one = line(1);
+            change(&mut one, long.clone());
+            drafts.push(of_steps(vec![one]));
+        };
+        with(|one, text| one.line = text);
+        with(|one, text| one.ends = Some(text));
+        with(|one, text| one.holds = Some(text));
+        for draft in drafts {
+            let error = hand_in(draft, routed()).unwrap_err();
+            assert!(!format!("{error} {error:?}").contains(secret), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_says_in_words_what_to_mend() {
+        let text = ExplanationText::Ends;
+        for (error, words) in [
+            (ExplanationError::Nothing, "there is nothing in it"),
+            (
+                ExplanationError::TooManySteps { steps: 41 },
+                "it has lines for 41 steps, and 40 is the most",
+            ),
+            (
+                ExplanationError::TooManyInputs { inputs: 21 },
+                "it is about 21 inputs, and 20 is the most",
+            ),
+            (
+                wrong_step(
+                    3,
+                    EntryError::TooLong {
+                        text,
+                        characters: 101,
+                    },
+                ),
+                "step 3: `ends` has 101 characters, and 100 is the most",
+            ),
+            (
+                wrong_input(2, EntryError::AnotherName),
+                "input 2: its name is not the one that was given",
+            ),
+        ] {
+            assert_eq!(error.to_string(), words);
+        }
+    }
+}
+
+mod version {
+    use super::*;
+
+    /// `a` and `b` before, and `n`, `b` and `a` after, so the numbers of all differ.
+    fn both() -> ComparedInside {
+        let made = |names: &[&str]| {
+            let steps = names.iter().zip(1..);
+            let steps = steps.map(|(name, number)| step(number, Symbol::Cube, name, number));
+            let parts = InsideParts {
+                steps: steps.collect(),
+                ..plain(names)
+            };
+            Inside::new(generated_lines(), parts).unwrap()
+        };
+        compare(Sides::Both {
+            base: made(&["a", "b", "old"]),
+            head: made(&["n", "b", "a"]),
+        })
+    }
+
+    #[test]
+    fn it_is_of_the_head_if_that_has_the_function_with_the_numbers_there() {
+        let (old, new) = (id("src/old.rs", "f"), id("src/new.rs", "f"));
+        let inside = both();
+        let function = Sides::Both {
+            base: &old,
+            head: &new,
+        };
+        let of = Explained {
+            function,
+            inside: &inside,
+        };
+        assert_eq!((of.side(), of.id()), (Side::Head, &new));
+        let inputs = of.inputs().map(|(number, it)| (number, it.name.as_str()));
+        let number = |number| InputNumber::new(number).unwrap();
+        let expected = [(number(1), "n"), (number(2), "b"), (number(3), "a")];
+        assert_eq!(inputs.collect::<Vec<_>>(), expected);
+
+        for (number, name, is_there) in [
+            (1, "n", true),
+            (2, "b", true),
+            (3, "a", true),
+            (1, "a", false),
+            (3, "old", false),
+            (4, "old", false),
+        ] {
+            let of_step = of_steps(vec![line_for(number, name)]);
+            let of_input = of_inputs(vec![holds(number, name)]);
+            for draft in [of_step, of_input] {
+                let taken = FunctionExplanation::new(draft, "Claude", &of);
+                assert_eq!(taken.is_ok(), is_there, "{number} {name}");
+                if let Ok(taken) = taken {
+                    assert_eq!((taken.side(), taken.function()), (Side::Head, &new));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn it_is_of_the_base_if_the_head_lacks_the_function() {
+        let (function, inside) = (claims(), compare(Sides::Base(routed())));
+        let of = Explained {
+            function: Sides::Base(&function),
+            inside: &inside,
+        };
+        let taken = FunctionExplanation::new(full(), "Claude", &of).unwrap();
+        assert_eq!((taken.side(), taken.function()), (Side::Base, &function));
+    }
+
+    #[test]
+    fn a_way_that_ends_the_call_only_before_has_no_ends() {
+        let decision = |leaves| InnerStep {
+            ways: vec![Way {
+                answer: text("yes"),
+                leaves,
+                steps: vec![],
+            }],
+            ..step(1, Symbol::Diamond, "f", 1)
+        };
+        let named = |bound: Option<&str>| InnerStep {
+            bound_to: bound.map(CodeText::new),
+            ..step(2, Symbol::Cube, "g", 2)
+        };
+        let function = claims();
+        let inside = compare(Sides::Both {
+            base: inside(vec![decision(Some(Leaves::Call)), named(Some("x"))]),
+            head: inside(vec![decision(None), named(None)]),
+        });
+        let of = Explained {
+            function: Sides::Both {
+                base: &function,
+                head: &function,
+            },
+            inside: &inside,
+        };
+        let mut one = line_for(1, "f");
+        one.ends = Some("It is over.".to_owned());
+        let taken = FunctionExplanation::new(of_steps(vec![one]), "Claude", &of);
+        assert_eq!(taken, Err(wrong_step(1, EntryError::NothingEnds)));
+        let mut two = line_for(2, "g");
+        two.holds = Some("What it is.".to_owned());
+        let taken = FunctionExplanation::new(of_steps(vec![two]), "Claude", &of);
+        assert_eq!(taken, Err(wrong_step(2, EntryError::NothingNamed)));
+    }
+
+    /// The decision is in both Commits, and the way that ended the call is gone from the head.
+    #[test]
+    fn a_way_that_only_the_base_has_gives_no_ends() {
+        let decision = |ways: &[(&str, Option<Leaves>)]| {
+            let ways = ways.iter().map(|&(answer, leaves)| Way {
+                answer: text(answer),
+                leaves,
+                steps: vec![],
+            });
+            inside(vec![InnerStep {
+                ways: ways.collect(),
+                ..step(1, Symbol::Diamond, "f", 1)
+            }])
+        };
+        let (yes, no) = (("yes", Some(Leaves::Call)), ("no", None));
+        let function = claims();
+        for (base, head, taken) in [
+            (&[yes, no][..], &[no][..], Err(EntryError::NothingEnds)),
+            (&[no], &[yes, no], Ok(())),
+        ] {
+            let (base, head) = (decision(base), decision(head));
+            let inside = compare(Sides::Both { base, head });
+            assert_eq!(inside.steps.len(), 1, "both Commits have the decision");
+            assert_eq!(inside.steps[0].ways.len(), 2);
+            let of = Explained {
+                function: Sides::Both {
+                    base: &function,
+                    head: &function,
+                },
+                inside: &inside,
+            };
+            let mut draft = line_for(1, "f");
+            draft.ends = Some("It is over.".to_owned());
+            let said = FunctionExplanation::new(of_steps(vec![draft]), "Claude", &of);
+            assert_eq!(said.map(|_| ()), taken.map_err(|why| wrong_step(1, why)));
+        }
+    }
+
+    /// The head has the Function too, and couldn't be taken apart.
+    #[test]
+    fn nothing_can_stand_at_steps_that_only_the_base_has() {
+        let (function, inside) = (claims(), compare(Sides::Base(routed())));
+        let of = Explained {
+            function: Sides::Both {
+                base: &function,
+                head: &function,
+            },
+            inside: &inside,
+        };
+        let taken = FunctionExplanation::new(of_steps(vec![line(1)]), "Claude", &of);
+        assert_eq!(taken, Err(wrong_step(1, EntryError::NoSuchNumber)));
+        assert_eq!(of.inputs().count(), 0);
+    }
+}
+
+/// What an explanation could say of each step and input here, whether it may or not.
+fn all_of(parts: &InsideParts) -> (Vec<StepDraft>, Vec<InputDraft>) {
+    let inside = Inside::new(generated_lines(), parts.clone()).unwrap();
+    let steps = inside.in_order().take(FunctionExplanation::MOST_STEPS);
+    let steps = steps.map(|step| StepDraft {
+        ends: Some("It is over.".to_owned()),
+        holds: Some("What it is.".to_owned()),
+        ..line_for(step.number.get(), step.name.as_str())
+    });
+    let inputs = inside.takes().iter().zip(1..);
+    let inputs = inputs.map(|(input, number)| holds(number, input.name.as_str()));
+    (steps.collect(), inputs.collect())
+}
+
+proptest! {
+    /// Any two Commits: what each step may have goes by the head alone, as it was taken apart.
+    #[test]
+    fn for_any_inside_each_text_is_taken_where_it_has_a_place(
+        base in prop::option::of(any_inside()),
+        head in any_inside(),
+        leaves in any_leaves(),
+    ) {
+        let mut head = head;
+        if let Some(way) = head.steps.iter_mut().flat_map(|step| &mut step.ways).next() {
+            way.leaves = leaves;
+        }
+        let made = |parts: &InsideParts| Inside::new(generated_lines(), parts.clone()).unwrap();
+        let own = made(&head);
+        let (function, sides) = (claims(), Sides::of(base.as_ref().map(made), Some(made(&head))));
+        let inside = compare(sides.unwrap());
+        let of = Explained {
+            function: Sides::of(base.as_ref().map(|_| &function), Some(&function)).unwrap(),
+            inside: &inside,
+        };
+        let (mut steps, inputs) = all_of(&head);
+        for (draft, step) in steps.iter_mut().zip(own.in_order()) {
+            let number = draft.number;
+            let hand_in = |draft: &StepDraft| {
+                FunctionExplanation::new(of_steps(vec![draft.clone()]), "Claude", &of)
+            };
+            if !step.ways.iter().any(|way| way.leaves == Some(Leaves::Call)) {
+                prop_assert_eq!(hand_in(draft), Err(wrong_step(number, EntryError::NothingEnds)));
+                draft.ends = None;
+            }
+            if step.bound_to.is_none() {
+                prop_assert_eq!(hand_in(draft), Err(wrong_step(number, EntryError::NothingNamed)));
+                draft.holds = None;
+            }
+            prop_assert!(hand_in(draft).is_ok());
+        }
+        let draft = ExplanationDraft { steps, inputs };
+        let count = draft.steps.len() + draft.inputs.len();
+        prop_assume!(count > 0);
+        let taken = FunctionExplanation::new(draft, "Claude", &of).unwrap();
+        prop_assert_eq!(taken.steps().len() + taken.inputs().len(), count);
+    }
+}
