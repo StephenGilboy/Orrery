@@ -87,7 +87,7 @@ pub fn holding(name: &str, inside: Vec<InnerStep>) -> InnerStep {
 }
 
 /// `first`, then `each` with `a`, `every` and `z` in it, in which are `b` and `c`, and `last`.
-fn nested() -> InsideParts {
+pub fn nested() -> InsideParts {
     let every = holding("every", vec![cube("b"), cube("c")]);
     of(vec![
         cube("first"),
@@ -107,7 +107,7 @@ fn deep(floors: usize) -> OpenedFunction {
 }
 
 /// The step at this place in a row of so many, on a floor without sheets.
-fn on_step(at: usize, of: usize) -> Place {
+pub fn on_step(at: usize, of: usize) -> Place {
     let cell = 100.0 / of.max(3) as f64;
     let width = 0.7 * cell;
     Place {
@@ -165,7 +165,7 @@ pub fn words_below(hand: &mut Hand) -> String {
     below(&mut hand.zoom, SIZE).words
 }
 
-const EACH: usize = 1;
+pub const EACH: usize = 1;
 
 #[test]
 fn a_click_goes_into_a_step_with_steps_and_each_of_them_has_its_place() {

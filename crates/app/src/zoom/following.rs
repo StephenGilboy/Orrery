@@ -71,7 +71,8 @@ impl Zoom {
             let around = InnerPath::new(around).ok();
             let floor = inside.floor(self.side, around.as_ref())?;
             let number = floor.number_of(step)?;
-            (number < floor.parts.len()).then(|| Spot::Part(floor.on.clone(), number))
+            (floor.step_at(number).as_ref() == Some(step))
+                .then(|| Spot::Part(floor.on.clone(), number))
         });
     }
 
