@@ -4,6 +4,7 @@
 //! that can't be right, so whoever compares, places or draws an [`Inside`] can rely on it.
 
 mod call;
+mod called;
 mod check;
 mod compare;
 mod error;
@@ -20,6 +21,7 @@ mod text;
 use crate::model::LineRange;
 
 pub use call::{Call, Column, Place};
+pub use called::Called;
 pub use compare::{
     CanEnd, Change, Compared, ComparedInside, ComparedStep, ComparedWay, Giver, Sides,
     StepInCommit, Use, Written, compare,

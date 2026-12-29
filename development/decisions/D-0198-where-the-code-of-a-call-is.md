@@ -25,7 +25,9 @@ D-186 gives calls words and colours by where the called code is. This says exact
 
 **What the core checks.** Only a cube with a call has an answer, and with several calls it is “not known”. A cube with a call and without an answer is let through, as in a Function that no Indexer has read.
 
-It makes the table of D-186 exact.
+**What is kept.** The estimate of D-171 counts 3,100 bytes for a step in place of 2,050: 24 for the answer and up to 1,000 for a name, which is the longest that an Indexer gives.
+
+It makes the table of D-186 exact, and amends D-171 in one number.
 
 *Why:* A wrong colour would send a reader to the wrong place and cost the trust in all the others. The rule was tried on all of Polyphony at 7e6f9521 before it was built: TypeScript's own compiler was asked about 10,172 answers in 6,900 Functions, and none was wrong. To follow scopes, so that a name bound elsewhere in the Function stays known where that doesn't reach, would have won 131 answers more, and each mistake in a scope would be a wrong one.
 

@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
 use super::order::in_order;
-use super::{Call, CodeText, InnerStep, Inside, InsideError, InsideParts, Place, Source, Symbol};
+use super::{
+    Call, Called, CodeText, InnerStep, Inside, InsideError, InsideParts, Place, Source, Symbol,
+};
 use crate::model::{LineNumber, LineRange};
 
 /// Refuses the first thing that is wrong: in the steps in their order, then in the calls that
@@ -60,10 +62,26 @@ fn check_step(step: &InnerStep, expected: u32, inputs: usize) -> Result<(), Insi
     if let Some(&used) = step.uses.iter().find(|source| !is_above(source)) {
         return Err(InsideError::UsesWhatIsNotAbove { line, used });
     }
-    match step.only_in_closures.difference(&step.uses).next() {
-        Some(&used) => Err(InsideError::NotUsedInAClosure { line, used }),
-        None => Ok(()),
+    if let Some(&used) = step.only_in_closures.difference(&step.uses).next() {
+        return Err(InsideError::NotUsedInAClosure { line, used });
     }
+    match can_have(step) {
+        true => Ok(()),
+        false => Err(InsideError::WrongAboutCalls { line }),
+    }
+}
+
+/// Whether what the step says of where its calls lead fits it. It may always say nothing.
+fn can_have(step: &InnerStep) -> bool {
+    let Some(called) = &step.called else {
+        return true;
+    };
+    let fits = match step.calls.len() {
+        0 => false,
+        1 => true,
+        _ => *called == Called::NotKnown,
+    };
+    fits && step.symbol == Symbol::Cube
 }
 
 /// `seen` has the places of the calls so far.
