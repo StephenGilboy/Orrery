@@ -14,6 +14,7 @@ const READING: &str = "Reading the diff";
 
 #[path = "annotated.rs"]
 mod annotated;
+mod buttons;
 #[path = "folding.rs"]
 mod folding;
 #[path = "in_part.rs"]
