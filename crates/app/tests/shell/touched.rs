@@ -411,6 +411,26 @@ mod go_to_step {
         starts(window.touched_marked(), &its);
         starts(window.touched_selected(), &its);
     }
+
+    /// The other half of that: what a third Step has is only selected.
+    #[test]
+    fn one_of_a_third_step_does_not_take_its_place() {
+        let (making, state, mut window) = on_the_tests();
+        window.click(GO);
+        for start in ["package (root)", "Documents, in step 3", "file GLOSSARY.md"] {
+            window.press_touched(start);
+        }
+        starts(window.touched_selected(), "file GLOSSARY.md");
+        window.answer(|shell, _| {
+            shell.answered(state.id(), Ok(()));
+            shell.update(after(&state, move_to(2)));
+        });
+        window.serve_diff_of(&making);
+        let its = TESTS_ROW.replace("in step 2", "in this step");
+        starts(window.touched_marked(), &its);
+        starts(window.touched_selected(), &its);
+        assert!(window.marked()[0].contains(TESTS), "{:?}", window.marked());
+    }
 }
 
 mod both_ways {
