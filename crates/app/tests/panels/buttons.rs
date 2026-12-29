@@ -52,7 +52,7 @@ impl Window {
     /// The places of the buttons of the notes with this name, from the top down.
     fn buttons_named(&self, name: &str) -> Vec<Rect> {
         let pane = self.diff_pane();
-        let nodes = pane.children_recursive().into_iter();
+        let nodes = pane.children_recursive();
         let its = nodes.filter(|node| node.accesskit_node().label().as_deref() == Some(name));
         let mut its: Vec<_> = its.map(|node| node.rect()).collect();
         its.sort_by(|one, other| one.min.y.total_cmp(&other.min.y));
@@ -165,14 +165,16 @@ mod once_you_have_been_at_one {
         window.explain_at(&[], &making);
         window.explain_at(&so_many(3), &making);
         for _ in 0..2 {
-            assert!(window.its_buttons().contains(&go_on(1)));
+            let its = window.its_buttons();
+            assert!(!its.is_empty() && its.iter().all(|name| name.starts_with("Go on")));
             window.go(Key::ArrowRight, &making);
             assert_eq!(window.its_buttons(), vec![first(2); 2]);
             window.go(Key::ArrowLeft, &making);
         }
         window.go(Key::ArrowRight, &making);
         window.go_through(2);
-        window.there_and_back(&making);
+        window.go(Key::ArrowLeft, &making);
+        window.go(Key::ArrowRight, &making);
         assert_eq!(window.its_buttons()[..2], ["Back", "Next, to note 2"]);
     }
 

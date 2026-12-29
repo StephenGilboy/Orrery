@@ -70,7 +70,7 @@ impl Window {
     }
 
     /// There and back.
-    pub(super) fn there_and_back(&mut self, making: &Making) {
+    fn there_and_back(&mut self, making: &Making) {
         self.go(Key::ArrowRight, making);
         self.go(Key::ArrowLeft, making);
     }

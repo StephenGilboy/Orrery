@@ -54,6 +54,8 @@ pub(super) struct Notes {
     newest: Since,
     /// The number of the one that you are at.
     at: Option<usize>,
+    /// Whether you have been at one of this Step, also of an explanation before this one.
+    has_been: bool,
     /// Those that were there when you left the Step, until it has some again. The number of the one
     /// that you were at, and of the one at the top, is among them.
     before: Option<Narration>,
@@ -68,6 +70,7 @@ pub(super) struct Notes {
 pub(super) struct LeftNotes {
     there: Option<Narration>,
     at: Option<usize>,
+    has_been: bool,
 }
 
 /// Counts what came about the current Step, so that of two Narrations it is known which is newer.
@@ -144,6 +147,7 @@ impl Notes {
     /// You are at this one now, and all of them are there. Gives whether that changes anything.
     pub(super) fn go_to(&mut self, note: usize) -> bool {
         let is_off = std::mem::take(&mut self.is_off);
+        self.has_been = true;
         self.at.replace(note) != Some(note) || is_off
     }
 
@@ -200,6 +204,7 @@ impl Notes {
         let left = LeftNotes {
             there: before.or(shown),
             at: std::mem::replace(&mut self.at, back.at),
+            has_been: std::mem::replace(&mut self.has_been, back.has_been),
         };
         self.places = None;
         self.is_off = false;
@@ -347,7 +352,7 @@ impl Notes {
         let buttons = self.buttons(note, how);
         let widths = buttons
             .iter()
-            .map(|button| draw::small_width(ui, button.shown));
+            .map(|button| draw::small_width(ui, &button.shown));
         let widths: Vec<_> = widths.map(|width| width.min(inside)).collect();
         let gaps = (widths.len() as f32 - 1.0) * BETWEEN;
         let all_wide = widths.iter().sum::<f32>() + gaps;
@@ -417,35 +422,45 @@ impl Notes {
         })
     }
 
-    /// The buttons of a note from the left to the right.
+    /// The buttons of a note from the left to the right (D-182, D-202).
     fn buttons(&self, note: usize, how: How) -> Vec<Button> {
-        let to = |note| To {
-            note,
-            since: self.shown_since,
-        };
-        if how != How::Here {
-            return vec![Button {
-                shown: words::GO_ON,
-                told: format!("{}, to note {}", words::GO_ON, note + 1),
-                to: Some(to(note)),
-                is_next: true,
-            }];
-        }
-        let next = Some(note + 1).filter(|next| *next < self.all().len());
-        let both = [
-            (words::BACK, note.checked_sub(1), false),
-            (words::NEXT, next, true),
-        ];
-        let both = both.into_iter().map(|(shown, leads_to, is_next)| Button {
+        let leads = |shown: String, note: usize, look, is_next| Button {
+            told: format!("{shown}, to note {}", note + 1),
             shown,
-            told: match leads_to {
-                Some(note) => format!("{shown}, to note {}", note + 1),
-                None => shown.to_owned(),
-            },
-            to: leads_to.map(to),
+            to: Some(To {
+                note,
+                since: self.shown_since,
+            }),
+            look,
             is_next,
-        });
-        both.collect()
+        };
+        let all = self.all().len();
+        if how != How::Here {
+            let (shown, to) = if self.has_been && all > 1 {
+                (words::GO_ON.to_owned(), note)
+            } else {
+                (words::start(all), 0)
+            };
+            return vec![leads(shown, to, Look::Other, true)];
+        }
+        let back = match note.checked_sub(1) {
+            Some(to) => leads(words::BACK.to_owned(), to, Look::Other, false),
+            None => Button {
+                shown: words::BACK.to_owned(),
+                told: words::BACK.to_owned(),
+                to: None,
+                look: Look::Dim,
+                is_next: false,
+            },
+        };
+        let next = if note + 1 < all {
+            Some(leads(words::NEXT.to_owned(), note + 1, Look::Main, true))
+        } else {
+            // What leads on from the last is the explanation, so this one isn't orange.
+            let first = || leads(words::TO_FIRST.to_owned(), 0, Look::Other, true);
+            (note > 0).then(first)
+        };
+        std::iter::once(back).chain(next).collect()
     }
 
     /// Draws one over all of its rows, but for its buttons, which it gives. Its words are generated
@@ -499,27 +514,23 @@ pub(super) struct Buttons {
 
 impl Buttons {
     /// Draws them, and gives each with where it leads. If the note is one to give the focus to, its
-    /// `Next` gets it, or its `Back` at the last.
+    /// `Next` or `Back to 1` gets it, or its `Back` if it is the only note.
     pub(super) fn show(self, ui: &mut Ui, is_focus_due: bool) -> Vec<(Response, Option<To>)> {
         let ui = ui.new_child(UiBuilder::new().accessibility_parent(self.id));
         let [back, next] = ["back", "next"].map(|name| self.id.with(name));
-        let leads_on = self
-            .its
-            .iter()
-            .any(|(button, _)| button.is_next && button.to.is_some());
-        // The one of a note that you aren't at has the place of both.
+        let leads_on = self.its.iter().any(|(button, _)| button.is_next);
+        // A note with one button has it in place of both, so it gets the focus that the other had.
         let is_one = self.its.len() == 1;
-        let had_focus = ui.memory(|memory| memory.has_focus(back)) && is_one;
         let its = self.its.into_iter().map(|(button, place)| {
-            let look = match button.to {
-                None => Look::Dim,
-                Some(_) if button.is_next && !is_one => Look::Main,
-                Some(_) => Look::Other,
+            let (id, other) = if button.is_next {
+                (next, back)
+            } else {
+                (back, next)
             };
-            let id = if button.is_next { next } else { back };
-            let words = (button.shown, button.told.as_str());
+            let had_focus = is_one && ui.memory(|memory| memory.has_focus(other));
+            let words = (button.shown.as_str(), button.told.as_str());
             let response = ui.interact(place, id, Sense::click());
-            draw::small_button_at(&ui, &response, words, look);
+            draw::small_button_at(&ui, &response, words, button.look);
             // Not before it is there: the click that led here takes the focus from all else.
             if had_focus || (is_focus_due && button.is_next == leads_on) {
                 response.request_focus();
@@ -533,11 +544,12 @@ impl Buttons {
 
 /// A button of a note.
 struct Button {
-    shown: &'static str,
+    shown: String,
     told: String,
     /// None if it does nothing.
     to: Option<To>,
-    /// Whether it is `Next`, or the only one of a note that you aren't at.
+    look: Look,
+    /// Whether it is `Next` or stands in its place, so that it has the focus when you come there.
     is_next: bool,
 }
 
