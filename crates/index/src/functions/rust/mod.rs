@@ -38,7 +38,15 @@ impl Indexer for RustIndexer {
     }
 }
 
-/// Hands the node of the Function with this name, by the names that [`RustIndexer`] gives, to the
+/// A Function of a File, with what is needed to take it apart.
+pub(crate) struct Opened<'t> {
+    pub(crate) function: Node<'t>,
+    pub(crate) file: Node<'t>,
+    /// All Functions of the File that got a name, with it.
+    pub(crate) functions: Vec<(Node<'t>, Option<String>)>,
+}
+
+/// Hands the Function with this name, by the names that [`RustIndexer`] gives, to the
 /// work.
 ///
 /// None if there is no thread to parse on, then none if the File was given up, and then none if
@@ -46,7 +54,7 @@ impl Indexer for RustIndexer {
 pub(crate) fn with_function<T: Send>(
     bytes: &[u8],
     name: &str,
-    work: impl FnOnce(Node) -> T + Send,
+    work: impl FnOnce(&Opened) -> T + Send,
 ) -> Option<Option<Option<T>>> {
     with_tree(
         bytes,
@@ -54,12 +62,20 @@ pub(crate) fn with_function<T: Send>(
         HIGHEST_COST,
         |tree| {
             let mut found = None;
+            let mut functions = vec![];
             walk::functions_and_nodes(tree, bytes, |given, node| {
                 if given == name {
                     found = Some(node);
                 }
+                functions.push((node, Some(given.to_owned())));
             });
-            found.map(work)
+            found.map(|function| {
+                work(&Opened {
+                    function,
+                    file: tree.root_node(),
+                    functions,
+                })
+            })
         },
     )
 }

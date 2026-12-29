@@ -4,9 +4,10 @@ use core_rules::inside::{Inside, NotOpened, Opener};
 use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
+use super::called::{Around, Binding, By, Means, Scopes};
 use super::grammar::{
     Alone, Answer, BlockKind, CallNode, Callee, ClosureNode, DecideKind, Form, Grammar, Guard,
-    Leap, Link, ListCall, LoopEnd, OnAValue, Statement, TokenKind, WayNode, parts,
+    Leap, Link, ListCall, LoopEnd, OnAValue, Statement, TokenKind, WayNode, is_comment, parts,
 };
 use super::hand_over::{Signature, open};
 use super::tokens::Tokens;
@@ -30,9 +31,19 @@ impl Opener for RustOpener {
         if Content::of(bytes) != Content::Text {
             return Some(Err(NotOpened::NoSuchFunction));
         }
-        let opened = with_function(bytes, name.as_str(), |function| {
+        let opened = with_function(bytes, name.as_str(), |opened| {
+            let function = opened.function;
             let tokens = Tokens::of::<Rust>(function, bytes);
-            open(&Rust, &signature(function), &tokens)
+            let around = Around::of(
+                &Rust,
+                bytes,
+                opened.file,
+                function,
+                function,
+                &opened.functions,
+            );
+            let called = |by: &By| around.called(&Rust, bytes, by);
+            open(&Rust, &called, &signature(function), &tokens)
         })?;
         Some(match opened {
             None => Err(NotOpened::NotUnderstood),
@@ -130,6 +141,29 @@ const OVER_MANY: [&str; 46] = [
 struct Rust;
 
 impl Grammar for Rust {
+    fn by(&self, callee: &Callee) -> By {
+        let Callee::Free(path) = *callee else {
+            return By::Other;
+        };
+        if path.kind() == "identifier" {
+            return By::Name(path.byte_range());
+        }
+        let mut first = path;
+        loop {
+            let inner = match first.kind() {
+                "scoped_identifier" | "scoped_type_identifier" => first.child_by_field_name("path"),
+                "generic_type" => first.child_by_field_name("type"),
+                "identifier" | "type_identifier" => return By::Through(first.byte_range()),
+                "crate" => return By::Package,
+                _ => None,
+            };
+            match inner {
+                Some(inner) => first = inner,
+                None => return By::Other,
+            }
+        }
+    }
+
     fn form<'t>(&self, node: Node<'t>) -> Form<'t> {
         let field = |name| node.child_by_field_name(name);
         match node.kind() {
@@ -500,6 +534,164 @@ impl Grammar for Rust {
             _ => TokenKind::Other,
         }
     }
+}
+
+impl Scopes for Rust {
+    fn binds<'t>(&self, node: Node<'t>) -> Vec<Binding<'t>> {
+        let field = |name| node.child_by_field_name(name);
+        let other = |names: Vec<Node<'t>>| {
+            let names = names.into_iter();
+            names.map(|it| Binding::of(it, Means::Other)).collect()
+        };
+        match node.kind() {
+            "function_item" => {
+                let name = field("name").into_iter();
+                name.map(|it| Binding::of(it, Means::Function(node, 0)))
+                    .collect()
+            }
+            "foreign_mod_item" => {
+                let items = field("body").map(parts).unwrap_or_default().into_iter();
+                other(
+                    items
+                        .filter_map(|it| it.child_by_field_name("name"))
+                        .collect(),
+                )
+            }
+            "extern_crate_declaration" => {
+                other(field("alias").or(field("name")).into_iter().collect())
+            }
+            "use_declaration" => field("argument").map(imported).unwrap_or_default(),
+            "let_declaration" => {
+                let Some(pattern) = field("pattern") else {
+                    return vec![];
+                };
+                match field("value") {
+                    Some(value)
+                        if value.kind() == "closure_expression"
+                            && pattern.kind() == "identifier"
+                            && field("type").is_none() =>
+                    {
+                        vec![Binding::of(
+                            pattern,
+                            Means::Function(value, node.end_byte()),
+                        )]
+                    }
+                    _ => other(self.names_in(pattern)),
+                }
+            }
+            "let_condition" | "for_expression" => other(
+                field("pattern")
+                    .map(|it| self.names_in(it))
+                    .unwrap_or_default(),
+            ),
+            "match_pattern" => other(self.names_in(node)),
+            "const_item" | "static_item" | "struct_item" | "enum_item" | "union_item"
+            | "type_item" | "trait_item" | "mod_item" => other(field("name").into_iter().collect()),
+            _ => vec![],
+        }
+    }
+
+    fn binds_inside<'t>(&self, node: Node<'t>) -> Vec<Binding<'t>> {
+        let field = |name| node.child_by_field_name(name);
+        let types = field("type_parameters").map(parts).unwrap_or_default();
+        let types = types
+            .into_iter()
+            .filter_map(|it| it.child_by_field_name("name"));
+        let takes = field("parameters").filter(|_| self.is_function(node));
+        let takes = match takes {
+            Some(takes) if takes.kind() == "closure_parameters" => vec![takes],
+            Some(takes) => parts(takes),
+            None => vec![],
+        };
+        let takes = takes.into_iter().flat_map(|it| self.names_in(it));
+        types
+            .chain(takes)
+            .map(|it| Binding::of(it, Means::Other))
+            .collect()
+    }
+
+    fn is_scope(&self, node: Node) -> bool {
+        node.kind() == "block" || self.is_function(node)
+    }
+
+    fn is_function(&self, node: Node) -> bool {
+        matches!(node.kind(), "function_item" | "closure_expression")
+    }
+
+    fn has_members(&self, node: Node) -> bool {
+        node.kind() == "declaration_list"
+    }
+
+    fn is_passed_over(&self, node: Node) -> bool {
+        let kind = node.kind();
+        kind.ends_with("_type")
+            || matches!(kind, "type_arguments" | "macro_invocation" | "mod_item")
+    }
+
+    fn is_module(&self, node: Node) -> bool {
+        matches!(node.kind(), "source_file" | "mod_item")
+    }
+
+    fn declared<'t>(&self, statement: Node<'t>) -> Node<'t> {
+        statement
+    }
+
+    /// Other attributes may stand between it and what it is about.
+    fn is_condition(&self, node: Node, source: &[u8]) -> Option<bool> {
+        if is_comment(node) {
+            return None;
+        }
+        if node.kind() != "attribute_item" {
+            return Some(false);
+        }
+        let attribute = parts(node).pop();
+        let name = attribute.and_then(|it| it.child(0));
+        let name = name.and_then(|name| source.get(name.byte_range()));
+        (name == Some(b"cfg")).then_some(true)
+    }
+
+    /// Beyond ASCII two can be the same with other bytes.
+    fn is_plain(&self, name: &[u8]) -> bool {
+        name.is_ascii()
+    }
+
+    fn bare<'n>(&self, name: &'n [u8]) -> &'n [u8] {
+        name.strip_prefix(b"r#").unwrap_or(name)
+    }
+}
+
+/// The names that a `use` brings in.
+fn imported<'t>(argument: Node<'t>) -> Vec<Binding<'t>> {
+    let mut found = vec![];
+    // Each with the path before it, whose last name `self` stands for.
+    let mut waiting = vec![(argument, None::<Node<'t>>)];
+    while let Some((node, before)) = waiting.pop() {
+        let field = |name| node.child_by_field_name(name);
+        let name = match node.kind() {
+            "use_wildcard" => {
+                found.push(Binding {
+                    name: None,
+                    means: Means::Other,
+                });
+                None
+            }
+            "use_as_clause" => field("alias"),
+            "scoped_use_list" => {
+                waiting.extend(field("list").map(|list| (list, field("path"))));
+                None
+            }
+            "use_list" => {
+                waiting.extend(parts(node).into_iter().map(|it| (it, before)));
+                None
+            }
+            "scoped_identifier" => field("name"),
+            "self" => before.map(|it| it.child_by_field_name("name").unwrap_or(it)),
+            "identifier" => Some(node),
+            _ => None,
+        };
+        found.extend(name.map(|it| Binding::of(it, Means::Imported)));
+    }
+    found
 }
 
 /// What doesn't run with the Function: Types, patterns, attributes and items.

@@ -6,6 +6,7 @@ use std::ops::Range;
 use core_rules::inside::{Each, NotOpened, Symbol};
 use tree_sitter::Node;
 
+use super::called::By;
 use super::flow::{FlowAt, LaterAt, Origin};
 use super::grammar::{CallNode, Callee, Grammar, Leap, Link, ListCall, OnAValue};
 use super::steps::{Context, FoundWay, List, Name, Purpose, Rule, StepAt, Taker, Task};
@@ -14,6 +15,7 @@ use super::steps::{Context, FoundWay, List, Name, Purpose, Rule, StepAt, Taker, 
 #[derive(Clone)]
 pub(super) struct ChainCall {
     pub(super) name: CallName,
+    pub(super) by: By,
     /// The row and the bytes before it, where its name starts.
     pub(super) place: (usize, usize),
     /// Where its chain starts in the File.
@@ -32,7 +34,7 @@ pub(super) enum CallName {
 }
 
 impl ChainCall {
-    pub(super) fn of(call: &CallNode, chain: usize) -> Self {
+    pub(super) fn of<G: Grammar>(grammar: &G, call: &CallNode, chain: usize) -> Self {
         let (name, at) = match call.callee {
             Callee::Free(path) => (CallName::Path(path.byte_range()), path),
             Callee::Made { word, what } => {
@@ -44,6 +46,7 @@ impl ChainCall {
         let at = at.start_position();
         Self {
             name,
+            by: grammar.by(&call.callee),
             place: (at.row, at.column),
             chain,
             end: call.node.end_byte(),
@@ -398,7 +401,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 }
                 let closures = self.list();
                 chain.given = Some(Given {
-                    call: ChainCall::of(&call, chain.whole.start),
+                    call: ChainCall::of(self.grammar, &call, chain.whole.start),
                     sort,
                     bytes,
                     closures,

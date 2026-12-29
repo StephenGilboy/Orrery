@@ -11,6 +11,7 @@ use core_rules::inside::{
 use core_rules::model::{LineNumber, LineRange};
 use tree_sitter::Node;
 
+use super::called::By;
 use super::chain::{CallName, ChainCall};
 use super::flow::Finder;
 use super::grammar::Grammar;
@@ -37,9 +38,10 @@ pub(super) struct Signature<'t> {
     pub(super) body: Option<Node<'t>>,
 }
 
-/// Takes the Function apart.
+/// Takes the Function apart. `called` says where the code of a call is.
 pub(super) fn open<G: Grammar>(
     grammar: &G,
+    called: &dyn Fn(&By) -> Called,
     of: &Signature,
     tokens: &Tokens,
 ) -> Result<Inside, NotOpened> {
@@ -55,7 +57,7 @@ pub(super) fn open<G: Grammar>(
         tokens,
         texts: &texts,
     }
-    .parts(of, body, rule, &order, uses)
+    .parts(of, body, rule, &order, uses, called)
     .ok_or(NotOpened::NotUnderstood)?;
     let (first, last) = tokens.rows();
     let lines = lines(first, last).ok_or(NotOpened::NotUnderstood)?;
@@ -93,6 +95,7 @@ impl Writer<'_> {
         rule: Rule<G>,
         order: &[StepAt],
         uses: Vec<Uses>,
+        called: &dyn Fn(&By) -> Called,
     ) -> Option<InsideParts> {
         let written = |node: Node| self.tokens.written(&node.byte_range());
         let left_out = rule.left_out.iter().map(|call| self.call(call));
@@ -109,7 +112,7 @@ impl Writer<'_> {
             gives: of.gives.map(written),
             left_out,
             text: self.tokens.without_gaps(of.defaults.iter().chain([&body])),
-            steps: self.steps(rule, order, uses)?,
+            steps: self.steps(rule, order, uses, called)?,
         })
     }
 
@@ -121,6 +124,7 @@ impl Writer<'_> {
         mut rule: Rule<G>,
         order: &[StepAt],
         mut uses: Vec<Uses>,
+        called: &dyn Fn(&By) -> Called,
     ) -> Option<Vec<InnerStep>> {
         let mut done: Vec<Option<InnerStep>> = rule.steps.iter().map(|_| None).collect();
         let lists = take(&mut rule.lists);
@@ -151,8 +155,10 @@ impl Writer<'_> {
                 lines: lines(region.rows.0, region.rows.1)?,
                 may_leave: region.may_leave,
                 calls: calls.collect::<Option<_>>()?,
-                called: match (found.symbol, &found.calls[..]) {
-                    (Symbol::Cube, [_, ..]) => Some(Called::NotKnown),
+                called: match (found.symbol, &found.name, &found.calls[..]) {
+                    (Symbol::Cube, _, []) => None,
+                    (Symbol::Cube, Name::Calls(_), [call]) => Some(called(&call.by)),
+                    (Symbol::Cube, ..) => Some(Called::NotKnown),
                     _ => None,
                 },
                 uses: all,

@@ -4,8 +4,16 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
+use super::called::By;
+
 /// A language: what its nodes are, and its names for what a call does.
 pub(super) trait Grammar {
+    /// By what a call says what it calls. A language that doesn't tell knows of no call where that
+    /// leads.
+    fn by(&self, _callee: &Callee) -> By {
+        By::Other
+    }
+
     /// What a node is.
     fn form<'t>(&self, node: Node<'t>) -> Form<'t>;
 

@@ -1262,7 +1262,8 @@ impl<'t, G: Grammar> Rule<'t, G> {
             let mut is_entered = !matches!(self.grammar.form(node), Form::Nothing);
             match self.grammar.link(node).filter(|_| is_entered) {
                 Some(Link::Call(call)) => {
-                    self.left_out.push(ChainCall::of(&call, node.start_byte()));
+                    self.left_out
+                        .push(ChainCall::of(self.grammar, &call, node.start_byte()));
                 }
                 // What is around a value may be a Type that looks like a value (D-151).
                 Some(Link::Around { on, written_type }) => {
