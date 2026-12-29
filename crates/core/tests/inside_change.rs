@@ -1267,6 +1267,10 @@ fn a_moved_function_hides_a_change_if_its_code_differs_in_more_than_its_name() {
             [("old#2", "fn old() { 2 }"), ("new#3", "fn new() { 3 }")],
         ),
         (
+            "a method that is private now",
+            [("Shelf.old", "old() {}"), ("Shelf.#new", "#new() {}")],
+        ),
+        (
             "a number that was parted from its word",
             [
                 ("old", "fn old() { /* a1 */ }"),

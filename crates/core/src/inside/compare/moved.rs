@@ -15,6 +15,8 @@ pub struct Written<'a> {
 impl ComparedInside {
     /// Whether the two, one under its old name and one under its new one, differ in something that
     /// is not drawn. Ask it only if both could be taken apart: otherwise nobody knows (D-176).
+    /// It goes through both texts down to the Function, so it is for the one that is open and not
+    /// for all of a File.
     pub fn moved_hides_a_change(&self, base: Written<'_>, head: Written<'_>) -> bool {
         !self.draws_a_difference()
             && (self.something_else

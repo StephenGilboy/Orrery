@@ -22,6 +22,8 @@ This can say too much: for what else a formatter adds, such as a `;` in a Type; 
 
 It says nothing of three things where only the third rule looks, which is outside the bodies and the defaults, and in comments: other spaces within a text in quotes, a comma before a closing bracket, and a word that is the own name in both. Nor does it say anything of other spaces within the text of a page in TSX, which isn't in quotes. A browser shows the two alike by default.
 
+Two more go unsaid in bodies, because their own texts are the same as well: a line end that ends a statement, as in TypeScript's `return` with `g(a);` on the next line against `return g(a);`, and the last comma in the brackets of a macro, `v![a,]` against `v![a]`. And an attribute above the doc comment is no part of the Function (D-66).
+
 It is only asked if both could be taken apart. Otherwise nobody knows (D-176).
 
 *Why:* A changed Function must never look unchanged (D-121), so where the two can't both be had it says too much. What was measured: the rule finds 46 new Functions outside tests in the 250 commits of Polyphony up to 42634600. All 42 of D-183 are among them, and four methods of TypeScript that its rough script couldn't see. Each was read by hand, and `moved from` is right for all 46. None is a copy; in Files of tests there are two. Three of the 46 hide a change by the third rule, an `export` twice and a `pub(crate)`.
