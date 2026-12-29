@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use core_rules::inside::Opener;
 use core_rules::model::{CommitId, QualifiedName, RepoPath};
 use core_rules::world::{File, Function, Presence};
 use git::fixtures::{Fixture, FixtureFile, ObjectId};
@@ -20,7 +21,7 @@ use service::snapshot::{FileCount, SnapshotRun};
 
 use crate::missing::missing;
 use crate::opened::{Name, differences, differences_of_second};
-use crate::written::Written;
+use crate::written::{Shown, Written, WrittenInside};
 use crate::{end, run, snapshot_differences};
 
 /// A folder of the test's own, removed with it.
@@ -64,6 +65,15 @@ struct World {
 
 impl World {
     fn of(base: Files<'_>, head: Files<'_>) -> Self {
+        Self::made(base, head, |data| Service::new(data, || ()))
+    }
+
+    fn with(base: Files<'_>, head: Files<'_>, opener: impl Opener + Send + Sync + 'static) -> Self {
+        let make = |data| Service::with_opener(data, || (), opener);
+        Self::made(base, head, make)
+    }
+
+    fn made(base: Files<'_>, head: Files<'_>, make: impl FnOnce(DataFolder) -> Service) -> Self {
         let files = |files: Files<'_>| {
             let files = files.iter().map(|(at, text)| FixtureFile::file(at, *text));
             files.collect::<Vec<_>>()
@@ -72,7 +82,7 @@ impl World {
         let base = repository.commit(&[], "base", &files(base)).unwrap();
         let head = repository.commit(&[&base], "head", &files(head)).unwrap();
         let data = Folder::new();
-        let service = Service::new(DataFolder::at(&data.0).unwrap(), || ());
+        let service = make(DataFolder::at(&data.0).unwrap());
         service.open_repository(repository.folder()).unwrap();
         service.open_pull_request(&head).unwrap();
         Self {
@@ -424,6 +434,7 @@ mod how_it_ends {
                 number,
                 commit,
                 lines,
+                insides: &[],
             })
             .collect();
         run(&all, fixture.repository.folder(), &Folder::new().0)
@@ -439,6 +450,44 @@ mod how_it_ends {
         assert_eq!(run_with(&[WRONG, RIGHT]), failed(2));
         assert_eq!(run_with(&[RIGHT, WRONG]), failed(2));
         assert_eq!(run_with(&[WRONG, WRONG]), failed(3));
+    }
+
+    /// Each has its own Functions held against what is written of them.
+    #[test]
+    fn the_functions_of_each_pull_request_count_too() {
+        const PATH: &str = "loans.rs";
+        const fn of(name: &'static str, rows: &'static [&'static str]) -> WrittenInside {
+            WrittenInside {
+                path: PATH,
+                name,
+                shown: Shown::Floor,
+                rows,
+            }
+        }
+        const F: &[WrittenInside] = &[of("f", &["new: cube a [a]"])];
+        const G: &[WrittenInside] = &[of("g", &["new: cube b [b]"])];
+        let mut repository = Fixture::new().unwrap();
+        let mut commit = |parents: &[&CommitId], text: &str| {
+            let files = [FixtureFile::file(PATH, text)];
+            repository.commit(parents, text, &files).unwrap()
+        };
+        let f = "fn f() {\n    a();\n}\n";
+        let first = commit(&[], "");
+        let second = commit(&[&first], f);
+        let third = commit(&[&second], &format!("{f}fn g() {{\n    b();\n}}\n"));
+        let of = |number, commit: &CommitId, insides| Written {
+            number,
+            commit: commit.to_string().leak(),
+            lines: &[],
+            insides,
+        };
+        for (insides, wrong) in [([F, G], 1), ([F, F], 2), ([G, G], 2), ([G, F], 3)] {
+            let all = [of(1, &second, insides[0]), of(2, &third, insides[1])];
+            assert_eq!(
+                run(&all, repository.folder(), &Folder::new().0),
+                Err(format!("not as written: {wrong}"))
+            );
+        }
     }
 
     #[test]
