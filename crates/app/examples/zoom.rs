@@ -2,13 +2,14 @@
 //! takes.
 //!
 //! ```text
-//! zoom CHECKOUT COMMIT EMPTY_FOLDER walk|frames|told|moving|journey|window [THING [SIZE [MADE_UP]]]
+//! zoom CHECKOUT COMMIT EMPTY_FOLDER walk|frames|told|followed|moving|journey|window [THING [SIZE [MADE_UP]]]
 //! ```
 //!
 //! `walk` opens a window to go in and out by hand, with the way there above the map. It draws only
 //! when something changes, and moves at once for someone who asked macOS for less motion.
 //! `frames` draws without a window and leaves out what the graphics card and its driver do.
 //! `told` does the same for someone with a screen reader, who is told of all things on that floor.
+//! `followed` does it too, while a value is followed that every second step has nothing to do with.
 //! `moving` does it without one, while the camera goes from there to half as near and back, over
 //! and over, 60 frames each way.
 //! `journey` goes from the System into THING and out again as a click and Escape do, over and over,
@@ -33,7 +34,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use app::look;
-use app::zoom::{Camera, ReadInside, Zoom};
+use app::zoom::{Camera, Following, ReadInside, Zoom};
 use core_rules::inside::{
     CodeText, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideParts, Leaves, Sides,
     Source, Symbol, Way, compare, place_inside,
@@ -76,7 +77,7 @@ fn main() -> Result<(), String> {
         ),
         _ => return Err(missing(&["no more than a THING, a SIZE and a MADE_UP"])),
     };
-    let zoom = open(
+    let mut zoom = open(
         checkout,
         commit,
         data,
@@ -87,6 +88,10 @@ fn main() -> Result<(), String> {
     match how {
         "frames" => frames(zoom, &thing, None, false),
         "told" => frames(zoom, &thing, None, true),
+        "followed" => {
+            follow(&mut zoom);
+            frames(zoom, &thing, None, true);
+        }
         "moving" => frames(zoom, &thing, Some(size), false),
         "journey" if thing == BlockId::system() => {
             return Err(missing(&["a THING to go into"]));
@@ -94,7 +99,11 @@ fn main() -> Result<(), String> {
         "journey" => journey(zoom, &thing),
         "walk" => window(zoom, true)?,
         "window" => window(zoom, false)?,
-        _ => return Err(missing(&["walk, frames, told, moving, journey or window"])),
+        _ => {
+            return Err(missing(&[
+                "walk, frames, told, followed, moving, journey or window",
+            ]));
+        }
     }
     Ok(())
 }
@@ -102,7 +111,7 @@ fn main() -> Result<(), String> {
 /// All that is missing in one text, so that nobody finds it out one by one.
 fn missing(what: &[&str]) -> String {
     let what = what.join(", ");
-    let how = "walk|frames|told|moving|journey|window";
+    let how = "walk|frames|told|followed|moving|journey|window";
     format!("missing: {what}. Give CHECKOUT COMMIT EMPTY_FOLDER {how} [THING [SIZE [MADE_UP]]]")
 }
 
@@ -179,6 +188,21 @@ fn count(world: &World) -> String {
 
 fn is_function(thing: &BlockId) -> bool {
     thing.to_string().starts_with("function:")
+}
+
+/// Makes every second step of the Function faint.
+fn follow(zoom: &mut Zoom) {
+    let Some((function, _, opened)) = zoom.opened() else {
+        return;
+    };
+    let faint = match &*opened.function {
+        OpenedFunction::Whole(inside) | OpenedFunction::InPart { inside, .. } => {
+            let steps = inside.placed.steps.iter().step_by(2);
+            steps.map(|step| step.id.clone()).collect()
+        }
+        OpenedFunction::Refused(_) => BTreeSet::new(),
+    };
+    zoom.follow(Some(Following { function, faint }));
 }
 
 /// The first step on the floor of this Function if it has steps in it.
