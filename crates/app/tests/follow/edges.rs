@@ -32,6 +32,9 @@ fn place(walk: &Walk) -> String {
     format!("{floor}|{step}|{}", number.unwrap_or_default())
 }
 
+/// A walk, a floor, and what doesn't belong there.
+type Beside<'a> = (&'a Walk, &'a [u32], &'a [&'a [u32]]);
+
 /// On the floor you are on and on those around it, and in a decision on the bands of all ways.
 #[test]
 fn what_does_not_belong_is_known_on_every_floor_that_is_seen() {
@@ -51,7 +54,7 @@ fn what_does_not_belong_is_known_on_every_floor_that_is_seen() {
     let in_ways = ways.walk("a", Side::Head);
     let every = Walk::new(&opened.function, opened.presence, None, Side::Head);
     let every = every.unwrap();
-    let rows: [(&Walk, &[u32], &[&[u32]]); 5] = [
+    let rows: [Beside; 5] = [
         (&walk, &[], &[&[3]]),
         (&walk, &[2], &[&[2, 2], &[3]]),
         (&walk, &[2, 3], &[&[2, 2], &[3]]),
