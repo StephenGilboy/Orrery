@@ -334,6 +334,11 @@ fn at_another_width_the_line_at_the_top_stays() {
         assert!(now.0.abs_diff(top.0) <= 1, "{width}: {now:?} {top:?}");
         let texts = pane.texts();
         assert!(texts.iter().all(|(_, at)| at.max.x <= width), "{width}");
+        // Nor does a step lead away from there if its lines are in view.
+        pane.harness.set_size(vec2(600.0, PANE.y));
+        pane.lights(lines(now.0 + 1, now.0 + 1), &[]);
+        let after = pane.numbers()[0].0;
+        assert!(after.abs_diff(now.0) <= 1, "{width}: {after} {now:?}");
     }
 }
 
@@ -601,6 +606,19 @@ fn both_versions_have_their_rows_at_every_width() {
             assert_eq!(pane.told(), fresh.told());
         }
     }
+    // On another screen the letters have other widths.
+    for scale in [1.0, 1.13, 1.37, 2.0] {
+        let size = vec2(300.0, PANE.y);
+        let mut fresh = Pane::new(Arc::clone(&head), size);
+        for pane in [&mut pane, &mut fresh] {
+            pane.harness.set_size(size);
+            pane.harness.set_pixels_per_point(scale);
+            pane.shows(Arc::clone(&head));
+        }
+        fresh.harness.state_mut().code = Code::default();
+        fresh.harness.run();
+        assert_eq!(pane.drawn_code(), fresh.drawn_code(), "{scale}");
+    }
 }
 
 /// One line that is a File by itself. Its names are found on the rows in view.
@@ -728,8 +746,18 @@ fn a_new_text_is_laid_out_and_gone_through_anew() {
 fn names_across_the_edge_of_the_view_are_found_as_in_the_whole_line() {
     let words =
         "a.slug,..slug;slugs,$slug;_slug,ete\u{e9};slug#a,#slug;b$c,b_c;x..b_c;xslug,slug.slug;";
-    let names = ["slug", "ete\u{e9}", "b$c", "b_c", "#slug", "$slug", "_slug"];
-    let source = source(&format!("{}\n", words.repeat(12)), Side::Head, &[]);
+    let names = [
+        "the_name_at_the_end",
+        "slug",
+        "ete\u{e9}",
+        "b$c",
+        "b_c",
+        "#slug",
+        "$slug",
+        "_slug",
+    ];
+    let text = format!("{}the_name_at_the_end\n", words.repeat(12));
+    let source = source(&text, Side::Head, &[]);
     for width in [101.0, 108.0, 122.0, 136.0] {
         let boxes = |height: f32| {
             let mut pane = Pane::new(Arc::clone(&source), vec2(width, height));
