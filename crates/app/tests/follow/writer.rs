@@ -77,7 +77,7 @@ impl<'a> Writer<'a> {
     /// At a step that is no stop.
     pub fn beside(&self, step: &ComparedStep, value: &str) -> Vec<String> {
         let own = self.own(step).step;
-        let words = if own.ways.is_empty() {
+        let words = if own.ways.is_empty() && own.symbol != Symbol::Hexagon(Each::Loop) {
             "doesn't use"
         } else {
             "no step in it uses"

@@ -1,0 +1,261 @@
+//! What stands below the map while a value is followed: the card and the buttons to go on (D-184,
+//! D-190). Its height stays the same from stop to stop, so that the map keeps its size.
+
+use std::fmt::Debug;
+use std::hash::Hash;
+use std::sync::Arc;
+
+use egui::accesskit::{Live, Role};
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Color32, Galley, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
+
+use super::add_code;
+use super::card::{Card, Piece};
+use super::walk::{Main, Place, Walk};
+use crate::look;
+use crate::panels::draw::{self, Look, SMALL};
+use crate::panels::letters::{Letters, told};
+use crate::panels::scroll::Scroll;
+use crate::panels::words::grouped;
+
+/// How high it is where there is room.
+pub const HEIGHT: f32 = CARD + BUTTONS;
+/// The least it needs: the card scrolls in what is left of it.
+pub const LEAST: f32 = 80.0 + BUTTONS;
+const CARD: f32 = 118.0;
+const BUTTONS: f32 = 44.0;
+
+/// What is free around all of it, between two buttons, and between two rows of the card.
+const AROUND: Vec2 = vec2(14.0, 10.0);
+const GAP: f32 = 8.0;
+const ROWS: f32 = 3.0;
+/// How large the letters are.
+const SIZE: f32 = 13.0;
+
+/// What was pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Pressed {
+    /// The main button, whatever it says.
+    Main,
+    /// To the stop before this one.
+    Back,
+    /// To the floor around.
+    BackOut,
+    /// Into the step that the card is about.
+    Into,
+}
+
+/// The card and the buttons, and how far the card is scrolled.
+pub struct Below {
+    names: Letters,
+    scroll: Scroll,
+    /// The card that was drawn last, and where that was. A long Function takes a while to look
+    /// through for one, so that isn't done in each frame.
+    card: Card,
+    at: Option<Place>,
+}
+
+impl Default for Below {
+    fn default() -> Self {
+        Self {
+            names: Letters::new(look::code(SIZE)),
+            scroll: Scroll::default(),
+            card: Card::default(),
+            at: None,
+        }
+    }
+}
+
+impl Below {
+    /// Draws both in all the room that there is.
+    pub fn show(&mut self, ui: &mut Ui, walk: &Walk) -> Option<Pressed> {
+        if !self.at.as_ref().is_some_and(|place| walk.is_at(place)) {
+            self.at = Some(walk.place());
+            self.card = Card::of(walk);
+            self.scroll.back_to_top();
+        }
+        let all = ui.max_rect();
+        ui.set_clip_rect(all.intersect(ui.clip_rect()));
+        ui.painter().rect_filled(all, 0, look::PANE);
+        draw::set_up(ui);
+        let line = all.max.y - BUTTONS;
+        let row = all.with_min_y(line).shrink2(AROUND);
+        let number = walk.number();
+        let number = number.map(|(at, all)| format!("{} of {}", grouped(at), grouped(all)));
+        let number = number.map(|it| draw::plain(&it, look::text(SIZE), look::SECONDARY_TEXT));
+        let number = number.map(|job| ui.painter().layout_job(job));
+        let buttons = buttons(ui, walk);
+        let wide = buttons.iter().map(|button| button.width + GAP).sum::<f32>();
+        let beside = number
+            .as_ref()
+            .filter(|it| it.size().x + wide <= row.width());
+        let above = number.as_ref().filter(|_| beside.is_none());
+        let into = self.card(ui, all.with_max_y(line), above.cloned());
+        ui.painter()
+            .hline(all.x_range(), all.min.y, (1.0, look::SECONDARY_TEXT));
+        ui.painter().hline(all.x_range(), line, (1.0, look::CODE));
+        if let Some(number) = beside {
+            let at = pos2(row.min.x, row.center().y - number.size().y / 2.0);
+            ui.painter().galley(at, Arc::clone(number), look::TEXT);
+        }
+        let mut pressed = into.then_some(Pressed::Into);
+        let mut left = row.max.x - wide + GAP;
+        for button in buttons {
+            let place = Rect::from_min_size(pos2(left, row.min.y), vec2(button.width, SMALL));
+            // The place keeps its focus whatever it says now.
+            let mut ui = part_of(ui, place, button.presses);
+            let response = draw::small_button(&mut ui, button.name, button.look);
+            let does = button.look != Look::Dim && draw::is_pressed(&ui, &response);
+            pressed = pressed.or(does.then_some(button.presses));
+            left += button.width + GAP;
+        }
+        pressed
+    }
+
+    /// Whether the button into the step was pressed. It stands below what scrolls, so that it is
+    /// always seen. The number stands at the top if it has no room beside the other buttons.
+    fn card(&mut self, ui: &mut Ui, room: Rect, number: Option<Arc<Galley>>) -> bool {
+        let mut inner = room.shrink2(vec2(AROUND.x, 0.0));
+        inner.max.y -= ROWS;
+        let into = self.card.into.as_ref().map(|into| {
+            let place = inner.with_min_y(inner.max.y - SMALL);
+            inner.max.y = place.min.y - ROWS;
+            (place, way_in(ui, into, place.width()))
+        });
+        let Self {
+            names,
+            scroll,
+            card,
+            ..
+        } = self;
+        let mut text = part_of(ui, inner, "card");
+        scroll.area(&mut text, "card").show(&mut text, |ui| {
+            ui.add_space(AROUND.y);
+            if let Some(number) = number {
+                // The words of the card have it for a reader.
+                let (at, _) = ui.allocate_exact_size(number.size(), Sense::hover());
+                ui.painter().galley(at.min, number, look::TEXT);
+            }
+            words(ui, names, card);
+        });
+        into.is_some_and(|(place, name)| {
+            let mut ui = part_of(ui, place, Pressed::Into);
+            let button = draw::small_button(&mut ui, &name, Look::Other);
+            draw::is_pressed(&ui, &button)
+        })
+    }
+}
+
+/// One of the buttons to go on.
+struct Button {
+    presses: Pressed,
+    name: &'static str,
+    look: Look,
+    width: f32,
+}
+
+/// Those that there are here, from left to right.
+fn buttons(ui: &Ui, walk: &Walk) -> Vec<Button> {
+    let (main, does) = walk.main();
+    let name = match main {
+        Main::Next => "Next",
+        Main::FromTheStart => "From the start",
+        Main::BackOut => BACK_OUT,
+    };
+    let out = (walk.floor().is_some() && main != Main::BackOut).then_some(BACK_OUT);
+    let dim = |does, look| if does { look } else { Look::Dim };
+    let out = out.map(|out| (Pressed::BackOut, out, Look::Other));
+    let back = (Pressed::Back, "Back", dim(walk.can_go_back(), Look::Other));
+    let main = (Pressed::Main, name, dim(does, Look::Main));
+    let all = [back].into_iter().chain(out).chain([main]);
+    all.map(|(presses, name, look)| Button {
+        presses,
+        name,
+        look,
+        width: draw::small_width(ui, name),
+    })
+    .collect()
+}
+
+const BACK_OUT: &str = "Back out";
+
+/// Writes the title and the rows. For a reader all of it is one text, said when you get there.
+fn words(ui: &mut Ui, names: &mut Letters, card: &Card) {
+    let mut jobs = vec![];
+    if let [kind, name, became @ ..] = &card.title[..] {
+        let mut job = LayoutJob::default();
+        add(ui, names, &mut job, kind, look::SECONDARY_TEXT);
+        add(ui, names, &mut job, name, look::TEXT);
+        for became in became {
+            add(ui, names, &mut job, became, look::MAIN_BUTTON);
+        }
+        jobs.push(job);
+    }
+    for row in &card.rows {
+        let mut job = LayoutJob::default();
+        if !row.label.is_empty() {
+            let label = format!("{} ", row.label);
+            let format = TextFormat::simple(look::semibold(SIZE), look::SECONDARY_TEXT);
+            job.append(&label, 0.0, format);
+        }
+        for piece in &row.pieces {
+            add(ui, names, &mut job, piece, look::TEXT);
+        }
+        jobs.push(job);
+    }
+    let width = ui.available_width();
+    let galleys: Vec<_> = jobs
+        .into_iter()
+        .map(|mut job| {
+            job.wrap.max_width = width;
+            ui.painter().layout_job(job)
+        })
+        .collect();
+    let rows = galleys.iter().map(|galley| galley.size().y + ROWS);
+    let high = (rows.sum::<f32>() - ROWS).max(0.0);
+    let (room, response) = ui.allocate_exact_size(vec2(width, high), Sense::hover());
+    let mut at = room.min;
+    for galley in galleys {
+        let next = at + vec2(0.0, galley.size().y + ROWS);
+        ui.painter().galley(at, galley, look::TEXT);
+        at = next;
+    }
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, card.told()));
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_live(Live::Polite);
+    });
+}
+
+/// Adds a piece in its own font.
+fn add(ui: &Ui, names: &mut Letters, job: &mut LayoutJob, piece: &Piece, color: Color32) {
+    match piece {
+        Piece::Text(words) => {
+            job.append(words, 0.0, TextFormat::simple(look::text(SIZE), color));
+        }
+        Piece::Code(name) => {
+            add_code(ui, names, job, name, color);
+        }
+    }
+}
+
+/// The name of the button into the step. The end of a long name is cut, so that it fits.
+fn way_in(ui: &Ui, into: &[Piece], room: f32) -> String {
+    let words = into.iter().map(|piece| match piece {
+        Piece::Code(name) => told(name),
+        Piece::Text(words) => words.clone().into_owned(),
+    });
+    let whole: String = words.collect();
+    if draw::small_width(ui, &whole) <= room {
+        return whole;
+    }
+    let ends: Vec<_> = whole.char_indices().map(|(at, _)| at).collect();
+    let cut = |end: usize| format!("{}…", &whole[..end]);
+    let fit = ends.partition_point(|end| draw::small_width(ui, &cut(*end)) <= room);
+    cut(ends[fit.saturating_sub(1)])
+}
+
+/// A place with an id of its own, so that what has the focus in it keeps that.
+fn part_of(ui: &mut Ui, place: Rect, name: impl Hash + Debug) -> Ui {
+    let id = ui.unique_id().with(name);
+    ui.new_child(UiBuilder::new().scope_id(id).max_rect(place))
+}

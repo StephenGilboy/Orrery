@@ -225,6 +225,8 @@ fn beside_the_way_a_decision_speaks_of_its_steps() {
   = no
 3 map other <- gone
   4 cube g
+5 loop each <- gone
+  6 cube g
 ";
     let opened = Opened::new(function("a, gone", rows));
     let mut walk = opened.walk("a", Side::Head);
@@ -239,6 +241,9 @@ fn beside_the_way_a_decision_speaks_of_its_steps() {
     walk.is_clicked(&at(&[3]));
     let map = ["map step `other`, new", "doesn't use `a`"];
     is(&written(&Card::of(&walk)), &map);
+    walk.is_clicked(&at(&[4]));
+    let each = ["loop `each`, new", "no step in it uses `a`"];
+    is(&written(&Card::of(&walk)), &each);
 }
 
 /// `panic!` never comes back, and Orrery doesn't know that, so it never says that a way goes on.

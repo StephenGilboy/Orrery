@@ -7,7 +7,7 @@ Where a value isn't used, the card of D-184 and D-190 says so of the steps, and 
 | `Nothing after this uses slug by name.` | `No step after this uses slug by name.` |
 | `Nothing in this version uses gate.` | `No step in this version uses gate.` |
 | `Nothing in here uses slug.` | `No step in here uses slug.` |
-| `doesn't use slug`, at a decision that you clicked | `no step in it uses slug` |
+| `doesn't use slug`, at a decision or a loop that you clicked | `no step in it uses slug` |
 
 At any other step that you clicked `doesn't use slug` stays.
 
