@@ -48,6 +48,12 @@ pub(super) trait Grammar {
         vec![]
     }
 
+    /// The pairs of a pattern and a list, if the pattern takes apart what several calls give that
+    /// run side by side, one for each place (D-197).
+    fn side_by_side<'t>(&self, _pattern: Node<'t>, _value: Node<'t>) -> Option<SideBySide<'t>> {
+        None
+    }
+
     /// Whether an assignment is a value like any other: what is on its left runs first, others can
     /// use what it gives, and in a condition it is a part of that.
     fn is_assignment_a_value(&self) -> bool {
@@ -258,6 +264,23 @@ pub(super) enum Alone {
     Closure,
     /// That of a Function of its own, which doesn't run here.
     Function,
+}
+
+/// A list whose entries run side by side, and a pattern that takes apart what they give.
+pub(super) struct SideBySide<'t> {
+    /// The name that says so, unless the Function binds it to something else.
+    pub(super) by: Node<'t>,
+    pub(super) list: Node<'t>,
+    pub(super) pairs: Vec<Pair<'t>>,
+}
+
+/// One place in both.
+#[derive(Clone, Copy)]
+pub(super) struct Pair<'t> {
+    /// None at a gap in the list.
+    pub(super) entry: Option<Node<'t>>,
+    /// What gets the value, without its default. None at a gap in the pattern.
+    pub(super) target: Option<Node<'t>>,
 }
 
 /// How the ways of a decision follow each other.

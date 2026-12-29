@@ -20,3 +20,5 @@ For both languages; what only Rust has is marked.
 **Amended by D-178** (2026-12-28), for TypeScript only: its scopes, what gives no line there, assignments in conditions, and `for`, `switch` and `try`.
 
 **Amended by D-180** (2026-12-28): a step also says which of the values it uses are named only in closures given to it.
+
+**Amended by D-197** (2026-12-29), for TypeScript only: the same names, in 4, and the cube of an assignment that gives them, in 7.
