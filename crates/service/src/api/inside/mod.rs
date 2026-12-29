@@ -242,6 +242,8 @@ impl OpenedFunction {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use core_rules::inside::{InnerStep, InputNumber, InsideParts, Source, Way};
     use core_rules::model::LineRange;
 
@@ -263,6 +265,7 @@ mod tests {
                 text: text.clone(),
                 lines,
                 may_leave: None,
+                only_in_closures: BTreeSet::new(),
                 calls: vec![],
                 uses: above.chain([input]).collect(),
                 ways: vec![],

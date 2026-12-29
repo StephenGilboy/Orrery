@@ -42,6 +42,7 @@ impl From<InsideError> for NotOpened {
             | InsideError::DiamondWithoutWays { .. }
             | InsideError::NumberOutOfOrder { .. }
             | InsideError::UsesWhatIsNotAbove { .. }
+            | InsideError::NotUsedInAClosure { .. }
             | InsideError::OutsideFunction { .. }
             | InsideError::CallTwice { .. } => Self::NotUnderstood,
         }

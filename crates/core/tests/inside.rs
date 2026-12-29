@@ -293,6 +293,10 @@ fn a_refusal_names_the_first_line_of_a_step_on_many_lines_and_says_what_is_wrong
         uses: [used].into(),
         ..long(1)
     };
+    let in_a_closure = InnerStep {
+        only_in_closures: [input(1)].into(),
+        ..long(1)
+    };
     for (step, words) in [
         (nameless, "a name, an answer or a Type on line 20 is empty"),
         (with_a_way, "the step on line 20 has ways and is no diamond"),
@@ -305,6 +309,10 @@ fn a_refusal_names_the_first_line_of_a_step_on_many_lines_and_says_what_is_wrong
         (
             using(input(5)),
             "the step on line 20 uses input 5, which is not above it",
+        ),
+        (
+            in_a_closure,
+            "the step on line 20 has input 1 in a closure and doesn't use it",
         ),
     ] {
         assert_eq!(refused(vec![step]).to_string(), words);
@@ -436,6 +444,32 @@ fn one_wrong_source_among_right_ones_is_refused_wherever_it_stands() {
         let line = line(20);
         let error = InsideError::UsesWhatIsNotAbove { line, used };
         assert_eq!(refused(vec![cube(1), wrong]), error);
+    }
+}
+
+#[test]
+fn what_only_a_closure_of_a_step_names_is_a_part_of_what_the_step_uses() {
+    let own = [input(1), from_step(1)];
+    for only in [vec![], vec![input(1)], vec![from_step(1)], own.to_vec()] {
+        let step = InnerStep {
+            uses: own.into(),
+            only_in_closures: only.iter().copied().collect(),
+            ..cube(2)
+        };
+        let inside = made(parts(vec![cube(1), step.clone()])).unwrap();
+        assert_eq!(inside.in_order().last(), Some(&step));
+    }
+    for used in [input(2), input(3), from_step(9)] {
+        let wrong = |number| InnerStep {
+            uses: [input(1)].into(),
+            only_in_closures: [input(1), used].into(),
+            ..cube(number)
+        };
+        for (at, steps) in everywhere(wrong) {
+            let line = line(at);
+            let error = InsideError::NotUsedInAClosure { line, used };
+            assert_eq!(made(parts(steps)), Err(error));
+        }
     }
 }
 
@@ -825,6 +859,13 @@ fn a_function_that_is_too_large_says_so_and_a_mistake_of_an_indexer_is_not_under
         ),
         (
             InsideError::UsesWhatIsNotAbove {
+                line,
+                used: from_step(1),
+            },
+            NotOpened::NotUnderstood,
+        ),
+        (
+            InsideError::NotUsedInAClosure {
                 line,
                 used: from_step(1),
             },

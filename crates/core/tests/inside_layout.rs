@@ -1201,6 +1201,7 @@ fn moved(steps: &mut [InnerStep], by: u32, inputs: usize) {
             Source::Step(step) => Some(from_step(step.get() + by)),
         });
         step.uses = uses.collect();
+        step.only_in_closures = [].into();
         step.calls = vec![];
         moved(&mut step.inside, by, inputs);
         for way in &mut step.ways {
@@ -1585,6 +1586,7 @@ proptest! {
         let mut waiting: Vec<&mut InnerStep> = head.steps.iter_mut().collect();
         while let Some(step) = waiting.pop() {
             step.uses.retain(|_| drops.next().unwrap());
+            step.only_in_closures.retain(|source| step.uses.contains(source));
             waiting.extend(&mut step.inside);
             waiting.extend(step.ways.iter_mut().flat_map(|way| &mut way.steps));
         }

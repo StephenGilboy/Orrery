@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use core_rules::inside::{Line, Use};
+use core_rules::inside::{Giver, Line, Use};
 use core_rules::map::BlockId;
 
 use super::OpenedFunction;
@@ -20,10 +20,11 @@ const OF_A_BYTE: u64 = 100;
 
 /// What it may take for each step in a Commit beside that. The most found was about 1,800, for
 /// conditions within conditions that all differ.
-const OF_A_STEP: u64 = 2_000;
+const OF_A_STEP: u64 = 2_050;
 
-/// What it takes for each line of what is used: one in the list, and one on the floor.
-const OF_A_USE: u64 = (size_of::<Use>() + size_of::<Line>()) as u64;
+/// What it takes for each line of what is used: one in the list, one on the floor, and in each
+/// Commit one more in the step if only its closures name it.
+const OF_A_USE: u64 = (size_of::<Use>() + size_of::<Line>() + 2 * size_of::<Giver>()) as u64;
 
 /// What an answer is made of, for an estimate of the memory it takes. Each is for both Commits
 /// together.
@@ -128,12 +129,12 @@ mod tests {
     }
 
     #[test]
-    fn a_size_weighs_100_a_byte_2000_a_step_and_36_a_line_of_use() {
+    fn a_size_weighs_100_a_byte_2050_a_step_and_52_a_line_of_use() {
         let size = |bytes, steps, uses| Size { bytes, steps, uses };
         assert_eq!(size(1, 0, 0).weight(), 100);
-        assert_eq!(size(0, 1, 0).weight(), 2_000);
-        assert_eq!(size(0, 0, 1).weight(), 36);
-        assert_eq!(size(100, 10, 3).weight(), 30_108);
+        assert_eq!(size(0, 1, 0).weight(), 2_050);
+        assert_eq!(size(0, 0, 1).weight(), 52);
+        assert_eq!(size(100, 10, 3).weight(), 30_656);
         assert_eq!(size(usize::MAX, 1, 1).weight(), u64::MAX);
     }
 

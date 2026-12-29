@@ -37,6 +37,7 @@ pub fn step(number: u32, symbol: Symbol, name: &str, line: u32) -> InnerStep {
         text: text(name),
         lines: lines(line, line),
         may_leave: None,
+        only_in_closures: BTreeSet::new(),
         calls: vec![],
         uses: BTreeSet::new(),
         ways: vec![],
@@ -172,6 +173,7 @@ pub fn claims_for_routed() -> InsideParts {
                 chain(476, "collect", &filter, "collect ( )"),
             ],
             uses: [ctx, spec].into(),
+            only_in_closures: [spec].into(),
             inside: vec![InnerStep {
                 text: motif.clone(),
                 calls: vec![chain(474, "motif", &motif, "motif ( )")],
@@ -251,7 +253,8 @@ struct Draft {
     bound: bool,
     may_leave: Option<Leaves>,
     calls: usize,
-    uses: Vec<Index>,
+    /// And whether only its closures name it.
+    uses: Vec<(Index, bool)>,
     ways: Vec<(&'static str, Option<Leaves>, Vec<Draft>)>,
     inside: Vec<Draft>,
 }
@@ -292,16 +295,19 @@ impl Counted {
                 Some(step) => from_step(step as u32 + 1),
             }
         };
-        let uses = match above {
-            0 => BTreeSet::new(),
-            _ => draft.uses.iter().map(source).collect(),
-        };
+        let (mut uses, mut only_in_closures) = (BTreeSet::new(), BTreeSet::new());
+        if above > 0 {
+            uses.extend(draft.uses.iter().map(|(index, _)| source(index)));
+            let only = draft.uses.iter().filter(|(_, is_only)| *is_only);
+            only_in_closures.extend(only.map(|(index, _)| source(index)));
+        }
         InnerStep {
             text: text(draft.text),
             bound_to: draft.bound.then(|| text("x")),
             may_leave: draft.may_leave,
             calls: (0..draft.calls).map(|_| self.call(number, "f")).collect(),
             uses,
+            only_in_closures,
             inside: self.all(draft.inside),
             ways: draft
                 .ways
@@ -346,7 +352,7 @@ fn draft(steps: BoxedStrategy<Vec<Draft>>) -> impl Strategy<Value = Draft> {
     let what = (symbols, names.clone(), names, any::<bool>(), may_leave);
     let answers = prop::sample::select(vec!["yes", "no", "Some(x)"]);
     let ways = vec((answers, any_leaves(), steps.clone()), 1..4);
-    let uses = vec(any::<Index>(), 0..3);
+    let uses = vec(any::<(Index, bool)>(), 0..3);
     (what, 0..3_usize, uses, ways, steps).prop_map(
         |((symbol, name, text, bound, may_leave), calls, uses, ways, inside)| Draft {
             symbol,

@@ -57,11 +57,11 @@ fn check_step(step: &InnerStep, expected: u32, inputs: usize) -> Result<(), Insi
         Source::Input(input) => input.get() as usize <= inputs,
         Source::Step(other) => *other < step.number,
     };
-    match step.uses.iter().find(|source| !is_above(source)) {
-        Some(source) => Err(InsideError::UsesWhatIsNotAbove {
-            line,
-            used: *source,
-        }),
+    if let Some(&used) = step.uses.iter().find(|source| !is_above(source)) {
+        return Err(InsideError::UsesWhatIsNotAbove { line, used });
+    }
+    match step.only_in_closures.difference(&step.uses).next() {
+        Some(&used) => Err(InsideError::NotUsedInAClosure { line, used }),
         None => Ok(()),
     }
 }

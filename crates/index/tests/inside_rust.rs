@@ -2362,6 +2362,7 @@ mod in_a_condition {
             ("f(x?);", vec![Some(Call)]),
             ("f(|| x?);", vec![Some(Callback)]),
             ("f(async { x? });", vec![Some(Callback)]),
+            ("f(gen { x?; });", vec![Some(Callback)]),
             ("f(|| || x?);", vec![Some(Callback)]),
             ("f(x?, || x?);", vec![Some(Call)]),
             ("f(|| x?, x?);", vec![Some(Call)]),
@@ -2413,6 +2414,28 @@ mod what_a_step_uses {
         };
         let line = |step: &&InnerStep| {
             let line = format!("{}: {}", step.name, joined(step.uses.iter().map(name)));
+            line.trim_end().to_owned()
+        };
+        steps.iter().map(line).collect()
+    }
+
+    /// The same, with what only the closures of a step name in brackets (D-180).
+    fn marked(inside: &Inside) -> Vec<String> {
+        let steps: Vec<_> = inside.in_order().collect();
+        let name = |source: &Source| match source {
+            Source::Input(input) => &inside.takes()[input.get() as usize - 1].name,
+            Source::Step(step) => &steps[step.get() as usize - 1].name,
+        };
+        let line = |step: &&InnerStep| {
+            let used =
+                step.uses
+                    .iter()
+                    .map(|source| match step.only_in_closures.contains(source) {
+                        true => format!("({})", name(source)),
+                        false => name(source).to_string(),
+                    });
+            let used: Vec<_> = used.collect();
+            let line = format!("{}: {}", step.name, used.join(", "));
             line.trim_end().to_owned()
         };
         steps.iter().map(line).collect()
@@ -2626,6 +2649,123 @@ mod what_a_step_uses {
             &["g: b", "closure: a, g", "f: a", "h: closure"],
         );
         check("f(async move { g(a).await });", &["g: a", "f: g"]);
+    }
+
+    #[test]
+    fn a_step_says_what_only_its_closures_name() {
+        let check = |body: &str, expected: &[&str]| {
+            let source = format!("fn t(self, a: A, b: B, c: C, xs: X) {{\n{body}\n}}");
+            assert_eq!(marked(&open(source, "t").unwrap()), expected, "{body}");
+        };
+        check(
+            "xs.iter().map(|x| g(x, a));",
+            &["map: (a), xs", "g: a, map"],
+        );
+        check(
+            "pick(b, |x| g(x, a, b));",
+            &["pick: (a), b", "g: a, b, pick"],
+        );
+        // What a closure hands back is named in it too, and so is all that belongs to no step.
+        check("f(|| { g(a); b });", &["f: (a), (b)", "g: a"]);
+        check("f(c, async { g(a); b });", &["g: a", "f: b, c"]);
+        // Without a step in the closures there is none that asks.
+        check("f(a, |x| x.go(b).c);", &["f: a, (b)", "go: b, f"]);
+        check("f(a, |x| x[b]);", &["f: a, b"]);
+        // One closure in another, and each step has its own.
+        check(
+            "f(a, |x| g(b, |y| h(y, c)));",
+            &["f: a, (b), (c)", "g: b, (c)", "h: c, g"],
+        );
+        check(
+            "f(|x| g(a, |y| h(a))); p(a);",
+            &["f: (a)", "g: a", "h: a", "p: a"],
+        );
+        check(
+            "f(|x| g(x, a)); p(b, |y| h(y));",
+            &["f: (a)", "g: a, f", "p: b", "h: p"],
+        );
+        // Two closures in one chain are given to the one step.
+        check(
+            "f(|x| g(x, a)).then(|y| h(y, b)).on(c);",
+            &[
+                "f · then · on: (a), (b), c",
+                "g: a, f · then · on",
+                "h: b, f · then · on",
+            ],
+        );
+        // One that has a name is read where it is written, and again where that is given on.
+        check(
+            "let k = |x| g(x, a); f(k, |y| h(y, b));",
+            &[
+                "closure: (a)",
+                "g: a, closure",
+                "f: (b), closure",
+                "h: b, f",
+            ],
+        );
+        check(
+            "let k = |x| x[a]; f(k, |y| h(y, a, b));",
+            &["f: a, (b)", "h: a, b, f"],
+        );
+        // What it was read from before, by another name.
+        check(
+            "let n = (a, b); f(n, |x| g(x, b, c));",
+            &["f: a, b, (c)", "g: b, c, f"],
+        );
+        check(
+            "let n = p(a); f(b, |x| g(x, n));",
+            &["p: a", "f: b, (p)", "g: p, f"],
+        );
+    }
+
+    #[test]
+    fn a_decision_and_a_loop_say_it_of_the_closures_in_what_they_ask() {
+        let check = |body: &str, expected: &[&str]| {
+            let source = format!("fn t(self, a: A, b: B, c: C, xs: X) {{\n{body}\n}}");
+            assert_eq!(marked(&open(source, "t").unwrap()), expected, "{body}");
+        };
+        check(
+            "match a.and_then(|x| g(x, b)) { S(y) => h(y), _ => p(c) }",
+            &[
+                "a.and_then(|x| g(x, b)): a, (b)",
+                "g: b, a.and_then(|x| g(x, b))",
+                "h: a.and_then(|x| g(x, b))",
+                "p: c",
+            ],
+        );
+        check(
+            "while let S(y) = a.next(|x| g(x, b)) { h(y, c); }",
+            &[
+                "while let S(y) = a.next(|x| g(x, b)): a, (b)",
+                "g: b, while let S(y) = a.next(|x| g(x, b))",
+                "h: c, while let S(y) = a.next(|x| g(x, b))",
+            ],
+        );
+        // What stands on a way or in the body is no closure's.
+        check("if a { g(b) }", &["a: a", "g: b"]);
+        check(
+            "for x in a { g(x, b); }",
+            &["for x in a: a", "g: b, for x in a"],
+        );
+        // A list call in the condition is a step of its own, and its closure is its own.
+        check(
+            "if let S(x) = a && x.iter().any(|y| g(y, b)) { h(c); }",
+            &[
+                "any: a, (b)",
+                "g: b, any",
+                "let S(x) = a && x.iter().any(|y| g(y, b)): a, any",
+                "h: c",
+            ],
+        );
+        check(
+            "if xs.iter().any(|x| g(x, a)) { h(b); }",
+            &[
+                "any: (a), xs",
+                "g: a, any",
+                "xs.iter().any(|x| g(x, a)): any",
+                "h: b",
+            ],
+        );
     }
 
     #[test]
@@ -3571,6 +3711,8 @@ mod what_a_step_uses {
             /// The steps with a closure around.
             closures: Vec<usize>,
             used: BTreeMap<String, Sources>,
+            /// The same without what only its closures read.
+            itself: BTreeMap<String, Sources>,
             /// With what the code goes on somewhere else.
             leaps: BTreeMap<(How, usize), States>,
             /// Whether every loop around is in its first round. What a step uses is what it uses
@@ -3595,8 +3737,10 @@ mod what_a_step_uses {
                     return;
                 }
                 if let Some(step) = step {
-                    let used = self.used.entry(step.to_string()).or_default();
-                    used.extend(sources.iter().cloned());
+                    for used in [&mut self.used, &mut self.itself] {
+                        let used = used.entry(step.to_string()).or_default();
+                        used.extend(sources.iter().cloned());
+                    }
                 }
                 for closure in &self.closures {
                     // Those in it have higher numbers.
@@ -3840,6 +3984,30 @@ mod what_a_step_uses {
             lines.filter(|(step, _)| !step.is_empty()).collect()
         }
 
+        /// What of that only its closures name, as each step says it and as the run has it. One
+        /// without a step inside says nothing (D-180).
+        fn only_in_closures(inside: &Inside, run: &Run) -> [BTreeMap<String, Sources>; 2] {
+            let steps: Vec<_> = inside.in_order().collect();
+            let name = |source: &Source| match source {
+                Source::Input(input) => inside.takes()[input.get() as usize - 1].name.to_string(),
+                Source::Step(step) => number(steps[step.get() as usize - 1]),
+            };
+            let (mut said, mut expected) = (BTreeMap::new(), BTreeMap::new());
+            for step in steps.iter().filter(|step| !number(step).is_empty()) {
+                let own = number(step);
+                let only = match step.inside.is_empty() {
+                    true => Sources::new(),
+                    false => &run.used[&own] - &run.itself[&own],
+                };
+                said.insert(
+                    own.clone(),
+                    step.only_in_closures.iter().map(name).collect(),
+                );
+                expected.insert(own, only);
+            }
+            [said, expected]
+        }
+
         #[test]
         fn each_step_uses_what_it_can_read_in_any_run_and_says_what_it_leaves() {
             let config = ProptestConfig {
@@ -3847,6 +4015,7 @@ mod what_a_step_uses {
                 ..ProptestConfig::with_cases(2_000)
             };
             let fit = std::cell::Cell::new(0);
+            let closures = std::cell::Cell::new(0);
             let check = |mut body: Vec<Does>| {
                 let mut writer = Writer::default();
                 writer.all(&mut body, "");
@@ -3863,12 +4032,18 @@ mod what_a_step_uses {
                 prop_assert_eq!(as_opened(&opened), expected, "{}", source);
                 if !run.is_unfit {
                     fit.set(fit.get() + 1);
-                    prop_assert_eq!(used(&opened), run.used, "{}", source);
+                    prop_assert_eq!(&used(&opened), &run.used, "{}", source);
+                    let [said, expected] = only_in_closures(&opened, &run);
+                    closures.set(
+                        closures.get() + expected.values().filter(|it| !it.is_empty()).count(),
+                    );
+                    prop_assert_eq!(said, expected, "{}", source);
                 }
                 Ok(())
             };
             TestRunner::new(config).run(&body(), check).unwrap();
             assert!(fit.get() > 500, "{}", fit.get());
+            assert!(closures.get() > 100, "{}", closures.get());
         }
     }
 }
@@ -4540,6 +4715,32 @@ mod security {
         assert_eq!(lines_of_use(&both(100, 1)), Ok(3));
         assert_eq!(lines_of_use(&both(1, 800)), Ok(802));
         assert_eq!(lines_of_use(&both(100, 800)), Err(NotOpened::TooMuchUsed));
+    }
+
+    /// To find what only its closures name, a step is searched a second time (D-180). That counts as
+    /// moves, and what it finds is no line of use.
+    #[test]
+    fn given_steps_with_a_step_in_a_closure_when_opened_then_the_second_search_counts_its_moves() {
+        let of = |count: usize, steps: usize, closure: &str| {
+            let names = names(count);
+            let takes = names.replace(',', ":T,");
+            let steps = format!("g(t, {closure});").repeat(steps);
+            format!("fn f({takes}) {{ let t = ({names}); {steps} }}")
+        };
+        assert_eq!(lines_of_use(&of(1_000, 100, "|x| x.b")), Ok(100_000));
+        assert_eq!(lines_of_use(&of(999, 100, "|x| h(x)")), Ok(100_000));
+        // One value by so many names that to look for it twice is too much.
+        let names = names(8_000);
+        let of = |closure: &str| {
+            let steps = format!("g(t, {closure});").repeat(800);
+            format!(
+                "fn f(x: T) {{ let ({names}) = x; 'a: {{ ({names}) = x; }} let t = ({names}); \
+                 {steps} }}"
+            )
+        };
+        // The assignment is a step too.
+        assert_eq!(lines_of_use(&of("|x| x.b")), Ok(801));
+        assert_eq!(lines_of_use(&of("|x| h(x)")), Err(NotOpened::TooMuchUsed));
     }
 
     /// The grammar nests such a condition though it shows it flat.

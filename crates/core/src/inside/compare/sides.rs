@@ -112,6 +112,15 @@ impl<T> Compared<T> {
         &self.sides
     }
 
+    /// What each has, to complete it.
+    pub(super) fn sides_mut(&mut self) -> [Option<&mut T>; 2] {
+        match &mut self.sides {
+            Sides::Base(base) => [Some(base), None],
+            Sides::Head(head) => [None, Some(head)],
+            Sides::Both { base, head } => [Some(base), Some(head)],
+        }
+    }
+
     pub(super) fn map<U>(self, other: impl FnMut(T) -> U) -> Compared<U> {
         Compared {
             change: self.change,

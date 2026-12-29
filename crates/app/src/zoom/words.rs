@@ -155,7 +155,7 @@ pub(super) fn band(band: &Band, side: Side) -> (String, Option<Also>) {
                 (Some(words), _) if is_new => changed(format!("now {words}")),
                 (None, Some(words)) => changed(format!("no longer {words}")),
                 (Some(words), _) => says(words),
-                (None, None) if band.parts.is_empty() => says("empty"),
+                (None, None) if band.parts.is_empty() => says("no steps"),
                 (None, None) => None,
             };
             (start(&answer.shown()), more)
