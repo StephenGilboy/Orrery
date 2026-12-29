@@ -7,6 +7,7 @@ mod call;
 mod check;
 mod compare;
 mod error;
+mod follow;
 mod number;
 mod opener;
 mod order;
@@ -23,6 +24,7 @@ pub use compare::{
     StepInCommit, Use, compare,
 };
 pub use error::InsideError;
+pub use follow::Followed;
 pub use number::{InnerNumber, InputNumber, ListedInput, ListedStep, Source};
 pub use opener::{NotOpened, Opener};
 pub use place::{
