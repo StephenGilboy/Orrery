@@ -31,4 +31,4 @@ It adds to D-184.
 
 *Way back:* One module in the Core. Without it the lines alone are lit.
 
-**Amended by D-197** (2026-12-29): the steps in `const [a, b] = await Promise.all([one(slug), two(n)])` have their names now, so `a` is lit at `one` and at `use(a)`, in “Not lit”, 6. The rest of 6 stays.
+**Amended by D-197** (2026-12-29): the steps in `const [a, b] = await Promise.all([one(slug), two(n)])` have their names now, in “Not lit”, 6. So `a` is lit at `use(a)`, and at `one` if it stands on the lines of that step. In a list with a line for each call the pattern stands further up, and there the card alone says `Gives a`. The rest of 6 stays.

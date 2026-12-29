@@ -3,6 +3,7 @@ id: IDX-0009
 context: index
 epic: IDX
 title: Names taken from Promise.all stand at their steps
+status: done
 type: domain
 wave: 26
 branch: story/IDX-0009-names-taken-from-promise-all
