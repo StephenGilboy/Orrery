@@ -1255,6 +1255,28 @@ mod for_a_reader {
         assert_eq!(window.is_open("file src/a.rs"), Some(true));
     }
 
+    /// Whoever can't see the list knows of what is left out too.
+    #[test]
+    fn a_reader_hears_how_many_are_not_there() {
+        let file = |name: &str, functions: usize| {
+            let its: String = (0..functions)
+                .map(|at| format!("function Added 1 0 {name}{at}\n"))
+                .collect();
+            format!("file 1 code added 1 0 {name}.rs\n{its}")
+        };
+        let mut text = "package both (root) (root)\n".to_owned();
+        text += &file("a", 501);
+        text += &["b", "c", "d", "e"].map(|name| file(name, 500)).concat();
+        let window = window(&text, 1);
+        let told: Vec<_> = window
+            .harness
+            .query_all_by_role(Role::Label)
+            .filter_map(|node| node.value())
+            .filter(|value| value.contains("more"))
+            .collect();
+        assert_eq!(told, ["1 more function", "507 more are not shown"]);
+    }
+
     /// Or it would be an opening of yours, which stays when another Step comes.
     #[test]
     fn asked_to_open_what_is_open_it_does_nothing() {
