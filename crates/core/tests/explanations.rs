@@ -406,6 +406,23 @@ mod its_step {
             assert_eq!(name_to_repeat(&text(&name(99))), name(99));
             assert_eq!(name_to_repeat(&text(&name(101))), name(100));
         }
+        // Nobody sees a space at the end, so one that the cut leaves there is no part of it.
+        let words = format!("{} b", "a".repeat(99));
+        assert_eq!(name_to_repeat(&text(&words)), "a".repeat(99));
+        let before = format!(" {}", "a".repeat(100));
+        assert_eq!(name_to_repeat(&text(&before)), &before[..100]);
+        assert_eq!(name_to_repeat(&text(" a ")), " a ", "nothing is cut");
+        for (given, is_taken) in [
+            ("a".repeat(99), true),
+            (format!("{} ", "a".repeat(99)), false),
+        ] {
+            let of_step = inside(vec![step(1, Symbol::Cube, &words, 1)]);
+            let taken = hand_in(of_steps(vec![line_for(1, &given)]), of_step);
+            assert_eq!(taken.is_ok(), is_taken, "{given:?}");
+            let takes = Inside::new(generated_lines(), plain(&[&words])).unwrap();
+            let taken = hand_in(of_inputs(vec![holds(1, &given)]), takes);
+            assert_eq!(taken.is_ok(), is_taken, "{given:?}");
+        }
     }
 
     fn ways(leaves: Vec<Option<Leaves>>) -> InnerStep {

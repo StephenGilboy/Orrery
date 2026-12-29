@@ -12,7 +12,7 @@ Every field is always written: `null` for what a step or a writer doesn't have, 
 
 | At one | It is refused if, in this order |
 | --- | --- |
-| A line | its number is there already; `line`, `ends` or `holds` is empty by D-82 or too long; what `calls` names can't be a Function; the version has no step of this number; the first 100 characters of the step's name are others; `ends` stands at a step without a way that ends the call; `holds` stands at one whose value has no name; `calls` stands at one that calls nothing, or where Orrery knows the Function, or names one that the version lacks |
+| A line | its number is there already; `line`, `ends` or `holds` is empty by D-82 or too long; what `calls` names can't be a Function; the version has no step of this number; the first 100 characters of the step's name, without white space where they are cut, are others; `ends` stands at a step without a way that ends the call; `holds` stands at one whose value has no name; `calls` stands at one that calls nothing, or where Orrery knows the Function, or names one that the version lacks |
 | An input | the same, as far as an input has it |
 | A Function of the route | it can't be one; it is the explained one; it is in the route already; the version lacks it; it isn't the first, and its name stands in the text of none before it |
 
