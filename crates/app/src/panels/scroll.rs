@@ -55,6 +55,16 @@ impl Scroll {
         }
     }
 
+    /// The same from where it goes next, in a pane that is this high now.
+    pub(crate) fn bring(&mut self, top: f32, end: f32, height: f32) {
+        let at = self.at();
+        if top < at {
+            self.next = Some(top);
+        } else if end > at + height {
+            self.next = Some((end - height).min(top));
+        }
+    }
+
     /// Goes to where this is at the top, or as near to it as the pane scrolls.
     pub(crate) fn go_to(&mut self, top: f32) {
         self.next = Some(top.clamp(0.0, self.end));
