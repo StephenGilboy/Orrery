@@ -11,8 +11,8 @@ use tree_sitter::Node;
 use super::chain::{Chain, ChainCall};
 use super::flow::{FlowAt, Flows, LaterAt, Origin};
 use super::grammar::{
-    Answer, BlockKind, ClosureNode, DecideKind, Form, Grammar, Guard, Leap, Link, LoopEnd,
-    Statement, WayNode, parts,
+    Answer, BlockKind, ClosureNode, DecideKind, Form, Grammar, Guard, Leap, Link, LoopEnd, Pair,
+    SideBySide, Statement, WayNode, parts,
 };
 use super::hand_over::Signature;
 use super::names::{Around, Bound, Names};
@@ -24,6 +24,19 @@ pub(super) type List = usize;
 
 /// A step, by its place in [`Rule::steps`].
 pub(super) type StepAt = usize;
+
+/// An entry of a list that a pattern takes apart, by its place in [`Rule::entries`].
+type EntryAt = usize;
+
+/// One of them, with what gets its value (D-197).
+#[derive(Clone, Copy)]
+struct Entry<'t> {
+    pair: Pair<'t>,
+    /// The step that gives its value, once it was read.
+    step: Option<StepAt>,
+    /// What it was read from.
+    from: FlowAt,
+}
 
 /// What a value is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -165,6 +178,15 @@ pub(super) enum Task<'t> {
     Indexes(Node<'t>, Context),
     /// The last value gets this name.
     Bind(Node<'t>),
+    /// This entry was read.
+    EndEntry(EntryAt),
+    /// A list was read that a pattern takes apart, or what it is in. From here on the names in the
+    /// pattern lead to this if a step gives the whole, and otherwise each to its own entry.
+    TakeApart {
+        pattern: Node<'t>,
+        entries: Range<EntryAt>,
+        from: FlowAt,
+    },
     /// A scope starts, and these patterns bind names in it that lead to this.
     OpenScope(Vec<Node<'t>>, FlowAt),
     /// The names in these patterns are known ahead in the innermost scope.
@@ -207,6 +229,8 @@ pub(super) enum Task<'t> {
         from: FlowAt,
         /// What else the left side was read from, if it was read already.
         beside: Option<FlowAt>,
+        /// If the left side takes a list apart.
+        entries: Option<Range<EntryAt>>,
         context: Context,
     },
     /// The body of a closure was read, which is given to this step. The names in it go into this
@@ -246,6 +270,10 @@ pub(super) struct Rule<'t, G> {
     written_to: HashSet<usize>,
     /// What a name leads to that has no value yet, or none that is known.
     nothing: FlowAt,
+    /// The entries of all lists that are taken apart, one list after the other.
+    entries: Vec<Entry<'t>>,
+    /// Those of each such list that is still to be read, by its node.
+    lists_apart: HashMap<usize, Range<EntryAt>>,
 }
 
 /// What was found in a Function. Its first list has the steps of its first level, and its first
@@ -276,6 +304,8 @@ pub(super) fn steps<'t, G: Grammar>(
         given_behind: HashMap::new(),
         written_to: HashSet::new(),
         nothing,
+        entries: vec![],
+        lists_apart: HashMap::new(),
     };
     for (number, (pattern, _)) in (1..).zip(&of.takes) {
         let input = InputNumber::new(number).map(Origin::Input);
@@ -325,6 +355,20 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     self.steps[step].bound_to.push(pattern.byte_range());
                 }
             }
+            Task::EndEntry(entry) => self.entries[entry].step = self.value.take(),
+            Task::TakeApart {
+                pattern,
+                entries,
+                from,
+            } => {
+                if self.value.is_some() {
+                    self.in_order([Task::Bind(pattern), Task::Name(pattern, from)]);
+                    return Ok(());
+                }
+                for (target, from) in self.name_apart(entries) {
+                    self.assign(self.grammar.assigned(target), from);
+                }
+            }
             Task::OpenScope(patterns, to) => {
                 self.names.open_scope();
                 patterns.into_iter().for_each(|it| self.bind(it, to));
@@ -367,8 +411,21 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 binds,
                 from,
                 beside,
+                entries,
                 context,
             } => {
+                let mut names = self.grammar.assigned(left);
+                let mut from = vec![from];
+                if let Some(entries) = entries.filter(|_| self.value.is_none()) {
+                    // The cube is only for the rest.
+                    let rest = self.name_apart(entries);
+                    if rest.is_empty() {
+                        return Ok(());
+                    }
+                    let targets = rest.iter().map(|(target, _)| *target);
+                    names = targets.flat_map(|it| self.grammar.assigned(it)).collect();
+                    from = rest.into_iter().map(|(_, from)| from).collect();
+                }
                 let is_value = self.grammar.is_assignment_a_value();
                 if !is_value {
                     self.tasks.push(Task::GivenBy(None));
@@ -387,7 +444,9 @@ impl<'t, G: Grammar> Rule<'t, G> {
                         let region = self.region(text);
                         let step = self.step(Symbol::Cube, name, region, context)?;
                         let uses = self.steps[step].uses;
-                        self.flows.add(uses, Origin::Flow(from));
+                        for from in from {
+                            self.flows.add(uses, Origin::Flow(from));
+                        }
                         if let Some(beside) = beside {
                             self.flows.add(uses, Origin::Flow(beside));
                         }
@@ -397,7 +456,6 @@ impl<'t, G: Grammar> Rule<'t, G> {
                         step
                     }
                 };
-                let names = self.grammar.assigned(left);
                 let gives = self.flows.flow_of(Origin::Step(gives));
                 self.tasks.push(Task::Give(names, gives));
                 if !is_value {
@@ -463,7 +521,10 @@ impl<'t, G: Grammar> Rule<'t, G> {
                 self.value = None;
                 self.apart(node);
             }
-            Form::Parts => self.read_parts(parts(node), context, false),
+            Form::Parts => match self.lists_apart.remove(&node.id()) {
+                Some(entries) => self.read_entries(entries, context),
+                None => self.read_parts(parts(node), context, false),
+            },
             Form::Try {
                 body,
                 catch,
@@ -511,9 +572,12 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     Some(holder) => self.flows.flow_of(Origin::Held(holder, from)),
                     None => from,
                 };
+                let entries = value
+                    .filter(|_| holder.is_none())
+                    .and_then(|value| self.entries(pattern, value));
                 self.tasks.push(Task::GivenBy(None));
                 // A `let x;` that was known ahead says nothing new.
-                if value.is_some() || !self.grammar.is_known_ahead() {
+                if entries.is_none() && (value.is_some() || !self.grammar.is_known_ahead()) {
                     self.tasks.push(Task::Name(pattern, gives));
                 }
                 if let Some(way) = otherwise {
@@ -531,7 +595,14 @@ impl<'t, G: Grammar> Rule<'t, G> {
                             context
                         }
                         None => {
-                            self.tasks.push(Task::Bind(pattern));
+                            self.tasks.push(match entries {
+                                Some(entries) => Task::TakeApart {
+                                    pattern,
+                                    entries,
+                                    from,
+                                },
+                                None => Task::Bind(pattern),
+                            });
                             context.alone(Purpose::Value)
                         }
                     };
@@ -587,6 +658,9 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     text.start = left.end_byte();
                     context = context.inside(Purpose::Unused, self.steps[step].ways[0].steps);
                 }
+                let entries = right
+                    .filter(|_| context.purpose == Purpose::Statement)
+                    .and_then(|right| self.entries(left, right));
                 let from = self.flows.flow();
                 let is_value = self.grammar.is_assignment_a_value();
                 let beside = when.is_none().then(|| self.flows.flow());
@@ -608,6 +682,7 @@ impl<'t, G: Grammar> Rule<'t, G> {
                     binds,
                     from,
                     beside,
+                    entries,
                     context,
                 });
                 if let Some(right) = right {
@@ -946,6 +1021,63 @@ impl<'t, G: Grammar> Rule<'t, G> {
             may_stop.into_iter().flatten().chain([read])
         });
         self.in_order(read);
+    }
+
+    /// The entries of the list that this pattern takes apart, if it takes one apart whose entries
+    /// run side by side. They are read once it comes to that list.
+    fn entries(&mut self, pattern: Node<'t>, value: Node<'t>) -> Option<Range<EntryAt>> {
+        let SideBySide { by, list, pairs } = self.grammar.side_by_side(pattern, value)?;
+        let by = self.tokens.bytes(&by.byte_range());
+        if self.names.bound(by).is_some() {
+            return None;
+        }
+        let start = self.entries.len();
+        for pair in pairs {
+            let from = self.flows.flow();
+            let step = None;
+            self.entries.push(Entry { pair, step, from });
+        }
+        let entries = start..self.entries.len();
+        self.lists_apart.insert(list.id(), entries.clone());
+        Some(entries)
+    }
+
+    /// Reads a list that is taken apart. Each entry is noted for itself, and all of them for what
+    /// the list is given to.
+    fn read_entries(&mut self, entries: Range<EntryAt>, context: Context) {
+        self.tasks.push(Task::GivenBy(None));
+        let mut tasks = vec![];
+        for at in entries {
+            let Entry { pair, from, .. } = self.entries[at];
+            self.flow_into(context.flow, Origin::Flow(from));
+            if let Some(entry) = pair.entry {
+                let context = Context {
+                    purpose: Purpose::Part,
+                    ..context.into(from)
+                };
+                tasks.extend([Task::Read(entry, entry, context), Task::EndEntry(at)]);
+            }
+        }
+        self.in_order(tasks);
+    }
+
+    /// Each step that gives the value of an entry is bound to what gets it, and the names there lead
+    /// to it from here on. What gets the value of any other entry comes back, with what that was
+    /// read from.
+    fn name_apart(&mut self, entries: Range<EntryAt>) -> Vec<(Node<'t>, FlowAt)> {
+        let mut rest = vec![];
+        for at in entries {
+            let Entry { pair, step, from } = self.entries[at];
+            match (pair.target, step) {
+                (Some(target), Some(step)) => {
+                    self.steps[step].bound_to.push(target.byte_range());
+                    self.assign(self.grammar.assigned(target), from);
+                }
+                (Some(target), None) => rest.push((target, from)),
+                (None, _) => {}
+            }
+        }
+        rest
     }
 
     /// These come next, the first one first.

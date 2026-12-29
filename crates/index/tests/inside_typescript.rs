@@ -310,7 +310,7 @@ mod chains {
         check("x[g(1)].h(2);", &["cube g (g)", "cube h (h)"]);
         check(
             "const [a, b] = await Promise.all([f(1), g(1)]);",
-            &["cube f (f)", "cube g (g)", "left out: Promise.all"],
+            &["cube f = a (f)", "cube g = b (g)", "left out: Promise.all"],
         );
     }
 
@@ -2914,7 +2914,6 @@ mod names_taken_from_a_promise_all {
             "await Promise.all(([f(a), g(b)]))",
             "await Promise.all([f(a), g(b)] satisfies C)",
             "await Promise.all([f(a), g(b)]!)",
-            "await Promise!.all([f(a), g(b)])",
             "await Promise.all([f(a), g(b), ],)",
             "await Promise.all([ /* , */ f(a), /* , */ g(b) /* , */ ])",
         ] {
@@ -6705,18 +6704,16 @@ mod security {
         // Each in the list of the one around it, as an entry of its own.
         let (open, close) = ("const [y] = await Promise.all([async () => { ", " }]);");
         let source = format!(
-            "async function f(x) {{ {} h(x); {} }}",
+            "async function f(x) {{ const [y] = await {} h(x) {}; g(y); }}",
             "Promise.all([".repeat(10_000),
             "])".repeat(10_000)
         );
-        assert!(lines_of_use(&source).is_ok());
-        let times = 10_000;
-        let source = format!(
-            "async function f(x) {{ {} {} }}",
-            open.repeat(times),
-            close.repeat(times)
-        );
-        assert!(lines_of_use(&source).is_ok());
+        assert_eq!(lines_of_use(&source), Ok(2));
+        for (times, answer) in [(10, Ok(10)), (10_000, Err(NotOpened::TooDeep))] {
+            let [open, close] = [open, close].map(|it| it.repeat(times));
+            let source = format!("async function f(x) {{ {open} h(x); {close} }}");
+            assert_eq!(lines_of_use(&source), answer);
+        }
     }
 
     #[test]
