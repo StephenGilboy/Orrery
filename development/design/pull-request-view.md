@@ -117,7 +117,7 @@ The cubes, pages and blocks of the map, their floors and a grey pin have the col
 
 ## The code of a whole Function (D-184)
 
-It isn't in the window yet: APP-0034 puts it beside the map while you follow a value.
+It stands in the place of the diff while you follow a value.
 
 - Above the code, on the colour of a tile and 46 high, the Function's name in 13 and its path below. One that is too long loses its start.
 - A line looks as in the diff: its number, its sign, and its text in rows of 18 that end at a blank. An added or removed one has the diff's tint and colour, any other one the colour of the pane.
@@ -126,6 +126,29 @@ It isn't in the window yet: APP-0034 puts it beside the map while you follow a v
 - The code moves by itself only when you go to another step or to the other version, and then as little as brings the first lit line into view, and the others if there is room. At another width the line at the top stays.
 - `Tab` leads to it, a reader calls it `Code of publishing`, and the keys of the diff scroll it. A line that is lit is told with `, of this step` at its end.
 - Without code it says `This function isn't in the version before.`, or `after`, or `The code of this function can't be read.`, and is called `Code`.
+
+## Following a value through a Function (D-184, D-190)
+
+On the map of a Function whose steps are known, from top to bottom: the row with the way to where you are, what goes in, the map, the card, and a row of buttons.
+
+- `What goes in` with a button for each input, its name and its Type, in two rows at most. The others are in a list behind `4 more`. `Every step` ends the row. The picked one is filled with `#4B3596`, and pressing it again ends following.
+- Until one is picked, the words for one thing and the keys stand below the map as always, and below them the main button, such as `Follow slug`, or `Go through every step`.
+- Then the card has their place, 118 high, or down to 80 so that the map keeps 160. It names the step, what it uses of the value and where that comes from, what it gives, and for a decision what each way does. What doesn't fit scrolls, with the wheel, or with Up, Down, Page Up and Page Down while one of its buttons has the focus. `Go into it: 3 steps with slug` has a row of its own at its end.
+- Below it `4 of 13` at the left, and `Back`, in a step `Back out`, and the main button at the right: `Next`, at the end `From the start`, or in a step `Back out`.
+- Beside it the code of the whole Function takes the place of the diff with its bar. When following ends the diff is back as it was.
+
+On the map the steps that have nothing to do with the value are faint, at 0.22, with the arrows and lines that lead to them, and so are their names, which are placed last. The stop you are at is the selected part: it has the white line, its whole name, and the lines of what it uses. The map goes to it only if it isn't in view.
+
+| While a value is followed | |
+| --- | --- |
+| Click a step | Goes to that stop, or selects a step that is none |
+| Click it again, or Return | Goes into it, if it has steps in it |
+| `N` and `P`, on the map and its buttons | The next stop and the one before |
+| `B`, or `Before` and `After` | The same step in the other version, or the last stop before it, and by the second press back |
+| Escape | Goes out of a step to the stop you came from, and out of the Function, which ends following |
+| Space | Nothing |
+
+A reader hears each stop once: `5 of 13, decision next.value.status.unchanged, can end here`, and then the card.
 
 ## The bar
 
@@ -229,7 +252,7 @@ Arrows, `#7F9CC2`, lead on the floor from each step to the next one, and from th
 
 A step that both versions have gets a pin without a number if something changed further in, or if it is the same and what it uses changed. The pin is there in both versions and looks like the one of the Function: filled, a ring, or grey.
 
-**Below each part stands its name**, in the letters of code, 13 high or as low as 10. Its rows are at most 1.42 times as wide as the part, and up to four. They end where a word does, which in code is also before a capital and behind a bracket. On one more row, in `#A9BBD1`, stands what the value of a step is bound to, or the Type of what goes in. Without room for both the name stands alone, then its start with `…`, then nothing. On the map it is cut to 200 characters. The selected part has its whole name on a dark ground, such as `scopes = filter`, and so has the one that the pointer rests on, each up to 1,000 characters.
+**Below each part stands its name**, in the letters of code, 13 high or as low as 10. Its rows are at most 1.42 times as wide as the part, and up to four. They end where a word does, which in code is also before a capital and behind a bracket. On one more row, in `#A9BBD1`, stands what the value of a step is bound to, or the Type of what goes in. Without room for both the name stands alone, then its start with `…`, then nothing. The name of what goes in or comes out then stands on its sheet, in dark letters (D-196). On the map it is cut to 200 characters. The selected part has its whole name on a dark ground, such as `scopes = filter`, and so has the one that the pointer rests on, each up to 1,000 characters.
 
 **Going into a step** with steps in it (D-177) is like going into a File. Its floor has the colour of its top, darkened, with an orange edge if the step itself changed, and the steps on it look as those on the Function's floor do. What stands beside it gets paler as it opens. Names of parts are there from 26 points of width on, and of those that changed from 16 on.
 

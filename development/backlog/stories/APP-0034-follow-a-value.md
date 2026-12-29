@@ -15,7 +15,7 @@ paths:
   - "crates/core/tests/insides/tree.rs"
   - "development/design/**"
 depends_on: [CORE-0021, APP-0023, SVC-0017, APP-0037]
-decisions: [D-94, D-95, D-138, D-150, D-158, D-174, D-175, D-176, D-177, D-184, D-189, D-190, D-193, D-194, D-195]
+decisions: [D-94, D-95, D-138, D-150, D-158, D-174, D-175, D-176, D-177, D-184, D-189, D-190, D-193, D-194, D-195, D-196]
 blocked_by_oq: []
 acceptance:
   - "On publishing of a built Pull request like #710 the inputs stand above the map with their Types, Follow slug is the main button, as the first with a plain Type, and 13 presses of Next go through the stops of CORE-0021 in order, each with the card of D-184; Back goes the same way back, and the last has From the start and says that no step after it uses slug by name"
