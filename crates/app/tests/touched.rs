@@ -2,6 +2,8 @@
 
 #![cfg(test)]
 
+#[path = "touched/list.rs"]
+mod list;
 #[path = "touched/made.rs"]
 mod made;
 #[path = "touched/rows.rs"]
