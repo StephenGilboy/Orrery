@@ -20,8 +20,8 @@ acceptance:
   - "For the id that a Function has on the map the answer has its text in each Commit that has it, from its doc comment to its last line, and the lines that only this Commit has: in the head those that a Hunk adds, in the base those that one removes"
   - "In a renamed File the base has its old path, a Function that only one Commit has comes with that one, and a Function in a File without a change has no changed lines"
   - "An id that no Function has, and a Pull request that isn't open, are refused as opening a Function refuses them"
-  - "For a stop of a value the Core gives the names that count, those of what the step uses of the value and the one it gives, also out of a pattern such as { slug, version: v }, and where they stand as whole names in a line; x.slug isn't slug, and ..slug is"
-  - "A window can name the type of a stop, and each of the 22 plain Types and &'_ str has a row in the test of the first value"
+  - "For a stop of a value the Core gives the names that count, those of what the step uses of the value and the one it gives, also out of a pattern such as { slug, version: v }, and where they stand as whole names in a line; x.slug isn't slug, and ..slug is; what a loop, a list call or a way hands inward has no name there (FU-0181)"
+  - "With what the service exports alone a window gets from an id on the map to the lit names of a stop, and each of the 22 plain Types and &'_ str has a row in the test of the first value"
 tasks:
   - "The changed lines of a Function"
   - "Both Commits in one answer"
