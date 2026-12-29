@@ -13,8 +13,8 @@ use core_rules::walk::{
     FunctionExplanation, InputDraft, StepDraft, name_to_repeat,
 };
 use insides::{
-    CLAIMS_FOR_ROUTED, FIRST, any_inside, any_leaves, claims_for_routed, generated_lines, lines,
-    step, text,
+    CLAIMS_FOR_ROUTED, FIRST, any_inside, any_leaves, claims_for_routed, from_step,
+    generated_lines, input, lines, step, text,
 };
 use proptest::prelude::*;
 
@@ -705,6 +705,7 @@ mod version {
         };
         let taken = FunctionExplanation::new(full(), "Claude", &of).unwrap();
         assert_eq!((taken.side(), taken.function()), (Side::Base, &function));
+        assert!(taken.fits(&of));
     }
 
     #[test]
@@ -798,6 +799,248 @@ mod version {
     }
 }
 
+mod read_again {
+    use super::*;
+
+    fn fits(taken: &FunctionExplanation, inside: InsideParts) -> bool {
+        let count = CLAIMS_FOR_ROUTED.lines().count() as u32;
+        let inside = Inside::new(lines(FIRST, FIRST + count - 1), inside).unwrap();
+        taken.fits(&only_head(&claims(), &compare(Sides::Head(inside))))
+    }
+
+    #[test]
+    fn it_fits_the_same_steps() {
+        let taken = hand_in(full(), routed()).unwrap();
+        assert!(fits(&taken, claims_for_routed()));
+    }
+
+    #[test]
+    fn it_does_not_fit_steps_with_other_numbers() {
+        let taken = hand_in(of_steps(vec![line(5)]), routed()).unwrap();
+        let mut one_less = claims_for_routed();
+        let filter = &mut one_less.steps[1];
+        filter.inside.clear();
+        filter.only_in_closures.clear();
+        one_less.steps[2].number = step(4, Symbol::Cube, "", 1).number;
+        one_less.steps[3].number = step(5, Symbol::Cube, "", 1).number;
+        one_less.steps[3].uses = [input(1), from_step(4)].into();
+        assert!(!fits(&taken, one_less.clone()));
+        let before = hand_in(of_steps(vec![line(1), line(3)]), routed()).unwrap();
+        assert!(fits(&before, one_less));
+    }
+
+    #[test]
+    fn it_does_not_fit_if_one_thing_has_lost_its_place() {
+        let taken = hand_in(full(), routed()).unwrap();
+        let changes: [fn(&mut InsideParts); 6] = [
+            |parts| parts.steps[0].name = text("!allows"),
+            |parts| parts.steps[1].inside[0].name = text("motif"),
+            |parts| parts.steps[0].ways[0].leaves = Some(Leaves::Callback),
+            |parts| parts.steps[2].bound_to = None,
+            |parts| parts.takes[2].name = text("then"),
+            |parts| parts.takes.swap(0, 1),
+        ];
+        for (at, change) in changes.into_iter().enumerate() {
+            let mut parts = claims_for_routed();
+            change(&mut parts);
+            assert!(!fits(&taken, parts), "{at}");
+        }
+        // Nothing is said about these.
+        let others: [fn(&mut InsideParts); 3] = [
+            |parts| parts.steps[3].name = text("another"),
+            |parts| parts.steps[1].bound_to = None,
+            |parts| parts.takes[1].name = text("another"),
+        ];
+        for change in others {
+            let mut parts = claims_for_routed();
+            change(&mut parts);
+            assert!(fits(&taken, parts));
+        }
+    }
+
+    #[test]
+    fn it_does_not_fit_another_function_or_version() {
+        let taken = hand_in(full(), routed()).unwrap();
+        let (own, head) = (claims(), compare(Sides::Head(routed())));
+        for other in [
+            id("src/calls.rs", "claims"),
+            id("src/other.rs", "claims_for_routed"),
+        ] {
+            assert!(!taken.fits(&only_head(&other, &head)));
+        }
+        let base = compare(Sides::Base(routed()));
+        let of_base = Explained {
+            function: Sides::Base(&own),
+            inside: &base,
+        };
+        assert!(!taken.fits(&of_base));
+        let old = FunctionExplanation::new(full(), "Claude", &of_base).unwrap();
+        let both = compare(Sides::Both {
+            base: routed(),
+            head: routed(),
+        });
+        let of_both = Explained {
+            function: Sides::Both {
+                base: &own,
+                head: &own,
+            },
+            inside: &both,
+        };
+        assert!(taken.fits(&of_both));
+        assert!(!old.fits(&of_both));
+        let in_part = Explained {
+            inside: &base,
+            ..of_both
+        };
+        assert!(!taken.fits(&in_part));
+    }
+}
+
+mod json {
+    use serde_json::{Value, from_str, from_value, json, to_string};
+
+    use super::*;
+
+    const STORED: &str = concat!(
+        r#"{"function":{"path":"src/calls.rs","name":"claims_for_routed"},"side":"head","steps":["#,
+        r#"{"number":1,"name":"!ctx.token_scopes.allows(required)","line":"Is the permission missing?","ends":"The call is refused.","holds":null},"#,
+        r#"{"number":5,"name":"checked_add · and_then","line":"Adds a short lifetime.","ends":null,"holds":"when the pass runs out"},"#,
+        r#"{"number":4,"name":"scope.motif() == audience","line":"What it does.","ends":null,"holds":null}],"#,
+        r#""inputs":[{"number":3,"name":"now","holds":"What it is."},{"number":1,"name":"ctx","holds":"What it is."}],"#,
+        r#""by":"Claude","generated":true}"#,
+    );
+
+    fn stored() -> Value {
+        from_str(STORED).unwrap()
+    }
+
+    fn read(value: Value) -> Result<FunctionExplanation, serde_json::Error> {
+        from_value(value)
+    }
+
+    #[test]
+    fn the_stored_text_never_changes() {
+        let taken = hand_in(full(), routed()).unwrap();
+        assert_eq!(to_string(&taken).unwrap(), STORED);
+        assert_eq!(from_str::<FunctionExplanation>(STORED).unwrap(), taken);
+    }
+
+    #[test]
+    fn what_is_not_there_is_null_or_an_empty_list() {
+        let (function, inside) = (claims(), compare(Sides::Base(routed())));
+        let of = Explained {
+            function: Sides::Base(&function),
+            inside: &inside,
+        };
+        let taken = |draft| FunctionExplanation::new(draft, "", &of).unwrap();
+        let only_steps = json!({
+            "function": {"path": "src/calls.rs", "name": "claims_for_routed"},
+            "side": "base",
+            "steps": [{
+                "number": 2, "name": "missing_scope", "line": "What it does.",
+                "ends": null, "holds": null,
+            }],
+            "inputs": [],
+            "by": null,
+            "generated": true,
+        });
+        let steps = taken(of_steps(vec![line(2)]));
+        assert_eq!(serde_json::to_value(&steps).unwrap(), only_steps);
+        assert_eq!(read(only_steps).unwrap(), steps);
+        let inputs = taken(of_inputs(vec![holds(2, "spec")]));
+        let written = serde_json::to_value(&inputs).unwrap();
+        assert_eq!(written["steps"], json!([]));
+        assert_eq!(read(written).unwrap(), inputs);
+    }
+
+    #[test]
+    fn a_field_that_is_left_out_is_refused_and_so_is_null_for_a_list() {
+        for (within, fields) in [
+            (
+                "",
+                &["function", "side", "steps", "inputs", "by", "generated"][..],
+            ),
+            ("/function", &["path", "name"]),
+            ("/steps/1", &["number", "name", "line", "ends", "holds"]),
+            ("/inputs/1", &["number", "name", "holds"]),
+        ] {
+            let count = stored().pointer(within).unwrap().as_object().unwrap().len();
+            assert_eq!(count, fields.len());
+            for field in fields {
+                let mut value = stored();
+                let object = value.pointer_mut(within).unwrap().as_object_mut().unwrap();
+                object.remove(*field).unwrap();
+                assert!(read(value).is_err(), "{within} {field}");
+            }
+        }
+        for list in ["steps", "inputs"] {
+            let mut value = stored();
+            value[list] = Value::Null;
+            assert!(read(value).is_err(), "{list}");
+        }
+    }
+
+    #[test]
+    fn a_rule_that_needs_no_version_holds_for_what_is_read() {
+        let long = |count| Value::from("a".repeat(count));
+        let same = stored()["steps"][0].clone();
+        let cases = [
+            ("/generated", json!(false), "generated"),
+            ("/by", json!("a\u{202e}"), "name of a Narrator"),
+            ("/function/path", json!("../a.rs"), "can't be a Function"),
+            ("/function/name", json!(""), "can't be a Function"),
+            (
+                "/steps/1/number",
+                json!(0),
+                "step 0: there is no such number",
+            ),
+            ("/steps/2", same, "step 1: it is there twice"),
+            ("/steps/1/line", json!("\n"), "step 5: `line` is empty"),
+            ("/steps/1/line", long(161), "step 5: `line` has 161"),
+            ("/steps/1/ends", long(101), "step 5: `ends` has 101"),
+            ("/steps/1/holds", long(61), "step 5: `holds` has 61"),
+            ("/inputs/1/number", json!(3), "input 3: it is there twice"),
+            ("/inputs/1/number", json!(0), "input 0: there is no such"),
+            ("/inputs/0/holds", json!(""), "input 3: `holds` is empty"),
+        ];
+        for (at, wrong, words) in cases {
+            let mut value = stored();
+            *value.pointer_mut(at).unwrap() = wrong;
+            let error = read(value).unwrap_err().to_string();
+            assert!(error.contains(words), "{at}: {error}");
+        }
+        let mut value = stored();
+        value["steps"] = json!([]);
+        assert!(read(value.clone()).is_ok());
+        value["inputs"] = json!([]);
+        let error = read(value).unwrap_err().to_string();
+        assert!(error.contains("there is nothing in it"), "{error}");
+
+        let mut many = stored();
+        let entry = |number, text: &str| json!({"number": number, "name": "a", text: "a", "ends": null, "holds": "a"});
+        many["steps"] = (1..=41).map(|number| entry(number, "line")).collect();
+        let error = read(many.clone()).unwrap_err().to_string();
+        assert!(error.contains("41 steps"), "{error}");
+        many["steps"].as_array_mut().unwrap().pop();
+        assert!(read(many.clone()).is_ok());
+        many["inputs"] = (1..=21).map(|number| entry(number, "line")).collect();
+        let error = read(many).unwrap_err().to_string();
+        assert!(error.contains("21 inputs"), "{error}");
+    }
+
+    /// Whether a step has this number and name is for whoever knows the version.
+    #[test]
+    fn a_name_that_no_step_has_is_read_and_does_not_fit() {
+        for (at, other) in [("/steps/0/name", ""), ("/inputs/0/name", "then")] {
+            let mut value = stored();
+            *value.pointer_mut(at).unwrap() = other.into();
+            let read = read(value).unwrap();
+            let inside = compare(Sides::Head(routed()));
+            assert!(!read.fits(&only_head(&claims(), &inside)));
+        }
+    }
+}
+
 /// What an explanation could say of each step and input here, whether it may or not.
 fn all_of(parts: &InsideParts) -> (Vec<StepDraft>, Vec<InputDraft>) {
     let inside = Inside::new(generated_lines(), parts.clone()).unwrap();
@@ -849,9 +1092,10 @@ proptest! {
             prop_assert!(hand_in(draft).is_ok());
         }
         let draft = ExplanationDraft { steps, inputs };
-        let count = draft.steps.len() + draft.inputs.len();
-        prop_assume!(count > 0);
+        prop_assume!(!(draft.steps.is_empty() && draft.inputs.is_empty()));
         let taken = FunctionExplanation::new(draft, "Claude", &of).unwrap();
-        prop_assert_eq!(taken.steps().len() + taken.inputs().len(), count);
+        prop_assert!(taken.fits(&of));
+        let text = serde_json::to_string(&taken).unwrap();
+        prop_assert_eq!(serde_json::from_str::<FunctionExplanation>(&text).unwrap(), taken);
     }
 }
