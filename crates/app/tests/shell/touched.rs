@@ -174,6 +174,17 @@ mod to_the_diff {
         window.click(MAP);
         assert_eq!(window.here(), "claims_for_routed");
         assert_eq!(window.marked(), [ROUTED]);
+        // Dragged, it stays there, though the diff is still at that Function (D-158).
+        let before = window.written_on_map();
+        let middle = window.part(Role::ListBox, MAP).center();
+        window.drag(middle, middle + egui::vec2(60.0, 40.0));
+        assert_eq!(window.marked(), [ROUTED]);
+        let dragged = window.written_on_map();
+        assert_ne!(dragged, before);
+        window.click(BACK);
+        window.click(MAP);
+        assert_eq!(window.written_on_map(), dragged);
+        // And so it does where you go to on the map.
         window.press(Key::Num0);
         let home = window.here();
         window.click(BACK);
@@ -191,6 +202,23 @@ mod to_the_diff {
         window.click(BACK);
         starts(window.touched_selected(), ROUTED_ROW);
         starts(window.touched_marked(), ROUTED_ROW);
+    }
+
+    /// It led the diff there itself, so it needn't go there again.
+    #[test]
+    fn the_map_stays_where_you_dragged_it_after_it_led_the_diff() {
+        let (_, _, mut window) = opened();
+        window.click(MAP);
+        for thing in ["library Counterpoint", "calls.rs", "claims_for_routed"] {
+            window.go_into(thing);
+        }
+        let middle = window.part(Role::ListBox, MAP).center();
+        window.drag(middle, middle + egui::vec2(60.0, 40.0));
+        let dragged = window.written_on_map();
+        starts(window.marked().into_iter().next(), ROUTED);
+        window.click(BACK);
+        window.click(MAP);
+        assert_eq!(window.written_on_map(), dragged);
     }
 }
 
@@ -240,6 +268,8 @@ mod from_the_diff {
 mod go_to_step {
     use super::*;
 
+    const OTHER_PACKAGE: &str = "package counterpoint-wasm";
+
     #[test]
     fn it_moves_the_marker_and_then_brings_the_lines_and_the_row_stays_selected() {
         let (making, state, mut window) = on_the_tests();
@@ -260,6 +290,22 @@ mod go_to_step {
         starts(window.touched_marked(), &its);
         assert!(window.marked()[0].contains(TESTS), "{:?}", window.marked());
         assert!(!window.buttons().iter().any(|name| name == GO));
+    }
+
+    /// The one that you chose last is selected again (D-117), as its lines come only now.
+    #[test]
+    fn its_row_is_selected_again_when_you_selected_a_package_meanwhile() {
+        let (_, state, mut window) = on_the_tests();
+        window.click(GO);
+        window.press_touched(OTHER_PACKAGE);
+        starts(window.touched_selected(), OTHER_PACKAGE);
+        window.answer(|shell, _| {
+            shell.answered(state.id(), Ok(()));
+            shell.update(after(&state, move_to(2)));
+        });
+        let its = TESTS_ROW.replace("in step 2", "in this step");
+        starts(window.touched_selected(), &its);
+        starts(window.touched_marked(), &its);
     }
 
     #[test]
@@ -294,10 +340,7 @@ mod go_to_step {
     fn a_second_one_of_that_step_is_gone_to_instead_while_the_marker_is_on_its_way() {
         let (making, state, mut window) = on_the_tests();
         // In another Package.
-        for start in [
-            "package counterpoint-wasm",
-            "Tests, in step 2: 1 file, +3 −2",
-        ] {
+        for start in [OTHER_PACKAGE, "Tests, in step 2: 1 file, +3 −2"] {
             window.press_touched(start);
         }
         let second = "file tests/entry_points.rs, changed, +3 −2, in step 2";
