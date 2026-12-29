@@ -6,7 +6,7 @@ use std::iter;
 use egui::accesskit::{self, Action, Live, NodeId, Role};
 use egui::{Id, Rect, Response, Ui, UiBuilder, WidgetInfo};
 use service::api::queries::Side;
-use service::world::{FLOOR_DEPTH, FLOOR_WIDTH, Place, World};
+use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, Place, World};
 
 use super::camera::{Camera, Lie, Pane, rounded};
 use super::here::Way;
@@ -23,6 +23,8 @@ pub(super) struct Told<'a> {
     pub(super) system: &'a str,
     pub(super) names: &'a Names,
     pub(super) insides: &'a Insides,
+    /// The Function that the map is of, if it isn't of the System.
+    pub(super) only: Option<&'a BlockId>,
     /// The Commit that is shown.
     pub(super) side: Side,
     pub(super) selected: Option<&'a Spot>,
@@ -48,6 +50,7 @@ pub(super) fn tell(
         world: told.world,
         insides: told.insides,
         side: told.side,
+        only: told.only,
     };
     let Some(way) = Way::to(seen, camera, &in_pane) else {
         return vec![];
@@ -73,14 +76,15 @@ pub(super) fn tell(
             .accesskit_node_builder(id, |node| node.set_value(words));
     };
     let mut active = part(map.id.with("way"), Role::Label, None);
-    let way = here.way.iter();
-    let names = way.map(|it| told.names.on_the_way(*it, told.side));
+    let way = here.on_the_map().iter();
+    let mut names = way.map(|it| told.names.on_the_way(*it, told.side));
+    let first = told.only.and_then(|_| names.next());
     let is_lacking = here.last().is_some_and(|it| it.is_lacking(told.side));
     let inside = here.thing().and_then(|it| told.insides.get(&it.thing().id));
     let floor = here.floor();
     let is_in_step = here.on().step.is_some();
     let where_you_are = words::way(
-        told.system,
+        first.as_deref().unwrap_or(told.system),
         names,
         is_lacking,
         inside,

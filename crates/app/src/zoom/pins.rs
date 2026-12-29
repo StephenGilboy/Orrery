@@ -55,7 +55,18 @@ pub(super) struct Pins<'a> {
     pub(super) left_out: &'a BTreeSet<BlockId>,
 }
 
-impl Pins<'_> {
+impl<'a> Pins<'a> {
+    /// On the map of one Function nothing is left out: who opens it wants to see it (D-199).
+    pub(super) fn new(
+        current: StepNumber,
+        left_out: &'a BTreeSet<BlockId>,
+        only: Option<&BlockId>,
+    ) -> Self {
+        const NOTHING: &BTreeSet<BlockId> = &BTreeSet::new();
+        let left_out = if only.is_some() { NOTHING } else { left_out };
+        Self { current, left_out }
+    }
+
     /// The pin on the top of a thing, `width` wide and `height` high on screen.
     pub(super) fn on_top(
         &self,
