@@ -536,7 +536,7 @@ mod what_cannot_be_taken_apart {
 
 /// The code beside the map, and the names in it (SVC-0017).
 mod the_code {
-    use service::api::inside::{ListedInput, places_of};
+    use service::api::inside::{Followed, ListedInput, places_of};
     use service::api::queries::FunctionSource;
     use service::api::{FunctionId, LineMark};
 
@@ -736,7 +736,7 @@ mod the_code {
         let first = code.function.lines.first().get();
         let lines: Vec<_> = code.text.lines().collect();
         let value: Option<ListedInput> = inside.list.first_value(Side::Head);
-        let stops = inside.list.follow(value, Side::Head, None);
+        let stops: Vec<Followed> = inside.list.follow(value, Side::Head, None);
         let lit = stops.iter().map(|stop| {
             let step = inside.list.step_at(&stop.id).unwrap();
             let step = step.step.sides().head().unwrap();

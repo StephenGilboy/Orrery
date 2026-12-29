@@ -979,6 +979,9 @@ mod names {
                 "pagePublishedAnswer: next slug",
             ]
         );
+        // So do those in the condition of a decision.
+        let in_condition = new("a", "1 diamond c <- a\n  2 cube(x) f <- a\n  = yes\n  = no");
+        assert_eq!(names(&in_condition, Side::Head, "a", &[1]), ["f: a x"]);
         // Nothing but steps inside it uses `version` at a check, so only what it gives counts.
         let only_inside = new("a", "1 diamond(x) c\n  = yes\n    2 cube(y) f <- a\n  = no");
         assert_eq!(names(&only_inside, Side::Head, "a", &[]), ["c: x"]);
@@ -1049,6 +1052,36 @@ mod names {
         );
     }
 
+    /// Two inputs with other names are two in the list, and each has its names where it is.
+    #[test]
+    fn an_input_has_names_in_the_commit_that_has_it() {
+        let with = |pattern| {
+            let mut parts = function("a", "1 cube f <- a");
+            parts.takes[0].name = text(pattern);
+            made(parts)
+        };
+        let base = with("{ slug }");
+        let head = with("{ slug: s, n }");
+        let list = compare(Sides::Both { base, head });
+        let (old, new) = ("{ slug }", "{ slug: s, n }");
+        assert_eq!(names(&list, Side::Base, old, &[]), ["f: slug"]);
+        assert_eq!(names(&list, Side::Head, new, &[]), ["f: n s"]);
+        for (pattern, own, other) in [(old, Side::Base, Side::Head), (new, Side::Head, Side::Base)]
+        {
+            let stops = list.follow(input_named(&list, own, pattern), own, None);
+            assert_eq!(list.names_at(&stops[0], other), BTreeSet::new());
+        }
+    }
+
+    /// Two calls that are taken apart at once, as in `const [a, b] = [one(slug), two(n)]`, and a call
+    /// inside an object. The list has no name for what they give (D-193).
+    #[test]
+    fn a_name_for_what_is_made_of_several_results_is_not_known() {
+        let rows = "1 cube one <- slug\n2 cube two <- n\n3 cube use <- 1";
+        let list = new("slug, n", rows);
+        assert_eq!(names(&list, Side::Head, "slug", &[]), ["one: slug", "use:"]);
+    }
+
     fn bound(pattern: &str) -> Vec<String> {
         let mut parts = function("a", "1 cube f <- a");
         parts.takes[0].name = text(pattern);
@@ -1073,6 +1106,12 @@ mod names {
             ("xs[i] = y", "y"),
             ("xs [i][j]", ""),
             ("f(x).y", ""),
+            ("xs![i]", ""),
+            ("obj!.p", ""),
+            ("f(x)![i]", ""),
+            ("list!.items![k] = y", "y"),
+            ("x! = y", "x y"),
+            ("{ a = !b, c }", "a c"),
             ("f(x)[i]", ""),
             ("*x", ""),
             ("*x = y", "y"),

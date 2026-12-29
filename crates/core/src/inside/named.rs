@@ -127,6 +127,8 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
             '(' | '[' | '{' => (1, Some(Token::Open(first))),
             ')' | ']' | '}' => (1, Some(Token::Close(first))),
             _ if long == Some("::") => (2, Some(Token::Path)),
+            // `xs![i]` in TypeScript is the same target as `xs[i]`.
+            '!' => (1, None),
             _ if first.is_whitespace() => (first.len_utf8(), None),
             _ => {
                 let length = long.map_or(first.len_utf8(), str::len);
