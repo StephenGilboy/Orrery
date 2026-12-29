@@ -1116,12 +1116,14 @@ mod names {
             ("whole @ (a, b)", "a b whole"),
             ("A(x) | B(x)", "x"),
             ("r#type", "r#type"),
+            ("r#a", "r#a"),
             ("r", "r"),
             ("größe", "größe"),
             ("1", ""),
             ("(a, 1, b)", "a b"),
             (".", ""),
             ("a) b", "a b"),
+            ("a).b", ""),
             ("(a, (b", "a b"),
         ] {
             assert_eq!(bound(pattern).join(" "), names, "{pattern}");

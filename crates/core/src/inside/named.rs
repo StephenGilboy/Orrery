@@ -74,13 +74,11 @@ pub fn places_of(names: &BTreeSet<&str>, line: &str) -> Vec<Range<usize>> {
     let mut at = 0;
     while let Some(first) = line[at..].chars().next() {
         let word = word_at(&line[at..]);
-        if word > 0 {
-            let place = at..at + word;
-            let before = &line[..at];
-            let is_field = before.ends_with('.') && !before.ends_with("..");
-            if !is_field && !before.ends_with('#') && names.contains(&line[place.clone()]) {
-                places.push(place);
-            }
+        let place = at..at + word;
+        let before = &line[..at];
+        let is_field = before.ends_with('.') && !before.ends_with("..");
+        if !is_field && !before.ends_with('#') && names.contains(&line[place.clone()]) {
+            places.push(place);
         }
         at += word.max(first.len_utf8());
     }
@@ -110,13 +108,13 @@ enum Token<'a> {
     Close(char),
     /// `::`.
     Path,
-    /// Any other sign, those of more than one letter by themselves so that none is taken for `=`
-    /// or `.`.
+    /// Any other sign. `..` and `...` are one each, so that neither is taken for a `.`.
     Sign(&'a str),
 }
 
-/// Signs that are longer than one letter.
-const LONG_SIGNS: [&str; 7] = ["...", "..=", "..", "===", "==", "=>", "::"];
+/// Signs that are more than the letters they are made of. The ones with a `=` need no place here:
+/// each `=` in brackets passes over what follows, and none of them stands outside.
+const LONG_SIGNS: [&str; 3] = ["...", "..", "::"];
 
 fn tokens(text: &str) -> Vec<Token<'_>> {
     let mut tokens = vec![];
@@ -191,7 +189,7 @@ fn bound(pattern: &CodeText) -> Vec<&str> {
                 };
             }
             Token::Close(bracket) => {
-                let is_key = bracket == ']' && around.len() > 1 && next == Some(Token::Sign(":"));
+                let is_key = bracket == ']' && next == Some(Token::Sign(":"));
                 if is_key || leads_on(next) {
                     names.truncate(level.names);
                 }
