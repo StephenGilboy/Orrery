@@ -427,6 +427,8 @@ mod in_this_function {
                 "{body}"
             );
         }
+        let file = "function own() {} function f() { const { own } = (() => 1) as any; own(); }";
+        assert_eq!(last(file, "f"), "not known");
     }
 
     #[test]
@@ -502,6 +504,62 @@ fn a_name_that_is_bound_around_the_function_is_not_known() {
     }
 }
 
+/// A cast lets the compiler do it, also in another Function of the File.
+#[test]
+fn a_function_whose_name_gets_another_value_is_not_known() {
+    for doubt in [
+        "(get as any) = a;",
+        "(<any>get) = a;",
+        "get = a;",
+        "[get] = a;",
+        "({ b: get } = a);",
+        "(get as any) &&= a;",
+        "(get as any) ||= a;",
+        "(get as any) ??= a;",
+        "(get as any)++;",
+        "--(get as any);",
+        "(g\\u0065t2 as any) = a;",
+        "for ((get as any) of a) {}",
+        "for ((get as any) in a) {}",
+    ] {
+        let doubt = format!("/*{doubt}*/");
+        for file in [
+            format!("function get() {{}}\nfunction f() {{ {doubt} get(); }}"),
+            format!("function get() {{}}\nfunction g() {{ {doubt} }}\nfunction f() {{ get(); }}"),
+            format!("function get() {{}}\nfunction f() {{ get(); }}\n{doubt}"),
+        ] {
+            check_doubt(&file, "in this File, get");
+        }
+        for body in [
+            format!("function get() {{}} {doubt} get();"),
+            format!("const get = () => 1; function g() {{ {doubt} }} get();"),
+        ] {
+            check_doubt(&format!("function f() {{ {body} }}"), "in this Function");
+        }
+    }
+    let file = "function f() { const get = () => 1; /*(get as any) = a;*/ get(); }\nfunction (";
+    check_doubt(file, "in this Function");
+}
+
+/// `get` itself keeps its value in each.
+#[test]
+fn what_gives_another_name_a_value_changes_nothing() {
+    for body in [
+        "a = get;",
+        "v.get = a;",
+        "v[get] = a;",
+        "({ get: a } = v);",
+        "a += get;",
+        "for (a of get) {}",
+        "v.get++;",
+    ] {
+        check(
+            &format!("function get() {{}}\nfunction g() {{ {body} }}\nfunction f() {{ get(); }}"),
+            &["get: in this File, get"],
+        );
+    }
+}
+
 mod imported {
     use super::*;
 
@@ -516,13 +574,51 @@ mod imported {
             "import a, { get } from \"b\";",
             "import * as get from \"b\";",
             "import a, * as get from \"b\";",
-            "import { type get } from \"b\";",
+            "import { type as get } from \"b\";",
+            "import { type a, get } from \"b\";",
         ] {
             check(
                 &format!("{brings}\nfunction f() {{ get(); new get(); new get<T>(1); }}"),
                 &["get: imported", "new get: imported", "new get: imported"],
             );
         }
+        check(
+            "import type from \"b\";\nfunction f() { type(); }",
+            &["type: imported"],
+        );
+        check(
+            "import { type } from \"b\";\nfunction f() { type(); }",
+            &["type: imported"],
+        );
+    }
+
+    /// A global of the same name is called then, such as `Response`.
+    #[test]
+    fn what_is_only_imported_as_a_type_is_not_known() {
+        for brings in [
+            "import type { get } from \"b\";",
+            "import type { a as get } from \"b\";",
+            "import /* c */ type { get } from \"b\";",
+            "import type get from \"b\";",
+            "import type * as get from \"b\";",
+            "import type get = require(\"b\");",
+            "import { type get } from \"b\";",
+            "import { a, type b as get } from \"b\";",
+        ] {
+            check(
+                &format!("{brings}\nfunction f() {{ get(); new get(); }}"),
+                &["get: not known", "new get: not known"],
+            );
+        }
+    }
+
+    /// It can lead back into this File.
+    #[test]
+    fn another_name_for_a_member_is_not_known() {
+        check(
+            "import get = B.get;\nnamespace B { export function get() {} }\nfunction f() { get(); }",
+            &["get: not known"],
+        );
     }
 
     #[test]
