@@ -233,3 +233,96 @@ fn marks_that_move_or_hide_text_are_escaped_and_quotes_are_not() {
         "                2-3  new: diamond a == \"\\u{202e}b\\u{200b}'\\n\\u{1b}[2J\\\\\\\\\""
     );
 }
+
+#[test]
+fn each_symbol_and_each_way_to_leave_has_its_own_word() {
+    let head = "\
+export function f(posts: Post[]) {
+  posts.map((post) => {
+    if (post.draft) return;
+    print(post);
+  });
+  const all = posts.reduce((sum, post) => sum + post.length, 0);
+  switch (all) {
+    case 0:
+      if (posts.odd) break;
+      none();
+  }
+  outer: {
+    if (posts.big) break outer;
+    small();
+  }
+  try {
+    if (posts.bad) throw posts;
+    good();
+  } catch {
+    bad();
+  }
+}
+";
+    let expected = [
+        "                     new: takes posts: Post[]",
+        "                2-5  new: hexagon map [map]",
+        "                  3  new:   diamond post.draft",
+        "                     new:     way yes, ends this callback",
+        "                     new:     way no",
+        "                  4  new:   cube print [print]",
+        "                  6  new: wedge reduce, bound to all [reduce]",
+        "                  6  new:   cube sum + post.length",
+        "                  7  new: diamond all",
+        "                     new:   way 0",
+        "                  9  new:     diamond posts.odd",
+        "                     new:       way yes, leaves the switch",
+        "                     new:       way no",
+        "                 10  new:     cube none [none]",
+        "                 13  new: diamond posts.big",
+        "                     new:   way yes, leaves this block",
+        "                     new:   way no",
+        "                 14  new: cube small [small]",
+        "                 17  new: diamond posts.bad",
+        "                     new:   way yes, goes to the catch",
+        "                     new:   way no",
+        "                 18  new: cube good [good]",
+        "                 19  new: diamond try",
+        "                     new:   way catch",
+        "                 20  new:     cube bad [bad]",
+        "No calls were left out",
+    ];
+    assert_eq!(printed("a.ts", "f", "", head), expected);
+}
+
+/// JavaScript allows a joiner that can't be seen in every name.
+#[test]
+fn such_marks_are_escaped_wherever_a_row_takes_a_text_from_the_file() {
+    let of = |own: &str| {
+        format!(
+            "\
+export function a\u{200D}b(p\u{200D}q: \"\u{202E}\"): \"\u{202E}\" {{
+  const x\u{200D}y = c\u{200D}d(\"\u{202E}{own}\");
+  switch (x\u{200D}y) {{
+    case \"\u{202E}\":
+      e();
+  }}
+  return p\u{200D}q.g\u{200D}h();
+}}
+"
+        )
+    };
+    let (path, base, head) = ("a\u{200D}.ts", of("1"), of("2"));
+    let world = World::of(&[(path, &base)], &[(path, &head)]);
+    let lines = world.printed(path, "a\u{200D}b").unwrap();
+    let heading = "a\\u{200d}.ts//a\\u{200d}b in a test, ";
+    assert!(lines[0].starts_with(heading), "{}", lines[0]);
+    let expected = [
+        "                     same: takes p\\u{200d}q: \"\\u{202e}\"",
+        "        2         2  changed: cube c\\u{200d}d, bound to x\\u{200d}y [c\\u{200d}d]",
+        "                       before: cube c\\u{200d}d, bound to x\\u{200d}y [c\\u{200d}d] = c\\u{200d}d ( \"\\u{202e}1\" )",
+        "                       after:  cube c\\u{200d}d, bound to x\\u{200d}y [c\\u{200d}d] = c\\u{200d}d ( \"\\u{202e}2\" )",
+        "        3         3  same: diamond x\\u{200d}y",
+        "                     same:   way \"\\u{202e}\"",
+        "        5         5  same:     cube e [e]",
+        "                     same: gives \"\\u{202e}\"",
+        "        7         7  same: left out g\\u{200d}h",
+    ];
+    assert_eq!(lines[HEADING..], expected);
+}

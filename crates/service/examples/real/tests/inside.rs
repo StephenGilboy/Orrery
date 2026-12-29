@@ -11,13 +11,13 @@ mod one_that_is_asked_for {
     use super::*;
 
     /// Three Commits. The second changes `f`, the third `g`, and removes `gone`. It also changes
-    /// another Function `h`, in another File.
+    /// another Function `h`, in another File. Both change `both`.
     fn three() -> (Fixture, [CommitId; 3]) {
         let mut repository = Fixture::new().unwrap();
         let mut commit = |parents: &[&CommitId], f: u32, g: u32| {
             let gone = if g == 1 { "fn gone() {}\n" } else { "" };
             let text = format!(
-                "fn f() {{\n    a({f});\n}}\nfn g() {{\n    b({g});\n}}\nfn h() {{}}\n{gone}"
+                "fn f() {{\n    a({f});\n}}\nfn g() {{\n    b({g});\n}}\nfn h() {{}}\nfn both() {{\n    c({f}, {g});\n}}\n{gone}"
             );
             let other = format!("fn h() {{\n    c({g});\n}}\n");
             let files = [
@@ -79,6 +79,7 @@ mod one_that_is_asked_for {
         for (name, number, commit) in [
             ("f", 1, &second),
             ("g", 2, &third),
+            ("both", 1, &second),
             ("h", 1, &second),
             ("gone", 1, &second),
         ] {
@@ -106,8 +107,10 @@ mod one_that_is_asked_for {
             (second.to_string(), &second),
             (second.to_string()[..8].to_owned(), &second),
             ("#7".to_owned(), &third),
+            ("#7\n".to_owned(), &third),
         ] {
             let lines = ask("f", LOANS, Some(&given)).unwrap();
+            let given = given.replace('\n', "\\n");
             assert_eq!(lines[0], format!("loans.rs//f in {given}, {commit}"));
         }
     }
@@ -147,6 +150,17 @@ mod one_that_is_asked_for {
         assert!(fails("", LOANS, None).contains("name"));
     }
 
+    /// Whoever is asked for something that isn't there reads it back.
+    #[test]
+    fn marks_that_hide_text_are_escaped_in_what_was_asked_for() {
+        assert_eq!(
+            ask("a\u{200D}b", "a\u{202E}.rs", None).unwrap_err(),
+            r#"there is no Function "a\u{200d}b" in "a\u{202e}.rs", in #1 or #2"#
+        );
+        let gone = ask("f", LOANS, Some("a\u{202E}b")).unwrap_err();
+        assert!(gone.contains(r#""a\u{202e}b""#), "{gone}");
+    }
+
     #[test]
     fn a_folder_that_is_no_clone_is_told_before_anything_else() {
         let (folder, data) = (Folder::new(), Folder::new());
@@ -184,6 +198,16 @@ mod one_that_is_asked_for {
         assert_eq!(
             world.printed(LOANS, "T::b").unwrap()[1..],
             ["Not opened. In the head the Function has no body"]
+        );
+        let world = World::of(
+            &[(LOANS, "trait T {\n    fn a();\n}\n")],
+            &[(LOANS, "trait T {\n    fn a(x: X);\n}\n")],
+        );
+        assert_eq!(
+            world.printed(LOANS, "T::a").unwrap()[1..],
+            [
+                "Not opened. In the base the Function has no body. In the head the Function has no body"
+            ]
         );
     }
 
@@ -227,6 +251,7 @@ mod the_words_of_the_command {
             &["--inside", "a.rs"],
             &["--inside", "a.rs", "f", "#7", "more"],
             &["--outside", "a.rs", "f"],
+            &["--outside", "a.rs", "f", "#7"],
             &["a.rs", "f"],
         ] {
             assert!(words(other).is_err(), "{other:?}");

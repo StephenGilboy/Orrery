@@ -47,9 +47,9 @@ pub fn one(
     let all = match &asked.commit {
         None => all,
         Some(given) => {
+            // Its errors have what was given in quotes and escaped.
             let commit = service.find_commit(given);
-            let commit =
-                commit.map_err(|error| format!("{}. {ADVICE}", shown(&error.to_string())))?;
+            let commit = commit.map_err(|error| format!("{error}. {ADVICE}"))?;
             let given = vec![(shown(given), commit)];
             refuse(missing(clone, &given))?;
             given
