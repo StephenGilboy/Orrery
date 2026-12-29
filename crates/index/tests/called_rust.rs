@@ -400,6 +400,7 @@ mod in_this_function {
             ("#[inline] fn own() {}", "#[cfg(unix)] fn own() {}"),
             ("fn own() {}", "#[cfg_attr(a, cfg(b))] fn own() {}"),
             ("fn own() {}", "fn own() { #![cfg(unix)] }"),
+            ("fn own() {}", "fn own() { #![warn(a)] }"),
             ("fn own() {}", "#[/**/cfg(unix)] fn own() {}"),
             ("fn own() {}", "#[r#cfg(unix)] fn own() {}"),
             ("fn own() {}", "#[test] fn own() {}"),
