@@ -19,7 +19,7 @@ use service::api::queries::{ReadError, StepDiff};
 use service::api::{Command, CommitId, Extent, PullRequestId, Service, StepNumber};
 use service::world::BlockId;
 
-use crate::panels::{Ask, AskedLines, DiffAsk};
+use crate::panels::{Ask, AskedLines, CommandNumber, DiffAsk};
 use crate::shell::{AskShell, Asked, NoChooser, Shell};
 use crate::zoom::ReadInside;
 use crate::{look, zoom};
@@ -64,6 +64,8 @@ pub struct Wire {
     answers: Receiver<Answer>,
     /// Whether the open Pull request may be another than it was, or its Walkthrough.
     is_changed: Arc<AtomicBool>,
+    /// How many commands there were.
+    commands: u64,
 }
 
 /// The way back to the window, from any thread.
@@ -106,6 +108,7 @@ impl Wire {
             back: Back { answers, wake },
             answers: answered,
             is_changed,
+            commands: 0,
         };
         wire.reader().start()?;
         Ok(wire)
@@ -173,12 +176,15 @@ impl Drop for Wire {
 }
 
 impl Ask for Wire {
-    fn walk(&mut self, of: &PullRequestId, command: Command) {
+    fn walk(&mut self, of: &PullRequestId, command: Command) -> CommandNumber {
         let ((service, back), of) = (self.both(), of.clone());
+        self.commands += 1;
+        let number = CommandNumber(self.commands);
         self.ask(move || {
             let answer = service.walk(&of, command).map(|_| ());
-            back.give(move |shell, _| shell.answered(&of, answer));
+            back.give(move |shell, _| shell.answered(number, answer));
         });
+        number
     }
 
     fn diff(&mut self, wanted: &DiffAsk) {
@@ -450,6 +456,17 @@ mod tests {
         quiet("orrery-wire10", |mut wire, _, id, _| {
             wire.inside(id, &BlockId::parse("function:a.rs//f").unwrap());
             drop(wire.answers.recv_timeout(LIMIT).unwrap());
+        });
+    }
+
+    #[test]
+    fn each_command_has_a_number_of_its_own() {
+        quiet("orrery-wire11", |mut wire, _, id, _| {
+            let numbers = [2, 2, 1].map(|number| wire.walk(id, Command::MoveMarker(step(number))));
+            for (at, number) in numbers.iter().enumerate() {
+                assert!(!numbers[..at].contains(number), "{numbers:?}");
+                drop(wire.answers.recv_timeout(LIMIT).unwrap());
+            }
         });
     }
 

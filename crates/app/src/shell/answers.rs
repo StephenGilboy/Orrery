@@ -14,7 +14,7 @@ use super::{
     AskShell, Asked, Focus, List, NoChooser, OpenPullRequest, OpenRepository, Place, Shell, Wanted,
     words,
 };
-use crate::panels::DiffAsk;
+use crate::panels::{CommandNumber, DiffAsk};
 use crate::zoom::ReadInside;
 
 impl Shell {
@@ -231,9 +231,9 @@ impl Shell {
     }
 
     /// Takes the answer to a command, as [`Panes::answered`](crate::panels::Panes::answered) does.
-    pub fn answered(&mut self, of: &PullRequestId, answer: Result<(), CommandError>) {
+    pub fn answered(&mut self, number: CommandNumber, answer: Result<(), CommandError>) {
         if let Some(open) = &mut self.pull_request {
-            open.window.panes.answered(of, answer);
+            open.window.panes.answered(number, answer);
         }
     }
 

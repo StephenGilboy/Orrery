@@ -18,6 +18,8 @@ const ASIDE: &str = "aside";
 const ASKS: &str = "asks";
 const DIFF: &str = "diff";
 const INSIDE: &str = "inside";
+const NOT_KEPT: &str =
+    "This change to your marks can't be kept. Opening the pull request again can help.";
 const OPEN: &str = "Open a repository";
 const ROW: &str = "#12, Charge for a started week, ";
 const SHOWN: &str = "PR #12";
@@ -268,6 +270,19 @@ fn a_press_on_what_the_last_command_did_counts_before_the_answer_to_it_is_there(
     assert!(window.tells("Understood 1 of 3"));
     window.click("Next step");
     hang.let_go();
+    window.until(|window| window.tells("Step 2 of 3"));
+}
+
+/// The state shows nothing of it, so only the answer says so.
+#[test]
+fn a_mark_that_cannot_be_kept_says_why_and_you_go_on() {
+    let world = World::opened();
+    world.loses_the_marks();
+    let mut window = world.start_on_step_1();
+    window.click("Understood");
+    window.until(|window| window.tells(NOT_KEPT));
+    assert!(window.tells("Understood 0 of 3"));
+    window.click("Next step");
     window.until(|window| window.tells("Step 2 of 3"));
 }
 
@@ -766,6 +781,14 @@ mod world {
             let checkout = checkout.to_str().unwrap();
             assert!(text.contains(checkout), "{text}");
             fs::write(&file, text.replace(checkout, "/nowhere/at/all")).unwrap();
+        }
+
+        /// Nothing can be stored where the marks are.
+        pub fn loses_the_marks(&self) {
+            let folder = self.data().of_repository(self.checkout()).unwrap();
+            let file = folder.join("state.sqlite");
+            fs::remove_file(&file).unwrap();
+            fs::create_dir(&file).unwrap();
         }
 
         /// Takes the Repository out of the checkout, or puts it back.

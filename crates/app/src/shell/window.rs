@@ -13,7 +13,7 @@ use super::following::{Around, BEGIN};
 use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
 use crate::look;
 use crate::panels::draw::{self, Look};
-use crate::panels::{Ask, DiffAsk, Panes};
+use crate::panels::{Ask, CommandNumber, DiffAsk, Panes};
 use crate::touched::{LedTo, List};
 use crate::zoom::{ReadInside, Zoom};
 
@@ -385,9 +385,9 @@ struct Watched<'a> {
 }
 
 impl Ask for Watched<'_> {
-    fn walk(&mut self, of: &PullRequestId, command: Command) {
+    fn walk(&mut self, of: &PullRequestId, command: Command) -> CommandNumber {
         self.is_marker_moved |= matches!(command, Command::MoveMarker(_));
-        self.ask.walk(of, command);
+        self.ask.walk(of, command)
     }
 
     fn diff(&mut self, wanted: &DiffAsk) {
