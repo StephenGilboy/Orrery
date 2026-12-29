@@ -47,6 +47,7 @@ When you open the map of a moved Function, what is orange is what changed in it,
 - If the plan finds it larger than three pull requests, the words in the window become a story of their own.
 - What Claude's tools say stays as it is (FU-0170).
 - FU-0176 is this story's: a built Repository whose head deletes a File of code and adds a Package, given to `agree` in `crates/service/tests/touched.rs`.
+- Two small tests are missing in the example `real`, found in the code review of PLAT-0010's second pull request, and this story changes those files: that `check_functions` prints the reasons and the times, and that a written Function which opened in part doesn't count as opened.
 - `development/threat-model.md` has nothing new to say: the same bytes are read, within the same limits. The plan checks that.
 
 ## Out of scope
