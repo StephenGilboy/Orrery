@@ -19,7 +19,7 @@ pub(crate) mod scroll;
 mod steps;
 pub(crate) mod words;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
@@ -37,7 +37,7 @@ use diff::Pressed;
 use explanation::Explanation;
 use held::Held;
 use letters::Letters;
-use notes::{Notes, To};
+use notes::{LeftNotes, Notes, To};
 use place::Kept;
 use scroll::Scroll;
 
@@ -224,6 +224,8 @@ struct DiffPane {
     rows: Option<diff::Fitted>,
     /// What was at the top before the rows were others.
     kept: Option<Kept>,
+    /// The Steps that you have been to but for the current one, as you left them.
+    left: BTreeMap<StepNumber, Left>,
     /// Those that scroll the diff when it is drawn next.
     keys: Vec<Key>,
     is_whole_file: bool,
@@ -233,8 +235,18 @@ struct DiffPane {
     stops: Vec<Id>,
 }
 
+/// How you left a Step, for when you come back (D-182).
+struct Left {
+    /// What was at the top.
+    kept: Kept,
+    notes: LeftNotes,
+}
+
 /// A place in the diff to go to.
 enum Target {
+    /// Where a Step opens that you haven't been to: at its first note, if it has any, or else at
+    /// the top. You aren't at the note then (D-182).
+    Start,
     /// The first line of a change, as with `Next change`.
     Change(BlockId),
     /// What stands for a thing that you went into on the map (D-111).
@@ -320,6 +332,26 @@ impl DiffPane {
         }
     }
 
+    /// The Marker went from this Step to that one. It opens where you left it, or anew.
+    fn go_from_step(&mut self, from: StepNumber, to: StepNumber) {
+        self.keep_place();
+        let is_opened = !matches!(self.target, Some(Target::Start));
+        let kept = self.kept.take().filter(|_| is_opened);
+        let back = self.left.remove(&to);
+        let (its_kept, its_notes) = back.map(|left| (left.kept, left.notes)).unzip();
+        let notes = self.notes.go_from_step(its_notes);
+        if let Some(kept) = kept {
+            self.left.insert(from, Left { kept, notes });
+        }
+        self.target = its_kept.is_none().then_some(Target::Start);
+        self.kept = its_kept;
+        self.led_to = None;
+        // The Step can be the one that was drawn, if you left it and came back since then.
+        self.rows = None;
+        self.scroll.back_to_top();
+        held::forget(&mut self.held);
+    }
+
     /// Takes note of what is at the top, before the rows are others.
     fn keep_place(&mut self) {
         let (Read::Done { diff, .. }, Some(fitted)) = (&self.diff, &self.rows) else {
@@ -341,11 +373,12 @@ impl Panes {
             asked: None,
             is_reading: false,
             is_put_off: false,
-            target: None,
+            target: Some(Target::Start),
             led_to: None,
             diff: Read::Waiting,
             rows: None,
             kept: None,
+            left: BTreeMap::new(),
             keys: Vec::new(),
             is_whole_file: false,
             notes: Notes::default(),
@@ -386,8 +419,9 @@ impl Panes {
     }
 
     /// Shows the state as it is now, whoever changed it. One of another Pull request is dropped.
-    /// On another Step everything is open (D-130), and the diff is at its start, unless
-    /// [`Self::go_to`] moved the Marker there: then it goes on to the lines (D-117).
+    /// On another Step everything is open (D-130), and the diff opens at its first note or where
+    /// you left it (D-182), unless [`Self::go_to`] moved the Marker there: then it goes on to the
+    /// lines (D-117).
     pub fn update(&mut self, state: PullRequestState) {
         if state.id() != self.state.id() {
             return;
@@ -407,14 +441,7 @@ impl Panes {
             self.about.is_there = false;
             self.forget_understood();
             self.diff.choice = Choice::all_of(&self.state);
-            self.diff.target = None;
-            self.diff.led_to = None;
-            self.diff.kept = None;
-            // The Step can be the one that was drawn, if you left it and came back since then.
-            self.diff.rows = None;
-            self.diff.scroll.back_to_top();
-            self.diff.notes.leave();
-            held::forget(&mut self.diff.held);
+            self.diff.go_from_step(before, marker);
             held::forget(&mut self.steps.through);
         }
         let newest = narration_of(&self.state);

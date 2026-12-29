@@ -54,10 +54,20 @@ pub(super) struct Notes {
     newest: Since,
     /// The number of the one that you are at.
     at: Option<usize>,
+    /// Those that were there when you left the Step, until it has some again. The number of the one
+    /// that you were at, and of the one at the top, is among them.
+    before: Option<Narration>,
     /// How many changes of the Step none of them is about, and how many it has.
     without: (usize, usize),
     /// Whether you put them away. They stay so until another Step comes.
     pub(super) is_off: bool,
+}
+
+/// What is kept of the notes of a Step that you left.
+#[derive(Default)]
+pub(super) struct LeftNotes {
+    there: Option<Narration>,
+    at: Option<usize>,
 }
 
 /// Counts what came about the current Step, so that of two Narrations it is known which is newer.
@@ -180,12 +190,20 @@ impl Notes {
         !have_the_same_lines(self.shown.as_ref(), newest)
     }
 
-    /// You go to another Step. What was asked for can still come, if you are back by then.
-    pub(super) fn leave(&mut self) {
-        self.shown = None;
+    /// You go to another Step, from which this was kept if you have been there. Gives what is to be
+    /// kept of the one that you leave. What was asked for can still come, if you are back by then.
+    pub(super) fn go_from_step(&mut self, back: Option<LeftNotes>) -> LeftNotes {
+        let back = back.unwrap_or_default();
+        let shown = self.shown.take();
+        // You can leave before its notes are there again.
+        let before = std::mem::replace(&mut self.before, back.there);
+        let left = LeftNotes {
+            there: before.or(shown),
+            at: std::mem::replace(&mut self.at, back.at),
+        };
         self.places = None;
-        self.at = None;
         self.is_off = false;
+        left
     }
 
     /// Where each of those that are there stands.
@@ -194,7 +212,8 @@ impl Notes {
     }
 
     fn change_to(&mut self, narration: Option<Narration>, note: Option<usize>) -> bool {
-        let before = std::mem::replace(&mut self.shown, narration);
+        let shown = std::mem::replace(&mut self.shown, narration);
+        let before = self.before.take().or(shown);
         let now = self.shown.as_ref();
         let is_same = |note: usize| {
             let [before, now] = [before.as_ref(), now].map(|its| of(its).get(note));

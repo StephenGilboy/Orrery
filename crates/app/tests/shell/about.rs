@@ -58,7 +58,7 @@ fn mouse(at: Pos2, pressed: bool) -> Event {
 
 impl Window {
     /// Whether the view is there. Then the map and the diff aren't, and the other way round.
-    fn is_about(&self) -> bool {
+    pub fn is_about(&self) -> bool {
         let is_there = self.has(Role::Group, ABOUT);
         let is_list = self.has(Role::Tree, super::open::LIST);
         let is_map = self.has(Role::ListBox, "Map");

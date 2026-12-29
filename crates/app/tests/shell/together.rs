@@ -411,7 +411,7 @@ mod to_another_step {
                 assert!(said.ends_with(", in this step"), "{said}");
                 serve(&mut window, &making);
                 assert_there(&window, name);
-                // The way to it is forgotten, so this one starts at the top.
+                // The way to it is forgotten, and each opens where you left it (D-182).
                 arrive(&mut window, &state, 1, true);
                 window.serve_diff_of(&making);
                 assert_eq!(
@@ -420,7 +420,9 @@ mod to_another_step {
                 );
                 arrive(&mut window, &state, 2, true);
                 window.serve_diff_of(&making);
-                assert_at_the_start(&window, &making);
+                let line = row_of(name).1;
+                assert!(line.starts_with(window.at_the_top().trim_end()));
+                assert_eq!(window.marked(), NOTHING);
             }
         }
     }
