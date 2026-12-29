@@ -1490,6 +1490,41 @@ mod to_the_map {
         }
     }
 
+    /// It can be scrolled away with its row, and Tab still finds it.
+    #[test]
+    fn the_keys_get_to_it_out_of_view_and_the_arrows_go_on_from_it() {
+        let mut window = window_of(EVERY_KIND, 2, vec2(580.0, 4.0 * HIGH + KEYS));
+        window.clicks("package core");
+        window.clicks("package core");
+        window.focuses();
+        while window.selected().as_deref() != Some("function gone") {
+            window.presses(Key::ArrowDown);
+        }
+        window.harness.hover_at(window.list().rect().center());
+        window.harness.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, 2_000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        window.harness.run_steps(40);
+        assert!(!window.is_in_view("function gone"));
+        window.presses(Key::Tab);
+        let has_it = |window: &Window, name: &str| {
+            let told = format!("Open the map of {name}");
+            let button = window.harness.query_by_label(&told);
+            button.is_some_and(|button| button.accesskit_node().is_focused())
+        };
+        assert!(has_it(&window, "gone") && window.is_in_view("function gone"));
+        window.presses(Key::ArrowDown);
+        assert_eq!(window.selected().unwrap(), "function called");
+        assert!(window.has_focus());
+        window.presses(Key::Tab);
+        assert!(has_it(&window, "called"));
+        assert_eq!(window.presses(Key::Enter), map_of(function(B, "called")));
+    }
+
     #[test]
     fn the_line_with_the_keys_names_m_in_every_pane() {
         for (width, words) in [
@@ -1586,6 +1621,9 @@ mod whole {
         window.clicks("file a-file");
         window.harness.input_mut().events.push(Event::PointerGone);
         window.harness.run_steps(60);
+        assert!(!shown(&window, LONG));
+        // Return selects nothing.
+        window.presses(Key::Enter);
         assert!(!shown(&window, LONG));
         window.presses(Key::ArrowUp);
         window.presses(Key::ArrowDown);

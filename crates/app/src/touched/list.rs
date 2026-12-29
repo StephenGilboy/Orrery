@@ -242,16 +242,16 @@ impl List {
         }
         self.scroll_to_what_is_due(on_rows.height());
         let mut acts = Vec::new();
+        // Before they are drawn: that of a row that isn't selected any more gives the focus away.
+        let had_focus = has_one_the_focus(&ui, &self.buttons);
         let buttons = self.show_rows(&mut ui, on_rows, &list, &mut acts);
         self.is_by_key &= acts.is_empty();
         for act in acts {
             self.act(act, &mut pressed);
         }
 
-        let focused = ui.memory(|memory| memory.focused());
-        let is_among = |all: &[Id]| focused.is_some_and(|focused| all.contains(&focused));
-        let has_focus = is_among(&buttons);
-        let is_lost = !has_focus && is_among(&self.buttons);
+        let has_focus = has_one_the_focus(&ui, &buttons);
+        let is_lost = !has_focus && had_focus;
         // Who gets to a button by the keys sees what Return would press.
         if has_focus && !self.is_on_button {
             self.is_selected_due = true;
@@ -570,6 +570,11 @@ impl List {
         }
         self.is_selected_due = true;
     }
+}
+
+fn has_one_the_focus(ui: &Ui, all: &[Id]) -> bool {
+    let focused = ui.memory(|memory| memory.focused());
+    focused.is_some_and(|focused| all.contains(&focused))
 }
 
 /// What a click or a reader did with a row. A File has an arrow of its own for its Functions.
