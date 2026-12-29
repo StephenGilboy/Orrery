@@ -3,6 +3,7 @@ id: APP-0034
 context: app
 epic: APP
 title: Follow a value through a Function, one press at a time
+status: done
 type: shell
 wave: 26
 branch: story/APP-0034-follow-a-value
