@@ -7,7 +7,7 @@ use service::world::{FLOOR_DEPTH, FLOOR_WIDTH, Place};
 use super::camera::{Camera, Lie, Pane, Point, SYSTEM, rounded};
 use super::here::{Here, Way, is_open};
 use super::outline;
-use super::things::{Map, On};
+use super::things::{Holds, Map, On, Stands};
 
 /// The System gets no smaller than this part of its size when all of it fills the pane.
 const FARTHEST: f64 = 0.7;
@@ -18,6 +18,8 @@ const NEAREST_ON_EMPTY: f64 = 4.0;
 /// Some of the System's floor stays this far from each side of the pane, or a quarter of that
 /// side if that is less.
 const MARGIN: f32 = 40.0;
+/// The Function that the map is of fits the pane at this size, but for what rounding adds to 1.
+const FITS: f64 = 1.0 + 1e-9;
 /// What stays free around a thing that an arrow brings into the pane.
 const AROUND: f64 = 8.0;
 /// How often the way back into the pane is halved to find how much of it is needed.
@@ -50,7 +52,11 @@ pub(super) fn nearer(
         Some(narrowest) => NEAREST / narrowest,
         None => NEAREST_ON_EMPTY / here.lie.camera(pane, here.last()).size,
     };
-    let farthest = FARTHEST / way.system().camera(pane, None).size;
+    let farthest = match way.only() {
+        // Then its floor fits the pane (D-199).
+        Some((only, [around, _])) => 1.0 / around.size(pane, only.thing().place),
+        None => FARTHEST / way.system().camera(pane, None).size,
+    };
     // Who is past a limit already can only go the other way.
     let times = times.clamp(farthest.min(1.0), nearest.max(1.0));
     let changed = change(map, camera, pane, |lie| lie.enlarged(times, around));
@@ -119,12 +125,36 @@ pub(super) fn showing(
     moved(map, camera, pane, way.map(|it| it * part))
 }
 
+/// The camera with the floor of the Function that the map is of around the middle of the pane. That
+/// floor never ends nearer to the middle than where all of it fits the pane (D-199). This is about
+/// parts of the floor, so it is the same in every pane.
+fn kept_on(camera: Camera, pane: &Pane, only: Stands<'_>, lies: [Lie; 2]) -> Camera {
+    let [around, lie] = lies;
+    let size = around.size(pane, only.thing().place);
+    if size <= FITS {
+        return Camera::in_front_of(only.thing().id.clone());
+    }
+    // It is no more than half of the floor, so there is always a place between the two ends.
+    let least = 0.5 / size;
+    let kept = |at: f64, length: f64| (at / length).clamp(least, 1.0 - least) * length;
+    let [x, y] = lie.middle();
+    let to = [kept(x, FLOOR_WIDTH), kept(y, FLOOR_DEPTH)];
+    if to == [x, y] {
+        return camera;
+    }
+    // On the Function's own floor, since the middle can be outside of what the camera is on.
+    lie.around_point(to).camera(pane, Some(Holds::Thing(only)))
+}
+
 /// The camera with some of the System in the pane. If there is none, the middle of the pane goes
 /// straight back towards the nearest point of the System's floor, only as far as it takes.
 pub(super) fn kept_in(map: Map<'_>, camera: Camera, pane: &Pane) -> Camera {
     let Some(way) = Way::to(map, &camera, pane) else {
         return camera;
     };
+    if let Some((only, lies)) = way.only() {
+        return kept_on(camera, pane, only, lies);
+    }
     let lie = way.system();
     if lie.covers(pane, SYSTEM) {
         return camera;

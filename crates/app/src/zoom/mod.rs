@@ -32,7 +32,7 @@ use egui::{Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
 use service::api::inside::OpenFunctionError;
 use service::api::queries::Side;
-use service::world::{BlockId, Function, Place, World};
+use service::world::{BlockId, Function, Place, Presence, World};
 
 use crate::look;
 use crate::panels::letters::Letters;
@@ -71,6 +71,9 @@ pub struct Pressed {
     /// the one you are in or are going to. Whether its change can be folded is for the caller to
     /// say.
     pub switched: Vec<BlockId>,
+    /// Whether Escape was pressed on the own floor of the Function that the map is of. Nothing
+    /// happens on the map then (D-199).
+    pub is_left: bool,
     /// What was done for the walk, while a value is followed.
     pub moves: Vec<Move>,
 }
@@ -86,6 +89,8 @@ pub struct Zoom {
     world: Arc<World>,
     /// The System's name.
     system: String,
+    /// The Function that it is a map of, if it isn't of the System.
+    only: Option<BlockId>,
     /// Where it was last drawn from.
     camera: Camera,
     moving: Option<Moving>,
@@ -123,6 +128,7 @@ impl Zoom {
     pub fn new(world: Arc<World>, system: &str) -> Self {
         Self {
             system: system.to_owned(),
+            only: None,
             names: Names::new(&world),
             world,
             camera: Camera::in_front_of(BlockId::system()),
@@ -144,6 +150,34 @@ impl Zoom {
             following: None,
             shows_selected: false,
         }
+    }
+
+    /// From now on this is the map of this Function alone, seen from in front of it, with nothing
+    /// selected or followed (D-199). It shows After, or Before if only the base has the Function.
+    /// Gives whether the World has it. If not, nothing changes.
+    ///
+    /// Nothing around the Function is drawn, named or gone to, and nothing that you do on this map
+    /// is told in [`Pressed::gone_into`] or [`Pressed::switched`].
+    pub fn open_only(&mut self, function: &BlockId) -> bool {
+        let Some(presence) = self.function(function).map(|it| it.thing.presence) else {
+            return false;
+        };
+        self.only = Some(function.clone());
+        self.side = match presence {
+            Presence::OnlyBase => Side::Base,
+            Presence::InBoth | Presence::OnlyHead => Side::Head,
+        };
+        self.camera = Camera::in_front_of(function.clone());
+        self.moving = None;
+        self.selected = None;
+        self.following = None;
+        self.shows_selected = false;
+        // What was drawn last is gone, and so is a press on it.
+        self.hits.clear();
+        self.items.clear();
+        self.held = None;
+        self.is_momentum_old = true;
+        true
     }
 
     /// Calls the System this from now on.
@@ -189,6 +223,7 @@ impl Zoom {
         if camera.is_possible() && self.seen().way_to(&camera.on()).is_some() {
             self.camera = camera;
             self.moving = None;
+            self.keeps_in(None);
             self.stays_on_a_floor();
         }
     }
@@ -279,6 +314,7 @@ impl Zoom {
             world: &self.world,
             insides: &self.insides,
             side: self.side,
+            only: self.only.as_ref(),
         }
     }
 
@@ -301,9 +337,9 @@ impl Zoom {
         Some(way.coming(&pane).on().thing)
     }
 
-    /// Selects this thing in place of what was, or nothing. What the World lacks changes nothing.
+    /// Selects this thing in place of what was, or nothing. What the map lacks changes nothing.
     pub fn select(&mut self, id: Option<BlockId>) {
-        let is_there = |id: &BlockId| things::way_to(&self.world, id).is_some();
+        let is_there = |id: &BlockId| self.seen().way_to(&id.clone().into()).is_some();
         if id.as_ref().is_none_or(is_there) {
             self.selected = id.map(Spot::Thing);
         }
@@ -338,6 +374,7 @@ impl Zoom {
             system: &self.system,
             names: &self.names,
             insides: &self.insides,
+            only: self.only.as_ref(),
             side: self.side,
             selected,
             pins,
@@ -382,6 +419,7 @@ impl Zoom {
             world: &self.world,
             insides: &self.insides,
             side: self.side,
+            only: self.only.as_ref(),
         };
         let Some(way) = Way::to(map, &self.camera, &pane) else {
             return pressed;
@@ -393,9 +431,9 @@ impl Zoom {
             name: words::start(name),
             whole: words::start(whole),
         };
-        let system = BlockId::system().into();
-        let mut parts = vec![part(system, &self.system, &self.system)];
-        parts.extend(here.way.iter().map(|it| {
+        let system = || part(BlockId::system().into(), &self.system, &self.system);
+        let mut parts: Vec<_> = self.only.is_none().then(system).into_iter().collect();
+        parts.extend(here.on_the_map().iter().map(|it| {
             let whole = match it {
                 Holds::Thing(stands) => names::whole(*stands),
                 Holds::Step(part, _) => part.whole(self.side, names::LETTERS),
@@ -464,7 +502,7 @@ impl Zoom {
         let does = failed
             .as_ref()
             .map_or(elsewhere, |_| Some(Does::TriesAgain));
-        let button = below::show(ui, &line, does);
+        let button = below::show(ui, &line, self.only.is_some(), does);
         let is_pressed = button.as_ref().is_some_and(|button| button.is_pressed);
         if let Some(failed) = failed.filter(|_| is_pressed) {
             self.insides.forget(&failed);
@@ -562,7 +600,9 @@ impl Zoom {
     }
 
     fn keeps_in(&mut self, pane: Option<&Pane>) {
-        if let Some(pane) = pane {
+        // How far you can go from one Function is the same in every pane, also in one with no room.
+        let no_room = self.only.is_some().then(|| Pane::without_room(Rect::ZERO));
+        if let Some(pane) = pane.or(no_room.as_ref()) {
             self.camera = hand::kept_in(self.seen(), self.camera.clone(), pane);
         }
     }
@@ -572,6 +612,7 @@ impl Zoom {
             world: &self.world,
             insides: &self.insides,
             side: self.side,
+            only: self.only.as_ref(),
         };
         let Some(way) = Way::to(map, &self.camera, pane) else {
             return;

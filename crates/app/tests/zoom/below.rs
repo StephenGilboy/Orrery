@@ -20,6 +20,13 @@ pub struct Below {
     texts: Vec<(String, Rect, f32, bool)>,
 }
 
+impl Below {
+    /// Whether one of its texts has these words.
+    pub fn says(&self, words: &str) -> bool {
+        self.texts.iter().any(|(text, ..)| text.contains(words))
+    }
+}
+
 pub fn below(zoom: &mut Zoom, size: Vec2) -> Below {
     let mut harness = Harness::builder()
         .with_size(size)

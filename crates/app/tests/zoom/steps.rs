@@ -24,7 +24,7 @@ use super::uses::{FILTER, middle, parts, used, whole_claims};
 use super::way::{asks, buttons, told};
 use super::*;
 
-const NOT_CODE: &str =
+pub const NOT_CODE: &str =
     "The steps in this version can't be shown. Orrery can't make sense of this function's code.";
 
 /// A step in there, by its numbers.

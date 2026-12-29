@@ -14,6 +14,8 @@ use crate::panels::words::{TRY_AGAIN, go_to};
 
 /// What the keys do.
 const KEYS: &str = "Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after";
+/// And on the map of one Function (D-199).
+const KEYS_OF_ONE: &str = "Click or Return in   Esc out, then to the list   Arrows select   + − zoom   0 all   B before and after";
 /// On how many rows they go at the most, how much is free above them, and how large their letters
 /// are.
 const KEYS_ROWS: usize = 2;
@@ -44,15 +46,21 @@ pub(super) struct Button {
     pub(super) is_pressed: bool,
 }
 
-/// Writes the words of a thing and the keys, and gives the button, if there is something for it to
-/// do.
-pub(super) fn show(ui: &mut Ui, line: &Line, does: Option<Does>) -> Option<Button> {
+/// Writes the words of a thing and the keys, which are others on the map of one Function, and gives
+/// the button, if there is something for it to do.
+pub(super) fn show(
+    ui: &mut Ui,
+    line: &Line,
+    is_of_one: bool,
+    does: Option<Does>,
+) -> Option<Button> {
     let all = ui.max_rect();
     let clip = all.intersect(ui.clip_rect());
     ui.set_clip_rect(clip);
     ui.painter().rect_filled(all, 0, look::MAP);
     let room = all.shrink2(AROUND);
-    let keys = draw::plain(KEYS, look::text(KEYS_SIZE), look::KEYS);
+    let keys = if is_of_one { KEYS_OF_ONE } else { KEYS };
+    let keys = draw::plain(keys, look::text(KEYS_SIZE), look::KEYS);
     let keys = draw::fit(keys, room.width().max(0.0), KEYS_ROWS);
     let keys = ui.painter().layout_job(keys);
     let at = pos2(room.min.x, room.max.y - keys.size().y);

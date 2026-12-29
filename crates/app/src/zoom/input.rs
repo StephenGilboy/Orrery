@@ -130,7 +130,7 @@ impl Zoom {
                     modifiers,
                     ..
                 } if has_focus && !held(modifiers) => {
-                    if !repeat && self.following.is_none() {
+                    if !repeat && self.following.is_none() && self.only.is_none() {
                         pressed.switched.extend(self.function_named());
                     }
                 }
@@ -147,6 +147,16 @@ impl Zoom {
                             .moves
                             .push(if next { Move::Next } else { Move::Back });
                     }
+                }
+                // A held key only goes out as far as that floor.
+                Event::Key {
+                    key: Key::Escape,
+                    pressed: true,
+                    repeat,
+                    modifiers,
+                    ..
+                } if has_focus && !held(modifiers) && self.is_on_its_own_floor() => {
+                    pressed.is_left |= !repeat;
                 }
                 Event::Key {
                     key,
@@ -405,7 +415,16 @@ impl Zoom {
                 let out = out.unwrap_or_else(|| BlockId::system().into());
                 self.go_to_as_pressed(&out, pressed);
             }
-            Key::Num0 => self.go_to_as_pressed(&BlockId::system().into(), pressed),
+            Key::Num0 => match self.only.clone() {
+                // The value that is followed stays at its stop (D-190).
+                Some(only) if self.is_on_its_own_floor() => {
+                    self.sets_off(&only.into());
+                }
+                only => {
+                    let all = only.unwrap_or_else(BlockId::system);
+                    self.go_to_as_pressed(&all.into(), pressed);
+                }
+            },
             Key::Plus | Key::Equals => self.zoomed_by_key(BY_KEY, pane),
             Key::Minus => self.zoomed_by_key(1.0 / BY_KEY, pane),
             Key::B => {
@@ -440,12 +459,19 @@ impl Zoom {
             let is_in_it = from.is_some_and(|from| {
                 from.thing == to.thing && (from.step.is_some() || to.step.is_some())
             });
-            pressed.gone_into = (!is_in_it).then(|| to.thing.clone());
-            pressed.is_out = is_out && !is_in_it;
+            let is_told = !is_in_it && self.only.is_none();
+            pressed.gone_into = is_told.then(|| to.thing.clone());
+            pressed.is_out = is_out && is_told;
             if self.is_followed(&to.thing) {
                 pressed.moves.push(Move::Floor(to.step.clone()));
             }
         }
+    }
+
+    /// Whether the map is of one Function, and you are on the floor of that or are going there.
+    fn is_on_its_own_floor(&self) -> bool {
+        let on = self.only.clone().map(On::from);
+        on.is_some() && self.going_or_here() == on
     }
 
     /// Whether you go out if you go there: to the System, to the thing you are in or are going to,

@@ -27,6 +27,8 @@ pub(super) struct Map<'a> {
     pub(super) insides: &'a Insides,
     /// The Commit that is shown.
     pub(super) side: Side,
+    /// The Function that the map is of, if it isn't of the System (D-199).
+    pub(super) only: Option<&'a BlockId>,
 }
 
 /// Something with a floor that you can be on.
@@ -71,8 +73,12 @@ impl<'a> Holds<'a> {
 impl<'a> Map<'a> {
     /// The way from the System's floor to the one in this, which is the last of it. It is empty for
     /// the System itself, and there is none for what the World lacks, and for a step in a Function
-    /// whose steps aren't known. It is there whichever Commit is shown.
+    /// whose steps aren't known. It is there whichever Commit is shown. On the map of one Function
+    /// only that and its steps have one.
     pub(super) fn way_to(&self, on: &On) -> Option<Vec<Holds<'a>>> {
+        if self.only.is_some_and(|only| *only != on.thing) {
+            return None;
+        }
         let things = way_to(self.world, &on.thing)?;
         let mut way: Vec<_> = things.into_iter().map(Holds::Thing).collect();
         if let Some(step) = &on.step {

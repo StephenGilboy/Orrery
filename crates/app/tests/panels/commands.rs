@@ -114,7 +114,7 @@ fn an_answer_to_any_but_the_last_command_changes_nothing() {
 }
 
 #[test]
-fn a_refusal_is_told_until_another_command_is_sent_also_when_it_looked_done() {
+fn a_refusal_that_comes_before_the_next_command_is_told_also_when_it_looked_done() {
     for is_done_by_another in [false, true] {
         let mut window = on_step_1(false);
         window.click("Understood");
