@@ -7,12 +7,16 @@ use std::sync::Arc;
 
 use egui::accesskit::{Live, Role};
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, Galley, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
+use egui::{
+    Color32, Event, Galley, Key, Modifiers, Rect, Response, Sense, Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2,
+};
 
 use super::add_code;
 use super::card::{Card, Piece};
 use super::walk::{Main, Place, Walk};
 use crate::look;
+use crate::panels;
 use crate::panels::draw::{self, Look, SMALL};
 use crate::panels::letters::Letters;
 use crate::panels::scroll::Scroll;
@@ -53,6 +57,8 @@ pub struct Below {
     /// through for one, so that isn't done in each frame.
     card: Card,
     at: Option<Place>,
+    /// Whether the main button gets the focus when it is drawn.
+    takes_focus: bool,
 }
 
 impl Default for Below {
@@ -62,11 +68,17 @@ impl Default for Below {
             scroll: Scroll::default(),
             card: Card::default(),
             at: None,
+            takes_focus: false,
         }
     }
 }
 
 impl Below {
+    /// Gives the focus to the main button when it is drawn next.
+    pub fn take_the_focus(&mut self) {
+        self.takes_focus = true;
+    }
+
     /// Draws both in all the room that there is.
     pub fn show(&mut self, ui: &mut Ui, walk: &Walk) -> Option<Pressed> {
         if !self.at.as_ref().is_some_and(|place| walk.is_at(place)) {
@@ -91,6 +103,11 @@ impl Below {
             .filter(|it| it.size().x + wide <= row.width());
         let above = number.as_ref().filter(|_| beside.is_none());
         let into = self.card(ui, all.with_max_y(line), above.cloned());
+        let mut pressed = into.as_ref().and_then(|(ui, button)| {
+            let does = draw::is_pressed(ui, button).then_some(Pressed::Into);
+            does.or(self.by_key(ui, button))
+        });
+        let is_from_there = pressed.is_some();
         ui.painter()
             .hline(all.x_range(), all.min.y, (1.0, look::SECONDARY_TEXT));
         ui.painter().hline(all.x_range(), line, (1.0, look::CODE));
@@ -98,27 +115,44 @@ impl Below {
             let at = pos2(row.min.x, row.center().y - number.size().y / 2.0);
             ui.painter().galley(at, Arc::clone(number), look::TEXT);
         }
-        let mut pressed = into.then_some(Pressed::Into);
         let mut left = row.max.x - wide + GAP;
         for button in buttons {
             let place = Rect::from_min_size(pos2(left, row.min.y), vec2(button.width, SMALL));
             // The place keeps its focus whatever it says now.
             let mut ui = part_of(ui, place, button.presses);
             let response = draw::small_button(&mut ui, button.name, button.look);
-            if into && button.presses == Pressed::Main {
-                // The button into the step is gone in there.
+            if button.presses == Pressed::Main
+                && (std::mem::take(&mut self.takes_focus) || is_from_there)
+            {
+                // The button into the step can be gone after it.
                 response.request_focus();
             }
             let does = button.look != Look::Dim && draw::is_pressed(&ui, &response);
             pressed = pressed.or(does.then_some(button.presses));
+            pressed = pressed.or(self.by_key(&ui, &response));
             left += button.width + GAP;
         }
         pressed
     }
 
-    /// Whether the button into the step was pressed. It stands below what scrolls, so that it is
-    /// always seen. The number stands at the top if it has no room beside the other buttons.
-    fn card(&mut self, ui: &mut Ui, room: Rect, number: Option<Arc<Galley>>) -> bool {
+    /// What a key does while this button has the focus: one of the walk, or one that scrolls the
+    /// card. That has nothing that takes the focus, and can be longer than its place.
+    fn by_key(&mut self, ui: &Ui, button: &Response) -> Option<Pressed> {
+        for key in panels::keys(ui, &[button.id]) {
+            self.scroll.press(key);
+        }
+        button.has_focus().then(|| walked(ui)).flatten()
+    }
+
+    /// Draws the card, and gives the button into the step, if there is one. It stands below what
+    /// scrolls, so that it is always seen. The number stands at the top if it has no room beside the
+    /// other buttons.
+    fn card(
+        &mut self,
+        ui: &mut Ui,
+        room: Rect,
+        number: Option<Arc<Galley>>,
+    ) -> Option<(Ui, Response)> {
         let mut inner = room.shrink2(vec2(AROUND.x, 0.0));
         inner.max.y -= ROWS;
         let into = self.card.into.as_ref().map(|into| {
@@ -133,7 +167,7 @@ impl Below {
             ..
         } = self;
         let mut text = part_of(ui, inner, "card");
-        scroll.area(&mut text, "card").show(&mut text, |ui| {
+        let output = scroll.area(&mut text, "card").show(&mut text, |ui| {
             ui.add_space(AROUND.y);
             if let Some(number) = number {
                 // The words of the card have it for a reader.
@@ -142,12 +176,33 @@ impl Below {
             }
             words(ui, names, card);
         });
-        into.is_some_and(|(place, name)| {
+        scroll.drawn(&output);
+        into.map(|(place, name)| {
             let mut ui = part_of(ui, place, Pressed::Into);
             let button = draw::small_button(&mut ui, &name, Look::Other);
-            draw::is_pressed(&ui, &button)
+            (ui, button)
         })
     }
+}
+
+/// `N` and `P` do the same while one of the buttons has the focus. A key that is held counts once.
+fn walked(ui: &Ui) -> Option<Pressed> {
+    ui.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+                ..
+            } => match key {
+                Key::N => Some(Pressed::Main),
+                Key::P => Some(Pressed::Back),
+                _ => None,
+            },
+            _ => None,
+        })
+    })
 }
 
 /// One of the buttons to go on.

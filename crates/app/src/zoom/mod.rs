@@ -6,6 +6,7 @@
 mod arrows;
 mod below;
 mod camera;
+mod following;
 mod hand;
 mod here;
 mod input;
@@ -49,8 +50,9 @@ use scene::Hit;
 use things::{Holds, Map, On, Stands};
 
 pub use camera::Camera;
+pub use following::{Following, Move};
 pub use motion::wants_less_motion;
-pub use parts::ReadInside;
+pub use parts::{Opened, ReadInside};
 
 /// How far inside the edge of the pane the line around the map with the focus is.
 const FOCUS_IN: f32 = 2.0;
@@ -69,6 +71,8 @@ pub struct Pressed {
     /// the one you are in or are going to. Whether its change can be folded is for the caller to
     /// say.
     pub switched: Vec<BlockId>,
+    /// What was done for the walk, while a value is followed.
+    pub moves: Vec<Move>,
 }
 
 /// A move, and when it began, once that is known.
@@ -108,6 +112,9 @@ pub struct Zoom {
     button: Option<Id>,
     /// For the row above the map.
     letters: Letters,
+    following: Option<Following>,
+    /// Whether the selected part is to be brought into the pane.
+    shows_selected: bool,
 }
 
 impl Zoom {
@@ -134,6 +141,8 @@ impl Zoom {
             takes_focus: false,
             button: None,
             letters: Letters::new(look::code(row::SIZE)),
+            following: None,
+            shows_selected: false,
         }
     }
 
@@ -315,6 +324,7 @@ impl Zoom {
         }
         let pressed = self.take_input(ui, &map, pane.as_ref());
         self.moves_on(ui, pane.as_ref());
+        self.shows_what_is_selected(pane.as_ref());
         let hovered = self.hovered(ui, &map);
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0, look::MAP);
@@ -568,7 +578,7 @@ impl Zoom {
         };
         let painter = ui.painter_at(rect);
         let spots = [self.selected.as_ref(), hovered];
-        let mut scene = scene::scene(map, &way, spots, pins, pane);
+        let mut scene = scene::scene(map, &way, spots, pins, self.following.as_ref(), pane);
         paint::paint(&painter, std::mem::take(&mut scene.pieces));
         let names = self.names.write(ui, rect, &mut scene, hovered);
         paint::paint(&painter, names);

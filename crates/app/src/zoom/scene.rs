@@ -10,6 +10,7 @@ use service::api::queries::Side;
 use service::world::{Area, BlockId, Changed, Place};
 
 use super::camera::{Lie, Pane, Point, SYSTEM, openness, rounded};
+use super::following::Following;
 use super::here::Way;
 use super::names::{Named, Of};
 use super::parts::{Floor, Spot};
@@ -145,6 +146,7 @@ pub(super) fn scene<'a>(
     way: &'a Way<'a>,
     [selected, hovered]: [Option<&'a Spot>; 2],
     pins: Pins<'a>,
+    following: Option<&'a Following>,
     pane: &'a Pane,
 ) -> Scene<'a> {
     let mut drawing = Drawing {
@@ -155,6 +157,7 @@ pub(super) fn scene<'a>(
         spot: selected,
         hovered,
         pins,
+        following,
         pieces: vec![],
         named: vec![],
         selected: None,
@@ -215,6 +218,7 @@ struct Drawing<'a> {
     /// What is under the pointer.
     hovered: Option<&'a Spot>,
     pins: Pins<'a>,
+    following: Option<&'a Following>,
     pieces: Vec<Piece>,
     named: Vec<Named<'a>>,
     selected: Option<Named<'a>>,
@@ -267,6 +271,8 @@ impl<'a> Drawing<'a> {
                 at: outline[2],
                 width: at.width * lie.scale,
                 there: there.names * calm,
+                top: None,
+                is_faint: false,
             });
         }
         for it in seen {
@@ -278,6 +284,8 @@ impl<'a> Drawing<'a> {
                 at: front,
                 width: it.width,
                 there: there.names * beside * (1.0 - 2.0 * open).max(0.0),
+                top: None,
+                is_faint: false,
             });
             // Until it is half open you see its solid, and then its floor (D-150).
             let is_solid = open < 0.5;

@@ -96,18 +96,26 @@ fn long_names(count: usize) -> InsideParts {
     parts
 }
 
+/// Only what goes in may have its name on it, and then none of the name is beside it.
 #[test]
-fn no_name_of_a_part_is_on_another_or_on_a_solid() {
+fn no_name_of_a_part_is_on_another_or_on_another_ones_solid() {
     let claims_twice = [Side::Base, Side::Head].map(|side| (whole_claims(), side));
     let rows_of = [3, 6, 7, 14, 40].map(|count| (same(long_names(count)), Side::Head));
-    let mut names = 0;
+    let (mut names, mut on_sheets) = (0, 0);
     for (opened, side) in claims_twice.iter().chain(&rows_of) {
         let places = match opened {
             OpenedFunction::Whole(inside) => {
-                let sheets = inside.placed.takes.iter().chain(&inside.placed.gives);
-                let sheets = sheets.map(|sheet| (sheet.place, SLANTED.to_vec(), sheet.change));
+                let takes = inside.list.takes.iter().map(|it| {
+                    let its = it.sides().on(*side);
+                    its.map(|it| it.name.as_str().to_owned())
+                });
+                let sheets = inside.placed.takes.iter().zip(takes);
+                let sheets = sheets.chain(inside.placed.gives.iter().map(|it| (it, None)));
+                let sheets =
+                    sheets.map(|(sheet, name)| (sheet.place, SLANTED.to_vec(), sheet.change, name));
                 let steps = inside.placed.steps.iter();
-                let steps = steps.map(|step| (step.place, outline_of(step.symbol), step.change));
+                let steps =
+                    steps.map(|step| (step.place, outline_of(step.symbol), step.change, None));
                 sheets.chain(steps).collect::<Vec<_>>()
             }
             _ => unreachable!(),
@@ -138,7 +146,7 @@ fn no_name_of_a_part_is_on_another_or_on_a_solid() {
                     let is_apart = shared.width() < 0.5 || shared.height() < 0.5;
                     assert!(is_apart, "{row:?} and {other:?} at {camera:?}");
                 }
-                for (place, outline, change) in &places {
+                for (place, outline, change, name) in &places {
                     use service::api::inside::Change;
                     let is_lacking = match side {
                         Side::Base => *change == Change::OnlyHead,
@@ -151,14 +159,21 @@ fn no_name_of_a_part_is_on_another_or_on_a_solid() {
                     let solid = by_hand::on_floor_of(&function, *place, outline);
                     let across = (0..=24).map(|i| i as f32 / 24.0);
                     let points = across.flat_map(|x| [0.1, 0.5, 0.9].map(|y| vec2(x, y)));
-                    let mut points = points.map(|part| row.at.min + part * row.at.size());
-                    let on = points.find(|point| screen.meets(*point, &solid).is_some());
-                    assert!(on.is_none(), "{row:?} on {place:?} at {camera:?}");
+                    let points = points.map(|part| row.at.min + part * row.at.size());
+                    let on = points.filter(|point| screen.meets(*point, &solid).is_some());
+                    let on = on.count();
+                    let its = row.text.trim_end_matches('…');
+                    let is_its = name.as_ref().is_some_and(|name| name.starts_with(its));
+                    on_sheets += usize::from(is_its && on == 75);
+                    assert!(
+                        on == 0 || is_its && on == 75,
+                        "{row:?} on {place:?} at {camera:?}"
+                    );
                 }
             }
         }
     }
-    assert!(names > 200, "{names}");
+    assert!(names > 200 && on_sheets > 10, "{names} {on_sheets}");
 }
 
 /// Nearer by and by: nothing, the start of it, all of it, and what it is bound to as well, each as

@@ -10,6 +10,7 @@ use service::world::BlockId;
 
 use super::arrows::{self, Arrow};
 use super::camera::{Camera, Pane, Point};
+use super::following::Move;
 use super::here::{Here, Way, around};
 use super::parts::Spot;
 use super::things::{self, On, Stands};
@@ -129,8 +130,22 @@ impl Zoom {
                     modifiers,
                     ..
                 } if has_focus && !held(modifiers) => {
-                    if !repeat {
+                    if !repeat && self.following.is_none() {
                         pressed.switched.extend(self.function_named());
+                    }
+                }
+                Event::Key {
+                    key: key @ (Key::N | Key::P),
+                    pressed: true,
+                    repeat,
+                    modifiers,
+                    ..
+                } if has_focus && !held(modifiers) => {
+                    if !repeat && self.following.is_some() {
+                        let next = key == Key::N;
+                        pressed
+                            .moves
+                            .push(if next { Move::Next } else { Move::Back });
                     }
                 }
                 Event::Key {
@@ -307,6 +322,8 @@ impl Zoom {
         let seen = self.seen_at(at).cloned();
         let here = self.here();
         match seen {
+            // The walk stays where it is.
+            Some(Spot::Thing(id)) if self.is_followed(&id) && here == Some(id.clone().into()) => {}
             Some(Spot::Part(on, number)) => self.pressed(on, number, pressed),
             Some(Spot::Thing(id)) if here.as_ref() != Some(&id.clone().into()) => {
                 self.chosen(&id.into(), pressed);
@@ -319,6 +336,20 @@ impl Zoom {
     /// on, and else that is gone to. On the floor of the one you are in nothing is selected.
     fn pressed(&mut self, on: On, number: usize, pressed: &mut Pressed) {
         let here = self.here();
+        match self.follows(&on, number) {
+            Some(Move::Floor(step)) => {
+                if here.as_ref().and_then(|here| here.step.as_ref()) != step.as_ref() {
+                    let on = On {
+                        thing: on.thing,
+                        step,
+                    };
+                    self.go_to_as_pressed(&on, pressed);
+                }
+                return;
+            }
+            Some(its) => return pressed.moves.push(its),
+            None => {}
+        }
         match self.opens(&on, number) {
             Some(inside) if here.as_ref() == Some(&inside) => self.selected = None,
             Some(inside) => self.chosen(&inside, pressed),
@@ -343,6 +374,12 @@ impl Zoom {
     fn typed(&mut self, key: Key, pane: Option<&Pane>, pressed: &mut Pressed) {
         match key {
             Key::Enter => {
+                if let Some(Spot::Part(on, number)) = &self.selected
+                    && let Some(Move::Step(step)) = self.follows(on, *number)
+                {
+                    pressed.moves.push(Move::Into(step));
+                    return;
+                }
                 let to = match &self.selected {
                     Some(Spot::Thing(id)) => Some(id.clone().into()),
                     Some(Spot::Part(on, number)) => self.opens(on, *number),
@@ -405,6 +442,9 @@ impl Zoom {
             });
             pressed.gone_into = (!is_in_it).then(|| to.thing.clone());
             pressed.is_out = is_out && !is_in_it;
+            if self.is_followed(&to.thing) {
+                pressed.moves.push(Move::Floor(to.step.clone()));
+            }
         }
     }
 
