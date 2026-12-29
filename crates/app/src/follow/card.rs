@@ -162,7 +162,7 @@ impl Says<'_> {
     /// A step that only has others inside it which use the value says nothing here.
     fn uses(&self, step: &ComparedStep) -> Vec<Row> {
         if self.walk.is_beside() {
-            // What is in it can still leave with the value, which is no step (D-194).
+            // What is in it can still leave with the value, which is no step (D-194, D-195).
             let mut ways = step.ways.iter();
             let has_ways = ways.any(|way| way.leaves.sides().on(self.side).is_some());
             let words = if has_ways || step.symbol == Symbol::Hexagon(Each::Loop) {

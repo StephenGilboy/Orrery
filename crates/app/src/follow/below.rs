@@ -14,7 +14,7 @@ use super::card::{Card, Piece};
 use super::walk::{Main, Place, Walk};
 use crate::look;
 use crate::panels::draw::{self, Look, SMALL};
-use crate::panels::letters::{Letters, told};
+use crate::panels::letters::Letters;
 use crate::panels::scroll::Scroll;
 use crate::panels::words::grouped;
 
@@ -105,6 +105,10 @@ impl Below {
             // The place keeps its focus whatever it says now.
             let mut ui = part_of(ui, place, button.presses);
             let response = draw::small_button(&mut ui, button.name, button.look);
+            if into && button.presses == Pressed::Main {
+                // The button into the step is gone in there.
+                response.request_focus();
+            }
             let does = button.look != Look::Dim && draw::is_pressed(&ui, &response);
             pressed = pressed.or(does.then_some(button.presses));
             left += button.width + GAP;
@@ -120,7 +124,7 @@ impl Below {
         let into = self.card.into.as_ref().map(|into| {
             let place = inner.with_min_y(inner.max.y - SMALL);
             inner.max.y = place.min.y - ROWS;
-            (place, way_in(ui, into, place.width()))
+            (place, way_in(ui, &mut self.names, into, place.width()))
         });
         let Self {
             names,
@@ -239,9 +243,9 @@ fn add(ui: &Ui, names: &mut Letters, job: &mut LayoutJob, piece: &Piece, color: 
 }
 
 /// The name of the button into the step. The end of a long name is cut, so that it fits.
-fn way_in(ui: &Ui, into: &[Piece], room: f32) -> String {
+fn way_in(ui: &Ui, names: &mut Letters, into: &[Piece], room: f32) -> String {
     let words = into.iter().map(|piece| match piece {
-        Piece::Code(name) => told(name),
+        Piece::Code(name) => names.drawn(ui, name, look::TEXT).text,
         Piece::Text(words) => words.clone().into_owned(),
     });
     let whole: String = words.collect();

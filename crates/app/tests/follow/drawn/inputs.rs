@@ -180,6 +180,108 @@ fn the_rest_is_in_a_list_of_its_own() {
     assert_ne!(window.focus(), Some(more));
 }
 
+/// Ten rows of the list are seen, and the focus is always on one of them.
+#[test]
+fn the_list_scrolls_to_what_has_the_focus() {
+    let mut window = Window::new(&takes(100), None, SIZE);
+    let names = window.names();
+    let more = &names[names.len() - 2];
+    window.click(more);
+    let first = window.buttons().into_iter();
+    let first = first.filter(|told| !names.contains(&told.name));
+    let top = first.map(|told| told.at.min.y).fold(f32::MAX, f32::min);
+    let shows = |window: &Window| {
+        let focus = window.focus().unwrap();
+        let mut told = window.buttons().into_iter();
+        let at = told.find(|told| told.name == focus).unwrap().at;
+        assert!(at.min.y > top - 1.0 && at.max.y < top + 261.0, "{at}");
+    };
+    for _ in 0..40 {
+        window.press(Key::Tab);
+        shows(&window);
+    }
+    let last = format!("in{} T{0}", names.len() - 2 + 40);
+    assert_eq!(window.focus(), Some(last));
+    for _ in 0..30 {
+        window
+            .harness
+            .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+        window.harness.run();
+        shows(&window);
+    }
+    // It can be scrolled away from there.
+    let focus = window.focus().unwrap();
+    let at = |window: &Window| {
+        let mut told = window.buttons().into_iter();
+        told.find(|told| told.name == focus).unwrap().at.min.y
+    };
+    let before = at(&window);
+    window.harness.hover_at(pos2(430.0, top + 100.0));
+    window.harness.run();
+    window.wheel(-600.0);
+    assert!(at(&window) < before - 500.0);
+}
+
+/// A key that is held presses each of the buttons once.
+#[test]
+fn a_held_key_picks_once() {
+    let mut window = Window::new(&takes(30), None, SIZE);
+    let names = window.names();
+    for (name, pick) in [
+        ("in1 T1", Pick::Value(ListedInput::new(1).unwrap())),
+        ("Every step", Pick::EveryStep),
+    ] {
+        window.focus_on(name);
+        window.hold(Key::Enter);
+        assert_eq!(window.chosen(), [pick]);
+    }
+    window.focus_on(&names[names.len() - 2]);
+    window.hold(Key::Enter);
+    assert!(window.names().len() > names.len());
+    window.press(Key::Tab);
+    window.hold(Key::Space);
+    let next = ListedInput::new(names.len() as u32 - 1).unwrap();
+    assert_eq!(window.chosen(), [Pick::Value(next)]);
+}
+
+/// The map would go out of a floor with it.
+#[test]
+fn escape_is_used_up_by_an_open_list_alone() {
+    let mut window = Window::new(&takes(30), None, SIZE);
+    window.press(Key::Escape);
+    assert_eq!(window.harness.state().escapes, 1);
+    let names = window.names();
+    window.click(&names[names.len() - 2]);
+    window.press(Key::Escape);
+    assert_eq!(window.names(), names);
+    assert_eq!(window.harness.state().escapes, 1);
+}
+
+/// One from behind the button goes back there when it is let go, and the focus goes along.
+#[test]
+fn the_focus_goes_with_an_input_that_leaves_the_rows() {
+    let mut window = Window::new(&takes(30), None, SIZE);
+    for (number, expected) in [(30, None), (1, Some("in1 T1"))] {
+        let pick = ListedInput::new(number).map(Pick::Value);
+        window.harness.state_mut().picked = pick;
+        window.harness.run();
+        window.focus_on(&format!("in{number} T{number}"));
+        window.press(Key::Enter);
+        assert_eq!(window.chosen(), [pick.unwrap()]);
+        window.harness.state_mut().picked = None;
+        window.harness.run();
+        let names = window.names();
+        let more = names[names.len() - 2].as_str();
+        assert_eq!(window.focus().unwrap(), expected.unwrap_or(more));
+    }
+    // It stays at another one that is picked in its place.
+    window.harness.state_mut().picked = ListedInput::new(30).map(Pick::Value);
+    window.harness.run();
+    window.focus_on("in1 T1");
+    window.press(Key::Enter);
+    assert_eq!(window.focus().unwrap(), "in1 T1");
+}
+
 /// So it can always be pressed again to end following.
 #[test]
 fn a_picked_one_without_room_stands_last_in_the_rows() {

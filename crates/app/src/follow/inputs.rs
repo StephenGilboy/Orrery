@@ -5,8 +5,8 @@ use std::sync::Arc;
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
 use egui::{
-    Color32, Frame, Galley, Id, Key, Margin, Popup, PopupCloseBehavior, Rect, Response, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Color32, Frame, Galley, Id, Key, Margin, Modifiers, Popup, PopupCloseBehavior, Rect, Response,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use service::api::inside::{ComparedInside, ListedInput};
 use service::api::queries::Side;
@@ -128,10 +128,16 @@ impl Inputs {
         let shown: Vec<_> = laid.shown.iter().map(|(one, _)| one.pick).collect();
         for (one, place) in laid.shown {
             let id = ui.scope_id().with(("input", one.pick.value()));
-            pressed = pressed.or(chip(ui, &one, place, id, picked));
+            let button = chip(ui, &one, place, id, picked);
+            pressed = pressed.or(draw::is_pressed(ui, &button).then_some(one.pick));
         }
+        // Once it is let go it is behind that button again, and so is the focus.
+        let goes_back = pressed.is_some() && pressed == picked && {
+            let without = self.laid(ui, list, side, None, all).shown;
+            !without.iter().any(|(one, _)| Some(one.pick) == picked)
+        };
         if let Some(place) = laid.more {
-            pressed = pressed.or(self.more(ui, list, side, &shown, place));
+            pressed = pressed.or(self.more(ui, list, side, (&shown, goes_back), place));
         } else {
             self.is_open = false;
         }
@@ -150,12 +156,15 @@ impl Inputs {
         ui: &mut Ui,
         list: &ComparedInside,
         side: Side,
-        shown: &[Pick],
+        (shown, has_focus): (&[Pick], bool),
         place: Rect,
     ) -> Option<Pick> {
         let mut at = ui.new_child(place_of("more", place));
         let name = more(list.takes.len() - shown.len());
         let button = draw::small_button(&mut at, &name, Look::Other);
+        if has_focus {
+            button.request_focus();
+        }
         if draw::is_pressed(ui, &button) {
             self.is_open = !self.is_open;
         }
@@ -182,7 +191,11 @@ impl Inputs {
                             continue;
                         };
                         let (id, place) = ui.allocate_space(vec2(one.width, SMALL));
-                        pressed = pressed.or(chip(ui, &one, place, id, None));
+                        let button = chip(ui, &one, place, id, None);
+                        if button.gained_focus() {
+                            button.scroll_to_me(None);
+                        }
+                        pressed = pressed.or(draw::is_pressed(ui, &button).then_some(pick));
                     }
                     let left_out = list.takes.len().saturating_sub(MOST);
                     if left_out > 0 {
@@ -193,7 +206,9 @@ impl Inputs {
                 });
             });
         self.is_open = is_open && pressed.is_none();
-        let is_escaped = ui.input(|input| input.key_pressed(Key::Escape));
+        // The map goes out of a floor with the same key, but not while a list is open.
+        let is_escaped =
+            was_open && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         if was_open && !self.is_open && (pressed.is_some() || is_escaped) {
             button.request_focus();
         }
@@ -334,8 +349,8 @@ fn flow(room: Rect, first: f32, widths: impl Iterator<Item = f32>) -> Vec<(Rect,
     places.collect()
 }
 
-/// Draws one, and returns it if it was pressed.
-fn chip(ui: &Ui, one: &One, place: Rect, id: Id, picked: Option<Pick>) -> Option<Pick> {
+/// Draws one as a button.
+fn chip(ui: &Ui, one: &One, place: Rect, id: Id, picked: Option<Pick>) -> Response {
     let button = ui.interact(place, id, Sense::click());
     if ui.is_rect_visible(place) {
         draw_chip(ui, one, place, picked == Some(one.pick));
@@ -350,7 +365,7 @@ fn chip(ui: &Ui, one: &One, place: Rect, id: Id, picked: Option<Pick>) -> Option
         button.request_focus();
     }
     draw::focus_ring(ui, &button);
-    draw::is_pressed(ui, &button).then_some(one.pick)
+    button
 }
 
 /// Draws what it looks like.

@@ -26,6 +26,8 @@ struct Shown {
     above: f32,
     chosen: Vec<Pick>,
     pressed: Vec<Pressed>,
+    /// How many presses of Escape were left for others.
+    escapes: usize,
 }
 
 impl Shown {
@@ -41,6 +43,7 @@ impl Shown {
             above: 0.0,
             chosen: vec![],
             pressed: vec![],
+            escapes: 0,
         }
     }
 }
@@ -59,6 +62,8 @@ fn show(ui: &mut egui::Ui, shown: &mut Shown) {
         .inputs
         .show(&mut above, list, shown.side, shown.picked);
     shown.chosen.extend(chosen);
+    let is_left = ui.input(|input| input.key_pressed(Key::Escape));
+    shown.escapes += usize::from(is_left);
     if let Some(walk) = &shown.walk {
         let below = UiBuilder::new().max_rect(all.with_min_y(all.max.y - shown.high));
         let mut below = ui.new_child(below.id_salt("below"));
@@ -114,6 +119,44 @@ impl Window {
 
     fn press(&mut self, key: Key) {
         self.harness.key_press(key);
+        self.harness.run();
+    }
+
+    /// A key that is pressed, held for a while and let go.
+    fn hold(&mut self, key: Key) {
+        let held = [true; 3].map(|repeat| (true, repeat));
+        for (pressed, repeat) in [(true, false)]
+            .into_iter()
+            .chain(held)
+            .chain([(false, false)])
+        {
+            self.harness.input_mut().events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat,
+                modifiers: Modifiers::NONE,
+            });
+            self.harness.run();
+        }
+    }
+
+    fn focus_on(&mut self, name: &str) {
+        let button = self.harness.get_by_role_and_label(Role::Button, name);
+        button.focus();
+        self.harness.run();
+    }
+
+    /// Turns the wheel where the pointer is.
+    fn wheel(&mut self, by: f32) {
+        let events = &mut self.harness.input_mut().events;
+        events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, by),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        });
         self.harness.run();
     }
 

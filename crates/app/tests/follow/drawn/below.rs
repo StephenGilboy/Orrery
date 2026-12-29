@@ -95,16 +95,7 @@ fn a_held_key_presses_once_and_the_focus_stays() {
     let mut window = Window::new(&opened, Some(walk), SIZE);
     window.click("Next");
     goes(&mut window);
-    for repeat in [false, true, true] {
-        window.harness.input_mut().events.push(egui::Event::Key {
-            key: Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat,
-            modifiers: Modifiers::NONE,
-        });
-        window.harness.run();
-    }
+    window.hold(Key::Enter);
     assert_eq!(window.pressed(), [Pressed::Main]);
     let walk = window.harness.state_mut().walk.as_mut().unwrap();
     while walk.main() == (Main::Next, true) {
@@ -112,6 +103,26 @@ fn a_held_key_presses_once_and_the_focus_stays() {
     }
     window.harness.run();
     assert_eq!(window.focus(), Some("From the start".to_owned()));
+}
+
+/// The button into a step is gone in there, so the focus goes to the main one.
+#[test]
+fn a_held_key_goes_into_one_step_and_the_next_press_goes_on() {
+    let opened = publishing();
+    let mut walk = opened.walk("slug", Side::Head);
+    for _ in 0..3 {
+        walk.goes_on();
+    }
+    let mut window = Window::new(&opened, Some(walk), SIZE);
+    window.focus_on("Go into it: 1 step with slug");
+    window.hold(Key::Enter);
+    assert_eq!(window.pressed(), [Pressed::Into]);
+    window.focus_on("Go into it: 1 step with slug");
+    window.press(Key::Enter);
+    goes(&mut window);
+    assert_eq!(window.focus(), Some("Back out".to_owned()));
+    window.press(Key::Enter);
+    assert_eq!(window.pressed(), [Pressed::Main]);
 }
 
 /// The rows are drawn as the card has them, and a reader hears all of it at once.
@@ -204,18 +215,7 @@ fn a_long_card_scrolls_and_the_next_starts_at_its_top() {
     }
     window.harness.hover_at(pos2(100.0, SIZE.y - 100.0));
     window.harness.run();
-    window
-        .harness
-        .input_mut()
-        .events
-        .push(egui::Event::MouseWheel {
-            unit: egui::MouseWheelUnit::Point,
-            delta: vec2(0.0, -40.0),
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Unknown,
-            modifiers: Modifiers::NONE,
-        });
-    window.harness.run();
+    window.wheel(-40.0);
     let scrolled = title(&window, "decision");
     assert!(scrolled.is_none_or(|at| at < 0.0), "{scrolled:?}");
     let walk = window.harness.state_mut().walk.as_mut().unwrap();
@@ -244,6 +244,21 @@ fn the_way_in_fits_in_a_narrow_pane() {
     assert!((520.0..552.1).contains(&into.at.width()), "{}", into.at);
     window.click(&into.name);
     assert_eq!(window.pressed(), [Pressed::Into]);
+}
+
+/// A letter that can't be drawn has its number on the button as it has in the card.
+#[test]
+fn the_way_in_shows_a_letter_that_no_font_has_by_its_number() {
+    let mut parts = function(PUBLISHING.0, PUBLISHING.1);
+    parts.takes[2].name = text("a\u{13000}");
+    let opened = Opened::new(parts);
+    let mut walk = opened.walk("a\u{13000}", Side::Head);
+    for _ in 0..3 {
+        walk.goes_on();
+    }
+    let window = Window::new(&opened, Some(walk), SIZE);
+    let into = "Go into it: 1 step with a[U+13000]";
+    assert!(window.names().contains(&into.to_owned()));
 }
 
 /// The same place in another Function has another card.
