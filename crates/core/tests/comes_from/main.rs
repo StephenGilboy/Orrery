@@ -338,6 +338,15 @@ fn only_its_own_lines_that_count_are_still_there() {
     assert_eq!(with("+ } @ old.body\n"), moved);
 }
 
+/// Half of those that came from there, not of all that the new one has.
+#[test]
+fn a_copy_needs_half_of_the_lines_that_came_from_the_old_one() {
+    let left = |lines: usize| (0..lines).map(|at| format!("+ line {at}; @ publishPage.body\n"));
+    let copied = ["publishing copied from publishPage"];
+    assert_eq!(with_shared(5, &left(3).collect::<String>()), copied);
+    assert_eq!(with_shared(5, &left(2).collect::<String>()), MOVED);
+}
+
 /// A line in the old Function's place that didn't change can be what is still there too.
 #[test]
 fn unchanged_lines_that_the_old_name_has_in_the_head_are_still_there() {

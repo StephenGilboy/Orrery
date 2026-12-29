@@ -83,7 +83,7 @@ impl File {
             ] {
                 if mark == '=' || mark == here {
                     numbers[number] += 1;
-                    side.text.extend(text.bytes().chain([b'\n']));
+                    side.text.extend(text.bytes().chain(*b"\n"));
                 }
                 if mark == here {
                     grow(ends, numbers[number]);

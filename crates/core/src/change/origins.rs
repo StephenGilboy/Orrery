@@ -140,10 +140,11 @@ impl<'a> New<'a> {
     }
 }
 
-/// The order of the Functions of a File: down from its top, the outer one before the inner one.
-fn from_the_top(function: &Function) -> impl Ord + use<'_> {
+/// The order of the Functions of a File: down from its top, the outer one before the inner one. Two
+/// with the same lines stay in the order of the map they are from, which is by name.
+fn from_the_top(function: &Function) -> impl Ord + use<> {
     let lines = function.lines;
-    (lines.first(), Reverse(lines.last()), &function.id.name)
+    (lines.first(), Reverse(lines.last()))
 }
 
 impl<'a> FileSide<'a> {
