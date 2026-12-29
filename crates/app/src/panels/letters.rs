@@ -168,7 +168,7 @@ impl Letters {
     /// The pieces of a row of a diff, each with its place from the start of the row. A letter
     /// that the font of the code lacks comes from another one, where two beside each other can be
     /// wider than each alone. So each is a piece by itself.
-    pub(super) fn row(&mut self, ui: &Ui, text: &str, color: Color32) -> Vec<(f32, LayoutJob)> {
+    pub(crate) fn row(&mut self, ui: &Ui, text: &str, color: Color32) -> Vec<(f32, LayoutJob)> {
         let plain = TextFormat::simple(self.font.clone(), color);
         let cell = self.width(ui, '0').unwrap_or_default();
         let mut pieces = Vec::new();

@@ -243,6 +243,8 @@ fn takes(count: usize) -> Opened {
 
 #[path = "drawn/below.rs"]
 mod around;
+#[path = "drawn/code.rs"]
+mod code;
 #[path = "drawn/inputs.rs"]
 mod inputs;
 #[path = "drawn/stored.rs"]
