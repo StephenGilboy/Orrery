@@ -9,12 +9,12 @@ use std::collections::BTreeSet;
 
 use after_565::{CLAIMS_AFTER_565, FIRST_AFTER, claims_after_565};
 use core_rules::inside::{
-    Call, Change, CodeText, Column, Compared, ComparedInside, ComparedStep, ComparedWay, Each,
-    Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Leaves, ListedInput, Place, Sides,
-    Source, StepInCommit, Symbol, Way, compare,
+    Call, CanEnd, Change, CodeText, Column, Compared, ComparedInside, ComparedStep, ComparedWay,
+    Each, Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Leaves, ListedInput, Place,
+    Sides, Source, StepInCommit, Symbol, Way, compare,
 };
 use core_rules::map::BlockId;
-use core_rules::model::{LineNumber, QualifiedName};
+use core_rules::model::{self, LineNumber, QualifiedName};
 use core_rules::world::{self, Changed, Function, Presence, Thing};
 use insides::{
     CLAIMS_FOR_ROUTED, FIRST, any_inside, claims_for_routed, from_step, generated_lines, input,
@@ -1202,6 +1202,252 @@ fn what_only_closures_name_is_said_by_the_numbers_of_the_list_in_each_commit() {
     assert_eq!(two.head().unwrap().only_in_closures, []);
 }
 
+/// By their numbers in the list, though the base had the two inputs the other way round.
+#[test]
+fn what_only_closures_name_is_sorted_as_the_list_is() {
+    let with = |inputs: &[&str]| InsideParts {
+        takes: taking(inputs).takes,
+        ..parts(vec![InnerStep {
+            uses: [input(1), input(2)].into(),
+            only_in_closures: [input(1), input(2)].into(),
+            ..cube("f")
+        }])
+    };
+    let list = both_of(with(&["a", "b"]), with(&["b", "a"]));
+    let both = [1, 2].map(|number| Giver::Input(ListedInput::new(number).unwrap()));
+    let step = list.steps[0].step.sides();
+    assert_eq!(step.base().unwrap().only_in_closures, both);
+    assert_eq!(step.head().unwrap().only_in_closures, both);
+}
+
+fn ending(step: InnerStep, leaves: Leaves) -> InnerStep {
+    InnerStep {
+        may_leave: Some(leaves),
+        ..step
+    }
+}
+
+/// Where the call can end in the first step of such a Function.
+fn can_end(step: InnerStep) -> Option<CanEnd> {
+    let list = both(vec![], vec![step]);
+    assert_eq!(list.steps[0].can_end(model::Side::Base), None);
+    list.steps[0].can_end(model::Side::Head)
+}
+
+#[test]
+fn the_call_can_end_in_a_step_that_leaves_it_or_has_a_way_that_does() {
+    let deciding = |leaves| {
+        let yes = Way {
+            leaves,
+            ..way("yes", vec![])
+        };
+        diamond("x", vec![yes, way("no", vec![])])
+    };
+    assert_eq!(can_end(cube("a")), None);
+    assert_eq!(can_end(deciding(None)), None);
+    // Each other thing that can be left is still in the call.
+    for (leaves, expected) in [
+        (Leaves::Call, Some(CanEnd::Here)),
+        (Leaves::Callback, None),
+        (Leaves::Round, None),
+        (Leaves::Loop, None),
+        (Leaves::Switch, None),
+        (Leaves::Block, None),
+        (Leaves::Catch, None),
+    ] {
+        assert_eq!(can_end(ending(cube("a"), leaves)), expected, "{leaves:?}");
+        assert_eq!(can_end(deciding(Some(leaves))), expected, "{leaves:?}");
+        let further_in = expected.map(|_| CanEnd::Inside);
+        for step in [ending(cube("a"), leaves), deciding(Some(leaves))] {
+            let within = holding(named(MAP, "map"), vec![cube("b"), step.clone()]);
+            assert_eq!(can_end(within.clone()), further_in, "{leaves:?}");
+            let on_a_way = diamond("y", vec![way("yes", vec![]), way("no", vec![within])]);
+            assert_eq!(can_end(on_a_way), further_in, "{leaves:?}");
+        }
+    }
+    // Here says more than further in.
+    let both = holding(
+        ending(cube("a"), Leaves::Call),
+        vec![ending(cube("b"), Leaves::Call)],
+    );
+    assert_eq!(can_end(both), Some(CanEnd::Here));
+}
+
+#[test]
+fn where_the_call_can_end_is_asked_for_one_commit() {
+    let ends = || ending(cube("ends"), Leaves::Call);
+    let on_ways = |yes, no| diamond("x", vec![way("yes", yes), way("no", no)]);
+    let list = both(
+        vec![on_ways(vec![ends()], vec![])],
+        vec![on_ways(vec![], vec![ends()])],
+    );
+    let [yes, no] = &list.steps[0].ways[..] else {
+        panic!("{list:?}");
+    };
+    for (side, on_yes, on_no) in [
+        (model::Side::Base, true, false),
+        (model::Side::Head, false, true),
+    ] {
+        assert_eq!(list.steps[0].can_end(side), Some(CanEnd::Inside));
+        assert_eq!(yes.can_end_inside(side), on_yes);
+        assert_eq!(no.can_end_inside(side), on_no);
+    }
+    // Where a way itself ends the call is on the way, and not inside it.
+    let leaving = Way {
+        leaves: Some(Leaves::Call),
+        ..way("yes", vec![cube("a")])
+    };
+    let list = both(vec![], vec![diamond("x", vec![leaving])]);
+    assert!(!list.steps[0].ways[0].can_end_inside(model::Side::Head));
+    // The question mark came.
+    let list = both(vec![cube("ends")], vec![ends()]);
+    assert_eq!(list.steps[0].can_end(model::Side::Base), None);
+    assert_eq!(list.steps[0].can_end(model::Side::Head), Some(CanEnd::Here));
+}
+
+/// By its place in the list, the input that a walk through this begins with. One step uses the
+/// inputs with these numbers.
+fn first_value(inputs: &[&str], used: &[u32]) -> Option<u32> {
+    let mut head = taking(inputs);
+    head.steps = vec![InnerStep {
+        uses: used.iter().map(|number| input(*number)).collect(),
+        ..cube("f")
+    }];
+    let list = both_of(parts(vec![]), head);
+    assert_eq!(list.first_value(model::Side::Base), None);
+    list.first_value(model::Side::Head).map(|it| it.get())
+}
+
+#[test]
+fn a_walk_begins_with_the_first_value_that_is_used_and_plain() {
+    let inputs = ["ctx: Ctx", "all: Vec<u8>", "slug: string", "n: number"];
+    assert_eq!(first_value(&inputs, &[1, 2, 3, 4]), Some(3));
+    assert_eq!(first_value(&inputs, &[1, 2, 4]), Some(4));
+    assert_eq!(first_value(&inputs, &[1, 2]), Some(1));
+    assert_eq!(first_value(&inputs, &[2]), Some(2));
+    assert_eq!(first_value(&inputs, &[]), None);
+    assert_eq!(first_value(&["self", "a: u8"], &[1, 2]), Some(2));
+    assert_eq!(first_value(&["self", "a"], &[1, 2]), Some(1));
+}
+
+#[test]
+fn a_type_is_plain_if_it_holds_one_text_one_number_or_yes_or_no() {
+    for (written, is_plain) in [
+        ("String", true),
+        ("&str", true),
+        ("& 'a str", true),
+        ("&'a mut Option<&str>", true),
+        ("&'static str", true),
+        ("&mut u32", true),
+        ("char", true),
+        ("bool", true),
+        ("usize", true),
+        ("i64", true),
+        ("u128", true),
+        ("f32", true),
+        ("Option<Option<f64>>", true),
+        ("Option < u8 >", true),
+        ("string", true),
+        ("number", true),
+        ("bigint", true),
+        ("boolean", true),
+        ("string | undefined", true),
+        ("string|null", true),
+        ("(string | undefined)", true),
+        ("| string | number", true),
+        ("(string | null) | undefined", true),
+        ("string[]", false),
+        ("(string | undefined)[]", false),
+        ("&[u8]", false),
+        ("[String]", false),
+        ("[u8; 4]", false),
+        ("Vec<String>", false),
+        ("Array<string>", false),
+        ("Option<Vec<u8>>", false),
+        ("Option<Slug>", false),
+        ("Option", false),
+        ("Option | string", false),
+        ("Slug", false),
+        ("strings", false),
+        ("my_str", false),
+        ("std::string::String", false),
+        ("string & Tag", false),
+        ("string | Slug", false),
+        ("'a' | 'b'", false),
+        ("string | 'a'", false),
+        ("string | 'a b'", false),
+        ("string | \"a\"", false),
+        ("string | 1", false),
+        ("(a: string) => number", false),
+        ("fn(u8) -> bool", false),
+        ("{ a: string }", false),
+        ("(String, u8)", false),
+        ("impl Into<String>", false),
+        ("&dyn Tr", false),
+        ("unknown", false),
+        ("Größe", false),
+        ("undefined", false),
+        ("null", false),
+        ("&'a", false),
+        ("()", false),
+    ] {
+        let first = first_value(&["ctx: Ctx", &format!("a: {written}")], &[1, 2]);
+        let expected = if is_plain { 2 } else { 1 };
+        assert_eq!(first, Some(expected), "{written}");
+    }
+}
+
+#[test]
+fn the_first_value_is_the_one_that_this_commit_uses_as_it_has_it() {
+    let of = |inputs: &[&str], used: &[u32]| {
+        let mut one = taking(inputs);
+        one.steps = vec![InnerStep {
+            uses: used.iter().map(|number| input(*number)).collect(),
+            ..cube("f")
+        }];
+        one
+    };
+    let first = |base, head| {
+        let list = both_of(base, head);
+        [model::Side::Base, model::Side::Head].map(|side| {
+            let first = list.first_value(side)?;
+            let sides = list.takes[first.get() as usize - 1].sides();
+            let of_side = if side == model::Side::Base {
+                sides.base()
+            } else {
+                sides.head()
+            };
+            Some(of_side.unwrap().name.to_string())
+        })
+    };
+    let some = |name: &str| Some(name.to_owned());
+    // It got another Type.
+    assert_eq!(
+        first(
+            of(&["c: C", "a: A"], &[1, 2]),
+            of(&["c: C", "a: u8"], &[1, 2])
+        ),
+        [some("c"), some("a")]
+    );
+    // A step no longer uses it.
+    assert_eq!(
+        first(
+            of(&["a: u8", "b: u8"], &[1, 2]),
+            of(&["a: u8", "b: u8"], &[2])
+        ),
+        [some("a"), some("b")]
+    );
+    // It went, and another came.
+    assert_eq!(
+        first(of(&["a: u8"], &[1]), of(&["b: u8"], &[1])),
+        [some("a"), some("b")]
+    );
+    assert_eq!(
+        first(of(&["a: u8"], &[1]), of(&["a: u8"], &[])),
+        [some("a"), None]
+    );
+}
+
 #[test]
 fn calls_left_out_with_one_text_are_matched_in_their_order_and_one_more_is_new() {
     let calls = |texts: &[&str]| leaving_out(texts.iter().map(|own| text(own)));
@@ -1441,6 +1687,23 @@ fn handed_in(
     lines
 }
 
+/// All of these steps and all in them, looked up without what the list says.
+fn holds(steps: &[InnerStep]) -> Vec<&InnerStep> {
+    let mut found: Vec<&InnerStep> = steps.iter().collect();
+    let mut at = 0;
+    while let Some(step) = found.get(at).copied() {
+        found.extend(&step.inside);
+        found.extend(step.ways.iter().flat_map(|way| &way.steps));
+        at += 1;
+    }
+    found
+}
+
+fn ends_here(step: &InnerStep) -> bool {
+    let mut ways = step.ways.iter();
+    step.may_leave == Some(Leaves::Call) || ways.any(|way| way.leaves == Some(Leaves::Call))
+}
+
 type Pairs = Vec<(usize, usize)>;
 
 /// Every way there is to match the two in order.
@@ -1566,6 +1829,44 @@ proptest! {
             prop_assert_eq!(lines_in(&list, side), handed_in(&parts, |step| &step.uses));
             let only = handed_in(&parts, |step| &step.only_in_closures);
             prop_assert_eq!(only_in_closures_in(&list, side), only);
+        }
+    }
+
+    #[test]
+    fn where_the_call_can_end_is_what_each_commit_has(base in any_inside(), head in any_inside()) {
+        let list = both_of(base.clone(), head.clone());
+        for (parts, side) in [(base, model::Side::Base), (head, model::Side::Head)] {
+            let steps = all(&list.steps).into_iter().map(|step| {
+                let own = step.step.sides();
+                let own = if side == model::Side::Base { own.base() } else { own.head() };
+                let ways = step.ways.iter().map(|way| way.can_end_inside(side));
+                let mut ways: Vec<_> = ways.filter(|it| *it).collect();
+                ways.sort_unstable();
+                (own.map(|own| own.number.get()), step.can_end(side), ways)
+            });
+            let steps: Vec<_> = steps.collect();
+            // A step that this Commit doesn't have can't end it, and neither can a way.
+            for (own, can_end, ways) in &steps {
+                prop_assert!(own.is_some() || (can_end.is_none() && ways.is_empty()));
+            }
+            let mut steps: Vec<_> = steps.into_iter().filter(|(own, ..)| own.is_some()).collect();
+            steps.sort_unstable_by_key(|(own, ..)| *own);
+
+            let inside = made(parts);
+            let expected = inside.in_order().map(|step| {
+                let ends_in = |steps: &[InnerStep]| holds(steps).iter().any(|it| ends_here(it));
+                let ways = step.ways.iter().map(|way| ends_in(&way.steps));
+                let ways: Vec<_> = ways.filter(|it| *it).collect();
+                let can_end = if ends_here(step) {
+                    Some(CanEnd::Here)
+                } else if !ways.is_empty() || ends_in(&step.inside) {
+                    Some(CanEnd::Inside)
+                } else {
+                    None
+                };
+                (Some(step.number.get()), can_end, ways)
+            });
+            prop_assert_eq!(steps, expected.collect::<Vec<_>>());
         }
     }
 
