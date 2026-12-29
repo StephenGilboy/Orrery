@@ -8,7 +8,13 @@ use super::*;
 
 /// Compares every pixel. What was drawn is left in the folder for that. Another driver than the
 /// gate's smooths edges its own way, so there nothing is compared.
-fn assert_matches_stored(shown: Shown, size: Vec2, clicks: &[&str], name: &str) {
+pub fn assert_matches_stored<S: 'static>(
+    shown: S,
+    show: fn(&mut egui::Ui, &mut S),
+    size: Vec2,
+    clicks: &[&str],
+    name: &str,
+) {
     let state = create_render_state(
         default_wgpu_setup(),
         egui_wgpu::RendererOptions::PREDICTABLE,
@@ -52,7 +58,7 @@ fn a_decision_on_the_way_of_a_value() {
     }
     let mut shown = Shown::new(&opened, Some(walk));
     shown.picked = opened.value("slug").map(Pick::Value);
-    assert_matches_stored(shown, vec2(SIZE.x, 320.0), &[], "decision");
+    assert_matches_stored(shown, show, vec2(SIZE.x, 320.0), &[], "decision");
 }
 
 #[test]
@@ -61,5 +67,5 @@ fn the_list_of_the_others_in_a_narrow_pane() {
     let mut shown = Shown::new(&opened, Some(opened.walk("*", Side::Head)));
     shown.picked = opened.value("in25").map(Pick::Value);
     let more = ["22 more"];
-    assert_matches_stored(shown, vec2(300.0, 420.0), &more, "others");
+    assert_matches_stored(shown, show, vec2(300.0, 420.0), &more, "others");
 }

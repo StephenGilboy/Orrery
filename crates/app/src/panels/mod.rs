@@ -15,7 +15,7 @@ mod marks;
 mod notes;
 mod on_map;
 mod place;
-mod rows;
+pub(crate) mod rows;
 pub(crate) mod scroll;
 mod steps;
 pub(crate) mod words;

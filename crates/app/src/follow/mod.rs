@@ -3,6 +3,7 @@
 
 pub mod below;
 mod card;
+pub mod code;
 pub mod inputs;
 mod walk;
 
