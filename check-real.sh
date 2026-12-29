@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The real check (D-22, D-90): opens four Pull requests of Polyphony, compares them with what is
-# written down of them, and prints how long each stage took. Run by hand, never in CI.
+# The real check (D-22, D-90): opens four Pull requests of Polyphony and every Function that they
+# changed, compares them with what is written down of them, and prints how long each stage took. Run
+# by hand, never in CI.
 #   ./check-real.sh CLONE    a full clone of Polyphony that is not bare
 #   ./check-real.sh CLONE --inside PATH FUNCTION [COMMIT]
 # The second prints what is inside one Function before and after, to hold against the code. FUNCTION

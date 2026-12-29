@@ -1,6 +1,7 @@
-//! Opens a Function that is asked for, and says what is inside it.
+//! Opens Functions: every one that a Pull request changed or added, and one that is asked for.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use core_rules::inside::{ComparedInside, NotOpened, Sides};
@@ -12,7 +13,32 @@ use service::folder::DataFolder;
 
 use crate::ask::Asked;
 use crate::missing::{ADVICE, missing};
-use crate::rows::{rows, shown};
+use crate::opened::compare;
+use crate::rows::{floor, rows, shown};
+use crate::written::{Shown, WrittenInside};
+
+/// A Function that was opened, or wasn't.
+pub struct Opened {
+    /// Its path and its name.
+    pub id: String,
+    edit: FunctionEdit,
+    /// How long a first opening took.
+    pub took: Duration,
+    answer: Result<Arc<OpenedFunction>, OpenFunctionError>,
+}
+
+/// What came of opening them all.
+#[derive(Default)]
+pub struct Report {
+    /// How many opened whole, in part and not.
+    pub counts: [usize; 3],
+    /// A line for each that didn't open whole, with the reason.
+    pub told: Vec<String>,
+    /// Those of them that should have: only one that has no body has nothing to show.
+    pub wrong: Vec<String>,
+    /// How long the slowest took, and which one it is.
+    pub slowest: Option<String>,
+}
 
 /// What is printed of one Function, and how long it took to open.
 pub struct Answer {
@@ -20,6 +46,88 @@ pub struct Answer {
     pub lines: Vec<String>,
     /// A first opening.
     pub took: Duration,
+}
+
+/// Opens each Function that the open Pull request changed or added.
+pub fn every(service: &Service) -> Result<Vec<Opened>, String> {
+    let state = service.pull_request().ok_or("no Pull request is open")?;
+    let steps = state.opened.steps.as_slice().iter();
+    let changes = steps
+        .flat_map(|step| step.files())
+        .flat_map(|file| file.functions().changes())
+        .filter(|change| change.edit() != FunctionEdit::Removed);
+    let opened = changes.map(|change| {
+        let id = change.id();
+        let since = Instant::now();
+        let answer = service.inside(&BlockId::function(&id.path, &id.name));
+        Opened {
+            id: named(&id.path, &id.name),
+            edit: change.edit(),
+            took: since.elapsed(),
+            answer: answer.map(|answer| answer.function),
+        }
+    });
+    Ok(opened.collect())
+}
+
+/// Counts them, and says which didn't open whole.
+pub fn report(opened: &[Opened]) -> Report {
+    let mut report = Report::default();
+    for one in opened {
+        let (at, how, reasons, is_wrong) = match one.answer.as_deref() {
+            Ok(OpenedFunction::Whole(_)) => {
+                report.counts[0] += 1;
+                continue;
+            }
+            Ok(OpenedFunction::InPart {
+                missing, reason, ..
+            }) => {
+                let is_wrong = *reason != NotOpened::NoBody;
+                (1, "opened in part", why(*missing, *reason), is_wrong)
+            }
+            Ok(OpenedFunction::Refused(reasons)) => {
+                let mut all = reasons.base().into_iter().chain(reasons.head());
+                let is_wrong = all.any(|it| *it != NotOpened::NoBody);
+                (2, "not opened", why_not(reasons), is_wrong)
+            }
+            Err(error) => (2, "not opened", error.to_string(), true),
+        };
+        report.counts[at] += 1;
+        let line = format!("{}: {how}. {reasons}", one.id);
+        if is_wrong {
+            report.wrong.push(line.clone());
+        }
+        report.told.push(line);
+    }
+    let slowest = opened.iter().max_by_key(|one| one.took);
+    report.slowest = slowest.map(|one| format!("{} ms {}", one.took.as_millis(), one.id));
+    report
+}
+
+/// What is written of a Function and isn't so, or is so and isn't written.
+pub fn unlike(written: &WrittenInside, opened: &[Opened]) -> Vec<String> {
+    let id = written.id();
+    let Some((list, edit)) = opened.iter().find(|one| one.id == id).and_then(whole) else {
+        return vec![format!("{id}: it isn't among the Functions that opened")];
+    };
+    let found = match written.shown {
+        Shown::All => rows(list, Some(edit)),
+        Shown::Floor => floor(list),
+    };
+    let found: Vec<String> = found.into_iter().map(|row| row.text).collect();
+    let is_in_order = found == written.rows;
+    let mut unlike = compare(&id, written.rows, found);
+    if unlike.is_empty() && !is_in_order {
+        unlike.push(format!("{id}: the rows have another order than is written"));
+    }
+    unlike
+}
+
+fn whole(opened: &Opened) -> Option<(&ComparedInside, FunctionEdit)> {
+    match opened.answer.as_deref() {
+        Ok(OpenedFunction::Whole(inside)) => Some((&inside.list, opened.edit)),
+        _ => None,
+    }
 }
 
 /// The Function that is asked for: in the Commit that is given, or else in the first of these

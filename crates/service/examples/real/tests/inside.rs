@@ -1,11 +1,264 @@
-//! Opening a Function that is asked for.
+//! Opening the Functions that a Pull request changed, and one that is asked for.
+
+use core_rules::inside::{Inside, NotOpened, Opener};
+use core_rules::model::{QualifiedName, RepoPath};
+use index::inside::rust::RustOpener;
 
 use super::*;
 use crate::ask::{Asked, asked};
-use crate::inside::one;
+use crate::inside::{Opened, every, one, report, unlike};
 use crate::missing::ADVICE;
+use crate::written::{Shown, WrittenInside};
 
 const LOANS: &str = "loans.rs";
+
+/// What a test needs of `report`: how many opened whole, in part and not, and what is wrong.
+fn counts(opened: &[Opened]) -> ([usize; 3], Vec<String>) {
+    let report = report(opened);
+    (report.counts, report.wrong)
+}
+
+mod every_function_that_changed {
+    use super::*;
+
+    #[test]
+    fn those_that_changed_or_came_are_opened_and_counted_and_the_others_are_not() {
+        let world = World::of(
+            &[(LOANS, "fn a() {\n    x();\n}\nfn gone() {}\nfn same() {}\n")],
+            &[(LOANS, "fn a() {\n    y();\n}\nfn same() {}\nfn came() {}\n")],
+        );
+        let opened = every(&world.service).unwrap();
+        let ids: Vec<&str> = opened.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(ids, ["loans.rs//a", "loans.rs//came"]);
+        assert_eq!(counts(&opened), ([2, 0, 0], vec![]));
+    }
+
+    #[test]
+    fn one_without_a_body_is_counted_and_told_and_is_not_wrong() {
+        let world = World::of(
+            &[(LOANS, "trait T {\n    fn a();\n}\n")],
+            &[(
+                LOANS,
+                "trait T {\n    fn a() {\n        x();\n    }\n    fn b();\n    fn c();\n}\n",
+            )],
+        );
+        let report = report(&every(&world.service).unwrap());
+        assert_eq!((report.counts, report.wrong), ([0, 1, 2], vec![]));
+        assert_eq!(
+            report.told,
+            [
+                "loans.rs//T::a: opened in part. In the base the Function has no body",
+                "loans.rs//T::b: not opened. In the head the Function has no body",
+                "loans.rs//T::c: not opened. In the head the Function has no body",
+            ]
+        );
+    }
+
+    /// Gives this for each File with the word, and for any other what is in it.
+    struct Says(&'static str, Option<NotOpened>);
+
+    impl Opener for Says {
+        fn open(
+            &self,
+            path: &RepoPath,
+            bytes: &[u8],
+            name: &QualifiedName,
+        ) -> Option<Result<Inside, NotOpened>> {
+            if String::from_utf8_lossy(bytes).contains(self.0) {
+                return self.1.map(Err);
+            }
+            RustOpener.open(path, bytes, name)
+        }
+    }
+
+    const NOT_UNDERSTOOD: Says = Says("word", Some(NotOpened::NotUnderstood));
+
+    #[test]
+    fn any_other_reason_is_wrong_on_either_side_and_beside_one_without_a_body() {
+        let declared = "trait T {\n    fn a();\n}\n";
+        let of = |body: &str| format!("trait T {{\n    fn a() {{\n        {body}();\n    }}\n}}\n");
+        let (plain, word) = (of("plain"), of("word"));
+        let why = "the Function's body can't be understood";
+        for (base, head, counts, reason) in [
+            (
+                &*word,
+                &*plain,
+                [0, 1, 0],
+                format!("opened in part. In the base {why}"),
+            ),
+            (
+                &plain,
+                &word,
+                [0, 1, 0],
+                format!("opened in part. In the head {why}"),
+            ),
+            (
+                "",
+                &word,
+                [0, 0, 1],
+                format!("not opened. In the head {why}"),
+            ),
+            (
+                declared,
+                &word,
+                [0, 0, 1],
+                format!("not opened. In the base the Function has no body. In the head {why}"),
+            ),
+            (
+                &word,
+                declared,
+                [0, 0, 1],
+                format!("not opened. In the base {why}. In the head the Function has no body"),
+            ),
+        ] {
+            let world = World::with(&[(LOANS, base)], &[(LOANS, head)], NOT_UNDERSTOOD);
+            let report = report(&every(&world.service).unwrap());
+            let line = vec![format!("loans.rs//T::a: {reason}")];
+            assert_eq!((report.counts, report.wrong), (counts, line.clone()));
+            assert_eq!(report.told, line);
+        }
+    }
+
+    #[test]
+    fn an_error_is_wrong_too_and_the_check_hands_it_on() {
+        let head = [(LOANS, "fn a() {\n    word();\n}\n")];
+        let world = World::with(&[], &head, Says("word", None));
+        let line = "loans.rs//a: not opened. there is no thread to parse the File on".to_owned();
+        assert_eq!(
+            counts(&every(&world.service).unwrap()),
+            ([0, 0, 1], vec![line.clone()])
+        );
+        let written = Written {
+            number: 1,
+            commit: "",
+            lines: &[],
+            insides: &[],
+        };
+        assert_eq!(
+            crate::check_functions(&written, &world.service),
+            Ok(vec![line])
+        );
+    }
+
+    #[test]
+    fn the_slowest_is_named() {
+        let world = World::of(&[], &[(LOANS, "fn a() {}\nfn b() {}\nfn c() {}\n")]);
+        let mut opened = every(&world.service).unwrap();
+        for (one, ms) in opened.iter_mut().zip([3, 9, 5]) {
+            one.took = std::time::Duration::from_millis(ms);
+        }
+        let report = report(&opened);
+        assert_eq!(report.slowest.as_deref(), Some("9 ms loans.rs//b"));
+        assert_eq!(super::report(&[]).slowest, None);
+    }
+}
+
+mod what_is_written_of_a_function {
+    use super::*;
+
+    const ROWS: &[&str] = &[
+        "same: takes a: A",
+        "same: diamond a.ok() [ok]",
+        "same:   way yes",
+        "changed:     cube h [h]",
+        "same:   way no",
+        "new: cube k [k]",
+    ];
+
+    fn world() -> World {
+        let base = "fn f(a: A) {\n    if a.ok() {\n        h(1);\n    }\n}\nfn g() {}\n";
+        let head = base.replace("h(1);\n    }", "h(2);\n    }\n    k();");
+        World::of(&[(LOANS, base)], &[(LOANS, &head)])
+    }
+
+    fn found(shown: Shown, rows: &'static [&'static str]) -> Vec<String> {
+        let opened = every(&world().service).unwrap();
+        let written = WrittenInside {
+            path: LOANS,
+            name: "f",
+            shown,
+            rows,
+        };
+        unlike(&written, &opened)
+    }
+
+    fn changed_inside(rows: &[&'static str]) -> Vec<&'static str> {
+        let mut rows = rows.to_vec();
+        rows[1] = "same, changed inside: diamond a.ok() [ok]";
+        rows
+    }
+
+    #[test]
+    fn the_right_rows_are_no_difference_whole_or_of_the_first_level_alone() {
+        let none: [&str; 0] = [];
+        assert_eq!(found(Shown::All, changed_inside(ROWS).leak()), none);
+        const FLOOR: &[&str] = &[
+            "same, changed inside: diamond a.ok() [ok]",
+            "new: cube k [k]",
+        ];
+        assert_eq!(found(Shown::Floor, FLOOR), none);
+    }
+
+    #[test]
+    fn a_change_that_is_not_drawn_has_to_be_written_too() {
+        let base = "fn f() -> u32 {\n    1\n}\n";
+        let world = World::of(&[(LOANS, base)], &[(LOANS, &base.replace('1', "2"))]);
+        let written = WrittenInside {
+            path: LOANS,
+            name: "f",
+            shown: Shown::All,
+            rows: &[
+                "same: gives u32",
+                "changed: something that isn't drawn here",
+            ],
+        };
+        let none: [&str; 0] = [];
+        assert_eq!(unlike(&written, &every(&world.service).unwrap()), none);
+    }
+
+    #[test]
+    fn a_row_that_is_missing_or_too_many_is_told_and_so_is_another_order() {
+        let mut rows = changed_inside(ROWS);
+        rows[3] = "same:     cube h [h]";
+        assert_eq!(
+            found(Shown::All, rows.clone().leak()),
+            [
+                r#"loans.rs//f: "same:     cube h [h]" is written, and was not found"#,
+                r#"loans.rs//f: "changed:     cube h [h]" was found, and is not written"#,
+            ]
+        );
+        let mut rows = changed_inside(ROWS);
+        rows.swap(2, 4);
+        assert_eq!(
+            found(Shown::All, rows.leak()),
+            ["loans.rs//f: the rows have another order than is written"]
+        );
+    }
+
+    #[test]
+    fn a_function_that_did_not_change_or_has_no_steps_is_a_difference() {
+        let opened = every(&world().service).unwrap();
+        let written = WrittenInside {
+            path: LOANS,
+            name: "g",
+            shown: Shown::All,
+            rows: &[],
+        };
+        assert_eq!(
+            unlike(&written, &opened),
+            ["loans.rs//g: it isn't among the Functions that opened"]
+        );
+        let world = World::of(&[], &[(LOANS, "trait T {\n    fn f();\n}\n")]);
+        let written = WrittenInside {
+            name: "T::f",
+            ..written
+        };
+        assert_eq!(
+            unlike(&written, &every(&world.service).unwrap()),
+            ["loans.rs//T::f: it isn't among the Functions that opened"]
+        );
+    }
+}
 
 mod one_that_is_asked_for {
     use super::*;

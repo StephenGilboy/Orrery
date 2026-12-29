@@ -3,6 +3,7 @@ id: PLAT-0010
 context: Platform
 epic: PLAT
 title: The inside of real Functions on Polyphony
+status: done
 type: platform
 wave: 20
 branch: story/PLAT-0010-the-inside-of-565-on-polyphony

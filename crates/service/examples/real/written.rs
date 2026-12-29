@@ -1,6 +1,7 @@
 //! What is written down of the four Pull requests of Polyphony, from git's own numbers and from
 //! reading them, and not from a run of Orrery. The story PLAT-0003 has that of the first three.
-//! That of #710 is from `git diff --numstat` with the Kinds of D-16.
+//! That of #710 is from `git diff --numstat` with the Kinds of D-16, and the steps are from the
+//! code by the rules of D-119, D-121 and D-183.
 
 use crate::opened::Name;
 
@@ -14,6 +15,37 @@ pub struct Written {
     /// The lines that each of these names has to have, in any order. What isn't named here is not
     /// compared.
     pub lines: &'static [(Name, &'static [&'static str])],
+    /// What some of its Functions have inside them.
+    pub insides: &'static [WrittenInside],
+}
+
+/// What a Function has to have inside it.
+#[derive(Debug, Clone, Copy)]
+pub struct WrittenInside {
+    /// The path of its File.
+    pub path: &'static str,
+    /// Its name.
+    pub name: &'static str,
+    /// How much of it is written.
+    pub shown: Shown,
+    /// The rows, in their order.
+    pub rows: &'static [&'static str],
+}
+
+impl WrittenInside {
+    /// Its path and its name.
+    pub fn id(&self) -> String {
+        format!("{}//{}", self.path, self.name)
+    }
+}
+
+/// How much of a Function is written down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    /// All there is.
+    All,
+    /// The steps on its own floor, without what is in them.
+    Floor,
 }
 
 /// The Files of the Commit of #565.
@@ -45,7 +77,56 @@ pub const PULL_REQUEST_565: Written = Written {
             ],
         ),
     ],
+    insides: &[
+        WrittenInside {
+            path: "crates/counterpoint/src/calls.rs",
+            name: "claims_for_routed",
+            shown: Shown::All,
+            rows: CLAIMS_FOR_ROUTED,
+        },
+        WrittenInside {
+            path: "crates/counterpoint/src/calls.rs",
+            name: "BoundMotifs::claims_for_call",
+            shown: Shown::All,
+            rows: &[
+                "same: takes self: &self",
+                "same: takes ctx: &CallContext",
+                "same: takes tool: &ToolName",
+                "same: takes now: UnixSeconds",
+                "same: cube route, bound to (_, spec), or ends the call [route]",
+                "same: cube claims_for_routed [claims_for_routed]",
+                "same: gives Result<ScopeClaims, CounterpointError>",
+            ],
+        },
+    ],
 };
+
+/// The table in D-119, with what #565 did to it.
+const CLAIMS_FOR_ROUTED: &[&str] = &[
+    "same: takes ctx: &CallContext",
+    "same: takes spec: &ToolSpec",
+    "same: takes now: UnixSeconds",
+    "same: diamond !ctx.token_scopes.allows(required) [allows]",
+    "same:   way yes, ends the call",
+    "same:     cube missing_scope [missing_scope]",
+    "same:   way no",
+    "gone: funnel filter, bound to scopes [iter, filter, cloned, collect]",
+    "gone:   cube scope.motif() == audience [motif]",
+    "same: cube checked_add · and_then, bound to expires_at, or ends the call [get, checked_add, ok_or, and_then]",
+    "new: cube std::iter::once [std::iter::once, collect]",
+    "changed: cube ScopeClaims::new [ScopeClaims::new]",
+    "same: gives Result<ScopeClaims, CounterpointError>",
+    "same: left out required_scope",
+    "same: left out Err",
+    "same: left out name",
+    "same: left out motif",
+    "same: left out clone",
+    "same: left out clone",
+    "same: left out clone",
+    "same: left out clone",
+    "new: left out clone",
+    "same: left out clone",
+];
 
 const FUNCTIONS_OF_565: &[&str] = &[
     "crates/counterpoint/src/calls.rs//BoundMotifs::claims_for_call DocOnly",
@@ -66,6 +147,7 @@ pub const PULL_REQUEST_538: Written = Written {
         (Name::Files, &["code 39", "tests 18", "paper trail 7"]),
         (Name::Lines, &["+1528 -341"]),
     ],
+    insides: &[],
 };
 
 /// One of the largest.
@@ -76,6 +158,7 @@ pub const PULL_REQUEST_64: Written = Written {
         (Name::Files, &["code 64", "tests 34", "paper trail 6"]),
         (Name::Lines, &["+9771 -273"]),
     ],
+    insides: &[],
 };
 
 /// The one of the third walk, with the Function that Stephen was in.
@@ -85,5 +168,54 @@ pub const PULL_REQUEST_710: Written = Written {
     lines: &[
         (Name::Files, &["code 13", "tests 7", "paper trail 6"]),
         (Name::Lines, &["+834 -42"]),
+    ],
+    insides: &[
+        WrittenInside {
+            path: "edge/workers/motif-fugue/src/shell/page-tools.ts",
+            name: "publishing",
+            shown: Shown::Floor,
+            rows: &[
+                "new: cube ready, bound to r [ready]",
+                "new: diamond \"result\" in r",
+                "new: cube indexOf [indexOf]",
+                "new: cube bytesFor, bound to text [bytesFor]",
+                "new: diamond typeof text !== \"string\"",
+                "new: cube indexOf [indexOf]",
+                "new: cube publishPageIndex, bound to next [publishPageIndex]",
+                "new: diamond !next.ok",
+                "new: diamond next.value.status.unchanged",
+                "new: cube nextPageIndexQuestion [nextPageIndexQuestion]",
+                "new: cube generationOf [generationOf]",
+                "new: cube gate, bound to stop [gate]",
+                "new: diamond stop !== undefined",
+                "new: cube signAndSwap, bound to done [signAndSwap]",
+                "new: diamond typeof done !== \"number\"",
+                "new: cube recordListed [recordListed]",
+                "new: cube dropDraftIf [dropDraftIf]",
+                "new: cube pagePublishedAnswer [pagePublishedAnswer]",
+            ],
+        },
+        WrittenInside {
+            path: "edge/workers/motif-fugue/src/shell/page-tools.ts",
+            name: "publishPage",
+            shown: Shown::Floor,
+            rows: &[
+                "gone: cube ready, bound to r [ready]",
+                "gone: diamond \"result\" in r",
+                "gone: cube indexOf [indexOf]",
+                "gone: cube bytesFor, bound to text [bytesFor]",
+                "gone: diamond typeof text !== \"string\"",
+                "gone: cube indexOf [indexOf]",
+                "gone: cube publishPageIndex, bound to next [publishPageIndex]",
+                "gone: diamond !next.ok",
+                "gone: diamond next.value.status.unchanged",
+                "gone: cube signAndSwap, bound to done [signAndSwap]",
+                "gone: diamond typeof done !== \"number\"",
+                "gone: cube recordListed [recordListed]",
+                "gone: cube dropDraftIf [dropDraftIf]",
+                "gone: cube pagePublishedAnswer [pagePublishedAnswer]",
+                "new: cube asking [asking]",
+            ],
+        },
     ],
 };
