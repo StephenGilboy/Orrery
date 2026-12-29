@@ -1441,6 +1441,64 @@ mod to_the_map {
         assert_eq!(window.is_open("file a.rs"), Some(true));
     }
 
+    /// A name takes what is left of the buttons, also where the one to another Step is there.
+    #[test]
+    fn a_long_name_ends_before_the_first_button() {
+        let name = "a_rather_long_name_".repeat(9);
+        let text = format!(
+            "package both (root) (root)\nfile 1 code added 1 0 a.rs\n\
+             file 2 code added 1 0 b.rs\nfunction Added 1 0 {name}\n"
+        );
+        for width in [300.0, 479.0, 480.0, 700.0] {
+            let mut window = window_of(&text, 1, vec2(width, 400.0));
+            window.clicks("Code, in step 2");
+            window.clicks_the_arrow("file b.rs", 2);
+            let row = format!("function {name}");
+            window.clicks(&row);
+            let its = buttons(&window, &row);
+            assert_eq!(its.len(), 2, "{width}");
+            let place = window.row(&row).rect();
+            let drawn = window.drawn().into_iter();
+            let mut names = drawn.filter(|(text, at)| {
+                (text.ends_with("name_") || text == "new") && place.contains(at.center())
+            });
+            let end = names.by_ref().map(|(_, at)| at.max.x).fold(0.0, f32::max);
+            let free = its[0].1.min.x - 10.0 - end;
+            assert!((7.0..18.0).contains(&free), "{width}: {free}");
+        }
+    }
+
+    /// The rows can move while the button is down.
+    #[test]
+    fn a_press_opens_the_map_of_the_function_that_it_began_on() {
+        let mut window = window(EVERY_KIND, 2);
+        window.focuses();
+        let at = buttons(&window, "function gone")[0].1.center();
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        window.harness.hover_at(at);
+        window.harness.run();
+        for is_moved in [false, true] {
+            window.harness.event(button(true));
+            window.harness.run();
+            if is_moved {
+                window.asks("file src/a.rs", Action::Collapse);
+            }
+            let under = |window: &Window, name: &str| {
+                let its = buttons(window, name);
+                its[0].1.expand(5.0).contains(at)
+            };
+            assert_eq!(under(&window, "function gone"), !is_moved);
+            window.harness.event(button(false));
+            window.harness.run();
+            assert_eq!(window.asked(), map_of(function(B, "gone")));
+        }
+    }
+
     /// Up to each width by itself, and at the longest number that a Step has here.
     #[test]
     fn below_480_the_words_are_short_and_both_stand_beside_each_other() {
@@ -1558,13 +1616,17 @@ mod whole {
         window.drawn().iter().any(|(text, _)| text == whole)
     }
 
-    fn hovers(window: &mut Window, over: &str) -> bool {
+    fn hovers_over(window: &mut Window, over: &str) {
         let texts = window.harness.query_all_by_role(Role::Label);
         let mut its = texts.filter(|node| node.value().is_some_and(|it| it.starts_with(over)));
         let at = its.next().unwrap().rect().center();
         drop(its);
         window.harness.hover_at(at);
         window.harness.run_steps(60);
+    }
+
+    fn hovers(window: &mut Window, over: &str) -> bool {
+        hovers_over(window, over);
         let whole = if over == "edge" { FOLDER } else { OTHERS };
         // In a wide pane it stands in the row, and only once.
         let count = window
@@ -1588,6 +1650,55 @@ mod whole {
             hovers(&mut wide, over);
             assert_eq!(wide.drawn().len(), before, "{over}");
         }
+    }
+
+    /// At every width, also where only the comma has no room any more.
+    #[test]
+    fn what_was_not_touched_is_there_at_the_pointer_if_and_only_if_it_is_cut() {
+        let text = "package both a a\nfile 1 code modified 1 0 a/x.rs\n\
+            other a-package-with-a-rather-long-name x\nother two two\n\
+            package both (root) (root)\n";
+        let whole = "Not touched: a-package-with-a-rather-long-name, two";
+        let mut seen = std::collections::BTreeSet::new();
+        for width in 180_u16..=420 {
+            let mut window = window_of(text, 1, vec2(f32::from(width), 300.0));
+            let is_cut = window
+                .drawn()
+                .iter()
+                .any(|(text, _)| text.contains('…') && text.contains("name"));
+            // On one line it stands there itself.
+            let is_whole = shown(&window, whole);
+            let texts = window.harness.query_all_by_role(Role::Label);
+            let mut its = texts.filter(|it| it.value().is_some_and(|it| it.starts_with("Not")));
+            let at = its.next().unwrap().rect().center();
+            drop(its);
+            window.harness.hover_at(at);
+            window.harness.run_steps(60);
+            let count = window
+                .drawn()
+                .iter()
+                .filter(|(text, _)| text == whole)
+                .count();
+            assert_eq!(count, usize::from(is_cut || is_whole), "{width}");
+            seen.insert(is_cut);
+        }
+        assert_eq!(seen.len(), 2);
+    }
+
+    /// How many more there are is a part of it.
+    #[test]
+    fn of_very_many_that_were_not_touched_the_number_is_there_too() {
+        let mut text = "package both a a\nfile 1 code modified 1 0 a/x.rs\n".to_owned();
+        text += &format!("other a{} x\n", "a".repeat(80));
+        text.extend((1..53).map(|at| format!("other p{at:02} x\n")));
+        text += "package both (root) (root)\n";
+        let mut window = window_of(&text, 1, vec2(300.0, 300.0));
+        hovers_over(&mut window, "Not touched");
+        let drawn = window.drawn();
+        let its = drawn
+            .iter()
+            .find(|(text, _)| text.ends_with("p49 and 3 more"));
+        assert!(its.is_some(), "{drawn:?}");
     }
 
     #[test]
@@ -1642,6 +1753,33 @@ mod whole {
         window.presses(Key::ArrowDown);
         assert_eq!(window.selected().unwrap(), "file x.rs");
         assert!(window.drawn().iter().all(|(text, _)| !text.contains('\n')));
+    }
+
+    /// The folder of a Package stands there also if its own row isn't cut, but never beside the one
+    /// that stands in no folder.
+    #[test]
+    fn a_cut_folder_is_there_beside_each_of_its_packages_and_no_other() {
+        let text = format!(
+            "package both {FOLDER}/p p\nfile 1 code modified 1 0 {FOLDER}/p/x.rs\n\
+             package both (root) (root)\nfile 1 code modified 1 0 y.rs\n"
+        );
+        let mut window = window_of(&text, 1, vec2(260.0, 400.0));
+        window.focuses();
+        let mut beside = vec![];
+        for _ in 0..4 {
+            window.presses(Key::ArrowDown);
+            let drawn = window.drawn();
+            let its = drawn.iter().find(|(text, _)| text.contains(FOLDER));
+            beside.push((window.selected().unwrap(), its.map(|its| its.0.clone())));
+        }
+        println!("{beside:?}");
+        for (row, its) in &beside {
+            let whole = format!("{FOLDER}\np\nchanged, 1 file");
+            let expected = (row == "package p").then_some(whole);
+            assert_eq!(its, &expected, "{row}");
+        }
+        let rows: std::collections::BTreeSet<_> = beside.iter().map(|its| &its.0).collect();
+        assert_eq!(rows.len(), 4, "{rows:?}");
     }
 
     /// The map showed the whole name, and the way back selects the row and no key does.

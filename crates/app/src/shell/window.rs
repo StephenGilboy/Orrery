@@ -81,7 +81,6 @@ impl Window {
         self.list.go_to(marker);
         self.panes.update(state);
         if self.tell_led_to()
-            && self.on_map.is_none()
             && let Some(led_to) = &self.told
         {
             // The one that you chose last is selected again, whatever was since (D-117).
@@ -106,7 +105,7 @@ impl Window {
     }
 
     /// Puts the map of this Function in the room of the list, or in that of the one that is open
-    /// (D-199). The diff stays where it is.
+    /// (D-199). The diff stays where it is. While a value is followed there is no button for it.
     fn open_map(&mut self, function: BlockId) {
         let Some(file) = self.panes.file_of(&function) else {
             return;
@@ -114,7 +113,6 @@ impl Window {
         if !self.map.open_only(&function) {
             return;
         }
-        self.around.ends(&mut self.map);
         self.map.take_the_focus();
         self.on_map = Some(LedTo {
             change: function,
@@ -264,11 +262,9 @@ fn show_things_and_diff(
     }
     if is_left {
         window.back_to_list();
-        ui.ctx().request_repaint();
     }
     if let Some(function) = map_of.or(led.map_of) {
         window.open_map(function);
-        ui.ctx().request_repaint();
     }
     if window.on_map.is_some() {
         window.ask_inside(ask);

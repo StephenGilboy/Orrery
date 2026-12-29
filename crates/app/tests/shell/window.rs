@@ -702,6 +702,12 @@ impl Window {
         self.frame(down_and_up(key));
     }
 
+    /// Whether the next frame comes by itself, without anything that you do.
+    pub fn is_drawn_again(&self) -> bool {
+        let viewports = &self.harness.output().viewport_output;
+        viewports.values().all(|its| its.repaint_delay.is_zero())
+    }
+
     /// Presses these in one frame, as in a window that is slow.
     pub fn press_at_once(&mut self, keys: &[Key]) {
         let events = keys.iter().flat_map(|key| down_and_up(*key));

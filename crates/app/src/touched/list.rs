@@ -3,9 +3,7 @@
 use std::sync::Arc;
 
 use egui::accesskit::{Action, Role};
-use egui::{
-    EventFilter, Id, Key as Pressable, Rect, Response, Sense, Tooltip, Ui, UiBuilder, WidgetInfo,
-};
+use egui::{Id, Key as Pressable, Rect, Response, Sense, Tooltip, Ui, UiBuilder, WidgetInfo};
 use service::steps::StepNumber;
 use service::touched::{BlockId, Touched};
 
@@ -500,23 +498,11 @@ impl List {
     }
 
     /// egui takes the focus away at each Escape, also at those of a key that is held. One that led
-    /// here from the map leaves it (D-199). The first of them comes before the filter counts.
+    /// here from the map leaves it (D-199).
     fn holds_escape(&mut self, ui: &Ui, list: &Response) {
         self.is_escape_down &= ui.input(|input| input.key_down(Pressable::Escape));
-        if !self.is_escape_down {
-            return;
-        }
-        let focused = ui.memory(|memory| memory.focused());
-        if focused.is_none() {
+        if self.is_escape_down && ui.memory(|memory| memory.focused().is_none()) {
             list.request_focus();
-        } else if focused == Some(list.id) {
-            let filter = EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                escape: true,
-                ..EventFilter::default()
-            };
-            ui.memory_mut(|memory| memory.set_focus_lock_filter(list.id, filter));
         }
     }
 

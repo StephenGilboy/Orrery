@@ -11,7 +11,7 @@ use super::answers::{CALLS, Made, Making, pull_request_565};
 use super::changes::{after, step};
 use super::followed::there;
 use super::open::{LIST, ROUTED, on_the_map, state_565, with};
-use super::together::{ADDED, CALL, ROUTED as IN_DIFF, with_tests};
+use super::together::{ADDED, CALL, NEW, ROUTED as IN_DIFF, with_another_package, with_tests};
 use super::window::{SHOWN, Window};
 
 const BACK: &str = "What was touched";
@@ -280,6 +280,52 @@ fn escape_goes_out_one_floor_and_a_held_one_stops_at_the_function() {
     assert_eq!(window.here(), ROUTED);
     window.hold(Key::Escape, 9);
     assert_back_at(&window, ROW);
+    // Another press is one like any in the list, which gives the focus away.
+    window.wait();
+    window.press(Key::Escape);
+    assert_ne!(window.focused().as_deref(), Some(LIST));
+}
+
+/// Or it would stand there until you move the pointer.
+#[test]
+fn what_comes_is_drawn_without_another_press() {
+    let mut window = opened();
+    window.press_touched(ROW);
+    window.wait();
+    for is_there in [true, false] {
+        let key = [Key::Escape, Key::M][usize::from(is_there)];
+        window.press_without_waiting(key);
+        assert!(window.is_drawn_again());
+        window.wait();
+        assert_eq!(is_map(&window), is_there);
+    }
+}
+
+/// What the diff is led to meanwhile opens nothing in the list.
+#[test]
+fn what_is_closed_in_the_list_stays_so_while_the_map_is_there() {
+    let making = with_another_package();
+    let mut window = opened_with(&making);
+    let to = Command::MoveMarker(step(2));
+    window.answer(|shell, _| shell.update(after(&making.state(), to)));
+    window.serve_diff_of(&making);
+    window.press_touched("package counterpoint-wasm");
+    window.press_touched("package counterpoint,");
+    window.press_touched("Code, in step 1");
+    window.press_touched("file src/calls.rs");
+    window.press(Key::ArrowRight);
+    let rows = window.touched_rows();
+    window.open_map(ROUTED);
+    for _ in 0..2 {
+        window.click("Next change");
+        assert!(
+            window.marked()[0].contains("counterpoint-wasm") || window.marked()[0].contains(NEW)
+        );
+    }
+    window.click(BACK);
+    assert_eq!(window.touched_rows(), rows);
+    let marked = window.touched_marked().unwrap();
+    assert!(marked.starts_with("package counterpoint-wasm"), "{marked}");
 }
 
 #[test]
