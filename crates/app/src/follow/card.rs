@@ -1,0 +1,357 @@
+//! What the card below the map says of the stop you are at, from the code alone (D-184, D-190).
+//! Names stand apart from what Orrery says, so that no name can pass for its words (D-95).
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use service::api::inside::{
+    CanEnd, Change, CodeText, ComparedStep, ComparedWay, Each, Giver, Leaves, ListedStep, Symbol,
+};
+use service::api::queries::Side;
+
+use super::walk::{NoStop, Walk};
+use crate::panels::letters::told;
+use crate::panels::words::grouped;
+
+/// How many of each the card names at most.
+const GIVERS: usize = 20;
+const WAYS: usize = 50;
+const STEPS_OF_A_WAY: usize = 10;
+
+/// A part of a row, in the font that belongs to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    /// Of the Repository, cut if it is long.
+    Code(String),
+    /// Of Orrery.
+    Text(Cow<'static, str>),
+}
+
+/// One row of the card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// What the row is about, such as `Uses`. Empty for the same as above, and for a sentence.
+    pub label: &'static str,
+    /// What it says.
+    pub pieces: Vec<Piece>,
+}
+
+/// What there is to say where you are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Card {
+    /// The kind of the step, its name and what became of it. Empty without a step.
+    pub title: Vec<Piece>,
+    /// What it uses, gives and does, or why there is no stop here.
+    pub rows: Vec<Row>,
+    /// What the button into the step says, if anything in it belongs to the value.
+    pub into: Option<Vec<Piece>>,
+    /// The number of the stop and what else a reader hears before the rows.
+    heard: Vec<Piece>,
+}
+
+impl Card {
+    /// The card of where you are.
+    pub fn of(walk: &Walk) -> Self {
+        let name = walk.name();
+        let step = walk.step().and_then(|id| walk.list().step_at(id));
+        let Some(step) = step else {
+            let rows = walk.no_stop().and_then(|why| no_stop(why, walk, name));
+            return Self {
+                rows: rows.into_iter().collect(),
+                ..Self::default()
+            };
+        };
+        let side = walk.side();
+        let says = Says {
+            walk,
+            side,
+            name,
+            steps: by_number(&walk.list().steps),
+        };
+        let title = says.title(step);
+        let mut heard = vec![];
+        if let Some((number, all)) = walk.number() {
+            heard.push(text(format!("{} of {}, ", grouped(number), grouped(all))));
+        }
+        heard.extend(title.iter().cloned());
+        heard.extend(step.can_end(side).map(|end| match end {
+            CanEnd::Here => text(", can end here"),
+            CanEnd::Inside => text(", can end inside"),
+        }));
+        Self {
+            rows: says.rows(step),
+            into: says.way_in(),
+            title,
+            heard,
+        }
+    }
+
+    /// What a reader hears of it: its number, the step, whether the call can end there, and the rows.
+    pub fn told(&self) -> String {
+        let rows = self.rows.iter().map(|row| {
+            let words = told_pieces(&row.pieces);
+            match row.label {
+                "" => words,
+                label => format!("{label}: {words}"),
+            }
+        });
+        let heard = (!self.heard.is_empty()).then(|| told_pieces(&self.heard));
+        let sentences = heard.into_iter().chain(rows).map(|mut words| {
+            if !words.ends_with('.') {
+                words.push('.');
+            }
+            words
+        });
+        sentences.collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// What a step is, said of one version.
+struct Says<'a> {
+    walk: &'a Walk,
+    side: Side,
+    /// That of the value. None for every step.
+    name: Option<&'a CodeText>,
+    steps: BTreeMap<ListedStep, &'a ComparedStep>,
+}
+
+impl Says<'_> {
+    fn title(&self, step: &ComparedStep) -> Vec<Piece> {
+        let mut title = vec![text(format!("{} ", kind(step.symbol).unwrap_or("step")))];
+        title.extend(self.step_name(step));
+        // Nobody knows what changed if only one version could be read.
+        let became = match step.step.change() {
+            _ if self.walk.is_read_in_part() => None,
+            Change::Same => None,
+            Change::Changed => Some(", changed"),
+            Change::OnlyHead => Some(", new"),
+            Change::OnlyBase => Some(", removed"),
+        };
+        title.extend(became.map(text));
+        title
+    }
+
+    fn rows(&self, step: &ComparedStep) -> Vec<Row> {
+        let mut rows = self.uses();
+        let of_side = step.step.sides().on(self.side);
+        if let Some(gives) = of_side.and_then(|step| step.bound_to.as_ref()) {
+            rows.push(row("Gives", vec![code(gives)]));
+        }
+        rows.extend(match of_side.and_then(|step| step.may_leave) {
+            Some(Leaves::Call) => Some(row("", vec![text("can end the call")])),
+            Some(_) => Some(row("", vec![text("can end this callback")])),
+            None => None,
+        });
+        let ways = step.ways.iter();
+        let ways = ways.filter_map(|way| Some((way, *way.leaves.sides().on(self.side)?)));
+        let ways: Vec<_> = ways.collect();
+        let named = ways.iter().take(WAYS);
+        rows.extend(named.map(|(way, leaves)| self.way(way, *leaves)));
+        rows.extend(more(ways.len(), WAYS).map(|more| row("", vec![more])));
+        if let Some(name) = self.name.filter(|_| self.walk.is_at_the_end()) {
+            let words = [
+                text("Nothing after this uses "),
+                code(name),
+                text(" by name."),
+            ];
+            rows.push(row("", words.into()));
+        }
+        rows
+    }
+
+    /// A step that only has others inside it which use the value says nothing here.
+    fn uses(&self) -> Vec<Row> {
+        if self.walk.is_beside() {
+            let name = self.name.map(|name| [text("doesn't use "), code(name)]);
+            return name.map(|it| row("", it.into())).into_iter().collect();
+        }
+        let givers = self.walk.stop().map_or(&[][..], |stop| &stop.uses);
+        let named = givers.iter().take(GIVERS).map(|giver| self.giver(*giver));
+        let mut rows: Vec<_> = named.map(|pieces| row("", pieces)).collect();
+        rows.extend(more(givers.len(), GIVERS).map(|more| row("", vec![more])));
+        if let Some(first) = rows.first_mut() {
+            first.label = "Uses";
+        }
+        rows
+    }
+
+    /// Where something that the stop uses comes from.
+    fn giver(&self, giver: Giver) -> Vec<Piece> {
+        let step = match giver {
+            Giver::Input(input) => {
+                let name = self.walk.name_of(input);
+                return name
+                    .map(code)
+                    .into_iter()
+                    .chain([text(", goes in")])
+                    .collect();
+            }
+            Giver::Step(step) => self.steps.get(&step),
+        };
+        let Some(step) = step else {
+            return vec![];
+        };
+        let kind = kind(step.symbol);
+        let stop = self.walk.stop();
+        let is_handed_in = stop.is_some_and(|stop| self.walk.list().is_handed_in(stop, giver));
+        let of_side = step.step.sides().on(self.side);
+        let given = of_side.and_then(|step| step.bound_to.as_ref());
+        let mut pieces = match given {
+            _ if is_handed_in => vec![text(format!(
+                "handed in by the {} ",
+                kind.unwrap_or("call")
+            ))],
+            Some(given) => vec![code(given), text(", made by ")],
+            None => vec![text("the result of ")],
+        };
+        if let Some(kind) = kind.filter(|_| !is_handed_in) {
+            pieces.push(text(format!("the {kind} ")));
+        }
+        pieces.extend(self.step_name(step));
+        if let Some(name) = self.name {
+            pieces.extend([text(", from "), code(name)]);
+        }
+        pieces
+    }
+
+    /// What a decision does if this is the answer. It never says that a way goes on.
+    fn way(&self, way: &ComparedWay, leaves: Option<Leaves>) -> Row {
+        let mut pieces = vec![code(&way.answer), text(": ")];
+        let does = match leaves {
+            Some(leaves) => Some(leaving(leaves)),
+            None => way.can_end_inside(self.side).then_some("can end inside"),
+        };
+        let names = way.steps.iter().filter_map(|step| self.step_name(step));
+        let names: Vec<_> = names.collect();
+        pieces.extend(match (does, names.is_empty()) {
+            (Some(does), true) => vec![text(does)],
+            (Some(does), false) => vec![text(does), text(", with ")],
+            (None, true) => vec![text("no steps")],
+            (None, false) => vec![],
+        });
+        let all = names.len();
+        for (at, name) in names.into_iter().take(STEPS_OF_A_WAY).enumerate() {
+            pieces.extend((at > 0).then(|| text(", ")));
+            pieces.push(name);
+        }
+        if let Some(more) = more(all, STEPS_OF_A_WAY) {
+            pieces.extend([text(" "), more]);
+        }
+        row("", pieces)
+    }
+
+    fn way_in(&self) -> Option<Vec<Piece>> {
+        let stop = self.walk.stop().filter(|_| !self.walk.is_beside())?;
+        if stop.further_in == 0 || !self.walk.has_floor(&stop.id) {
+            return None;
+        }
+        let steps = if stop.further_in == 1 {
+            "step"
+        } else {
+            "steps"
+        };
+        let mut pieces = vec![text(format!(
+            "Go into it: {} {steps}",
+            grouped(stop.further_in)
+        ))];
+        if let Some(name) = self.name {
+            pieces.extend([text(" with "), code(name)]);
+        }
+        Some(pieces)
+    }
+
+    /// None if this version lacks the step.
+    fn step_name(&self, step: &ComparedStep) -> Option<Piece> {
+        Some(code(&step.step.sides().on(self.side)?.name))
+    }
+}
+
+/// Why there is no stop. None where the floor says it.
+fn no_stop(why: NoStop, walk: &Walk, name: Option<&CodeText>) -> Option<Row> {
+    let version = match walk.side() {
+        Side::Base => "in the version before.",
+        Side::Head => "in the version after.",
+    };
+    let pieces = match (why, name) {
+        (NoStop::NotOpened, _) => return None,
+        (NoStop::NoFunction, _) => vec![text(format!("This function isn't {version}"))],
+        (NoStop::NoStep, _) => vec![text(format!("This step isn't {version}"))],
+        (NoStop::NoValue, Some(name)) => {
+            vec![code(name), text(format!(" doesn't go in here {version}"))]
+        }
+        (NoStop::NotUsed, Some(name)) => {
+            vec![text("Nothing in this version uses "), code(name), text(".")]
+        }
+        (NoStop::NotUsedInHere { is_used_in_other }, Some(name)) => {
+            let end = if is_used_in_other {
+                text(format!(" {version}"))
+            } else {
+                text(".")
+            };
+            vec![text("Nothing in here uses "), code(name), end]
+        }
+        (_, None) => vec![text("No steps to show here.")],
+    };
+    Some(row("", pieces))
+}
+
+/// The kind of a step. None for a plain one.
+fn kind(symbol: Symbol) -> Option<&'static str> {
+    match symbol {
+        Symbol::Diamond => Some("decision"),
+        Symbol::Funnel => Some("filter step"),
+        Symbol::Hexagon(Each::ListCall) => Some("map step"),
+        Symbol::Hexagon(Each::Loop) => Some("loop"),
+        Symbol::Wedge => Some("reduce step"),
+        Symbol::Cube => None,
+    }
+}
+
+/// The words for a way that leaves (D-184), the same as on the map.
+fn leaving(leaves: Leaves) -> &'static str {
+    match leaves {
+        Leaves::Call => "ends the call",
+        Leaves::Callback => "ends this callback",
+        Leaves::Round => "goes on with the next round",
+        Leaves::Loop => "leaves the loop",
+        Leaves::Switch => "leaves the switch",
+        Leaves::Block => "leaves this block",
+        Leaves::Catch => "goes to the catch",
+    }
+}
+
+fn by_number(steps: &[ComparedStep]) -> BTreeMap<ListedStep, &ComparedStep> {
+    let mut all = BTreeMap::new();
+    let mut left: Vec<_> = steps.iter().collect();
+    while let Some(step) = left.pop() {
+        all.insert(step.number, step);
+        left.extend(&step.inside);
+        left.extend(step.ways.iter().flat_map(|way| &way.steps));
+    }
+    all
+}
+
+/// What stands behind the first `most` of so many.
+fn more(all: usize, most: usize) -> Option<Piece> {
+    (all > most).then(|| text(format!("and {} more", grouped(all - most))))
+}
+
+fn row(label: &'static str, pieces: Vec<Piece>) -> Row {
+    Row { label, pieces }
+}
+
+fn code(name: &CodeText) -> Piece {
+    Piece::Code(name.shown().into_owned())
+}
+
+fn text(words: impl Into<Cow<'static, str>>) -> Piece {
+    Piece::Text(words.into())
+}
+
+fn told_pieces(pieces: &[Piece]) -> String {
+    let words = pieces.iter().map(|piece| match piece {
+        Piece::Code(name) => told(name),
+        Piece::Text(words) => words.clone().into_owned(),
+    });
+    words.collect()
+}
