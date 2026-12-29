@@ -150,7 +150,7 @@ impl List {
     /// closed around it opens, and nothing else changes. Without a row it is the nearest one.
     pub fn come_back_to(&mut self, was: &LedTo) {
         let way = self.way_of(was);
-        for around in way.iter().skip(1).rev() {
+        for around in way.iter().rev() {
             if self
                 .thing(around)
                 .is_some_and(|it| it.is_open == Some(false))

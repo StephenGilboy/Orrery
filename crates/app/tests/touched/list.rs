@@ -1413,6 +1413,34 @@ mod to_the_map {
         }
     }
 
+    fn comes_back(window: &mut Window, was: &LedTo) {
+        window.harness.state_mut().list.come_back_to(was);
+        window.harness.run();
+    }
+
+    #[test]
+    fn on_the_way_back_the_row_comes_into_view_and_only_what_is_around_it_opens() {
+        let functions: String = (0..501)
+            .map(|at| format!("function Added 1 0 f{at}\n"))
+            .collect();
+        let text = format!("package both (root) (root)\nfile 1 code added 501 0 a.rs\n{functions}");
+        let mut window = window(&text, 1);
+        for row in ["function f400", "function f3,"] {
+            let name = row.trim_start_matches("function ").trim_end_matches(',');
+            comes_back(&mut window, &led_to(function("a.rs", name), "a.rs"));
+            assert!(window.is_in_view(row), "{row}");
+            assert!(window.has_focus());
+        }
+        // Beyond the limit there is only the row of the File.
+        window.asks("file a.rs", Action::Collapse);
+        comes_back(&mut window, &led_to(function("a.rs", "f500"), "a.rs"));
+        assert_eq!(window.selected().unwrap(), "file a.rs");
+        window.asks("file a.rs", Action::Collapse);
+        comes_back(&mut window, &led_to(function("a.rs", "f3"), "a.rs"));
+        assert_eq!(window.selected().unwrap(), "function f3");
+        assert_eq!(window.is_open("file a.rs"), Some(true));
+    }
+
     /// Up to each width by itself, and at the longest number that a Step has here.
     #[test]
     fn below_480_the_words_are_short_and_both_stand_beside_each_other() {
@@ -1576,6 +1604,23 @@ mod whole {
         window.presses(Key::ArrowDown);
         assert_eq!(window.selected().unwrap(), "file x.rs");
         assert!(window.drawn().iter().all(|(text, _)| !text.contains('\n')));
+    }
+
+    /// The map showed the whole name, and the way back selects the row and no key does.
+    #[test]
+    fn on_the_way_back_from_the_map_nothing_stands_beside_the_row() {
+        let mut window = window_of(DEEP, 1, vec2(240.0, 400.0));
+        let its = "edge/a-rather-long-folder/of-the-workers/beta/a-file-with-a-rather-long-name.rs";
+        window.clicks("file a-file");
+        window.presses(Key::ArrowUp);
+        window.presses(Key::ArrowDown);
+        assert!(shown(&window, LONG));
+        let list = &mut window.harness.state_mut().list;
+        list.come_back_to(&led_to(file(its), its));
+        window.harness.run();
+        window.harness.input_mut().events.push(Event::PointerGone);
+        window.harness.run_steps(60);
+        assert!(window.has_focus() && !shown(&window, LONG));
     }
 
     /// As wide as it needs, and not as the one of the row before.
