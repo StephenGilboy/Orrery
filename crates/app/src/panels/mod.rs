@@ -26,7 +26,9 @@ use std::sync::Arc;
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
-use service::api::{Command, Lines, Narration, PullRequestId, PullRequestState, changes_in};
+use service::api::{
+    Command, Lines, Narration, PullRequestId, PullRequestState, WalkStep, Walkthrough, changes_in,
+};
 use service::map::BlockId;
 use service::steps::StepNumber;
 
@@ -45,8 +47,8 @@ use scroll::Scroll;
 /// What the panes ask for. It returns at once: the answer comes to the [`Panes`] later.
 pub trait Ask {
     /// Runs a command on the Pull request with this id. [`Panes::answered`] has to be called
-    /// once for it.
-    fn walk(&mut self, of: &PullRequestId, command: Command);
+    /// with the number that this gives, which no other command has.
+    fn walk(&mut self, of: &PullRequestId, command: Command) -> CommandNumber;
 
     /// Reads the diff of a Step. [`Panes::read`] has to be called with this and with it.
     fn diff(&mut self, wanted: &DiffAsk);
@@ -55,6 +57,10 @@ pub trait Ask {
     /// for another thread.
     fn free(&mut self, diff: StepDiff);
 }
+
+/// Which command an answer is to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandNumber(pub u64);
 
 /// Which diff the panes ask for. The answer comes back with it, so that one to an earlier choice
 /// can be told from the one that is waited for.
@@ -118,8 +124,8 @@ impl DiffAsk {
 /// The two panes of one Pull request.
 pub struct Panes {
     state: PullRequestState,
-    /// Whether a command isn't answered yet. No other is sent until it is.
-    is_waiting: bool,
+    /// The last command, until it is answered.
+    sent: Option<Sent>,
     /// Whether that is a move from the map.
     going: Option<Going>,
     /// Why the last command was refused.
@@ -141,6 +147,15 @@ struct Fonts {
     code: Letters,
     /// Those of a Narration, and what was last made of one.
     explanation: Explanation,
+}
+
+/// A command that isn't answered yet.
+struct Sent {
+    number: CommandNumber,
+    command: Command,
+    /// Whether the state showed what it does. The answer can come a moment later, and what you
+    /// press then is worked out from that state (D-200).
+    is_seen: bool,
 }
 
 /// What the steps pane keeps from one frame to the next.
@@ -313,9 +328,6 @@ impl DiffPane {
 
 impl Panes {
     /// The panes of a Pull request that was just opened. They take the focus.
-    ///
-    /// The same Pull request opened again has the same id. So an answer that the panes before
-    /// were waiting for counts for these.
     pub fn new(state: PullRequestState) -> Self {
         let diff = DiffPane {
             scroll: Scroll::default(),
@@ -339,7 +351,7 @@ impl Panes {
             about: About::new(&state),
             folded: Folded::of(&state, diff.choice.folded()),
             state,
-            is_waiting: false,
+            sent: None,
             going: None,
             refusal: None,
             fonts: Fonts {
@@ -381,6 +393,9 @@ impl Panes {
         // after one that says that they can't be read, and must not ask for them anew.
         self.diff.is_due |= state.walkthrough != self.state.walkthrough;
         self.state = state;
+        if let Some(sent) = &mut self.sent {
+            sent.is_seen |= is_done(&sent.command, &self.state.walkthrough);
+        }
         let marker = self.state.walkthrough.marker();
         let is_moved = marker != before;
         let going = self.going.take_if(|going| going.is_done || is_moved);
@@ -532,11 +547,11 @@ impl Panes {
         step.map(|step| step.number())
     }
 
-    /// Takes the answer to a command. [`Self::update`] has to be called with the state that it led
-    /// to before anything is drawn. One about another Pull request is dropped.
-    pub fn answered(&mut self, of: &PullRequestId, answer: Result<(), CommandError>) {
-        if of == self.state.id() {
-            self.is_waiting = false;
+    /// Takes the answer to the command with this number. [`Self::update`] has to be called with the
+    /// state that it led to before anything is drawn. One to any but the last command of these
+    /// panes changes nothing (D-200).
+    pub fn answered(&mut self, number: CommandNumber, answer: Result<(), CommandError>) {
+        if self.sent.take_if(|sent| sent.number == number).is_some() {
             self.going.take_if(|_| answer.is_err());
             if let Some(going) = &mut self.going {
                 going.is_done = true;
@@ -915,13 +930,18 @@ impl Panes {
         true
     }
 
-    /// Gives whether it was sent. It isn't while another one waits for its answer.
+    /// Gives whether it was sent. It isn't while another one has neither an answer nor its effect
+    /// in the state (D-200).
     fn send(&mut self, ask: &mut dyn Ask, command: Command) -> bool {
-        let is_sent = !std::mem::replace(&mut self.is_waiting, true);
-        if is_sent {
-            ask.walk(self.state.id(), command);
+        let is_free = self.sent.as_ref().is_none_or(|sent| sent.is_seen);
+        if is_free {
+            self.sent = Some(Sent {
+                number: ask.walk(self.state.id(), command.clone()),
+                command,
+                is_seen: false,
+            });
         }
-        is_sent
+        is_free
     }
 
     /// To the Step before the current one. None at the first.
@@ -938,6 +958,17 @@ impl Panes {
         let number = number.and_then(StepNumber::new)?;
         self.state.walkthrough.step(number)?;
         Some(Command::MoveMarker(number))
+    }
+}
+
+/// Whether this is what a command of the panes does. They give no others than these three.
+fn is_done(command: &Command, walk: &Walkthrough) -> bool {
+    let is_understood = |step| walk.step(step).is_some_and(WalkStep::understood);
+    match command {
+        Command::MoveMarker(step) => walk.marker() == *step,
+        Command::SetUnderstood(step) => is_understood(*step),
+        Command::ClearUnderstood(step) => !is_understood(*step),
+        Command::SetNarration { .. } | Command::SetTour { .. } => false,
     }
 }
 

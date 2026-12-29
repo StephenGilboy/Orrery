@@ -631,14 +631,13 @@ mod to_another_step {
     /// service, or after it.
     fn arrive(window: &mut Window, state: &PullRequestState, to: u32, is_answered_first: bool) {
         let moved = after(state, move_to(to));
-        let id = state.id();
-        window.answer(|shell, _| {
+        window.answer(|shell, notes| {
             if is_answered_first {
-                shell.answered(id, Ok(()));
+                shell.answered(notes.last(), Ok(()));
             }
             shell.update(moved);
             if !is_answered_first {
-                shell.answered(id, Ok(()));
+                shell.answered(notes.last(), Ok(()));
             }
         });
     }
@@ -740,7 +739,7 @@ mod to_another_step {
     fn after_a_refusal_a_later_move_there_starts_at_the_top() {
         let (making, state, mut window) = on(EDITED);
         window.click(GO);
-        window.answer(|shell, _| shell.answered(state.id(), Err(CommandError::NotOpen)));
+        window.answer(|shell, notes| shell.answered(notes.last(), Err(CommandError::NotOpen)));
         assert!(window.tells(&CommandError::NotOpen.to_string()));
         assert_eq!((shown(&window), window.at_the_top()), (1, CALLS.to_owned()));
         // It can be tried again, which is another way there.
@@ -754,7 +753,6 @@ mod to_another_step {
     #[test]
     fn the_mark_stays_until_the_marker_is_there() {
         let making = with_tests();
-        let state = making.state();
         let mut window = low_with(&making);
         window.go_into(LIBRARY);
         window.go_into("calls.rs");
@@ -771,7 +769,7 @@ mod to_another_step {
         assert_eq!(before.0, [CALL]);
         window.click(GO);
         assert_eq!((window.marked(), window.at_the_top()), before);
-        window.answer(|shell, _| shell.answered(state.id(), Err(CommandError::NotOpen)));
+        window.answer(|shell, notes| shell.answered(notes.last(), Err(CommandError::NotOpen)));
         assert_eq!((window.marked(), window.at_the_top()), before);
     }
 
@@ -806,7 +804,7 @@ mod to_another_step {
             let (making, state, mut window) = on(EDITED);
             window.click(GO);
             if is_carried_out_first {
-                window.answer(|shell, _| shell.answered(state.id(), Ok(())));
+                window.answer(|shell, notes| shell.answered(notes.last(), Ok(())));
             }
             window.answer(|shell, _| shell.update(after(&state, move_to(3))));
             assert_eq!((shown(&window), window.marked()), (3, vec![]));
@@ -827,7 +825,7 @@ mod to_another_step {
             window.click(GO);
             if is_carried_out_first {
                 // Your move and the way back, between two frames.
-                window.answer(|shell, _| shell.answered(state.id(), Ok(())));
+                window.answer(|shell, notes| shell.answered(notes.last(), Ok(())));
             }
             window.click("Next change");
             let marked = window.marked();

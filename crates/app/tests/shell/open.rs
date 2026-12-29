@@ -285,9 +285,9 @@ mod walking {
         // Nothing changes before the answer.
         assert_on(&window, 1);
         let second = after(&state, command);
-        window.answer(|shell, _| {
+        window.answer(|shell, notes| {
             shell.update(second.clone());
-            shell.answered(&id, Ok(()));
+            shell.answered(notes.last(), Ok(()));
         });
         assert_on(&window, 2);
         assert_eq!(window.panes_asked(), [PaneAsk::Diff(id.clone(), 2)]);
@@ -383,7 +383,7 @@ mod walking {
         window.press(Key::ArrowRight);
         window.press(Key::ArrowRight);
         assert_eq!(window.panes_asked().len(), 1);
-        window.answer(|shell, _| shell.answered(state.id(), Err(CommandError::NotOpen)));
+        window.answer(|shell, notes| shell.answered(notes.last(), Err(CommandError::NotOpen)));
         assert!(window.tells(&CommandError::NotOpen.to_string()));
         window.press(Key::ArrowRight);
         assert_eq!(window.panes_asked().len(), 1);
@@ -398,10 +398,10 @@ mod walking {
         other.title = "Another (#566)".to_owned();
         let other = other.state();
         let before = (window.told(), window.on_map());
-        window.answer(|shell, _| {
+        window.answer(|shell, notes| {
             shell.update(after(&other, Command::MoveMarker(step(2))));
             shell.read(&wanted(other.id(), 1), Err(ReadError::NotOpen));
-            shell.answered(other.id(), Err(CommandError::NotOpen));
+            shell.answered(notes.last(), Err(CommandError::NotOpen));
         });
         assert_eq!((window.told(), window.on_map()), before);
     }
@@ -410,9 +410,9 @@ mod walking {
     fn answers_before_any_pull_request_is_open_are_dropped() {
         let mut window = Window::with(commits(3));
         let state = state_565();
-        window.answer(|shell, _| {
+        window.answer(|shell, notes| {
             shell.update(state.clone());
-            shell.answered(state.id(), Ok(()));
+            shell.answered(notes.last(), Ok(()));
             shell.read(&wanted(state.id(), 1), Err(ReadError::NotOpen));
         });
         assert_eq!(window.rows().len(), 3);

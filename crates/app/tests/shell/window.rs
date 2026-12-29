@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use app::look;
-use app::panels::DiffAsk;
+use app::panels::{CommandNumber, DiffAsk};
 use app::shell::{AskShell, Asked, Shell};
 use core_rules::model::CommitId;
 use egui::accesskit::Role;
@@ -52,16 +52,27 @@ pub enum PaneAsk {
 }
 
 /// Writes down what is asked for.
-struct Notes {
+pub struct Notes {
     asks: Vec<Ask>,
     of_panes: Vec<PaneAsk>,
+    /// How many commands there were.
+    commands: u64,
     /// What the computer says about motion. A map that doesn't move is where it goes at once.
     is_motion_reduced: bool,
 }
 
+impl Notes {
+    /// The number of the last command.
+    pub fn last(&self) -> CommandNumber {
+        CommandNumber(self.commands)
+    }
+}
+
 impl app::panels::Ask for Notes {
-    fn walk(&mut self, of: &PullRequestId, command: Command) {
+    fn walk(&mut self, of: &PullRequestId, command: Command) -> CommandNumber {
         self.of_panes.push(PaneAsk::Walk(of.clone(), command));
+        self.commands += 1;
+        self.last()
     }
 
     fn diff(&mut self, wanted: &DiffAsk) {
@@ -153,6 +164,7 @@ pub fn window_of(size: [f32; 2]) -> Window {
                 notes: Notes {
                     asks: vec![],
                     of_panes: vec![],
+                    commands: 0,
                     is_motion_reduced: true,
                 },
             },
@@ -201,7 +213,7 @@ fn name_of(node: &Node<'_>) -> Option<String> {
 
 impl Window {
     /// Answers with this on the Shell, and draws until all is still.
-    pub fn answer(&mut self, answer: impl FnOnce(&mut Shell, &mut dyn AskShell)) {
+    pub fn answer(&mut self, answer: impl FnOnce(&mut Shell, &mut Notes)) {
         let shown = self.harness.state_mut();
         answer(&mut shown.shell, &mut shown.notes);
         self.harness.run();
@@ -558,7 +570,7 @@ impl Window {
     }
 
     /// Answers with this on the Shell, and draws nothing yet.
-    pub fn answer_undrawn(&mut self, answer: impl FnOnce(&mut Shell, &mut dyn AskShell)) {
+    pub fn answer_undrawn(&mut self, answer: impl FnOnce(&mut Shell, &mut Notes)) {
         let shown = self.harness.state_mut();
         answer(&mut shown.shell, &mut shown.notes);
     }

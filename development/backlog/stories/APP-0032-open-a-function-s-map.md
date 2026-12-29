@@ -13,13 +13,15 @@ paths:
   - "crates/app/src/panels/**"
   - "crates/app/src/zoom/**"
   - "crates/app/src/look/**"
+  - "crates/app/src/wire/**"
+  - "crates/app/examples/zoom.rs"
   - "crates/app/tests/**"
   - "development/design/**"
 depends_on: [APP-0031]
-decisions: [D-95, D-130, D-150, D-158, D-176, D-181, D-182]
+decisions: [D-95, D-130, D-150, D-158, D-176, D-181, D-182, D-188, D-189, D-190, D-196, D-199, D-200]
 blocked_by_oq: []
 acceptance:
-  - "Open its map stands on the row of each Function change in the list and in the diff; pressing it, or M with the focus on the row, puts the map of that Function in the room of the list, with the focus on it, and the diff stays at the same line"
+  - "Open its map, or Map where the pane is narrow, stands on the row of each Function change in the list and in the diff; pressing it, or M with the focus on the row, puts the map of that Function in the room of the list, with the focus on it, and the diff stays at the same line"
   - "A click elsewhere on the row in the diff folds it as before, and a press that began on the button of one row never opens the map of another"
   - "A Function that only the base has opens with Before, and one that can't be taken apart shows the reason of D-176 on its floor"
   - "Escape on the Function's own floor and What was touched go back to the list, where the Function's row is selected and in view and what was open still is; in a step Escape goes out one floor"
@@ -27,7 +29,10 @@ acceptance:
   - "Zooming out ends where the Function's floor fits the pane, 0 goes there, and no File or group is drawn around it"
   - "The button Map of APP-0031 is gone, and nothing in the window leads to the map of the System any more; it is still drawn by the example zoom and by the tests"
   - "Rows for lines outside functions and notes have no such button, and a File without Function changes has none under it"
-  - "A reader hears Open the map of publishing for the button, Tab reaches it after the arrow of its row, and the words for the keys name M"
+  - "A reader hears Open the map of publishing for the button, in the diff Tab reaches it after the arrow of its row, in the list Tab goes from the list to that of the selected row, and the words for the keys name M"
+  - "Follow slug begins on this map as on the one before, and going back to the list ends it"
+  - "A press on a button that shows what the last command did counts, also before the answer to that command is there"
+  - "A row, a heading or a line Not touched that was cut stands whole at the pointer, and for who uses keys a cut row, with the heading of its folder, stands whole beside the selected row"
 tasks:
   - "The button and the key"
   - "The map of one Function, and the way back"

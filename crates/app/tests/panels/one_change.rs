@@ -1142,8 +1142,7 @@ mod keys {
             assert_eq!(window.focused(), Some(name.clone()));
             window.press(Key::ArrowRight);
             assert_eq!(window.asked(), [move_to(2)], "{name}");
-            let id = window.harness.state().state.id().clone();
-            window.harness.state_mut().panes.answered(&id, Ok(()));
+            window.harness.state_mut().answered(Ok(()));
         }
     }
 

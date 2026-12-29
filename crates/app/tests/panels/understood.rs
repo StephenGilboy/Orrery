@@ -256,8 +256,7 @@ mod security {
             window.go_to(UNDERSTOOD, how);
             window.press_it(UNDERSTOOD, how);
             assert_eq!(window.asked(), std::slice::from_ref(&set), "{how:?}");
-            let id = window.harness.state().state.id().clone();
-            window.harness.state_mut().panes.answered(&id, Ok(()));
+            window.harness.state_mut().answered(Ok(()));
         }
     }
 
@@ -294,8 +293,7 @@ mod security {
             let shown = self.harness.state_mut();
             shown.state = after(&shown.state, command.clone());
             shown.update(shown.state.clone());
-            let id = shown.state.id().clone();
-            shown.panes.answered(&id, Ok(()));
+            shown.answered(Ok(()));
             if let Some(to) = to {
                 self.marker_moves(to);
             }

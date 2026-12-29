@@ -25,3 +25,5 @@ Changes D-153 and D-167, where `Next` ends at the last note and every note that 
 Nobody has tried the notes this way yet. It comes from the trouble of one reader.
 
 *Way back:* All of it is in `app`, and nothing is stored.
+
+**Amended by D-199** (2026-12-29): a held Escape stops at the Function's floor, and the words and places of the button.

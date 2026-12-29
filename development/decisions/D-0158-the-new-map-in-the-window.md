@@ -25,3 +25,5 @@ Takes the place of D-54, D-70, D-85, D-86 and D-116, and of what D-111, D-112, D
 *Way back:* What leads where is in `app::shell::window`, the mark in `app::panels`, the line in `app::zoom::below`. Strata and the Scene come back from history before the pull request that takes them out.
 
 **Amended by D-181 and D-182** (2026-12-28): a list takes the place of the map of the System in the review window, and the map there is the one of a single Function. What leads the diff, the mark and `Go to step N` hold for the rows of the list.
+
+**Amended by D-199** (2026-12-29): the map of one Function, which is the one in the window, doesn't lead the diff and doesn't follow it.

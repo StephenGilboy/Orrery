@@ -19,3 +19,5 @@ Adds to D-181 and D-187, changes D-158 in the words of the mark.
 *Why:* `Not touched: a, b` has to be two Packages and never one. A Package with a dot and no File under it needs its reason beside it (FU-0175). The rest are the plainest choices, for Stephen to change once the list has been used.
 
 *Way back:* All of it is in `app::touched` and `app::shell::window`. Nothing is stored.
+
+**Amended by D-199** (2026-12-29): a cut heading and a cut `Not touched: …` stand whole at the pointer too, a cut row also for who uses keys (point 5), and the map doesn't follow the Marker any more (point 10).

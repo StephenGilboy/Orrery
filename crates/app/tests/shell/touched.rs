@@ -322,8 +322,8 @@ mod go_to_step {
         assert_eq!(window.panes_asked(), [walk]);
         starts(window.touched_selected(), TESTS_ROW);
         assert_eq!(window.touched_marked(), None);
-        window.answer(|shell, _| {
-            shell.answered(state.id(), Ok(()));
+        window.answer(|shell, notes| {
+            shell.answered(notes.last(), Ok(()));
             shell.update(after(&state, move_to(2)));
         });
         window.serve_diff_of(&making);
@@ -341,8 +341,8 @@ mod go_to_step {
         window.click(GO);
         window.press_touched(OTHER_PACKAGE);
         starts(window.touched_selected(), OTHER_PACKAGE);
-        window.answer(|shell, _| {
-            shell.answered(state.id(), Ok(()));
+        window.answer(|shell, notes| {
+            shell.answered(notes.last(), Ok(()));
             shell.update(after(&state, move_to(2)));
         });
         let its = TESTS_ROW.replace("in step 2", "in this step");
@@ -364,10 +364,10 @@ mod go_to_step {
 
     #[test]
     fn refused_the_row_stays_selected_and_the_list_where_it_is() {
-        let (_, state, mut window) = on_the_tests();
+        let (_, _, mut window) = on_the_tests();
         let before = window.touched_rows();
         window.click(GO);
-        window.answer(|shell, _| shell.answered(state.id(), Err(CommandError::NotOpen)));
+        window.answer(|shell, notes| shell.answered(notes.last(), Err(CommandError::NotOpen)));
         assert_eq!(window.touched_rows(), before);
         starts(window.touched_selected(), TESTS_ROW);
         assert_eq!(window.touched_marked(), None);
@@ -379,8 +379,8 @@ mod go_to_step {
     fn overtaken_by_the_narrator_it_leads_nowhere() {
         let (_, state, mut window) = on_the_tests();
         window.click(GO);
-        window.answer(|shell, _| {
-            shell.answered(state.id(), Ok(()));
+        window.answer(|shell, notes| {
+            shell.answered(notes.last(), Ok(()));
             shell.update(after(&state, move_to(3)));
         });
         assert_eq!(window.touched_marked(), None);
@@ -402,8 +402,8 @@ mod go_to_step {
         window.click(GO);
         window.press_touched(second);
         assert_eq!(window.touched_marked(), None);
-        window.answer(|shell, _| {
-            shell.answered(state.id(), Ok(()));
+        window.answer(|shell, notes| {
+            shell.answered(notes.last(), Ok(()));
             shell.update(after(&state, move_to(2)));
         });
         window.serve_diff_of(&making);
@@ -421,8 +421,8 @@ mod go_to_step {
             window.press_touched(start);
         }
         starts(window.touched_selected(), "file GLOSSARY.md");
-        window.answer(|shell, _| {
-            shell.answered(state.id(), Ok(()));
+        window.answer(|shell, notes| {
+            shell.answered(notes.last(), Ok(()));
             shell.update(after(&state, move_to(2)));
         });
         window.serve_diff_of(&making);
@@ -430,6 +430,39 @@ mod go_to_step {
         starts(window.touched_marked(), &its);
         starts(window.touched_selected(), &its);
         assert!(window.marked()[0].contains(TESTS), "{:?}", window.marked());
+    }
+
+    /// You see the Marker on Step 2 and press at once, before the answer to `Next step` is there.
+    /// It comes when the second command is on its way (D-200).
+    #[test]
+    fn an_answer_to_the_command_before_leaves_where_it_goes() {
+        const IT: &str = "file GLOSSARY.md, changed, +1 −1, in step 3";
+        for late in [Ok(()), Err(CommandError::NotOpen)] {
+            let (making, state, mut window) = opened();
+            window.click("Next step");
+            let mut first = None;
+            let on_2 = after(&state, move_to(2));
+            window.answer(|shell, notes| {
+                first = Some(notes.last());
+                shell.update(on_2.clone());
+            });
+            for start in ["package (root)", "Documents, in step 3", "file GLOSSARY.md"] {
+                window.press_touched(start);
+            }
+            window.click("Go to step 3");
+            window.answer(|shell, _| {
+                shell.answered(first.unwrap(), late);
+                shell.update(on_2.clone());
+            });
+            assert!(!window.tells(&CommandError::NotOpen.to_string()));
+            window.answer(|shell, notes| {
+                shell.update(after(&on_2, move_to(3)));
+                shell.answered(notes.last(), Ok(()));
+            });
+            window.serve_diff_of(&making);
+            let its = IT.replace("in step 3", "in this step");
+            assert_eq!(window.touched_marked().as_deref(), Some(its.as_str()));
+        }
     }
 }
 
@@ -487,8 +520,8 @@ mod both_ways {
                 let why = format!("seed {seed}, turn {turn}, act {act}, {pressed}");
                 let move_on = |window: &mut Window, to: u32, state: &mut PullRequestState| {
                     let next = after(state, move_to(to));
-                    window.answer(|shell, _| {
-                        shell.answered(next.id(), Ok(()));
+                    window.answer(|shell, notes| {
+                        shell.answered(notes.last(), Ok(()));
                         shell.update(next.clone());
                     });
                     *state = next;
