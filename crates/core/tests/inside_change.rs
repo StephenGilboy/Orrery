@@ -1037,10 +1037,11 @@ fn a_function_hides_a_change_that_nothing_drawn_shows() {
 }
 
 /// A Function by its name and its code, with the text of its File. Lines with `///` are its doc
-/// comment, the next one is its signature and what follows its body. Its File has something else
-/// around it each time it is asked for with another name.
+/// comment, the next one is its signature and what follows its body. For each name its File has
+/// something else around it.
 fn moved(name: &str, code: &str) -> (model::Function, Vec<u8>) {
-    let above = format!("// The File of {name}.\n\n");
+    let around = name.as_bytes();
+    let above = format!("// {around:?}\n\n");
     let first = above.lines().count() as u32 + 1;
     let docs = code.lines().take_while(|line| line.starts_with("///"));
     let signature = first + docs.count() as u32;
@@ -1059,10 +1060,7 @@ fn moved(name: &str, code: &str) -> (model::Function, Vec<u8>) {
         lines: lines.unwrap(),
         is_test: false,
     };
-    (
-        function,
-        format!("{above}{code}\nthe end of {name}\n").into(),
-    )
+    (function, format!("{above}{code}\n// {around:?}\n").into())
 }
 
 /// The name and the code in each Commit.
@@ -1185,6 +1183,20 @@ fn a_moved_function_hides_nothing_if_only_its_name_its_doc_or_its_line_ends_diff
             ],
         ),
         (
+            "the second of a private name that ends in a digit",
+            [
+                ("Shelf.#old2#2", "#old2() {}"),
+                ("Shelf.#new2", "#new2() {}"),
+            ],
+        ),
+        (
+            "a comment with signs of more than one byte",
+            [
+                ("old", "fn old() { /* →é… */ }"),
+                ("new", "fn new() {\n    /* → é … */\n}"),
+            ],
+        ),
+        (
             "a name in brackets",
             [
                 ("Shelf.[Symbol.old]", "[Symbol.old]() {}"),
@@ -1255,6 +1267,13 @@ fn a_moved_function_hides_a_change_if_its_code_differs_in_more_than_its_name() {
             [("old#2", "fn old() { 2 }"), ("new#3", "fn new() { 3 }")],
         ),
         (
+            "a number that was parted from its word",
+            [
+                ("old", "fn old() { /* a1 */ }"),
+                ("new", "fn new() { /* a 1 */ }"),
+            ],
+        ),
+        (
             "two that have no word for a name",
             [("[]", "[]() { a }"), ("{}", "{}() { a }")],
         ),
@@ -1267,6 +1286,25 @@ fn a_moved_function_hides_a_change_if_its_code_differs_in_more_than_its_name() {
         ),
     ];
     assert_moved(true, &names);
+}
+
+/// Then the lines above it are no part of it either.
+#[test]
+fn a_moved_function_without_a_signature_is_compared_by_its_body() {
+    let same = both_of(some_inside(), some_inside());
+    let of = |name: &str, code: &str| {
+        let (mut function, text) = moved(name, code);
+        let body = function.lines.signature();
+        function.lines = FunctionLines::new(None, None, body).unwrap();
+        (function, text)
+    };
+    let hides = |old: &str, new: &str| {
+        let (base, head) = (of("old", old), of("new", new));
+        let written = |(function, text)| Written { function, text };
+        same.moved_hides_a_change(written((&base.0, &base.1)), written((&head.0, &head.1)))
+    };
+    assert!(!hides("old: () => a,", "new: () => a,"));
+    assert!(hides("old: () => a,", "new: async () => a,"));
 }
 
 /// The Indexers read only UTF-8. If one gives something else, its bytes count.
