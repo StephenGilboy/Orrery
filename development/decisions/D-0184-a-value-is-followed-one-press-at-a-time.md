@@ -57,3 +57,9 @@ Following with every step inside in one row was not chosen: `readR2` has 32 step
 **Amended by D-179** (2026-12-28): which jump a way says it takes, in the cases that “How a way leaves” leaves open.
 
 **Amended by D-180** (2026-12-28): what a step hands to those inside it, what the number in `Go into it: 3 steps with slug` counts, and which Types are plain.
+
+**Amended by D-190** (2026-12-29): how the walk behaves at its edges, and what the card says of a giver that the stop stands inside of.
+
+**Amended by D-193** (2026-12-29): which names are lit.
+
+**Amended by D-194** (2026-12-29): the card speaks of steps where a value isn't used.

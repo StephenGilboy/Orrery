@@ -44,5 +44,7 @@ You can see which calls stay in the file that you are reading, and the window ne
 - Not beside APP-0034 or SVC-0016 either, which change `crates/service` (D-41).
 - In `crates/service` and the tests and examples of `app` only what doesn't compile without it, and the estimate of D-165 if a step gets larger.
 
+Not built beside SVC-0017 either, which has the same paths in `core` and `service` (D-41).
+
 ## Out of scope
 Where an import leads, methods and callers (1b).

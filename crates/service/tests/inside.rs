@@ -534,6 +534,230 @@ mod what_cannot_be_taken_apart {
     }
 }
 
+/// The code beside the map, and the names in it (SVC-0017).
+mod the_code {
+    use service::api::inside::{Followed, ListedInput, places_of};
+    use service::api::queries::FunctionSource;
+    use service::api::{FunctionId, LineMark};
+
+    use super::*;
+
+    /// Its path, its text and its changed lines.
+    type Told = (String, String, Vec<(u32, u32)>);
+
+    fn told(source: &FunctionSource) -> Told {
+        let changed = source.changed.iter();
+        (
+            source.function.id.path.as_str().to_owned(),
+            source.text.clone(),
+            changed
+                .map(|range| (range.first().get(), range.last().get()))
+                .collect(),
+        )
+    }
+
+    fn side(path: &str, text: &str, changed: &[(u32, u32)]) -> Told {
+        (path.to_owned(), text.to_owned(), changed.to_vec())
+    }
+
+    /// What there is of `f` in the File with this path, before and after.
+    fn code(base: Files<'_>, head: Files<'_>, path: &str) -> Sides<Told> {
+        let (fixture, ends) = change(base, head);
+        let world = World::at(&fixture, &ends.head);
+        let sources = world.service.function_sources(&id(path, "f")).unwrap();
+        for (side, source) in [(Side::Base, sources.base()), (Side::Head, sources.head())] {
+            if let Some(source) = source {
+                assert_eq!((source.side, &source.pull_request), (side, &ends));
+            }
+        }
+        sources.map(|source| told(&source))
+    }
+
+    const OLD: &str = "/// One.\nfn f() {\n    a();\n    b();\n}\n";
+    const NEW: &str = "/// One.\nfn f() {\n    a();\n    c();\n    d();\n}\n";
+
+    #[test]
+    fn a_changed_function_has_its_text_and_its_changed_lines_in_both() {
+        let (base, head) = (format!("use x;\n{OLD}"), format!("use x;\nuse y;\n{NEW}"));
+        let code = code(&[("a.rs", &base)], &[("a.rs", &head)], "a.rs");
+        let expected = Sides::Both {
+            base: side("a.rs", OLD, &[(5, 5)]),
+            head: side("a.rs", NEW, &[(6, 7)]),
+        };
+        assert_eq!(code, expected);
+    }
+
+    #[test]
+    fn in_a_renamed_file_the_base_has_its_old_path() {
+        let rest = "fn g() {\n    g();\n    g();\n    g();\n}\n".repeat(4);
+        let (base, head) = (format!("{OLD}{rest}"), format!("{NEW}{rest}"));
+        let code = code(&[("old.rs", &base)], &[("new.rs", &head)], "new.rs");
+        let expected = Sides::Both {
+            base: side("old.rs", OLD, &[(4, 4)]),
+            head: side("new.rs", NEW, &[(4, 5)]),
+        };
+        assert_eq!(code, expected);
+    }
+
+    #[test]
+    fn one_that_only_one_commit_has_comes_with_that_one() {
+        let new = "fn f() {\n    a();\n}\n";
+        assert_eq!(
+            code(
+                &[("a.rs", "use x;\n")],
+                &[("a.rs", &format!("use x;\n{new}"))],
+                "a.rs"
+            ),
+            Sides::Head(side("a.rs", new, &[(2, 4)]))
+        );
+        assert_eq!(
+            code(&[], &[("a.rs", new)], "a.rs"),
+            Sides::Head(side("a.rs", new, &[(1, 3)]))
+        );
+        let other = ("b.rs", "fn b() {}\n");
+        assert_eq!(
+            code(&[("a.rs", new), other], &[other], "a.rs"),
+            Sides::Base(side("a.rs", new, &[(1, 3)]))
+        );
+    }
+
+    #[test]
+    fn one_that_did_not_change_has_no_changed_lines() {
+        let both = Sides::Both {
+            base: side("a.rs", OLD, &[]),
+            head: side("a.rs", OLD, &[]),
+        };
+        // In a File that didn't change, and in one that did.
+        let (old, new) = (("b.rs", "fn b() {}\n"), ("b.rs", "fn b() { b(); }\n"));
+        assert_eq!(
+            code(&[("a.rs", OLD), old], &[("a.rs", OLD), new], "a.rs"),
+            both
+        );
+        let longer = format!("{OLD}fn g() {{}}\n");
+        assert_eq!(code(&[("a.rs", OLD)], &[("a.rs", &longer)], "a.rs"), both);
+    }
+
+    /// Every Function of the fixture, asked for by its id and by its side, against the whole diff.
+    #[test]
+    fn the_changed_lines_are_those_that_the_diff_marks() {
+        let fixture = service::fixtures::PullRequestFixture::new().unwrap();
+        let world = World::at(&fixture.repository, &fixture.head);
+        let state = world.service.pull_request().unwrap();
+        let mut marked = BTreeSet::new();
+        for step in state.opened.steps.as_slice() {
+            let nothing = BTreeSet::new();
+            let diff = world
+                .service
+                .diff(step.number(), &nothing, Extent::WholeFile);
+            for file in diff.unwrap().files {
+                let service::api::queries::FileLines::Runs(runs) = file.lines else {
+                    continue;
+                };
+                for line in runs.iter().flat_map(|run| &run.lines) {
+                    let (is_head, number) = match line.mark {
+                        LineMark::Added { .. } => (true, line.mark.new_line()),
+                        LineMark::Removed { .. } => (false, line.mark.old_line()),
+                        LineMark::Context { .. } => continue,
+                    };
+                    marked.insert((file.path.clone(), is_head, number.unwrap().get()));
+                }
+            }
+        }
+        assert!(marked.len() > 10);
+        let mut seen = 0;
+        for (is_head, side, snapshot) in [
+            (false, Side::Base, &state.opened.base),
+            (true, Side::Head, &state.opened.head),
+        ] {
+            for file in snapshot.files() {
+                for function in snapshot.functions_in(file.path()) {
+                    let source = world.service.function_source(side, &function.id).unwrap();
+                    let lines = function.lines.first().get()..=function.lines.last().get();
+                    let expected = lines.filter(|line| {
+                        // The fixture renames nothing.
+                        marked.contains(&(file.path().clone(), is_head, *line))
+                    });
+                    let changed = source.changed.iter();
+                    let changed = changed.flat_map(|it| it.first().get()..=it.last().get());
+                    let changed: Vec<_> = changed.collect();
+                    assert_eq!(changed, expected.collect::<Vec<_>>(), "{:?}", function.id);
+                    seen += changed.len();
+                    let block = BlockId::function(&function.id.path, &function.id.name);
+                    let both = world.service.function_sources(&block).unwrap();
+                    assert_eq!(both.on(side), Some(&source));
+                }
+            }
+        }
+        assert!(seen > 10);
+    }
+
+    #[test]
+    fn what_is_no_function_and_a_service_without_a_pull_request_are_refused() {
+        let (fixture, ends) = change(&[("a.rs", OLD)], &[("a.rs", NEW)]);
+        let world = World::at(&fixture, &ends.head);
+        let path = RepoPath::new("a.rs").unwrap();
+        for block in [
+            id("a.rs", "g"),
+            id("b.rs", "f"),
+            BlockId::file(&path),
+            BlockId::system(),
+        ] {
+            let refused = world.service.function_sources(&block);
+            assert_eq!(refused, Err(OpenFunctionError::UnknownFunction(block)));
+        }
+        world.service.open_repository(fixture.folder()).unwrap();
+        let refused = world.service.function_sources(&id("a.rs", "f"));
+        assert_eq!(refused, Err(OpenFunctionError::NotOpen));
+    }
+
+    #[test]
+    fn one_that_cannot_be_taken_apart_has_its_code_all_the_same() {
+        let text = "trait T {\n    fn f();\n}\n";
+        let (fixture, ends) = change(&[], &[("a.rs", text)]);
+        let world = World::at(&fixture, &ends.head);
+        let refused = OpenedFunction::Refused(Sides::Head(NotOpened::NoBody));
+        assert_eq!(world.open("a.rs", "T::f"), Ok(refused));
+        let code = world.service.function_sources(&id("a.rs", "T::f")).unwrap();
+        let expected = side("a.rs", "    fn f();\n", &[(2, 2)]);
+        assert_eq!(code.map(|source| told(&source)), Sides::Head(expected));
+    }
+
+    /// From an id on the map to the lit names of each stop, as the window goes.
+    #[test]
+    fn the_names_of_a_stop_are_found_with_the_service_alone() {
+        let body = "fn f(slug: &str, n: u32) -> u32 {\n    let page = load(slug, n);\n    \
+                    let kept = page.map(|it| keep(it.slug));\n    store(kept)\n}\n";
+        let (fixture, ends) = change(&[("a.rs", "\n")], &[("a.rs", body)]);
+        let world = World::at(&fixture, &ends.head);
+        let block = id("a.rs", "f");
+        let inside = world.whole("a.rs", "f");
+        let code = world.service.function_sources(&block).unwrap();
+        let code = code.head().unwrap();
+        let first = code.function.lines.first().get();
+        let lines: Vec<_> = code.text.lines().collect();
+        let value: Option<ListedInput> = inside.list.first_value(Side::Head);
+        let stops: Vec<Followed> = inside.list.follow(value, Side::Head, None);
+        let lit = stops.iter().map(|stop| {
+            let step = inside.list.step_at(&stop.id).unwrap();
+            let step = step.step.sides().head().unwrap();
+            let names = inside.list.names_at(stop, Side::Head);
+            let line = lines[(step.lines.first().get() - first) as usize];
+            let places = places_of(&names, line).into_iter();
+            places.map(|place| line[place].to_owned()).collect()
+        });
+        let lit: Vec<Vec<String>> = lit.collect();
+        assert_eq!(
+            lit,
+            [vec!["page", "slug"], vec!["kept", "page"], vec!["kept"]]
+        );
+        let id = FunctionId {
+            path: RepoPath::new("a.rs").unwrap(),
+            name: QualifiedName::new("f").unwrap(),
+        };
+        assert_eq!(code.function.id, id);
+    }
+}
+
 mod errors {
     use super::*;
 

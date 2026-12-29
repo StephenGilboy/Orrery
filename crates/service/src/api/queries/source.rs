@@ -1,12 +1,17 @@
 //! The source of a Function.
 
+use core_rules::change::lines::changed_within;
+use core_rules::inside::Sides;
+use core_rules::map::BlockId;
 use core_rules::model::{
-    Function, FunctionId, FunctionLines, PullRequestId, RepoPath, Side, Snapshot,
+    Function, FunctionId, FunctionLines, LineRange, PullRequestId, RepoPath, Side, Snapshot,
 };
+use core_rules::world::function_in_commits;
 use git::repo::{Blob, RepoError, Repository};
 
 use super::ReadError;
-use crate::api::Service;
+use crate::api::inside::OpenFunctionError;
+use crate::api::{PullRequestState, Service};
 
 /// A Function as one of the two Commits has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +25,8 @@ pub struct FunctionSource {
     /// Its lines, from the first of its doc comment to its last, with their newlines. It is text
     /// from the Repository. Bytes that are not UTF-8 are replacement characters.
     pub text: String,
+    /// Those of its lines that only this Commit has, from the top down, numbered as in its File.
+    pub changed: Vec<LineRange>,
 }
 
 impl Service {
@@ -33,10 +40,7 @@ impl Service {
         function: &FunctionId,
     ) -> Result<FunctionSource, ReadError> {
         let (checkout, state) = self.open_now()?;
-        let snapshot = match side {
-            Side::Base => &state.opened.base,
-            Side::Head => &state.opened.head,
-        };
+        let snapshot = state.snapshot(side);
         let mut in_file = snapshot.functions_in(&function.path).iter();
         let found = in_file.find(|other| other.id == *function);
         let found = found.ok_or_else(|| ReadError::UnknownFunction {
@@ -44,12 +48,67 @@ impl Service {
             function: function.clone(),
         })?;
         let repository = Repository::open(&checkout)?;
-        let bytes = bytes_of(&repository, snapshot, &function.path)?;
+        Ok(state.source_of(&repository, side, found)?)
+    }
+
+    /// The text of the Function with this id on the map in each Commit that has it, whether it
+    /// changed or not. It is there for each Function that [`Self::inside`] opens, also if that says
+    /// that it can't be taken apart.
+    pub fn function_sources(
+        &self,
+        function: &BlockId,
+    ) -> Result<Sides<FunctionSource>, OpenFunctionError> {
+        let (checkout, state) = self.shown().open().ok_or(OpenFunctionError::NotOpen)?;
+        let opened = &state.opened;
+        let found = function_in_commits(function, &opened.base, &opened.head, &opened.steps);
+        let found = found.ok_or_else(|| OpenFunctionError::UnknownFunction(function.clone()))?;
+        let repository = Repository::open(&checkout)?;
+        let source = |side, function| state.source_of(&repository, side, function);
+        Ok(match found {
+            Sides::Base(base) => Sides::Base(source(Side::Base, base)?),
+            Sides::Head(head) => Sides::Head(source(Side::Head, head)?),
+            Sides::Both { base, head } => Sides::Both {
+                base: source(Side::Base, base)?,
+                head: source(Side::Head, head)?,
+            },
+        })
+    }
+}
+
+impl PullRequestState {
+    fn snapshot(&self, side: Side) -> &Snapshot {
+        match side {
+            Side::Base => &self.opened.base,
+            Side::Head => &self.opened.head,
+        }
+    }
+
+    /// Reads a Function of this side.
+    fn source_of(
+        &self,
+        repository: &Repository,
+        side: Side,
+        function: &Function,
+    ) -> Result<FunctionSource, RepoError> {
+        let path = &function.id.path;
+        let bytes = bytes_of(repository, self.snapshot(side), path)?;
+        let files = self.opened.steps.as_slice().iter();
+        let mut changes = files.flat_map(|step| step.files()).map(|it| it.change());
+        let change = changes.find(|change| match side {
+            Side::Base => change.base_path() == Some(path),
+            Side::Head => change.path() == path,
+        });
+        let lines = function.lines;
+        let whole = LineRange::new(lines.first().get(), lines.last().get()).ok();
+        let changed = change
+            .zip(whole)
+            .map(|(change, lines)| changed_within(change, side, lines));
         Ok(FunctionSource {
-            pull_request: state.id().clone(),
+            pull_request: self.id().clone(),
             side,
-            function: found.clone(),
-            text: text_of(&bytes, found.lines),
+            function: function.clone(),
+            text: text_of(&bytes, lines),
+            changed: changed.unwrap_or_default(),
         })
     }
 }
