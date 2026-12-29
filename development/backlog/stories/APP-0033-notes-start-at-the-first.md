@@ -3,6 +3,7 @@ id: APP-0033
 context: app
 epic: APP
 title: Notes that start at the first
+status: done
 type: shell
 wave: 24
 branch: story/APP-0033-notes-start-at-the-first

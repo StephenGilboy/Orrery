@@ -258,10 +258,20 @@ pub(super) const MESSAGE: &str = "Explain the pull request that is open in Orrer
 /// In a note without a line above which it could stand.
 pub(super) const NOT_SHOWN: &str = "Its lines aren't shown here";
 
-/// The buttons of a note: those of the one you are at, and that of any other.
+/// The buttons of the note that you are at. At the last, one leads round to the first.
 pub(super) const BACK: &str = "Back";
 pub(super) const NEXT: &str = "Next";
+pub(super) const TO_FIRST: &str = "Back to 1";
+/// That of any other, once you have been at one of the Step.
 pub(super) const GO_ON: &str = "Go on from here";
+
+/// That of each of so many until then, which leads to the first. The only one always has it.
+pub(super) fn start(notes: usize) -> String {
+    match notes {
+        1 => "Start here".to_owned(),
+        _ => format!("Start at 1 of {notes}"),
+    }
+}
 
 /// How many of the changes of the Step no note is about. None if there is one about each.
 pub(super) fn without_a_note(without: usize, all: usize) -> Option<String> {
