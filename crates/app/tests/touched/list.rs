@@ -1647,13 +1647,13 @@ mod whole {
             Shape::Vec(its) => &its[..],
             its => std::slice::from_ref(its),
         });
-        let grounds = all.filter_map(|shape| match shape {
+        let mut grounds = all.filter_map(|shape| match shape {
             Shape::Rect(its) if its.rect.contains_rect(at) && its.fill.a() == 255 => {
                 Some(light(its.fill))
             }
             _ => None,
         });
-        let ground = grounds.last().unwrap();
+        let ground = grounds.next_back().unwrap();
         assert!(
             of_text.unwrap() > 0.7 && ground < 0.1,
             "{of_text:?} {ground}"
