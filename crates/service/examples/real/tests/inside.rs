@@ -88,6 +88,18 @@ mod one_that_is_asked_for {
     }
 
     #[test]
+    fn it_can_be_one_that_the_first_lacks_and_none_of_them_changed() {
+        let (mut repository, [_, second, third]) = three();
+        let files = [FixtureFile::file(LOANS, "fn f() {}\n")];
+        let later = repository.commit(&[&third], "Change it", &files).unwrap();
+        let all = [(1, later), (2, second.clone())];
+        let (data, asked) = (Folder::new(), asked_for("gone", LOANS, None));
+        let answer = one(repository.folder(), &data.0, &all, &asked).unwrap();
+        let expected = format!("loans.rs//gone in #2, {second}");
+        assert_eq!(answer.lines[0], expected);
+    }
+
+    #[test]
     fn with_a_commit_it_is_that_one_by_its_id_the_start_of_it_or_the_number_on_github() {
         let (_, [_, second, third]) = three();
         for (given, commit) in [

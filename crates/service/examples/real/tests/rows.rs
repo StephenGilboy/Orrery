@@ -104,7 +104,16 @@ fn a_step_that_changed_itself_is_changed_whatever_is_inside_it() {
         "fn f() {\n    if a {}\n}\n",
         "fn f() {\n    if b {\n        c();\n    }\n}\n",
     );
-    assert_eq!(rows[0], "        2         2  changed: diamond b");
+    let expected = [
+        "        2         2  changed: diamond b",
+        "                       before: diamond a = a",
+        "                       after:  diamond b = b",
+        "                     same:   way yes",
+        "                  3  new:     cube c [c]",
+        "                     same:   way no",
+        "No calls were left out",
+    ];
+    assert_eq!(rows, expected);
 }
 
 /// D-160: the name of a condition can be another where its own text is the same.
