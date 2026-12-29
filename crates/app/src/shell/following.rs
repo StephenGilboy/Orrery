@@ -1,7 +1,6 @@
 //! A value that is followed in the window: the inputs above the map, the card below it and the code
 //! in the place of the diff (D-184, D-190).
 
-
 use egui::{Rect, Ui, vec2};
 use service::api::inside::{ComparedInside, InnerPath, OpenedFunction};
 use service::api::queries::Side;

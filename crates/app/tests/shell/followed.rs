@@ -9,15 +9,16 @@ use core_rules::inside::{Inside, InsideParts, NotOpened, Sides, compare, place_i
 use core_rules::model::{
     Function, FunctionId, FunctionLines, LineRange, PullRequestId, QualifiedName, RepoPath,
 };
+use core_rules::walk::AnnotationDraft;
 use egui::Rect;
 use egui::accesskit::Role;
 use service::api::inside::{InsideInPlace, OpenedFunction};
 use service::api::queries::{FunctionSource, Side};
-use service::api::{Command, StepNumber};
+use service::api::{Command, PullRequestState, StepNumber};
 
-use super::answers::CALLS;
+use super::answers::{CALLS, pull_request_565};
 use super::changes::after;
-use super::inside::{CALL, ROUTED, function as function_id, in_the_file};
+use super::inside::{CALL, ROUTED, function as function_id};
 use super::insides::generated_lines;
 use super::open::state_565;
 use super::tree::{PUBLISHING, function};
@@ -91,8 +92,8 @@ fn sources(of: &PullRequestId) -> Sides<FunctionSource> {
 
 impl Window {
     /// Answers with this for the Function that was gone into.
-    fn read(&mut self, of: &PullRequestId, read: ReadInside) {
-        let id = function_id("claims_for_routed");
+    fn read(&mut self, of: &PullRequestId, name: &str, read: ReadInside) {
+        let id = function_id(name);
         let of = of.clone();
         self.answer(|shell, _| shell.inside(&of, &id, Ok((of.clone(), read))));
         self.wait();
@@ -158,17 +159,34 @@ fn there() -> (Window, PullRequestId) {
 }
 
 fn there_with(opened: OpenedFunction, has_code: bool) -> (Window, PullRequestId) {
-    let (mut window, of) = in_the_file();
+    there_in(&state_565(), "claims_for_routed", opened, has_code)
+}
+
+/// The same in this state and in another Function of the File.
+fn there_in(
+    state: &PullRequestState,
+    name: &str,
+    opened: OpenedFunction,
+    has_code: bool,
+) -> (Window, PullRequestId) {
+    let of = state.id().clone();
+    let mut window = super::open::with(state);
     window.serve_diff();
-    window.go_into(ROUTED);
+    for thing in [
+        "library Counterpoint",
+        "calls.rs",
+        &format!("function {name}"),
+    ] {
+        window.go_into(thing);
+    }
     window.asked();
-    let read = ReadInside::of(function_id("claims_for_routed"), Arc::new(opened));
+    let read = ReadInside::of(function_id(name), Arc::new(opened));
     let read = if has_code {
         read.with_sources(sources(&of))
     } else {
         read
     };
-    window.read(&of, read);
+    window.read(&of, name, read);
     (window, of)
 }
 
@@ -232,7 +250,7 @@ fn line_of(name: &str) -> u32 {
 /// all of it.
 #[test]
 fn nothing_covers_anything_in_a_large_window_or_a_small_one() {
-    for size in [WINDOW, [820.0, 600.0]] {
+    for size in [WINDOW, [820.0, 600.0], [1440.0, 480.0]] {
         let (mut window, of) = {
             let mut window = window_of(size);
             window.open_with(commits(30));
@@ -247,7 +265,7 @@ fn nothing_covers_anything_in_a_large_window_or_a_small_one() {
         }
         window.asked();
         let read = ReadInside::of(function_id("claims_for_routed"), Arc::new(whole()));
-        window.read(&of, read.with_sources(sources(&of)));
+        window.read(&of, "claims_for_routed", read.with_sources(sources(&of)));
         let place = |window: &Window, name| *window.part_named(name).last().unwrap();
         let map = |window: &Window| window.part(Role::ListBox, "Map");
         assert!(place(&window, "Every step").max.y <= map(&window).min.y + 0.5);
@@ -447,17 +465,30 @@ fn the_way_leads_out_of_a_step() {
 
 #[test]
 fn without_a_version_or_its_code_the_pane_says_so_and_the_walk_goes_on() {
-    let new = OpenedFunction::Whole(in_place(Sides::Head(publishing())));
-    let (mut window, _) = there_with(new, false);
+    let new = || OpenedFunction::Whole(in_place(Sides::Head(publishing())));
+    let (mut window, _) = there_with(new(), false);
     window.walks(FOLLOW);
     let cant = "The code of this function can't be read.";
     assert!(window.told().contains(&cant.to_owned()));
     window.walks("Next");
     assert!(window.draws("2 of 13"));
-    let before = "This function isn't in the version before.";
-    assert!(!window.told().contains(&before.to_owned()));
+    // Both versions have it by what is on the map, so neither lacks it.
     window.tab_to("Map");
     window.press(egui::Key::B);
+    assert!(window.told().contains(&cant.to_owned()));
+    // One that is new.
+    let mut making = pull_request_565();
+    let calls = &mut making.files[0];
+    for (at, row) in ["+fn is_new() {", "+", "+}"].into_iter().enumerate() {
+        calls.rows[at + 10] = row.to_owned();
+    }
+    *calls = calls.clone().function("is_new", "fn is_new() {");
+    let (mut window, _) = there_in(&making.state(), "is_new", new(), false);
+    window.walks(FOLLOW);
+    assert!(window.told().contains(&cant.to_owned()));
+    window.tab_to("Map");
+    window.press(egui::Key::B);
+    let before = "This function isn't in the version before.";
     assert!(window.told().contains(&before.to_owned()));
     let in_part = OpenedFunction::InPart {
         inside: in_place(Sides::Head(publishing())),
@@ -544,6 +575,31 @@ fn what_leads_the_diff_somewhere_ends_it_and_what_does_not_leaves_it() {
         matches!(&asked[..], [PaneAsk::Walk(_, Command::MoveMarker(_))]),
         "{asked:?}"
     );
+}
+
+/// Also if the Step is the one that you are in, so that the Marker stays.
+#[test]
+fn going_through_the_code_ends_it() {
+    let narration = Command::SetNarration {
+        step: StepNumber::new(1).unwrap(),
+        text: "What changed".to_owned(),
+        annotations: vec![AnnotationDraft {
+            side: Side::Head,
+            path: CALLS.to_owned(),
+            first: 470,
+            last: 470,
+            part: None,
+            words: "Here.".to_owned(),
+        }],
+        by: "Claude".to_owned(),
+    };
+    let state = after(&state_565(), narration);
+    let (mut window, _) = there_in(&state, "claims_for_routed", whole(), true);
+    window.walks(FOLLOW);
+    assert!(window.is_followed());
+    window.click("Go through the code (1)");
+    // The bar of the notes stands where `Whole file` does otherwise.
+    assert!(!window.has(Role::Group, CODE) && window.tells("Here."));
 }
 
 #[test]
