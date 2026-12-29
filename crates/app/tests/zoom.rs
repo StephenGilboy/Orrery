@@ -9,6 +9,8 @@ mod asking;
 mod below;
 #[path = "zoom/by_hand.rs"]
 mod by_hand;
+#[path = "zoom/calls.rs"]
+mod calls;
 #[path = "zoom/empty.rs"]
 mod empty;
 #[path = "zoom/followed.rs"]
@@ -39,6 +41,8 @@ mod steps;
 mod told;
 #[path = "zoom/told_parts.rs"]
 mod told_parts;
+#[path = "../../core/tests/insides/tree.rs"]
+mod tree;
 #[path = "zoom/uses.rs"]
 mod uses;
 #[path = "zoom/way.rs"]
