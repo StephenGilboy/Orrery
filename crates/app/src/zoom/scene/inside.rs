@@ -17,6 +17,8 @@ use super::{
 };
 use crate::look;
 
+/// How much is there of what has nothing to do with the value that is followed.
+const FAINT: f64 = 0.22;
 /// How wide an arrow is in units of the floor, and at least and at most in points.
 const ARROW: f64 = 0.65;
 const ARROWS: [f64; 2] = [1.5, 9.0];
@@ -84,7 +86,10 @@ impl<'a> Drawing<'a> {
             self.band(lie, floor, band, beside);
         }
         for [from, to] in floor.arrows(self.side) {
-            self.arrow(lie, from, to, there.things * calm);
+            let there = there.things * calm * self.lit(floor, from).min(self.lit(floor, to));
+            if let (Some(from), Some(to)) = (floor.parts.get(from), floor.parts.get(to)) {
+                self.arrow(lie, from, to, there);
+            }
         }
         // They come from the back to the front, as D-147 wants it. Of many sheets each hides some of
         // the one behind it.
@@ -151,6 +156,19 @@ impl<'a> Drawing<'a> {
         at([0.0, 1.0])[1] - at([0.0, 0.0])[1] >= LEAST
     }
 
+    /// How much is there of a part while a value is followed: less if it is a step that has nothing
+    /// to do with the value (D-184).
+    fn lit(&self, floor: &Floor, number: usize) -> f64 {
+        let is_faint = self.following.is_some_and(|it| {
+            it.function == floor.on.thing
+                && !it.faint.is_empty()
+                && floor
+                    .step_at(number)
+                    .is_some_and(|step| it.faint.contains(&step))
+        });
+        if is_faint { FAINT } else { 1.0 }
+    }
+
     /// Until it is half open you see its solid, and then the floor in it, as with the things of the
     /// World (D-150).
     fn part(&mut self, around: Around<'a>, number: usize, all: There, calm: f64) {
@@ -166,12 +184,13 @@ impl<'a> Drawing<'a> {
         let inside = self.map.floor_of(part);
         let open = inside.map_or(0.0, |_| openness(lie.size(self.pane, part.place)));
         let beside = if open > 0.0 { 1.0 } else { calm };
+        let lit = self.lit(floor, number);
         let There {
             things: there,
             names,
         } = There {
-            things: all.things * beside * (1.0 - open),
-            names: all.names * beside * (1.0 - 2.0 * open).max(0.0),
+            things: all.things * lit * beside * (1.0 - open),
+            names: all.names * lit * beside * (1.0 - 2.0 * open).max(0.0),
         };
         let (shape, place) = (part.kind.shape(), part.place);
         if !self.is_large_enough(lie, place) {
@@ -271,7 +290,7 @@ impl<'a> Drawing<'a> {
                 outline: seen,
             });
         }
-        let there = all.things * beside * (1.0 - 2.0 * open);
+        let there = all.things * lit * beside * (1.0 - 2.0 * open);
         if part.has_pin() && there > 0.0 {
             self.pin_on_part(lie, function, (spot, part), there);
         }
@@ -367,6 +386,7 @@ impl<'a> Drawing<'a> {
         let parts = &floor.parts;
         for used in shown {
             if let (Some(from), Some(to)) = (parts.get(used.from), parts.get(used.to)) {
+                let there = there * self.lit(floor, used.from).min(self.lit(floor, used.to));
                 self.used(lie, used, [from.place, to.place], there);
             }
         }

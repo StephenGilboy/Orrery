@@ -295,6 +295,12 @@ impl Reader {
         let answer = self.service.inside(&function);
         let read = |answer: InsideAnswer| {
             let read = ReadInside::of(function.clone(), answer.function);
+            // Without its code the steps are shown all the same.
+            let sources = self.service.function_sources(&function);
+            let read = match sources {
+                Ok(sources) => read.with_sources(sources),
+                Err(_) => read,
+            };
             (answer.pull_request, read)
         };
         let answer = answer.map(read);

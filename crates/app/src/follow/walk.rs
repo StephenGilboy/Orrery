@@ -7,7 +7,7 @@ use std::sync::Arc;
 use service::api::LineRange;
 use service::api::inside::{
     CodeText, ComparedInside, ComparedStep, Followed, InnerPath, InsideInPlace, ListedInput,
-    OpenedFunction,
+    OpenedFunction, StepFloor,
 };
 use service::api::queries::Side;
 use service::world::Presence;
@@ -182,6 +182,30 @@ impl Walk {
     pub fn belongs(&mut self, step: &InnerPath) -> bool {
         let stops = self.stops_on(&around(step));
         stops.all.is_empty() || stops.places.contains_key(step)
+    }
+
+    /// The steps of a floor that don't belong.
+    pub fn beside_on(&mut self, floor: Option<&InnerPath>) -> Vec<InnerPath> {
+        let steps = match floor {
+            None => self
+                .inside
+                .placed
+                .steps
+                .iter()
+                .map(|it| it.id.clone())
+                .collect(),
+            Some(floor) => self
+                .inside
+                .placed
+                .step_at(floor)
+                .and_then(|step| step.floor.as_ref())
+                .map(ids_on)
+                .unwrap_or_default(),
+        };
+        steps
+            .into_iter()
+            .filter(|step| !self.belongs(step))
+            .collect()
     }
 
     /// Whether there is a stop before this one.
@@ -504,6 +528,14 @@ impl Walk {
 
 fn is_in(step: &ComparedStep, side: Side) -> bool {
     step.step.sides().on(side).is_some()
+}
+
+fn ids_on(floor: &StepFloor) -> Vec<InnerPath> {
+    let steps: Vec<_> = match floor {
+        StepFloor::Steps(steps) => steps.iter().collect(),
+        StepFloor::Bands(bands) => bands.iter().flat_map(|band| &band.steps).collect(),
+    };
+    steps.into_iter().map(|it| it.id.clone()).collect()
 }
 
 /// The floor that this step stands on.

@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use service::api::inside::{
     Leaves, Line, ListedStep, NotOpened, OpenFunctionError, OpenedFunction, PlacedStep, Sheet,
     Sides, StepFloor, StepInCommit, Symbol,
 };
-use service::api::queries::Side;
+use service::api::queries::{FunctionSource, Side};
 use service::world::{BlockId, Function, Place, Presence, Rectangle};
 
 use super::things::On;
@@ -265,6 +266,17 @@ pub(super) struct Inside {
     pub(super) hides_a_change: bool,
     /// The Commit that couldn't be taken apart, if the other could, and why.
     missing: Option<(Side, NotOpened)>,
+    /// What it was read from.
+    pub(super) opened: Option<Opened>,
+}
+
+/// A Function as the service gave it, for what isn't drawn on the map.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opened {
+    /// Its steps.
+    pub function: Arc<OpenedFunction>,
+    /// Its code in the base and in the head, as far as that is there and can be read.
+    pub sources: [Option<Arc<FunctionSource>>; 2],
 }
 
 /// What came of opening a Function, read for the map. For as much as a File can have that takes more
@@ -272,7 +284,7 @@ pub(super) struct Inside {
 #[derive(Debug, Clone)]
 pub struct ReadInside {
     pub(super) function: BlockId,
-    opened: Arc<OpenedFunction>,
+    opened: Opened,
     steps: Steps,
 }
 
@@ -290,16 +302,33 @@ impl ReadInside {
         };
         Self {
             function,
-            opened,
+            opened: Opened {
+                function: opened,
+                sources: [None, None],
+            },
             steps,
         }
+    }
+
+    /// The same with the code of the Function.
+    pub fn with_sources(mut self, sources: Sides<FunctionSource>) -> Self {
+        let (base, head) = match sources {
+            Sides::Base(base) => (Some(base), None),
+            Sides::Head(head) => (None, Some(head)),
+            Sides::Both { base, head } => (Some(base), Some(head)),
+        };
+        self.opened.sources = [base, head].map(|it| it.map(Arc::new));
+        self
     }
 
     /// The steps, with what the World knows of this Function, which is the one that was opened.
     pub(super) fn steps_of(self, function: &Function) -> Steps {
         let mut steps = self.steps;
-        if let (Steps::Known(inside), OpenedFunction::Whole(opened)) = (&mut steps, &*self.opened) {
-            inside.hides_a_change = opened.list.hides_a_change(function);
+        if let Steps::Known(inside) = &mut steps {
+            if let OpenedFunction::Whole(opened) = &*self.opened.function {
+                inside.hides_a_change = opened.list.hides_a_change(function);
+            }
+            inside.opened = Some(self.opened);
         }
         steps
     }
@@ -368,10 +397,10 @@ impl Floor {
 
     /// Each two parts that an arrow leads between in this Commit: from each step it has to the next
     /// one, and then to what comes out. In a diamond that is so on each band by itself.
-    pub(super) fn arrows(&self, side: Side) -> Vec<[&Part; 2]> {
+    pub(super) fn arrows(&self, side: Side) -> Vec<[usize; 2]> {
         let on_row = |row: Range<usize>| {
-            let parts = self.parts.get(row).unwrap_or_default().iter();
-            let flow: Vec<_> = parts.filter(|part| !part.is_lacking(side)).collect();
+            let is_there = |at: &usize| self.parts.get(*at).is_some_and(|it| !it.is_lacking(side));
+            let flow: Vec<_> = row.filter(is_there).collect();
             let pairs = flow.iter().zip(flow.iter().skip(1));
             pairs.map(|(from, to)| [*from, *to]).collect::<Vec<_>>()
         };
@@ -564,6 +593,7 @@ impl Inside {
             hides_a_change: false,
             hides_a_changed_input: missing.is_none() && placed.hides_a_changed_input(list),
             missing,
+            opened: None,
         }
     }
 
@@ -625,9 +655,22 @@ impl Inside {
 
 impl Floor {
     /// Which of the parts this step is, if it stands here.
-    fn number_of(&self, step: &InnerPath) -> Option<usize> {
+    pub(super) fn number_of(&self, step: &InnerPath) -> Option<usize> {
         let number = step.numbers().last()?.get() as usize;
         Some(self.first_step + number - 1)
+    }
+
+    /// The step that this part is. None for what goes in or comes out.
+    pub(super) fn step_at(&self, number: usize) -> Option<InnerPath> {
+        let part = self.parts.get(number)?;
+        if part.kind.shape() == Shape::Sheet {
+            return None;
+        }
+        let own = u32::try_from(number - self.first_step + 1).ok()?;
+        let around = self.on.step.as_ref().map_or(&[][..], InnerPath::numbers);
+        let mut way = around.to_vec();
+        way.push(NonZeroU32::new(own)?);
+        InnerPath::new(way).ok()
     }
 }
 

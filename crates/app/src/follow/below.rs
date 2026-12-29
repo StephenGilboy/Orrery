@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use egui::accesskit::{Live, Role};
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, Galley, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
+use egui::{
+    Color32, Event, Galley, Key, Modifiers, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
+    vec2,
+};
 
 use super::add_code;
 use super::card::{Card, Piece};
@@ -53,6 +56,8 @@ pub struct Below {
     /// through for one, so that isn't done in each frame.
     card: Card,
     at: Option<Place>,
+    /// Whether the main button gets the focus when it is drawn.
+    takes_focus: bool,
 }
 
 impl Default for Below {
@@ -62,11 +67,17 @@ impl Default for Below {
             scroll: Scroll::default(),
             card: Card::default(),
             at: None,
+            takes_focus: false,
         }
     }
 }
 
 impl Below {
+    /// Gives the focus to the main button when it is drawn next.
+    pub fn take_the_focus(&mut self) {
+        self.takes_focus = true;
+    }
+
     /// Draws both in all the room that there is.
     pub fn show(&mut self, ui: &mut Ui, walk: &Walk) -> Option<Pressed> {
         if !self.at.as_ref().is_some_and(|place| walk.is_at(place)) {
@@ -105,12 +116,15 @@ impl Below {
             // The place keeps its focus whatever it says now.
             let mut ui = part_of(ui, place, button.presses);
             let response = draw::small_button(&mut ui, button.name, button.look);
-            if into && button.presses == Pressed::Main {
+            if button.presses == Pressed::Main && (std::mem::take(&mut self.takes_focus) || into) {
                 // The button into the step is gone in there.
                 response.request_focus();
             }
             let does = button.look != Look::Dim && draw::is_pressed(&ui, &response);
             pressed = pressed.or(does.then_some(button.presses));
+            if response.has_focus() {
+                pressed = pressed.or(by_key(&ui));
+            }
             left += button.width + GAP;
         }
         pressed
@@ -148,6 +162,26 @@ impl Below {
             draw::is_pressed(&ui, &button)
         })
     }
+}
+
+/// `N` and `P` do the same while one of the buttons has the focus. A key that is held counts once.
+fn by_key(ui: &Ui) -> Option<Pressed> {
+    ui.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+                ..
+            } => match key {
+                Key::N => Some(Pressed::Main),
+                Key::P => Some(Pressed::Back),
+                _ => None,
+            },
+            _ => None,
+        })
+    })
 }
 
 /// One of the buttons to go on.
