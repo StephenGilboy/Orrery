@@ -377,7 +377,7 @@ impl Names {
         ui: &Ui,
         it: &Named<'_>,
         part: NamedPart<'_>,
-        room: &mut Room<'_>,
+        room: &Room<'_>,
     ) -> Vec<Piece> {
         let Some(Top { corners, colour }) = it.top else {
             return vec![];
@@ -399,8 +399,8 @@ impl Names {
                 continue;
             };
             let place = Rect::from_center_size(middle, laid.size());
+            // No other name comes here, since none is laid over a solid.
             if room.has_none(place) {
-                room.taken.push(place);
                 return texts(laid, place);
             }
         }

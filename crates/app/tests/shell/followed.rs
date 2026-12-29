@@ -453,6 +453,17 @@ fn a_step_that_the_arrows_selected_is_clicked_like_any_other() {
     assert_eq!(window.at(), selected);
     let mut texts = window.drawn().into_iter();
     assert!(texts.any(|(text, ..)| text.contains("doesn't use slug")));
+    // Return goes to one of the value, and into a faint one with steps in it.
+    window.select("publishPageIndex");
+    window.press(egui::Key::Enter);
+    assert!(window.draws("3 of 13") && window.lit() == Some(line_of("publishPageIndex")));
+    let (mut gate, _) = there();
+    gate.click("gate Gate");
+    gate.wait();
+    gate.select("!next.ok");
+    gate.press(egui::Key::Enter);
+    gate.wait();
+    assert!(gate.here().contains("!next.ok") && gate.is_followed());
     // One of the value with steps in it is gone to first, and into by the second click.
     window.select("!next.ok");
     window.go_into("!next.ok");

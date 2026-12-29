@@ -159,7 +159,7 @@ On the map the steps that have nothing to do with the value are faint, at 0.22, 
 | While a value is followed | |
 | --- | --- |
 | Click a step | Goes to that stop, or selects a step that is none |
-| Click it again, or Return | Goes into it, if it has steps in it |
+| Click the stop you are at, or Return at a step | Goes into it, if it has steps in it |
 | `N` and `P`, on the map and its buttons | The next stop and the one before |
 | `B`, or `Before` and `After` | The same step in the other version, or the last stop before it, and by the second press back |
 | Escape | Goes out of a step to the stop you came from, and out of the Function, which ends following |
