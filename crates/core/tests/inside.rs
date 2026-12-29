@@ -4,8 +4,8 @@
 mod insides;
 
 use core_rules::inside::{
-    Call, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideError,
-    InsideParts, Place, Symbol, Way,
+    Call, Called, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, Inside,
+    InsideError, InsideParts, Place, Symbol, Way,
 };
 use core_rules::inside::{NotOpened, Opener};
 use core_rules::model::{LineNumber, QualifiedName, RepoPath};
@@ -87,6 +87,85 @@ fn everywhere(it: impl Fn(u32) -> InnerStep) -> [(u32, Vec<InnerStep>); 3] {
         (20, vec![outer]),
         (20, vec![diamond(1, vec![way("yes", vec![it(2)])])]),
     ]
+}
+
+/// Everything that can be said of what a step calls.
+fn all_called() -> [Called; 4] {
+    let get = QualifiedName::new("Store::get").unwrap();
+    [
+        Called::NotKnown,
+        Called::InFunction,
+        Called::InFile(get),
+        Called::Imported,
+    ]
+}
+
+#[test]
+fn a_cube_says_where_its_only_call_leads_and_of_several_that_nobody_knows() {
+    let with = |number: u32, calls: u32, called: &Called| {
+        let at = number * 10;
+        InnerStep {
+            calls: (0..calls).map(|column| call_at("f", at, column)).collect(),
+            called: Some(called.clone()),
+            ..cube(number)
+        }
+    };
+    let not_known = Called::NotKnown;
+    for called in all_called() {
+        for calls in [0, 1, 2, 3] {
+            let is_right = calls == 1 || (calls > 1 && called == not_known);
+            for (at, steps) in everywhere(|number| with(number, calls, &called)) {
+                let line = line(at);
+                let expected = match is_right {
+                    true => Ok(Some(called.clone())),
+                    false => Err(InsideError::WrongAboutCalls { line }),
+                };
+                let made = made(parts(steps));
+                let last = made.map(|it| it.in_order().last().unwrap().called.clone());
+                assert_eq!(last, expected, "{calls} calls, {called:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn only_a_cube_says_where_what_it_calls_is() {
+    let others = [
+        Symbol::Diamond,
+        Symbol::Funnel,
+        Symbol::Hexagon(Each::ListCall),
+        Symbol::Hexagon(Each::Loop),
+        Symbol::Wedge,
+    ];
+    for symbol in others {
+        for called in all_called() {
+            let ways = match symbol {
+                Symbol::Diamond => vec![way("yes", vec![])],
+                _ => vec![],
+            };
+            let step = |called| InnerStep {
+                calls: vec![call_at("f", 10, 0)],
+                called,
+                ways: ways.clone(),
+                ..step(1, symbol, "a", 10)
+            };
+            let line = line(10);
+            assert!(made(parts(vec![step(None)])).is_ok());
+            let error = InsideError::WrongAboutCalls { line };
+            assert_eq!(refused(vec![step(Some(called))]), error);
+        }
+    }
+}
+
+/// So a Function that no Indexer has read can still be compared and drawn.
+#[test]
+fn a_cube_with_a_call_may_say_nothing_of_where_it_leads() {
+    let step = InnerStep {
+        calls: vec![call_at("f", 10, 0)],
+        ..cube(1)
+    };
+    let inside = made(parts(vec![step])).unwrap();
+    assert_eq!(inside.steps()[0].called, None);
 }
 
 /// One row for each step, further in with each level.
@@ -876,6 +955,10 @@ fn a_function_that_is_too_large_says_so_and_a_mistake_of_an_indexer_is_not_under
             NotOpened::NotUnderstood,
         ),
         (InsideError::CallTwice { place }, NotOpened::NotUnderstood),
+        (
+            InsideError::WrongAboutCalls { line },
+            NotOpened::NotUnderstood,
+        ),
     ] {
         assert_eq!(NotOpened::from(error), reason);
     }

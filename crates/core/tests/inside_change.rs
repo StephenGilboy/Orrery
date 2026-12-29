@@ -9,9 +9,9 @@ use std::collections::BTreeSet;
 
 use after_565::{CLAIMS_AFTER_565, FIRST_AFTER, claims_after_565};
 use core_rules::inside::{
-    Call, CanEnd, Change, CodeText, Column, Compared, ComparedInside, ComparedStep, ComparedWay,
-    Each, Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Leaves, ListedInput, Place,
-    Sides, Source, StepInCommit, Symbol, Way, Written, compare,
+    Call, Called, CanEnd, Change, CodeText, Column, Compared, ComparedInside, ComparedStep,
+    ComparedWay, Each, Giver, InnerNumber, InnerStep, Input, Inside, InsideParts, Leaves,
+    ListedInput, Place, Sides, Source, StepInCommit, Symbol, Way, Written, compare,
 };
 use core_rules::map::BlockId;
 use core_rules::model::{
@@ -1605,6 +1605,43 @@ fn what_only_closures_name_is_said_by_the_numbers_of_the_list_in_each_commit() {
     assert_eq!(two.head().unwrap().only_in_closures, []);
 }
 
+/// A Function that moved calls by an import what stood beside it before (D-198).
+#[test]
+fn two_steps_are_the_same_though_what_they_call_is_somewhere_else() {
+    let get = QualifiedName::new("get").unwrap();
+    let place = Place {
+        line: LineNumber::new(1).unwrap(),
+        column: Column::new(0),
+    };
+    let call = Call {
+        place,
+        name: text("get"),
+        text: text("get ( )"),
+    };
+    let calls = |called| InnerStep {
+        calls: vec![call.clone()],
+        called,
+        ..cube("get")
+    };
+    let all = [
+        None,
+        Some(Called::NotKnown),
+        Some(Called::InFunction),
+        Some(Called::InFile(get)),
+        Some(Called::Imported),
+    ];
+    for base in &all {
+        for head in &all {
+            let [one, other] = [base, head].map(|called| parts(vec![calls(called.clone())]));
+            let list = both_of(one, other);
+            assert_eq!(rows(&list), ["= get"]);
+            let step = list.steps[0].step.sides();
+            assert_eq!(&step.base().unwrap().called, base);
+            assert_eq!(&step.head().unwrap().called, head);
+        }
+    }
+}
+
 /// By their numbers in the list, though the base had the two inputs the other way round.
 #[test]
 fn what_only_closures_name_is_sorted_as_the_list_is() {
@@ -1974,6 +2011,7 @@ fn of_commit(steps: &[ComparedStep], side: Side) -> Vec<InnerStep> {
             lines: own.lines,
             may_leave: own.may_leave,
             calls: own.calls,
+            called: own.called,
             uses: [].into(),
             only_in_closures: [].into(),
             ways: ways.collect(),
