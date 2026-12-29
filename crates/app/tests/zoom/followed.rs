@@ -351,7 +351,7 @@ fn the_map_goes_to_the_floor_of_the_walk_and_brings_its_step_into_the_pane() {
     assert!(moved.iter().all(|by| by.abs() < 1e-9), "{moved:?}");
     // One that you moved out of it comes back, on the same floor and as large as it was.
     let away = Camera {
-        x: 130.0,
+        x: 95.0,
         size: 0.8,
         ..front
     };
