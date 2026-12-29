@@ -390,10 +390,7 @@ mod in_this_function {
             ("let own = || 1;", "let own = a;"),
             ("let own = || 1;", "#[cfg(unix)] let own = || 1;"),
             ("let own = || 1;", "#[cfg(unix)] /* c */ let own = || 1;"),
-            (
-                "let own = || 1;",
-                "#[cfg(unix)] #[allow(a)] let own = || 1;",
-            ),
+            ("let own = || 1;", "#[cfg(unix)] #[warn(a)] let own = || 1;"),
             ("let own = || 1;", "#[cfg_attr(a, cfg(b))] let own = || 1;"),
             ("let own = || 1;", "#[/**/cfg(unix)] let own = || 1;"),
             ("let own = || 1;", "#[// c\ncfg(unix)] let own = || 1;"),
