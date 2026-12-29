@@ -1215,6 +1215,8 @@ mod json {
             ("/by", format!("{SECRET}\u{202e}")),
             ("/function/path", format!("../{SECRET}")),
             ("/function/path", format!("/{SECRET}")),
+            ("/steps/1/calls/path", format!("../{SECRET}")),
+            ("/route/0/path", format!("../{SECRET}")),
             ("/steps/1/line", long()),
             ("/steps/1/ends", long()),
             ("/steps/1/holds", long()),
@@ -1232,8 +1234,30 @@ mod json {
 
     /// Whether a step has this number and name is for whoever knows the version.
     #[test]
+    fn a_field_that_is_not_known_is_passed_over() {
+        for at in [
+            "",
+            "/function",
+            "/steps/1",
+            "/steps/1/calls",
+            "/inputs/0",
+            "/route/0",
+        ] {
+            let mut value = stored();
+            value.pointer_mut(at).unwrap()["more"] = json!(1);
+            let read = read(value).unwrap();
+            assert_eq!(to_string(&read).unwrap(), STORED, "{at}");
+        }
+    }
+
+    #[test]
     fn a_name_that_no_step_has_is_read_and_does_not_fit() {
-        for (at, other) in [("/steps/0/name", ""), ("/inputs/0/name", "then")] {
+        let long = "a".repeat(101);
+        for (at, other) in [
+            ("/steps/0/name", ""),
+            ("/inputs/0/name", "then"),
+            ("/steps/0/name", &long),
+        ] {
             let mut value = stored();
             *value.pointer_mut(at).unwrap() = other.into();
             let read = read(value).unwrap();
