@@ -321,6 +321,17 @@ fn nothing_covers_anything_in_a_large_window_or_a_small_one() {
     }
 }
 
+/// At the check of `gate`, which is new.
+#[test]
+fn a_stop_in_the_window_matches_the_stored_image() {
+    let (mut window, _) = followed();
+    for _ in 0..6 {
+        window.walks("Next");
+    }
+    assert!(window.at().contains("gate") && window.draws("7 of 13"));
+    window.assert_matches_stored("followed");
+}
+
 #[test]
 fn without_a_plain_input_or_any_input_the_button_goes_through_every_step() {
     let mut parts = publishing();
