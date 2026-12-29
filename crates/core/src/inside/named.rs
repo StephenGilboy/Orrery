@@ -57,7 +57,7 @@ impl ComparedInside {
 
 /// These and all in them. It calls itself, and an [`Inside`](super::Inside) is never too deep for
 /// that.
-fn each_step<'a>(steps: &'a [ComparedStep], see: &mut impl FnMut(&'a ComparedStep)) {
+pub(crate) fn each_step<'a>(steps: &'a [ComparedStep], see: &mut impl FnMut(&'a ComparedStep)) {
     for step in steps {
         see(step);
         each_step(&step.inside, see);
