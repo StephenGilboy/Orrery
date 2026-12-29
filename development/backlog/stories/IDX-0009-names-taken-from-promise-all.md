@@ -11,14 +11,14 @@ paths:
   - "crates/index/src/inside/**"
   - "crates/index/tests/**"
 depends_on: [IDX-0007, PLAT-0010]
-decisions: [D-119, D-125, D-131, D-151, D-172, D-178]
+decisions: [D-119, D-125, D-131, D-151, D-172, D-178, D-197]
 blocked_by_oq: []
 acceptance:
   - "const [a, b] = await Promise.all([f(), g()]) has two steps, f bound to a and g bound to b, and what uses a later has a line from f and none from g"
-  - "The same with Promise.allSettled, with let and var, and where the names are assigned and not declared"
-  - "An entry with several steps gives its name to the one whose value the entry is; an entry that is no step, such as a constant or a call that is left out, takes nothing from its neighbours, and its name leads to what the entry uses"
+  - "The same with Promise.allSettled, with let and var, and where the names are assigned in a statement of their own and not declared"
+  - "An entry with several steps gives its name to the one whose value the entry is; an entry that is no step, such as a constant or a call that is left out, takes nothing from its neighbours, and its name leads to what the entry uses; if the names are assigned, to the cube of the assignment, which uses that"
   - "A gap in the pattern moves no name to another step, and a pattern in the pattern, such as [{ a, b }, c], gives its step all its names"
-  - "Everything else is as today: a rest, a spread, a list that isn't written there or one of another length, one name for the whole, and Promise.all of something that isn't the global Promise, such as a parameter called Promise"
+  - "Everything else is as today: a rest, a spread, a list that isn't written there or one of another length, one name for the whole, a Promise.all without await, and Promise.all of something that isn't the global Promise, such as a parameter called Promise"
   - "startEnrolment of Polyphony's #538 has key, sealKey, fingerprint, sessionRef and backupKey at their five steps, the decision on sealKey and fingerprint has lines from those two of the five alone, and the eight Functions of FU-0187 are right when read by hand"
   - "Every other Function of Polyphony at the Commit of FU-0187 has the same steps, names and lines as before"
 tasks:

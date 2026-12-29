@@ -30,3 +30,5 @@ It adds to D-184.
 *Why:* The names are found by their letters. The Indexers know which name stands where, but then each place would have to go through the comparison of two Commits with its step. The light is an aid for the eye and states nothing. A wrong name lit is worse than none, so what can't be told from the list stays dark.
 
 *Way back:* One module in the Core. Without it the lines alone are lit.
+
+**Amended by D-197** (2026-12-29): the steps in `const [a, b] = await Promise.all([one(slug), two(n)])` have their names now, so `a` is lit at `one` and at `use(a)`, in “Not lit”, 6. The rest of 6 stays.
