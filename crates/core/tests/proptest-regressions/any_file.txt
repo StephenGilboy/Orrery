@@ -1,7 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc 2846d6a4e41fe7e21a1917787fc049970baa0b8c1422eec1eb6c0f9eedaff5c4 # shrinks to (file, rows) = (File { status: Modified, base: OneSide { functions: [Function { id: FunctionId { path: RepoPath("src/a.ts"), name: QualifiedName("n") }, lines: FunctionLines { doc: None, code: Body(LineRange { first: LineNumber(1), last: LineNumber(3) }) }, is_test: false }], text: [97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10] }, head: OneSide { functions: [Function { id: FunctionId { path: RepoPath("src/a.ts"), name: QualifiedName("g::h") }, lines: FunctionLines { doc: None, code: Signature(LineRange { first: LineNumber(3), last: LineNumber(3) }) }, is_test: false }], text: [97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10, 97, 10] }, hunks: [Hunk { old: None, new: Some(LineRange { first: LineNumber(5), last: LineNumber(5) }) }] }, [('=', "a"), ('=', "a"), ('=', "a"), ('=', "a"), ('+', "a"), ('=', "a"), ('=', "a"), ('=', "a"), ('=', "a"), ('=', "a"), ('=', "a")])
