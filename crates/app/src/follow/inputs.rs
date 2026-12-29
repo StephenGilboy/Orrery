@@ -6,7 +6,8 @@ use egui::accesskit::Role;
 use egui::text::LayoutJob;
 use egui::{
     Color32, Frame, Galley, Id, Key, Margin, Modifiers, Popup, PopupCloseBehavior, Rect, Response,
-    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
+    style::ScrollAnimation, vec2,
 };
 use service::api::inside::{ComparedInside, ListedInput};
 use service::api::queries::Side;
@@ -193,7 +194,8 @@ impl Inputs {
                         let (id, place) = ui.allocate_space(vec2(one.width, SMALL));
                         let button = chip(ui, &one, place, id, None);
                         if button.gained_focus() {
-                            button.scroll_to_me(None);
+                            // At once (D-54).
+                            button.scroll_to_me_animation(None, ScrollAnimation::none());
                         }
                         pressed = pressed.or(draw::is_pressed(ui, &button).then_some(pick));
                     }

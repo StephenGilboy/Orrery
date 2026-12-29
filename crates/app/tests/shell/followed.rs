@@ -476,20 +476,36 @@ fn without_a_version_or_its_code_the_pane_says_so_and_the_walk_goes_on() {
     window.tab_to("Map");
     window.press(egui::Key::B);
     assert!(window.told().contains(&cant.to_owned()));
-    // One that is new.
-    let mut making = pull_request_565();
-    let calls = &mut making.files[0];
-    for (at, row) in ["+fn is_new() {", "+", "+}"].into_iter().enumerate() {
-        calls.rows[at + 10] = row.to_owned();
+    // One that is new, and one that is gone. The card says the same there, so what counts is that
+    // the pane no longer says that it can't be read.
+    let gone = || OpenedFunction::Whole(in_place(Sides::Base(publishing())));
+    for (sign, opened, lacks) in [("+", new(), Side::Base), ("-", gone(), Side::Head)] {
+        let mut making = pull_request_565();
+        let calls = &mut making.files[0];
+        for (at, row) in ["fn is_alone() {", "", "}"].into_iter().enumerate() {
+            calls.rows[at + 10] = format!("{sign}{row}");
+        }
+        *calls = calls.clone().function("is_alone", "fn is_alone() {");
+        let (mut window, _) = there_in(&making.state(), "is_alone", opened, false);
+        if lacks == Side::Head {
+            window.click("Before");
+        }
+        window.walks(FOLLOW);
+        assert!(window.told().contains(&cant.to_owned()));
+        window.tab_to("Map");
+        window.press(egui::Key::B);
+        let version = if lacks == Side::Base {
+            "before"
+        } else {
+            "after"
+        };
+        let why = format!("This function isn't in the version {version}.");
+        let told = window.told();
+        assert!(
+            told.contains(&why) && !told.contains(&cant.to_owned()),
+            "{told:?}"
+        );
     }
-    *calls = calls.clone().function("is_new", "fn is_new() {");
-    let (mut window, _) = there_in(&making.state(), "is_new", new(), false);
-    window.walks(FOLLOW);
-    assert!(window.told().contains(&cant.to_owned()));
-    window.tab_to("Map");
-    window.press(egui::Key::B);
-    let before = "This function isn't in the version before.";
-    assert!(window.told().contains(&before.to_owned()));
     let in_part = OpenedFunction::InPart {
         inside: in_place(Sides::Head(publishing())),
         missing: Side::Base,

@@ -218,6 +218,26 @@ fn a_long_card_scrolls_and_the_next_starts_at_its_top() {
     window.wheel(-40.0);
     let scrolled = title(&window, "decision");
     assert!(scrolled.is_none_or(|at| at < 0.0), "{scrolled:?}");
+    // By the keys of the diff too, from the button that has the focus.
+    window.focus_on("Next");
+    for _ in 0..3 {
+        window.press(Key::PageUp);
+    }
+    for (key, is_at_the_top) in [
+        (Key::PageUp, true),
+        (Key::ArrowDown, false),
+        (Key::ArrowUp, true),
+        (Key::PageDown, false),
+    ] {
+        window.press(key);
+        assert_eq!(
+            title(&window, "decision") == Some(top),
+            is_at_the_top,
+            "{key:?}"
+        );
+        assert_eq!(window.focus().as_deref(), Some("Next"));
+    }
+    assert_eq!(window.pressed(), []);
     let walk = window.harness.state_mut().walk.as_mut().unwrap();
     walk.goes_on();
     window.harness.run();

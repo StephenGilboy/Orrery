@@ -16,6 +16,7 @@ use super::add_code;
 use super::card::{Card, Piece};
 use super::walk::{Main, Place, Walk};
 use crate::look;
+use crate::panels;
 use crate::panels::draw::{self, Look, SMALL};
 use crate::panels::letters::Letters;
 use crate::panels::scroll::Scroll;
@@ -125,6 +126,10 @@ impl Below {
             if response.has_focus() {
                 pressed = pressed.or(by_key(&ui));
             }
+            // The card has nothing that takes the focus, and can be longer than its place.
+            for key in panels::keys(&ui, &[response.id]) {
+                self.scroll.press(key);
+            }
             left += button.width + GAP;
         }
         pressed
@@ -147,7 +152,7 @@ impl Below {
             ..
         } = self;
         let mut text = part_of(ui, inner, "card");
-        scroll.area(&mut text, "card").show(&mut text, |ui| {
+        let output = scroll.area(&mut text, "card").show(&mut text, |ui| {
             ui.add_space(AROUND.y);
             if let Some(number) = number {
                 // The words of the card have it for a reader.
@@ -156,6 +161,7 @@ impl Below {
             }
             words(ui, names, card);
         });
+        scroll.drawn(&output);
         into.is_some_and(|(place, name)| {
             let mut ui = part_of(ui, place, Pressed::Into);
             let button = draw::small_button(&mut ui, &name, Look::Other);
