@@ -181,6 +181,8 @@ mod in_this_file {
         let file =
             "function get() {}\nnamespace A { function get() {} export function f() { get(); } }";
         assert_eq!(last(file, "A.f"), "in this File, A.get");
+        let file = "module A { function get() {} export function f() { get(); } }";
+        assert_eq!(last(file, "A.f"), "in this File, A.get");
         for file in [
             "function get() {}\nnamespace A { export function f() { get(); } }",
             "import { get } from \"./b\";\nnamespace A { export function f() { get(); } }",
@@ -282,7 +284,10 @@ fn a_name_that_the_function_binds_is_never_the_files() {
         "function get(a) {}",
         "function get(): void; function get(a?) {}",
         "class get {}",
+        "abstract class get {}",
         "const a = class get {};",
+        "get = v;",
+        "[a, get] = v;",
         "enum get {}",
         "if (v) { const get = 1; }",
         "a: { const get = 1; }",
@@ -348,6 +353,12 @@ fn what_binds_no_name_changes_nothing() {
         "type get = A;",
         "interface get {}",
         "get: for (;;) {}",
+        "function* a() { const get = 1; }",
+        "v.get = 1;",
+        "v[get] = 1;",
+        "const a = v as { get(get: A): B };",
+        "interface A { a(get: A): B }",
+        "declare function a(get: A): B;",
         "let a: (get: A) => B;",
         "const a = get;",
         "function a(get) { const get2 = 1; { let get = 1; } }",
@@ -423,6 +434,8 @@ mod in_this_function {
         for body in [
             "{ const own = () => 1; } own();",
             "own(); { const own = () => 1; }",
+            "for (const own = () => 1; ; ) {} own();",
+            "if (a) { const own = () => 1; } else { own(); }",
             "{ function own() {} } own();",
             "v.a(() => { const own = () => 1; }); own();",
             "function a() { function own() {} } own();",

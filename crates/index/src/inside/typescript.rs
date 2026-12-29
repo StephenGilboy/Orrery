@@ -631,7 +631,9 @@ impl Scopes for TypeScript<'_> {
                 Means::Other,
                 declared(node).flat_map(|it| self.names_in(it)).collect(),
             ),
-            "assignment_expression" if is_using(node) => means(
+            // `using a = b` comes as one too. Any other can put something else in place of what the
+            // name means.
+            "assignment_expression" => means(
                 Means::Other,
                 left(node).map(|it| self.names_in(it)).unwrap_or_default(),
             ),
@@ -671,7 +673,7 @@ impl Scopes for TypeScript<'_> {
     fn is_scope(&self, node: Node) -> bool {
         matches!(
             node.kind(),
-            "statement_block" | "switch_body" | "for_statement" | "for_in_statement"
+            "statement_block" | "switch_body" | "for_statement"
         ) || self.is_function(node)
     }
 
@@ -687,10 +689,6 @@ impl Scopes for TypeScript<'_> {
         false
     }
 
-    fn is_passed_over(&self, node: Node) -> bool {
-        is_type(node.kind()) || node.kind() == "function_signature"
-    }
-
     fn is_module(&self, node: Node) -> bool {
         matches!(node.kind(), "program" | "internal_module" | "module")
     }
@@ -700,10 +698,10 @@ impl Scopes for TypeScript<'_> {
         loop {
             let inner = match node.kind() {
                 "export_statement" => node.child_by_field_name("declaration"),
-                "ambient_declaration" => parts(node).pop(),
+                "ambient_declaration" => node.named_child(0),
                 // A namespace.
-                "expression_statement" => parts(node)
-                    .pop()
+                "expression_statement" => node
+                    .named_child(0)
                     .filter(|it| it.kind() == "internal_module"),
                 _ => None,
             };
