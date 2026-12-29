@@ -1,7 +1,7 @@
 ---
 id: FU-0167
-picked_up_by: "APP-0034"
-status: "open"
+picked_up_by: "SVC-0017"
+status: "done"
 ---
 
 From the code review of the third part of CORE-0021. The code is right today; three small things are missing.
@@ -11,3 +11,5 @@ From the code review of the third part of CORE-0021. The code is right today; th
 3. The service hands on `CanEnd` but not `Followed` (`crates/service/src/api/inside/mod.rs`), which the window needs if it names the type.
 
 What would settle it: a row for each in `a_type_is_plain_if_it_holds_one_text_one_number_or_yes_or_no` (`crates/core/tests/inside_change.rs`), and the name beside `CanEnd`.
+
+Done in SVC-0017: the eight rows are there, and the service hands `Followed` on.

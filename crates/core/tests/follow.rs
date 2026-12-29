@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use core_rules::inside::{
     CanEnd, ComparedInside, ComparedStep, Each, Followed, Giver, InnerNumber, InnerStep, Input,
     Inside, InsideParts, Leaves, ListedInput, Sides, Source, StepInCommit, Symbol, Way, compare,
+    places_of,
 };
 use core_rules::model::Side;
 use core_rules::walk::InnerPath;
@@ -28,7 +29,7 @@ use proptest::prelude::*;
 /// ```
 ///
 /// That is its number, its symbol, its name and what it uses, with what only its closures name in
-/// brackets. A row `= yes` begins a way, and `= yes, Call` one that leaves something.
+/// brackets. `cube(stop)` is one that gives `stop`. A row `= yes` begins a way, and `= yes, Call` one that leaves something.
 fn function(takes: &str, rows: &str) -> InsideParts {
     let takes: Vec<_> = takes
         .split(", ")
@@ -71,7 +72,12 @@ fn steps_of<'a>(
         let (head, used) = row.split_once(" <-").unwrap_or((row, ""));
         let mut head = head.splitn(3, ' ');
         let number = head.next().unwrap().parse().unwrap();
-        let symbol = match head.next().unwrap() {
+        let symbol = head.next().unwrap();
+        let (symbol, gives) = match symbol.split_once('(') {
+            Some((symbol, gives)) => (symbol, gives.strip_suffix(')').map(text)),
+            None => (symbol, None),
+        };
+        let symbol = match symbol {
             "cube" => Symbol::Cube,
             "diamond" => Symbol::Diamond,
             "loop" => Symbol::Hexagon(Each::Loop),
@@ -101,6 +107,7 @@ fn steps_of<'a>(
                 .map(|it| source(it.trim_matches(['(', ')'])))
                 .collect(),
             only_in_closures: only.map(source).collect(),
+            bound_to: gives,
             ..insides::step(number, symbol, head.next().unwrap(), number)
         };
         step.inside = steps_of(rows, indent + 1, takes);
@@ -217,17 +224,17 @@ const PUBLISHING: (&str, &str) = (
     "ctx: ToolContext, gate: Gate, slug: string, version: string, replaces: number, \
      slot: SlotWord | undefined",
     r#"
-1 cube ready <- ctx
+1 cube(r) ready <- ctx
 2 diamond "result" in r <- 1
   = yes, Call
   = no
 3 cube indexOf <- 1
-4 cube bytesFor <- ctx, slug, version, 3
+4 cube(text) bytesFor <- ctx, slug, version, 3
 5 diamond typeof text !== "string" <- 4
   = yes, Call
   = no
 6 cube indexOf <- 1
-7 cube publishPageIndex <- ctx, slug, version, replaces, slot, 4, 6
+7 cube(next) publishPageIndex <- ctx, slug, version, replaces, slot, 4, 6
 8 diamond !next.ok <- 7
   = yes, Call
     9 cube generationOf <- 1
@@ -239,11 +246,11 @@ const PUBLISHING: (&str, &str) = (
   = no
 13 cube nextPageIndexQuestion <- 7
 14 cube generationOf <- 1
-15 cube gate <- gate, 13, 14
+15 cube(stop) gate <- gate, 13, 14
 16 diamond stop !== undefined <- 15
   = yes, Call
   = no
-17 cube signAndSwap <- ctx, (version), 1, (4), 7
+17 cube(done) signAndSwap <- ctx, (version), 1, (4), 7
   18 cube putPage <- ctx, version, 4
 19 diamond typeof done !== "number" <- 17
   = yes, Call
@@ -932,4 +939,308 @@ fn four_times_the_steps_and_lines_take_less_than_seven_times_as_long() {
     println!("2,000 steps and 98,775 lines: {longest:?} at most");
     let times = ratios[10];
     assert!(times < 7.0, "{times:.1} times as long");
+}
+
+/// Which names are lit at a stop (D-193).
+mod names {
+    use super::*;
+
+    /// The names at each stop of the value on this floor.
+    fn names(list: &ComparedInside, side: Side, value: &str, floor: &[u32]) -> Vec<String> {
+        let value = input_named(list, side, value);
+        assert!(value.is_some());
+        let stops = list.follow(value, side, path(floor).as_ref());
+        let names = stops.iter().map(|stop| {
+            let names: Vec<_> = list.names_at(stop, side).into_iter().collect();
+            let step = on(side, list.step_at(&stop.id).unwrap()).unwrap();
+            format!("{}: {}", step.name, names.join(" "))
+        });
+        names.map(|row| row.trim_end().to_owned()).collect()
+    }
+
+    #[test]
+    fn at_each_stop_of_slug_in_publishing_they_are_what_it_uses_and_what_it_gives() {
+        let list = new(PUBLISHING.0, PUBLISHING.1);
+        assert_eq!(
+            names(&list, Side::Head, "slug", &[]),
+            [
+                "bytesFor: slug text",
+                "typeof text !== \"string\": text",
+                "publishPageIndex: next slug text",
+                "!next.ok: next",
+                "next.value.status.unchanged: next",
+                "nextPageIndexQuestion: next",
+                "gate: stop",
+                "stop !== undefined: stop",
+                "signAndSwap: done next text",
+                "typeof done !== \"number\": done",
+                "recordListed: done slug",
+                "dropDraftIf: slug",
+                "pagePublishedAnswer: next slug",
+            ]
+        );
+        // So do those in the condition of a decision.
+        let in_condition = new("a", "1 diamond c <- a\n  2 cube(x) f <- a\n  = yes\n  = no");
+        assert_eq!(names(&in_condition, Side::Head, "a", &[1]), ["f: a x"]);
+        // Nothing but steps inside it uses `version` at a check, so only what it gives counts.
+        let only_inside = new("a", "1 diamond(x) c\n  = yes\n    2 cube(y) f <- a\n  = no");
+        assert_eq!(names(&only_inside, Side::Head, "a", &[]), ["c: x"]);
+        assert_eq!(names(&only_inside, Side::Head, "a", &[1]), ["f: a y"]);
+    }
+
+    /// What a step gives has no value yet at those inside it.
+    #[test]
+    fn a_step_around_the_stop_gives_no_name_and_the_same_step_gives_one_behind_it() {
+        for (symbol, is_way) in [
+            ("map", false),
+            ("loop", false),
+            ("cube", false),
+            ("diamond", true),
+        ] {
+            let inside = match is_way {
+                true => "  = yes\n    2 cube g <- 1, a\n  = no",
+                false => "  2 cube g <- 1, a",
+            };
+            let rows = format!("1 {symbol}(ids) f <- a\n{inside}\n3 cube h <- 1");
+            let list = new("a", &rows);
+            assert_eq!(names(&list, Side::Head, "a", &[1]), ["g: a"], "{symbol}");
+            assert_eq!(
+                names(&list, Side::Head, "a", &[]),
+                ["f: a ids", "h: ids"],
+                "{symbol}"
+            );
+            let value = input_named(&list, Side::Head, "a");
+            let inner = &list.follow(value, Side::Head, path(&[1]).as_ref())[0];
+            let handed: Vec<_> = inner
+                .uses
+                .iter()
+                .map(|giver| list.is_handed_in(inner, *giver))
+                .collect();
+            assert_eq!(handed, [false, true], "{symbol}");
+            let behind = &list.follow(value, Side::Head, None)[1];
+            assert!(!list.is_handed_in(behind, behind.uses[0]), "{symbol}");
+        }
+        // From two floors out it is handed in too, and from a step beside one around it, it isn't.
+        let deep = new(
+            "a",
+            "1 cube(x) e <- a\n2 loop(o) f <- a\n  3 map(p) g <- 2\n    4 cube(q) h <- 1, 2, 3",
+        );
+        assert_eq!(names(&deep, Side::Head, "a", &[2, 1]), ["h: q x"]);
+        let value = input_named(&deep, Side::Head, "a");
+        let inner = &deep.follow(value, Side::Head, path(&[2, 1]).as_ref())[0];
+        let handed = inner.uses.iter().map(|it| deep.is_handed_in(inner, *it));
+        assert_eq!(handed.collect::<Vec<_>>(), [false, true, true]);
+    }
+
+    #[test]
+    fn each_commit_has_its_own_names_and_a_stop_that_it_lacks_has_what_is_there() {
+        let base = made(function("a", "1 cube(old) f <- a\n2 cube g <- 1"));
+        let head = made(function(
+            "a",
+            "1 cube(new) f <- a\n2 cube g <- 1\n3 cube(z) k <- 1",
+        ));
+        let list = compare(Sides::Both { base, head });
+        assert_eq!(names(&list, Side::Base, "a", &[]), ["f: a old", "g: old"]);
+        assert_eq!(
+            names(&list, Side::Head, "a", &[]),
+            ["f: a new", "g: new", "k: new z"]
+        );
+        let stops = list.follow(input_named(&list, Side::Head, "a"), Side::Head, None);
+        assert_eq!(
+            list.names_at(&stops[2], Side::Base),
+            BTreeSet::from(["old"])
+        );
+    }
+
+    /// Two inputs with other names are two in the list, and each has its names where it is.
+    #[test]
+    fn an_input_has_names_in_the_commit_that_has_it() {
+        let with = |pattern| {
+            let mut parts = function("a", "1 cube f <- a");
+            parts.takes[0].name = text(pattern);
+            made(parts)
+        };
+        let base = with("{ slug }");
+        let head = with("{ slug: s, n }");
+        let list = compare(Sides::Both { base, head });
+        let (old, new) = ("{ slug }", "{ slug: s, n }");
+        assert_eq!(names(&list, Side::Base, old, &[]), ["f: slug"]);
+        assert_eq!(names(&list, Side::Head, new, &[]), ["f: n s"]);
+        for (pattern, own, other) in [(old, Side::Base, Side::Head), (new, Side::Head, Side::Base)]
+        {
+            let stops = list.follow(input_named(&list, own, pattern), own, None);
+            assert_eq!(list.names_at(&stops[0], other), BTreeSet::new());
+        }
+    }
+
+    /// Two calls that are taken apart at once, as in `const [a, b] = [one(slug), two(n)]`, and a call
+    /// inside an object. The list has no name for what they give (D-193).
+    #[test]
+    fn a_name_for_what_is_made_of_several_results_is_not_known() {
+        let rows = "1 cube one <- slug\n2 cube two <- n\n3 cube use <- 1";
+        let list = new("slug, n", rows);
+        assert_eq!(names(&list, Side::Head, "slug", &[]), ["one: slug", "use:"]);
+    }
+
+    fn bound(pattern: &str) -> Vec<String> {
+        let mut parts = function("a", "1 cube f <- a");
+        parts.takes[0].name = text(pattern);
+        let list = compare(Sides::Head(made(parts)));
+        let stop = &list.follow(ListedInput::new(1), Side::Head, None)[0];
+        let names = list.names_at(stop, Side::Head).into_iter();
+        names.map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_pattern_has_the_names_that_it_binds() {
+        for (pattern, names) in [
+            ("slug", "slug"),
+            ("x = y", "x y"),
+            ("o.p = x", "x"),
+            ("o.p", ""),
+            ("this.slug", ""),
+            ("this.#slug", ""),
+            ("self", "self"),
+            ("&mut self", "self"),
+            ("xs[i]", ""),
+            ("xs[i] = y", "y"),
+            ("xs [i][j]", ""),
+            ("f(x).y", ""),
+            ("xs![i]", ""),
+            ("obj!.p", ""),
+            ("f(x)![i]", ""),
+            ("list!.items![k] = y", "y"),
+            ("x! = y", "x y"),
+            ("{ a = !b, c }", "a c"),
+            ("f(x)[i]", ""),
+            ("*x", ""),
+            ("*x = y", "y"),
+            ("[*x, y]", "y"),
+            ("[a, c.b]", "a"),
+            ("[a, c.b, d]", "a d"),
+            ("[a, , b]", "a b"),
+            ("ref [a, b]", "a b"),
+            ("{ slug, version: v }", "slug v"),
+            ("{ a: { b, c: [d] }, e }", "b d e"),
+            ("{ a = f(x, y), b }", "a b"),
+            ("{ a = { x: 1, y }, b }", "a b"),
+            ("[a = 1] = [b]", "a b"),
+            ("{ a: b, c = 1, ...rest }", "b c rest"),
+            ("{ a = b == c, d }", "a d"),
+            ("{ a = (b) => c, d }", "a d"),
+            ("{ a = b === c, d }", "a d"),
+            ("{ [key]: v }", "v"),
+            ("{ [`${key}`]: v }", "v"),
+            ("{ 'content-type': ct }", "ct"),
+            ("{ a = 'x, y', b }", "a b"),
+            (r"{ a = 'it\'s, y', b }", "a b"),
+            ("{ a = `x, y`, b }", "a b"),
+            ("{ \"a, b\": c }", "c"),
+            ("{ a = 'x, b", "a"),
+            ("(a, _, mut b, ref c, box d)", "a b c d"),
+            ("_", ""),
+            ("_rest", "_rest"),
+            ("$el", "$el"),
+            ("Some(x)", "x"),
+            ("Some(Kind::Image)", ""),
+            ("Some(Kind::image)", ""),
+            ("Kind::Unit", ""),
+            ("(a, None)", "a"),
+            ("Page", "Page"),
+            ("{ Page }", ""),
+            ("Point { x, y: py, .. }", "py x"),
+            ("Point { x: 1..=5, y }", "y"),
+            ("[first, .., last]", "first last"),
+            ("[first, rest @ ..]", "first rest"),
+            ("whole @ (a, b)", "a b whole"),
+            ("A(x) | B(x)", "x"),
+            ("r#type", "r#type"),
+            ("r#a", "r#a"),
+            ("r", "r"),
+            ("größe", "größe"),
+            ("1", ""),
+            ("(a, 1, b)", "a b"),
+            (".", ""),
+            ("a) b", "a b"),
+            ("a).b", ""),
+            ("(a, (b", "a b"),
+        ] {
+            assert_eq!(bound(pattern).join(" "), names, "{pattern}");
+        }
+    }
+
+    fn lit(names: &[&str], line: &str) -> Vec<(usize, String)> {
+        let places = places_of(&names.iter().copied().collect(), line).into_iter();
+        places
+            .map(|place| (place.start, line[place].to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn a_name_is_lit_where_it_stands_as_a_whole_word() {
+        for (line, at) in [
+            ("slug", vec![0]),
+            ("f(slug, slug)", vec![2, 8]),
+            ("x.slug", vec![]),
+            ("x?.slug", vec![]),
+            (".slug", vec![]),
+            ("..slug", vec![2]),
+            ("0..slug", vec![3]),
+            ("...slug", vec![3]),
+            ("this.#slug", vec![]),
+            ("slugs", vec![]),
+            ("my_slug", vec![]),
+            ("$slug", vec![]),
+            ("slug2", vec![]),
+            ("éslug", vec![]),
+            ("`${slug}`", vec![3]),
+            ("slug.id", vec![0]),
+            ("{ slug: x }", vec![2]),
+            ("é slug", vec![3]),
+            ("r#slug", vec![]),
+            ("", vec![]),
+        ] {
+            let found: Vec<_> = lit(&["slug"], line).into_iter().map(|(at, _)| at).collect();
+            assert_eq!(found, at, "{line}");
+        }
+        let two = lit(&["slug", "r#type", "type"], "f(r#type, slug, type, r)");
+        let expected = [(2, "r#type"), (10, "slug"), (16, "type")];
+        assert_eq!(two, expected.map(|(at, name)| (at, name.to_owned())));
+        assert_eq!(lit(&[], "slug"), []);
+    }
+
+    mod security {
+        use super::*;
+
+        #[test]
+        fn a_pattern_a_thousand_brackets_deep_and_one_without_an_end_are_read() {
+            let deep = format!("{}slug{}", "[".repeat(1_000), "]".repeat(1_000));
+            assert_eq!(bound(&deep), ["slug"]);
+            assert_eq!(bound(&deep[..1_004]), ["slug"]);
+            assert_eq!(bound("a\u{202E}b"), ["a", "b"]);
+            assert_eq!(lit(&["b"], "a\u{202E}b"), [(4, "b".to_owned())]);
+        }
+
+        proptest! {
+            /// Each name is a word of the pattern, and each place is one of the names.
+            #[test]
+            fn any_text_is_read(
+                pattern in "([a-cA é$_#.,:;=*@&|<>'\"`(){}\\[\\]\\\\0-1\u{202E}😀]|::|\\.\\.|mut ){1,24}",
+                line in "([a-c é$_#.'\"(){}0-1\u{202E}😀]|\\.\\.){0,40}",
+            ) {
+                prop_assume!(!pattern.trim().is_empty());
+                let names = bound(&pattern);
+                let is_of_name = |it: char| it.is_alphanumeric() || matches!(it, '_' | '$' | '#');
+                for name in &names {
+                    prop_assert!(pattern.contains(name.as_str()));
+                    prop_assert!(!name.is_empty() && name.chars().all(is_of_name));
+                }
+                let known: Vec<_> = names.iter().map(String::as_str).chain(["a", "b"]).collect();
+                for (at, name) in lit(&known, &line) {
+                    prop_assert!(known.contains(&name.as_str()));
+                    prop_assert_eq!(&line[at..at + name.len()], name);
+                }
+            }
+        }
+    }
 }

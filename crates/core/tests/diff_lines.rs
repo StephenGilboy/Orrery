@@ -12,11 +12,12 @@ use std::collections::BTreeSet;
 
 use core_rules::change::kinds::KindRules;
 use core_rules::change::lines::{
-    CONTEXT_LINES, DiffLine, Extent, LineMark, LineRun, LinesError, NoHunks, why_no_hunks,
+    CONTEXT_LINES, DiffLine, Extent, LineMark, LineRun, LinesError, NoHunks, changed_within,
+    why_no_hunks,
 };
 use core_rules::model::{
     BlobId, CommitId, Content, Diff, FileChange, FileEntry, FileStatus, Hunk, LineCount,
-    LineNumber, LineRange, Packages, PullRequestId, RepoPath, Snapshot,
+    LineNumber, LineRange, Packages, PullRequestId, RepoPath, Side, Snapshot,
 };
 use core_rules::steps::steps_of;
 use proptest::prelude::*;
@@ -553,6 +554,61 @@ mod any_file {
             let removed = lines().filter(|line| matches!(line.mark, LineMark::Removed { .. }));
             prop_assert_eq!(LineCount::new(added.count() as u64), texts.change.added());
             prop_assert_eq!(LineCount::new(removed.count() as u64), texts.change.removed());
+        }
+    }
+}
+
+/// What changed within the lines of a Function (D-184).
+mod within {
+    use super::*;
+
+    fn changed(texts: &Texts, side: Side, first: u32, last: u32) -> Vec<(u32, u32)> {
+        let lines = LineRange::new(first, last).unwrap();
+        let ranges = changed_within(&texts.change, side, lines).into_iter();
+        ranges
+            .map(|range| (range.first().get(), range.last().get()))
+            .collect()
+    }
+
+    #[test]
+    fn hunks_are_cut_to_the_lines_and_each_side_has_its_own() {
+        // The head has 2 to 4 and 7 added, and the base has 3 and 5 to 6 removed.
+        let texts = file(&[
+            "= a", "+ b", "+ c", "+ d", "= e", "- f", "= g", "- h", "- i", "+ j", "= k",
+        ]);
+        let head = |first, last| changed(&texts, Side::Head, first, last);
+        assert_eq!(head(1, 8), [(2, 4), (7, 7)]);
+        assert_eq!(head(3, 3), [(3, 3)]);
+        assert_eq!(head(1, 2), [(2, 2)]);
+        assert_eq!(head(4, 7), [(4, 4), (7, 7)]);
+        assert_eq!(head(5, 6), []);
+        assert_eq!(head(8, 8), []);
+        assert_eq!(head(1, 1), []);
+        let base = |first, last| changed(&texts, Side::Base, first, last);
+        assert_eq!(base(1, 7), [(3, 3), (5, 6)]);
+        assert_eq!(base(6, 7), [(6, 6)]);
+        assert_eq!(base(1, 2), []);
+    }
+
+    proptest! {
+        #[test]
+        fn they_are_the_lines_that_a_diff_marks(
+            marks in prop::collection::vec(prop::sample::select(vec!['=', '-', '+']), 1..30),
+            first in 1_u32..30,
+            more in 0_u32..30,
+        ) {
+            let rows: Vec<_> = marks.iter().map(|mark| row(&format!("{mark} x"))).collect();
+            let texts = texts(FileStatus::Modified, &rows);
+            let last = first + more;
+            for (side, own) in [(Side::Base, '-'), (Side::Head, '+')] {
+                let of_side = marks.iter().filter(|mark| **mark == '=' || **mark == own);
+                let marked = (1_u32..).zip(of_side).filter(|(_, mark)| **mark == own);
+                let marked = marked.map(|(line, _)| line);
+                let marked = marked.filter(|line| (first..=last).contains(line));
+                let found = changed(&texts, side, first, last).into_iter();
+                let found: Vec<_> = found.flat_map(|(first, last)| first..=last).collect();
+                prop_assert_eq!(found, marked.collect::<Vec<_>>());
+            }
         }
     }
 }

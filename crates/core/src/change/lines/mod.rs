@@ -11,6 +11,7 @@ mod none;
 mod noted;
 mod order;
 mod runs;
+mod within;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ pub use error::LinesError;
 pub use none::{NoHunks, why_no_hunks};
 pub(crate) use runs::line_text;
 pub use runs::{CONTEXT_LINES, DiffLine, Extent, LineMark, LineRun};
+pub use within::changed_within;
 
 use crate::map::BlockId;
 use crate::steps::ChangedFile;

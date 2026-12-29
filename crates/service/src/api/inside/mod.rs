@@ -26,9 +26,9 @@ pub(super) use openers::Openers;
 // `Place` is where a call stands in its File. Where a thing stands on a floor is in `crate::world`.
 pub use core_rules::inside::{
     Band, BandKind, Call, CanEnd, Change, CodeText, Column, Compared, ComparedInside, ComparedStep,
-    ComparedWay, Each, End, Giver, InnerNumber, Input, Inside, Leaves, Line, ListedInput,
+    ComparedWay, Each, End, Followed, Giver, InnerNumber, Input, Inside, Leaves, Line, ListedInput,
     ListedStep, NotOpened, Opener, Place, PlacedInside, PlacedStep, Sheet, Sides, StepFloor,
-    StepInCommit, Symbol, Use,
+    StepInCommit, Symbol, Use, places_of,
 };
 pub use core_rules::walk::InnerPath;
 pub use core_rules::world::Presence;
