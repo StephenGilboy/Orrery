@@ -6,6 +6,8 @@
 mod answers;
 #[path = "panels/changes.rs"]
 mod changes;
+#[path = "panels/commands.rs"]
+mod commands;
 #[path = "panels/explanation.rs"]
 mod explanation;
 #[path = "panels/one_change.rs"]
@@ -16,7 +18,7 @@ mod understood;
 use std::path::{Path, PathBuf};
 
 use app::look;
-use app::panels::{Ask, AskedLines, DiffAsk, Panes};
+use app::panels::{Ask, AskedLines, CommandNumber, DiffAsk, Panes};
 use core_rules::walk::{Command, WalkError};
 use egui::accesskit::{Live, Role, Toggled};
 use egui::{Key, Modifiers, Rect, Stroke, Theme, UiBuilder, pos2};
@@ -49,6 +51,8 @@ const NAME: f32 = 26.0;
 #[derive(Default)]
 struct Asked {
     commands: Vec<(PullRequestId, Command)>,
+    /// The number of the last one.
+    number: u64,
     /// The diffs that were asked for since the test looked last.
     diffs: Vec<DiffAsk>,
     /// The one that was asked for last.
@@ -58,8 +62,10 @@ struct Asked {
 }
 
 impl Ask for Asked {
-    fn walk(&mut self, of: &PullRequestId, command: Command) {
+    fn walk(&mut self, of: &PullRequestId, command: Command) -> CommandNumber {
         self.commands.push((of.clone(), command));
+        self.number += 1;
+        CommandNumber(self.number)
     }
 
     fn diff(&mut self, wanted: &DiffAsk) {
@@ -92,6 +98,12 @@ struct Shown {
 impl Shown {
     fn update(&mut self, state: PullRequestState) {
         self.panes.update(state);
+    }
+
+    /// Answers the last command.
+    fn answered(&mut self, answer: Result<(), CommandError>) {
+        self.panes
+            .answered(CommandNumber(self.asked.number), answer);
     }
 }
 
@@ -211,8 +223,7 @@ impl Window {
             let shown = self.harness.state_mut();
             shown.state = after(&shown.state, command);
             shown.update(shown.state.clone());
-            let id = shown.state.id().clone();
-            shown.panes.answered(&id, Ok(()));
+            shown.answered(Ok(()));
         }
         self.harness.run();
     }
@@ -287,8 +298,7 @@ impl Window {
 
     fn refuse(&mut self, error: CommandError) {
         let shown = self.harness.state_mut();
-        let id = shown.state.id().clone();
-        shown.panes.answered(&id, Err(error));
+        shown.answered(Err(error));
         self.harness.run();
     }
 
@@ -458,6 +468,7 @@ mod the_steps_pane {
     #[test]
     fn at_the_last_of_eight_steps_after_a_refusal_the_steps_pane_matches_the_stored_image() {
         let mut window = window(after(&with_packages(8).state(), move_to(8)));
+        window.press(Key::ArrowLeft);
         window.refuse(CommandError::Refused(WalkError::UnknownStep(step(9))));
         let picture = window.steps_pane();
         assert_matches_stored(&picture, window.is_the_gates_driver, "steps-last");
@@ -813,8 +824,7 @@ mod walking {
         window.click("Understood");
         assert_eq!(window.asked(), [Command::SetUnderstood(step(2))]);
         window.someone_else_does(Command::SetUnderstood(step(2)));
-        let id = window.harness.state().state.id().clone();
-        window.harness.state_mut().panes.answered(&id, Ok(()));
+        window.harness.state_mut().answered(Ok(()));
         window.click("Understood");
         assert_eq!(window.asked(), [Command::ClearUnderstood(step(2))]);
     }
@@ -904,7 +914,7 @@ mod waiting {
     use super::*;
 
     #[test]
-    fn until_a_command_is_answered_no_other_is_sent() {
+    fn until_a_command_is_answered_or_seen_no_other_is_sent() {
         let mut window = window(pull_request_565().state());
         window.press(Key::ArrowRight);
         window.press(Key::ArrowRight);
@@ -912,13 +922,12 @@ mod waiting {
         window.click("Next step");
         assert_eq!(window.asked(), [move_to(2)]);
 
-        // A new state alone is no answer.
-        window.someone_else_does(Command::MoveMarker(step(2)));
+        window.harness.state_mut().answered(Ok(()));
         window.press(Key::ArrowRight);
-        assert_eq!(window.asked(), []);
+        assert_eq!(window.asked(), [move_to(2)], "nobody has moved the Marker");
 
-        let id = window.harness.state().state.id().clone();
-        window.harness.state_mut().panes.answered(&id, Ok(()));
+        // What it does is there before the answer.
+        window.someone_else_does(Command::MoveMarker(step(2)));
         window.press(Key::ArrowRight);
         assert_eq!(window.asked(), [move_to(3)]);
     }
@@ -931,7 +940,7 @@ mod waiting {
     }
 
     #[test]
-    fn an_answer_or_a_state_of_another_pull_request_changes_nothing() {
+    fn a_state_of_another_pull_request_changes_nothing() {
         let other = Making {
             head: 'd',
             title: "Another".to_owned(),
@@ -943,14 +952,9 @@ mod waiting {
         assert_eq!(window.asked(), [move_to(2)]);
         let shown = window.harness.state_mut();
         shown.update(other.clone());
-        let panes = &mut shown.panes;
-        panes.answered(other.id(), Err(CommandError::NotOpen));
-        panes.answered(other.id(), Ok(()));
         window.press(Key::ArrowRight);
         assert_eq!(window.asked(), [], "it still waits");
-        let told = window.told();
         assert!(window.tells("Step 1 of 3") && window.tells("Signed claims are for one call"));
-        assert!(!told.contains(&CommandError::NotOpen.to_string()));
     }
 
     #[test]
@@ -1149,8 +1153,7 @@ mod keys_and_focus {
         window.press(Key::Space);
         assert_eq!(window.asked(), [move_to(2)]);
         window.someone_else_does(move_to(2));
-        let id = window.harness.state().state.id().clone();
-        window.harness.state_mut().panes.answered(&id, Ok(()));
+        window.harness.state_mut().answered(Ok(()));
         window.press(Key::Tab);
         window.press(Key::Enter);
         assert_eq!(window.asked(), [Command::SetUnderstood(step(2))]);

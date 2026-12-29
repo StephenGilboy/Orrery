@@ -705,7 +705,7 @@ fn what_leads_the_diff_somewhere_ends_it_and_what_does_not_leaves_it() {
         matches!(&asked[..], [PaneAsk::Walk(id, Command::SetUnderstood(_))] if *id == of),
         "{asked:?}"
     );
-    window.answer(|shell, _| shell.answered(&of, Ok(())));
+    window.answer(|shell, notes| shell.answered(notes.last(), Ok(())));
     window.click("Next step");
     assert!(!window.is_followed());
     let asked = window.panes_asked();

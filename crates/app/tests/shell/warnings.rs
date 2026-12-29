@@ -481,8 +481,9 @@ fn why_a_mark_cannot_be_kept_is_whole_in_a_narrow_window_too() {
     for width in [1440.0, 800.0] {
         let mut window = with(&state);
         window.resize([width, 700.0]);
+        window.click("Understood");
         let refused = CommandError::NotKept(StateError::SlotsChanged);
-        window.answer(|shell, _| shell.answered(state.id(), Err(refused)));
+        window.answer(|shell, notes| shell.answered(notes.last(), Err(refused)));
         let drawn = window.drawn();
         let line = drawn
             .iter()
@@ -495,7 +496,8 @@ fn why_a_mark_cannot_be_kept_is_whole_in_a_narrow_window_too() {
         assert!(seen.contains_rect(*place));
 
         // A reason on one row stands nearer to the buttons than to what is above.
-        window.answer(|shell, _| shell.answered(state.id(), Err(CommandError::NotOpen)));
+        window.click("Understood");
+        window.answer(|shell, notes| shell.answered(notes.last(), Err(CommandError::NotOpen)));
         let place = window.place_of("that Pull request is not the open one");
         assert_eq!(window.button("Back").rect().min.y - place.max.y, 19.0);
     }
