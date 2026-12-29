@@ -468,6 +468,12 @@ impl Window {
         self.button(button).accesskit_node().is_disabled()
     }
 
+    /// Whether a reader hears of the text of this name that it is dimmed.
+    pub fn is_dimmed(&self, text: &str) -> bool {
+        let node = self.harness.get_by_role_and_label(Role::Label, text);
+        node.accesskit_node().is_disabled()
+    }
+
     /// Gives the first button of this name the focus.
     pub fn focus(&mut self, button: &str) {
         let mut its = self.harness.query_all_by_role(Role::Button);

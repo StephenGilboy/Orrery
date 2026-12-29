@@ -1,7 +1,7 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
 use egui::accesskit::Role;
-use egui::{Id, Rect, Sense, Shape, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::inside::OpenFunctionError;
 use service::api::{PullRequestId, PullRequestState};
 use service::open::OpenWarning;
@@ -252,8 +252,6 @@ fn show_list(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShel
     let edge = (room.min.y + TITLE).min(room.max.y);
     let title = room.with_max_y(edge);
     let mut place = pane(ui, title, "title");
-    place.set_clip_rect(title.intersect(ui.clip_rect()));
-    place.painter().rect_filled(title, 0, look::PANE);
     let wide = draw::small_width(&place, words::MAP);
     let inner = title.shrink(IN_TITLE);
     let line = inner.with_max_x(inner.max.x - wide - IN_TITLE);
@@ -292,9 +290,6 @@ fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell
     let wide = draw::small_width(ui, words::LIST);
     let beside = room.with_max_x(room.min.x + IN_TITLE + wide);
     let mut place = pane(ui, beside, "to the list");
-    place.set_clip_rect(clip);
-    // As high as the way beside it, which Tab reaches after it.
-    let ground = place.painter().add(Shape::Noop);
     let corner = beside.min + vec2(IN_TITLE, IN_TITLE);
     let button = Rect::from_min_size(corner, vec2(wide, draw::SMALL));
     let is_switched = is_pressed_at(&mut place, button, words::LIST);
@@ -302,11 +297,6 @@ fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell
     way.set_clip_rect(clip);
     let by_way = window.map.show_way(&mut way);
     let edge = way.min_rect().max.y.min(room.max.y);
-    let its = beside.with_max_y(edge);
-    place
-        .painter()
-        .set(ground, Shape::rect_filled(its, 0, look::PANE));
-
     let left = room.with_min_y(edge);
     let below = if left.height() > BELOW { BELOW } else { 0.0 };
     let [on_it, below] = left.split_top_bottom_at_y(left.max.y - below).into();

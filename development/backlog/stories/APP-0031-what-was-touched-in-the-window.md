@@ -3,6 +3,7 @@ id: APP-0031
 context: app
 epic: APP
 title: A list of what was touched, where the big map stood
+status: done
 type: shell
 wave: 26
 branch: story/APP-0031-what-was-touched-in-the-window

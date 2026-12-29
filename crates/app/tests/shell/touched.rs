@@ -66,6 +66,7 @@ mod where_it_stands {
         let (_, _, mut window) = opened();
         assert!(!is_map(&window));
         assert!(window.tells(LIST));
+        assert!(!window.is_dimmed(LIST));
         let rows = window.touched_rows();
         assert!(rows[0].starts_with(PACKAGE), "{rows:?}");
         assert_eq!(rows[1..4], [CALLS_ROW, CALL_ROW, ROUTED_ROW]);
@@ -345,6 +346,18 @@ mod go_to_step {
         let its = TESTS_ROW.replace("in step 2", "in this step");
         starts(window.touched_selected(), &its);
         starts(window.touched_marked(), &its);
+    }
+
+    /// Only a move brings back the row that the diff was led to, not each news of the Pull request.
+    #[test]
+    fn the_row_that_you_selected_since_stays_when_nothing_moved() {
+        let (_, state, mut window) = opened();
+        window.press_touched(ROUTED_ROW);
+        window.press(Key::ArrowUp);
+        starts(window.touched_selected(), CALL_ROW);
+        window.answer(|shell, _| shell.update(state.clone()));
+        starts(window.touched_selected(), CALL_ROW);
+        starts(window.touched_marked(), ROUTED_ROW);
     }
 
     #[test]
