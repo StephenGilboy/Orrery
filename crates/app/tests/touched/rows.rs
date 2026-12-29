@@ -27,7 +27,14 @@ fn drawn(row: &Row) -> String {
             let names = names.join(", ") + &more.unwrap_or_default();
             format!("{}Not touched: {names}", "  ".repeat(*depth))
         }
-        Row::More { depth, words } => format!("{}{words}", "  ".repeat(*depth)),
+        Row::More {
+            depth,
+            words,
+            is_of_the_step,
+        } => {
+            let bar = if *is_of_the_step { "|" } else { "" };
+            format!("{}{bar}{words}", "  ".repeat(*depth))
+        }
         Row::Thing(thing) => drawn_thing(thing),
     }
 }
@@ -652,9 +659,9 @@ mod limits {
     fn of_501_functions_of_a_file_the_last_is_counted_in_words() {
         for (count, last) in [
             (500, "    |*f499 [new] +1 −0"),
-            (501, "    1 more function"),
-            (640, "    140 more functions"),
-            (1_734, "    1,234 more functions"),
+            (501, "    |1 more function"),
+            (640, "    |140 more functions"),
+            (1_734, "    |1,234 more functions"),
         ] {
             let text = format!("{ROOT}{}", functions(1, "a.rs", count));
             let rows = all(&at_first(&touched(&text), 1));
@@ -734,7 +741,7 @@ mod limits {
             + &functions(1, "b.rs", 501);
         let rows = all(&at_first(&touched(&text), 1));
         let end = &rows[rows.len() - 2..];
-        assert_eq!(end, ["    1 more function", "503 more are not shown"]);
+        assert_eq!(end, ["    |1 more function", "503 more are not shown"]);
         // With more than 2,000 of its own it has the first of them, and the others have none, also
         // not the line of what wasn't touched.
         let mut text =
@@ -747,6 +754,51 @@ mod limits {
         assert_eq!(rows[0], "|v *(root) [changed] 5 files +2495 −0");
         assert_eq!(rows[1_999], "    |*f497 [new] +1 −0");
         assert_eq!(rows[2_000], "506 more are not shown");
+    }
+
+    /// It counts for the Step, which else would end above it.
+    #[test]
+    fn what_counts_the_functions_that_are_left_out_is_of_their_step() {
+        let text = ROOT.to_owned() + &functions(1, "a.rs", 501);
+        let its = at_first(&touched(&text), 1);
+        assert_eq!(its.of_the_step(), Some(0..503));
+        // In another Step it is of none.
+        let mut opened = Opened::default();
+        for key in [package("(root)"), of_step("(root)", 1), file("a.rs")] {
+            opened.set(key, true);
+        }
+        let its = rows(&touched(&text), step(2), &opened);
+        assert_eq!(all(&its)[503], "      1 more function");
+        assert_eq!(its.of_the_step(), None);
+    }
+
+    #[test]
+    fn the_heading_of_a_folder_is_not_there_without_anything_below_it() {
+        let ends = |count: usize, folder: &str| {
+            let mut text = String::new();
+            for at in 0..count {
+                text += &format!("package both {at:04} {at:04}\nout x\n");
+            }
+            let rows = all(&at_first(&touched(&(text + folder + ROOT)), 1));
+            rows[count..].to_vec()
+        };
+        let package = "package both z/a a\nout x\n";
+        assert_eq!(
+            ends(1_998, package),
+            [
+                "# z",
+                "  *a [changed, 1 file moved out]",
+                "1 more is not shown"
+            ]
+        );
+        assert_eq!(ends(1_999, package), ["3 more are not shown"]);
+        // What stands there can be the line of what wasn't touched.
+        let other = "other z/a a\n";
+        assert_eq!(
+            ends(1_998, other),
+            ["# z", "  Not touched: a", "1 more is not shown"]
+        );
+        assert_eq!(ends(1_999, other), ["3 more are not shown"]);
     }
 
     /// One more row for a Step elsewhere, in the last Package of its folder.
@@ -788,6 +840,9 @@ mod limits {
                 for (at, row) in whole.iter().enumerate() {
                     if is_first(at) {
                         expected.push(its(row));
+                    } else if left == 1 && matches!(row, Row::Heading(_)) {
+                        // There would be nothing below it.
+                        left = 0;
                     } else if left > 0 {
                         left -= 1;
                         expected.push(its(row));

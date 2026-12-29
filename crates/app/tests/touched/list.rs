@@ -1,0 +1,1824 @@
+//! The list by itself, used by hand and by a reader.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use app::look;
+use app::touched::{LedTo, List, Pressed};
+use core_rules::model::QualifiedName;
+use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+use egui::{Event, Key, Modifiers, Rect, Shape, Vec2, pos2, vec2};
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
+use egui_kittest::{Harness, Node};
+use image::RgbaImage;
+use service::map::BlockId;
+
+use super::made::{EVERY_KIND, PULL_REQUEST_538, path, step, touched};
+
+/// The room of the map in a window of 1440 by 900, below the title of the list.
+const PANE: Vec2 = vec2(580.0, 800.0);
+/// How high a row is, and the line with the keys.
+const HIGH: f32 = 22.0;
+const KEYS: f32 = 24.0;
+
+pub struct Shown {
+    pub list: List,
+    /// What was asked for since the test looked last.
+    asked: Vec<Pressed>,
+    has_a_button: bool,
+    /// How wide its room is, if not the whole window.
+    width: Option<f32>,
+}
+
+pub struct Window {
+    pub harness: Harness<'static, Shown>,
+    is_the_gates_driver: bool,
+}
+
+pub fn window(text: &str, number: u32) -> Window {
+    window_of(text, number, PANE)
+}
+
+pub fn window_of(text: &str, number: u32, size: Vec2) -> Window {
+    let render_state = create_render_state(
+        default_wgpu_setup(),
+        egui_wgpu::RendererOptions::PREDICTABLE,
+    );
+    let adapter = render_state.adapter.get_info();
+    let shown = Shown {
+        list: List::new(Arc::new(touched(text)), step(number)),
+        asked: vec![],
+        has_a_button: false,
+        width: None,
+    };
+    let harness = Harness::builder()
+        .with_size(size)
+        .with_step_dt(1.0 / 60.0)
+        .renderer(WgpuTestRenderer::from_render_state(render_state))
+        .with_context_setup(|context| context.set_fonts(look::fonts()))
+        .allow_missing_glyphs()
+        .build_ui_state(show, shown);
+    let mut window = Window {
+        harness,
+        is_the_gates_driver: adapter.name.starts_with("llvmpipe"),
+    };
+    window.harness.run();
+    window
+}
+
+fn show(ui: &mut egui::Ui, shown: &mut Shown) {
+    let mut all = ui.ctx().content_rect();
+    if let Some(width) = shown.width {
+        all.max.x = width;
+    }
+    ui.scope_builder(egui::UiBuilder::new().max_rect(all), |ui| {
+        ui.set_clip_rect(all);
+        let pressed = shown.list.show(ui);
+        if pressed != Pressed::default() {
+            shown.asked.push(pressed);
+        }
+    });
+    if shown.has_a_button {
+        let at = Rect::from_min_size(pos2(all.max.x - 90.0, 0.0), vec2(60.0, 20.0));
+        ui.place(at, egui::Button::new("Beside"));
+    }
+}
+
+/// The id of a File or of a Function.
+fn file(at: &str) -> BlockId {
+    BlockId::file(&path(at))
+}
+
+fn function(at: &str, name: &str) -> BlockId {
+    BlockId::function(&path(at), &QualifiedName::new(name).unwrap())
+}
+
+fn led_to(change: BlockId, of: &str) -> LedTo {
+    LedTo {
+        change,
+        file: file(of),
+    }
+}
+
+impl Window {
+    fn list(&self) -> Node<'_> {
+        self.harness.get_by_role(Role::Tree)
+    }
+
+    fn rows(&self) -> Vec<Node<'_>> {
+        self.harness.get_all_by_role(Role::TreeItem).collect()
+    }
+
+    /// The row whose words for a reader start like this.
+    fn row(&self, start: &str) -> Node<'_> {
+        let is_it = |node: &Node<'_>| node.accesskit_node().label().unwrap().starts_with(start);
+        let rows = self.rows();
+        let its: Vec<_> = rows.into_iter().filter(is_it).collect();
+        assert_eq!(its.len(), 1, "{start}");
+        its.into_iter().next().unwrap()
+    }
+
+    fn has(&self, start: &str) -> bool {
+        let rows = self.rows();
+        rows.iter()
+            .any(|node| node.accesskit_node().label().unwrap().starts_with(start))
+    }
+
+    fn presses(&mut self, key: Key) -> Vec<Pressed> {
+        self.harness.key_press(key);
+        self.harness.run();
+        self.asked()
+    }
+
+    fn asked(&mut self) -> Vec<Pressed> {
+        std::mem::take(&mut self.harness.state_mut().asked)
+    }
+
+    fn clicks_at(&mut self, at: egui::Pos2) -> Vec<Pressed> {
+        // Long after the last, or it would be a double click.
+        self.harness.run_steps(40);
+        for pressed in [true, false] {
+            self.harness.input_mut().events.extend([
+                Event::PointerMoved(at),
+                Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+            self.harness.step();
+        }
+        self.harness.run();
+        self.asked()
+    }
+
+    fn clicks(&mut self, start: &str) -> Vec<Pressed> {
+        let at = self.row(start).rect().center();
+        self.clicks_at(at)
+    }
+
+    fn clicks_the_arrow(&mut self, start: &str, depth: usize) -> Vec<Pressed> {
+        let row = self.row(start).rect();
+        self.clicks_at(pos2(16.0 + 16.0 * depth as f32, row.center().y))
+    }
+
+    fn focuses(&mut self) {
+        self.list().focus();
+        self.harness.run();
+    }
+
+    fn has_focus(&self) -> bool {
+        let list = self.list().accesskit_node().locate().0;
+        let focused = self.harness.ctx.memory(|memory| memory.focused());
+        focused.is_some_and(|id| id.accesskit_id() == list)
+    }
+
+    /// What a reader hears of the selected row, up to the first comma.
+    fn selected(&self) -> Option<String> {
+        let rows = self.rows();
+        let is_selected = |node: &&Node<'_>| node.accesskit_node().is_selected() == Some(true);
+        let mut its = rows.iter().filter(is_selected);
+        let first = its.next()?;
+        assert!(its.next().is_none());
+        let active = self
+            .list()
+            .accesskit_node()
+            .active_descendant()
+            .unwrap()
+            .id();
+        assert_eq!(active, first.accesskit_node().id());
+        let told = first.accesskit_node().label().unwrap();
+        Some(told.split(',').next().unwrap().to_owned())
+    }
+
+    fn is_open(&self, start: &str) -> Option<bool> {
+        self.row(start).accesskit_node().data().is_expanded()
+    }
+
+    /// Every text that is drawn, with its place.
+    fn drawn(&self) -> Vec<(String, Rect)> {
+        let shapes = self.harness.output().shapes.iter();
+        let text = shapes.filter_map(|clipped| match &clipped.shape {
+            Shape::Text(text) => {
+                let place = text.galley.rect.translate(text.pos.to_vec2());
+                let is_seen = clipped.clip_rect.intersects(place);
+                is_seen.then(|| (text.galley.text().to_owned(), place))
+            }
+            _ => None,
+        });
+        text.collect()
+    }
+
+    /// Where this text is drawn.
+    fn place_of(&self, start: &str) -> Rect {
+        let drawn = self.drawn();
+        let mut its = drawn.iter().filter(|(text, _)| text == start);
+        let (_, place) = its.next().unwrap_or_else(|| panic!("{start}: {drawn:?}"));
+        assert!(its.next().is_none(), "{start}");
+        *place
+    }
+
+    /// From where to where the mark goes.
+    fn mark(&self) -> Option<Rect> {
+        let shapes = self.harness.output().shapes.iter();
+        let mut marks = shapes.filter_map(|clipped| match &clipped.shape {
+            Shape::Rect(its) if its.fill == look::DONE => Some(its.rect),
+            _ => None,
+        });
+        let mark = marks.next();
+        assert!(marks.next().is_none());
+        mark
+    }
+
+    /// The row that has the mark, up to its first comma.
+    fn marked(&self) -> Option<String> {
+        let mark = self.mark()?;
+        let rows = self.rows();
+        let row = rows
+            .iter()
+            .find(|row| row.rect().y_range() == mark.y_range());
+        let told = row.unwrap().accesskit_node().label().unwrap();
+        Some(told.split(',').next().unwrap().to_owned())
+    }
+
+    fn marks(&mut self, led_to: Option<&LedTo>) {
+        self.harness.state_mut().list.mark(led_to);
+        self.harness.run();
+    }
+
+    fn reveals(&mut self, led_to: &LedTo) {
+        self.harness.state_mut().list.reveal(led_to);
+        self.harness.run();
+    }
+
+    fn goes_to(&mut self, number: u32) {
+        self.harness.state_mut().list.go_to(step(number));
+        self.harness.run();
+    }
+
+    fn asks(&mut self, start: &str, action: Action) -> Vec<Pressed> {
+        let target_node = self.row(start).accesskit_node().locate().0;
+        let request = Event::AccessKitActionRequest(ActionRequest {
+            action,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        });
+        self.harness.input_mut().events.push(request);
+        self.harness.run();
+        self.asked()
+    }
+
+    /// Where the first and the last row of the current Step are, if they can be selected.
+    fn is_in_view(&self, start: &str) -> bool {
+        let row = self.row(start).rect();
+        let list = self.list().rect();
+        row.min.y >= list.min.y - 0.01 && row.max.y <= list.max.y + 0.01
+    }
+
+    fn picture(&mut self) -> RgbaImage {
+        self.harness.render().unwrap()
+    }
+}
+
+const A: &str = "crates/core/src/a.rs";
+const B: &str = "crates/core/src/b.rs";
+const TEST: &str = "crates/core/tests/c.rs";
+
+fn opened(id: BlockId) -> Vec<Pressed> {
+    vec![Pressed {
+        opened: Some(id),
+        ..Pressed::default()
+    }]
+}
+
+fn selected(id: BlockId) -> Vec<Pressed> {
+    vec![Pressed {
+        selected: Some(id),
+        ..Pressed::default()
+    }]
+}
+
+fn goes_to(id: BlockId) -> Vec<Pressed> {
+    vec![Pressed {
+        goes_to: Some(id),
+        ..Pressed::default()
+    }]
+}
+
+mod by_pointer {
+    use super::*;
+
+    #[test]
+    fn a_file_and_a_function_of_the_step_ask_for_their_lines() {
+        let mut window = window(EVERY_KIND, 2);
+        assert_eq!(window.clicks("file src/a.rs"), opened(file(A)));
+        assert_eq!(window.selected().unwrap(), "file src/a.rs");
+        assert_eq!(window.is_open("file src/a.rs"), Some(true));
+        assert!(window.has_focus());
+        assert_eq!(window.clicks("function gone"), opened(function(B, "gone")));
+        assert_eq!(window.selected().unwrap(), "function gone");
+    }
+
+    #[test]
+    fn a_package_and_the_row_of_a_step_open_and_close() {
+        let mut window = window(EVERY_KIND, 2);
+        for (row, within) in [
+            ("package core", "Tests, in step 4"),
+            ("package (root)", "Documents, in step 5"),
+            ("Documents, in step 5", "file README.md"),
+        ] {
+            let was_open = window.is_open(row) == Some(true);
+            for is_open in [!was_open, was_open, !was_open, true] {
+                if window.is_open(row) == Some(is_open) {
+                    continue;
+                }
+                assert_eq!(window.clicks(row), []);
+                assert_eq!(window.is_open(row), Some(is_open));
+                assert_eq!(window.has(within), is_open);
+                let its = window.selected().unwrap();
+                assert!(row.starts_with(&its), "{its}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_arrow_of_a_file_opens_and_closes_it_and_leads_nowhere() {
+        let mut window = window(EVERY_KIND, 2);
+        assert_eq!(window.clicks_the_arrow("file src/a.rs", 2), []);
+        assert!(!window.has("function first"));
+        assert_eq!(window.selected().unwrap(), "file src/a.rs");
+        assert!(window.has_focus());
+        assert_eq!(window.clicks_the_arrow("file src/a.rs", 2), []);
+        assert!(window.has("function first"));
+        // Where a row has none it is the row.
+        let its = opened(function(A, "first"));
+        assert_eq!(window.clicks_the_arrow("function first", 3), its);
+    }
+
+    #[test]
+    fn a_heading_and_a_line_of_text_only_take_the_focus() {
+        let mut window = window(EVERY_KIND, 2);
+        for row in [1.5, 13.5] {
+            assert_eq!(window.clicks_at(pos2(200.0, row * HIGH)), []);
+            assert_eq!(window.selected(), None);
+            assert!(window.has_focus());
+        }
+    }
+
+    #[test]
+    fn what_another_step_has_is_selected_and_its_button_goes_there() {
+        let mut window = window(EVERY_KIND, 4);
+        window.clicks("Code, in step 2");
+        assert!(window.harness.query_by_role(Role::Button).is_none());
+        window.clicks_the_arrow("file src/a.rs", 3);
+        for (row, id) in [
+            ("function second", function(A, "second")),
+            ("file src/b.rs", file(B)),
+        ] {
+            assert_eq!(window.clicks(row), selected(id.clone()));
+            assert_eq!(window.selected().unwrap(), row);
+            let button = window.harness.get_by_role(Role::Button);
+            let words = button.accesskit_node().label().unwrap();
+            assert_eq!(words, "Go to step 2");
+            let place = button.rect();
+            let row = window.row(row).rect();
+            assert!(row.contains_rect(place), "{row} {place}");
+            assert_eq!(window.clicks_at(place.center()), goes_to(id));
+            assert!(window.has_focus());
+        }
+        // It stands where the lines of its row do on the others.
+        let drawn = window.drawn();
+        assert!(drawn.iter().all(|(text, _)| text != "+2 −1"), "{drawn:?}");
+        // On what the Step has there is none.
+        window.clicks("file tests/c.rs");
+        assert!(window.harness.query_by_role(Role::Button).is_none());
+        window.place_of("+2 −1");
+    }
+
+    #[test]
+    fn the_wheel_scrolls_and_selects_nothing() {
+        let mut window = window(PULL_REQUEST_538, 4);
+        let before = window.row("package fermata").rect().min.y;
+        window.harness.hover_at(pos2(200.0, 200.0));
+        window.harness.run();
+        window.harness.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, 44.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        });
+        window.harness.run_steps(30);
+        assert!(window.row("package fermata").rect().min.y > before + 20.0);
+        assert_eq!((window.selected(), window.asked()), (None, vec![]));
+    }
+
+    #[test]
+    fn a_name_that_was_cut_is_there_whole_at_the_pointer() {
+        let mut window = window_of(EVERY_KIND, 2, vec2(300.0, 400.0));
+        for (row, whole) in [
+            (
+                "file src/b.rs",
+                Some("src/b.rs\nmoved from crates/old/b.rs"),
+            ),
+            ("package core", Some("core\ncore-rules\nchanged, 3 files")),
+            ("file src/a.rs", None),
+        ] {
+            let at = window.row(row).rect().center();
+            window.harness.hover_at(at);
+            window.harness.run_steps(60);
+            let drawn = window.drawn();
+            let is_there = |whole: &str| drawn.iter().any(|(text, _)| text == whole);
+            assert!(whole.is_none_or(is_there), "{drawn:?}");
+            assert_eq!(
+                whole.is_some(),
+                drawn.iter().any(|(text, _)| text.contains('\n'))
+            );
+        }
+    }
+}
+
+mod by_key {
+    use super::*;
+
+    #[test]
+    fn nothing_is_selected_until_an_arrow_selects_the_first_row_of_the_step() {
+        for key in [Key::ArrowDown, Key::ArrowUp, Key::PageDown, Key::PageUp] {
+            let mut window = window(EVERY_KIND, 2);
+            window.presses(Key::ArrowDown);
+            assert_eq!(window.selected(), None, "without the focus");
+            window.focuses();
+            for other in [Key::ArrowLeft, Key::ArrowRight, Key::Enter, Key::Space] {
+                assert_eq!(window.presses(other), []);
+                assert_eq!(window.selected(), None);
+            }
+            window.presses(key);
+            assert_eq!(window.selected().unwrap(), "package core");
+        }
+        // There are only Steps that something has, but if it had none nothing would be selected.
+        let mut window = window(EVERY_KIND, 9);
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        assert_eq!(window.selected(), None);
+    }
+
+    #[test]
+    fn up_and_down_pass_over_what_cannot_be_selected() {
+        let mut window = window(EVERY_KIND, 3);
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        let mut rows = vec![window.selected().unwrap()];
+        for key in [Key::ArrowDown; 4] {
+            window.presses(key);
+            rows.push(window.selected().unwrap());
+        }
+        for key in [Key::ArrowUp; 6] {
+            window.presses(key);
+            rows.push(window.selected().unwrap());
+        }
+        let [fresh, lib, old] = ["package fresh", "file src/lib.rs", "package old"];
+        let [root, core, tools] = ["package (root)", "package core", "package tools"];
+        assert_eq!(
+            rows,
+            [
+                fresh, lib, old, root, root, old, lib, fresh, core, tools, tools
+            ]
+        );
+    }
+
+    #[test]
+    fn a_page_is_what_is_in_view_less_two_rows() {
+        let mut window = window(PULL_REQUEST_538, 4);
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        let first = window.row("package fermata").rect().min.y;
+        window.presses(Key::PageDown);
+        // 35 rows are in view.
+        let told = window.selected().unwrap();
+        assert_eq!(
+            window.row(&told).rect().min.y - first,
+            33.0 * HIGH,
+            "{told}"
+        );
+        window.presses(Key::PageUp);
+        assert_eq!(window.selected().unwrap(), "package fermata");
+        for _ in 0..3 {
+            window.presses(Key::PageDown);
+        }
+        assert_eq!(window.selected().unwrap(), "package (root)");
+        assert!(window.is_in_view("package (root)"));
+        for _ in 0..3 {
+            window.presses(Key::PageUp);
+        }
+        assert!(window.rows()[0].accesskit_node().is_selected().unwrap());
+    }
+
+    /// A long walk with every key from many rows. What each key does is worked out here from what a
+    /// reader has of the rows before it, and compared with what it has after.
+    #[test]
+    fn each_key_does_from_each_row_what_the_rows_say() {
+        // The level, whether it is open, and what is said of it.
+        type Its = (usize, Option<bool>, String);
+        let read = |window: &Window| {
+            let rows = window.rows();
+            let its = rows.iter().map(|row| {
+                let node = row.accesskit_node();
+                let its = node.data();
+                (
+                    its.level().unwrap(),
+                    its.is_expanded(),
+                    node.label().unwrap(),
+                )
+            });
+            let is_selected = |row: &Node<'_>| row.accesskit_node().is_selected() == Some(true);
+            (its.collect::<Vec<Its>>(), rows.iter().position(is_selected))
+        };
+        let keys = [
+            Key::ArrowDown,
+            Key::ArrowUp,
+            Key::PageDown,
+            Key::PageUp,
+            Key::ArrowRight,
+            Key::ArrowLeft,
+            Key::Enter,
+        ];
+        let mut tried = std::collections::BTreeSet::new();
+        // With six rows in view a page is four, and with two it is still one.
+        let panes = (1..=5).flat_map(|number| [(number, 6.0, 4), (number, 2.0, 1)]);
+        for (number, in_view, page) in panes {
+            let mut window = window_of(EVERY_KIND, number, vec2(580.0, in_view * HIGH + KEYS));
+            window.focuses();
+            window.presses(Key::ArrowDown);
+            let mut chance = 7_usize;
+            for _ in 0..300 {
+                chance = chance * 1_103 % 65_537;
+                let key = keys[chance % keys.len()];
+                let (before, at) = read(&window);
+                let at = at.unwrap();
+                let (level, is_open, told) = before[at].clone();
+                let asked = window.presses(key);
+                let (after, now) = read(&window);
+                let now = now.unwrap();
+                let why = format!("{key:?} at {told} in step {number}");
+
+                let is_there = |to: usize| to.min(before.len() - 1);
+                let opens = matches!(key, Key::ArrowRight) && is_open == Some(false);
+                let closes = matches!(key, Key::ArrowLeft) && is_open == Some(true);
+                let is_group = told.starts_with("package ")
+                    || told.contains(", in step ") && {
+                        let kinds = ["Code", "Tests", "Documents"];
+                        kinds.iter().any(|kind| told.starts_with(kind))
+                    };
+                let switches = key == Key::Enter && is_group && is_open.is_some();
+                if opens || closes || switches {
+                    assert_eq!(now, at, "{why}");
+                    let is_open = is_open.unwrap();
+                    assert_eq!(after[at], (level, Some(!is_open), told.clone()), "{why}");
+                    // All else stands as it did, but for what is in it.
+                    let below = |rows: &[Its]| {
+                        let its = rows[at + 1..].iter().take_while(|its| its.0 > level);
+                        its.count()
+                    };
+                    let (was, is) = (below(&before), below(&after));
+                    assert_eq!(before[..at], after[..at], "{why}");
+                    assert_eq!(before[at + 1 + was..], after[at + 1 + is..], "{why}");
+                    assert!(if is_open { is == 0 } else { is > 0 }, "{why}");
+                } else {
+                    assert_eq!(before, after, "{why}");
+                    let around = (0..at).rev().find(|it| before[*it].0 < level);
+                    let expected = match key {
+                        Key::ArrowDown => is_there(at + 1),
+                        Key::ArrowUp => at.saturating_sub(1),
+                        Key::PageDown => is_there(at + page),
+                        Key::PageUp => at.saturating_sub(page),
+                        Key::ArrowRight if is_open == Some(true) => at + 1,
+                        Key::ArrowLeft => around.unwrap_or(at),
+                        _ => at,
+                    };
+                    assert_eq!(now, expected, "{why}");
+                }
+                let is_asked = key == Key::Enter && !is_group;
+                assert_eq!(asked.len(), usize::from(is_asked), "{why}");
+                if let Some(asked) = asked.first() {
+                    let is_here = told.ends_with(", in this step");
+                    let said = (
+                        asked.opened.is_some(),
+                        asked.selected.is_some(),
+                        asked.goes_to.is_some(),
+                    );
+                    assert_eq!(said, (is_here, !is_here, false), "{why}");
+                }
+                let place = window.rows()[now].rect();
+                let list = window.list().rect();
+                assert!(
+                    place.min.y >= list.min.y - 0.01 && place.max.y <= list.max.y + 0.01,
+                    "{why}"
+                );
+                tried.insert((number, told, is_open, format!("{key:?}")));
+            }
+        }
+        assert!(tried.len() > 500, "{}", tried.len());
+    }
+
+    #[test]
+    fn right_goes_in_and_left_goes_out() {
+        let mut window = window(EVERY_KIND, 4);
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        let mut walk = |keys: &[Key]| {
+            for key in keys {
+                assert_eq!(window.presses(*key), []);
+            }
+            let its = window.selected().unwrap();
+            (window.is_open(&its), its)
+        };
+        let right = [Key::ArrowRight; 3];
+        let its = |open, row: &str| (open, row.to_owned());
+        let step = "Code";
+        assert_eq!(walk(&right[..1]), its(Some(false), step));
+        assert_eq!(walk(&right[..1]), its(Some(true), step));
+        assert_eq!(walk(&right[..1]), its(Some(false), "file src/a.rs"));
+        assert_eq!(walk(&right[..2]), its(None, "function first"));
+        assert_eq!(walk(&right[..1]), its(None, "function first"));
+        let left = [Key::ArrowLeft; 7];
+        assert_eq!(walk(&left[..1]), its(Some(true), "file src/a.rs"));
+        assert_eq!(walk(&left[..1]), its(Some(false), "file src/a.rs"));
+        assert_eq!(walk(&left[..1]), its(Some(true), step));
+        assert_eq!(walk(&left[..2]), its(Some(true), "package core"));
+        assert_eq!(walk(&left[..1]), its(Some(false), "package core"));
+        assert_eq!(walk(&left[..1]), its(Some(false), "package core"));
+    }
+
+    #[test]
+    fn return_does_what_a_click_does_and_once_while_it_is_held() {
+        let mut window = window(EVERY_KIND, 2);
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        assert_eq!(window.presses(Key::Enter), []);
+        assert_eq!(window.is_open("package core"), Some(false));
+        window.presses(Key::Enter);
+        window.presses(Key::ArrowDown);
+        assert_eq!(window.presses(Key::Enter), opened(file(A)));
+        window.harness.key_down(Key::Enter);
+        window.harness.run();
+        assert_eq!(window.asked(), opened(file(A)));
+        window.harness.key_down(Key::Enter);
+        window.harness.run();
+        assert_eq!(window.asked(), []);
+        window.harness.key_up(Key::Enter);
+        window.harness.run();
+        window
+            .harness
+            .key_press_modifiers(Modifiers::CTRL, Key::Enter);
+        window.harness.run();
+        assert_eq!(window.asked(), []);
+        // In one frame with something else.
+        let events = &mut window.harness.input_mut().events;
+        events.push(Event::PointerMoved(pos2(1.0, 1.0)));
+        events.push(Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        window.harness.run();
+        assert_eq!(window.asked(), opened(file(A)));
+    }
+
+    #[test]
+    fn tab_reaches_the_button_which_gives_the_focus_back() {
+        let mut window = window(EVERY_KIND, 4);
+        window.clicks("Code, in step 2");
+        window.clicks("file src/b.rs");
+        window.presses(Key::Tab);
+        assert!(!window.has_focus());
+        let button = window.harness.get_by_role(Role::Button);
+        assert!(button.accesskit_node().is_focused());
+        // Return there isn't one on the row too.
+        assert_eq!(window.presses(Key::Enter), goes_to(file(B)));
+        assert!(window.has_focus());
+        // The arrows select from there too, and with the button gone the list has the focus.
+        window.presses(Key::Tab);
+        window.presses(Key::ArrowUp);
+        assert_eq!(window.selected().unwrap(), "file src/a.rs");
+        let button = window.harness.get_by_role(Role::Button);
+        assert!(button.accesskit_node().is_focused());
+        window.presses(Key::ArrowUp);
+        assert!(window.harness.query_by_role(Role::Button).is_none());
+        assert!(window.has_focus());
+    }
+
+    #[test]
+    fn it_takes_the_focus_when_it_is_told_to_and_is_one_stop() {
+        let mut window = window(EVERY_KIND, 2);
+        assert!(!window.has_focus());
+        window.harness.state_mut().has_a_button = true;
+        window.harness.run();
+        assert!(!window.has_focus());
+        window.harness.state_mut().list.take_the_focus();
+        window.harness.step();
+        // The line around it comes with the next frame, which nobody else asks for.
+        let viewports = &window.harness.output().viewport_output;
+        assert!(viewports.values().all(|its| its.repaint_delay.is_zero()));
+        window.harness.run();
+        assert!(window.has_focus());
+        window.presses(Key::Tab);
+        let button = window.harness.get_by_label("Beside");
+        assert!(button.accesskit_node().is_focused());
+        window.presses(Key::Tab);
+        assert!(window.has_focus());
+        window.presses(Key::Tab);
+        assert!(!window.has_focus());
+    }
+}
+
+mod the_step {
+    use super::*;
+
+    /// The numbers of D-181: 34 rows each, of which those of Step 7 have two lines of two.
+    #[test]
+    fn all_rows_of_a_step_of_538_are_in_view() {
+        for (number, first, last) in [
+            (
+                1,
+                "package (root)",
+                "file infra/roots/staging/terraform.tfvars",
+            ),
+            (4, "package fermata", "file wrangler.jsonc"),
+            (7, "package backup", "file infra/roots/staging/tests"),
+        ] {
+            let window = window(PULL_REQUEST_538, number);
+            let rows = window.rows();
+            let label = |row: &Node<'_>| row.accesskit_node().label().unwrap();
+            let its: Vec<_> = rows
+                .iter()
+                .filter(|row| label(row).ends_with("in this step"))
+                .collect();
+            assert!(label(its[0]).starts_with(first), "{}", label(its[0]));
+            let end = its.last().unwrap();
+            assert!(label(end).starts_with(last), "{}", label(end));
+            let list = window.list().rect();
+            assert!(its[0].rect().min.y >= list.min.y);
+            assert!(end.rect().max.y <= list.max.y);
+            let high = (end.rect().max.y - its[0].rect().min.y) / HIGH;
+            assert_eq!(high, if number == 1 { 19.0 } else { 34.0 });
+        }
+    }
+
+    #[test]
+    fn another_step_comes_into_view_with_its_heading_if_there_is_room() {
+        // The rows of Step 2 are eight, with the heading nine.
+        for (rows, first) in [(9.0, HIGH), (8.5, 0.0), (4.0, 0.0)] {
+            let size = vec2(580.0, rows * HIGH + KEYS);
+            let mut window = window_of(EVERY_KIND, 5, size);
+            window.goes_to(2);
+            assert_eq!(window.row("package core").rect().min.y, first, "{rows}");
+            // The Package that comes after another one has none right above it.
+            window.goes_to(3);
+            let is_at_top = window.row("package fresh").rect().min.y == 0.0;
+            assert_eq!(is_at_top, rows == 4.0);
+            window.goes_to(1);
+            assert_eq!(window.row("package tools").rect().min.y, 0.0);
+        }
+    }
+
+    /// From each Step to each other, in a pane of each height, with nothing selected or some row.
+    /// Where the list has to stand is worked out here from where its rows are.
+    #[test]
+    fn the_step_that_comes_is_as_high_as_it_can_be() {
+        for in_view in 2_u8..=16 {
+            let height = f32::from(in_view) * HIGH;
+            let mut window = window_of(EVERY_KIND, 5, vec2(580.0, height + KEYS));
+            let mut chance = usize::from(in_view);
+            for number in [
+                1, 2, 3, 4, 5, 2, 4, 1, 3, 5, 1, 4, 3, 2, 1, 5, 4, 2, 5, 3, 1,
+            ] {
+                chance = chance * 1_103 % 65_537;
+                let its: Vec<_> = window.rows().iter().map(Node::rect).collect();
+                let list = window.list().rect();
+                // Some row that is in view is selected, at times.
+                let place = its[chance % its.len()];
+                if chance % 3 > 0 && list.contains_rect(place) {
+                    window.clicks_at(pos2(place.max.x - 2.0, place.center().y));
+                }
+                window.goes_to(number);
+
+                let rows = window.rows();
+                let top = rows[0].rect().min.y;
+                let told = |row: &Node<'_>| row.accesskit_node().label().unwrap();
+                let of_the_step: Vec<_> = rows
+                    .iter()
+                    .filter(|row| told(row).ends_with(", in this step"))
+                    .map(|row| (row.rect().min.y - top, row.rect().max.y - top))
+                    .collect();
+                let (first, end) = (of_the_step[0].0, of_the_step.last().unwrap().1);
+                let heading = window.harness.get_by_value("crates").rect().min.y - top;
+                let is_right_above = (heading + HIGH - first).abs() < 0.01;
+                let first = if is_right_above && end - heading <= height + 0.01 {
+                    heading
+                } else {
+                    first
+                };
+                let most = (rows.last().unwrap().rect().max.y - top - height).max(0.0);
+                let mut expected = first.min(most);
+                let selected = rows
+                    .iter()
+                    .find(|row| row.accesskit_node().is_selected() == Some(true));
+                if let Some(row) = selected
+                    && told(row).ends_with(", in this step")
+                {
+                    let place = row.rect().translate(vec2(0.0, -top));
+                    expected = expected.min(place.min.y).max(place.max.y - height);
+                }
+                assert!(
+                    (-top - expected).abs() < 0.01,
+                    "{in_view} rows, step {number}: {top}, {expected}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_was_selected_stays_so_and_in_view_or_the_nearest_around_it_is() {
+        let text = format!(
+            "{}{}",
+            "package both a a\n",
+            (0..60)
+                .map(|at| format!("file 1 code added 1 0 a/{at:02}.rs\n"))
+                .collect::<String>()
+                + "file 2 tests added 1 0 a/t.rs\npackage both (root) (root)\n"
+        );
+        let mut window = window_of(&text, 2, vec2(580.0, 10.0 * HIGH + KEYS));
+        window.clicks("Code, in step 1");
+        window.focuses();
+        for _ in 0..50 {
+            window.presses(Key::ArrowDown);
+        }
+        assert_eq!(window.selected().unwrap(), "file 49.rs");
+        window.goes_to(1);
+        assert_eq!(window.selected().unwrap(), "file 49.rs");
+        assert!(window.is_in_view("file 49.rs"));
+        // The row of the Step isn't there while it is the current one.
+        window.goes_to(2);
+        window.presses(Key::Home);
+        window.clicks("Code, in step 1");
+        window.goes_to(1);
+        assert_eq!(window.selected().unwrap(), "package a");
+        assert!(window.is_in_view("package a"));
+    }
+
+    #[test]
+    fn the_same_step_again_changes_nothing() {
+        let mut window = window(EVERY_KIND, 2);
+        window.clicks("package core");
+        window.goes_to(2);
+        assert_eq!(window.is_open("package core"), Some(false));
+        window.goes_to(4);
+        window.goes_to(2);
+        assert_eq!(window.is_open("package core"), Some(true));
+    }
+}
+
+mod led_to_it {
+    use super::*;
+
+    #[test]
+    fn the_mark_is_on_the_nearest_row_that_is_there() {
+        let mut window = window(EVERY_KIND, 2);
+        assert_eq!(window.marked(), None);
+        for (led_to, row) in [
+            (led_to(function(B, "gone"), B), Some("function gone")),
+            (led_to(file(A), A), Some("file src/a.rs")),
+            // A Function in a File of tests has no row, and that of its File is in a closed one.
+            (led_to(function(TEST, "tries"), TEST), Some("package core")),
+            (led_to(file("x.rs"), "x.rs"), None),
+        ] {
+            window.marks(Some(&led_to));
+            let its = window.marked();
+            let row = if row == Some("package core") {
+                assert_eq!(its.as_deref(), Some("Tests"));
+                window.clicks("Tests, in step 4");
+                assert_eq!(window.marked().as_deref(), Some("file tests/c.rs"));
+                window.clicks("package core");
+                let its = window.marked();
+                window.clicks("package core");
+                assert_eq!(its.as_deref(), row);
+                continue;
+            } else {
+                row
+            };
+            assert_eq!(its.as_deref(), row);
+        }
+        window.marks(Some(&led_to(function(B, "gone"), B)));
+        // You opened the Package yourself, so what it has of that Step is there.
+        window.goes_to(3);
+        assert_eq!(window.marked().as_deref(), Some("Code"));
+        window.marks(None);
+        assert_eq!(window.marked(), None);
+        assert_eq!(window.selected().unwrap(), "package core");
+    }
+
+    #[test]
+    fn a_function_beyond_the_limit_is_at_its_file() {
+        let functions: String = (0..501)
+            .map(|at| format!("function Added 1 0 f{at}\n"))
+            .collect();
+        let text = format!("package both (root) (root)\nfile 1 code added 501 0 a.rs\n{functions}");
+        let mut window = window(&text, 1);
+        window.reveals(&led_to(function("a.rs", "f499"), "a.rs"));
+        assert_eq!(window.selected().unwrap(), "function f499");
+        assert!(window.is_in_view("function f499"));
+        let last = led_to(function("a.rs", "f500"), "a.rs");
+        window.marks(Some(&last));
+        window.reveals(&last);
+        assert_eq!(window.selected().unwrap(), "file a.rs");
+        assert_eq!(window.marked().unwrap(), "file a.rs");
+        assert!(window.is_in_view("file a.rs"));
+    }
+
+    /// Every File and Function, from each Step, with rows open and closed in many ways. Which row is
+    /// around which is read off the list with all of them open.
+    #[test]
+    fn the_mark_and_what_is_brought_into_view_are_at_the_nearest_row_from_everywhere() {
+        type Its = (usize, Option<bool>, String);
+        let read = |window: &Window| -> Vec<Its> {
+            let rows = window.rows();
+            let its = rows.iter().map(|row| {
+                let node = row.accesskit_node();
+                let its = node.data();
+                (
+                    its.level().unwrap(),
+                    its.is_expanded(),
+                    node.label().unwrap(),
+                )
+            });
+            its.collect()
+        };
+        let touched = touched(EVERY_KIND);
+        let mut all = vec![];
+        let packages = touched.folders.iter().flat_map(|folder| &folder.touched);
+        for package in packages.chain([&touched.root]) {
+            for file in package.steps.iter().flat_map(|its| &its.files) {
+                let of = file.id.clone();
+                let path = file.path.as_str().to_owned();
+                all.push((
+                    LedTo {
+                        change: of.clone(),
+                        file: of.clone(),
+                    },
+                    true,
+                    path,
+                ));
+                for its in &file.functions {
+                    let led_to = LedTo {
+                        change: its.id.clone(),
+                        file: of.clone(),
+                    };
+                    all.push((led_to, false, its.change.id().name.as_str().to_owned()));
+                }
+            }
+        }
+        assert_eq!(all.len(), 12);
+        for number in 1..=5 {
+            // So high that all of it is in view.
+            let mut window = window_of(EVERY_KIND, number, vec2(580.0, 900.0));
+            // Opening one never needs more than there are rows.
+            for _ in 0..30 {
+                let its = read(&window).into_iter();
+                let mut closed = its.filter(|its| its.1 == Some(false));
+                if let Some((_, _, told)) = closed.next() {
+                    window.asks(&told, Action::Expand);
+                }
+            }
+            let whole = read(&window);
+            let mut chance = 11_usize;
+            for _ in 0..12 {
+                // Three rows change what they are.
+                for _ in 0..3 {
+                    chance = chance * 1_103 % 65_537;
+                    let its = read(&window);
+                    let (_, is_open, told) = &its[chance % its.len()];
+                    match is_open {
+                        Some(true) => drop(window.asks(told, Action::Collapse)),
+                        Some(false) => drop(window.asks(told, Action::Expand)),
+                        None => {}
+                    }
+                }
+                let before = read(&window);
+                for (led_to, is_file, name) in &all {
+                    let is_it = |its: &Its| {
+                        let its = its.2.split(',').next().unwrap();
+                        if *is_file {
+                            its.strip_prefix("file ")
+                                .is_some_and(|its| name.ends_with(its))
+                        } else {
+                            its == format!("function {name}")
+                        }
+                    };
+                    let mut at = whole.iter().position(is_it).unwrap();
+                    let its = &whole[at];
+                    let mut way = vec![its.2.clone()];
+                    for around in (0..at).rev() {
+                        if whole[around].0 < whole[at].0 {
+                            at = around;
+                            way.push(whole[at].2.clone());
+                        }
+                    }
+                    let place =
+                        |rows: &[Its], told: &str| rows.iter().position(|its| its.2 == told);
+                    let nearest = way.iter().find_map(|told| place(&before, told)).unwrap();
+                    window.marks(Some(led_to));
+                    let mark = window.mark().unwrap();
+                    let marked = window.rows()[nearest].rect();
+                    assert_eq!(marked.y_range(), mark.y_range(), "{name} in step {number}");
+                }
+                // Then one of the Step's own, since `Next change` leads to no other.
+                let of_the_step: Vec<_> = (all.iter())
+                    .filter(|(_, _, name)| {
+                        whole.iter().any(|its| {
+                            let first = its.2.split(',').next().unwrap();
+                            its.2.ends_with(", in this step")
+                                && first
+                                    .split(' ')
+                                    .nth(1)
+                                    .is_some_and(|its| name.ends_with(its))
+                        })
+                    })
+                    .collect();
+                for (led_to, _, name) in of_the_step {
+                    // One that you closed stays so.
+                    let is_it = |its: &&Its| {
+                        let told = its.2.split(',').next().unwrap();
+                        its.1 == Some(true)
+                            && told
+                                .split(' ')
+                                .nth(1)
+                                .is_some_and(|its| name.ends_with(its))
+                    };
+                    if let Some((_, _, told)) = read(&window).iter().find(is_it) {
+                        window.asks(told, Action::Collapse);
+                    }
+                    let before = read(&window);
+                    window.reveals(led_to);
+                    let after = read(&window);
+                    let now = window.selected().unwrap();
+                    let short = now.split(' ').nth(1).unwrap();
+                    assert!(name.ends_with(short), "{name}: {now}");
+                    // What was there is there as it was, but for what is around it, which is open.
+                    let at = after
+                        .iter()
+                        .position(|its| its.2.split(',').next() == Some(&now))
+                        .unwrap();
+                    let mut level = after[at].0;
+                    let mut around = vec![];
+                    for its in after[..at].iter().rev() {
+                        if its.0 < level {
+                            level = its.0;
+                            assert_eq!(its.1, Some(true));
+                            around.push(its.2.clone());
+                        }
+                    }
+                    for (level, is_open, told) in &before {
+                        if !around.contains(told) {
+                            let its = (*level, *is_open, told.clone());
+                            assert!(after.contains(&its), "{name} in step {number}: {told}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn it_is_brought_into_view_with_what_is_around_it_open_and_takes_no_focus() {
+        let mut window = window_of(EVERY_KIND, 2, vec2(580.0, 5.0 * HIGH + KEYS));
+        window.clicks("package core");
+        window.harness.state_mut().has_a_button = true;
+        window.harness.run();
+        window.harness.get_by_label("Beside").focus();
+        window.harness.run();
+        window.reveals(&led_to(function(B, "called"), B));
+        assert_eq!(window.selected().unwrap(), "function called");
+        assert!(window.is_in_view("function called"));
+        assert!(!window.has_focus());
+        // It wasn't you who opened it, so it closes when the Step goes.
+        window.goes_to(3);
+        assert_eq!(window.is_open("package core"), Some(false));
+        assert_eq!(window.selected().unwrap(), "package core");
+    }
+
+    #[test]
+    fn what_has_no_row_changes_nothing() {
+        let mut window = window(EVERY_KIND, 2);
+        window.clicks("function first");
+        window.reveals(&led_to(file("x.rs"), "x.rs"));
+        assert_eq!(window.selected().unwrap(), "function first");
+    }
+}
+
+mod for_a_reader {
+    use super::*;
+
+    #[test]
+    fn it_is_a_tree_with_every_row_in_view_or_not() {
+        let window = window_of(EVERY_KIND, 2, vec2(580.0, 3.0 * HIGH + KEYS));
+        let list = window.list();
+        let label = list.accesskit_node().label().unwrap();
+        assert_eq!(label, "What this pull request touched");
+        let row = |node: &Node<'_>| {
+            let its = node.accesskit_node();
+            let level = its.data().level();
+            (its.label().unwrap(), level, its.data().is_expanded())
+        };
+        let rows: Vec<_> = window.rows().iter().map(row).collect();
+        assert_eq!(rows.len(), 13);
+        let is = |at: usize, words: &str, level, open| {
+            assert_eq!(rows[at], (words.to_owned(), Some(level), open));
+        };
+        is(
+            0,
+            "package tools, changed, 1 file, +1 −1, in step 1",
+            1,
+            Some(false),
+        );
+        let core = "package core, core-rules, changed, 3 files, +7 −10, in this step";
+        is(1, core, 1, Some(true));
+        is(2, "file src/a.rs, new, +5 −0, in this step", 2, Some(true));
+        is(3, "function first, new, +4 −0, in this step", 3, None);
+        is(9, "Tests, in step 4: 1 file, +0 −9", 2, Some(false));
+        is(11, "package old, removed, 1 file moved out", 1, None);
+        let texts = window.harness.get_all_by_role(Role::Label);
+        let texts: Vec<_> = texts.filter_map(|node| node.value()).collect();
+        let keys = "↑ ↓ select   → open   ← close   Return see its lines";
+        assert_eq!(texts, ["crates", "Not touched: git, index", keys]);
+    }
+
+    #[test]
+    fn nothing_of_it_is_disabled() {
+        let mut window = window(EVERY_KIND, 4);
+        window.clicks("Code, in step 2");
+        window.clicks("file src/a.rs");
+        let mut count = 0;
+        for role in [Role::Tree, Role::TreeItem, Role::Label, Role::Button] {
+            for node in window.harness.get_all_by_role(role) {
+                assert!(!node.accesskit_node().is_disabled(), "{node:?}");
+                count += 1;
+            }
+        }
+        // The list, its button, three texts and the rows.
+        assert_eq!(count, 5 + window.rows().len());
+    }
+
+    #[test]
+    fn it_opens_closes_and_presses_a_row() {
+        let mut window = window(EVERY_KIND, 2);
+        assert_eq!(window.asks("file src/a.rs", Action::Collapse), []);
+        assert_eq!(window.is_open("file src/a.rs"), Some(false));
+        assert_eq!(window.selected().unwrap(), "file src/a.rs");
+        // Once more is nothing.
+        window.asks("file src/a.rs", Action::Collapse);
+        assert_eq!(window.is_open("file src/a.rs"), Some(false));
+        assert_eq!(window.asks("file src/a.rs", Action::Expand), []);
+        assert_eq!(window.is_open("file src/a.rs"), Some(true));
+        assert_eq!(window.asks("file src/a.rs", Action::Click), opened(file(A)));
+        assert_eq!(window.is_open("file src/a.rs"), Some(true));
+    }
+
+    #[test]
+    fn a_row_says_which_of_the_two_it_can_do() {
+        let window = window(EVERY_KIND, 2);
+        for (row, expands, collapses) in [
+            ("package core", false, true),
+            ("package fresh", true, false),
+            ("function first", false, false),
+        ] {
+            let node = window.row(row);
+            let node = node.accesskit_node();
+            let data = node.data();
+            assert_eq!(data.supports_action(Action::Expand), expands, "{row}");
+            assert_eq!(data.supports_action(Action::Collapse), collapses, "{row}");
+        }
+    }
+}
+
+mod how_it_looks {
+    use super::*;
+
+    /// Names of 1,000 letters in each place that has one.
+    fn long() -> String {
+        let name = "n".repeat(1_000);
+        format!(
+            "package both a/{name}A {name}B\nfile 1 code from:old/{name}C 1 0 a/{name}A/{name}D\n\
+             function Added 1 0 {name}E\nother a/{name}F x\nother a/g g\n\
+             package both (root) (root)\n"
+        )
+    }
+
+    #[test]
+    fn nothing_lies_on_anything_else_whatever_the_width() {
+        let many = "package both a/a-long-name x\nfile 1 code added 1234567 7654321 a/a-long-name/x.rs\n\
+            package both (root) (root)\n";
+        for text in [EVERY_KIND, many, &long(), PULL_REQUEST_538] {
+            // The first is that of the smallest window.
+            for width in [280.0, 300.0, 340.0, 420.0, 500.0, 580.0, 900.0] {
+                let window = window_of(text, 1, vec2(width, 800.0));
+                let drawn = window.drawn();
+                for (at, (text, place)) in drawn.iter().enumerate() {
+                    assert!(place.min.x >= 0.0, "{width}: {text}");
+                    for (other, its) in &drawn[at + 1..] {
+                        let is_apart = !place.shrink(0.5).intersects(its.shrink(0.5));
+                        assert!(is_apart, "{width}: {text:?} {other:?}");
+                    }
+                }
+                let lines = drawn.iter().filter(|(text, _)| text.contains(" −"));
+                for (text, place) in lines {
+                    assert!(
+                        (place.max.x - (width - 12.0)).abs() < 1.0,
+                        "{width}: {text}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_rows_of_the_step_have_its_tint_and_no_others() {
+        let mut text = "package both a a\nfile 1 code modified 1 0 a/a.rs\n".to_owned();
+        for at in 0..501 {
+            text += &format!("function Body 1 0 f{at}\n");
+        }
+        text += "file 2 code added 1 0 a/b.rs\npackage both (root) (root)\n";
+        let mut window = window(&text, 1);
+        window.harness.run();
+        let count = |window: &Window| {
+            let shapes = window.harness.output().shapes.iter();
+            let tints = shapes.filter(|clipped| {
+                matches!(&clipped.shape, Shape::Rect(its) if its.fill == look::CURRENT_STEP)
+            });
+            tints.count()
+        };
+        // All that is in view.
+        assert_eq!(count(&window), 36);
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        // To the end, where the File of another Step and the root stand.
+        for _ in 0..20 {
+            window.presses(Key::PageDown);
+        }
+        let drawn = window.drawn();
+        let more = drawn.iter().find(|(text, _)| text == "1 more function");
+        assert!(more.is_some(), "{drawn:?}");
+        assert_eq!(count(&window), 34);
+    }
+
+    #[test]
+    fn a_name_that_is_too_long_loses_its_start() {
+        let window = window(&long(), 1);
+        let drawn = window.drawn();
+        for end in ["A", "C", "D", "E", "F,"] {
+            let mut its = drawn
+                .iter()
+                .filter(|(text, _)| text.ends_with(&format!("n{end}")));
+            if end == "C" {
+                // It gives way to the name.
+                assert!(its.next().is_none());
+                continue;
+            }
+            let (text, _) = its.next().unwrap_or_else(|| panic!("{end}: {drawn:?}"));
+            assert!(text.starts_with('…'), "{text}");
+        }
+    }
+
+    #[test]
+    fn what_gives_way_in_a_narrow_pane() {
+        let row = |width: f32, name: &str| {
+            let window = window_of(EVERY_KIND, 2, vec2(width, 400.0));
+            let place = window.row(name).rect();
+            let drawn = window.drawn();
+            let mut its: Vec<_> = drawn
+                .into_iter()
+                .filter(|(_, its)| place.contains(its.center()))
+                .collect();
+            its.sort_by(|(_, a), (_, b)| a.min.x.total_cmp(&b.min.x));
+            its.into_iter().map(|(text, _)| text).collect::<Vec<_>>()
+        };
+        let moved = "file src/b.rs";
+        assert_eq!(
+            row(580.0, moved),
+            ["src/b.rs", "moved from", "crates/old/b.rs", "+2 −1"]
+        );
+        let cut = row(340.0, moved);
+        assert_eq!(cut[..2], ["src/b.rs", "moved from"]);
+        assert!(
+            cut[2].starts_with('…') && cut[2].ends_with("/b.rs"),
+            "{cut:?}"
+        );
+        assert_eq!(row(280.0, moved), ["src/b.rs", "moved", "+2 −1"]);
+        assert_eq!(row(220.0, moved), ["src/b.rs", "+2 −1"]);
+        let package = "package core";
+        let lines = "3 files, +7 −10";
+        assert_eq!(
+            row(580.0, package),
+            ["core", "core-rules", "changed", lines]
+        );
+        assert_eq!(row(300.0, package), ["core", "changed", lines]);
+        assert_eq!(row(240.0, package), ["core", "changed", "+7 −10"]);
+        assert_eq!(row(180.0, package), ["core", "+7 −10"]);
+        // Each goes only after the one before it, and all that is there is whole but for that.
+        let mut before = 4;
+        for width in (150_u16..=400).rev().step_by(5) {
+            let its = row(f32::from(width), package);
+            let has = |text: &str| usize::from(its.iter().any(|its| its.starts_with(text)));
+            assert_eq!(its[0], "core");
+            let kept = [has("core-") + has("…"), has("3 files"), has("changed"), 1];
+            assert!(kept.is_sorted(), "{width}: {its:?}");
+            let count = kept.iter().sum();
+            assert!(count <= before, "{width}: {its:?}");
+            before = count;
+        }
+        assert_eq!(before, 1);
+    }
+
+    /// What is drawn in this row, from the left.
+    fn in_row(window: &Window, name: &str) -> Vec<(String, Rect)> {
+        let place = window.row(name).rect();
+        let drawn = window.drawn().into_iter();
+        let mut its: Vec<_> = drawn
+            .filter(|(_, its)| place.contains(its.center()))
+            .collect();
+        its.sort_by(|(_, a), (_, b)| a.min.x.total_cmp(&b.min.x));
+        its
+    }
+
+    /// Point 5 of D-188 at each width, worked out here from how wide each text is where all have
+    /// room, and compared with what is drawn and where.
+    #[test]
+    fn what_gives_way_does_so_at_the_width_decided() {
+        let text = "package both crates/a-rather-long-name-of-a-package its-other-name\n\
+            file 1 code modified 7 10 crates/a-rather-long-name-of-a-package/x.rs\n\
+            package both crates/core core-rules\n\
+            file 2 code from:crates/old/b.rs 2 1 crates/core/src/b.rs\n\
+            file 2 code from:crates/old/c.rs 2 1 crates/core/src/a-rather-long-name/c.rs\n\
+            package both (root) (root)\n";
+        let (gap, least_of_name, least_of_other, side) = (8.0, 100.0, 40.0, 12.0);
+        for (row, begins) in [
+            ("package a-rather", 56.0),
+            ("package core", 56.0),
+            ("file src/b.rs", 93.0),
+            ("file src/a-rather", 93.0),
+        ] {
+            let mut window = window_of(text, 2, vec2(900.0, 400.0));
+            let whole = in_row(&window, row);
+            let wide = |start: &str| {
+                let its = whole.iter().find(|(text, _)| text.starts_with(start));
+                its.unwrap_or_else(|| panic!("{start}: {whole:?}"))
+                    .1
+                    .width()
+            };
+            let (name, lines) = (&whole[0], &whole[3]);
+            assert!((name.1.min.x - begins).abs() < 0.6, "{row}: {name:?}");
+            // Its font has one width for all.
+            let one = lines.1.width() / lines.0.chars().count() as f32;
+            let is_package = row.starts_with("package");
+            let (word, other) = if is_package {
+                ("changed", &whole[1])
+            } else {
+                ("moved from", &whole[2])
+            };
+            let name_needs = name.1.width().min(least_of_name);
+            let mut seen = std::collections::BTreeSet::new();
+            for width in (170_u16..=680).rev() {
+                let width = f32::from(width);
+                window.harness.set_size(vec2(width, 400.0));
+                window.harness.run();
+                let its = in_row(&window, row);
+                let room = width - side - name.1.min.x;
+
+                let shorter = lines.0.split_once(", ").map_or(&*lines.0, |(_, its)| its);
+                let has_files = room - lines.1.width() - gap - wide(word) - gap >= name_needs;
+                let lines = if has_files { &*lines.0 } else { shorter };
+                let room = room - lines.chars().count() as f32 * one - gap;
+                let for_other =
+                    room - name.1.width() - gap - wide(word) - if is_package { gap } else { 4.0 };
+                let said = |start: &str| its.iter().find(|(text, _)| text == start);
+                let (last, place) = its.last().unwrap();
+                assert_eq!(last, lines, "{row} at {width}: {its:?}");
+                assert!((place.max.x - (width - side)).abs() < 1.0);
+
+                let is_there = its[1..].iter().any(|(text, _)| {
+                    *text == other.0
+                        || text
+                            .strip_prefix('…')
+                            .is_some_and(|end| other.0.ends_with(end))
+                });
+                // A letter more or less is how near a cut comes.
+                let (letter, off) = (10.0, 5.0);
+                if is_there {
+                    assert!(
+                        for_other > least_of_other - off,
+                        "{row} at {width}: {its:?}"
+                    );
+                    let its = its
+                        .iter()
+                        .find(|(text, _)| *text == other.0 || text.starts_with('…'));
+                    let (text, place) = its.unwrap();
+                    assert!(place.width() < for_other + off, "{row} at {width}: {text}");
+                    let is_whole = *text == other.0;
+                    let is_near = place.width() > for_other - letter - off;
+                    assert!(is_whole || is_near, "{row} at {width}: {text}");
+                    assert!(is_whole || place.width() >= least_of_other);
+                } else {
+                    let is_short = for_other < least_of_other + letter + off;
+                    assert!(
+                        is_short || (is_package && !has_files),
+                        "{row} at {width}: {its:?}"
+                    );
+                }
+                let word = if is_there || is_package {
+                    word
+                } else {
+                    "moved"
+                };
+                let wide_word = if word == "moved" {
+                    window_word(&its)
+                } else {
+                    Some(wide(word))
+                };
+                let has_word = said(word).is_some();
+                if let Some(wide_word) = wide_word {
+                    assert_eq!(
+                        has_word,
+                        room - wide_word - gap >= name_needs,
+                        "{row} at {width}: {its:?}"
+                    );
+                }
+                let for_name = room
+                    - if has_word {
+                        wide_word.unwrap() + gap
+                    } else {
+                        0.0
+                    };
+                let (text, place) = &its[0];
+                assert!((place.min.x - name.1.min.x).abs() < 0.6);
+                let is_whole = *text == name.0;
+                // A point over, it stays whole.
+                if (name.1.width() - for_name).abs() > 1.5 {
+                    assert_eq!(
+                        is_whole,
+                        name.1.width() < for_name,
+                        "{row} at {width}: {its:?}"
+                    );
+                }
+                if !is_whole {
+                    assert!(text.starts_with('…'));
+                    assert!(
+                        place.width() <= for_name + 1.5 && place.width() > for_name - 14.0,
+                        "{row} at {width}: {its:?}"
+                    );
+                }
+                for pair in its[..its.len() - 1].windows(2) {
+                    let between = pair[1].1.min.x - pair[0].1.max.x;
+                    let expected = if pair[0].0 == "moved from" { 4.0 } else { gap };
+                    assert!(
+                        (between - expected).abs() < 1.0,
+                        "{row} at {width}: {its:?}"
+                    );
+                }
+                seen.insert((is_there, has_files, has_word, is_whole));
+            }
+            assert!(seen.len() >= 4, "{row}: {seen:?}");
+        }
+    }
+
+    /// How wide `moved` is, if it stands there.
+    fn window_word(its: &[(String, Rect)]) -> Option<f32> {
+        let its = its[1..].iter().find(|(text, _)| text == "moved");
+        its.map(|(_, place)| place.width())
+    }
+
+    #[test]
+    fn in_a_pane_of_another_width_or_on_another_screen_the_rows_fit_anew() {
+        // So high that nothing scrolls.
+        let size = vec2(360.0, 900.0);
+        let mut window = window_of(EVERY_KIND, 2, vec2(580.0, 900.0));
+        window.harness.set_size(size);
+        window.harness.run();
+        assert_eq!(window.drawn(), window_of(EVERY_KIND, 2, size).drawn());
+
+        let mut there = window_of(EVERY_KIND, 2, size);
+        there.harness.set_pixels_per_point(1.3);
+        there.harness.run();
+        // Made while the screen was that already.
+        let mut anew = window_of(EVERY_KIND, 1, size);
+        anew.harness.set_pixels_per_point(1.3);
+        anew.harness.run();
+        anew.goes_to(2);
+        assert_ne!(there.drawn(), window.drawn());
+        assert_eq!(there.drawn(), anew.drawn());
+
+        // Another screen alone, with a room as wide as before. Letters are a little wider or
+        // narrower there, which in 200 tells whether `first` is whole.
+        let of_step = |number| {
+            let mut window = window_of(EVERY_KIND, number, vec2(400.0, 900.0));
+            window.harness.state_mut().width = Some(200.0);
+            window.harness.run();
+            let before = window.drawn();
+            // Nothing goes beyond its room, though the window does.
+            let beyond = before.iter().find(|(_, place)| place.max.x > 200.0);
+            assert_eq!(beyond, None);
+            window.harness.set_pixels_per_point(1.3);
+            window.harness.run();
+            (window, before)
+        };
+        let (there, before) = of_step(2);
+        let (mut anew, _) = of_step(1);
+        anew.goes_to(2);
+        assert_ne!(there.drawn(), before);
+        assert_eq!(there.drawn(), anew.drawn());
+    }
+
+    /// Also if it is only the number of Files.
+    #[test]
+    fn whatever_has_gone_is_there_at_the_pointer() {
+        let mut window = window_of(EVERY_KIND, 2, vec2(240.0, 400.0));
+        let at = window.row("package tools").rect().center();
+        assert!(window.drawn().iter().any(|(text, _)| text == "+1 −1"));
+        window.harness.hover_at(at);
+        window.harness.run_steps(60);
+        let drawn = window.drawn();
+        let whole = "tools\nchanged, 1 file";
+        assert!(drawn.iter().any(|(text, _)| text == whole), "{drawn:?}");
+    }
+
+    /// `a, b` is two Packages, and one whose name has a comma is one (D-188).
+    #[test]
+    fn a_comma_in_a_name_that_was_not_touched_stands_as_its_number() {
+        let mut its = touched("other a/x x\nother a/y y\npackage both (root) (root)\n");
+        its.folders[0].others[0].folder = "core, git".to_owned();
+        let mut window = window(EVERY_KIND, 1);
+        window.harness.state_mut().list = List::new(Arc::new(its), step(1));
+        window.harness.run();
+        let drawn = window.drawn();
+        let line = drawn.iter().find(|(text, _)| text.contains("core"));
+        assert_eq!(line.unwrap().0, "Not touched:core[U+002C] git,y");
+    }
+
+    #[test]
+    fn no_name_of_what_was_not_touched_is_broken() {
+        let names: Vec<_> = (0..40).map(|at| format!("package-{at}")).collect();
+        let others: String = names
+            .iter()
+            .map(|name| format!("other a/{name} {name}\n"))
+            .collect();
+        let text = format!("{others}package both (root) (root)\nfile 1 code added 1 0 a.rs\n");
+        for width in [200.0, 300.0, 580.0] {
+            let window = window_of(&text, 1, vec2(width, 1_200.0));
+            let node = window.harness.get_by(|node| {
+                node.value()
+                    .is_some_and(|value| value.starts_with("Not touched"))
+            });
+            let place = node.rect();
+            let mut lines: Vec<_> = window
+                .drawn()
+                .into_iter()
+                .filter(|(_, its)| place.contains(its.center()))
+                .collect();
+            lines.sort_by(|(_, a), (_, b)| a.min.y.total_cmp(&b.min.y));
+            assert_eq!(place.height(), lines.len() as f32 * HIGH);
+            assert!(lines.len() > 1);
+            let all: Vec<_> = lines.iter().map(|(text, _)| text.as_str()).collect();
+            // egui has the blank before a piece as room and not as a letter.
+            let all = all.concat().replace("Not touched:", "");
+            assert_eq!(all, names.join(","));
+            for (line, _) in &lines[..lines.len() - 1] {
+                let is_whole = line.ends_with(',') || line == "Not touched:";
+                assert!(is_whole, "{line}");
+            }
+        }
+    }
+
+    /// What is only text, at each width: it ends before the edge, and nothing that has room is left
+    /// out or put on another line.
+    #[test]
+    fn text_takes_the_room_there_is() {
+        let folder = "edge/packages/for/the/workers";
+        let long = "a-name-that-is-longer-than-a-narrow-pane-is-wide";
+        let names = [
+            "a",
+            "counterpoint",
+            "more-of-them",
+            "one",
+            "another",
+            long,
+            "motif",
+            "x",
+        ];
+        let mut text = names
+            .map(|name| format!("other {folder}/{name} {name}\n"))
+            .concat();
+        text += "package both (root) (root)\n";
+        let mut window = window_of(&text, 1, vec2(900.0, 700.0));
+        let wide = |font: egui::FontId, c: char| {
+            let context = &window.harness.ctx;
+            context.fonts_mut(|fonts| fonts.glyph_width(&font, c))
+        };
+        let words = look::text(12.5);
+        let (blank, comma) = (wide(words.clone(), ' '), wide(words, ','));
+        let one = wide(look::code(12.0), 'a');
+        let length = |name: &str| name.chars().count() as f32 * one;
+        for width in 170_u16..=620 {
+            let width = f32::from(width);
+            window.harness.set_size(vec2(width, 700.0));
+            window.harness.run();
+            let mut drawn = window.drawn();
+            drawn.sort_by(|(_, a), (_, b)| a.min.y.total_cmp(&b.min.y));
+            let (heading, place) = &drawn[0];
+            assert!((place.min.x - 12.0).abs() < 0.6, "{width}: {heading}");
+            let room = width - 24.0;
+            if length(folder) < room - 1.0 {
+                assert_eq!(heading, folder);
+            } else if length(folder) > room + 1.0 {
+                let is_near = place.width() <= room + 1.0 && place.width() > room - one - 1.0;
+                assert!(is_near, "{width}: {heading} {place}");
+            }
+
+            // The line of names, one step in and beside where the pictures are. egui gives a line up
+            // to a point more than its letters have, and 4 are kept free for that.
+            let edge = width - 12.0;
+            let end = drawn.iter().position(|(text, _)| text == "(root)").unwrap();
+            let mut left = names.iter().peekable();
+            for (at, (line, place)) in drawn[1..end].iter().enumerate() {
+                assert!((place.min.x - 56.0).abs() < 0.6, "{width}: {line}");
+                let line = line.strip_prefix("Not touched:").unwrap_or(line);
+                let its: Vec<_> = line.split(',').filter(|name| !name.is_empty()).collect();
+                for name in &its {
+                    let expected = left.next().unwrap();
+                    let is_cut = its.len() == 1 && name.starts_with('…');
+                    assert!(is_cut || name == expected, "{width}: {drawn:?}");
+                    if is_cut {
+                        assert!(expected.ends_with(name.trim_start_matches('…')));
+                        let is_near = place.max.x > edge - one - 1.5;
+                        assert!(is_near, "{width}: {line} {place}");
+                    }
+                }
+                let is_whole = !line.starts_with('…');
+                let most = if its.len() > 1 {
+                    edge - 3.0
+                } else {
+                    edge + 1.0
+                };
+                assert!(place.max.x <= most, "{width}: {line} {place}");
+                if let Some(next) = left.peek().copied() {
+                    assert!(
+                        line.ends_with(',') || (at == 0 && its.is_empty()),
+                        "{width}: {line}"
+                    );
+                    let is_last = left.len() == 1;
+                    let after = if is_last { 0.0 } else { comma };
+                    // The first of a line is counted with a blank before it, too.
+                    let with_next = place.max.x + 2.0 * blank + length(next) + after;
+                    assert!(
+                        !is_whole || with_next > edge - 4.0 - 1.5,
+                        "{width}: {drawn:?}"
+                    );
+                } else {
+                    assert!(!line.ends_with(','), "{width}: {line}");
+                }
+            }
+            assert!(left.next().is_none(), "{width}: {drawn:?}");
+        }
+    }
+
+    #[test]
+    fn what_counts_functions_ends_before_the_edge() {
+        let mut text = "package both a/a a\nfile 1 code added 501 0 a/a/a.rs\n".to_owned();
+        for at in 0..501 {
+            text += &format!("function Added 1 0 f{at}\n");
+        }
+        text += "package both (root) (root)\n";
+        let mut window = window_of(&text, 1, vec2(400.0, 700.0));
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        for _ in 0..20 {
+            window.presses(Key::PageDown);
+        }
+        let whole = window.place_of("1 more function").width();
+        for width in 170_u16..=300 {
+            let width = f32::from(width);
+            window.harness.set_size(vec2(width, 700.0));
+            window.harness.run();
+            let drawn = window.drawn();
+            let (text, place) = drawn
+                .iter()
+                .find(|(text, _)| text.starts_with("1 more"))
+                .unwrap_or_else(|| panic!("{width}: {drawn:?}"));
+            // Three steps in, beside where the pictures are.
+            assert!((place.min.x - 88.0).abs() < 0.6, "{width}: {place}");
+            let room = width - 12.0 - 88.0;
+            assert!(
+                place.width() <= room.min(whole) + 1.0,
+                "{width}: {text} {place}"
+            );
+            let is_near = place.width() > room - 12.0;
+            assert!(
+                is_near || place.width() > whole - 1.0,
+                "{width}: {text} {place}"
+            );
+        }
+    }
+
+    /// To its right a click is on the File, which asks for its lines.
+    #[test]
+    fn the_arrow_ends_a_little_beside_itself() {
+        let of_root = "package both (root) (root)\nfile 2 code added 1 0 src/a.rs\n\
+            function Added 1 0 first\n";
+        for (text, depth, id) in [(of_root, 1.0, "src/a.rs"), (EVERY_KIND, 2.0, A)] {
+            let mut window = window(text, 2);
+            let row = window.row("file src/a.rs").rect();
+            // The edge, a step for each it stands in, the arrow, and as much as a hand is off.
+            let end = 12.0 + 16.0 * depth + 8.0 + 4.0;
+            let right = window.clicks_at(pos2(end + 1.0, row.center().y));
+            assert_eq!(right, opened(file(id)));
+            assert_eq!(window.is_open("file src/a.rs"), Some(true));
+            assert_eq!(window.clicks_at(pos2(end - 1.0, row.center().y)), []);
+            assert_eq!(window.is_open("file src/a.rs"), Some(false));
+        }
+    }
+
+    #[test]
+    fn every_kind_of_row_matches_the_stored_image() {
+        let mut window = window_of(EVERY_KIND, 4, vec2(580.0, 420.0));
+        for row in ["package (root)", "Code, in step 2"] {
+            window.clicks(row);
+        }
+        window.clicks_the_arrow("file src/b.rs", 3);
+        window.clicks("function told");
+        window.marks(Some(&led_to(function(TEST, "tries"), TEST)));
+        window.harness.input_mut().events.push(Event::PointerGone);
+        window.harness.run();
+        let drawn = window.picture();
+        assert_matches_stored(&drawn, window.is_the_gates_driver, "list");
+    }
+
+    /// With a button in a row, a folder and names that are cut, and the line that counts Functions.
+    #[test]
+    fn a_narrow_pane_at_its_end_matches_the_stored_image() {
+        let mut text = "package both edge/packages/for/the/workers/a a\n\
+            file 1 code modified 1 0 edge/packages/for/the/workers/a/a.rs\n"
+            .to_owned();
+        for at in 0..501 {
+            text += &format!("function Body 1 0 f{at}\n");
+        }
+        text += "file 2 tests added 1 0 edge/packages/for/the/workers/a/tests/it_goes_there.rs\n\
+            package both edge/packages/for/the/workers-of-others/b counterpoint\n\
+            file 3 code from:b/old.rs 1 0 edge/packages/for/the/workers-of-others/b/new.rs\n\
+            other edge/packages/for/the/workers-of-others/one one\n\
+            other edge/packages/for/the/workers-of-others/another-of-them another-of-them\n\
+            other edge/packages/for/the/workers-of-others/two two\n\
+            package both (root) (root)\n";
+        let mut window = window_of(&text, 1, vec2(260.0, 300.0));
+        window.focuses();
+        window.presses(Key::ArrowDown);
+        for _ in 0..80 {
+            window.presses(Key::PageDown);
+        }
+        for row in ["Tests, in step 2", "file tests/it"] {
+            window.clicks(row);
+        }
+        for row in ["package b", "Code, in step 3"] {
+            window.clicks(row);
+        }
+        window.clicks("file tests/it");
+        window.harness.input_mut().events.push(Event::PointerGone);
+        window.harness.run();
+        let drawn = window.picture();
+        assert_matches_stored(&drawn, window.is_the_gates_driver, "narrow");
+    }
+}
+
+/// Compares every pixel with the stored image, like the tests of the panes do. What was drawn is
+/// left in the folder for that, since the gate can't write into the checkout.
+fn assert_matches_stored(drawn: &RgbaImage, is_the_gates_driver: bool, name: &str) {
+    let left = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("touched-{name}.png"));
+    drawn.save(&left).unwrap();
+    if !is_the_gates_driver {
+        assert!(
+            std::env::var_os("ORRERY_IN_GATE").is_none(),
+            "the gate has another driver, so {name} can't be compared"
+        );
+        println!("{name}: not compared, since this is not the gate's driver");
+        return;
+    }
+    let stored: PathBuf = Path::new("tests/snapshots/touched").join(format!("{name}.png"));
+    let stored = image::open(&stored)
+        .expect("there is a stored image")
+        .to_rgba8();
+    assert_eq!(drawn.dimensions(), stored.dimensions(), "{name}");
+    let pairs = drawn.pixels().zip(stored.pixels());
+    let off = pairs.filter(|(a, b)| a != b).count();
+    assert_eq!(off, 0, "{name}: pixels differ. Drawn: {}", left.display());
+}
