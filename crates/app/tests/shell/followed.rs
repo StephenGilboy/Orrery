@@ -18,9 +18,9 @@ use service::api::{Command, PullRequestState, StepNumber};
 
 use super::answers::{CALLS, pull_request_565};
 use super::changes::after;
-use super::inside::{CALL, ROUTED, function as function_id};
+use super::inside::function as function_id;
 use super::insides::generated_lines;
-use super::open::{on_the_map, state_565};
+use super::open::{state_565, with};
 use super::tree::{PUBLISHING, function};
 use super::window::{PaneAsk, WINDOW};
 use super::*;
@@ -108,6 +108,13 @@ impl Window {
         self.wait();
     }
 
+    /// The same for `claims_for_routed` of #565, which is `publishing` inside.
+    pub fn read_publishing(&mut self) {
+        let of = state_565().id().clone();
+        let read = ReadInside::of(function_id("claims_for_routed"), Arc::new(whole()));
+        self.read(&of, "claims_for_routed", read);
+    }
+
     /// The texts on the first lit rows beside the map.
     pub fn lit_texts(&self) -> Vec<String> {
         let mut shapes = self.shapes().into_iter();
@@ -181,7 +188,7 @@ impl Window {
 }
 
 /// #565 in the window, in the Function `claims_for_routed`, which is `publishing` inside.
-fn there() -> (Window, PullRequestId) {
+pub fn there() -> (Window, PullRequestId) {
     there_with(whole(), true)
 }
 
@@ -208,15 +215,9 @@ pub fn there_beside(
     code: impl FnOnce(&PullRequestId) -> Option<Sides<FunctionSource>>,
 ) -> (Window, PullRequestId) {
     let of = state.id().clone();
-    let mut window = on_the_map(state);
+    let mut window = with(state);
     window.serve_diff();
-    for thing in [
-        "library Counterpoint",
-        "calls.rs",
-        &format!("function {name}"),
-    ] {
-        window.go_into(thing);
-    }
+    window.open_map(name);
     window.asked();
     let read = ReadInside::of(function_id(name), Arc::new(opened));
     let read = match code(&of) {
@@ -294,13 +295,10 @@ fn nothing_covers_anything_in_a_large_window_or_a_small_one() {
             let state = state_565();
             let asked = window.open_row(super::opening::ROW_128);
             window.pull_request(asked, Ok(state.clone()));
-            window.click("Map");
             (window, state.id().clone())
         };
         window.serve_diff();
-        for thing in ["library Counterpoint", "calls.rs", ROUTED] {
-            window.go_into(thing);
-        }
+        window.open_map("claims_for_routed");
         window.asked();
         let read = ReadInside::of(function_id("claims_for_routed"), Arc::new(whole()));
         window.read(
@@ -639,22 +637,17 @@ fn what_ends_it_brings_the_diff_back_as_it_was() {
             window.tab_to("Map");
             window.press(egui::Key::Escape);
         }),
-        ("by the way", |window| window.click("calls.rs")),
+        ("to the list", |window| window.click("What was touched")),
         ("the Step you are in", |window| {
             let row = window.rows().swap_remove(0);
             window.click_row(&row);
         }),
     ];
     for (name, end) in ends {
-        // A way out leads the diff too, as it does without a value.
-        let (mut window, _) = there();
-        if name.contains("of the Function") || name == "by the way" {
-            end(&mut window);
-            window.wait();
-        }
-        let rows = window.rows_at_the_top(12);
+        let is_out = name == "out of the Function" || name == "to the list";
         let (mut window, _) = there();
         window.panes_asked();
+        let rows = window.rows_at_the_top(12);
         let unfollowed = window.fills();
         window.walks(FOLLOW);
         assert!(window.is_followed());
@@ -663,11 +656,16 @@ fn what_ends_it_brings_the_diff_back_as_it_was() {
         end(&mut window);
         window.wait();
         assert!(!window.is_followed(), "{name}");
+        assert_eq!(window.rows_at_the_top(12), rows, "{name}");
+        assert_eq!(window.has(Role::Tree, super::open::LIST), is_out);
+        if is_out {
+            window.open_map("claims_for_routed");
+            assert!(!window.is_followed(), "{name}");
+        }
         let mut left = &window.fills() & &faint;
         // The step you were at is still selected.
         left.remove(&egui::Color32::WHITE.to_array());
         assert!(left.is_empty(), "{name}: {left:?}");
-        assert_eq!(window.rows_at_the_top(12), rows, "{name}");
         // The walk asked for nothing.
         let asked = window.panes_asked();
         assert!(
@@ -677,7 +675,7 @@ fn what_ends_it_brings_the_diff_back_as_it_was() {
     }
 }
 
-/// The list has no value to follow. The map stays in the Function, so you can begin again.
+/// The list has no value to follow. Its map opens anew, so you can begin again.
 #[test]
 fn going_to_the_list_ends_it() {
     let (mut window, _) = there();
@@ -688,8 +686,7 @@ fn going_to_the_list_ends_it() {
     assert!(!window.has(Role::ListBox, "Map"));
     assert!(!window.is_followed());
     assert_eq!(window.rows_at_the_top(12), rows);
-    window.click("Map");
-    window.wait();
+    window.open_map("claims_for_routed");
     assert!(!window.is_followed());
     window.walks(FOLLOW);
     assert!(window.is_followed() && window.draws("1 of 13"));
@@ -749,14 +746,12 @@ fn another_function_ends_it_and_so_does_the_description() {
     window.wait();
     assert!(!window.is_followed());
     let (mut window, _) = followed();
-    window.tab_to("Map");
-    window.press(egui::Key::Escape);
-    window.wait();
-    window.go_into(CALL);
+    window.click("What was touched");
+    window.open_map("claims_for_call");
     assert!(!window.is_followed());
     // Back in there it begins anew.
     window.press(egui::Key::Escape);
-    window.go_into(ROUTED);
+    window.open_map("claims_for_routed");
     assert!(!window.is_followed());
     assert_eq!(window.part_named(FOLLOW).len(), 1);
 }

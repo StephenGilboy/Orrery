@@ -157,6 +157,22 @@ impl Row {
             Self::More { words, .. } => words.clone(),
         }
     }
+
+    /// The names in it, whole, for when they don't fit in it.
+    pub(super) fn whole(&self, touched: &Touched) -> Vec<String> {
+        match self {
+            Self::Heading(path) => vec![path.clone()],
+            Self::Thing(thing) => words::whole(thing),
+            Self::Others { folder, .. } => {
+                let (names, more) = others(touched, *folder);
+                let names: Vec<_> = names.map(words::without_comma).collect();
+                let all = [Some(names.join(", ")), more].into_iter().flatten();
+                let all = all.collect::<Vec<_>>().join(" ");
+                vec![format!("{}{all}", words::OTHERS)]
+            }
+            Self::More { words, .. } => vec![words.clone()],
+        }
+    }
 }
 
 /// The names of the Packages in this folder that weren't touched, and how many more there are, in

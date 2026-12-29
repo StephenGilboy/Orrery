@@ -29,7 +29,6 @@ pub(super) const WHAT_TO_TYPE: &str =
 pub(super) const TOUCHED: &str = "What this pull request touched";
 
 /// The button that puts the map in the place of the list, and the one back.
-pub(super) const MAP: &str = "Map";
 pub(super) const LIST: &str = "What was touched";
 
 /// Until the Commits are there.

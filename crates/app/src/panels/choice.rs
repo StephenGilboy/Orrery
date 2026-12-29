@@ -47,6 +47,14 @@ pub(super) enum Part {
     Change(BlockId),
 }
 
+impl Part {
+    pub(super) fn id(&self) -> &BlockId {
+        match self {
+            Self::File(id) | Self::Change(id) => id,
+        }
+    }
+}
+
 impl Choice {
     /// Everything in the Step that the Marker is on, all of it open.
     pub(super) fn all_of(state: &PullRequestState) -> Self {

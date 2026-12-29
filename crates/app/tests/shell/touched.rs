@@ -1,14 +1,13 @@
-//! The list of what was touched in the window (D-181, D-188): it and the diff lead to each other,
-//! and the map is one button away.
+//! The list of what was touched in the window (D-181, D-188): it and the diff lead to each other.
 
+use egui::Key;
 use egui::accesskit::Role;
-use egui::{Key, Rect};
 use service::api::commands::CommandError;
 use service::api::{Command, PullRequestState};
 
 use super::answers::{CALLS, Making};
 use super::changes::{after, step};
-use super::open::{LIST, on_the_map, with};
+use super::open::{LIST, with};
 use super::opening::PICK;
 use super::together::{ADDED, CALL, EDITED, ROUTED, ROUTED_LINE, TESTS, with_tests};
 use super::window::{PaneAsk, Window};
@@ -20,8 +19,6 @@ const CALLS_ROW: &str = "file src/calls.rs, changed, +10 −14, in this step";
 const TESTS_ROW: &str = "file tests/calls_behaviour.rs, changed, +34 −1, in step 2";
 const OTHERS: &str = "Tests, in step 2";
 const PACKAGE: &str = "package counterpoint, changed";
-const MAP: &str = "Map";
-const BACK: &str = "What was touched";
 const GO: &str = "Go to step 2";
 
 /// #565 with the changes of its tests, in its first Step, with the diff of that.
@@ -45,12 +42,6 @@ fn move_to(number: u32) -> Command {
     Command::MoveMarker(step(number))
 }
 
-fn is_map(window: &Window) -> bool {
-    let [list, map] = [window.has(Role::Tree, LIST), window.has(Role::ListBox, MAP)];
-    assert_ne!(list, map);
-    map
-}
-
 fn starts(row: Option<String>, start: &str) {
     assert!(
         row.as_ref().is_some_and(|row| row.starts_with(start)),
@@ -64,7 +55,6 @@ mod where_it_stands {
     #[test]
     fn it_is_there_when_a_pull_request_opens_with_every_package() {
         let (_, _, mut window) = opened();
-        assert!(!is_map(&window));
         assert!(window.tells(LIST));
         assert!(!window.is_dimmed(LIST));
         // Room for the 34 rows that a Step of #538 has, each 22 high, below the title (D-181).
@@ -78,98 +68,33 @@ mod where_it_stands {
         window.assert_matches_stored("window");
     }
 
+    /// In windows of each width, also in one far below the smallest that there can be.
     #[test]
-    fn a_button_puts_the_map_there_and_another_the_list_and_each_has_the_focus() {
-        let (_, _, mut window) = opened();
-        window.click(MAP);
-        assert!(is_map(&window));
-        assert_eq!(window.focused().as_deref(), Some(MAP));
-        window.go_into("library Counterpoint");
-        window.click(BACK);
-        assert!(!is_map(&window));
-        assert_eq!(window.focused().as_deref(), Some(LIST));
-        // The map is where you left it, and the other way round.
-        window.press_touched(OTHERS);
-        window.click(MAP);
-        assert_eq!(window.here(), "Counterpoint");
-        window.click(BACK);
-        assert!(window.touched_rows().iter().any(|row| row == TESTS_ROW));
-    }
-
-    /// In windows of each width, the list also in one far below the smallest that there can be.
-    #[test]
-    fn the_title_and_what_stands_beside_the_buttons_keep_clear_of_them() {
+    fn the_title_keeps_to_its_pane() {
         let (_, _, mut window) = opened();
         let whole = window.place_of(LIST).width();
         let mut cut = 0;
         for width in (300_u16..=1440).step_by(6) {
             window.resize([f32::from(width), 600.0]);
             let list = window.part(Role::Tree, LIST);
-            let button = window.button(MAP).rect();
             let title = window.place_of(LIST);
-            assert_eq!(button.right(), list.right() - 8.0, "{width}");
             assert_eq!(title.left(), list.left() + 12.0, "{width}");
-            assert!((title.center().y - button.center().y).abs() < 1.0);
-            let room = button.left() - 12.0 - title.left();
-            assert!(title.width() <= room, "{width}: {title:?} {button:?}");
+            let room = list.right() - 12.0 - title.left();
+            assert!(title.width() <= room, "{width}: {title:?}");
             assert_eq!(window.is_cut(LIST), whole > room, "{width}");
             cut += usize::from(whole > room);
-            let heard = window.part(Role::Label, LIST);
-            assert_eq!(heard.right(), button.left() - 8.0, "{width}");
         }
-        assert!(cut > 10, "{cut}");
-        window.click(MAP);
-        for width in (820_u16..=1440).step_by(6) {
-            window.resize([f32::from(width), 600.0]);
-            let map = window.part(Role::ListBox, MAP);
-            let button = window.button(BACK).rect();
-            assert_eq!(button.left(), map.left() + 8.0, "{width}");
-            // What can be seen of the way, above the map and in its pane.
-            let above = Rect::from_x_y_ranges(map.x_range(), button.y_range());
-            let row = window.drawn().into_iter();
-            let row = row.filter(|(text, ..)| text != BACK);
-            let row = row.map(|(_, at, seen)| at.intersect(seen).intersect(above));
-            let left = row.filter(|at| at.is_positive()).map(|at| at.left());
-            let left = left.reduce(f32::min).unwrap();
-            assert_eq!(left, button.right() + 13.0, "{width}");
-        }
+        assert!(cut > 5, "{cut}");
     }
 
     #[test]
-    fn they_are_reached_and_pressed_with_keys() {
-        let (_, _, mut window) = opened();
-        window.tab_to("Understood");
-        window.press(Key::Tab);
-        assert_eq!(window.focused().as_deref(), Some(MAP));
-        window.press(Key::Tab);
-        assert_eq!(window.focused().as_deref(), Some(LIST));
-        window.press(Key::Tab);
-        assert_eq!(window.focused().as_deref(), Some("Diff of Step 1 of 3"));
-        window.tab_to(MAP);
-        window.press(Key::Enter);
-        assert!(is_map(&window));
-        window.tab_to(BACK);
-        window.press(Key::Space);
-        assert!(!is_map(&window));
-    }
-
-    #[test]
-    fn it_or_the_map_stays_when_the_marker_moves_and_follows_it() {
-        for is_on_map in [false, true] {
-            let (_, state, mut window) = opened();
-            if is_on_map {
-                window.click(MAP);
-            }
-            window.answer(|shell, _| shell.update(after(&state, move_to(2))));
-            assert_eq!(is_map(&window), is_on_map);
-            if is_on_map {
-                window.click(BACK);
-            }
-            let rows = window.touched_rows();
-            let its = TESTS_ROW.replace("in step 2", "in this step");
-            assert!(rows.contains(&its), "{rows:?}");
-            assert!(!rows.iter().any(|row| row == CALLS_ROW));
-        }
+    fn it_follows_the_marker() {
+        let (_, state, mut window) = opened();
+        window.answer(|shell, _| shell.update(after(&state, move_to(2))));
+        let rows = window.touched_rows();
+        let its = TESTS_ROW.replace("in step 2", "in this step");
+        assert!(rows.contains(&its), "{rows:?}");
+        assert!(!rows.iter().any(|row| row == CALLS_ROW));
     }
 
     #[test]
@@ -206,61 +131,6 @@ mod to_the_diff {
         window.press(Key::Enter);
         assert_eq!(window.at_the_top(), CALLS);
         starts(window.touched_marked(), CALLS_ROW);
-    }
-
-    /// The map goes to what the diff was led to since you saw it, once.
-    #[test]
-    fn the_map_goes_there_when_you_go_to_it_and_not_a_second_time() {
-        let (_, _, mut window) = opened();
-        window.press_touched(ROUTED_ROW);
-        window.click(MAP);
-        assert_eq!(window.here(), "claims_for_routed");
-        assert_eq!(window.marked(), [ROUTED]);
-        // Dragged, it stays there, though the diff is still at that Function (D-158).
-        let before = window.written_on_map();
-        let middle = window.part(Role::ListBox, MAP).center();
-        window.drag(middle, middle + egui::vec2(60.0, 40.0));
-        assert_eq!(window.marked(), [ROUTED]);
-        let dragged = window.written_on_map();
-        assert_ne!(dragged, before);
-        window.click(BACK);
-        window.click(MAP);
-        assert_eq!(window.written_on_map(), dragged);
-        // And so it does where you go to on the map.
-        window.press(Key::Num0);
-        let home = window.here();
-        window.click(BACK);
-        window.click(MAP);
-        assert_eq!(window.here(), home);
-    }
-
-    #[test]
-    fn on_the_way_back_the_row_of_what_the_map_led_to_is_selected() {
-        let mut window = on_the_map(&with_tests().state());
-        window.serve_diff_of(&with_tests());
-        window.go_into("library Counterpoint");
-        window.go_into("calls.rs");
-        window.go_into("claims_for_routed");
-        window.click(BACK);
-        starts(window.touched_selected(), ROUTED_ROW);
-        starts(window.touched_marked(), ROUTED_ROW);
-    }
-
-    /// It led the diff there itself, so it needn't go there again.
-    #[test]
-    fn the_map_stays_where_you_dragged_it_after_it_led_the_diff() {
-        let (_, _, mut window) = opened();
-        window.click(MAP);
-        for thing in ["library Counterpoint", "calls.rs", "claims_for_routed"] {
-            window.go_into(thing);
-        }
-        let middle = window.part(Role::ListBox, MAP).center();
-        window.drag(middle, middle + egui::vec2(60.0, 40.0));
-        let dragged = window.written_on_map();
-        starts(window.marked().into_iter().next(), ROUTED);
-        window.click(BACK);
-        window.click(MAP);
-        assert_eq!(window.written_on_map(), dragged);
     }
 }
 
@@ -550,14 +420,28 @@ mod both_ways {
                         assert_eq!(window.touched_selected(), Some(its.clone()), "{why}");
                         led_to = Some(name(&its).to_owned());
                     }
+                    // To a map from the diff and back, which leads the diff nowhere (D-199).
                     2 => {
-                        window.click(MAP);
-                        assert!(is_map(&window), "{why}");
-                        window.click(BACK);
-                        // The way back leads to the row of what the diff was led to.
-                        let expected = led_to.clone().or(selected.map(|row| name(&row).to_owned()));
-                        let now = window.touched_selected();
-                        assert_eq!(now.as_deref().map(name), expected.as_deref(), "{why}");
+                        let its = window.names(Role::Button).into_iter();
+                        let its = its.filter_map(|name| {
+                            Some(name.strip_prefix("Open the map of ")?.to_owned())
+                        });
+                        let its: Vec<_> = its.collect();
+                        if let Some(function) = its.get(chance / 11 % its.len().max(1)) {
+                            let before = (window.marked(), window.at_the_top());
+                            window.press_map_button(function);
+                            assert_eq!(&window.here(), function, "{why}");
+                            window.press(Key::Escape);
+                            assert_eq!((window.marked(), window.at_the_top()), before, "{why}");
+                            let now = window.touched_selected().unwrap();
+                            let is_of_a_test = function.starts_with("given_");
+                            let expected = if is_of_a_test {
+                                "file tests/calls_behaviour.rs".to_owned()
+                            } else {
+                                format!("function {function}")
+                            };
+                            assert_eq!(name(&now), expected, "{why}");
+                        }
                     }
                     3 => {
                         let mut buttons = window.buttons().into_iter();

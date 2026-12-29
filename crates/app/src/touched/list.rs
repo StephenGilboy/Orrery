@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use egui::accesskit::{Action, Role};
-use egui::{Event, Id, Key as Pressable, Rect, Response, Sense, Ui, UiBuilder, WidgetInfo};
+use egui::{
+    EventFilter, Id, Key as Pressable, Rect, Response, Sense, Tooltip, Ui, UiBuilder, WidgetInfo,
+};
 use service::steps::StepNumber;
 use service::touched::{BlockId, Touched};
 
@@ -12,7 +14,7 @@ use super::opened::Opened;
 use super::rows::{Key, Row, Rows, Thing, rows, way_to};
 use super::words;
 use crate::look;
-use crate::panels::draw::focus_ring_at;
+use crate::panels::draw::{focus_ring_at, is_typed};
 use crate::panels::keys;
 use crate::panels::scroll::Scroll;
 
@@ -35,6 +37,8 @@ pub struct Pressed {
     pub opened: Option<BlockId>,
     /// The Step of this one is wanted, and its lines.
     pub goes_to: Option<BlockId>,
+    /// The map of this Function is wanted.
+    pub map_of: Option<BlockId>,
 }
 
 /// The list of what one Pull request touched.
@@ -54,10 +58,14 @@ pub struct List {
     /// Whether the selected row is, after that.
     is_selected_due: bool,
     takes_focus: bool,
-    /// The button in the selected row, if it was there in the last frame.
-    button: Option<Id>,
-    /// Whether that had the focus in the last frame.
+    /// The buttons in the selected row that were there in the last frame.
+    buttons: Vec<Id>,
+    /// Whether one of them had the focus in the last frame.
     is_on_button: bool,
+    /// Whether a key selected the row, and the focus stayed since.
+    is_by_key: bool,
+    /// Whether Escape is still down that led here.
+    is_escape_down: bool,
     fonts: Fonts,
     /// How the rows fit, or how those before them did.
     fitted: Option<Fitted>,
@@ -70,6 +78,7 @@ enum Act {
     Press(Key),
     Set(Key, bool),
     GoTo(BlockId),
+    Map(BlockId),
 }
 
 impl List {
@@ -88,8 +97,10 @@ impl List {
             is_step_due: true,
             is_selected_due: false,
             takes_focus: false,
-            button: None,
+            buttons: vec![],
             is_on_button: false,
+            is_by_key: false,
+            is_escape_down: false,
             fonts: Fonts::new(),
             fitted: None,
             are_new: true,
@@ -133,6 +144,27 @@ impl List {
             self.selected = Some(nearest.clone());
             self.is_selected_due = true;
         }
+    }
+
+    /// Selects the row of the Function whose map was there and brings it into view (D-199). What is
+    /// closed around it opens, and nothing else changes. Without a row it is the nearest one.
+    pub fn come_back_to(&mut self, was: &LedTo) {
+        let way = self.way_of(was);
+        for around in way.iter().skip(1).rev() {
+            if self
+                .thing(around)
+                .is_some_and(|it| it.is_open == Some(false))
+            {
+                self.set(around.clone(), true);
+            }
+        }
+        if let Some(nearest) = self.rows.first_of(&way) {
+            self.selected = Some(nearest.clone());
+            self.is_selected_due = true;
+        }
+        self.is_by_key = false;
+        self.is_escape_down = true;
+        self.takes_focus = true;
     }
 
     /// Takes the focus when it is drawn next.
@@ -210,20 +242,22 @@ impl List {
         }
         self.scroll_to_what_is_due(on_rows.height());
         let mut acts = Vec::new();
-        let button = self.show_rows(&mut ui, on_rows, &list, &mut acts);
+        let buttons = self.show_rows(&mut ui, on_rows, &list, &mut acts);
+        self.is_by_key &= acts.is_empty();
         for act in acts {
             self.act(act, &mut pressed);
         }
 
-        let is_gone = |id: &Id| button.is_none() && ui.memory(|memory| memory.has_focus(*id));
-        let is_lost = self.button.as_ref().is_some_and(is_gone);
-        // Who gets to the button by the keys sees what Return would press.
-        let has_focus = button.is_some_and(|id| ui.memory(|memory| memory.has_focus(id)));
+        let focused = ui.memory(|memory| memory.focused());
+        let is_among = |all: &[Id]| focused.is_some_and(|focused| all.contains(&focused));
+        let has_focus = is_among(&buttons);
+        let is_lost = !has_focus && is_among(&self.buttons);
+        // Who gets to a button by the keys sees what Return would press.
         if has_focus && !self.is_on_button {
             self.is_selected_due = true;
         }
         self.is_on_button = has_focus;
-        self.button = button;
+        self.buttons = buttons;
         // Not before the keys were taken, or the one that pressed a button would be one of the
         // list's too.
         if std::mem::take(&mut self.takes_focus) || pane.clicked() || is_lost {
@@ -232,6 +266,9 @@ impl List {
         }
         draw::keys(&ui, id.with("keys"), on_keys);
         focus_ring_at(&ui, &list, on_rows.shrink(3.0));
+        self.is_by_key &= has_focus || ui.memory(|memory| memory.has_focus(id));
+        self.show_whole(&ui, &list);
+        self.holds_escape(&ui, &list);
         pressed
     }
 
@@ -272,7 +309,7 @@ impl List {
         room: Rect,
         list: &Response,
         acts: &mut Vec<Act>,
-    ) -> Option<Id> {
+    ) -> Vec<Id> {
         let Self {
             touched,
             rows,
@@ -283,14 +320,16 @@ impl List {
             fitted,
             ..
         } = self;
-        let fitted = fitted.as_mut()?;
+        let Some(fitted) = fitted.as_mut() else {
+            return vec![];
+        };
         let builder = UiBuilder::new().max_rect(room);
         let mut inside = ui.new_child(builder.accessibility_parent(list.id));
         let area = scroll.area(&mut inside, "touched");
         let output = area.show_viewport(&mut inside, |ui, view| {
             ui.set_height(fitted.height());
             let top = ui.min_rect().min.y;
-            let mut button = None;
+            let mut buttons = vec![];
             for (at, row) in rows.all.iter().enumerate() {
                 let its = fitted.of(at);
                 let place = Rect::from_x_y_ranges(room.x_range(), top + its.min..=top + its.max);
@@ -305,12 +344,17 @@ impl List {
                 }
                 let Row::Thing(thing) = row else {
                     let id = list.id.with(("text", at));
-                    draw::tell_text(ui, id, place, || fitted.told(touched, (at, row)));
+                    let line = draw::tell_text(ui, id, place, || fitted.told(touched, (at, row)));
+                    if fitted.is_cut(at) {
+                        let whole = row.whole(touched);
+                        line.on_hover_ui_at_pointer(|ui| draw::whole(ui, fonts, &whole));
+                    }
                     continue;
                 };
                 let mut response = ui.interact(place, list.id.with(&thing.key), Sense::CLICK);
                 if fitted.is_cut(at) {
-                    response = response.on_hover_ui_at_pointer(|ui| draw::whole(ui, fonts, thing));
+                    let whole = words::whole(thing);
+                    response = response.on_hover_ui_at_pointer(|ui| draw::whole(ui, fonts, &whole));
                 }
                 let both = (list, &response);
                 draw::tell(ui, both, (thing, is_selected), || {
@@ -318,15 +362,29 @@ impl List {
                 });
                 acts.extend(act_on(ui, &response, thing));
                 if is_selected && let Some(step) = thing.elsewhere {
-                    let (id, is_pressed) =
-                        draw::button(ui, list.id.with("go to the step"), place, step);
-                    button = Some(id);
+                    let id = list.id.with("go to the step");
+                    let (id, is_pressed) = draw::button(ui, id, place, (step, &thing.key));
+                    buttons.push(id);
                     if is_pressed && let Key::File(id) | Key::Function(id) = &thing.key {
                         acts.push(Act::GoTo(id.clone()));
                     }
                 }
+                if (is_selected || is_in_view)
+                    && let Key::Function(function) = &thing.key
+                {
+                    // Known by its Function, so that a press never ends on that of another.
+                    let id = response.id.with("map");
+                    let its = (&*thing.name, is_selected);
+                    let (button, is_pressed) = draw::to_map(ui, id, place, its);
+                    if is_selected {
+                        buttons.push(button);
+                    }
+                    if is_pressed {
+                        acts.push(Act::Map(function.clone()));
+                    }
+                }
             }
-            button
+            buttons
         });
         scroll.drawn(&output);
         output.inner
@@ -343,6 +401,10 @@ impl List {
             Act::GoTo(id) => {
                 pressed.goes_to = Some(id);
                 self.takes_focus = true;
+            }
+            Act::Map(id) => {
+                self.selected = Some(Key::Function(id.clone()));
+                pressed.map_of = Some(id);
             }
         }
     }
@@ -369,7 +431,7 @@ impl List {
     }
 
     fn take_keys(&mut self, ui: &Ui, list: Id, height: f32, pressed: &mut Pressed) {
-        let stops: Vec<_> = [Some(list), self.button].into_iter().flatten().collect();
+        let stops: Vec<_> = [list].iter().chain(&self.buttons).copied().collect();
         let is_on_list = ui.memory(|memory| memory.has_focus(list));
         // Two rows of a page are seen again on the next one.
         let page = ((height / HIGH) as usize).saturating_sub(2).max(1);
@@ -381,13 +443,80 @@ impl List {
                 Pressable::PageDown => self.select(page, true),
                 Pressable::ArrowRight => self.go_in(),
                 Pressable::ArrowLeft => self.go_out(),
-                Pressable::Enter if is_on_list && !is_held(ui) => {
+                Pressable::Enter if is_on_list && is_typed(ui, Pressable::Enter) => {
                     if let Some(selected) = self.selected.clone() {
                         self.press(&selected, pressed);
                     }
                 }
-                _ => {}
+                _ => continue,
             }
+            self.is_by_key |= key != Pressable::Enter;
+        }
+        if is_on_list
+            && is_typed(ui, Pressable::M)
+            && let Some(Key::Function(id)) = &self.selected
+        {
+            pressed.map_of = Some(id.clone());
+        }
+    }
+
+    /// Shows all of the selected row beside it while something in it is cut, for who has no pointer
+    /// (FU-0179). A heading can't be selected, so that of a Package is there with it.
+    fn show_whole(&mut self, ui: &Ui, list: &Response) {
+        let Some(at) = self.place().filter(|_| self.is_by_key) else {
+            return;
+        };
+        let (Some(fitted), Some(Row::Thing(thing))) = (&self.fitted, self.rows.all.get(at)) else {
+            return;
+        };
+        let fonts = &mut self.fonts;
+        let is_package = matches!(thing.key, Key::Package(_)) && thing.depth > 0;
+        let above = self.rows.all.iter().take(at).rev();
+        let heading = above.filter(|_| is_package).find_map(|row| match row {
+            Row::Heading(path) => Some(path),
+            _ => None,
+        });
+        let heading =
+            heading.filter(|path| draw::is_heading_cut(ui, fonts, path, list.rect.width()));
+        if heading.is_none() && !fitted.is_cut(at) {
+            return;
+        }
+        let lines: Vec<_> = heading
+            .cloned()
+            .into_iter()
+            .chain(words::whole(thing))
+            .collect();
+        let its = fitted.of(at);
+        let top = list.rect.min.y - self.scroll.at();
+        let row = Rect::from_x_y_ranges(list.rect.x_range(), top + its.min..=top + its.max);
+        // The wheel can take it away, and then there is nothing to stand beside.
+        if !row.intersects(list.rect.shrink(1.0)) {
+            return;
+        }
+        // egui keeps how wide one was by its id, and the next row can need more.
+        let id = list.id.with(("whole", &thing.key));
+        Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), id, row)
+            .show(|ui| draw::whole(ui, fonts, &lines));
+    }
+
+    /// egui takes the focus away at each Escape, also at those of a key that is held. One that led
+    /// here from the map leaves it (D-199). The first of them comes before the filter counts.
+    fn holds_escape(&mut self, ui: &Ui, list: &Response) {
+        self.is_escape_down &= ui.input(|input| input.key_down(Pressable::Escape));
+        if !self.is_escape_down {
+            return;
+        }
+        let focused = ui.memory(|memory| memory.focused());
+        if focused.is_none() {
+            list.request_focus();
+        } else if focused == Some(list.id) {
+            let filter = EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: true,
+                ..EventFilter::default()
+            };
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(list.id, filter));
         }
     }
 
@@ -457,20 +586,4 @@ fn act_on(ui: &Ui, row: &Response, thing: &Thing) -> Option<Act> {
         }
     }
     row.clicked().then(|| Act::Press(thing.key.clone()))
-}
-
-/// Whether Return is down since before this frame.
-fn is_held(ui: &Ui) -> bool {
-    let is_new = |event: &Event| {
-        matches!(
-            event,
-            Event::Key {
-                key: Pressable::Enter,
-                pressed: true,
-                repeat: false,
-                ..
-            }
-        )
-    };
-    !ui.input(|input| input.events.iter().any(is_new))
 }

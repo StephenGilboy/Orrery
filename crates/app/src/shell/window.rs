@@ -1,5 +1,7 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
+use std::collections::BTreeSet;
+
 use egui::accesskit::Role;
 use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::inside::OpenFunctionError;
@@ -13,7 +15,7 @@ use super::following::{Around, BEGIN};
 use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
 use crate::look;
 use crate::panels::draw::{self, Look};
-use crate::panels::{Ask, CommandNumber, DiffAsk, Panes};
+use crate::panels::{Ask, CommandNumber, DiffAsk, Led, Panes};
 use crate::touched::{LedTo, List};
 use crate::zoom::{ReadInside, Zoom};
 
@@ -39,19 +41,17 @@ pub(super) struct Window {
     pub(super) list: List,
     pub(super) map: Zoom,
     around: Around,
-    /// Whether the map has the room of the list.
-    is_map: bool,
-    /// What the diff was led to when the list and the map were last told.
+    /// The Function whose map has the room of the list, with its File.
+    on_map: Option<LedTo>,
+    /// What the diff was led to when the list was last told.
     told: Option<LedTo>,
-    /// Whether the map isn't there yet, since you haven't looked at it since then.
-    is_map_due: bool,
 }
 
 impl Window {
     pub(super) fn new(state: PullRequestState, is_whole_file: bool) -> Self {
         let summary = &state.opened.summary;
         let number = summary.message.number;
-        // Its Repository, which has the System's name, can still be opening.
+        // It has a Function on it once it is seen, so the System needs no name.
         let mut map = Zoom::new(state.opened.world.clone(), "");
         map.go_to(state.walkthrough.marker());
         Self {
@@ -64,9 +64,8 @@ impl Window {
             list: List::new(state.opened.touched.clone(), state.walkthrough.marker()),
             map,
             around: Around::default(),
-            is_map: false,
+            on_map: None,
             told: None,
-            is_map_due: false,
             panes: Panes::new(state).with_whole_file(is_whole_file),
         }
     }
@@ -82,6 +81,7 @@ impl Window {
         self.list.go_to(marker);
         self.panes.update(state);
         if self.tell_led_to()
+            && self.on_map.is_none()
             && let Some(led_to) = &self.told
         {
             // The one that you chose last is selected again, whatever was since (D-117).
@@ -89,7 +89,7 @@ impl Window {
         }
     }
 
-    /// Tells the list and the map what the diff was led to, and gives whether that is another one.
+    /// Tells the list what the diff was led to, and gives whether that is another one.
     fn tell_led_to(&mut self) -> bool {
         let led_to = self.panes.led_to();
         if led_to == self.told.as_ref().map(|told| &told.change) {
@@ -102,27 +102,31 @@ impl Window {
             })
         });
         self.list.mark(self.told.as_ref());
-        self.is_map_due = !self.is_map;
         true
     }
 
-    /// Puts the map in the place of the list, where the diff was last led to, or the list back,
-    /// which ends following.
-    fn switch(&mut self) {
-        self.is_map = !self.is_map;
-        if self.is_map {
-            if std::mem::take(&mut self.is_map_due)
-                && let Some(led_to) = &self.told
-            {
-                self.map.go_into(&led_to.change);
-            }
-            self.map.take_the_focus();
-        } else {
+    /// Puts the map of this Function in the room of the list, or in that of the one that is open
+    /// (D-199). The diff stays where it is.
+    fn open_map(&mut self, function: BlockId) {
+        let Some(file) = self.panes.file_of(&function) else {
+            return;
+        };
+        if !self.map.open_only(&function) {
+            return;
+        }
+        self.around.ends(&mut self.map);
+        self.map.take_the_focus();
+        self.on_map = Some(LedTo {
+            change: function,
+            file,
+        });
+    }
+
+    /// Puts the list back, at the Function whose map was there, which ends following.
+    fn back_to_list(&mut self) {
+        if let Some(was) = self.on_map.take() {
             self.around.ends(&mut self.map);
-            if let Some(led_to) = &self.told {
-                self.list.reveal(led_to);
-            }
-            self.list.take_the_focus();
+            self.list.come_back_to(&was);
         }
     }
 
@@ -231,7 +235,7 @@ pub(super) fn show(
     }
 }
 
-/// Draws the diff and beside it the list or the map, each of which leads to the other.
+/// Draws the diff and beside it the list, or the map of a Function of one of the two.
 fn show_things_and_diff(
     window: &mut Window,
     ui: &mut Ui,
@@ -239,43 +243,49 @@ fn show_things_and_diff(
     diff: Rect,
     ask: &mut dyn AskShell,
 ) {
-    let is_switched = if window.is_map {
-        show_map(window, ui, things, ask)
+    let (map_of, is_left) = if window.on_map.is_some() {
+        (None, show_map(window, ui, things, ask))
     } else {
-        show_list(window, ui, things, ask)
+        (show_list(window, ui, things, ask), false)
     };
-    let next = if window.around.is_followed() {
+    let led = if window.around.is_followed() {
         window.around.show_code(&mut pane(ui, diff, "code"));
-        None
+        Led::default()
     } else {
         window.panes.show_diff(&mut pane(ui, diff, "diff"), ask)
     };
     window.tell_led_to();
-    if let Some(change) = next {
-        // The next frame goes there. It is no press on the list or the map, so the diff stays.
-        if window.is_map {
-            window.map.go_into(&change);
-        } else if let Some(led_to) = &window.told {
-            window.list.reveal(led_to);
-        }
+    if led.went_to.is_some()
+        && window.on_map.is_none()
+        && let Some(led_to) = &window.told
+    {
+        // The next frame goes there. It is no press on the list, so the diff stays.
+        window.list.reveal(led_to);
     }
-    if is_switched {
-        window.switch();
+    if is_left {
+        window.back_to_list();
         ui.ctx().request_repaint();
     }
-    if window.is_map {
+    if let Some(function) = map_of.or(led.map_of) {
+        window.open_map(function);
+        ui.ctx().request_repaint();
+    }
+    if window.on_map.is_some() {
         window.ask_inside(ask);
     }
 }
 
-/// Draws the list below its title (D-181), and gives whether the map is wanted.
-fn show_list(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell) -> bool {
+/// Draws the list below its title (D-181), and gives the Function whose map is wanted.
+fn show_list(
+    window: &mut Window,
+    ui: &mut Ui,
+    room: Rect,
+    ask: &mut dyn AskShell,
+) -> Option<BlockId> {
     let edge = (room.min.y + TITLE).min(room.max.y);
     let title = room.with_max_y(edge);
-    let mut place = pane(ui, title, "title");
-    let wide = draw::small_width(&place, words::MAP);
-    let inner = title.shrink(IN_TITLE);
-    let line = inner.with_max_x(inner.max.x - wide - IN_TITLE);
+    let place = pane(ui, title, "title");
+    let line = title.shrink(IN_TITLE);
     let words = draw::plain(words::TOUCHED, look::semibold(14.0), look::TEXT);
     let words = draw::fit(words, (line.width() - IN_TITLE).max(0.0), 1);
     let galley = place.painter().layout_job(words);
@@ -286,8 +296,6 @@ fn show_list(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShel
     place.painter().galley(at, galley, look::TEXT);
     let line = place.interact(line, Id::unique("title of the list"), Sense::hover());
     line.widget_info(|| WidgetInfo::labeled(Role::Label, true, words::TOUCHED));
-    let button = inner.with_min_x(inner.max.x - wide);
-    let is_switched = is_pressed_at(&mut place, button, words::MAP);
 
     let pressed = window
         .list
@@ -301,19 +309,20 @@ fn show_list(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShel
     if let Some(id) = pressed.goes_to {
         window.panes.go_to(&id, ask);
     }
-    is_switched
+    pressed.map_of
 }
 
 /// Draws the map with the way there and its words (D-158), and gives whether the list is wanted.
 fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell) -> bool {
-    let folded = window.panes.folded_things();
+    // No pin of one Function is grey (D-199).
+    let folded = BTreeSet::new();
     let clip = room.intersect(ui.clip_rect());
     let wide = draw::small_width(ui, words::LIST);
     let beside = room.with_max_x(room.min.x + IN_TITLE + wide);
     let mut place = pane(ui, beside, "to the list");
     let corner = beside.min + vec2(IN_TITLE, IN_TITLE);
     let button = Rect::from_min_size(corner, vec2(wide, draw::SMALL));
-    let is_switched = is_pressed_at(&mut place, button, words::LIST);
+    let is_pressed = is_pressed_at(&mut place, button, words::LIST);
     let mut way = pane(ui, room.with_min_x(beside.max.x), "way");
     way.set_clip_rect(clip);
     let by_way = window.map.show_way(&mut way);
@@ -344,21 +353,9 @@ fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell
     };
     let [on_it, below] = left.split_top_bottom_at_y(left.max.y - below).into();
     let by_hand = window.map.show(&mut pane(ui, on_it, "map"), &folded);
-    let gone_into = by_hand.gone_into.clone().or(by_way.gone_into.clone());
-    let moves = [by_way.moves.clone(), by_hand.moves.clone()].concat();
-    window
-        .around
-        .moved(moves, gone_into.as_ref(), &mut window.map);
-    for pressed in [by_way, by_hand] {
-        match pressed.gone_into {
-            Some(id) if pressed.is_out => window.panes.select(&id),
-            Some(id) => window.panes.open(&id),
-            None => {}
-        }
-        for change in &pressed.switched {
-            window.panes.switch(change);
-        }
-    }
+    let is_left = is_pressed || by_hand.is_left;
+    let moves = [by_way.moves, by_hand.moves].concat();
+    window.around.moved(moves, &mut window.map);
     if is_followed {
         let mut place = pane(ui, below, "card");
         window.around.show_below(&mut place, &mut window.map);
@@ -368,7 +365,7 @@ fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell
             window.panes.go_to(&id, ask);
         }
     }
-    is_switched
+    is_left
 }
 
 /// Draws a small button in this place, and gives whether it was pressed.

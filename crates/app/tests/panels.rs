@@ -93,6 +93,8 @@ struct Shown {
     diff_width: f32,
     /// The changes that the panes said to go to on the map since the last time.
     went_to: Vec<BlockId>,
+    /// The Functions whose maps were wanted.
+    map_of: Vec<BlockId>,
 }
 
 impl Shown {
@@ -139,6 +141,7 @@ fn window_of(state: PullRequestState, size: [f32; 2]) -> Window {
                 steps_width: STEPS,
                 diff_width: DIFF,
                 went_to: vec![],
+                map_of: vec![],
             },
         );
     let mut window = Window {
@@ -168,8 +171,9 @@ fn as_on_the_design_page(ui: &mut egui::Ui, shown: &mut Shown) {
         .with_max_x(all.max.x);
     if all.width() > STEPS {
         ui.scope_builder(UiBuilder::new().max_rect(diff), |ui| {
-            let went_to = shown.panes.show_diff(ui, &mut shown.asked);
-            shown.went_to.extend(went_to);
+            let led = shown.panes.show_diff(ui, &mut shown.asked);
+            shown.went_to.extend(led.went_to);
+            shown.map_of.extend(led.map_of);
         });
     }
     if shown.has_a_button_beside {

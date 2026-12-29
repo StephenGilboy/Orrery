@@ -1058,6 +1058,11 @@ mod keys {
         assert_eq!(open(&window, &making), [0]);
     }
 
+    /// The name in what a reader hears of an arrow, if it is that of a Function.
+    fn name_of(told: &str) -> Option<&str> {
+        told.strip_prefix("function ")?.split(',').next()
+    }
+
     #[test]
     fn tab_reaches_every_arrow_in_order_and_brings_it_into_view() {
         // Between two Files with several arrows are more lines than the pane has room for.
@@ -1074,18 +1079,35 @@ mod keys {
         for (told, _, _) in &boxes {
             window.press(Key::Tab);
             assert_eq!(window.focused().as_deref(), Some(told.as_str()));
+            if let Some(name) = name_of(told) {
+                // After the arrow of a Function comes the button that opens its map.
+                window.press(Key::Tab);
+                let button = format!("Open the map of {name}");
+                assert_eq!(window.focused(), Some(button));
+                window
+                    .harness
+                    .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+                window.harness.run();
+                assert_eq!(window.focused().as_deref(), Some(told.as_str()));
+            }
             let place = window.arrow(told).rect();
             assert!(
                 place.min.y >= window.top() - 0.1 && place.max.y <= WINDOW[1] + 0.1,
                 "{told}: {place}"
             );
             assert_eq!(window.ring(), Some(place.shrink(2.0)));
+            if name_of(told).is_some() {
+                window.press(Key::Tab);
+            }
         }
-        for (told, _, _) in boxes.iter().rev().skip(1) {
-            window
-                .harness
-                .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
-            window.harness.run();
+        // The last has the focus on its button, and each other Function's comes before its arrow.
+        for (told, _, _) in boxes.iter().rev() {
+            for _ in 0..1 + usize::from(name_of(told).is_some() && *told != boxes[6].0) {
+                window
+                    .harness
+                    .key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+                window.harness.run();
+            }
             assert_eq!(window.focused().as_deref(), Some(told.as_str()));
             let place = window.arrow(told).rect();
             assert!(place.min.y >= window.top() - 0.1, "{told}: {place}");
@@ -1244,10 +1266,12 @@ mod security {
         // The keys lead through it, and to the other. It is higher than the pane, so its arrow is
         // at the top.
         window.focus("Next change");
-        window.press(Key::Tab);
-        window.press(Key::Tab);
-        window.press(Key::Tab);
+        for _ in 0..3 {
+            window.press(Key::Tab);
+        }
         window.press(Key::PageDown);
+        // The button that opens its map, and then the next arrow.
+        window.press(Key::Tab);
         window.press(Key::Tab);
         let place = window.arrow(&boxes[1].0).rect();
         assert!((place.min.y - window.top()).abs() < 0.1, "{place}");

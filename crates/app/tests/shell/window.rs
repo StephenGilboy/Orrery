@@ -273,7 +273,8 @@ impl Window {
         let map = self.harness.get_by_role_and_label(Role::ListBox, "Map");
         let mut its = map.children_recursive();
         let told = its.find_map(|node| node.value()).unwrap();
-        told.rsplit(" › ").next().unwrap().to_owned()
+        let last = told.rsplit(" › ").next().unwrap();
+        last.trim_start_matches("You are in ").to_owned()
     }
 
     /// What is on that floor, in words.
@@ -354,27 +355,6 @@ impl Window {
         its.filter(|(_, at)| map.contains(at.center())).collect()
     }
 
-    /// Takes hold of the map here and lets go there.
-    pub fn drag(&mut self, from: egui::Pos2, to: egui::Pos2) {
-        for (at, pressed) in [(from, Some(true)), (to, None), (to, Some(false))] {
-            let button = pressed.map(|pressed| egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-            let moved = egui::Event::PointerMoved(at);
-            self.frame(std::iter::once(moved).chain(button));
-        }
-        self.harness.run();
-    }
-
-    /// What a screen reader does with this thing of the floor you are on.
-    pub fn press_thing(&mut self, words: &str) {
-        self.thing(words).click_accesskit();
-        self.harness.run();
-    }
-
     /// Long enough for the next click not to be the second of a double click.
     pub fn wait(&mut self) {
         self.harness.run_steps(40);
@@ -431,12 +411,16 @@ impl Window {
         drawn.find(|(_, at, _)| is_it(at)).map(|(text, _, _)| text)
     }
 
+    /// Where that is.
+    pub fn top_of_the_diff(&self) -> f32 {
+        let name = "Whole file";
+        let whole = self.harness.get_by_role_and_label(Role::CheckBox, name);
+        whole.rect().max.y + 26.0 + 12.0
+    }
+
     /// All the texts of so many rows there. A line of code is in several of them.
     pub fn rows_at_the_top(&self, count: u8) -> Vec<String> {
-        let whole = self
-            .harness
-            .get_by_role_and_label(Role::CheckBox, "Whole file");
-        let below = whole.rect().max.y + 26.0 + 12.0;
+        let below = self.top_of_the_diff();
         let left = self.edge_of_the_diff();
         let row_of = |at: &Rect| ((at.center().y - below) / 18.0).floor();
         let drawn = self.drawn();
@@ -573,11 +557,6 @@ impl Window {
     pub fn answer_undrawn(&mut self, answer: impl FnOnce(&mut Shell, &mut Notes)) {
         let shown = self.harness.state_mut();
         answer(&mut shown.shell, &mut shown.notes);
-    }
-
-    /// How many frames were drawn.
-    pub fn frames(&self) -> u64 {
-        self.harness.ctx.cumulative_frame_nr()
     }
 
     /// The thing that is selected on the map.
@@ -718,6 +697,11 @@ impl Window {
         self.harness.run();
     }
 
+    /// Presses it in one frame, with more to come.
+    pub fn press_without_waiting(&mut self, key: Key) {
+        self.frame(down_and_up(key));
+    }
+
     /// Presses these in one frame, as in a window that is slow.
     pub fn press_at_once(&mut self, keys: &[Key]) {
         let events = keys.iter().flat_map(|key| down_and_up(*key));
@@ -749,6 +733,49 @@ impl Window {
     pub fn click(&mut self, name: &str) {
         self.button(name).click();
         self.harness.run();
+    }
+
+    /// Where the button for the map of this Function is, in its row of the list and of the diff, as
+    /// far as they are there.
+    pub fn map_buttons(&self, name: &str) -> Vec<Rect> {
+        let mut places = self.places(Role::Button, &format!("Open the map of {name}"));
+        places.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
+        places
+    }
+
+    /// Presses the one in the list.
+    pub fn open_map(&mut self, name: &str) {
+        let list = self.part(Role::Tree, super::open::LIST);
+        let its = self.map_buttons(name).into_iter();
+        let mut its = its.filter(|at| list.contains_rect(*at));
+        let at = its.next().unwrap_or_else(|| panic!("no button for {name}"));
+        self.press_at(at.center());
+    }
+
+    /// Presses the one in the diff.
+    pub fn open_map_in_diff(&mut self, name: &str) {
+        let diff = self.edge_of_the_diff();
+        let mut its = self.map_buttons(name).into_iter();
+        let at = its.find(|at| at.min.x >= diff);
+        self.press_at(
+            at.unwrap_or_else(|| panic!("no button for {name}"))
+                .center(),
+        );
+    }
+
+    /// Presses the last one as a reader does, in view or not.
+    pub fn press_map_button(&mut self, name: &str) {
+        let name = format!("Open the map of {name}");
+        let its = self.harness.get_all_by_role_and_label(Role::Button, &name);
+        its.last().unwrap().click_accesskit();
+        self.harness.run();
+    }
+
+    /// Clicks here, not as the second click of any.
+    pub fn press_at(&mut self, at: egui::Pos2) {
+        self.wait();
+        self.click_at(at);
+        self.wait();
     }
 
     pub fn button<'a>(&'a self, name: &'a str) -> Node<'a> {
