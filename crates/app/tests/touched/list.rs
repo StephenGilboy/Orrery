@@ -497,6 +497,66 @@ mod by_key {
     }
 
     #[test]
+    fn two_keys_in_one_frame_are_two_keys() {
+        let mut window = window(EVERY_KIND, 3);
+        window.focuses();
+        for _ in 0..2 {
+            for pressed in [true, false] {
+                window.harness.input_mut().events.push(Event::Key {
+                    key: Key::ArrowDown,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+        }
+        window.harness.run();
+        assert_eq!(window.selected().unwrap(), "file src/lib.rs");
+    }
+
+    /// You scrolled away from the selected row, and a key does something with it or nothing.
+    #[test]
+    fn right_and_left_bring_the_selected_row_back_into_view() {
+        for (row, key) in [
+            ("package core", Key::ArrowRight),
+            ("package fresh", Key::ArrowRight),
+            ("file src/lib.rs", Key::ArrowRight),
+            ("package fresh", Key::ArrowLeft),
+            ("package core", Key::ArrowLeft),
+        ] {
+            let mut window = window_of(EVERY_KIND, 3, vec2(580.0, 3.0 * HIGH + KEYS));
+            let place = window.row(row).rect();
+            window.focuses();
+            while window.selected().as_deref() != Some(row) {
+                let is_above = window
+                    .selected()
+                    .is_some_and(|its| window.row(&its).rect().min.y > place.min.y);
+                window.presses([Key::ArrowDown, Key::ArrowUp][usize::from(is_above)]);
+            }
+            assert!(window.is_in_view(row), "{row}");
+            window.harness.hover_at(pos2(200.0, 50.0));
+            // To the end that is further away.
+            for up in [1.0, -1.0] {
+                window.harness.event(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0.0, 2_000.0 * up),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    modifiers: Modifiers::NONE,
+                });
+                window.harness.run_steps(60);
+                if !window.is_in_view(row) {
+                    break;
+                }
+            }
+            assert!(!window.is_in_view(row), "{row}");
+            window.presses(key);
+            assert!(window.is_in_view(row), "{row} after {key:?}");
+        }
+    }
+
+    #[test]
     fn a_page_is_what_is_in_view_less_two_rows() {
         let mut window = window(PULL_REQUEST_538, 4);
         window.focuses();
@@ -1628,6 +1688,40 @@ mod how_it_looks {
             (words.unwrap(), node.rect())
         });
         its.collect()
+    }
+
+    /// Whatever stands in a row, at many widths: with the pointer on it all of it is there if some of
+    /// it isn't in the row, and else nothing is.
+    #[test]
+    fn the_pointer_shows_a_row_whole_if_and_only_if_it_is_cut() {
+        let text = "package both a/a-rather-long-name x\nfile 2 code added 1 0 a/a-rather-long-name/i.rs\n\
+            package both a/b b\nfile 2 code from:a/c.rs 1 0 a/b/i.rs\n\
+            file 2 code added 1 0 a/b/a-rather-long-name.rs\nfunction Added 1 0 a_rather_long_function\n\
+            package both (root) (root)\n";
+        let rows = [
+            "package a-rather",
+            "package b",
+            "file i.rs, moved",
+            "file a-rather",
+            "function a_rather",
+        ];
+        let whole = window_of(text, 2, vec2(900.0, 400.0));
+        for row in rows {
+            let all: Vec<_> = in_row(&whole, row).into_iter().map(|its| its.0).collect();
+            let mut seen = std::collections::BTreeSet::new();
+            for width in (200_u16..=560).step_by(30).chain([900]) {
+                let mut window = window_of(text, 2, vec2(f32::from(width), 400.0));
+                let there: Vec<_> = in_row(&window, row).into_iter().map(|its| its.0).collect();
+                let before = window.drawn().len();
+                let at = window.row(row).rect().center();
+                window.harness.hover_at(at);
+                window.harness.run_steps(60);
+                let is_shown = window.drawn().len() > before;
+                assert_eq!(is_shown, there != all, "{row} at {width}: {there:?}");
+                seen.insert(is_shown);
+            }
+            assert!(seen.contains(&false), "{row}");
+        }
     }
 
     /// Also if it is only the number of Files.

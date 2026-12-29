@@ -981,6 +981,16 @@ mod security {
     }
 
     #[test]
+    fn a_reader_hears_the_number_of_a_mark_in_a_heading() {
+        let text = "package both a\u{202E}b/c c\nfile 1 code modified 1 0 a\u{202E}b/c/x.rs\n\
+            package both (root) (root)\n";
+        let touched = touched(text);
+        let rows = at_first(&touched, 1);
+        assert_eq!(rows.all[0], Row::Heading("a\u{202E}b".to_owned()));
+        assert_eq!(rows.all[0].told(&touched), "a[U+202E]b");
+    }
+
+    #[test]
     fn a_function_and_a_folder_named_like_our_words_stand_as_names() {
         let text = "package both (root) (root)\nfile 1 code from:a,_b.rs 1 0 c,_new.rs\n\
             function Added 1 0 140 more functions, new\n";
