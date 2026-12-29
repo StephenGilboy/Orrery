@@ -1,6 +1,7 @@
 //! A value that is followed in the window (D-184, D-190): what stands where, what each press moves,
 //! and what ends it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use app::zoom::ReadInside;
@@ -116,7 +117,22 @@ impl Window {
             || !self.part_named("Back out").is_empty();
         assert_eq!(is_code, is_card);
         assert_eq!(is_code, !self.has(Role::CheckBox, "Whole file"));
+        assert!(!is_code || self.part_named(FOLLOW).is_empty());
         is_code
+    }
+
+    /// The colours of the solids on the map.
+    fn fills(&self) -> BTreeSet<[u8; 4]> {
+        let map = self.part(Role::ListBox, "Map");
+        let mut fills = BTreeSet::new();
+        for it in self.shapes() {
+            if let egui::Shape::Path(path) = &it
+                && map.contains_rect(path.visual_bounding_rect())
+            {
+                fills.insert(path.fill.to_array());
+            }
+        }
+        fills
     }
 
     fn part_named(&self, name: &str) -> Vec<Rect> {
@@ -359,6 +375,7 @@ fn the_other_version_has_its_own_code_and_leads_back_to_the_stop() {
     window.click("Before");
     window.wait();
     assert!(before(&window) && window.draws("1 of 13"));
+    assert!(window.at().contains(STOPS[0].0));
     // By the key too.
     window.tab_to("Map");
     window.press(egui::Key::B);
@@ -370,8 +387,62 @@ fn the_other_version_has_its_own_code_and_leads_back_to_the_stop() {
     window.tab_to("Map");
     window.press(egui::Key::B);
     assert!(!window.draws("1 of 2") && window.is_followed());
+    assert_eq!(window.at(), "");
     window.press(egui::Key::B);
     assert!(window.draws("1 of 2") && window.at().contains("gate"));
+}
+
+/// The step is seen as one that this version lacks, on the map and beside it, and is left for where
+/// you were.
+#[test]
+fn a_floor_of_one_version_is_there_again_with_it() {
+    let mut base = without_gate();
+    base.steps.truncate(6);
+    let without_the_step = OpenedFunction::Whole(in_place(Sides::Both {
+        base,
+        head: publishing(),
+    }));
+    let without_any = OpenedFunction::InPart {
+        inside: in_place(Sides::Head(publishing())),
+        missing: Side::Base,
+        reason: NotOpened::NotUnderstood,
+    };
+    for (opened, here) in [
+        (without_the_step, "!next.ok"),
+        (without_any, "claims_for_routed"),
+    ] {
+        let (mut window, _) = there_with(opened, true);
+        window.walks(FOLLOW);
+        for _ in 0..3 {
+            window.walks("Next");
+        }
+        window.walks("Go into it: 1 step with slug");
+        assert!(window.at().contains("nextRefusedAnswer"));
+        window.tab_to("Map");
+        window.press(egui::Key::B);
+        window.wait();
+        assert!(window.here().contains(here), "{}", window.here());
+        assert_eq!((window.at().as_str(), window.lit()), ("", None));
+        window.press(egui::Key::B);
+        window.wait();
+        assert!(window.here().contains("!next.ok"), "{}", window.here());
+        assert!(window.at().contains("nextRefusedAnswer") && window.draws("1 of 1"));
+        assert_eq!(window.lit(), Some(10));
+    }
+}
+
+#[test]
+fn the_way_leads_out_of_a_step() {
+    let (mut window, _) = followed();
+    for _ in 0..3 {
+        window.walks("Next");
+    }
+    let stop = window.at();
+    window.walks("Go into it: 1 step with slug");
+    window.click("claims_for_routed");
+    window.wait();
+    assert_eq!(window.at(), stop);
+    assert!(window.draws("4 of 13") && window.is_followed());
 }
 
 #[test]
@@ -380,9 +451,14 @@ fn without_a_version_or_its_code_the_pane_says_so_and_the_walk_goes_on() {
     let (mut window, _) = there_with(new, false);
     window.walks(FOLLOW);
     let cant = "The code of this function can't be read.";
-    assert!(window.is_said_aloud(cant) || window.told().contains(&cant.to_owned()));
+    assert!(window.told().contains(&cant.to_owned()));
     window.walks("Next");
     assert!(window.draws("2 of 13"));
+    let before = "This function isn't in the version before.";
+    assert!(!window.told().contains(&before.to_owned()));
+    window.tab_to("Map");
+    window.press(egui::Key::B);
+    assert!(window.told().contains(&before.to_owned()));
     let in_part = OpenedFunction::InPart {
         inside: in_place(Sides::Head(publishing())),
         missing: Side::Base,
@@ -428,11 +504,18 @@ fn what_ends_it_brings_the_diff_back_as_it_was() {
         let rows = window.rows_at_the_top(12);
         let (mut window, _) = there();
         window.panes_asked();
+        let unfollowed = window.fills();
         window.walks(FOLLOW);
         assert!(window.is_followed());
+        let faint = &window.fills() - &unfollowed;
+        assert!(!faint.is_empty());
         end(&mut window);
         window.wait();
         assert!(!window.is_followed(), "{name}");
+        let mut left = &window.fills() & &faint;
+        // The step you were at is still selected.
+        left.remove(&egui::Color32::WHITE.to_array());
+        assert!(left.is_empty(), "{name}: {left:?}");
         assert_eq!(window.rows_at_the_top(12), rows, "{name}");
         // The walk asked for nothing.
         let asked = window.panes_asked();

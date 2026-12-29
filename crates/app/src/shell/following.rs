@@ -39,8 +39,8 @@ struct Walking {
     seen: Option<Seen>,
 }
 
-/// The version, the floor of the walk and the one that the map shows.
-type Seen = (Side, Option<InnerPath>, Option<Option<InnerPath>>);
+/// The version, and the floor that the map shows.
+type Seen = (Side, Option<InnerPath>);
 
 /// A Function that something can be followed through.
 #[derive(Clone)]
@@ -176,22 +176,15 @@ impl Around {
         let Some(Walking { of, walk, seen }) = &mut self.walking else {
             return;
         };
-        let on_map = map.floor_in(&of.function);
-        let now = (map.side(), walk.floor().cloned(), on_map.clone());
+        let now = (map.side(), map.floor_in(&of.function).flatten());
         if seen.as_ref() == Some(&now) {
             return;
         }
-        let mut floors: BTreeSet<Option<InnerPath>> = BTreeSet::new();
-        for floor in [now.1.clone(), on_map.flatten()] {
-            let numbers = floor.as_ref().map_or(&[][..], InnerPath::numbers);
-            floors
-                .extend((0..=numbers.len()).map(|to| InnerPath::new(numbers[..to].to_vec()).ok()));
-        }
-        *seen = Some(now);
-        let mut faint = BTreeSet::new();
-        for floor in &floors {
-            faint.extend(walk.beside_on(floor.as_ref()));
-        }
+        // On the way from one floor to another you see both.
+        let before = seen.replace(now.clone());
+        let floors = [Some(now), before].into_iter().flatten();
+        let faint = floors.flat_map(|(_, floor)| walk.beside_on(floor.as_ref()));
+        let faint = faint.collect();
         map.follow(Some(Following {
             function: of.function.clone(),
             faint,
@@ -203,7 +196,7 @@ impl Around {
         let Some(walking) = &mut self.walking else {
             return;
         };
-        if gone_into.is_some_and(|to| *to != walking.of.function) {
+        if gone_into.is_some() {
             return self.ends(map);
         }
         let walk = &mut walking.walk;
@@ -219,7 +212,6 @@ impl Around {
             };
             match its {
                 Move::Floor(floor) => walk.goes_to(floor),
-                Move::Step(step) if walk.step() == Some(&step) => {}
                 Move::Step(step) => walk.is_clicked(&step),
                 Move::Into(step) => walk.goes_into(&step),
                 Move::Next => walk.goes_on(),
@@ -247,7 +239,6 @@ impl Around {
             None => return,
         }
         self.leads(map, true);
-        ui.ctx().request_repaint();
     }
 
     /// Draws the code of the Function.
