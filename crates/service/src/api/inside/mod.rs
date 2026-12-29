@@ -25,10 +25,10 @@ pub(super) use openers::Openers;
 
 // `Place` is where a call stands in its File. Where a thing stands on a floor is in `crate::world`.
 pub use core_rules::inside::{
-    Band, BandKind, Call, CanEnd, Change, CodeText, Column, Compared, ComparedInside, ComparedStep,
-    ComparedWay, Each, End, Followed, Giver, InnerNumber, Input, Inside, Leaves, Line, ListedInput,
-    ListedStep, NotOpened, Opener, Place, PlacedInside, PlacedStep, Sheet, Sides, StepFloor,
-    StepInCommit, Symbol, Use, places_of,
+    Band, BandKind, Call, Called, CanEnd, Change, CodeText, Column, Compared, ComparedInside,
+    ComparedStep, ComparedWay, Each, End, Followed, Giver, InnerNumber, Input, Inside, Leaves,
+    Line, ListedInput, ListedStep, NotOpened, Opener, Place, PlacedInside, PlacedStep, Sheet,
+    Sides, StepFloor, StepInCommit, Symbol, Use, places_of,
 };
 pub use core_rules::walk::InnerPath;
 pub use core_rules::world::Presence;
@@ -267,6 +267,7 @@ mod tests {
                 may_leave: None,
                 only_in_closures: BTreeSet::new(),
                 calls: vec![],
+                called: None,
                 uses: above.chain([input]).collect(),
                 ways: vec![],
                 inside: vec![],

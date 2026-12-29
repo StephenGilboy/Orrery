@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use super::{Call, CodeText, InnerNumber, Source};
+use super::{Call, Called, CodeText, InnerNumber, Source};
 use crate::model::LineRange;
 
 /// The shape a step is drawn as, which says what it does to the data (D-80, D-119). The slanted
@@ -72,6 +72,9 @@ pub struct InnerStep {
     pub may_leave: Option<Leaves>,
     /// The calls that belong to it, in the order in which they run.
     pub calls: Vec<Call>,
+    /// Where the code is that a cube calls. None if it calls nothing, and for any other symbol
+    /// (D-198).
+    pub called: Option<Called>,
     /// Where the values it uses come from (D-119, D-172).
     pub uses: BTreeSet<Source>,
     /// Those of them that it doesn't name itself: only the closures given to it do (D-180). Empty

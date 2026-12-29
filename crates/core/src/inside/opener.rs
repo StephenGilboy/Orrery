@@ -43,6 +43,7 @@ impl From<InsideError> for NotOpened {
             | InsideError::NumberOutOfOrder { .. }
             | InsideError::UsesWhatIsNotAbove { .. }
             | InsideError::NotUsedInAClosure { .. }
+            | InsideError::WrongAboutCalls { .. }
             | InsideError::OutsideFunction { .. }
             | InsideError::CallTwice { .. } => Self::NotUnderstood,
         }

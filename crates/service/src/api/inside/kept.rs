@@ -19,8 +19,9 @@ const HEAVIEST: u64 = 128_000_000;
 const OF_A_BYTE: u64 = 100;
 
 /// What it may take for each step in a Commit beside that. The most found was about 1,800, for
-/// conditions within conditions that all differ.
-const OF_A_STEP: u64 = 2_050;
+/// conditions within conditions that all differ. Beside that it can name what it calls, with up to
+/// 1,000 bytes (D-198).
+const OF_A_STEP: u64 = 3_100;
 
 /// What it takes for each line of what is used: one in the list, one on the floor, and in each
 /// Commit one more in the step if only its closures name it.
@@ -96,7 +97,7 @@ impl Kept {
 
 #[cfg(test)]
 mod tests {
-    use core_rules::inside::{Compared, Input, NotOpened, Sheet, Sides};
+    use core_rules::inside::{Called, Compared, Input, NotOpened, Sheet, Sides};
     use core_rules::model::{QualifiedName, RepoPath};
 
     use super::*;
@@ -129,12 +130,12 @@ mod tests {
     }
 
     #[test]
-    fn a_size_weighs_100_a_byte_2050_a_step_and_52_a_line_of_use() {
+    fn a_size_weighs_100_a_byte_3100_a_step_and_52_a_line_of_use() {
         let size = |bytes, steps, uses| Size { bytes, steps, uses };
         assert_eq!(size(1, 0, 0).weight(), 100);
-        assert_eq!(size(0, 1, 0).weight(), 2_050);
+        assert_eq!(size(0, 1, 0).weight(), 3_100);
         assert_eq!(size(0, 0, 1).weight(), 52);
-        assert_eq!(size(100, 10, 3).weight(), 30_656);
+        assert_eq!(size(100, 10, 3).weight(), 41_156);
         assert_eq!(size(usize::MAX, 1, 1).weight(), u64::MAX);
     }
 
@@ -144,6 +145,15 @@ mod tests {
     fn what_the_shortest_input_takes_is_what_its_two_bytes_weigh() {
         let input = size_of::<Compared<Input>>() + size_of::<Sheet>();
         assert_eq!(input, 192);
+    }
+
+    /// So much more than before D-198 a step takes at most: the answer and the longest name that an
+    /// Indexer gives.
+    #[test]
+    fn what_a_step_says_of_its_call_is_in_its_weight() {
+        let longest = 1_000;
+        assert_eq!(size_of::<Option<Called>>(), 24);
+        assert!(2_050 + 24 + longest <= OF_A_STEP);
     }
 
     #[test]

@@ -985,8 +985,8 @@ mod what_is_kept {
         }
     }
 
-    /// Each has 2,000 steps on each side, which count 8.2 million together. With its few bytes there is
-    /// room for 15.
+    /// Each has 2,000 steps on each side, which count 12.4 million together. With its few bytes there is
+    /// room for 10.
     #[test]
     fn of_functions_with_many_steps_fewer_are_kept() {
         struct Steps(Says, Inside);
@@ -1019,8 +1019,8 @@ mod what_is_kept {
         let world = World::with(&fixture, &ends.head, Steps(says.clone(), inside));
         let all: Vec<_> = (0..17).collect();
         assert_eq!(read_again(&world, &says, &all), all);
-        assert_eq!(read_again(&world, &says, &all[2..]), NONE);
-        assert_eq!(read_again(&world, &says, &[1]), [1]);
+        assert_eq!(read_again(&world, &says, &all[7..]), NONE);
+        assert_eq!(read_again(&world, &says, &[6]), [6]);
     }
 }
 
@@ -1028,7 +1028,7 @@ mod what_is_kept {
 /// here may name one, and each struct is taken apart without `..`.
 mod with_the_service_alone {
     use service::api::inside::{
-        Band, BandKind, Call, CodeText, Column, Compared, ComparedInside, ComparedStep,
+        Band, BandKind, Call, Called, CodeText, Column, Compared, ComparedInside, ComparedStep,
         ComparedWay, Each, End, Giver, InnerNumber, InnerPath, Input, InsideAnswer, InsideInPlace,
         Leaves, Line, ListedInput, ListedStep, NotOpened, OpenedFunction, Place, PlacedInside,
         PlacedStep, Presence, Sheet, Sides, StepFloor, StepInCommit, Symbol, Use,
@@ -1090,6 +1090,15 @@ mod with_the_service_alone {
         format!("{name} {}", line.get())
     }
 
+    fn leads(called: &Called) -> String {
+        match called {
+            Called::InFunction => " in this Function".to_owned(),
+            Called::InFile(name) => format!(" in this File, {name}"),
+            Called::Imported => " imported".to_owned(),
+            Called::NotKnown => " not known".to_owned(),
+        }
+    }
+
     fn in_commit(step: &StepInCommit) -> String {
         let StepInCommit {
             number,
@@ -1099,6 +1108,7 @@ mod with_the_service_alone {
             lines,
             may_leave,
             calls,
+            called,
             only_in_closures,
         } = step;
         let (number, lines): (InnerNumber, LineRange) = (*number, *lines);
@@ -1113,9 +1123,10 @@ mod with_the_service_alone {
             false => format!(" ({})", in_closures.join(", ")),
         };
         format!(
-            "{}{name}{leaves} {first}-{last} [{}]{in_closures}",
+            "{}{name}{leaves} {first}-{last} [{}]{}{in_closures}",
             bound_to.collect::<String>(),
-            calls.join(", ")
+            calls.join(", "),
+            called.as_ref().map_or(String::new(), leads)
         )
     }
 
@@ -1317,16 +1328,16 @@ fn the_window_can_read_all_of_an_answer_with_the_service_alone() {
         "1 diamond Same !ctx.token_scopes.allows(required) 469-469 [allows 469] \
          at 16.2 27.0 10.1 6.0 2.0",
         "yes leaves on 0 0 100 30, 0 0 12 30",
-        "1.1 cube Same missing_scope 470-470 [missing_scope 470] at 18.3 9.0 20.1 12.0 6.0",
+        "1.1 cube Same missing_scope 470-470 [missing_scope 470] not known at 18.3 9.0 20.1 12.0 6.0",
         "no on 0 30 100 30, 0 30 12 30",
         "2 funnel OnlyBase scopes = filter 471-476 [iter 473, filter 474, cloned 475, collect 476] (i2) \
          at 30.6 27.0 10.1 6.0 3.0",
-        "2.1 cube OnlyBase scope.motif() == audience 474-474 [motif 474] at 5.0 23.0 23.3 14.0 7.0",
+        "2.1 cube OnlyBase scope.motif() == audience 474-474 [motif 474] not known at 5.0 23.0 23.3 14.0 7.0",
         "3 cube Same expires_at = checked_add · and_then? 473-477 \
-         [get 474, checked_add 475, ok_or 476, and_then 477] at 45.0 27.0 10.1 6.0 3.0",
-        "4 cube OnlyHead std::iter::once 483-483 [std::iter::once 483, collect 483] \
+         [get 474, checked_add 475, ok_or 476, and_then 477] not known at 45.0 27.0 10.1 6.0 3.0",
+        "4 cube OnlyHead std::iter::once 483-483 [std::iter::once 483, collect 483] not known \
          at 59.4 27.0 10.1 6.0 3.0",
-        "5 cube Changed ScopeClaims::new 478-487 [ScopeClaims::new 478] at 73.8 27.0 10.1 6.0 3.0",
+        "5 cube Changed ScopeClaims::new 478-487 [ScopeClaims::new 478] not known at 73.8 27.0 10.1 6.0 3.0",
         "Result<ScopeClaims, CounterpointError> Same at 88.0 25.5 12.0 9.0 2.0",
         "required_scope 468, Err 470, name 472, motif 472, clone 479, clone 480, clone 481, clone 482, \
          clone 483, clone 486",

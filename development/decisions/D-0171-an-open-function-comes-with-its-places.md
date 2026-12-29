@@ -18,3 +18,5 @@ Amends D-165 in its three numbers. Adds to D-161 and D-164.
 *Way back:* One struct and three numbers in the service. Nothing is stored.
 
 **Amended by D-180** (2026-12-28): a step says in each Commit what only its closures name. That is a list more in each, so a step counts 2,050 bytes, and two entries more for a line of what is used, so a line counts 52.
+
+**Amended by D-198** (2026-12-29): a step can name the Function that it calls, with up to 1,000 bytes in each Commit, so a step counts 3,100 bytes.
