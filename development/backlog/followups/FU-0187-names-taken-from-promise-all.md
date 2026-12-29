@@ -23,3 +23,5 @@ status: "done"
 - The search was by text and not by the tree, and I read the place of each of the 39.
 
 It waits because PLAT-0010 changes nothing in another crate. It is rare, but the eight are at the start of the Functions that check who the owner is, where a reader most needs the names.
+
+**What is done, and what stays:** since IDX-0009 (D-197) each of the names in a pattern stands at its own step. One name for the whole, such as `read` in `readR2`, stays as it was: the call that gives it is left out by D-119, so the hexagon has no name, and following `read` leads from it as before. Nobody plans to change that.
