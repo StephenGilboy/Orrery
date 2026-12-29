@@ -470,8 +470,8 @@ impl Zoom {
 
     /// Whether the map is of one Function, and you are on the floor of that or are going there.
     fn is_on_its_own_floor(&self) -> bool {
-        let on = self.only.clone().map(On::from);
-        on.is_some() && self.going_or_here() == on
+        let only = self.only.clone();
+        only.is_some_and(|only| self.going_or_here() == Some(only.into()))
     }
 
     /// Whether you go out if you go there: to the System, to the thing you are in or are going to,

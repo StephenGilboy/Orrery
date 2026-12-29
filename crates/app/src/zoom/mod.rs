@@ -171,7 +171,6 @@ impl Zoom {
         self.moving = None;
         self.selected = None;
         self.following = None;
-        self.shows_selected = false;
         // What was drawn last is gone, and so is a press on it.
         self.hits.clear();
         self.items.clear();

@@ -8,7 +8,7 @@ use service::api::inside::OpenedFunction;
 use service::world::Place;
 
 use super::below::{SIZE, below};
-use super::hand::{Hand, wheel};
+use super::hand::{Hand, button, pressed_with, wheel};
 use super::in_and_out::{Done, calls, claims, does, done};
 use super::inside::{SQUARE, in_row, same};
 use super::steps::{EACH, NOT_CODE, in_step, nested, on_step, path};
@@ -124,14 +124,51 @@ fn a_press_or_a_move_from_before_does_nothing_on_it() {
     hand.frame(vec![wheel(MouseWheelSource::Trackpad, vec2(0.0, 30.0))]);
     assert_ne!(*hand.zoom.camera(), on(&claims()));
     hand.zoom.open_only(&id(&claims()));
+    hand.frame(vec![Event::Zoom(2.0)]);
+    let before = hand.zoom.camera().clone();
     hand.frame(vec![rolls]);
-    assert_eq!(*hand.zoom.camera(), on(&claims()));
+    assert_eq!(*hand.zoom.camera(), before);
+    // A move was under way.
+    hand.zoom.go_to_floor(&id(&claims()), Some(&path(&[2])));
+    assert!(hand.zoom.is_moving());
+    hand.zoom.open_only(&id(&claims()));
     assert!(!hand.zoom.is_moving());
+    hand.waits();
+    assert_eq!(*hand.zoom.camera(), on(&claims()));
     hand.lets_go(far);
     // Nothing is followed any more, so a click goes in.
     assert_eq!(hand.clicks_alone(into_each), Pressed::default());
     hand.arrives();
     assert_eq!(*hand.zoom.camera(), in_step(&[2]));
+}
+
+/// What was drawn last is no longer there.
+#[test]
+fn a_click_on_what_was_there_before_does_nothing_on_it() {
+    let mut zoom = Zoom::new(OF_565.clone(), "Polyphony");
+    zoom.show_inside(read(&id(&claims()), &same(nested())));
+    zoom.look_from(in_step(&[2]));
+    let mut hand = Hand::on(zoom, PANE);
+    hand.waits();
+    let every = PANE.to_pos2() / 2.0;
+    assert!(hand.zoom.open_only(&id(&claims())));
+    let down_and_up = [true, false].map(|is_down| button(every, is_down));
+    let moved = Event::PointerMoved(every);
+    let events = [moved].into_iter().chain(down_and_up).collect();
+    assert_eq!(hand.frame(events), Pressed::default());
+    assert!(!hand.zoom.is_moving());
+    hand.arrives();
+    assert_eq!(*hand.zoom.camera(), on(&claims()));
+}
+
+#[test]
+fn escape_elsewhere_or_with_another_key_leaves_nothing() {
+    let mut hand = Hand::on(only(&same(nested())), PANE);
+    hand.waits();
+    assert_eq!(hand.types(Key::Escape), Pressed::default());
+    let mut hand = focused();
+    let with_ctrl = pressed_with(Key::Escape, Modifiers::CTRL);
+    assert_eq!(hand.frame(vec![with_ctrl]), Pressed::default());
 }
 
 #[test]
