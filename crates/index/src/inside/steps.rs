@@ -1045,7 +1045,6 @@ impl<'t, G: Grammar> Rule<'t, G> {
     /// Reads a list that is taken apart. Each entry is noted for itself, and all of them for what
     /// the list is given to.
     fn read_entries(&mut self, entries: Range<EntryAt>, context: Context) {
-        self.tasks.push(Task::GivenBy(None));
         let mut tasks = vec![];
         for at in entries {
             let Entry { pair, from, .. } = self.entries[at];

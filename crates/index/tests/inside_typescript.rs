@@ -6709,7 +6709,7 @@ mod security {
             "])".repeat(10_000)
         );
         assert_eq!(lines_of_use(&source), Ok(2));
-        for (times, answer) in [(10, Ok(10)), (10_000, Err(NotOpened::TooDeep))] {
+        for (times, answer) in [(10, Ok(11)), (10_000, Err(NotOpened::TooDeep))] {
             let [open, close] = [open, close].map(|it| it.repeat(times));
             let source = format!("async function f(x) {{ {open} h(x); {close} }}");
             assert_eq!(lines_of_use(&source), answer);
