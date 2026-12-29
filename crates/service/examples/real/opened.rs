@@ -52,16 +52,22 @@ impl fmt::Display for Name {
 pub fn differences(written: &[(Name, &[&str])], opened: &OpenedPullRequest) -> Vec<String> {
     let mut found = Vec::new();
     for (name, wanted) in written.iter().chain(&[(Name::Warnings, &[] as &[&str])]) {
-        let mut extra = lines(*name, opened);
-        for line in *wanted {
-            match extra.iter().position(|other| other == line) {
-                Some(at) => drop(extra.remove(at)),
-                None => found.push(format!("{name}: {line:?} is written, and was not found")),
-            }
-        }
-        let extra = extra.into_iter();
-        found.extend(extra.map(|line| format!("{name}: {line:?} was found, and is not written")));
+        found.extend(compare(name, wanted, lines(*name, opened)));
     }
+    found
+}
+
+/// One line for each of these that is wanted and wasn't found, and for each that is left over.
+pub fn compare(name: impl fmt::Display, wanted: &[&str], mut extra: Vec<String>) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in wanted {
+        match extra.iter().position(|other| other == line) {
+            Some(at) => drop(extra.remove(at)),
+            None => found.push(format!("{name}: {line:?} is written, and was not found")),
+        }
+    }
+    let extra = extra.into_iter();
+    found.extend(extra.map(|line| format!("{name}: {line:?} was found, and is not written")));
     found
 }
 

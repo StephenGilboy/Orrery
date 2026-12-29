@@ -1,8 +1,12 @@
-//! The real check (D-22, D-90): opens three Pull requests of Polyphony, compares them with what
-//! is written down, and says how long each stage took. `check-real.sh` runs it.
+//! The real check (D-22, D-90): opens four Pull requests of Polyphony and every Function that they
+//! changed, compares them with what is written down, and says how long each stage took. Asked for one
+//! Function, it prints what is inside that one. `check-real.sh` runs it.
 
+mod ask;
+mod inside;
 mod missing;
 mod opened;
+mod rows;
 mod written;
 
 #[cfg(test)]
@@ -12,44 +16,80 @@ mod tests;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use std::{env, fs};
+use std::{env, fmt, fs};
 
 use core_rules::model::CommitId;
 use git::repo::Repository;
+use service::api::Service;
 use service::open::{OpenedPullRequest, open_pull_request};
 use service::snapshot::{SnapshotRun, read_snapshot};
 use store::cache::Cache;
 
+use ask::asked;
+use inside::{at, every, one, open_pull_request as open_in, report, unlike};
 use missing::missing;
 use opened::{differences, differences_of_second};
-use written::{FILES_AT_565, PULL_REQUEST_64, PULL_REQUEST_538, PULL_REQUEST_565, Written};
+use written::{
+    FILES_AT_565, PULL_REQUEST_64, PULL_REQUEST_538, PULL_REQUEST_565, PULL_REQUEST_710, Written,
+};
 
-const ALL: [Written; 3] = [PULL_REQUEST_565, PULL_REQUEST_538, PULL_REQUEST_64];
+const ALL: [Written; 4] = [
+    PULL_REQUEST_565,
+    PULL_REQUEST_538,
+    PULL_REQUEST_64,
+    PULL_REQUEST_710,
+];
 
-fn main() -> Result<(), String> {
+/// What went wrong, in plain lines. Rust writes the error of `main` in its debug form.
+struct Failed(String);
+
+impl fmt::Debug for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+fn main() -> Result<(), Failed> {
+    what_was_asked().map_err(Failed)
+}
+
+fn what_was_asked() -> Result<(), String> {
     let arguments: Vec<OsString> = env::args_os().skip(1).collect();
-    let [clone, data] = arguments.as_slice() else {
+    let [clone, data, words @ ..] = arguments.as_slice() else {
         return Err("give a full clone of Polyphony and an empty folder for data".to_owned());
     };
-    run(&ALL, Path::new(clone), Path::new(data))
+    let (clone, data) = (Path::new(clone), Path::new(data));
+    let Some(asked) = asked(words)? else {
+        return run(&ALL, clone, data);
+    };
+    let answer = one(clone, data, &commits_of(&ALL)?, &asked)?;
+    for line in answer.lines {
+        println!("{line}");
+    }
+    println!("It took {} to open.", ms(answer.took));
+    Ok(())
 }
 
 /// Checks these, and then the Snapshot of the first of them alone. Fails if something is missing
 /// or not as written.
 fn run(all: &[Written], clone: &Path, data: &Path) -> Result<(), String> {
-    let commits = all.iter().map(|one| Ok((one.number, commit_of(one)?)));
-    let commits = commits.collect::<Result<Vec<_>, String>>()?;
-    let gaps = missing(clone, &commits);
+    let commits = commits_of(all)?;
+    let labels = commits.iter();
+    let labels = labels.map(|(number, commit)| (format!("#{number}"), commit.clone()));
+    let gaps = missing(clone, &labels.collect::<Vec<_>>());
     if !gaps.is_empty() {
         return end(&gaps, "missing");
     }
 
     println!("Cold is with an empty cache, warm the same again. The system may have the clone");
     println!("in its memory either way.");
+    let service = at(clone, &new_folder(data, "functions")?)?;
     let mut wrong = Vec::new();
     for (written, (number, commit)) in all.iter().zip(&commits) {
         let folder = new_folder(data, &number.to_string())?;
-        let found = check(written, clone, commit, &folder)?;
+        let mut found = check(written, clone, commit, &folder)?;
+        open_in(&service, &format!("#{number}"), commit)?;
+        found.extend(check_functions(written, &service)?);
         wrong.extend(found.into_iter().map(|line| format!("#{number}: {line}")));
     }
     wrong.extend(check_snapshot(
@@ -58,6 +98,11 @@ fn run(all: &[Written], clone: &Path, data: &Path) -> Result<(), String> {
         &new_folder(data, "snapshot")?,
     )?);
     end(&wrong, "not as written")
+}
+
+fn commits_of(all: &[Written]) -> Result<Vec<(u64, CommitId)>, String> {
+    let commits = all.iter().map(|one| Ok((one.number, commit_of(one)?)));
+    commits.collect()
 }
 
 fn commit_of(written: &Written) -> Result<CommitId, String> {
@@ -124,6 +169,30 @@ fn print(number: u64, cold: &OpenedPullRequest, warm: &OpenedPullRequest) {
             run.index.parsed().get(),
         );
     }
+}
+
+/// Opens every Function that the open Pull request changed or added, prints how many opened and how
+/// long the slowest and those that are written down took, and gives what is not as written.
+fn check_functions(written: &Written, service: &Service) -> Result<Vec<String>, String> {
+    let opened = every(service)?;
+    let report = report(&opened);
+    let [whole, in_part, not] = report.counts;
+    println!("  Functions changed or added: {whole} open whole, {in_part} in part, {not} don't");
+    for line in report.told {
+        println!("    {line}");
+    }
+    if let Some(slowest) = report.slowest {
+        println!("  the slowest to open: {slowest}");
+    }
+    let mut found = report.wrong;
+    for written in written.insides {
+        let id = written.id();
+        for one in opened.iter().filter(|one| one.id == id) {
+            println!("  {} {id}", ms(one.took));
+        }
+        found.extend(unlike(written, &opened));
+    }
+    Ok(found)
 }
 
 /// Reads the Snapshot of one Commit alone, twice, and gives what is not as written.

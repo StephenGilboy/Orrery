@@ -77,7 +77,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 20 | APP-0019 The System, Applications, Files and Functions drawn | APP-0012 and SVC-0010 merged | yes |
 | 20 | CORE-0016 Annotations of a Narration | CORE-0015 merged | yes |
 | 20 | IDX-0007 What each step uses, in TypeScript | IDX-0005 and IDX-0006 merged | yes |
-| 20 | PLAT-0010 The inside of real Functions on Polyphony | PLAT-0003 and SVC-0008 merged | no |
+| 20 | PLAT-0010 The inside of real Functions on Polyphony | PLAT-0003 and SVC-0008 merged | yes |
 | 20 | SVC-0009 An open Function with its places | SVC-0008 and CORE-0012 merged | yes |
 | 21 | APP-0020 Going in and out on the map | APP-0019 and APP-0025 merged | yes |
 | 21 | APP-0025 The zoom in words, and floors with nothing on them | APP-0019 merged | yes |
@@ -104,6 +104,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 26 | APP-0034 Follow a value through a Function, one press at a time | CORE-0021, APP-0023, SVC-0017 and APP-0037 merged | yes |
 | 26 | APP-0037 The code of a whole Function beside its map | SVC-0017 merged | yes |
 | 26 | IDX-0008 Whether what a step calls is in the same File | CORE-0021 merged | no |
+| 26 | IDX-0009 Names taken from Promise.all stand at their steps | IDX-0007 and PLAT-0010 merged | no |
 | 26 | SVC-0017 The code of a whole Function, before and after, for the window | CORE-0021 merged | yes |
 | 27 | APP-0032 From a Function in the list or the diff to its map, and back | APP-0031 merged | no |
 | 27 | APP-0035 Calls to other code and where a call can end stand out | APP-0034 and IDX-0008 merged | no |

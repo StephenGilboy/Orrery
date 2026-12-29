@@ -6,9 +6,12 @@ use core_rules::model::CommitId;
 use git::commits::CommitError;
 use git::repo::Repository;
 
-/// One line for each thing that is missing, all at once. The Commits come with their numbers on
-/// GitHub. Nothing is written.
-pub fn missing(clone: &Path, commits: &[(u64, CommitId)]) -> Vec<String> {
+/// What to do if a Commit is missing.
+pub const ADVICE: &str = "A full clone has it: git fetch, with --unshallow if it is shallow";
+
+/// One line for each thing that is missing, all at once. The Commits come with what they are
+/// called, such as `#565`. Nothing is written.
+pub fn missing(clone: &Path, commits: &[(String, CommitId)]) -> Vec<String> {
     let repository = match Repository::open(clone) {
         Ok(repository) => repository,
         Err(_) if looks_bare(clone) => {
@@ -18,11 +21,9 @@ pub fn missing(clone: &Path, commits: &[(u64, CommitId)]) -> Vec<String> {
         }
         Err(error) => return vec![format!("{:?}", error.to_string())],
     };
-    let lacks = |(number, commit): &(u64, CommitId)| {
+    let lacks = |(label, commit): &(String, CommitId)| {
         let error = both_commits(&repository, commit).err()?;
-        Some(format!(
-            "#{number}: {error}. A full clone has it: git fetch, with --unshallow if it is shallow"
-        ))
+        Some(format!("{label}: {error}. {ADVICE}"))
     };
     commits.iter().filter_map(lacks).collect()
 }

@@ -1,20 +1,27 @@
-//! What is said of a clone that lacks something, and of a Pull request that is not as written.
+//! What is said of a clone that lacks something, of a Pull request that is not as written, and of
+//! the inside of its Functions.
+
+mod inside;
+mod rows;
 
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use core_rules::model::CommitId;
+use core_rules::inside::Opener;
+use core_rules::model::{CommitId, QualifiedName, RepoPath};
 use core_rules::world::{File, Function, Presence};
 use git::fixtures::{Fixture, FixtureFile, ObjectId};
+use service::api::Service;
 use service::fixtures::PullRequestFixture;
+use service::folder::DataFolder;
 use service::open::{OpenWarning, OpenedPullRequest, open_pull_request};
 use service::snapshot::{FileCount, SnapshotRun};
 
 use crate::missing::missing;
 use crate::opened::{Name, differences, differences_of_second};
-use crate::written::Written;
+use crate::written::{Shown, Written, WrittenInside};
 use crate::{end, run, snapshot_differences};
 
 /// A folder of the test's own, removed with it.
@@ -44,6 +51,55 @@ impl Drop for Folder {
     }
 }
 
+/// How many lines stand above the rows of a Function that opened whole.
+const HEADING: usize = 4;
+
+type Files<'a> = &'a [(&'a str, &'a str)];
+
+/// A service with a Pull request open that turns the one list of Files into the other.
+struct World {
+    service: Service,
+    _repository: Fixture,
+    _data: Folder,
+}
+
+impl World {
+    fn of(base: Files<'_>, head: Files<'_>) -> Self {
+        Self::made(base, head, |data| Service::new(data, || ()))
+    }
+
+    fn with(base: Files<'_>, head: Files<'_>, opener: impl Opener + Send + Sync + 'static) -> Self {
+        let make = |data| Service::with_opener(data, || (), opener);
+        Self::made(base, head, make)
+    }
+
+    fn made(base: Files<'_>, head: Files<'_>, make: impl FnOnce(DataFolder) -> Service) -> Self {
+        let files = |files: Files<'_>| {
+            let files = files.iter().map(|(at, text)| FixtureFile::file(at, *text));
+            files.collect::<Vec<_>>()
+        };
+        let mut repository = Fixture::new().unwrap();
+        let base = repository.commit(&[], "base", &files(base)).unwrap();
+        let head = repository.commit(&[&base], "head", &files(head)).unwrap();
+        let data = Folder::new();
+        let service = make(DataFolder::at(&data.0).unwrap());
+        service.open_repository(repository.folder()).unwrap();
+        service.open_pull_request(&head).unwrap();
+        Self {
+            service,
+            _repository: repository,
+            _data: data,
+        }
+    }
+
+    /// What is printed of a Function in the open Pull request.
+    fn printed(&self, path: &str, name: &str) -> Option<Vec<String>> {
+        let (path, name) = (RepoPath::new(path), QualifiedName::new(name));
+        let answer = crate::inside::open(&self.service, &path.unwrap(), &name.unwrap(), "a test");
+        answer.unwrap().map(|answer| answer.lines)
+    }
+}
+
 mod what_a_clone_lacks {
     use super::*;
 
@@ -62,6 +118,10 @@ mod what_a_clone_lacks {
         (repository, [first, second, third])
     }
 
+    fn of(number: u64, commit: CommitId) -> (String, CommitId) {
+        (format!("#{number}"), commit)
+    }
+
     fn unknown() -> CommitId {
         CommitId::new(&"a".repeat(40)).unwrap()
     }
@@ -72,7 +132,7 @@ mod what_a_clone_lacks {
         let before = repository.contents().unwrap();
         let none: [&str; 0] = [];
         assert_eq!(
-            missing(repository.folder(), &[(2, second), (3, third)]),
+            missing(repository.folder(), &[of(2, second), of(3, third)]),
             none
         );
         assert_eq!(repository.contents().unwrap(), before);
@@ -81,7 +141,7 @@ mod what_a_clone_lacks {
     #[test]
     fn given_commits_that_are_not_there_then_each_has_a_line_with_its_number() {
         let (repository, [_, second, _]) = three();
-        let commits = [(64, unknown()), (2, second), (538, unknown())];
+        let commits = [of(64, unknown()), of(2, second), of(538, unknown())];
         let lines = missing(repository.folder(), &commits);
         assert_eq!(
             lines,
@@ -99,7 +159,7 @@ mod what_a_clone_lacks {
         repository
             .remove(&ObjectId::new(&second.to_string()))
             .unwrap();
-        let lines = missing(repository.folder(), &[(3, third)]);
+        let lines = missing(repository.folder(), &[of(3, third)]);
         assert_eq!(
             lines,
             [format!(
@@ -113,7 +173,7 @@ mod what_a_clone_lacks {
     fn given_a_bare_clone_then_it_says_so_and_what_to_do() {
         let (repository, [_, second, _]) = three();
         let bare = repository.folder().join(".git");
-        let lines = missing(&bare, &[(2, second), (3, unknown())]);
+        let lines = missing(&bare, &[of(2, second), of(3, unknown())]);
         let expected =
             format!("{bare:?} is a bare clone. Orrery opens a checkout: clone it without --bare");
         assert_eq!(lines, [expected]);
@@ -123,7 +183,7 @@ mod what_a_clone_lacks {
     fn given_a_folder_that_is_no_clone_or_isnt_there_then_that_is_the_one_line() {
         let folder = Folder::new();
         for folder in [folder.0.clone(), folder.0.join("none")] {
-            let lines = missing(&folder, &[(1, unknown()), (2, unknown())]);
+            let lines = missing(&folder, &[of(1, unknown()), of(2, unknown())]);
             let expected = format!("{} is not a git checkout", folder.display());
             assert_eq!(lines, [format!("{expected:?}")]);
         }
@@ -147,7 +207,7 @@ mod what_a_clone_lacks {
                 }
             }
             let expected = format!("{} is not a git checkout", folder.0.display());
-            let lines = missing(&folder.0, &[(1, unknown())]);
+            let lines = missing(&folder.0, &[of(1, unknown())]);
             assert_eq!(lines, [format!("{expected:?}")], "{head} {objects} {git}");
         }
     }
@@ -374,6 +434,7 @@ mod how_it_ends {
                 number,
                 commit,
                 lines,
+                insides: &[],
             })
             .collect();
         run(&all, fixture.repository.folder(), &Folder::new().0)
@@ -391,12 +452,50 @@ mod how_it_ends {
         assert_eq!(run_with(&[WRONG, WRONG]), failed(3));
     }
 
+    /// Each has its own Functions held against what is written of them.
+    #[test]
+    fn the_functions_of_each_pull_request_count_too() {
+        const PATH: &str = "loans.rs";
+        const fn of(name: &'static str, rows: &'static [&'static str]) -> WrittenInside {
+            WrittenInside {
+                path: PATH,
+                name,
+                shown: Shown::Floor,
+                rows,
+            }
+        }
+        const F: &[WrittenInside] = &[of("f", &["new: cube a [a]"])];
+        const G: &[WrittenInside] = &[of("g", &["new: cube b [b]"])];
+        let mut repository = Fixture::new().unwrap();
+        let mut commit = |parents: &[&CommitId], text: &str| {
+            let files = [FixtureFile::file(PATH, text)];
+            repository.commit(parents, text, &files).unwrap()
+        };
+        let f = "fn f() {\n    a();\n}\n";
+        let first = commit(&[], "");
+        let second = commit(&[&first], f);
+        let third = commit(&[&second], &format!("{f}fn g() {{\n    b();\n}}\n"));
+        let of = |number, commit: &CommitId, insides| Written {
+            number,
+            commit: commit.to_string().leak(),
+            lines: &[],
+            insides,
+        };
+        for (insides, wrong) in [([F, G], 1), ([F, F], 2), ([G, G], 2), ([G, F], 3)] {
+            let all = [of(1, &second, insides[0]), of(2, &third, insides[1])];
+            assert_eq!(
+                run(&all, repository.folder(), &Folder::new().0),
+                Err(format!("not as written: {wrong}"))
+            );
+        }
+    }
+
     #[test]
     fn given_a_clone_that_lacks_the_commits_then_it_fails_before_it_opens_anything() {
         let (repository, data) = (Fixture::new().unwrap(), Folder::new());
         assert_eq!(
             run(&crate::ALL, repository.folder(), &data.0),
-            Err("missing: 3".to_owned())
+            Err("missing: 4".to_owned())
         );
         assert_eq!(fs::read_dir(&data.0).unwrap().count(), 0);
     }
