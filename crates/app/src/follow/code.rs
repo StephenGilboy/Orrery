@@ -152,14 +152,10 @@ impl Fitted {
 
     /// The rows of these lines of the File. None if it has none of them.
     fn rows_of_lines(&self, lines: LineRange) -> Option<Range<usize>> {
-        let before = u64::from(self.source.function.lines.first().get());
-        let end = before + self.lines.len() as u64;
-        let first = u64::from(lines.first().get()).max(before);
-        let last = (u64::from(lines.last().get()) + 1).min(end);
-        let at = |line: u64| usize::try_from(line - before).ok();
-        let rows =
-            |first, last| Some(self.rows_of(at(first)?).start..self.rows_of(at(last)?).start);
-        (first < last).then(|| rows(first, last)).flatten()
+        let before = self.source.function.lines.first().get();
+        let row_at = |line: u32| self.rows_of(line.saturating_sub(before) as usize).start;
+        let rows = row_at(lines.first().get())..row_at(lines.last().get().saturating_add(1));
+        (!rows.is_empty()).then_some(rows)
     }
 
     /// Whether the last line has no newline.
@@ -237,22 +233,14 @@ impl Code {
 
     /// How this text falls into rows of this width. Each version keeps its own.
     fn fitted(&mut self, ui: &Ui, source: &Arc<FunctionSource>, room: Rect) -> Fitted {
-        let [base, head] = &mut self.fitted;
-        let kept = match source.side {
-            Side::Base => base,
-            Side::Head => head,
-        };
-        let old = match kept.take() {
+        let old = self.kept(source.side).take();
+        let old = match old {
             Some(old) if old.is_of(ui, source, room.width()) => return old,
-            old => old,
+            old => old.filter(|_| self.is_last(source)),
         };
         let new = Fitted::new(ui, &mut self.letters, source, room.width());
         // At another width the line at the top stays there.
-        let is_shown = |it: &Fitted| {
-            let last = self.last.as_ref();
-            last.is_some_and(|last| Arc::ptr_eq(last, &it.source) && Arc::ptr_eq(last, source))
-        };
-        if let Some(old) = old.filter(is_shown) {
+        if let Some(old) = old {
             let line = old.line_at((self.scroll.at() / ROW) as usize);
             self.scroll.fit(new.height(), room.height());
             self.scroll.go_to(new.rows_of(line).start as f32 * ROW);
@@ -260,13 +248,25 @@ impl Code {
         new
     }
 
+    fn kept(&mut self, side: Side) -> &mut Option<Fitted> {
+        let [base, head] = &mut self.fitted;
+        match side {
+            Side::Base => base,
+            Side::Head => head,
+        }
+    }
+
+    fn is_last(&self, source: &Arc<FunctionSource>) -> bool {
+        self.last
+            .as_ref()
+            .is_some_and(|last| Arc::ptr_eq(last, source))
+    }
+
     fn lines(&mut self, ui: &mut Ui, source: &Arc<FunctionSource>, room: Rect, at: Option<At<'_>>) {
         let fitted = self.fitted(ui, source, room);
-        self.scroll.fit(fitted.height(), room.height());
         let lit = at.and_then(|at| fitted.rows_of_lines(at.lines));
         let step = at.map(|at| at.step);
-        let is_same = self.last.as_ref().is_some_and(|it| Arc::ptr_eq(it, source));
-        if !is_same || self.step.as_ref() != step {
+        if !self.is_last(source) || self.step.as_ref() != step {
             self.last = Some(Arc::clone(source));
             self.step = step.cloned();
             if let Some(rows) = &lit {
@@ -275,7 +275,6 @@ impl Code {
             }
         }
         let mut inside = ui.new_child(UiBuilder::new().max_rect(room));
-        inside.shrink_clip_rect(room);
         let area = self.scroll.area(&mut inside, "code");
         let letters = &mut self.letters;
         let output = area.show_viewport(&mut inside, |ui, view| {
@@ -316,11 +315,7 @@ impl Code {
             }
         });
         self.scroll.drawn(&output);
-        let [base, head] = &mut self.fitted;
-        *match source.side {
-            Side::Base => base,
-            Side::Head => head,
-        } = Some(fitted);
+        *self.kept(source.side) = Some(fitted);
     }
 }
 

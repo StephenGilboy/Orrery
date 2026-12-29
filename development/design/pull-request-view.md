@@ -115,6 +115,18 @@ The cubes, pages and blocks of the map, their floors and a grey pin have the col
 - Another Step has everything open, whoever moved the Marker. `Whole file` stays as it is there, and in the next Pull request.
 - `Whole file` shows every line of the Files and not only those near a change. When it is pressed, something is folded or opened, or the pane gets another size, the line at the top stays where it is. If its change is folded, the change's own row stands there, or the path if its File is folded (D-148). If it isn't shown any more for another reason, or with `Whole file` on, the next line of its File that is stands there, else the last one, else the path. All of it is as near to that as the pane scrolls, and the line is remembered until you scroll (D-102). An arrow that you press stays where it is, as far as the pane scrolls (D-108).
 
+## The code of a whole Function (D-184)
+
+It isn't in the window yet: APP-0034 puts it beside the map while you follow a value.
+
+- Above the code, on the colour of a tile and 46 high, the Function's name in 13 and its path below. One that is too long loses its start.
+- A line looks as in the diff: its number, its sign, and its text in rows of 18 that end at a blank. An added or removed one has the diff's tint and colour, any other one the colour of the pane.
+- A line of the step that you are at has the yellow of the lines that a note is about, dark letters and a dark bar of 3 points at the left. Its sign keeps its colour, so lit and changed are both seen.
+- A name that counts there stands on a box of a stronger yellow, `#FFCC33`.
+- The code moves by itself only when you go to another step or to the other version, and then as little as brings the first lit line into view, and the others if there is room. At another width the line at the top stays.
+- `Tab` leads to it, a reader calls it `Code of publishing`, and the keys of the diff scroll it. A line that is lit is told with `, of this step` at its end.
+- Without code it says `This function isn't in the version before.`, or `after`, or `The code of this function can't be read.`, and is called `Code`.
+
 ## The bar
 
 - The name is 17 high. After it come the number on the tile's background, 24 high, and the two short ids, both 12 high in the colour of secondary text. A Pull request without a number has no tag. A name that is too long is cut with `…`, but keeps 120: where that doesn't fit, the ids go first and then the tag. The buttons, `Diagnostics` and `Pick another pull request`, are whole in a window at least 352 wide.

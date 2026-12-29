@@ -222,6 +222,10 @@ fn each_line_has_its_number_and_the_changed_ones_their_sign() {
         let changed: Vec<_> = pane.filled(behind).iter().map(|at| at.min.y).collect();
         assert_eq!(changed, [TITLE + 18.0, TITLE + 54.0]);
         assert!(pane.filled(look::LIT).is_empty());
+        // A number is whole, and beside its sign.
+        let texts = pane.texts();
+        let left = |words: &str| texts.iter().find(|(its, _)| its == words).unwrap().1;
+        assert!(left("101").min.x >= 7.0 && left("101").max.x < left(sign).min.x);
         let of_text = if side == Side::Base {
             look::REMOVED_TEXT
         } else {
@@ -308,6 +312,9 @@ fn the_code_moves_only_to_show_the_lines_of_a_stop() {
         assert!(!was_whole || before == after, "{first} to {last}");
         assert!(end <= PANE.y + 0.1 || (top - TITLE).abs() < 0.1);
         moves += usize::from(before != after);
+        // Down it goes no further than it has to.
+        let is_down = before[0].0 < after[0].0 && end - top < PANE.y - TITLE;
+        assert!(!is_down || (end - PANE.y).abs() < 0.1, "{first} to {last}");
     }
     assert!((20..60).contains(&moves), "{moves}");
 }
@@ -351,9 +358,6 @@ fn keys_scroll_it_while_it_has_the_focus() {
         pane.presses(key);
         assert!(first(&pane).abs_diff(expected) <= 1, "{}", first(&pane));
     }
-    // A reader hears what is in view, and no more.
-    let told = pane.told().len();
-    assert!((18..=23).contains(&told), "{told}");
     // A click gives it the focus too.
     let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
     pane.harness.hover_at(pos2(200.0, 200.0));
@@ -411,6 +415,7 @@ fn any_text_can_be_code() {
             vec!["100  a[U+202E]b[U+0007]"],
             vec!["a[U+202E]b[U+0007]"],
         ),
+        ("", vec![], vec![]),
         ("a\nb", vec!["100  a", "101  b", none], vec!["a", "b", none]),
         (
             "a\r\nb",
@@ -441,12 +446,14 @@ fn the_name_and_the_path_can_be_any_text_too() {
         };
         Pane::new(Arc::new(source), PANE)
     };
-    let pane = its("a\u{202E}b", "src/\u{7}x.ts");
+    let mut pane = its("a\u{202E}b", "src/\u{7}x.ts");
     assert_eq!(pane.told()[0], "a[U+202E]b, src/[U+0007]x.ts");
     let texts = pane.texts();
     for text in ["a[U+202E]b", "src/[U+0007]x.ts"] {
         assert!(texts.iter().any(|(its, _)| its == text), "{texts:?}");
     }
+    pane.presses(Key::Tab);
+    assert_eq!(pane.focused().as_deref(), Some("Code of a[U+202E]b"));
     // What is too long loses its start.
     let long = format!("src/{}/end.ts", "long".repeat(60));
     let texts = its(&"name".repeat(60), &long).texts();
@@ -520,6 +527,7 @@ fn a_name_has_its_box_behind_its_letters() {
     assert_eq!(boxes.len(), 2);
     assert!(boxes[1].min.y > boxes[0].min.y);
     assert_eq!(boxes[1].min.x, boxes[0].min.x);
+    assert!(pane.texts().iter().all(|(_, at)| at.max.x <= PANE.x - 5.0));
 }
 
 /// A changed line that is lit too shows both, and is said once however many rows it has.
@@ -641,4 +649,118 @@ export async function publishing(ctx: ToolContext, slug: string): Promise<ToolAn
     };
     let size = vec2(420.0, 330.0);
     super::stored::assert_matches_stored(beside, Pane::show, size, &[], "code");
+}
+
+#[test]
+fn a_reader_hears_the_rows_in_view_and_no_others() {
+    let text = format!("{}the end", "a line\n".repeat(60));
+    // Ten rows, and ten and a half.
+    for (rows, expected) in [(180.0, 10), (189.0, 11)] {
+        let mut pane = Pane::new(source(&text, Side::Head, &[]), vec2(PANE.x, TITLE + rows));
+        assert_eq!(pane.told().len(), 1 + expected);
+        pane.presses(Key::Tab);
+        for _ in 0..20 {
+            pane.presses(Key::PageDown);
+        }
+        // The last row says that the text just ends.
+        let told = pane.told();
+        assert_eq!(told[told.len() - 2], "160  the end");
+        assert_eq!(told[told.len() - 1], "No newline at the end of the file");
+        let last = pane.texts().pop().unwrap().1;
+        assert!(last.max.y <= TITLE + rows, "{last}");
+    }
+}
+
+/// What is there from the first frame on is in view from the first frame on.
+#[test]
+fn it_goes_by_how_high_it_is_now() {
+    let text = "a line\n".repeat(60);
+    let its = |last: usize| {
+        let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
+        let beside = pane.harness.state_mut();
+        beside.code = Code::default();
+        beside.step = path(&[1]);
+        beside.lit = Some(lines(last, last));
+        pane.harness.step();
+        pane
+    };
+    assert_eq!(its(110).numbers()[0].0, 100);
+    let mut pane = its(140);
+    assert_eq!(pane.filled(look::LIT)[0].max.y, PANE.y);
+    // Lower, and at another step in the same frame.
+    pane.harness.set_size(vec2(PANE.x, 200.0));
+    pane.lights(lines(139, 139), &[]);
+    assert_eq!(pane.filled(look::LIT)[0].max.y, 200.0);
+    // Lines that aren't in the text lead nowhere.
+    let before = pane.numbers();
+    for (first, last) in [(1, 99), (160, 900)] {
+        pane.lights(lines(first, last), &[]);
+        assert_eq!(pane.numbers(), before);
+    }
+}
+
+/// Another text on the same side is another one, and so is the same after a while without any.
+#[test]
+fn a_new_text_is_laid_out_and_gone_through_anew() {
+    let long: String = (0..60)
+        .map(|at| format!("{at} {}\n", "word ".repeat(at)))
+        .collect();
+    let mut pane = Pane::new(source(SHORT, Side::Head, &[]), PANE);
+    let head = source(&long, Side::Head, &[]);
+    pane.shows(Arc::clone(&head));
+    let fresh = Pane::new(Arc::clone(&head), PANE);
+    assert_eq!(pane.drawn_code(), fresh.drawn_code());
+    pane.lights(lines(150, 150), &[]);
+    pane.presses(Key::Tab);
+    for _ in 0..30 {
+        pane.presses(Key::PageUp);
+    }
+    assert_eq!(pane.filled(look::LIT), []);
+    pane.harness.state_mut().shown = Given::NotIn(Side::Base);
+    pane.harness.run();
+    pane.shows(head);
+    assert!(!pane.filled(look::LIT).is_empty());
+}
+
+/// Rows end in the middle of words here. Wherever you are, the boxes are those that a pane has
+/// which shows the whole line.
+#[test]
+fn names_across_the_edge_of_the_view_are_found_as_in_the_whole_line() {
+    let words =
+        "a.slug,..slug;slugs,$slug;_slug,ete\u{e9};slug#a,#slug;b$c,b_c;x..b_c;xslug,slug.slug;";
+    let names = ["slug", "ete\u{e9}", "b$c", "b_c", "#slug", "$slug", "_slug"];
+    let source = source(&format!("{}\n", words.repeat(12)), Side::Head, &[]);
+    for width in [101.0, 108.0, 122.0, 136.0] {
+        let boxes = |height: f32| {
+            let mut pane = Pane::new(Arc::clone(&source), vec2(width, height));
+            pane.lights(lines(100, 100), &names);
+            pane.presses(Key::Tab);
+            let mut seen = BTreeSet::new();
+            for _ in 0..200 {
+                let top = pane.filled(look::LIT)[0].min.y;
+                let at = |it: &Rect| {
+                    let of = [it.min.x, it.min.y - top, it.width()];
+                    of.map(|it| it.round() as i32)
+                };
+                let its: BTreeSet<_> = pane.filled(NAME).iter().map(at).collect();
+                seen.insert((((TITLE - top) / 18.0).round() as i32, its));
+                pane.presses(Key::ArrowDown);
+            }
+            seen
+        };
+        let whole = boxes(9_000.0);
+        assert_eq!(whole.len(), 1);
+        let whole = &whole.first().unwrap().1;
+        assert!(whole.len() > 60);
+        let parts = boxes(TITLE + 36.0);
+        assert!(parts.len() > 20);
+        for (first, part) in parts {
+            let is_in = |it: &&[i32; 3]| {
+                let row = it[1] / 18;
+                (first..first + 2).contains(&row)
+            };
+            let expected: BTreeSet<_> = whole.iter().filter(is_in).copied().collect();
+            assert_eq!(part, expected, "{width}, from row {first}");
+        }
+    }
 }
