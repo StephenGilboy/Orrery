@@ -3,5 +3,6 @@
 pub mod look;
 pub mod panels;
 pub mod shell;
+pub mod touched;
 pub mod wire;
 pub mod zoom;
