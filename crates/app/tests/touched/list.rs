@@ -10,7 +10,7 @@ use egui::accesskit::{Action, ActionRequest, Role, TreeId};
 use egui::{Event, Key, Modifiers, Rect, Shape, Vec2, pos2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
-use egui_kittest::{Harness, Node};
+use egui_kittest::{Harness, HarnessBuilder, Node};
 use image::RgbaImage;
 use service::map::BlockId;
 
@@ -33,7 +33,6 @@ pub struct Shown {
 
 pub struct Window {
     pub harness: Harness<'static, Shown>,
-    is_the_gates_driver: bool,
 }
 
 pub fn window(text: &str, number: u32) -> Window {
@@ -41,28 +40,36 @@ pub fn window(text: &str, number: u32) -> Window {
 }
 
 pub fn window_of(text: &str, number: u32, size: Vec2) -> Window {
+    started(Harness::builder(), text, number, size)
+}
+
+/// One that can give its picture, and whether the driver is the one of the gate. Only the tests
+/// that need a picture have one, since each starts a graphics driver of its own.
+fn window_with_a_picture(text: &str, number: u32, size: Vec2) -> (Window, bool) {
     let render_state = create_render_state(
         default_wgpu_setup(),
         egui_wgpu::RendererOptions::PREDICTABLE,
     );
     let adapter = render_state.adapter.get_info();
+    let builder = Harness::builder().renderer(WgpuTestRenderer::from_render_state(render_state));
+    let window = started(builder, text, number, size);
+    (window, adapter.name.starts_with("llvmpipe"))
+}
+
+fn started(builder: HarnessBuilder<Shown>, text: &str, number: u32, size: Vec2) -> Window {
     let shown = Shown {
         list: List::new(Arc::new(touched(text)), step(number)),
         asked: vec![],
         has_a_button: false,
         width: None,
     };
-    let harness = Harness::builder()
+    let harness = builder
         .with_size(size)
         .with_step_dt(1.0 / 60.0)
-        .renderer(WgpuTestRenderer::from_render_state(render_state))
         .with_context_setup(|context| context.set_fonts(look::fonts()))
         .allow_missing_glyphs()
         .build_ui_state(show, shown);
-    let mut window = Window {
-        harness,
-        is_the_gates_driver: adapter.name.starts_with("llvmpipe"),
-    };
+    let mut window = Window { harness };
     window.harness.run();
     window
 }
@@ -1751,7 +1758,8 @@ mod how_it_looks {
 
     #[test]
     fn every_kind_of_row_matches_the_stored_image() {
-        let mut window = window_of(EVERY_KIND, 4, vec2(580.0, 420.0));
+        let (mut window, is_the_gates_driver) =
+            window_with_a_picture(EVERY_KIND, 4, vec2(580.0, 420.0));
         for row in ["package (root)", "Code, in step 2"] {
             window.clicks(row);
         }
@@ -1761,7 +1769,7 @@ mod how_it_looks {
         window.harness.input_mut().events.push(Event::PointerGone);
         window.harness.run();
         let drawn = window.picture();
-        assert_matches_stored(&drawn, window.is_the_gates_driver, "list");
+        assert_matches_stored(&drawn, is_the_gates_driver, "list");
     }
 
     /// With a button in a row, a folder and names that are cut, and the line that counts Functions.
@@ -1780,7 +1788,7 @@ mod how_it_looks {
             other edge/packages/for/the/workers-of-others/another-of-them another-of-them\n\
             other edge/packages/for/the/workers-of-others/two two\n\
             package both (root) (root)\n";
-        let mut window = window_of(&text, 1, vec2(260.0, 300.0));
+        let (mut window, is_the_gates_driver) = window_with_a_picture(&text, 1, vec2(260.0, 300.0));
         window.focuses();
         window.presses(Key::ArrowDown);
         for _ in 0..80 {
@@ -1796,7 +1804,7 @@ mod how_it_looks {
         window.harness.input_mut().events.push(Event::PointerGone);
         window.harness.run();
         let drawn = window.picture();
-        assert_matches_stored(&drawn, window.is_the_gates_driver, "narrow");
+        assert_matches_stored(&drawn, is_the_gates_driver, "narrow");
     }
 }
 
