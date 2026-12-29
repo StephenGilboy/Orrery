@@ -41,3 +41,14 @@ Adds to D-138, D-174 and D-175. D-138 has one colour for all cubes.
 *Way back:* The words and colours are one table in the app. Without `calls` and `route` in an explanation nothing is claimed.
 
 **Made exact by D-198** (2026-12-29): the rows of the first table, but for the one of Claude's explanation.
+
+IDX-0008 counted with the rule itself how often it isn't known, in the same three pull requests:
+
+| | Code | Tests |
+| --- | --- | --- |
+| TypeScript, #710 | 11 of 43 | 3 of 25 |
+| TypeScript, #538 | 80 of 387 | 46 of 83 |
+| Rust, #710 | 36 of 78 | 8 of 32 |
+| Rust, #565 | 2 of 4 | 31 of 38 |
+
+That is 26.0% in TypeScript, where the rough count had 25.5%, and 50.7% in Rust, where it had 49.4%. It is a little more because a name that something else in the Function binds too is never said to be the File's.
