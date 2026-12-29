@@ -2829,6 +2829,567 @@ mod which_functions_open {
     }
 }
 
+/// Names that take apart what `Promise.all` gives (D-197).
+///
+/// A step is written with what it is bound to behind a `=` and with what it uses behind a `:`.
+mod names_taken_from_a_promise_all {
+    use super::*;
+
+    fn lines(source: &str, name: &str) -> Vec<String> {
+        let inside = open(source, name).unwrap();
+        let steps: Vec<_> = inside.in_order().collect();
+        let name = |source: &Source| match source {
+            Source::Input(input) => &inside.takes()[input.get() as usize - 1].name,
+            Source::Step(step) => &steps[step.get() as usize - 1].name,
+        };
+        let line = |step: &&InnerStep| {
+            let bound = step.bound_to.as_ref().map(|it| format!(" = {it}"));
+            let bound = bound.unwrap_or_default();
+            let uses = joined(step.uses.iter().map(name));
+            let line = format!("{}{bound}: {uses}", step.name);
+            line.trim_end().to_owned()
+        };
+        steps.iter().map(line).collect()
+    }
+
+    /// In a Function with these inputs.
+    #[track_caller]
+    fn check(body: &str, expected: &[&str]) {
+        let source = format!("async function t(a, b, c, xs) {{\n{body}\n}}");
+        assert_eq!(lines(&source, "t"), expected, "{body}");
+    }
+
+    /// Both names of the pattern in a declaration of these two.
+    #[track_caller]
+    fn check_pair(pattern: &str, value: &str, expected: &[&str]) {
+        check(&format!("const {pattern} = {value}; h(p); i(q);"), expected);
+    }
+
+    /// The same for an assignment to names that are there.
+    #[track_caller]
+    fn check_assigned(pattern: &str, value: &str, expected: &[&str]) {
+        check(
+            &format!("let p, q; {pattern} = {value}; h(p); i(q);"),
+            expected,
+        );
+    }
+
+    const EACH_ITS_OWN: [&str; 4] = ["f = p: a", "g = q: b", "h: f", "i: g"];
+
+    #[test]
+    fn each_name_stands_at_its_own_step_and_leads_to_no_other() {
+        for call in ["all", "allSettled"] {
+            let value = format!("await Promise.{call}([f(a), g(b)])");
+            for word in ["const", "let", "var"] {
+                let body = format!("{word} [p, q] = {value}; h(p); i(q);");
+                check(&body, &EACH_ITS_OWN);
+            }
+            check_assigned("[p, q]", &value, &EACH_ITS_OWN);
+            check_assigned("var [p, q]", &value, &EACH_ITS_OWN);
+        }
+        let body = "const [p, q] = await Promise.all([f(a), g(b)]);";
+        super::check(
+            body,
+            &["cube f = p (f)", "cube g = q (g)", "left out: Promise.all"],
+        );
+        let body = format!("let p, q; {}", &body[6..]);
+        super::check(
+            &body,
+            &["cube f = p (f)", "cube g = q (g)", "left out: Promise.all"],
+        );
+    }
+
+    #[test]
+    fn what_stands_around_the_call_or_the_list_and_gives_the_same_value_changes_nothing() {
+        for value in [
+            "await Promise.all<[A, B]>([f(a), g(b)])",
+            "(await Promise.all([f(a), g(b)]))",
+            "(await Promise.all([f(a), g(b)])) as [A, B]",
+            "(await Promise.all([f(a), g(b)]))!",
+            "(await Promise.all([f(a), g(b)])) satisfies C",
+            "<C>(await Promise.all([f(a), g(b)]))",
+            "await (Promise.all([f(a), g(b)]) as C)",
+            "await await Promise.all([f(a), g(b)])",
+            "await Promise.all([f(a), g(b)] as const)",
+            "await Promise.all(([f(a), g(b)]))",
+            "await Promise.all([f(a), g(b)] satisfies C)",
+            "await Promise.all([f(a), g(b)]!)",
+            "await Promise!.all([f(a), g(b)])",
+            "await Promise.all([f(a), g(b), ],)",
+            "await Promise.all([ /* , */ f(a), /* , */ g(b) /* , */ ])",
+        ] {
+            check_pair("[p, q]", value, &EACH_ITS_OWN);
+            check_pair("[p, q]: C", value, &EACH_ITS_OWN);
+        }
+        check_pair(
+            "[p /* , */, /* , */ q, ]",
+            "await Promise.all([f(a), g(b)])",
+            &EACH_ITS_OWN,
+        );
+    }
+
+    #[test]
+    fn an_entry_with_several_steps_gives_its_name_to_the_one_whose_value_it_is() {
+        for (entry, steps, leads_to) in [
+            ("f(k(a))", &["k: a", "f = p: k"][..], "f"),
+            ("f(a).map(k)", &["f: a", "map = p: f"], "map"),
+            ("await f(a)", &["f = p: a"], "f"),
+            ("(f(a) as T)", &["f = p: a"], "f"),
+            (
+                "c > 1 ? f(a) : k(b)",
+                &["c > 1 = p: c", "f: a", "k: b"],
+                "c > 1",
+            ),
+            ("(k(c), f(a))", &["k: c", "f = p: a"], "f"),
+            ("this.f(a)", &["f = p: this, a"], "f"),
+        ] {
+            let mut expected = steps.to_vec();
+            let h = format!("h: {leads_to}");
+            expected.extend(["g = q: b", &h, "i: g"]);
+            let value = format!("await Promise.all([{entry}, g(b)])");
+            check_pair("[p, q]", &value, &expected);
+            // The names have changed places, and so have the entries.
+            let value = format!("await Promise.all([g(b), {entry}])");
+            let mut expected = vec!["g = q: b"];
+            expected.extend(steps);
+            expected.extend([&h, "i: g"]);
+            check_pair("[q, p]", &value, &expected);
+        }
+        check(
+            "let s; const [p, q] = await Promise.all([s = f(a), g(b)]); h(p); i(s);",
+            &["f = p = s: a", "g = q: b", "h: f", "i: f"],
+        );
+    }
+
+    #[test]
+    fn an_entry_that_is_no_step_takes_nothing_from_its_neighbours() {
+        for (entry, before, used) in [
+            ("1", None, "h:"),
+            ("c", None, "h: c"),
+            ("c.trim()", None, "h: c"),
+            ("k0 + c", None, "h: c"),
+            ("Promise.resolve(c)", None, "h: c"),
+            ("{ s: f(a), t: c }", Some("f: a"), "h: c, f"),
+            ("[f(a), c]", Some("f: a"), "h: c, f"),
+            ("f(a) + 1", Some("f: a"), "h: f"),
+        ] {
+            let steps = before.into_iter();
+            let mut expected: Vec<_> = steps.clone().collect();
+            expected.extend(["g = q: b", used, "i: g"]);
+            let value = format!("await Promise.all([{entry}, g(b)])");
+            check_pair("[p, q]", &value, &expected);
+            let mut expected = vec!["g = q: b"];
+            expected.extend(steps);
+            expected.extend([used, "i: g"]);
+            let value = format!("await Promise.all([g(b), {entry}])");
+            check_pair("[q, p]", &value, &expected);
+        }
+        // Their steps stand further up, and have a name of their own.
+        check(
+            "const s = f(a); const t = k(b);
+             const [p, q] = await Promise.all([s, t]); h(p); i(q);",
+            &["f = s: a", "k = t: b", "h: f", "i: k"],
+        );
+        // All of the inner list, whose names aren't taken apart.
+        check(
+            "const [[p, r], q] = await Promise.all([Promise.all([f(a), k(c)]), g(b)]);
+             h(p); i(q); j(r);",
+            &["f: a", "k: c", "g = q: b", "h: f, k", "i: g", "j: f, k"],
+        );
+    }
+
+    #[test]
+    fn an_assignment_has_a_cube_only_for_what_no_step_gives() {
+        check_assigned(
+            "[p, q]",
+            "await Promise.all([f(a), c])",
+            &["f = p: a", "[p, q] =: c", "h: f", "i: [p, q] ="],
+        );
+        check_assigned(
+            "[p, q]",
+            "await Promise.all([c, g(b)])",
+            &["g = q: b", "[p, q] =: c", "h: [p, q] =", "i: g"],
+        );
+        check_assigned(
+            "[p, q]",
+            "await Promise.all([a, { b, s: f(c) }])",
+            &["f: c", "[p, q] =: a, b, f", "h: [p, q] =", "i: [p, q] ="],
+        );
+        // What stands at a gap goes nowhere, and what gives nothing is given all the same.
+        check_assigned(
+            "[p, , q]",
+            "await Promise.all([f(a), b, c])",
+            &["f = p: a", "[p,, q] =: c", "h: f", "i: [p,, q] ="],
+        );
+        check_assigned(
+            "[p, , q]",
+            "await Promise.all([f(a), b, g(b)])",
+            &EACH_ITS_OWN,
+        );
+        check_assigned(
+            "[p, q]",
+            "await Promise.all([f(a), ,])",
+            &["f = p: a", "[p, q] =:", "h: f", "i: [p, q] ="],
+        );
+        let cube = [
+            "cube g = q (g)",
+            "cube [p = d(1), q] =",
+            "left out: d, Promise.all",
+        ];
+        super::check(
+            "let p, q; [p = d(1), q] = await Promise.all([c, g(1)]);",
+            &cube,
+        );
+        check_assigned(
+            "[p = d(1), q]",
+            "await Promise.all([f(a), g(b)])",
+            &EACH_ITS_OWN,
+        );
+        check_texts(
+            "[p, q] = await Promise.all([f(1), c]);",
+            &["f ( 1 )", "[ p , q ] = await Promise . all ( [ … , c ] )"],
+        );
+    }
+
+    #[test]
+    fn an_assignment_binds_a_member_too_and_no_line_comes_from_what_that_names() {
+        check(
+            "let q; [c.x, q] = await Promise.all([f(a), g(b)]); i(q);",
+            &["f = c.x: a", "g = q: b", "i: g"],
+        );
+        check(
+            "let q; [c.x, q] = await Promise.all([a, g(b)]); i(q, c);",
+            &["g = q: b", "[c.x, q] =: a", "i: c, g"],
+        );
+        check(
+            "[this.x, xs[c]] = await Promise.all([f(a), g(b)]);",
+            &["f = this.x: a", "g = xs[c]: b"],
+        );
+    }
+
+    #[test]
+    fn names_that_the_list_uses_get_their_new_value_behind_it() {
+        check(
+            "[a, b] = await Promise.all([f(b), g(a)]); h(a); i(b);",
+            &["f = a: b", "g = b: a", "h: f", "i: g"],
+        );
+        check(
+            "[a, b] = await Promise.all([f(a), g(a)]); h(a); i(b);",
+            &["f = a: a", "g = b: a", "h: f", "i: g"],
+        );
+        check(
+            "[a, b] = await Promise.all([b, g(a)]); h(a); i(b);",
+            &["g = b: a", "[a, b] =: b", "h: [a, b] =", "i: g"],
+        );
+        // Above its line a name leads to nothing.
+        check_pair(
+            "[p, q]",
+            "await Promise.all([f(a), g(b, p)])",
+            &EACH_ITS_OWN,
+        );
+    }
+
+    #[test]
+    fn a_gap_moves_no_name_to_another_step() {
+        let three = "await Promise.all([f(a), k(c), g(b)])";
+        check_pair(
+            "[p, , q]",
+            three,
+            &["f = p: a", "k: c", "g = q: b", "h: f", "i: g"],
+        );
+        check(
+            &format!("const [, , p] = {three}; h(p);"),
+            &["f: a", "k: c", "g = p: b", "h: g"],
+        );
+        check(
+            &format!("const [, p, , ] = {three}; h(p);"),
+            &["f: a", "k = p: c", "g: b", "h: k"],
+        );
+        check(
+            "const [p, r, q] = await Promise.all([f(a), , g(b)]); h(p); i(q); j(r);",
+            &["f = p: a", "g = q: b", "h: f", "i: g", "j:"],
+        );
+        check(
+            "const [r, p] = await Promise.all([, f(a)]); h(p); j(r);",
+            &["f = p: a", "h: f", "j:"],
+        );
+    }
+
+    #[test]
+    fn a_pattern_in_the_pattern_gives_its_step_all_its_names() {
+        check(
+            "const [{ p, s: [r], ...o }, q] = await Promise.all([f(a), g(b)]);
+             h(p); h(r); h(o); i(q);",
+            &[
+                "f = { p, s: [r], ...o }: a",
+                "g = q: b",
+                "h: f",
+                "h: f",
+                "h: f",
+                "i: g",
+            ],
+        );
+        check(
+            "const [[p], q] = await Promise.all([f(a), g(b)]); h(p); i(q);",
+            &["f = [p]: a", "g = q: b", "h: f", "i: g"],
+        );
+        check_assigned(
+            "[[p], { s: q }]",
+            "await Promise.all([f(a), g(b)])",
+            &["f = [p]: a", "g = { s: q }: b", "h: f", "i: g"],
+        );
+    }
+
+    #[test]
+    fn a_default_is_no_part_of_the_name() {
+        super::check(
+            "const [p = k(1), { q } = {}] = await Promise.all([f(1), g(1)]);",
+            &[
+                "cube f = p (f)",
+                "cube g = { q } (g)",
+                "left out: k, Promise.all",
+            ],
+        );
+        check_pair(
+            "[p = c, q = p]",
+            "await Promise.all([f(a), g(b)])",
+            &EACH_ITS_OWN,
+        );
+    }
+
+    #[test]
+    fn where_names_and_steps_do_not_pair_up_all_is_as_it_was() {
+        let both = ["f: a", "g: b", "h: f, g", "i: f, g"];
+        for (pattern, value) in [
+            ("[p, ...q]", "await Promise.all([f(a), g(b)])"),
+            ("[p, q, ...r]", "await Promise.all([f(a), g(b)])"),
+            ("[p, q, r]", "await Promise.all([f(a), g(b)])"),
+            ("[p, q, , ]", "await Promise.all([f(a), g(b)])"),
+            ("[p, q]", "await Promise.all([f(a), g(b), , ])"),
+            ("[p, q]", "await Promise.all([f(a), g(b), 1])"),
+            ("{ 0: p, 1: q }", "await Promise.all([f(a), g(b)])"),
+            ("[p, q]", "Promise.all([f(a), g(b)])"),
+            ("[p, q]", "await Promise.resolve([f(a), g(b)])"),
+            ("[p, q]", "await Promise.all([f(a), g(b)], 1)"),
+            ("[p, q]", "await Promise.all(...[f(a), g(b)])"),
+            ("[p, q]", "await Promise.all(await [f(a), g(b)])"),
+            ("[p, q]", "await Promise.all([f(a), g(b)].flat())"),
+            ("[p, q]", "await Promise.all({ s: [f(a), g(b)] })"),
+            ("[p, q]", "await [f(a), g(b)]"),
+            ("[p, q]", "(await Promise.all([f(a), g(b)])).values()"),
+            ("[p, q]", "(await Promise.all([f(a), g(b)])).x"),
+            ("[p, q]", "(await Promise.all([f(a), g(b)]))[0]"),
+        ] {
+            check_pair(pattern, value, &both);
+        }
+        check_pair(
+            "[p, q]",
+            "await Promise.all([f(a), ...xs])",
+            &["f: a", "h: xs, f", "i: xs, f"],
+        );
+        check_pair("[p, q]", "await Promise.all(xs)", &["h: xs", "i: xs"]);
+        check_pair(
+            "[p, q]",
+            "await Promise.all(xs.map(f))",
+            &["map: xs", "h: map", "i: map"],
+        );
+        check(
+            "const p = await Promise.all([f(a), g(b)]); h(p);",
+            &["f: a", "g: b", "h: f, g"],
+        );
+        for name in ["race", "any"] {
+            let race = format!("Promise.{name}");
+            check_pair(
+                "[p, q]",
+                &format!("await {race}([f(a), g(b)])"),
+                &[
+                    "f: a",
+                    "g: b",
+                    &format!("{race} = [p, q]: f, g"),
+                    &format!("h: {race}"),
+                    &format!("i: {race}"),
+                ],
+            );
+        }
+        check_pair(
+            "[p, q]",
+            "await Promise.all([f(a), g(b)]).then(k)",
+            &["f: a", "g: b", "then = [p, q]: f, g", "h: then", "i: then"],
+        );
+        check(
+            "[] = await Promise.all([]); [, ] = await Promise.all([f(a)]);",
+            &["[] =:", "f: a", "[,] =: f"],
+        );
+        check_assigned(
+            "[p, ...q]",
+            "await Promise.all([f(a), g(b)])",
+            &[
+                "f: a",
+                "g: b",
+                "[p, ...q] =: f, g",
+                "h: [p, ...q] =",
+                "i: [p, ...q] =",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_call_that_is_a_step_itself_has_the_name_of_the_whole() {
+        for (pattern, name) in [("const [p, q]", "[p, q]"), ("[p, q]", "[p, q]")] {
+            check_assigned(
+                pattern,
+                "await Promise.all([g(b), () => f(a)])",
+                &[
+                    "g: b",
+                    &format!("Promise.all = {name}: a, g"),
+                    "f: a",
+                    "h: Promise.all",
+                    "i: Promise.all",
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn a_promise_of_its_own_is_not_the_one_of_the_language() {
+        let both = ["f: a", "g: b", "h: Promise, f, g", "i: Promise, f, g"];
+        let source = |inputs: &str, body: &str| {
+            format!(
+                "async function t(a, b, {inputs}) {{ {body} [p, q] = \
+                 await Promise.all([f(a), g(b)]); h(p); i(q); }}"
+            )
+        };
+        assert_eq!(lines(&source("Promise", "const"), "t"), both);
+        check(
+            "const [p, q] = await Promise.all([f(a), g(b)]); h(p); i(q); const Promise = k(c);",
+            &["f: a", "g: b", "h: f, g", "i: f, g", "k = Promise: c"],
+        );
+        check(
+            "xs.map(async (Promise) => {
+                 const [p, q] = await Promise.all([f(a), g(b)]); h(p); i(q); });",
+            &[
+                "map: a, b, xs",
+                "f: a",
+                "g: b",
+                "h: map, f, g",
+                "i: map, f, g",
+            ],
+        );
+        let assigned = lines(&source("Promise", "let p, q;"), "t");
+        assert_eq!(assigned[2], "[p, q] =: Promise, f, g");
+        // One that means nothing where the list stands.
+        check(
+            "{ const Promise = k(c); } const [p, q] = await Promise.all([f(a), g(b)]); h(p); i(q);",
+            &["k = Promise: c", "f = p: a", "g = q: b", "h: f", "i: g"],
+        );
+    }
+
+    #[test]
+    fn a_part_of_something_else_is_as_it_was() {
+        let list = "[p, q] = await Promise.all([f(a), g(b)])";
+        check(
+            &format!("let p, q; const s = ({list}); h(p); j(s);"),
+            &[
+                "f: a",
+                "g: b",
+                "[p, q] = = s: f, g",
+                "h: [p, q] =",
+                "j: [p, q] =",
+            ],
+        );
+        check(
+            &format!("let p, q; if ({list}) {{ h(p); }}"),
+            &[&format!("{list}: a, b"), &format!("h: {list}")],
+        );
+        check(
+            &format!("for (let {list}; p;) {{ h(q); }}"),
+            &[
+                &format!("for (let {list}; p;): a, b"),
+                &format!("h: for (let {list}; p;)"),
+            ],
+        );
+    }
+
+    #[test]
+    fn it_holds_wherever_the_statement_stands() {
+        let list = "[p, q] = await Promise.all([f(a), g(b)]);";
+        check(
+            &format!("let p = k(c), q; if (c.ok) {{ {list} }} h(p); i(q);"),
+            &[
+                "k = p: c", "c.ok: c", "f = p: a", "g = q: b", "h: k, f", "i: g",
+            ],
+        );
+        check(
+            &format!("let p = k(c), q; try {{ {list} }} catch {{ h(p); i(q); }}"),
+            &[
+                "k = p: c", "f = p: a", "g = q: b", "try:", "h: k, f", "i: g",
+            ],
+        );
+        check(
+            &format!("xs.map(async (a) => {{ const {list} h(p); i(q); }});"),
+            &["map: b, xs", "f = p: map", "g = q: b", "h: f", "i: g"],
+        );
+        check(
+            &format!("for (const b of xs) {{ const {list} h(p); i(q); }}"),
+            &[
+                "for (const b of xs): xs",
+                "f = p: a",
+                "g = q: for (const b of xs)",
+                "h: f",
+                "i: g",
+            ],
+        );
+        check(
+            &format!(
+                "let p, q; if (c) {list} h(p); c.ok && ({}); i(q);",
+                &list[..list.len() - 1]
+            ),
+            &[
+                "c: c", "f = p: a", "g = q: b", "h: f", "c.ok: c", "f = p: a", "g = q: b",
+                "i: g, g",
+            ],
+        );
+    }
+
+    /// The shape of `startEnrolment` in #538 of Polyphony, where this was missed first.
+    #[test]
+    fn given_five_answers_when_two_are_asked_then_the_decision_has_lines_from_those_two() {
+        let source = "
+export async function begin(request: Request, c: Context, kit: Kit): Promise<Response> {
+  const session = await ownerOf(request, c);
+  const [key, sealKey, mark, token, backupKey] = await Promise.all([
+    keyFor(c.env, c.db),
+    sealKeyFrom(c.env),
+    markOf(c.env),
+    tokenOf(request),
+    backupKeyFrom(c.env),
+  ]);
+  if (key === null || token === null) return kit.elsewhere(\"/\");
+  if (sealKey === null || mark === null) return kit.again(session);
+  const sealed = await seal(sealKey, session);
+  return kit.done(await checked(c.db, { key, backupKey, sealed }));
+}";
+        assert_eq!(
+            lines(source, "begin"),
+            [
+                "ownerOf = session: request, c",
+                "keyFor = key: c",
+                "sealKeyFrom = sealKey: c",
+                "markOf = mark: c",
+                "tokenOf = token: request",
+                "backupKeyFrom = backupKey: c",
+                "key === null || token === null: keyFor, tokenOf",
+                "elsewhere: kit",
+                "sealKey === null || mark === null: sealKeyFrom, markOf",
+                "again: kit, ownerOf",
+                "seal = sealed: ownerOf, sealKeyFrom",
+                "checked: c, keyFor, backupKeyFrom, seal",
+                "done: kit, checked",
+            ]
+        );
+    }
+}
+
 /// The lines from a step to what it uses (D-119, D-172, D-178).
 mod what_a_step_uses {
     use super::*;
@@ -5215,7 +5776,7 @@ mod nothing_is_missing {
 
     /// What can stand where an expression can. `E` is one more of them, `@` starts a call that
     /// has to be found, and `$` one that must not be.
-    const EXPRESSIONS: [&str; 73] = [
+    const EXPRESSIONS: [&str; 74] = [
         "a",
         "1",
         "this.b",
@@ -5231,6 +5792,7 @@ mod nothing_is_missing {
         "@new a.B",
         "@import(E)",
         "@Promise.all(E)",
+        "(await @Promise.all([E, , E]))",
         "a.@at()",
         "a?.@at?.(E)",
         "this.@go(E)",
@@ -5290,7 +5852,7 @@ mod nothing_is_missing {
         "(E, E, E)",
         "(class { a = @f(1); go() { $g(1); } })",
     ];
-    const STATEMENTS: [&str; 27] = [
+    const STATEMENTS: [&str; 30] = [
         "E;",
         "const x = (E, E);",
         "const x = @f(E), y = (1, E);",
@@ -5300,6 +5862,9 @@ mod nothing_is_missing {
         "await using x = (E);",
         "a = E;",
         "a[E] = b = E;",
+        "const [x, { y = @f(1) }] = await @Promise.all([E, E]);",
+        "[a, b.c] = await @Promise.all([E, E]);",
+        "[a, , b] = await @Promise.allSettled([E, , E]);",
         "a -= E;",
         "a.@clear();",
         "E, E;",
@@ -6087,6 +6652,71 @@ mod security {
         };
         assert!(lines_of_use(&of(10)).is_ok());
         assert_eq!(lines_of_use(&of(100)), Err(NotOpened::TooMuchUsed));
+    }
+
+    #[test]
+    fn given_100000_answers_of_one_promise_all_when_opened_then_an_answer_comes_back() {
+        let names = names(100_000);
+        let calls = "h(x),".repeat(100_000);
+        let gaps = ",".repeat(100_000);
+        for (body, lines) in [
+            (
+                format!("const [{names}] = await Promise.all([{calls}]); g(a99999);"),
+                100_001,
+            ),
+            (
+                format!("const [{names}] = await Promise.all([{gaps}]); g(x);"),
+                1,
+            ),
+            (
+                format!("const [{gaps} y] = await Promise.all([{gaps} x]); g(y);"),
+                1,
+            ),
+            (
+                format!("let y; [{gaps} y] = await Promise.all([{gaps} x]); g(y);"),
+                2,
+            ),
+        ] {
+            let source = format!("async function f(x) {{ {body} }}");
+            let expected = match lines > 100_000 {
+                // So many steps aren't taken apart.
+                true => Err(NotOpened::TooManySteps),
+                false => Ok(lines),
+            };
+            assert_eq!(lines_of_use(&source), expected, "{body:.20}");
+        }
+    }
+
+    #[test]
+    fn given_a_promise_all_in_10000_brackets_or_lists_when_opened_then_an_answer_comes_back() {
+        let deep = |open: &str, close: &str| {
+            let [open, close] = [open, close].map(|it| it.repeat(10_000));
+            let list = format!("{open}[h(x)]{close}");
+            let call = format!("{open}await Promise.all([h(x)]){close}");
+            [
+                format!("const [y] = await Promise.all({list}); g(y);"),
+                format!("const [y] = {call}; g(y);"),
+            ]
+        };
+        for body in deep("(", ")").into_iter().chain(deep("(", " as T)")) {
+            let source = format!("async function f(x) {{ {body} }}");
+            assert_eq!(lines_of_use(&source), Ok(2), "{body:.60}");
+        }
+        // Each in the list of the one around it, as an entry of its own.
+        let (open, close) = ("const [y] = await Promise.all([async () => { ", " }]);");
+        let source = format!(
+            "async function f(x) {{ {} h(x); {} }}",
+            "Promise.all([".repeat(10_000),
+            "])".repeat(10_000)
+        );
+        assert!(lines_of_use(&source).is_ok());
+        let times = 10_000;
+        let source = format!(
+            "async function f(x) {{ {} {} }}",
+            open.repeat(times),
+            close.repeat(times)
+        );
+        assert!(lines_of_use(&source).is_ok());
     }
 
     #[test]
