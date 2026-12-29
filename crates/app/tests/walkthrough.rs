@@ -15,6 +15,7 @@ use world::{Hold, Window, World};
 
 /// Threads of the wire.
 const ASIDE: &str = "aside";
+const ASKS: &str = "asks";
 const DIFF: &str = "diff";
 const INSIDE: &str = "inside";
 const OPEN: &str = "Open a repository";
@@ -250,6 +251,24 @@ fn steps_that_hang_do_not_hold_up_those_of_the_next_repository() {
     into(&mut window);
     window.until(|window| !window.things().is_empty());
     hang.let_go();
+}
+
+/// The service wakes the window with what a command did a moment before the wire gives the answer to
+/// it. What you see then is what you press on (FU-0186).
+#[test]
+fn a_press_on_what_the_last_command_did_counts_before_the_answer_to_it_is_there() {
+    let world = World::opened();
+    let mut window = world.start_on_step_1();
+    window.until(|window| window.has_diff_of(1));
+    let hang = Arc::<Hold>::default();
+    window.hang_on_the_next(ASKS, hang.clone());
+    window.click("Understood");
+    hang.wait_until_reached(1);
+    window.frame([]);
+    assert!(window.tells("Understood 1 of 3"));
+    window.click("Next step");
+    hang.let_go();
+    window.until(|window| window.tells("Step 2 of 3"));
 }
 
 #[test]
