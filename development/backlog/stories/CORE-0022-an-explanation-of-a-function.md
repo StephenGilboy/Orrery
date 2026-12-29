@@ -3,6 +3,7 @@ id: CORE-0022
 context: core
 epic: CORE
 title: An explanation of a Function's steps
+status: done
 type: domain
 wave: 27
 branch: story/CORE-0022-an-explanation-of-a-function
