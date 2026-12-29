@@ -19,14 +19,18 @@ impl Window {
         self.click(&format!("Go through the code ({notes})"));
     }
 
+    /// To the note with this number, by the way from the first.
+    fn go_to_the(&mut self, number: usize) {
+        for next in 2..=number {
+            self.click(&format!("Next, to note {next}"));
+        }
+        assert_eq!(self.at(), Some(number));
+    }
+
     /// The names of all buttons of the notes, from the top down.
-    fn its_buttons(&self) -> Vec<String> {
+    pub(super) fn its_buttons(&self) -> Vec<String> {
         let nodes = self.diff_pane().children_recursive();
-        let is_it = |name: &String| {
-            let parts = ["Next", "Back", GO_ON];
-            let its = parts.iter().any(|part| name == part);
-            its || name.contains(", to note ")
-        };
+        let is_it = |name: &String| name == "Back" || name.contains(", to note ");
         let mut its: Vec<_> = nodes
             .filter(|node| node.accesskit_node().role() == Role::Button)
             .filter_map(|node| Some((node.rect().min, node.accesskit_node().label()?)))
@@ -38,22 +42,22 @@ impl Window {
     }
 
     /// Where this button of a note is.
-    fn its_button(&self, name: &str) -> Rect {
+    pub(super) fn its_button(&self, name: &str) -> Rect {
         let nodes = self.diff_pane().children_recursive();
         let is_it = |node: &Node<'_>| node.accesskit_node().label().as_deref() == Some(name);
         nodes.into_iter().find(is_it).unwrap().rect()
     }
 
-    /// The number of the note in view that you are at, which alone has `Next` and `Back`.
+    /// The number of the note in view that you are at, which alone has `Back`.
     pub(super) fn at(&self) -> Option<usize> {
         let its = self.diff_pane();
         let nodes = its.children_recursive();
-        let next = nodes.into_iter().find(|node| {
+        let back = nodes.into_iter().find(|node| {
             let node = node.accesskit_node();
             let name = node.label().unwrap_or_default();
-            node.role() == Role::Button && (name == "Next" || name.starts_with("Next, to note"))
+            node.role() == Role::Button && (name == "Back" || name.starts_with("Back, to note"))
         })?;
-        let at = next.rect().center();
+        let at = back.rect().center();
         let mut notes = self.notes().into_iter();
         let its = notes.find(|note| note.rows.contains(at)).unwrap();
         Some(number_of(&its))
@@ -84,7 +88,7 @@ impl Window {
         at
     }
 
-    fn up_at(&mut self, at: Pos2) {
+    pub(super) fn up_at(&mut self, at: Pos2) {
         self.harness.drop_at(at);
         self.harness.run();
     }
@@ -191,7 +195,11 @@ mod through_all {
             for number in (1..6).rev() {
                 let back = format!("Back, to note {number}");
                 if number == 5 {
-                    assert_eq!(window.focused(), Some(back.clone()), "at the last");
+                    let first = "Back to 1, to note 1".to_owned();
+                    assert_eq!(window.focused(), Some(first.clone()), "at the last");
+                    way(&mut window, &first);
+                    assert_at(&mut window, 1);
+                    window.go_to_the(6);
                 }
                 window.focus(&back);
                 way(&mut window, &back);
@@ -228,9 +236,11 @@ mod through_all {
         ];
         let mut window = explained(&making, &notes);
         let from_here = |n| format!("{GO_ON}, to note {n}");
-        assert_eq!(window.its_buttons(), [1, 2, 3].map(from_here));
-        assert_eq!(window.at(), None);
-        assert!(window.lit().is_empty());
+        window.go_through(3);
+        window.press_at_once(Key::PageUp, 9);
+        let next = "Next, to note 2".to_owned();
+        let all = ["Back".to_owned(), next, from_here(2), from_here(3)];
+        assert_eq!(window.its_buttons(), all);
         window.click(&from_here(2));
         assert_eq!(window.at(), Some(2));
         assert_eq!(window.lit(), [33]);
@@ -244,26 +254,6 @@ mod through_all {
             from_here(3),
         ];
         assert_eq!(window.its_buttons(), all);
-    }
-
-    #[test]
-    fn a_single_one_has_both_buttons_and_they_do_nothing() {
-        let making = two_functions();
-        let mut window = explained(&making, &[note(33, 33, "One.")]);
-        window.go_through(1);
-        assert_eq!(window.its_buttons(), ["Back", "Next"]);
-        assert_eq!(window.focused().as_deref(), Some("Back"));
-        let place = window.first();
-        for name in ["Back", "Next"] {
-            let at = window.its_button(name).center();
-            window.harness.hover_at(at);
-            window.harness.drag_at(at);
-            window.harness.step();
-            window.up_at(at);
-            window.press(Key::Enter);
-            assert_eq!(window.first(), place);
-            assert_eq!(window.at(), Some(1));
-        }
     }
 
     #[test]
@@ -295,7 +285,7 @@ mod through_all {
         let making = two_functions();
         let notes = [note(22, 22, "One."), note(33, 33, "Two.")];
         let mut window = explained(&making, &notes);
-        window.click(&format!("{GO_ON}, to note 1"));
+        window.go_through(2);
         window.press_at_once(Key::PageUp, 9);
         window.whole_box().focus();
         window.harness.run();
@@ -620,7 +610,7 @@ mod the_focus {
             let bottom = window.diff_pane().rect().max.y;
             let before = window.notes();
             let is_there =
-                |window: &Window| window.focused().unwrap_or_default().starts_with(GO_ON);
+                |window: &Window| window.focused().as_deref() == Some("Start here, to note 1");
             for _ in 0..12 {
                 if !is_there(&window) {
                     window.press(Key::Tab);
@@ -652,7 +642,8 @@ mod at_it {
             note(100, 100, "Three."),
         ];
         let mut window = explained(&making, &notes);
-        window.click(&format!("{GO_ON}, to note 2"));
+        window.go_through(3);
+        window.go_to_the(2);
         assert_eq!(window.lit(), [33, 34]);
         (making, window)
     }
@@ -767,7 +758,11 @@ mod at_it {
         let two = note(33, 34, "Other.");
         window.explain_at(&[one.clone(), two.clone()], &making);
         assert_eq!((window.at(), window.lit()), (Some(2), vec![33, 34]));
-        assert!(window.its_buttons().contains(&"Next".to_owned()));
+        assert!(
+            window
+                .its_buttons()
+                .contains(&"Back to 1, to note 1".to_owned())
+        );
         // The same with other words at once.
         window.someone_else_does(explanation(&[one.clone(), note(33, 34, "New.")]));
         assert_eq!(window.at(), Some(2));
@@ -916,7 +911,8 @@ mod code_in_view {
         window.serve_diff(&making);
         let whole = heights(&window);
         assert!(whole.iter().all(|(_, rows)| *rows > 2.0), "{whole:?}");
-        window.click(&format!("{GO_ON}, to note 2"));
+        window.go_through(6);
+        window.go_to_the(2);
         let cut: Vec<_> = heights(&window)
             .into_iter()
             .filter(|(_, rows)| *rows == 2.0)
@@ -1007,11 +1003,14 @@ mod code_in_view {
             let state = after(&making.state(), by(writer, &notes));
             let mut window = window_of(state, [1440.0, 900.0 + BAR]);
             window.serve_diff(&making);
+            window.go_through(2);
+            window.go_to_the(2);
+            window.press_at_once(Key::PageUp, 9);
             let mut widths = (56..90).map(|fives| fives as f32 * 5.0);
             let is_beside = |width: &f32| {
                 window.resize(900.0, *width);
                 let its = window.notes().remove(0);
-                let button = window.its_button(&format!("{GO_ON}, to note 1"));
+                let button = window.its_button("Go on from here, to note 1");
                 button.min.y - its.rows.min.y < 12.0
             };
             widths.find(is_beside).unwrap()
@@ -1028,7 +1027,7 @@ mod code_in_view {
         for width in [280.0, 330.0, 440.0, 700.0] {
             let mut window = explained(&making, &notes);
             window.resize(900.0, width);
-            window.click(&format!("{GO_ON}, to note 1"));
+            window.go_through(2);
             window.press_at_once(Key::PageUp, 9);
             let head = window.place_of("1 of 2 · generated by Claude");
             let frame = window.notes()[0].rows.shrink2(vec2(5.0, 4.0));
@@ -1117,7 +1116,8 @@ mod security {
     /// You are at the second and see all three.
     fn at_the_second(making: &Making) -> Window {
         let mut window = explained(making, &notes("One."));
-        window.click(&format!("{GO_ON}, to note 2"));
+        window.go_through(3);
+        window.go_to_the(2);
         window.focus_diff();
         window.press_at_once(Key::PageUp, 9);
         assert_eq!(window.notes().len(), 3);

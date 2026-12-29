@@ -990,7 +990,7 @@ mod security {
         };
         let plain = explained(&making, &[note(25, 25, "Plain.")]);
         assert_eq!(buttons(&window), buttons(&plain));
-        let button = window.button("Go on from here, to note 1").rect();
+        let button = window.button("Start here, to note 1").rect();
         for x in 1..8 {
             for y in 1..12 {
                 let part = vec2(x as f32 / 8.0, y as f32 / 12.0);
