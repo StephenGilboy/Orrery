@@ -27,3 +27,5 @@ Adds to D-54, D-73, D-85 and D-94.
 *Way back:* All of it is in `app::panels`. Nothing is stored.
 
 **Amended by D-182** (2026-12-28): another Step starts at its first note or where you left it, and not always at the top.
+
+**Amended by D-200** (2026-12-29): the next command is sent too once the state shows what the last one did.
