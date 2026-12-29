@@ -15,7 +15,7 @@ paths:
   - "crates/core/tests/insides/tree.rs"
   - "development/design/**"
 depends_on: [CORE-0021, APP-0023, SVC-0017]
-decisions: [D-94, D-95, D-138, D-150, D-158, D-174, D-175, D-176, D-177, D-184, D-189, D-190, D-193, D-194]
+decisions: [D-94, D-95, D-138, D-150, D-158, D-174, D-175, D-176, D-177, D-184, D-189, D-190, D-193, D-194, D-195]
 blocked_by_oq: []
 acceptance:
   - "On publishing of a built Pull request like #710 the inputs stand above the map with their Types, Follow slug is the main button, as the first with a plain Type, and 13 presses of Next go through the stops of CORE-0021 in order, each with the card of D-184; Back goes the same way back, and the last has From the start and says that no step after it uses slug by name"
@@ -31,8 +31,8 @@ acceptance:
   - "A stop with 2,000 steps and names of 1,000 letters takes at most 8 ms a frame on the Mac mini"
 tasks:
   - "The walk and its card, with no window"
-  - "The inputs, the card and the code, drawn by themselves"
-  - "All of it in the window"
+  - "The inputs, the card and the buttons, drawn by themselves"
+  - "The code pane, the example, and all of it in the window"
 ---
 
 ## Intent
@@ -44,8 +44,8 @@ You see what a Function is given, take one of those things and walk with it to t
 ## Notes
 - The look is the trial of #710 without values: https://claude.ai/artifact/D6mWmtDWTAjpGki93BhmZM , without Claude's sentences, which come with APP-0036, and without `Called by`.
 - It needs nothing of the list. If APP-0032 isn't there yet, the map of the Function is reached from the big one.
-- It changes `crates/app/src` as APP-0030 to APP-0033 do. The Orchestrator let its first part, which has new files alone, be built beside APP-0031. The parts after it wait until APP-0031 is in, and none of the others is built beside it (D-41).
-- Three pull requests: the walk and its card without a window; the inputs, the card and the code drawn by themselves; all of it in the window.
+- It changes `crates/app/src` as APP-0030 to APP-0033 do. The Orchestrator let its first part, which has new files alone, be built beside APP-0031. So is the second, which has new files alone too. The third waits until APP-0031 is in, and none of the others is built beside it (D-41).
+- Three pull requests: the walk and its card without a window; the inputs, the card and the buttons drawn by themselves; the code pane and all of it in the window.
 - Try the real program on `publishing`, `claims_for_routed` and `readR2` before each review. Then offer Stephen five minutes with it.
 
 ## Out of scope

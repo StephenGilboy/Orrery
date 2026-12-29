@@ -16,3 +16,5 @@ It amends D-184 and D-190.
 *Why:* `return slug`, or `return { ok: true, slug }`, is no step (D-119), so the old words were untrue for a value that is only given back. A reviewer found it. What a Function gives back could be followed too, once the Indexers say which names stand in it (FU-0182).
 
 *Way back:* Words in one module of `app`.
+
+**Amended by D-195** (2026-12-29): a loop that you clicked speaks of its steps too.

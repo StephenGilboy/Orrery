@@ -50,6 +50,14 @@ struct Here {
     selected: Option<InnerPath>,
 }
 
+/// All that the card of a walk depends on.
+#[derive(Debug, Clone)]
+pub(super) struct Place {
+    inside: Arc<InsideInPlace>,
+    value: Option<ListedInput>,
+    here: Here,
+}
+
 /// What the main button does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Main {
@@ -127,6 +135,21 @@ impl Walk {
     /// The version that is shown.
     pub fn side(&self) -> Side {
         self.here.side
+    }
+
+    pub(super) fn place(&self) -> Place {
+        Place {
+            inside: Arc::clone(&self.inside),
+            value: self.value,
+            here: self.here.clone(),
+        }
+    }
+
+    /// Whether it is there. Another walk never is.
+    pub(super) fn is_at(&self, place: &Place) -> bool {
+        // Each walk has its own copy of the steps, which the place keeps alive.
+        Arc::ptr_eq(&self.inside, &place.inside)
+            && (self.value, &self.here) == (place.value, &place.here)
     }
 
     /// The step whose floor you are on. None on the Function's own.
