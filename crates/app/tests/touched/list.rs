@@ -1548,6 +1548,69 @@ mod how_it_looks {
         assert_eq!(there.drawn(), anew.drawn());
     }
 
+    /// It keeps some of how the rows fitted before. So whatever was before, it has to look and sound
+    /// as one that never was any other.
+    #[test]
+    fn after_other_widths_steps_and_rows_it_is_like_a_new_one() {
+        let names = |of: &str| -> String {
+            let names = (0..30).map(|at| format!("other {of}/n{at} {of}-name-{at}\n"));
+            names.collect()
+        };
+        let text = names("aa") + EVERY_KIND + &names("zz");
+        let room = vec2(700.0, 3_000.0);
+        let mut window = window_of(&text, 1, room);
+        let mut steps_and_rows: Vec<Result<u32, (String, Action)>> = vec![];
+        let does = |window: &mut Window, act: &Result<u32, (String, Action)>| match act {
+            Ok(number) => window.goes_to(*number),
+            Err((row, action)) => drop(window.asks(row, *action)),
+        };
+        let mut chance = 7_usize;
+        for turn in 0..60 {
+            chance = chance * 1_103 % 65_537;
+            let any = chance / 7;
+            match chance % 3 {
+                0 => {
+                    window.harness.state_mut().width = Some(200.0 + (any % 5) as f32 * 100.0);
+                    window.harness.run();
+                }
+                1 => steps_and_rows.push(Ok(u32::try_from(any % 5).unwrap() + 1)),
+                _ => {
+                    let rows = window.rows();
+                    let its = rows.iter().map(|row| row.accesskit_node());
+                    let can = its.filter(|row| row.data().is_expanded().is_some());
+                    let can: Vec<_> = can.collect();
+                    let row = &can[any % can.len()];
+                    let is_open = row.data().is_expanded() == Some(true);
+                    let action = [Action::Expand, Action::Collapse][usize::from(is_open)];
+                    steps_and_rows.push(Err((row.label().unwrap(), action)));
+                }
+            }
+            if chance % 3 > 0 {
+                does(&mut window, steps_and_rows.last().unwrap());
+            }
+
+            // It has never fitted anything in another width.
+            let width = window.harness.state().width.unwrap_or(room.x);
+            let mut new = window_of(&text, 1, vec2(width, room.y));
+            for act in &steps_and_rows {
+                does(&mut new, act);
+            }
+            assert_eq!(window.drawn(), new.drawn(), "turn {turn}");
+            assert_eq!(heard(&window), heard(&new), "turn {turn}");
+        }
+    }
+
+    /// All that a reader has in the list, with its place.
+    fn heard(window: &Window) -> Vec<(String, Rect)> {
+        let texts = window.harness.query_all_by_role(Role::Label);
+        let its = window.rows().into_iter().chain(texts);
+        let its = its.map(|node| {
+            let words = node.accesskit_node().label().or(node.value());
+            (words.unwrap(), node.rect())
+        });
+        its.collect()
+    }
+
     /// Also if it is only the number of Files.
     #[test]
     fn whatever_has_gone_is_there_at_the_pointer() {
