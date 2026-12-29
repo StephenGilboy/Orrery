@@ -14,7 +14,7 @@ paths:
   - "crates/service/src/api/**"
   - "crates/service/tests/**"
   - "development/design/**"
-depends_on: [CORE-0021, APP-0023]
+depends_on: [CORE-0021, APP-0023, SVC-0017, APP-0031]
 decisions: [D-94, D-95, D-138, D-150, D-158, D-174, D-175, D-176, D-184]
 blocked_by_oq: []
 acceptance:
