@@ -26,3 +26,5 @@ Adds to D-149 and D-150.
 *Way back:* One module in the app. Nothing is stored.
 
 **Amended by D-184 and D-186** (2026-12-28): `can end here`, `can end inside`, where the called code is, and what a reader hears at each stop.
+
+**Amended by D-203** (2026-12-29): where a call leads and where it can end, for a reader.
