@@ -8,6 +8,7 @@ mod check;
 mod compare;
 mod error;
 mod follow;
+mod named;
 mod number;
 mod opener;
 mod order;
@@ -25,6 +26,7 @@ pub use compare::{
 };
 pub use error::InsideError;
 pub use follow::Followed;
+pub use named::places_of;
 pub use number::{InnerNumber, InputNumber, ListedInput, ListedStep, Source};
 pub use opener::{NotOpened, Opener};
 pub use place::{
