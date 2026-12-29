@@ -179,6 +179,58 @@ mod in_this_file {
         }
     }
 
+    /// Each may take the Function away, or put another one there. Then `get` is the one of the glob.
+    #[test]
+    fn a_function_that_may_not_be_there_is_not_known() {
+        for file in [
+            "/*#[cfg_attr(all(), cfg(windows))]*/ fn get() {}",
+            "fn get() { /*#![cfg(windows)]*/ }",
+            "fn get() { // Words.\n /*#![cfg(windows)]*/ a(); }",
+            "/*#[/* c */ cfg(windows)]*/ fn get() {}",
+            "/*#[// c\ncfg(windows)]*/ fn get() {}",
+            "/*#[r#cfg(windows)]*/ fn get() {}",
+            "/*#[test]*/ fn get() {}",
+            "/*#[some::rename]*/ fn get() {}",
+            "/*#[cfg(windows)]*/ /* c */ #[inline] fn get() {}",
+        ] {
+            let (before, after) = file.split_once("/*#").unwrap();
+            let (doubt, behind) = after.split_once("]*/").unwrap();
+            for (doubt, answer) in [
+                ("".to_owned(), "get: in this File, get"),
+                (format!("#{doubt}]"), "get: not known"),
+            ] {
+                check(
+                    &format!("use inner::*;\n{before}{doubt}{behind}\nfn f() {{ get(); }}"),
+                    &[answer],
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_attribute_that_leaves_it_there_changes_nothing() {
+        for attribute in [
+            "allow(dead_code)",
+            "cold",
+            "deny(a)",
+            "deprecated",
+            "doc = \"a\"",
+            "expect(a)",
+            "forbid(a)",
+            "inline(always)",
+            "must_use",
+            "no_mangle",
+            "target_feature(enable = \"a\")",
+            "track_caller",
+            "warn(a)",
+        ] {
+            check(
+                &format!("#[{attribute}] fn get() {{}}\nfn f() {{ get(); }}"),
+                &["get: in this File, get"],
+            );
+        }
+    }
+
     /// On another machine the name can come from the glob.
     #[test]
     fn a_function_behind_a_cfg_is_not_known() {
@@ -337,7 +389,23 @@ mod in_this_function {
             ("let own = || 1;", "let own = wrap(|| 1);"),
             ("let own = || 1;", "let own = a;"),
             ("let own = || 1;", "#[cfg(unix)] let own = || 1;"),
-            ("fn own() {}", "#[cfg(unix)] fn own() {}"),
+            ("let own = || 1;", "#[cfg(unix)] /* c */ let own = || 1;"),
+            (
+                "let own = || 1;",
+                "#[cfg(unix)] #[allow(a)] let own = || 1;",
+            ),
+            ("let own = || 1;", "#[cfg_attr(a, cfg(b))] let own = || 1;"),
+            ("let own = || 1;", "#[/**/cfg(unix)] let own = || 1;"),
+            ("let own = || 1;", "#[// c\ncfg(unix)] let own = || 1;"),
+            ("let own = || 1;", "#[r#cfg(unix)] let own = || 1;"),
+            ("let own = || 1;", "let ref own = || 1;"),
+            ("let own = || 1;", "let (own) = || 1;"),
+            ("#[inline] fn own() {}", "#[cfg(unix)] fn own() {}"),
+            ("fn own() {}", "#[cfg_attr(a, cfg(b))] fn own() {}"),
+            ("fn own() {}", "fn own() { #![cfg(unix)] }"),
+            ("fn own() {}", "#[/**/cfg(unix)] fn own() {}"),
+            ("fn own() {}", "#[r#cfg(unix)] fn own() {}"),
+            ("fn own() {}", "#[test] fn own() {}"),
             ("fn own() {}", "use a::own;"),
             ("fn own() {}", "const own: fn() = a;"),
         ] {
@@ -345,7 +413,7 @@ mod in_this_function {
                 let inside = open(
                     &RustOpener,
                     "src/lib.rs",
-                    &format!("fn f() {{ {body} own(); }}"),
+                    &format!("fn own() {{}} fn f() {{ {body} own(); }}"),
                     "f",
                 );
                 answers(&inside).pop().unwrap()
@@ -609,21 +677,34 @@ fn a_name_that_can_be_written_in_two_ways_is_not_known() {
     );
 }
 
+/// It can be a `mod` of the same name (D-198, 5).
+#[test]
+fn a_path_that_starts_with_a_function_of_the_file_is_not_known() {
+    check("fn a() {}\nfn f() { a::b(); }", &["a::b: not known"]);
+}
+
 #[test]
 fn with_an_error_in_the_file_only_what_is_in_the_function_is_known() {
-    let file = "use other::put;\nfn get() {}\nfn f() { let own = || 1; own(); get(); put(); }\n";
+    let body = "let own = || 1; own(); get(); put(); crate::a();";
+    let file = format!("use other::put;\nfn get() {{}}\nfn f() {{ {body} }}\n");
     check(
-        file,
+        &file,
         &[
             "own: in this Function",
             "get: in this File, get",
             "put: imported",
+            "crate::a: imported",
         ],
     );
     let broken = format!("{file}fn a( {{ }}\n");
     check(
         &broken,
-        &["own: in this Function", "get: not known", "put: not known"],
+        &[
+            "own: in this Function",
+            "get: not known",
+            "put: not known",
+            "crate::a: not known",
+        ],
     );
 }
 
