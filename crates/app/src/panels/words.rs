@@ -100,8 +100,8 @@ pub(super) fn missing(added: LineCount, removed: LineCount) -> String {
 /// Under a change that adds no line and removes none.
 pub(super) const NO_LINE: &str = "No line of it changed.";
 
-/// After the words of the change or the path that the diff was last led to (D-158).
-pub(super) const ON_THE_MAP: &str = ", shown on the map";
+/// After the words of the change or the path that the diff was last led to (D-188).
+pub(super) const LED_TO: &str = ", the one you went to";
 
 /// How many changes of a Step are folded.
 pub(super) fn folded(folded: usize, of: usize) -> String {

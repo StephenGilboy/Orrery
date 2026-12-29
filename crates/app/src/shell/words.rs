@@ -25,6 +25,13 @@ pub(super) const WHAT_IT_DOES: &str =
 pub(super) const WHAT_TO_TYPE: &str =
     "Type a commit's id, or # and a pull request's number, or pick one of the newest";
 
+/// Above the list of what was touched (D-181).
+pub(super) const TOUCHED: &str = "What this pull request touched";
+
+/// The button that puts the map in the place of the list, and the one back.
+pub(super) const MAP: &str = "Map";
+pub(super) const LIST: &str = "What was touched";
+
 /// Until the Commits are there.
 pub(super) const READING: &str = "Reading the commits";
 

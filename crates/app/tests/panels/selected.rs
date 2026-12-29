@@ -8,7 +8,7 @@ use super::*;
 /// The height of a row.
 const ROW: f32 = 18.0;
 /// What the words of a row end with in the tree.
-pub(super) const SHOWN: &str = ", shown on the map";
+pub(super) const SHOWN: &str = ", the one you went to";
 /// The Files of [`eight`]. Before the lines of the first one are its path and seven names.
 const A: &str = "src/a.rs";
 const B: &str = "src/b.rs";

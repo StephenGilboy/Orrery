@@ -451,6 +451,38 @@ mod by_pointer {
 mod by_key {
     use super::*;
 
+    /// FU-0180: Return would press a button that nobody sees.
+    #[test]
+    fn a_button_that_gets_the_focus_comes_into_view_with_its_row() {
+        let mut window = window_of(EVERY_KIND, 4, vec2(580.0, 2.0 * HIGH + KEYS));
+        window.asks("Code, in step 2", Action::Expand);
+        let row = "file src/a.rs";
+        window.asks(row, Action::Click);
+        assert_eq!(window.selected().unwrap(), row);
+        let wheel = |window: &mut Window, down: f32| {
+            let at = window.list().rect().center();
+            window.harness.hover_at(at);
+            window.harness.event(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -down),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: Modifiers::NONE,
+            });
+            window.harness.run_steps(40);
+        };
+        for down in [2_000.0, -2_000.0] {
+            window.focuses();
+            wheel(&mut window, down);
+            assert!(!window.is_in_view(row), "{down}");
+            window.presses(Key::Tab);
+            assert!(window.is_in_view(row), "{down}");
+            // It can be scrolled away again, and only the focus brings it back.
+            wheel(&mut window, down);
+            assert!(!window.is_in_view(row), "{down}");
+        }
+    }
+
     #[test]
     fn nothing_is_selected_until_an_arrow_selects_the_first_row_of_the_step() {
         for key in [Key::ArrowDown, Key::ArrowUp, Key::PageDown, Key::PageUp] {

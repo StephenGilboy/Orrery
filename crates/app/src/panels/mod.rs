@@ -463,7 +463,28 @@ impl Panes {
         self.goes_on_to(step, block);
     }
 
-    /// Goes to this one instead, if the Marker is on its way to its Step.
+    /// Goes to this File or Function instead, if the Marker is on its way to its Step (D-117).
+    pub fn go_there_instead(&mut self, block: &BlockId) {
+        self.goes_on_to(self.step_of(block), block);
+    }
+
+    /// The File or the change that the diff was last led to, which has the mark in it.
+    pub fn led_to(&self) -> Option<&BlockId> {
+        self.diff.led_to.as_ref()
+    }
+
+    /// The File of a change, or the File itself. None if the Pull request has none of the two.
+    pub fn file_of(&self, block: &BlockId) -> Option<BlockId> {
+        let steps = self.state.opened.steps.as_slice().iter();
+        let mut files = steps.flat_map(|step| step.files());
+        files.find_map(|file| {
+            let id = BlockId::file(file.change().path());
+            let is_it = id == *block || changes_in(file).iter().any(|change| change.id == *block);
+            is_it.then_some(id)
+        })
+    }
+
+    /// Goes to this one instead, if the Marker is on its way to this Step.
     fn goes_on_to(&mut self, step: Option<StepNumber>, block: &BlockId) {
         if let Some(going) = self.going.as_mut().filter(|going| step == Some(going.to)) {
             going.block = block.clone();

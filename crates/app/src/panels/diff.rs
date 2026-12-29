@@ -413,7 +413,7 @@ fn lines(
                     None => told_file(file),
                 };
                 if led_to.is_some_and(|id| rows.is_of(diff, item, id)) {
-                    told.push_str(words::ON_THE_MAP);
+                    told.push_str(words::LED_TO);
                 }
                 WidgetInfo::labeled(Role::Button, true, told)
             });
@@ -651,11 +651,7 @@ impl Shown<'_> {
     fn tell_this(&self, ui: &Ui, place: Rect, told: &str) {
         let id = ui.scope_id().with(self.row.first);
         let response = ui.interact(place, id, Sense::hover());
-        let more = if self.is_marked {
-            words::ON_THE_MAP
-        } else {
-            ""
-        };
+        let more = if self.is_marked { words::LED_TO } else { "" };
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{told}{more}")));
     }
 }
