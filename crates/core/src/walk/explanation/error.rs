@@ -39,6 +39,12 @@ pub enum ExplanationError {
         /// What is wrong.
         why: EntryError,
     },
+    /// A stored one is about something that can be a Function.
+    #[error("what it is about can't be a Function")]
+    NotAFunction,
+    /// Every explanation was generated, and its JSON has to say so.
+    #[error("it does not say that it was generated")]
+    NotGenerated,
 }
 
 /// What is wrong with what an explanation says of one step or input.
