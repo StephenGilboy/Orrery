@@ -5,7 +5,7 @@ use crate::model::{Function, LineRange};
 
 /// A part of a Function. The one that says more about what changed is the greater (D-47).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Part {
+pub(in crate::change) enum Part {
     Doc,
     Body,
     Signature,
@@ -16,7 +16,7 @@ pub(super) enum Part {
 ///
 /// The Functions are those of one side of a File, and the ranges go down that side. It is one
 /// pass, because a File can have a great many of both.
-pub(super) fn holders(
+pub(in crate::change) fn holders(
     functions: &[Function],
     ranges: impl Iterator<Item = LineRange>,
 ) -> impl Iterator<Item = (u32, Option<(&Function, Part)>)> {

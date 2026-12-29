@@ -38,6 +38,7 @@ A pull request in lower case is one of Orrery’s own on GitHub. A Pull request 
 | Diff line | One line of a File as the diff shows it: added, removed, or context, which is any other line it shows. |
 | Kind | What a File is for: code, tests or paper trail. |
 | Function change | What happened to one Function: added, removed, signature, body or doc only. |
+| Origin | The Function of the base that at least half of a new Function’s lines came from, with whether it was moved from there or is a copy (D-183, D-192). |
 | Reach | The Functions, Files and Packages a change affects without changing their code. Slice 1b. |
 | Step | One stop in a Pull request walkthrough: a set of Hunks read together. |
 | Reading order | The fixed order of Steps. In slice 1a: what changed, the proof, the paper trail. Slice 1b adds what it reaches, after what changed. |

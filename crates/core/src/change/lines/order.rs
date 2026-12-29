@@ -4,20 +4,20 @@ use super::LinesError;
 use crate::model::{FileChange, Hunk, LineNumber, LineRange, ModelError};
 
 /// A line of one of the two texts, with its newline if it has one.
-pub(super) struct Ordered<'a> {
-    pub(super) place: Place,
-    pub(super) bytes: &'a [u8],
+pub(in crate::change) struct Ordered<'a> {
+    pub(in crate::change) place: Place,
+    pub(in crate::change) bytes: &'a [u8],
 }
 
 /// Which of the two texts have a line, with its number in each.
-pub(super) enum Place {
+pub(in crate::change) enum Place {
     Base(LineNumber),
     Head(LineNumber),
     Both { old: LineNumber, new: LineNumber },
 }
 
 /// Every line of both texts in the order of the diff, an unchanged one once.
-pub(super) fn in_order<'a>(
+pub(in crate::change) fn in_order<'a>(
     file: &FileChange,
     base: &'a [u8],
     head: &'a [u8],
