@@ -21,8 +21,17 @@ fn lines(first: usize, last: usize) -> LineRange {
 
 /// A Function that starts at line 100 of its File, with these lines changed.
 fn source(text: &str, side: Side, changed: &[(usize, usize)]) -> Arc<FunctionSource> {
+    source_from(100, text, side, changed)
+}
+
+fn source_from(
+    first: usize,
+    text: &str,
+    side: Side,
+    changed: &[(usize, usize)],
+) -> Arc<FunctionSource> {
     let commit = |c: &str| CommitId::new(&c.repeat(40)).unwrap();
-    let last = 99 + text.lines().count().max(1);
+    let last = first - 1 + text.lines().count().max(1);
     Arc::new(FunctionSource {
         pull_request: PullRequestId {
             base: commit("a"),
@@ -34,7 +43,7 @@ fn source(text: &str, side: Side, changed: &[(usize, usize)]) -> Arc<FunctionSou
                 path: RepoPath::new("src/shell/page-tools.ts").unwrap(),
                 name: QualifiedName::new("publishing").unwrap(),
             },
-            lines: FunctionLines::new(None, None, Some(lines(100, last))).unwrap(),
+            lines: FunctionLines::new(None, None, Some(lines(first, last))).unwrap(),
             is_test: false,
         },
         text: text.to_owned(),
@@ -250,6 +259,19 @@ fn each_line_has_its_number_and_the_changed_ones_their_sign() {
     }
 }
 
+/// Also if the last number has more digits than the first.
+#[test]
+fn the_numbers_have_room_beside_the_bar() {
+    let pane = Pane::new(source_from(98, SHORT, Side::Head, &[]), PANE);
+    let numbers = pane
+        .texts()
+        .into_iter()
+        .filter(|(text, _)| text.parse::<u32>().is_ok());
+    let lefts: Vec<_> = numbers.map(|(_, at)| at.min.x.round()).collect();
+    assert_eq!(lefts.len(), 4);
+    assert!(lefts.iter().all(|left| *left >= 8.0), "{lefts:?}");
+}
+
 /// The names are boxes behind the letters, in the lit lines alone.
 #[test]
 fn the_lines_of_a_stop_are_lit_and_the_names_in_them_more() {
@@ -326,7 +348,13 @@ fn at_another_width_the_line_at_the_top_stays() {
         .collect();
     let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
     pane.lights(lines(150, 150), &[]);
+    // Only the end of its last row is in view, and a reader hears it.
+    let first = |pane: &Pane| pane.told()[1].split(' ').next().unwrap().to_owned();
     let top = pane.numbers()[0];
+    let told = first(&pane);
+    pane.harness.set_size(vec2(400.0, PANE.y));
+    pane.harness.run();
+    assert_eq!(first(&pane), told);
     for width in [300.0, 900.0, 220.0, 500.0] {
         pane.harness.set_size(vec2(width, PANE.y));
         pane.harness.run();
@@ -427,6 +455,12 @@ fn any_text_can_be_code() {
             vec!["100  a", "101  b", none],
             vec!["a", "b", none],
         ),
+        (
+            "a\r\nb\r",
+            vec!["100  a", "101  b[U+000D]", none],
+            vec!["a", "b[U+000D]", none],
+        ),
+        ("a\r", vec!["100  a[U+000D]", none], vec!["a[U+000D]", none]),
     ] {
         let pane = Pane::new(source(text, Side::Head, &[]), PANE);
         assert_eq!(pane.told()[1..], told, "{text:?}");
@@ -744,9 +778,9 @@ fn a_new_text_is_laid_out_and_gone_through_anew() {
 /// which shows the whole line.
 #[test]
 fn names_across_the_edge_of_the_view_are_found_as_in_the_whole_line() {
-    let words =
-        "a.slug,..slug;slugs,$slug;_slug,ete\u{e9};slug#a,#slug;b$c,b_c;x..b_c;xslug,slug.slug;";
+    let words = "longlongslug.longlonglong_slug;r#slug,slugr#slug;a.slug,..slug;slugs,$slug;_slug,ete\u{e9};slug#a,#slug;b$c,b_c;x..b_c;xslug,slug.slug;";
     let names = [
+        "r#slug",
         "the_name_at_the_end",
         "slug",
         "ete\u{e9}",

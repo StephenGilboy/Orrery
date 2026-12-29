@@ -113,8 +113,9 @@ impl Fitted {
         let mut ends = source.text.split_inclusive('\n');
         let is_windows = ends.all(|line| line.ends_with("\r\n") || !line.ends_with('\n'));
         for line in source.text.split_inclusive('\n') {
-            let own = line.strip_suffix('\n').unwrap_or(line);
-            let own = own.strip_suffix('\r').filter(|_| is_windows).unwrap_or(own);
+            // The last one can end in a carriage return and nothing else.
+            let end = if is_windows { "\r\n" } else { "\n" };
+            let own = line.strip_suffix(end).unwrap_or(line);
             lines.push((at..at + own.len(), starts.len()));
             sizes.wrap(own, 0, width - text - SIDE, &mut starts);
             at += line.len();
@@ -421,16 +422,14 @@ impl Line<'_> {
     }
 }
 
-/// Where these names stand in this part of a line. A line can be a File by itself, so no more of it
-/// is looked at than the words that reach into the part, and what tells a field from a range before
-/// them.
+/// Where these names stand in this part of a line. A line can be a File by itself, and one word too,
+/// so no more of it is looked at than a name that reaches into the part can take, and the two bytes
+/// before it that tell a field from a range. What the cuts make of a longer word lies outside the
+/// part.
 fn names_in(line: &str, part: Range<usize>, names: &BTreeSet<&str>) -> Vec<Range<usize>> {
-    let is_in_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '#');
-    let before = line.get(..part.start).unwrap_or_default();
-    let start = before.trim_end_matches(is_in_word);
-    let start = start.trim_end_matches('.').len();
-    let after = line.get(part.end..).unwrap_or_default();
-    let end = part.end + after.find(|c| !is_in_word(c)).unwrap_or(after.len());
+    let longest = names.iter().map(|name| name.len()).max().unwrap_or(0);
+    let start = line.floor_char_boundary(part.start.saturating_sub(longest + 2));
+    let end = line.ceil_char_boundary(part.end + longest + 2);
     let its = line.get(start..end).unwrap_or_default();
     let places = places_of(names, its).into_iter();
     places.map(|it| start + it.start..start + it.end).collect()
