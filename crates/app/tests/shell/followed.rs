@@ -27,7 +27,7 @@ use super::*;
 
 const FOLLOW: &str = "Follow slug";
 const SLUG: &str = "slug string";
-const CODE: &str = "Code of publishing";
+pub const CODE: &str = "Code of publishing";
 /// The lines of the text. Step n of `publishing` stands on line n.
 const LINES: u32 = 60;
 
@@ -44,7 +44,7 @@ fn without_gate() -> InsideParts {
     )
 }
 
-fn in_place(sides: Sides<InsideParts>) -> InsideInPlace {
+pub fn in_place(sides: Sides<InsideParts>) -> InsideInPlace {
     let made = |parts| Inside::new(generated_lines(), parts).unwrap();
     let list = compare(match sides {
         Sides::Base(base) => Sides::Base(made(base)),
@@ -67,6 +67,13 @@ fn whole() -> OpenedFunction {
 
 fn source(of: &PullRequestId, side: Side) -> FunctionSource {
     let its = |line: u32| format!("{side:?} line {line}\n");
+    source_from(of, side, 1, (1..=LINES).map(its).collect())
+}
+
+/// This text of a Function, which begins on this line.
+pub fn source_from(of: &PullRequestId, side: Side, first: u32, text: String) -> FunctionSource {
+    let last = first + text.lines().count() as u32 - 1;
+    let lines = LineRange::new(first, last).unwrap();
     FunctionSource {
         pull_request: of.clone(),
         side,
@@ -75,10 +82,10 @@ fn source(of: &PullRequestId, side: Side) -> FunctionSource {
                 path: RepoPath::new(CALLS).unwrap(),
                 name: QualifiedName::new("publishing").unwrap(),
             },
-            lines: FunctionLines::new(None, None, Some(LineRange::new(1, LINES).unwrap())).unwrap(),
+            lines: FunctionLines::new(None, None, Some(lines)).unwrap(),
             is_test: false,
         },
-        text: (1..=LINES).map(its).collect(),
+        text,
         changed: vec![],
     }
 }
@@ -99,16 +106,24 @@ impl Window {
         self.wait();
     }
 
-    /// The number of the line at the top of the lit ones, as drawn. The text of one has it.
-    fn lit(&self) -> Option<u32> {
+    /// The texts on the first lit rows beside the map.
+    pub fn lit_texts(&self) -> Vec<String> {
         let mut shapes = self.shapes().into_iter();
         let lit = shapes.find_map(|shape| match shape {
             egui::Shape::Rect(rect) if rect.fill == look::LIT => Some(rect.rect),
             _ => None,
-        })?;
-        let texts = self.drawn();
-        let mut on_it = texts.iter().filter(|(_, at, _)| lit.contains(at.center()));
-        on_it.find_map(|(text, ..)| text.split("line ").nth(1)?.parse().ok())
+        });
+        let is_on_it = |at: Rect| lit.is_some_and(|lit| lit.contains(at.center()));
+        let texts = self.drawn().into_iter();
+        let on_it = texts.filter(|(_, at, _)| is_on_it(*at));
+        on_it.map(|(text, ..)| text).collect()
+    }
+
+    /// The number of the line at the top of the lit ones, as drawn. The text of one has it.
+    fn lit(&self) -> Option<u32> {
+        let texts = self.lit_texts();
+        let mut numbers = texts.iter().filter_map(|text| text.split("line ").nth(1));
+        numbers.find_map(|number| number.parse().ok())
     }
 
     fn is_followed(&self) -> bool {
@@ -136,12 +151,12 @@ impl Window {
         fills
     }
 
-    fn part_named(&self, name: &str) -> Vec<Rect> {
+    pub fn part_named(&self, name: &str) -> Vec<Rect> {
         self.places(Role::Button, name)
     }
 
     /// The step that is selected on the map.
-    fn at(&self) -> String {
+    pub fn at(&self) -> String {
         self.on_map().unwrap_or_default()
     }
 
@@ -169,6 +184,17 @@ fn there_in(
     opened: OpenedFunction,
     has_code: bool,
 ) -> (Window, PullRequestId) {
+    let code = |of: &PullRequestId| has_code.then(|| sources(of));
+    there_beside(state, name, opened, code)
+}
+
+/// The same with this code.
+pub fn there_beside(
+    state: &PullRequestState,
+    name: &str,
+    opened: OpenedFunction,
+    code: impl FnOnce(&PullRequestId) -> Option<Sides<FunctionSource>>,
+) -> (Window, PullRequestId) {
     let of = state.id().clone();
     let mut window = super::open::with(state);
     window.serve_diff();
@@ -181,10 +207,9 @@ fn there_in(
     }
     window.asked();
     let read = ReadInside::of(function_id(name), Arc::new(opened));
-    let read = if has_code {
-        read.with_sources(sources(&of))
-    } else {
-        read
+    let read = match code(&of) {
+        Some(code) => read.with_sources(code),
+        None => read,
     };
     window.read(&of, name, read);
     (window, of)

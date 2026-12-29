@@ -368,6 +368,11 @@ impl Window {
         self.harness.run_steps(40);
     }
 
+    /// Long enough for all that nothing moves for, and no longer: many presses in a row.
+    pub fn settle(&mut self) {
+        self.harness.run_steps(4);
+    }
+
     /// Clicks here with the mouse, in one frame. Two in a row are a double click.
     pub fn click_at(&mut self, at: egui::Pos2) {
         let button = |pressed| egui::Event::PointerButton {

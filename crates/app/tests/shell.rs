@@ -26,6 +26,8 @@ mod reopening;
 mod together;
 #[path = "../../core/tests/insides/tree.rs"]
 mod tree;
+#[path = "shell/walked.rs"]
+mod walked;
 #[path = "shell/warnings.rs"]
 mod warnings;
 #[path = "shell/window.rs"]
