@@ -15,7 +15,7 @@ use super::words;
 use crate::look;
 use crate::look::pictures;
 use crate::panels::draw::{self, Look, fit, plain};
-use crate::panels::letters::Letters;
+use crate::panels::letters::{Letters, cut};
 use crate::panels::words::{go_to, lines};
 
 /// How high a row is.
@@ -364,6 +364,28 @@ fn say_thing(ui: &Ui, fonts: &mut Fonts, thing: &Thing, width: f32, has_button: 
         is_cut,
         pieces,
     }
+}
+
+/// All that a row stands for, at the pointer. What the fonts can't draw is there as its number, as
+/// it is in the row (D-95).
+pub(super) fn whole(ui: &mut Ui, fonts: &mut Fonts, thing: &Thing) {
+    let mut job = LayoutJob::default();
+    let format = fonts.words.format(look::TEXT);
+    for (at, line) in words::whole(thing).iter().enumerate() {
+        if at > 0 {
+            job.append("\n", 0.0, format.clone());
+        }
+        let start = cut(line);
+        fonts
+            .words
+            .add(ui, &mut job, start.unwrap_or(line), 0.0, &format);
+        if start.is_some() {
+            job.append("…", 0.0, format.clone());
+        }
+    }
+    // Or it would be as narrow as the text that stood there before.
+    ui.set_max_width(ui.spacing().tooltip_width);
+    ui.label(job);
 }
 
 fn letters_of<'a>(fonts: &'a mut Fonts, key: &Key) -> &'a mut Letters {

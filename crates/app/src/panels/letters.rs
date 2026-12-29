@@ -269,11 +269,16 @@ pub(crate) fn told(text: &str) -> String {
     told
 }
 
+/// The first letters of a text that has more than are told of one.
+pub(crate) fn cut(text: &str) -> Option<&str> {
+    // Nearly none is so long, and the length is known.
+    let end = (text.len() > TOLD).then(|| text.char_indices().nth(TOLD));
+    end.flatten().and_then(|(end, _)| text.get(..end))
+}
+
 /// The start of a text for the accessibility tree, or all of it if it isn't too long.
 pub(crate) fn told_start(text: &str) -> String {
-    // Such a text is cut nowhere, and nearly all are.
-    let cut = (text.len() > TOLD).then(|| text.char_indices().nth(TOLD));
-    let start = cut.flatten().and_then(|(end, _)| text.get(..end));
+    let start = cut(text);
     let mut told = told(&start.unwrap_or(text).replace('\t', TAB));
     if start.is_some() {
         told.push('…');
