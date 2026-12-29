@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use app::follow::code::{Code, Shown};
+use app::follow::code::{At, Code, Shown};
 use core_rules::model::{
     CommitId, Function, FunctionId, FunctionLines, LineRange, PullRequestId, QualifiedName,
     RepoPath,
@@ -22,7 +22,7 @@ fn lines(first: usize, last: usize) -> LineRange {
 /// A Function that starts at line 100 of its File, with these lines changed.
 fn source(text: &str, side: Side, changed: &[(usize, usize)]) -> Arc<FunctionSource> {
     let commit = |c: &str| CommitId::new(&c.repeat(40)).unwrap();
-    let last = 99 + text.lines().count();
+    let last = 99 + text.lines().count().max(1);
     Arc::new(FunctionSource {
         pull_request: PullRequestId {
             base: commit("a"),
@@ -42,11 +42,19 @@ fn source(text: &str, side: Side, changed: &[(usize, usize)]) -> Arc<FunctionSou
     })
 }
 
+/// What the pane is given in each frame.
 struct Beside {
     code: Code,
-    source: Option<Arc<FunctionSource>>,
+    shown: Given,
+    step: Option<InnerPath>,
     lit: Option<LineRange>,
     names: Vec<String>,
+}
+
+enum Given {
+    Code(Arc<FunctionSource>),
+    NotIn(Side),
+    Unreadable,
 }
 
 struct Pane {
@@ -54,10 +62,15 @@ struct Pane {
 }
 
 impl Pane {
-    fn new(source: Option<Arc<FunctionSource>>, size: Vec2) -> Self {
+    fn new(source: Arc<FunctionSource>, size: Vec2) -> Self {
+        Self::of(Given::Code(source), size)
+    }
+
+    fn of(shown: Given, size: Vec2) -> Self {
         let beside = Beside {
             code: Code::default(),
-            source,
+            shown,
+            step: None,
             lit: None,
             names: vec![],
         };
@@ -73,14 +86,27 @@ impl Pane {
     fn show(ui: &mut egui::Ui, beside: &mut Beside) {
         let all = ui.ctx().content_rect();
         let mut place = ui.new_child(UiBuilder::new().max_rect(all).id_salt("place"));
-        let shown = beside.source.as_ref();
-        let shown = shown.map_or(Shown::None("The code can't be read."), Shown::Code);
+        let shown = match &beside.shown {
+            Given::Code(source) => Shown::Code(source),
+            Given::NotIn(side) => Shown::NotIn(*side),
+            Given::Unreadable => Shown::Unreadable,
+        };
         let names = beside.names.iter().map(String::as_str).collect();
-        beside.code.show(&mut place, shown, beside.lit, &names);
+        let at = beside.step.as_ref().zip(beside.lit);
+        let at = at.map(|(step, lines)| At {
+            step,
+            lines,
+            names: &names,
+        });
+        beside.code.show(&mut place, shown, at);
     }
 
+    /// Goes to another step, which has these lines.
     fn lights(&mut self, lit: LineRange, names: &[&str]) {
         let beside = self.harness.state_mut();
+        let last = beside.step.as_ref();
+        let last = last.map_or(0, |step| step.numbers()[0].get());
+        beside.step = path(&[last + 1]);
         beside.lit = Some(lit);
         beside.names = names.iter().map(|it| (*it).to_owned()).collect();
         self.harness.run();
@@ -116,6 +142,38 @@ impl Pane {
         places.collect()
     }
 
+    /// The rows of the code as drawn, without their numbers and signs.
+    fn drawn_code(&self) -> Vec<String> {
+        let mut rows: Vec<(f32, String)> = vec![];
+        for (text, at) in self.texts() {
+            let is_beside = text.parse::<u32>().is_ok() || ["+", "-", " "].contains(&&*text);
+            if at.center().y < TITLE || is_beside {
+                continue;
+            }
+            match rows.last_mut() {
+                Some((y, row)) if (*y - at.center().y).abs() < 6.0 => row.push_str(&text),
+                _ => rows.push((at.center().y, text)),
+            }
+        }
+        rows.into_iter().map(|(_, row)| row).collect()
+    }
+
+    fn shows(&mut self, source: Arc<FunctionSource>) {
+        self.harness.state_mut().shown = Given::Code(source);
+        self.harness.run();
+    }
+
+    fn presses(&mut self, key: Key) {
+        self.harness.key_press(key);
+        self.harness.run();
+    }
+
+    fn focused(&self) -> Option<String> {
+        let mut nodes = self.harness.root().children_recursive();
+        let focused = nodes.find(|node| node.is_focused())?;
+        focused.accesskit_node().label()
+    }
+
     fn told(&self) -> Vec<String> {
         let nodes = self.harness.root().children_recursive();
         let nodes = nodes.filter(|node| node.accesskit_node().role() == Role::Label);
@@ -123,6 +181,9 @@ impl Pane {
         told.map(Option::unwrap).collect()
     }
 }
+
+/// Behind a name that counts.
+const NAME: Color32 = Color32::from_rgb(0xFF, 0xCC, 0x33);
 
 const SHORT: &str = "async function f(slug) {\n  const next = g(slug);\n  return next;\n}\n";
 
@@ -132,7 +193,7 @@ fn each_line_has_its_number_and_the_changed_ones_their_sign() {
         (Side::Base, look::REMOVED, "-"),
         (Side::Head, look::ADDED, "+"),
     ] {
-        let pane = Pane::new(Some(source(SHORT, side, &[(101, 101), (103, 103)])), PANE);
+        let pane = Pane::new(source(SHORT, side, &[(101, 101), (103, 103)]), PANE);
         let tops: Vec<_> = (0..4)
             .map(|at| (100 + at, TITLE + at as f32 * 18.0))
             .collect();
@@ -165,8 +226,7 @@ fn each_line_has_its_number_and_the_changed_ones_their_sign() {
 /// The names are boxes behind the letters, in the lit lines alone.
 #[test]
 fn the_lines_of_a_stop_are_lit_and_the_names_in_them_more() {
-    let name = Color32::from_rgb(0xFF, 0xCC, 0x33);
-    let mut pane = Pane::new(Some(source(SHORT, Side::Head, &[(101, 101)])), PANE);
+    let mut pane = Pane::new(source(SHORT, Side::Head, &[(101, 101)]), PANE);
     pane.lights(lines(101, 102), &["next", "slug"]);
     let lit = pane.filled(look::LIT);
     let tops: Vec<_> = lit.iter().map(|at| at.min.y).collect();
@@ -182,7 +242,7 @@ fn the_lines_of_a_stop_are_lit_and_the_names_in_them_more() {
         let left = line.1.min.x + from as f32 * cell;
         (left - 1.0, left + count as f32 * cell + 1.0)
     };
-    let names = pane.filled(name);
+    let names = pane.filled(NAME);
     let expected = [of(8, 4), of(17, 4), of(9, 4)];
     assert_eq!(names.len(), 3);
     for (at, (left, right)) in names.iter().zip(expected) {
@@ -193,7 +253,7 @@ fn the_lines_of_a_stop_are_lit_and_the_names_in_them_more() {
     }
     pane.harness.state_mut().lit = None;
     pane.harness.run();
-    assert!(pane.filled(name).is_empty() && pane.filled(look::LIT).is_empty());
+    assert!(pane.filled(NAME).is_empty() && pane.filled(look::LIT).is_empty());
 }
 
 /// What is lit is always in view, its first line first, and nothing moves if it was in view.
@@ -201,7 +261,7 @@ fn the_lines_of_a_stop_are_lit_and_the_names_in_them_more() {
 fn the_code_moves_only_to_show_the_lines_of_a_stop() {
     let long = |at: usize| "word ".repeat(if at.is_multiple_of(3) { 30 } else { 2 });
     let text: String = (0..60).map(|at| format!("x{at} {}\n", long(at))).collect();
-    let mut pane = Pane::new(Some(source(&text, Side::Head, &[])), PANE);
+    let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
     let mut moves = 0;
     for step in 0..60_usize {
         let first = 100 + step * 37 % 60;
@@ -227,7 +287,7 @@ fn at_another_width_the_line_at_the_top_stays() {
     let text: String = (0..80)
         .map(|at| format!("{at} {}\n", "word ".repeat(20)))
         .collect();
-    let mut pane = Pane::new(Some(source(&text, Side::Head, &[])), PANE);
+    let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
     pane.lights(lines(150, 150), &[]);
     let top = pane.numbers()[0];
     for width in [300.0, 900.0, 220.0, 500.0] {
@@ -243,7 +303,7 @@ fn at_another_width_the_line_at_the_top_stays() {
 #[test]
 fn keys_scroll_it_while_it_has_the_focus() {
     let text = "a line\n".repeat(200);
-    let mut pane = Pane::new(Some(source(&text, Side::Head, &[])), PANE);
+    let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
     let first = |pane: &Pane| pane.numbers()[0].0;
     let press = |pane: &mut Pane, key: Key| {
         pane.harness.key_press(key);
@@ -251,11 +311,8 @@ fn keys_scroll_it_while_it_has_the_focus() {
     };
     press(&mut pane, Key::ArrowDown);
     assert_eq!(first(&pane), 100);
-    let code = pane
-        .harness
-        .get_by_role_and_label(Role::Group, "Code of publishing");
-    code.click();
-    pane.harness.run();
+    press(&mut pane, Key::Tab);
+    assert_eq!(pane.focused().as_deref(), Some("Code of publishing"));
     for (key, expected) in [
         (Key::ArrowDown, 103),
         (Key::ArrowDown, 106),
@@ -269,17 +326,250 @@ fn keys_scroll_it_while_it_has_the_focus() {
 }
 
 #[test]
-fn without_code_it_says_why_and_any_text_can_be_code() {
-    let pane = Pane::new(None, PANE);
-    assert_eq!(pane.told(), ["The code can't be read."]);
-    let windows = source("a\r\n\tb\r\n", Side::Head, &[]);
-    let pane = Pane::new(Some(windows), PANE);
-    assert_eq!(pane.told()[1..], ["100  a", "101      b"]);
-    let mixed = source("a\r\nb\u{202E}\n", Side::Head, &[]);
-    let pane = Pane::new(Some(mixed), PANE);
-    assert_eq!(pane.told()[1..], ["100  a[U+000D]", "101  b[U+202E]"]);
-    for text in ["\n", "no newline", "字字\u{301}\n"] {
-        let pane = Pane::new(Some(source(text, Side::Head, &[])), vec2(60.0, 50.0));
-        assert!(!pane.told().is_empty());
+fn without_code_it_says_why_and_can_still_be_reached() {
+    for (given, why) in [
+        (
+            Given::NotIn(Side::Base),
+            "This function isn't in the version before.",
+        ),
+        (
+            Given::NotIn(Side::Head),
+            "This function isn't in the version after.",
+        ),
+        (
+            Given::Unreadable,
+            "The code of this function can't be read.",
+        ),
+    ] {
+        let mut pane = Pane::of(given, PANE);
+        assert_eq!(pane.told(), [why]);
+        assert!(pane.texts().iter().any(|(text, _)| text == why));
+        pane.presses(Key::Tab);
+        assert_eq!(pane.focused().as_deref(), Some("Code"));
     }
+}
+
+/// D-95: marks and blanks that aren't seen are named, and a carriage return is left out only if
+/// each line that ends has one.
+#[test]
+fn any_text_can_be_code() {
+    let none = "No newline at the end of the file";
+    for (text, told, drawn) in [
+        (
+            "a\r\n\tb\r\n",
+            vec!["100  a", "101      b"],
+            vec!["a", "    b"],
+        ),
+        (
+            "a\r\nb\n",
+            vec!["100  a[U+000D]", "101  b"],
+            vec!["a[U+000D]", "b"],
+        ),
+        ("a\rb\n", vec!["100  a[U+000D]b"], vec!["a[U+000D]b"]),
+        (
+            "a\u{202E}b\u{7}\n",
+            vec!["100  a[U+202E]b[U+0007]"],
+            vec!["a[U+202E]b[U+0007]"],
+        ),
+        ("a\nb", vec!["100  a", "101  b", none], vec!["a", "b", none]),
+        (
+            "a\r\nb",
+            vec!["100  a", "101  b", none],
+            vec!["a", "b", none],
+        ),
+    ] {
+        let pane = Pane::new(source(text, Side::Head, &[]), PANE);
+        assert_eq!(pane.told()[1..], told, "{text:?}");
+        assert_eq!(pane.drawn_code(), drawn, "{text:?}");
+    }
+    for text in ["\n", "", "字字\u{301}\n"] {
+        for size in [PANE, vec2(8.0, 50.0), vec2(60.0, 50.0)] {
+            let mut pane = Pane::new(source(text, Side::Head, &[]), size);
+            pane.lights(lines(100, 100), &["字"]);
+            assert!(!pane.told().is_empty());
+        }
+    }
+}
+
+#[test]
+fn the_name_and_the_path_can_be_any_text_too() {
+    let its = |name: &str, path: &str| {
+        let mut source = Arc::unwrap_or_clone(source(SHORT, Side::Head, &[]));
+        source.function.id = FunctionId {
+            path: RepoPath::new(path).unwrap(),
+            name: QualifiedName::new(name).unwrap(),
+        };
+        Pane::new(Arc::new(source), PANE)
+    };
+    let pane = its("a\u{202E}b", "src/\u{7}x.ts");
+    assert_eq!(pane.told()[0], "a[U+202E]b, src/[U+0007]x.ts");
+    let texts = pane.texts();
+    for text in ["a[U+202E]b", "src/[U+0007]x.ts"] {
+        assert!(texts.iter().any(|(its, _)| its == text), "{texts:?}");
+    }
+    // What is too long loses its start.
+    let long = format!("src/{}/end.ts", "long".repeat(60));
+    let texts = its(&"name".repeat(60), &long).texts();
+    let is_cut = |text: &str| text.starts_with('…');
+    let cut: Vec<_> = texts.iter().filter(|(text, _)| is_cut(text)).collect();
+    assert_eq!(cut.len(), 2);
+    assert!(cut[0].0.ends_with("name") && cut[1].0.ends_with("/end.ts"));
+    assert!(cut.iter().all(|(_, at)| at.max.x <= PANE.x));
+}
+
+/// An answer that doesn't fit marks what is in the text and nothing else.
+#[test]
+fn lines_outside_the_text_are_not_marked() {
+    for (from, to, expected) in [
+        (1, 99, 0..0),
+        (90, 101, 0..2),
+        (102, 900, 2..4),
+        (104, 900, 0..0),
+        (1, 900, 0..4),
+    ] {
+        let mut pane = Pane::new(source(SHORT, Side::Head, &[(from, to)]), PANE);
+        let tops: Vec<_> = expected.map(|at| TITLE + at as f32 * 18.0).collect();
+        let marked = |pane: &Pane, color| -> Vec<f32> {
+            pane.filled(color).iter().map(|at| at.min.y).collect()
+        };
+        assert_eq!(marked(&pane, look::ADDED), tops, "{from} to {to}");
+        pane.lights(lines(from, to), &["slug"]);
+        assert_eq!(marked(&pane, look::LIT), tops, "{from} to {to}");
+    }
+}
+
+/// What was lit before leaves nothing behind.
+#[test]
+fn the_same_step_can_have_other_names() {
+    let mut pane = Pane::new(source(SHORT, Side::Head, &[]), PANE);
+    pane.lights(lines(101, 101), &["next"]);
+    let first = pane.filled(NAME);
+    pane.harness.state_mut().names = vec!["slug".to_owned()];
+    pane.harness.run();
+    let second = pane.filled(NAME);
+    assert_eq!((first.len(), second.len()), (1, 1));
+    assert!(second[0].min.x > first[0].max.x);
+    pane.harness.state_mut().names.clear();
+    pane.harness.run();
+    assert_eq!(pane.filled(NAME), []);
+}
+
+/// The box is behind the letters of the name, whatever stands before it, and on both rows if the
+/// name is on two.
+#[test]
+fn a_name_has_its_box_behind_its_letters() {
+    let name = "slug";
+    for before in ["", "\t\t", "a\u{202E}", "字字 ", "\u{7}字\t"] {
+        let text = format!("{before}{name} = x.slug;\n");
+        let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
+        pane.lights(lines(100, 100), &[name]);
+        let boxes = pane.filled(NAME);
+        assert_eq!(boxes.len(), 1, "{before:?}");
+        // It is in the last piece of the row.
+        let texts = pane.texts();
+        let (piece, at) = texts.iter().find(|(text, _)| text.contains(name)).unwrap();
+        let cell = at.width() / piece.chars().count() as f32;
+        let left = at.min.x + piece.find(name).unwrap() as f32 * cell;
+        assert!((boxes[0].min.x + 1.0 - left).abs() < 1.0, "{before:?}");
+        assert!((boxes[0].width() - 2.0 - 4.0 * cell).abs() < 1.0);
+    }
+    let long = "n".repeat(100);
+    let mut pane = Pane::new(source(&format!("{long}\n"), Side::Head, &[]), PANE);
+    pane.lights(lines(100, 100), &[&long]);
+    let boxes = pane.filled(NAME);
+    assert_eq!(boxes.len(), 2);
+    assert!(boxes[1].min.y > boxes[0].min.y);
+    assert_eq!(boxes[1].min.x, boxes[0].min.x);
+}
+
+/// A changed line that is lit too shows both, and is said once however many rows it has.
+#[test]
+fn a_reader_hears_which_lines_are_of_the_step() {
+    let text = format!("a\n{}\nc\n", "word ".repeat(40));
+    let mut pane = Pane::new(source(&text, Side::Head, &[(101, 101)]), PANE);
+    pane.lights(lines(101, 101), &[]);
+    let told = pane.told();
+    assert!(told[2].starts_with("101+ word") && told[2].ends_with(", of this step"));
+    let of_it = told.iter().filter(|it| it.ends_with("of this step"));
+    assert_eq!(of_it.count(), 1);
+    assert!(pane.texts().iter().any(|(text, _)| text == "+"));
+    // As much of a line is told as in the diff.
+    let long = format!("{}\n", "x".repeat(20_000));
+    let told = Pane::new(source(&long, Side::Head, &[]), PANE).told();
+    assert_eq!(told[1], format!("100  {}…", "x".repeat(10_000)));
+}
+
+/// So `f` and `g` in `g(f(slug))` can be told apart, and you can look around at each.
+#[test]
+fn it_goes_to_a_step_once_and_to_another_on_the_same_lines_too() {
+    let text: String = (0..200).map(|at| format!("line {at}\n")).collect();
+    let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
+    let top = |pane: &Pane| pane.numbers()[0].0;
+    let to_the_top = |pane: &mut Pane| {
+        for _ in 0..30 {
+            pane.presses(Key::PageUp);
+        }
+        assert_eq!(top(pane), 100);
+    };
+    let is_there = |pane: &Pane| pane.numbers().iter().any(|(line, _)| *line == 200);
+    pane.lights(lines(200, 201), &[]);
+    assert!(is_there(&pane));
+    pane.presses(Key::Tab);
+    to_the_top(&mut pane);
+    // Nor does a lower pane bring them.
+    pane.harness.set_size(vec2(PANE.x, 200.0));
+    pane.harness.run();
+    assert_eq!(top(&pane), 100);
+    pane.lights(lines(200, 201), &[]);
+    assert!(is_there(&pane));
+    to_the_top(&mut pane);
+    // Another text with the same step.
+    pane.shows(source(&text, Side::Base, &[]));
+    assert!(is_there(&pane));
+    // Without a step nothing moves and nothing is lit.
+    let before = top(&pane);
+    pane.harness.state_mut().step = None;
+    pane.shows(source(&text, Side::Head, &[]));
+    assert_eq!(top(&pane), before);
+    assert_eq!(pane.filled(look::LIT), []);
+}
+
+/// The version that you come back to is laid out for the width of now.
+#[test]
+fn both_versions_have_their_rows_at_every_width() {
+    let text = |word: &str| -> String {
+        let line = |at| format!("{word} {at} {}\n", "word ".repeat(12));
+        (0..30).map(line).collect()
+    };
+    let [base, head] = [(Side::Base, "old"), (Side::Head, "new")]
+        .map(|(side, word)| source(&text(word), side, &[]));
+    let mut pane = Pane::new(Arc::clone(&head), PANE);
+    for width in [PANE.x, 300.0, 420.0] {
+        pane.harness.set_size(vec2(width, PANE.y));
+        for source in [&base, &head] {
+            pane.shows(Arc::clone(source));
+            let fresh = Pane::new(Arc::clone(source), vec2(width, PANE.y));
+            assert_eq!(pane.drawn_code(), fresh.drawn_code(), "{width}");
+            assert_eq!(pane.told(), fresh.told());
+        }
+    }
+}
+
+/// One line that is a File by itself. Its names are found on the rows in view.
+#[test]
+fn a_line_that_goes_on_and_on_has_its_names_where_you_are() {
+    let text = format!("{}\n", "slug.slug .. x ".repeat(4_000));
+    let mut pane = Pane::new(source(&text, Side::Head, &[]), PANE);
+    pane.lights(lines(100, 100), &["slug"]);
+    pane.presses(Key::Tab);
+    let mut seen = BTreeSet::new();
+    for _ in 0..30 {
+        let count = pane.filled(NAME).len();
+        // Every second one is a field. The row at the edge has its boxes and isn't in the text.
+        let whole = pane.drawn_code().concat().matches("slug.slug").count();
+        assert!(count.abs_diff(whole) <= 6 && count > 40, "{count} {whole}");
+        seen.insert(pane.filled(look::LIT)[0].min.y as i32);
+        pane.presses(Key::PageDown);
+    }
+    assert_eq!(seen.len(), 30);
 }

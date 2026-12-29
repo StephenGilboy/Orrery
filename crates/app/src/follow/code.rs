@@ -8,13 +8,14 @@ use std::sync::Arc;
 use egui::accesskit::Role;
 use egui::{Align2, Color32, FontId, Rect, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::LineRange;
-use service::api::inside::places_of;
+use service::api::inside::{InnerPath, places_of};
 use service::api::queries::{FunctionSource, Side};
 
 use crate::look;
 use crate::panels::letters::{Letters, told, told_start};
 use crate::panels::rows::Sizes;
 use crate::panels::scroll::{ROW, Scroll};
+use crate::panels::words::NO_NEWLINE;
 use crate::panels::{
     self,
     draw::{self, fit},
@@ -35,10 +36,24 @@ const NAME: Color32 = Color32::from_rgb(0xFF, 0xCC, 0x33);
 /// What stands in the pane.
 #[derive(Debug, Clone, Copy)]
 pub enum Shown<'a> {
-    /// The Function in the version that is shown.
+    /// The Function in the version that is shown. The same one in each frame, or its lines are
+    /// brought into view again.
     Code(&'a Arc<FunctionSource>),
-    /// It has none, for this reason in a sentence.
-    None(&'a str),
+    /// This version doesn't have it.
+    NotIn(Side),
+    /// Its code couldn't be read.
+    Unreadable,
+}
+
+/// The step that the card is about.
+#[derive(Debug, Clone, Copy)]
+pub struct At<'a> {
+    /// Which it is. Two can stand on the same lines.
+    pub step: &'a InnerPath,
+    /// Its lines, as they count in the File.
+    pub lines: LineRange,
+    /// The names in them that count.
+    pub names: &'a BTreeSet<&'a str>,
 }
 
 /// The pane with the code, and where it is scrolled to.
@@ -46,9 +61,12 @@ pub struct Code {
     letters: Letters,
     names: Letters,
     scroll: Scroll,
-    fitted: Option<Fitted>,
-    /// The lines that were lit last, with the version that has them.
-    lit: Option<(Side, LineRange)>,
+    /// Of the version before and of the one after, as far as they were seen.
+    fitted: [Option<Fitted>; 2],
+    /// The text that was drawn last.
+    last: Option<Arc<FunctionSource>>,
+    /// And the step whose lines were brought into view.
+    step: Option<InnerPath>,
 }
 
 impl Default for Code {
@@ -57,8 +75,9 @@ impl Default for Code {
             letters: Letters::new(look::code(SIZE)),
             names: Letters::new(look::code(13.0)),
             scroll: Scroll::default(),
-            fitted: None,
-            lit: None,
+            fitted: [None, None],
+            last: None,
+            step: None,
         }
     }
 }
@@ -131,25 +150,34 @@ impl Fitted {
         after.saturating_sub(1)
     }
 
-    /// The rows of these lines of the File.
-    fn rows_of_lines(&self, lines: LineRange) -> Range<usize> {
-        let before = self.source.function.lines.first().get();
-        let at = |line: u32| line.saturating_sub(before) as usize;
-        let first = self.rows_of(at(lines.first().get())).start;
-        first..self.rows_of(at(lines.last().get())).end
+    /// The rows of these lines of the File. None if it has none of them.
+    fn rows_of_lines(&self, lines: LineRange) -> Option<Range<usize>> {
+        let before = u64::from(self.source.function.lines.first().get());
+        let end = before + self.lines.len() as u64;
+        let first = u64::from(lines.first().get()).max(before);
+        let last = (u64::from(lines.last().get()) + 1).min(end);
+        let at = |line: u64| usize::try_from(line - before).ok();
+        let rows =
+            |first, last| Some(self.rows_of(at(first)?).start..self.rows_of(at(last)?).start);
+        (first < last).then(|| rows(first, last)).flatten()
+    }
+
+    /// Whether the last line has no newline.
+    fn is_cut_off(&self) -> bool {
+        !self.source.text.is_empty() && !self.source.text.ends_with('\n')
+    }
+
+    /// How high all rows are, with the one that says so.
+    fn height(&self) -> f32 {
+        (self.starts.len() + usize::from(self.is_cut_off())) as f32 * ROW
     }
 }
 
 impl Code {
-    /// Draws it in all the room that there is, with these lines lit and in view, and in them these
-    /// names more strongly.
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        shown: Shown<'_>,
-        lit: Option<LineRange>,
-        names: &BTreeSet<&str>,
-    ) {
+    /// Draws it in all the room that there is, with the lines of this step lit and in them its names
+    /// more strongly. They come into view when it is another step or another text than before, and
+    /// nothing else moves the code by itself.
+    pub fn show(&mut self, ui: &mut Ui, shown: Shown<'_>, at: Option<At<'_>>) {
         let all = ui.max_rect();
         let id = ui.scope_id().with("code");
         let pane = ui.interact(all, id, Sense::click());
@@ -160,32 +188,29 @@ impl Code {
         if pane.clicked() {
             pane.request_focus();
         }
-        match shown {
+        let why = match shown {
             Shown::Code(source) => {
-                let name = told(source.function.id.name.as_str());
-                let its = format!("Code of {name}");
+                let its = format!("Code of {}", told(source.function.id.name.as_str()));
                 pane.widget_info(|| WidgetInfo::labeled(Role::Group, true, &its));
                 for key in panels::keys(&ui, &[pane.id]) {
                     self.scroll.press(key);
                 }
-                self.title(&mut ui, source, all.with_max_y(all.min.y + TITLE));
-                self.lines(
-                    &mut ui,
-                    source,
-                    all.with_min_y(all.min.y + TITLE),
-                    lit,
-                    names,
-                );
+                let [title, room] = all.split_top_bottom_at_y(all.min.y + TITLE).into();
+                self.title(&mut ui, source, title);
+                self.lines(&mut ui, source, room, at);
+                None
             }
-            Shown::None(why) => {
-                pane.widget_info(|| WidgetInfo::labeled(Role::Group, true, "Code"));
-                self.fitted = None;
-                let inside = UiBuilder::new().max_rect(all.shrink(20.0));
-                let mut place = ui.new_child(inside);
-                let job = draw::plain(why, look::text(14.0), look::TEXT);
-                let width = place.available_width();
-                draw::write(&mut place, fit(job, width, usize::MAX), why);
-            }
+            Shown::NotIn(Side::Base) => Some("This function isn't in the version before."),
+            Shown::NotIn(Side::Head) => Some("This function isn't in the version after."),
+            Shown::Unreadable => Some("The code of this function can't be read."),
+        };
+        if let Some(why) = why {
+            pane.widget_info(|| WidgetInfo::labeled(Role::Group, true, "Code"));
+            self.last = None;
+            let mut place = ui.new_child(UiBuilder::new().max_rect(all.shrink(20.0)));
+            let job = draw::plain(why, look::text(14.0), look::TEXT);
+            let width = place.available_width();
+            draw::write(&mut place, fit(job, width, usize::MAX), why);
         }
         draw::focus_ring_at(&ui, &pane, all.shrink(2.0));
     }
@@ -210,45 +235,43 @@ impl Code {
         place.widget_info(|| WidgetInfo::labeled(Role::Label, true, words.as_str()));
     }
 
-    fn lines(
-        &mut self,
-        ui: &mut Ui,
-        source: &Arc<FunctionSource>,
-        room: Rect,
-        lit: Option<LineRange>,
-        names: &BTreeSet<&str>,
-    ) {
-        let old = self.fitted.take();
-        let is_fitted = old
-            .as_ref()
-            .is_some_and(|its| its.is_of(ui, source, room.width()));
-        let fitted = match old {
-            Some(old) if is_fitted => old,
-            old => {
-                let new = Fitted::new(ui, &mut self.letters, source, room.width());
-                // At another width the line at the top stays there.
-                let same = old.filter(|old| Arc::ptr_eq(&old.source, source));
-                if let Some(old) = same {
-                    let line = old.line_at((self.scroll.at() / ROW) as usize);
-                    self.scroll
-                        .fit(new.starts.len() as f32 * ROW, room.height());
-                    self.scroll.go_to(new.rows_of(line).start as f32 * ROW);
-                }
-                new
-            }
+    /// How this text falls into rows of this width. Each version keeps its own.
+    fn fitted(&mut self, ui: &Ui, source: &Arc<FunctionSource>, room: Rect) -> Fitted {
+        let [base, head] = &mut self.fitted;
+        let kept = match source.side {
+            Side::Base => base,
+            Side::Head => head,
         };
-        self.scroll
-            .fit(fitted.starts.len() as f32 * ROW, room.height());
-        let lit_rows = lit.map(|lit| fitted.rows_of_lines(lit));
-        let now = lit.map(|lit| (source.side, lit));
-        if now != self.lit {
-            self.lit = now;
-            if let Some(rows) = &lit_rows {
-                self.scroll.bring(
-                    rows.start as f32 * ROW,
-                    rows.end as f32 * ROW,
-                    room.height(),
-                );
+        let old = match kept.take() {
+            Some(old) if old.is_of(ui, source, room.width()) => return old,
+            old => old,
+        };
+        let new = Fitted::new(ui, &mut self.letters, source, room.width());
+        // At another width the line at the top stays there.
+        let is_shown = |it: &Fitted| {
+            let last = self.last.as_ref();
+            last.is_some_and(|last| Arc::ptr_eq(last, &it.source) && Arc::ptr_eq(last, source))
+        };
+        if let Some(old) = old.filter(is_shown) {
+            let line = old.line_at((self.scroll.at() / ROW) as usize);
+            self.scroll.fit(new.height(), room.height());
+            self.scroll.go_to(new.rows_of(line).start as f32 * ROW);
+        }
+        new
+    }
+
+    fn lines(&mut self, ui: &mut Ui, source: &Arc<FunctionSource>, room: Rect, at: Option<At<'_>>) {
+        let fitted = self.fitted(ui, source, room);
+        self.scroll.fit(fitted.height(), room.height());
+        let lit = at.and_then(|at| fitted.rows_of_lines(at.lines));
+        let step = at.map(|at| at.step);
+        let is_same = self.last.as_ref().is_some_and(|it| Arc::ptr_eq(it, source));
+        if !is_same || self.step.as_ref() != step {
+            self.last = Some(Arc::clone(source));
+            self.step = step.cloned();
+            if let Some(rows) = &lit {
+                let [top, end] = [rows.start, rows.end].map(|row| row as f32 * ROW);
+                self.scroll.bring(top, end, room.height());
             }
         }
         let mut inside = ui.new_child(UiBuilder::new().max_rect(room));
@@ -257,37 +280,47 @@ impl Code {
         let letters = &mut self.letters;
         let output = area.show_viewport(&mut inside, |ui, view| {
             ui.set_width(room.width());
-            ui.set_height(fitted.starts.len() as f32 * ROW);
-            let first = (view.min.y / ROW).floor();
-            let above = view.min.y - first * ROW;
-            let last = (view.max.y / ROW).ceil() as usize;
-            let mut line = fitted.line_at(first as usize);
-            while let Some((bytes, _)) = fitted.lines.get(line) {
-                let rows = fitted.rows_of(line);
-                if rows.start >= last {
+            ui.set_height(fitted.height());
+            let top = room.min.y - view.min.y;
+            let seen = (view.min.y / ROW) as usize..(view.max.y / ROW).ceil() as usize;
+            let mut at_line = fitted.line_at(seen.start);
+            while let Some((bytes, _)) = fitted.lines.get(at_line) {
+                let rows = fitted.rows_of(at_line);
+                if rows.start >= seen.end {
                     break;
                 }
-                let top = room.min.y + (rows.start as f32 - first) * ROW - above;
+                let is_lit = lit.as_ref().is_some_and(|lit| lit.contains(&rows.start));
                 let place = Rect::from_min_size(
-                    pos2(room.min.x, top),
+                    pos2(room.min.x, top + rows.start as f32 * ROW),
                     vec2(room.width(), rows.len() as f32 * ROW),
                 );
-                let text = source.text.get(bytes.clone()).unwrap_or_default();
-                let is_lit = lit_rows
-                    .as_ref()
-                    .is_some_and(|lit| lit.contains(&rows.start));
                 let its = Line {
                     fitted: &fitted,
-                    at: line,
-                    text,
-                    is_lit,
+                    at: at_line,
+                    text: source.text.get(bytes.clone()).unwrap_or_default(),
+                    seen: rows.start.max(seen.start)..rows.end.min(seen.end),
+                    names: at.filter(|_| is_lit).map(|at| at.names),
                 };
-                its.draw(ui, letters, place, names);
-                line += 1;
+                its.draw(ui, letters, place);
+                at_line += 1;
+            }
+            let last = fitted.starts.len();
+            if fitted.is_cut_off() && seen.contains(&last) {
+                let place = Rect::from_min_size(
+                    pos2(room.min.x + fitted.text, top + last as f32 * ROW),
+                    vec2(room.width() - fitted.text, ROW),
+                );
+                let mut place = ui.new_child(UiBuilder::new().max_rect(place));
+                let job = draw::plain(NO_NEWLINE, look::text(SIZE), look::SECONDARY_TEXT);
+                draw::write(&mut place, job, NO_NEWLINE);
             }
         });
         self.scroll.drawn(&output);
-        self.fitted = Some(fitted);
+        let [base, head] = &mut self.fitted;
+        *match source.side {
+            Side::Base => base,
+            Side::Head => head,
+        } = Some(fitted);
     }
 }
 
@@ -297,17 +330,22 @@ struct Line<'a> {
     /// Counted from the first of the Function.
     at: usize,
     text: &'a str,
-    is_lit: bool,
+    /// Its rows that are in view.
+    seen: Range<usize>,
+    /// The names that count in it, if it is lit.
+    names: Option<&'a BTreeSet<&'a str>>,
 }
 
 impl Line<'_> {
-    fn draw(&self, ui: &Ui, letters: &mut Letters, place: Rect, names: &BTreeSet<&str>) {
+    fn draw(&self, ui: &Ui, letters: &mut Letters, place: Rect) {
         let source = &self.fitted.source;
         let number = u64::from(source.function.lines.first().get()) + self.at as u64;
-        let is_in = |lines: &LineRange| {
-            (u64::from(lines.first().get())..=u64::from(lines.last().get())).contains(&number)
-        };
-        let is_changed = source.changed.iter().any(is_in);
+        // They are in order, and there can be thousands.
+        let ends_before = |lines: &LineRange| u64::from(lines.last().get()) < number;
+        let changed = source.changed.partition_point(ends_before);
+        let changed = source.changed.get(changed);
+        let is_changed = changed.is_some_and(|it| u64::from(it.first().get()) <= number);
+        let is_lit = self.names.is_some();
         let (behind, color, sign) = match source.side {
             _ if !is_changed => (look::PANE, look::TEXT, " "),
             Side::Base => (look::REMOVED, look::REMOVED_TEXT, "-"),
@@ -316,13 +354,13 @@ impl Line<'_> {
         let painter = ui.painter();
         // The sign keeps the colour that says whether it is new or gone.
         let of_sign = color;
-        let (behind, color) = if self.is_lit {
+        let (behind, color) = if is_lit {
             (look::LIT, look::TEXT)
         } else {
             (behind, color)
         };
         painter.rect_filled(place, 0, behind);
-        if self.is_lit {
+        if is_lit {
             painter.rect_filled(place.with_max_x(place.min.x + BAR), 0, look::TEXT);
         }
         let write = |x: f32, align: Align2, text: &str, font: FontId, color: Color32| {
@@ -346,19 +384,26 @@ impl Line<'_> {
             look::code(SIZE),
             of_sign,
         );
-        let names = if self.is_lit {
-            places_of(names, self.text)
-        } else {
-            vec![]
+        self.rows(ui, letters, place, color);
+        let told_line = ui.interact(place, ui.scope_id().with(self.at), Sense::hover());
+        let of_it = if is_lit { ", of this step" } else { "" };
+        let words = format!("{number}{sign} {}{of_it}", told_start(self.text));
+        told_line.widget_info(|| WidgetInfo::labeled(Role::Label, true, words.as_str()));
+    }
+    /// The rows in view, each name that counts with a box behind it.
+    fn rows(&self, ui: &Ui, letters: &mut Letters, place: Rect, color: Color32) {
+        let fitted = self.fitted;
+        let own = fitted.rows_of(self.at);
+        let start_of = |row: usize| {
+            let start = fitted.starts.get(row).filter(|_| row < own.end);
+            start.copied().unwrap_or(self.text.len())
         };
-        let rows = fitted.rows_of(self.at);
-        let starts = fitted.starts.get(rows).unwrap_or_default();
-        let ends = starts.iter().skip(1).copied().chain([self.text.len()]);
-        for (row, (start, end)) in starts.iter().copied().zip(ends).enumerate() {
-            let corner = place.min + vec2(fitted.text, row as f32 * ROW);
-            if !ui.is_rect_visible(Rect::from_min_size(corner, vec2(1.0, ROW))) {
-                continue;
-            }
+        let seen = start_of(self.seen.start)..start_of(self.seen.end);
+        let names = self.names.map(|names| names_in(self.text, seen, names));
+        let names = names.unwrap_or_default();
+        for row in self.seen.clone() {
+            let (start, end) = (start_of(row), start_of(row + 1));
+            let corner = place.min + vec2(fitted.text, (row - own.start) as f32 * ROW);
             let text = |bytes: Range<usize>| self.text.get(bytes).unwrap_or_default();
             for name in &names {
                 let its = name.start.clamp(start, end)..name.end.clamp(start, end);
@@ -369,16 +414,28 @@ impl Line<'_> {
                 let width = letters.length(ui, text(its));
                 let behind = corner + vec2(left - 1.0, 1.0);
                 let behind = Rect::from_min_size(behind, vec2(width + 2.0, ROW - 2.0));
-                painter.rect_filled(behind, 2, NAME);
+                ui.painter().rect_filled(behind, 2, NAME);
             }
             for (x, piece) in letters.row(ui, text(start..end), color) {
-                let galley = painter.layout_job(piece);
+                let galley = ui.painter().layout_job(piece);
                 let y = (ROW - galley.size().y) / 2.0;
-                painter.galley(corner + vec2(x, y), galley, color);
+                ui.painter().galley(corner + vec2(x, y), galley, color);
             }
         }
-        let told_line = ui.interact(place, ui.scope_id().with(self.at), Sense::hover());
-        let words = format!("{number}{sign} {}", told_start(self.text));
-        told_line.widget_info(|| WidgetInfo::labeled(Role::Label, true, words.as_str()));
     }
+}
+
+/// Where these names stand in this part of a line. A line can be a File by itself, so no more of it
+/// is looked at than the words that reach into the part, and what tells a field from a range before
+/// them.
+fn names_in(line: &str, part: Range<usize>, names: &BTreeSet<&str>) -> Vec<Range<usize>> {
+    let is_in_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '#');
+    let before = line.get(..part.start).unwrap_or_default();
+    let start = before.trim_end_matches(is_in_word);
+    let start = start.trim_end_matches('.').len();
+    let after = line.get(part.end..).unwrap_or_default();
+    let end = part.end + after.find(|c| !is_in_word(c)).unwrap_or(after.len());
+    let its = line.get(start..end).unwrap_or_default();
+    let places = places_of(names, its).into_iter();
+    places.map(|it| start + it.start..start + it.end).collect()
 }

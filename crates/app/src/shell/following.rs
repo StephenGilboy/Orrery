@@ -10,7 +10,7 @@ use service::world::{BlockId, Presence};
 
 use crate::follow::Walk;
 use crate::follow::below::{self, Below, Pressed};
-use crate::follow::code::{Code, Shown};
+use crate::follow::code::{At, Code, Shown};
 use crate::follow::inputs::{Inputs, Pick};
 use crate::look;
 use crate::panels::draw::{self, Look};
@@ -257,16 +257,22 @@ impl Around {
         };
         let side = walk.side();
         let [base, head] = &of.opened.sources;
-        let (source, is_there, version) = match side {
-            Side::Base => (base, of.presence != Presence::OnlyHead, "before"),
-            Side::Head => (head, of.presence != Presence::OnlyBase, "after"),
+        let (source, is_there) = match side {
+            Side::Base => (base, of.presence != Presence::OnlyHead),
+            Side::Head => (head, of.presence != Presence::OnlyBase),
         };
-        let not_there = format!("This function isn't in the version {version}.");
         let shown = match source {
             Some(source) => Shown::Code(source),
-            None if is_there => Shown::None("The code of this function can't be read."),
-            None => Shown::None(&not_there),
+            None if is_there => Shown::Unreadable,
+            None => Shown::NotIn(side),
         };
-        self.code.show(ui, shown, walk.lines(), &walk.names());
+        let names = walk.names();
+        let at = walk.step().zip(walk.lines());
+        let at = at.map(|(step, lines)| At {
+            step,
+            lines,
+            names: &names,
+        });
+        self.code.show(ui, shown, at);
     }
 }
