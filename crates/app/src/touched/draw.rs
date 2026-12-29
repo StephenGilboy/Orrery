@@ -1,18 +1,21 @@
 //! How a row looks, and what a reader hears of it.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
 
 use egui::accesskit::{Action, Role};
 use egui::text::LayoutJob;
 use egui::{Id, Rangef, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use service::steps::StepNumber;
+use service::touched::Touched;
 
-use super::rows::{Key, Row, Rows, Thing};
+use super::rows::{self, Key, Row, Rows, Thing};
 use super::words;
 use crate::look;
 use crate::look::pictures;
 use crate::panels::draw::{self, Look, fit, plain};
-use crate::panels::letters::{Letters, told_start};
+use crate::panels::letters::Letters;
 use crate::panels::words::{go_to, lines};
 
 /// How high a row is.
@@ -68,10 +71,20 @@ pub(super) struct Marks {
 pub(super) struct Fitted {
     width: f32,
     pixels_per_point: f32,
+    /// The rows with the Packages that weren't touched, by the place of their folder.
+    of_others: BTreeMap<usize, OfOthers>,
     /// Where each row starts, and where the last ends.
     tops: Vec<f32>,
     /// What stands in each row that was in view.
     said: Vec<Option<Said>>,
+    /// What a reader heard of each other row, if there is one.
+    told: Vec<OnceCell<String>>,
+}
+
+/// What the Packages of a folder that weren't touched take, whatever is open.
+struct OfOthers {
+    lines: usize,
+    told: OnceCell<String>,
 }
 
 /// What stands in a row.
@@ -85,12 +98,27 @@ struct Said {
 }
 
 impl Fitted {
-    pub(super) fn new(ui: &Ui, fonts: &mut Fonts, rows: &Rows, width: f32) -> Self {
+    /// Fits them. Of the fit before, if it was for this width, it takes what can't be another one:
+    /// that would take the longest to find out again.
+    pub(super) fn new(
+        ui: &Ui,
+        fonts: &mut Fonts,
+        (touched, rows): (&Touched, &Rows),
+        width: f32,
+        before: Option<Self>,
+    ) -> Self {
+        let mut of_others = before.map(|its| its.of_others).unwrap_or_default();
         let mut end = 0.0;
         let mut tops = vec![end];
         for row in &rows.all {
             let lines = match row {
-                Row::Others { .. } => others(ui, fonts, row, width).len(),
+                Row::Others { depth, folder } => {
+                    let known = of_others.entry(*folder).or_insert_with(|| OfOthers {
+                        lines: others(ui, fonts, touched, (*depth, *folder), width).len(),
+                        told: OnceCell::new(),
+                    });
+                    known.lines
+                }
                 _ => 1,
             };
             end += HIGH * lines as f32;
@@ -99,8 +127,10 @@ impl Fitted {
         Self {
             width,
             pixels_per_point: ui.pixels_per_point(),
+            of_others,
             tops,
             said: rows.all.iter().map(|_| None).collect(),
+            told: vec![OnceCell::new(); rows.all.len()],
         }
     }
 
@@ -124,11 +154,20 @@ impl Fitted {
         matches!(self.said.get(row), Some(Some(said)) if said.is_cut)
     }
 
+    /// What a reader hears of a row. That is made when it is first asked for.
+    pub(super) fn told(&self, touched: &Touched, (at, row): (usize, &Row)) -> &str {
+        let told = match row {
+            Row::Others { folder, .. } => self.of_others.get(folder).map(|its| &its.told),
+            _ => self.told.get(at),
+        };
+        told.map_or("", |told| told.get_or_init(|| row.told(touched)))
+    }
+
     /// Draws a row in its place.
     pub(super) fn draw(
         &mut self,
         ui: &Ui,
-        fonts: &mut Fonts,
+        (fonts, touched): (&mut Fonts, &Touched),
         (at, row): (usize, &Row),
         place: Rect,
         marks: Marks,
@@ -143,7 +182,7 @@ impl Fitted {
         }
         if let Some(said) = self.said.get_mut(at) {
             if said.as_ref().is_none_or(|it| it.has_button != has_button) {
-                *said = Some(say(ui, fonts, row, place.width(), has_button));
+                *said = Some(say(ui, (fonts, touched), row, place.width(), has_button));
             }
             for (left, line, job) in said.iter().flat_map(|said| &said.pieces) {
                 let galley = ui.painter().layout_job(job.clone());
@@ -193,7 +232,13 @@ pub(super) fn end_of_arrow(row: Rect, depth: usize) -> f32 {
     row.min.x + begins(depth) + draw::ARROW + 4.0
 }
 
-fn say(ui: &Ui, fonts: &mut Fonts, row: &Row, width: f32, has_button: bool) -> Said {
+fn say(
+    ui: &Ui,
+    (fonts, touched): (&mut Fonts, &Touched),
+    row: &Row,
+    width: f32,
+    has_button: bool,
+) -> Said {
     let one = |left, job| Said {
         has_button,
         is_cut: false,
@@ -211,9 +256,10 @@ fn say(ui: &Ui, fonts: &mut Fonts, row: &Row, width: f32, has_button: bool) -> S
             let job = plain(words, look::text(WORDS), look::SECONDARY_TEXT);
             one(left, fit(job, (width - left - SIDE).max(0.0), 1))
         }
-        Row::Others { depth, .. } => {
+        Row::Others { depth, folder } => {
             let left = begins(*depth) + AFTER_DOT;
-            let lines = others(ui, fonts, row, width).into_iter().enumerate();
+            let lines = others(ui, fonts, touched, (*depth, *folder), width);
+            let lines = lines.into_iter().enumerate();
             let room = room_of_others(*depth, width);
             let lines = lines.map(|(at, pieces)| (left, at, line(ui, fonts, &pieces, room)));
             Said {
@@ -341,27 +387,32 @@ fn room_of_others(depth: usize, width: f32) -> f32 {
 }
 
 /// What stands on each line of the row with the Packages that weren't touched. No name is broken.
-fn others<'a>(ui: &Ui, fonts: &mut Fonts, row: &'a Row, width: f32) -> Vec<Vec<Piece<'a>>> {
-    let Row::Others {
-        depth, names, more, ..
-    } = row
-    else {
-        return vec![];
-    };
-    let ours = |text: &'a str| Piece {
-        text: text.into(),
+fn others<'a>(
+    ui: &Ui,
+    fonts: &mut Fonts,
+    touched: &'a Touched,
+    (depth, folder): (usize, usize),
+    width: f32,
+) -> Vec<Vec<Piece<'a>>> {
+    let (names, more) = rows::others(touched, folder);
+    let ours = |text: Cow<'a, str>| Piece {
+        text,
         is_name: false,
         after: "",
     };
-    let its = names.iter().enumerate().map(|(at, name)| Piece {
-        text: words::without_comma(name),
-        is_name: true,
-        after: if at + 1 < names.len() { "," } else { "" },
+    let mut names = names.peekable();
+    let its = std::iter::from_fn(|| {
+        let name = names.next()?;
+        Some(Piece {
+            text: words::without_comma(name),
+            is_name: true,
+            after: if names.peek().is_some() { "," } else { "" },
+        })
     });
-    let all = [ours(words::OTHERS.trim_end())].into_iter().chain(its);
-    let all = all.chain(more.as_deref().map(ours));
+    let all = [ours(words::OTHERS.trim_end().into())].into_iter();
+    let all = all.chain(its).chain(more.map(|more| ours(more.into())));
 
-    let room = room_of_others(*depth, width) - SPARE;
+    let room = room_of_others(depth, width) - SPARE;
     let mut lines: Vec<Vec<_>> = vec![];
     let mut end = 0.0;
     for piece in all {
@@ -381,20 +432,13 @@ fn others<'a>(ui: &Ui, fonts: &mut Fonts, row: &'a Row, width: f32) -> Vec<Vec<P
 /// How wide a piece is with the blank before it, from the width of each letter. What is wider than
 /// the room isn't measured to its end.
 fn estimate(ui: &Ui, fonts: &mut Fonts, piece: &Piece<'_>, room: f32) -> f32 {
-    let mut sum = fonts.words.length(ui, " ") + fonts.words.length(ui, piece.after);
+    let beside = fonts.words.length(ui, " ") + fonts.words.length(ui, piece.after);
     let letters = if piece.is_name {
         &mut fonts.name
     } else {
         &mut fonts.words
     };
-    let mut buffer = [0; 4];
-    for c in piece.text.chars() {
-        if sum > room {
-            break;
-        }
-        sum += letters.length(ui, c.encode_utf8(&mut buffer));
-    }
-    sum
+    beside + letters.length_within(ui, &piece.text, room)
 }
 
 fn line(ui: &Ui, fonts: &mut Fonts, pieces: &[Piece<'_>], room: f32) -> LayoutJob {
@@ -450,16 +494,9 @@ pub(super) fn keys(ui: &Ui, id: Id, room: Rect) {
 }
 
 /// Tells a reader of a row that can't be selected.
-pub(super) fn tell_text(ui: &Ui, id: Id, row: &Row, place: Rect) {
+pub(super) fn tell_text<'a>(ui: &Ui, id: Id, place: Rect, told: impl Fn() -> &'a str) {
     let line = ui.interact(place, id, Sense::hover());
-    line.widget_info(|| {
-        let told = match row {
-            Row::Heading(path) => told_start(path),
-            Row::More { words, .. } => words.clone(),
-            Row::Others { told, .. } | Row::Thing(Thing { told, .. }) => told.clone(),
-        };
-        WidgetInfo::labeled(Role::Label, true, told)
-    });
+    line.widget_info(|| WidgetInfo::labeled(Role::Label, true, told()));
 }
 
 /// How many rows a row stands in, with itself. A Package stands in none, however far in the heading
@@ -475,8 +512,13 @@ fn level(thing: &Thing) -> usize {
 }
 
 /// Tells a reader of a row that can.
-pub(super) fn tell(ui: &Ui, list: &Response, row: &Response, thing: &Thing, is_selected: bool) {
-    row.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, &thing.told));
+pub(super) fn tell<'a>(
+    ui: &Ui,
+    (list, row): (&Response, &Response),
+    (thing, is_selected): (&Thing, bool),
+    told: impl Fn() -> &'a str,
+) {
+    row.widget_info(|| WidgetInfo::labeled(Role::TreeItem, true, told()));
     ui.ctx().accesskit_node_builder(row.id, |node| {
         node.set_level(level(thing));
         node.set_selected(is_selected);

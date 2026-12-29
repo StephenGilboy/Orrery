@@ -57,8 +57,10 @@ pub struct List {
     /// The button in the selected row, if it was there in the last frame.
     button: Option<Id>,
     fonts: Fonts,
-    /// How the rows fit, until there are others or the pane has another width.
+    /// How the rows fit, or how those before them did.
     fitted: Option<Fitted>,
+    /// Whether there are other rows since that was made.
+    are_new: bool,
 }
 
 /// What a hand did in one frame.
@@ -87,6 +89,7 @@ impl List {
             button: None,
             fonts: Fonts::new(),
             fitted: None,
+            are_new: true,
         }
     }
 
@@ -149,7 +152,7 @@ impl List {
     /// Makes them anew. If the selected one is gone, the nearest one around it is selected.
     fn make_rows(&mut self) {
         self.rows = rows(&self.touched, self.step, &self.opened);
-        self.fitted = None;
+        self.are_new = true;
         if let Some(selected) = &self.selected {
             let way = way_to(&self.touched, self.step, selected);
             self.selected = self.rows.first_of(&way).cloned();
@@ -186,8 +189,18 @@ impl List {
         let list = ui.interact(on_rows, id, Sense::focusable_noninteractive());
         list.widget_info(|| WidgetInfo::labeled(Role::Tree, true, words::TITLE));
         let width = on_rows.width();
-        if self.fitted.as_ref().is_none_or(|it| !it.fits(&ui, width)) {
-            self.fitted = Some(Fitted::new(&ui, &mut self.fonts, &self.rows, width));
+        let before = self
+            .fitted
+            .take_if(|it| self.are_new || !it.fits(&ui, width));
+        if self.fitted.is_none() {
+            self.fitted = Some(Fitted::new(
+                &ui,
+                &mut self.fonts,
+                (&self.touched, &self.rows),
+                width,
+                before.filter(|it| it.fits(&ui, width)),
+            ));
+            self.are_new = false;
         }
         self.scroll_to_what_is_due(on_rows.height());
         let mut acts = Vec::new();
@@ -249,6 +262,7 @@ impl List {
         acts: &mut Vec<Act>,
     ) -> Option<Id> {
         let Self {
+            touched,
             rows,
             selected,
             marked,
@@ -275,17 +289,21 @@ impl List {
                         is_selected,
                         is_led_to: *marked == Some(at),
                     };
-                    fitted.draw(ui, fonts, (at, row), place, marks);
+                    fitted.draw(ui, (fonts, touched), (at, row), place, marks);
                 }
                 let Row::Thing(thing) = row else {
-                    draw::tell_text(ui, list.id.with(("text", at)), row, place);
+                    let id = list.id.with(("text", at));
+                    draw::tell_text(ui, id, place, || fitted.told(touched, (at, row)));
                     continue;
                 };
                 let mut response = ui.interact(place, list.id.with(&thing.key), Sense::CLICK);
                 if fitted.is_cut(at) {
                     response = response.on_hover_text_at_pointer(words::whole(thing));
                 }
-                draw::tell(ui, list, &response, thing, is_selected);
+                let both = (list, &response);
+                draw::tell(ui, both, (thing, is_selected), || {
+                    fitted.told(touched, (at, row))
+                });
                 acts.extend(act_on(ui, &response, thing));
                 if is_selected && let Some(step) = thing.elsewhere {
                     let (id, is_pressed) =

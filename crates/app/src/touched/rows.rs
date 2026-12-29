@@ -4,13 +4,13 @@ use std::ops::Range;
 
 use service::steps::StepNumber;
 use service::touched::{
-    BlockId, ChangedLines, Folder, PackageName, StepFiles, Touched, TouchedFile, TouchedFunction,
-    TouchedPackage,
+    BlockId, ChangedLines, Folder, StepFiles, Touched, TouchedFile, TouchedFunction, TouchedPackage,
 };
 
 use super::opened::Opened;
-use super::words::{self, Happened, Told};
+use super::words::{self, Happened};
 use crate::look::pictures::Picture;
+use crate::panels::letters::told_start;
 
 /// How many Functions of a File have a row.
 const FUNCTIONS: usize = 500;
@@ -48,17 +48,14 @@ pub enum Row {
     /// The folder that the Packages below it stand in.
     Heading(String),
     /// What can be selected.
-    Thing(Thing),
+    Thing(Box<Thing>),
     /// The Packages of a folder that weren't touched.
     Others {
         /// How far in it stands.
         depth: usize,
-        /// Their names.
-        names: Vec<String>,
-        /// How many more there are, in words. None if there are no more.
-        more: Option<String>,
-        /// All of it for a reader.
-        told: String,
+        /// The place of the folder in what was touched, for [`others`]. The names aren't copied,
+        /// because they can be long and there can be 50,000.
+        folder: usize,
     },
     /// How many more there are of something, in words.
     More {
@@ -99,8 +96,8 @@ pub struct Thing {
     pub files: Option<String>,
     /// How many lines changed in it.
     pub lines: Option<ChangedLines>,
-    /// All of that for a reader, but for whether it is open.
-    pub told: String,
+    /// Which Steps have it, in words for a reader.
+    pub place: Option<String>,
 }
 
 /// The rows of the list from the top down, without those in a closed one.
@@ -133,9 +130,8 @@ impl Row {
     /// Whether the current Step has it.
     pub fn is_of_the_step(&self) -> bool {
         match self {
-            Self::Thing(Thing { is_of_the_step, .. }) | Self::More { is_of_the_step, .. } => {
-                *is_of_the_step
-            }
+            Self::Thing(thing) => thing.is_of_the_step,
+            Self::More { is_of_the_step, .. } => *is_of_the_step,
             Self::Heading(_) | Self::Others { .. } => false,
         }
     }
@@ -147,6 +143,30 @@ impl Row {
             _ => None,
         }
     }
+
+    /// All of it for a reader, but for whether it is open. It isn't made with the row, because only
+    /// a reader wants it and it takes longer than all the rest.
+    pub fn told(&self, touched: &Touched) -> String {
+        match self {
+            Self::Heading(path) => told_start(path),
+            Self::Thing(thing) => words::told(thing),
+            Self::Others { folder, .. } => {
+                let (names, more) = others(touched, *folder);
+                words::others(names, more.as_deref())
+            }
+            Self::More { words, .. } => words.clone(),
+        }
+    }
+}
+
+/// The names of the Packages in this folder that weren't touched, and how many more there are, in
+/// words. None if there are no more.
+pub fn others(touched: &Touched, folder: usize) -> (impl Iterator<Item = &str>, Option<String>) {
+    let folder = touched.folders.get(folder);
+    let all = folder.map_or(&[][..], |folder| &folder.others);
+    let more = all.len().saturating_sub(OTHERS);
+    let names = all.iter().take(OTHERS).map(|name| name.folder.as_str());
+    (names, (more > 0).then(|| words::more_others(more)))
 }
 
 /// Every Package that was touched, and the root.
@@ -172,7 +192,8 @@ enum What<'a> {
     Function(&'a StepFiles, &'a TouchedFunction),
     /// How many more Functions.
     More(usize),
-    Others(&'a [PackageName]),
+    /// The place of the folder.
+    Others(usize),
 }
 
 struct Node<'a> {
@@ -188,7 +209,7 @@ struct Node<'a> {
 /// Every row there could be, open or not. Each comes after the one that it stands in.
 fn nodes(touched: &Touched, current: StepNumber) -> Vec<Node<'_>> {
     let mut nodes = Vec::new();
-    for folder in &touched.folders {
+    for (at, folder) in touched.folders.iter().enumerate() {
         let depth = depth_in(folder);
         if let Some(path) = &folder.path {
             let mut packages = folder.touched.iter();
@@ -204,7 +225,7 @@ fn nodes(touched: &Touched, current: StepNumber) -> Vec<Node<'_>> {
         }
         if !folder.others.is_empty() {
             nodes.push(Node {
-                what: What::Others(&folder.others),
+                what: What::Others(at),
                 depth,
                 around: None,
                 is_first: false,
@@ -322,18 +343,7 @@ fn row(node: &Node<'_>, current: StepNumber, opened: &Opened, holds: bool) -> Ro
     let depth = node.depth;
     let mut thing = match node.what {
         What::Heading(path) => return Row::Heading(path.to_owned()),
-        What::Others(others) => {
-            let names = others.iter().take(OTHERS);
-            let names: Vec<_> = names.map(|name| name.folder.clone()).collect();
-            let more = others.len().saturating_sub(OTHERS);
-            let more = (more > 0).then(|| words::more_others(more));
-            return Row::Others {
-                depth,
-                told: words::others(&names, more.as_deref()),
-                names,
-                more,
-            };
-        }
+        What::Others(folder) => return Row::Others { depth, folder },
         What::More(more) => {
             let words = words::more_functions(more);
             return Row::More {
@@ -349,7 +359,7 @@ fn row(node: &Node<'_>, current: StepNumber, opened: &Opened, holds: bool) -> Ro
     };
     thing.depth = depth;
     thing.is_open = holds.then(|| opened.is_open(&thing.key, thing.is_of_the_step));
-    Row::Thing(thing)
+    Row::Thing(Box::new(thing))
 }
 
 fn of_package(package: &TouchedPackage, current: StepNumber) -> Thing {
@@ -359,19 +369,8 @@ fn of_package(package: &TouchedPackage, current: StepNumber) -> Thing {
     let files = (count > 0).then(|| words::files(count));
     let lines = (count > 0).then_some(package.lines);
     let steps: Vec<_> = package.steps.iter().map(|step| step.step).collect();
-    let told = Told {
-        kind: "package",
-        names: [Some(name.folder.as_str()), name.manifest.as_deref()]
-            .into_iter()
-            .flatten()
-            .collect(),
-        happened: &happened,
-        files: files.as_deref(),
-        lines,
-        place: words::place(&steps, current),
-    };
     Thing {
-        told: told.in_words(),
+        place: words::place(&steps, current),
         key: Key::package(package),
         depth: 0,
         is_open: None,
@@ -388,9 +387,8 @@ fn of_package(package: &TouchedPackage, current: StepNumber) -> Thing {
 }
 
 fn of_step(package: &TouchedPackage, files: &StepFiles) -> Thing {
-    let name = words::step(files);
     Thing {
-        told: words::with_lines(&name, files.lines),
+        place: None,
         key: Key::step(package, files.step),
         depth: 0,
         is_open: None,
@@ -398,7 +396,7 @@ fn of_step(package: &TouchedPackage, files: &StepFiles) -> Thing {
         elsewhere: None,
         is_touched: true,
         picture: None,
-        name,
+        name: words::step(files),
         manifest: None,
         happened: None,
         files: None,
@@ -445,16 +443,8 @@ fn in_a_step(
     lines: ChangedLines,
     (step, current): (StepNumber, StepNumber),
 ) -> Thing {
-    let told = Told {
-        kind: picture.name(),
-        names: vec![name],
-        happened: &happened,
-        files: None,
-        lines: Some(lines),
-        place: words::place(&[step], current),
-    };
     Thing {
-        told: told.in_words(),
+        place: words::place(&[step], current),
         key,
         depth: 0,
         is_open: None,

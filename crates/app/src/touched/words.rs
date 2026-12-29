@@ -3,9 +3,10 @@
 use std::borrow::Cow;
 
 use service::api::{FileStatus, StepNumber};
-use service::touched::{ChangedLines, FunctionEdit, Kind, Presence, StepFiles, TouchedPackage};
+use service::touched::{FunctionEdit, Kind, Presence, StepFiles, TouchedPackage};
 
-use super::rows::Thing;
+use super::rows::{Key, Thing};
+use crate::look::pictures::Picture;
 use crate::panels::letters::{TOLD, told_start};
 use crate::panels::words::{count, grouped, lines};
 
@@ -104,11 +105,6 @@ pub(super) fn step(files: &StepFiles) -> String {
     format!("{kind}, in step {}: {count}", files.step)
 }
 
-/// The same for a reader, with its lines.
-pub(super) fn with_lines(name: &str, of: ChangedLines) -> String {
-    format!("{name}, {}", lines(of.added, of.removed))
-}
-
 /// How many Files of a Package changed.
 pub(super) fn files(files: usize) -> String {
     count(files as u64, "file")
@@ -135,9 +131,9 @@ pub(super) fn more_others(more: usize) -> String {
 }
 
 /// All of that for a reader. It is cut as one text (D-95).
-pub(super) fn others(names: &[String], more: Option<&str>) -> String {
+pub(super) fn others<'a>(names: impl Iterator<Item = &'a str>, more: Option<&str>) -> String {
     let mut told = OTHERS.to_owned();
-    for (at, name) in names.iter().enumerate() {
+    for (at, name) in names.enumerate() {
         if told.len() > TOLD {
             told.push('…');
             return told;
@@ -149,31 +145,27 @@ pub(super) fn others(names: &[String], more: Option<&str>) -> String {
     told + &more.unwrap_or_default()
 }
 
-/// What a reader hears of a row.
-pub(super) struct Told<'a> {
-    /// Such as `file`.
-    pub(super) kind: &'a str,
-    /// Its names, which are the Repository's.
-    pub(super) names: Vec<&'a str>,
-    pub(super) happened: &'a Happened,
-    pub(super) files: Option<&'a str>,
-    pub(super) lines: Option<ChangedLines>,
-    pub(super) place: Option<String>,
-}
-
-impl Told<'_> {
-    pub(super) fn in_words(&self) -> String {
-        let names: Vec<_> = self.names.iter().map(|name| one_name(name)).collect();
-        let from = self.happened.from.as_deref().map(one_name);
-        let mut parts = vec![
-            format!("{} {}", self.kind, names.join(", ")),
-            format!("{}{}", self.happened.words, from.unwrap_or_default()),
-        ];
-        parts.extend(self.files.map(str::to_owned));
-        parts.extend(self.lines.map(|its| lines(its.added, its.removed)));
-        parts.extend(self.place.clone());
-        parts.join(", ")
-    }
+/// What a reader hears of a row that can be selected.
+pub(super) fn told(thing: &Thing) -> String {
+    let names = [Some(thing.name.as_str()), thing.manifest.as_deref()];
+    let names: Vec<_> = names.into_iter().flatten().map(one_name).collect();
+    let names = names.join(", ");
+    let first = match thing.key {
+        Key::Package(_) => format!("package {names}"),
+        // Our own words, with a comma between them.
+        Key::Step(..) => thing.name.clone(),
+        Key::File(_) | Key::Function(_) => {
+            format!("{} {names}", thing.picture.map_or("", Picture::name))
+        }
+    };
+    let happened = thing.happened.as_ref().map(|happened| {
+        let from = happened.from.as_deref().map(one_name);
+        format!("{}{}", happened.words, from.unwrap_or_default())
+    });
+    let lines = thing.lines.map(|its| lines(its.added, its.removed));
+    let parts = [Some(first), happened, thing.files.clone(), lines];
+    let parts = parts.into_iter().chain([thing.place.clone()]).flatten();
+    parts.collect::<Vec<_>>().join(", ")
 }
 
 /// Where a File or a Function is, or a Package that has something of these Steps.

@@ -10,4 +10,4 @@ mod words;
 
 pub use list::{LedTo, List, Pressed};
 pub use opened::Opened;
-pub use rows::{Key, Row, Rows, Thing, rows, way_to};
+pub use rows::{Key, Row, Rows, Thing, others, rows, way_to};
