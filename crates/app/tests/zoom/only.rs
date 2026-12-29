@@ -294,9 +294,7 @@ proptest! {
         }
         let mut hand = Hand::on(zoom, PANE);
         for it in all {
-            let from = hand.zoom.camera().clone();
-            let what = format!("{it:?}");
-            does(&mut hand, it, is_kept).map_err(|e| TestCaseError::fail(format!("DBG {what} from {from:?}: {e}")))?;
+            does(&mut hand, it, is_kept)?;
             prop_assert_eq!(hand.last().gone_into.as_ref(), None);
         }
         // However you got there, the way out ends in front of it.

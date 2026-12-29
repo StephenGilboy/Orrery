@@ -52,11 +52,7 @@ pub(super) fn nearer(
         Some(narrowest) => NEAREST / narrowest,
         None => NEAREST_ON_EMPTY / here.lie.camera(pane, here.last()).size,
     };
-    let farthest = match way.only() {
-        // Then its floor fits the pane (D-199).
-        Some((only, [around, _])) => 1.0 / around.size(pane, only.thing().place),
-        None => FARTHEST / way.system().camera(pane, None).size,
-    };
+    let farthest = FARTHEST / way.system().camera(pane, None).size;
     // Who is past a limit already can only go the other way.
     let times = times.clamp(farthest.min(1.0), nearest.max(1.0));
     let changed = change(map, camera, pane, |lie| lie.enlarged(times, around));
