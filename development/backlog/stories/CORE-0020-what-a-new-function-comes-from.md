@@ -3,6 +3,7 @@ id: CORE-0020
 context: core
 epic: CORE
 title: What a new Function comes from
+status: done
 type: domain
 wave: 24
 branch: story/CORE-0020-what-a-new-function-comes-from
