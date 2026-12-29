@@ -10,7 +10,8 @@ use tree_sitter::Node;
 
 use super::grammar::{
     Answer, BlockKind, CallNode, Callee, ClosureNode, DecideKind, Form, Grammar, Guard, Leap, Link,
-    ListCall, LoopEnd, OnAValue, Statement, TokenKind, WayNode, parts,
+    ListCall, LoopEnd, OnAValue, Pair, SideBySide, Statement, TokenKind, WayNode, is_comment,
+    parts,
 };
 use super::hand_over::{Signature, open};
 use super::mend::mend;
@@ -451,6 +452,55 @@ impl Grammar for TypeScript<'_> {
         self.names_in(left)
     }
 
+    fn side_by_side<'t>(&self, pattern: Node<'t>, value: Node<'t>) -> Option<SideBySide<'t>> {
+        if pattern.kind() != "array_pattern" {
+            return None;
+        }
+        let (value, is_awaited) = same_value(value);
+        if !is_awaited || value.kind() != "call_expression" {
+            return None;
+        }
+        let CallNode {
+            callee: Callee::Free(path),
+            arguments,
+            ..
+        } = self.call(value)?
+        else {
+            return None;
+        };
+        let name = self.tokens.path(&path.byte_range());
+        if !matches!(name.as_str(), "Promise.all" | "Promise.allSettled") {
+            return None;
+        }
+        let by = path.child_by_field_name("object")?;
+        let [given] = arguments[..] else { return None };
+        let (list, is_awaited) = same_value(given);
+        if is_awaited || list.kind() != "array" {
+            return None;
+        }
+        let (targets, entries) = (places(pattern), places(list));
+        let is_one = |place: &Option<Node>, many| place.is_none_or(|it| it.kind() != many);
+        let pairs_up = targets.len() == entries.len()
+            && targets.iter().any(Option::is_some)
+            && targets.iter().all(|it| is_one(it, "rest_pattern"))
+            && entries.iter().all(|it| is_one(it, "spread_element"));
+        let without_default = |target: Node<'t>| match target.kind() {
+            "assignment_pattern" => left(target).unwrap_or(target),
+            _ => target,
+        };
+        let pairs = entries.into_iter().zip(targets);
+        pairs_up.then(|| SideBySide {
+            by,
+            list,
+            pairs: pairs
+                .map(|(entry, target)| Pair {
+                    entry,
+                    target: target.map(without_default),
+                })
+                .collect(),
+        })
+    }
+
     fn is_assignment_a_value(&self) -> bool {
         true
     }
@@ -523,6 +573,47 @@ fn answer(sign: &str) -> Option<&'static str> {
         "??" => Some("missing"),
         _ => None,
     }
+}
+
+/// What gives this value, without the brackets and Types around it and without an `await`, and
+/// whether there was one.
+fn same_value(mut node: Node<'_>) -> (Node<'_>, bool) {
+    let mut is_awaited = false;
+    loop {
+        let inner = match node.kind() {
+            "await_expression" => {
+                is_awaited = true;
+                parts(node).into_iter().next()
+            }
+            "parenthesized_expression"
+            | "as_expression"
+            | "satisfies_expression"
+            | "non_null_expression" => parts(node).into_iter().next(),
+            "type_assertion" => parts(node).pop(),
+            _ => None,
+        };
+        match inner {
+            Some(inner) => node = inner,
+            None => return (node, is_awaited),
+        }
+    }
+}
+
+/// What stands between the commas of a list or a pattern. None at a gap; there is none behind the
+/// last comma.
+fn places(list: Node<'_>) -> Vec<Option<Node<'_>>> {
+    let mut places = vec![];
+    let mut place = None;
+    let mut cursor = list.walk();
+    for part in list.children(&mut cursor) {
+        if part.kind() == "," {
+            places.push(place.take());
+        } else if part.is_named() && !is_comment(part) {
+            place = Some(part);
+        }
+    }
+    places.extend(place.map(Some));
+    places
 }
 
 /// What stands in the brackets of an `if` or a `switch`.

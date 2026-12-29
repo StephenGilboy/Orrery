@@ -14,3 +14,5 @@ D-172 holds but for what is said here.
 *Why:* as in D-172. 7 can give a line too many where nothing in the `try` throws; the syntax doesn't tell. Its last sentence, and a line too many behind `&&` in a condition (D-172, 8), are rare in Polyphony: of its 1,149 assignments to a name none stands in a `finally`, and 5 stand behind `&&` in a condition, all in tests.
 
 *Way back:* nothing is stored (D-120).
+
+**Amended by D-197** (2026-12-29): an assignment that takes apart what `Promise.all` gives, in 4.

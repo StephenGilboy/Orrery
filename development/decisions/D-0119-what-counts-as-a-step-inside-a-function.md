@@ -99,3 +99,5 @@ Left out are `required_scope`, `Err`, `name`, `motif` and five `clone`. After #5
 **Amended by D-184** (2026-12-28): a way that leaves says what it leaves: the call, a callback, a loop, a round of it or a block.
 
 **Amended by D-179** (2026-12-28): a way that ends in a labelled block doesn't leave, whatever the block ends in.
+
+**Amended by D-197** (2026-12-29), for TypeScript only: names that take apart what `Promise.all` gives lead each to its own step, in “Operators, assignments and macros” and “What a step uses”.

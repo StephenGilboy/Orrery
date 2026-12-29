@@ -1,7 +1,7 @@
 ---
 id: FU-0187
 picked_up_by: "IDX-0009"
-status: "open"
+status: "done"
 ---
 
 `const [key, sealKey, …] = await Promise.all([a(), b(), …])` gives five steps that have no names, and `const read = await Promise.all(xs.map(…))` a hexagon without `read`. PLAT-0010 found both by hand, in `startEnrolment` and `readR2` of Polyphony's #538. By D-119 a call of `Promise.all` is left out and what is in it stands as steps, and the name of the whole goes with the call that was left out.
