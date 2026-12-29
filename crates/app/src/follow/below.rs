@@ -7,10 +7,14 @@ use std::sync::Arc;
 
 use egui::accesskit::{Live, Role};
 use egui::text::{LayoutJob, TextFormat};
+<<<<<<< HEAD
 use egui::{
     Color32, Event, Galley, Key, Modifiers, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
     vec2,
 };
+=======
+use egui::{Color32, Galley, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
+>>>>>>> app37-plan
 
 use super::add_code;
 use super::card::{Card, Piece};
@@ -56,8 +60,11 @@ pub struct Below {
     /// through for one, so that isn't done in each frame.
     card: Card,
     at: Option<Place>,
+<<<<<<< HEAD
     /// Whether the main button gets the focus when it is drawn.
     takes_focus: bool,
+=======
+>>>>>>> app37-plan
 }
 
 impl Default for Below {
@@ -67,17 +74,23 @@ impl Default for Below {
             scroll: Scroll::default(),
             card: Card::default(),
             at: None,
+<<<<<<< HEAD
             takes_focus: false,
+=======
+>>>>>>> app37-plan
         }
     }
 }
 
 impl Below {
+<<<<<<< HEAD
     /// Gives the focus to the main button when it is drawn next.
     pub fn take_the_focus(&mut self) {
         self.takes_focus = true;
     }
 
+=======
+>>>>>>> app37-plan
     /// Draws both in all the room that there is.
     pub fn show(&mut self, ui: &mut Ui, walk: &Walk) -> Option<Pressed> {
         if !self.at.as_ref().is_some_and(|place| walk.is_at(place)) {
@@ -116,15 +129,22 @@ impl Below {
             // The place keeps its focus whatever it says now.
             let mut ui = part_of(ui, place, button.presses);
             let response = draw::small_button(&mut ui, button.name, button.look);
+<<<<<<< HEAD
             if button.presses == Pressed::Main && (std::mem::take(&mut self.takes_focus) || into) {
+=======
+            if into && button.presses == Pressed::Main {
+>>>>>>> app37-plan
                 // The button into the step is gone in there.
                 response.request_focus();
             }
             let does = button.look != Look::Dim && draw::is_pressed(&ui, &response);
             pressed = pressed.or(does.then_some(button.presses));
+<<<<<<< HEAD
             if response.has_focus() {
                 pressed = pressed.or(by_key(&ui));
             }
+=======
+>>>>>>> app37-plan
             left += button.width + GAP;
         }
         pressed
@@ -164,6 +184,7 @@ impl Below {
     }
 }
 
+<<<<<<< HEAD
 /// `N` and `P` do the same while one of the buttons has the focus. A key that is held counts once.
 fn by_key(ui: &Ui) -> Option<Pressed> {
     ui.input(|input| {
@@ -184,6 +205,8 @@ fn by_key(ui: &Ui) -> Option<Pressed> {
     })
 }
 
+=======
+>>>>>>> app37-plan
 /// One of the buttons to go on.
 struct Button {
     presses: Pressed,
