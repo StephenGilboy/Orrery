@@ -66,6 +66,8 @@ pub enum Row {
         depth: usize,
         /// The words.
         words: String,
+        /// Whether the current Step has them.
+        is_of_the_step: bool,
     },
 }
 
@@ -121,14 +123,23 @@ impl Rows {
 
     /// From the first row of the current Step to its last. None if it has none.
     pub fn of_the_step(&self) -> Option<Range<usize>> {
-        let is_of_it = |row: &Row| matches!(row, Row::Thing(thing) if thing.is_of_the_step);
-        let first = self.all.iter().position(is_of_it)?;
-        let last = self.all.iter().rposition(is_of_it)?;
+        let first = self.all.iter().position(Row::is_of_the_step)?;
+        let last = self.all.iter().rposition(Row::is_of_the_step)?;
         Some(first..last + 1)
     }
 }
 
 impl Row {
+    /// Whether the current Step has it.
+    pub fn is_of_the_step(&self) -> bool {
+        match self {
+            Self::Thing(Thing { is_of_the_step, .. }) | Self::More { is_of_the_step, .. } => {
+                *is_of_the_step
+            }
+            Self::Heading(_) | Self::Others { .. } => false,
+        }
+    }
+
     /// What it stands for, if it can be selected.
     pub fn key(&self) -> Option<&Key> {
         match self {
@@ -265,7 +276,15 @@ pub fn rows(touched: &Touched, current: StepNumber, opened: &Opened) -> Rows {
         *room -= usize::from(is_there);
         is_there
     });
-    let has_room: Vec<_> = has_room.collect();
+    let mut has_room: Vec<_> = has_room.collect();
+    // The heading of a folder isn't there by itself. All that is below it stands further in.
+    let mut is_below = false;
+    for (node, is_there) in nodes.iter().zip(&mut has_room).rev() {
+        if matches!(node.what, What::Heading(_)) {
+            *is_there &= is_below;
+        }
+        is_below = node.depth > 0 && (is_below || *is_there);
+    }
     let mut holds = vec![false; nodes.len()];
     let there = nodes
         .iter()
@@ -293,6 +312,7 @@ pub fn rows(touched: &Touched, current: StepNumber, opened: &Opened) -> Rows {
         all.push(Row::More {
             depth: 0,
             words: words::not_shown(missing),
+            is_of_the_step: false,
         });
     }
     Rows { all }
@@ -316,7 +336,11 @@ fn row(node: &Node<'_>, current: StepNumber, opened: &Opened, holds: bool) -> Ro
         }
         What::More(more) => {
             let words = words::more_functions(more);
-            return Row::More { depth, words };
+            return Row::More {
+                depth,
+                words,
+                is_of_the_step: node.is_first,
+            };
         }
         What::Package(package) => of_package(package, current),
         What::Step(package, files) => of_step(package, files),

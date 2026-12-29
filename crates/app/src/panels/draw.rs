@@ -116,7 +116,7 @@ pub(crate) fn small_button(ui: &mut Ui, name: &str, look: Look) -> Response {
 }
 
 /// The same at this place and with this id, and with words of its own for a screen reader.
-pub(super) fn small_button_at(
+pub(crate) fn small_button_at(
     ui: &Ui,
     place: Rect,
     id: Id,
@@ -136,19 +136,19 @@ pub(crate) fn small_width(ui: &Ui, name: &str) -> f32 {
 }
 
 /// How far a name starts to the right of where its picture does.
-pub(super) const BESIDE_PICTURE: f32 = pictures::SIZE + 5.0;
+pub(crate) const BESIDE_PICTURE: f32 = pictures::SIZE + 5.0;
 
 /// The picture of a File or a Function with its first corner here.
-pub(super) fn picture(ui: &Ui, picture: Picture, at: Pos2) {
+pub(crate) fn picture(ui: &Ui, picture: Picture, at: Pos2) {
     let [right, down] = [vec2(pictures::SIZE, 0.0), vec2(0.0, pictures::SIZE)];
     ui.painter().extend(picture.shapes(at, right, down));
 }
 
 /// How wide an arrow is.
-pub(super) const ARROW: f32 = 8.0;
+pub(crate) const ARROW: f32 = 8.0;
 
 /// The arrow before what folds, with its middle here. It points down while that is open.
-pub(super) fn arrow(ui: &Ui, middle: Pos2, is_open: bool) {
+pub(crate) fn arrow(ui: &Ui, middle: Pos2, is_open: bool) {
     let arrow = if is_open {
         [vec2(-4.0, -3.0), vec2(4.0, -3.0), vec2(0.0, 4.0)]
     } else {

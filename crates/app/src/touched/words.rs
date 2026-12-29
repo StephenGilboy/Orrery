@@ -1,10 +1,22 @@
 //! What the list says in words.
 
+use std::borrow::Cow;
+
 use service::api::{FileStatus, StepNumber};
 use service::touched::{ChangedLines, FunctionEdit, Kind, Presence, StepFiles, TouchedPackage};
 
-use crate::panels::letters::told_start;
+use super::rows::Thing;
+use crate::panels::letters::{TOLD, told_start};
 use crate::panels::words::{count, grouped, lines};
+
+/// What the list is called for a reader.
+pub(super) const TITLE: &str = "What this pull request touched";
+
+/// What the keys do.
+pub(super) const KEYS: &str = "↑ ↓ select   → open   ← close   Return see its lines";
+
+/// Of a File in a row that is too narrow for its old path.
+pub(super) const MOVED: &str = "moved";
 
 /// Of `(root)` if nothing in it changed.
 pub(super) const NOT_TOUCHED: &str = "not touched";
@@ -68,6 +80,19 @@ pub(super) fn function(edit: FunctionEdit) -> Happened {
     words.into()
 }
 
+/// The names in a row and what happened, whole, for when they don't fit in it.
+pub(super) fn whole(thing: &Thing) -> String {
+    let manifest = thing.manifest.as_deref().map(told_start);
+    let happened = thing.happened.as_ref().map(|happened| {
+        let from = happened.from.as_deref().map(told_start);
+        format!("{}{}", happened.words, from.unwrap_or_default())
+    });
+    let happened = [happened, thing.files.clone()].into_iter().flatten();
+    let happened = Some(happened.collect::<Vec<_>>().join(", ")).filter(|its| !its.is_empty());
+    let all = [Some(told_start(&thing.name)), manifest, happened];
+    all.into_iter().flatten().collect::<Vec<_>>().join("\n")
+}
+
 /// The row for what another Step has of a Package.
 pub(super) fn step(files: &StepFiles) -> String {
     let kind = match files.kind {
@@ -109,11 +134,19 @@ pub(super) fn more_others(more: usize) -> String {
     format!("and {} more", grouped(more))
 }
 
-/// All of that for a reader.
+/// All of that for a reader. It is cut as one text (D-95).
 pub(super) fn others(names: &[String], more: Option<&str>) -> String {
-    let names: Vec<_> = names.iter().map(|name| one_name(name)).collect();
+    let mut told = OTHERS.to_owned();
+    for (at, name) in names.iter().enumerate() {
+        if told.len() > TOLD {
+            told.push('…');
+            return told;
+        }
+        let before = if at == 0 { "" } else { ", " };
+        told += &format!("{before}{}", one_name(name));
+    }
     let more = more.map(|more| format!(" {more}"));
-    format!("{OTHERS}{}{}", names.join(", "), more.unwrap_or_default())
+    told + &more.unwrap_or_default()
 }
 
 /// What a reader hears of a row.
@@ -159,5 +192,14 @@ pub(super) fn place(steps: &[StepNumber], current: StepNumber) -> Option<String>
 
 /// A name among others for a reader, or among our words, where a comma in it would make two of it.
 pub(super) fn one_name(name: &str) -> String {
-    told_start(name).replace(',', "[U+002C]")
+    without_comma(&told_start(name)).into_owned()
+}
+
+/// A name for among others, where a comma stands between two (D-188).
+pub(super) fn without_comma(name: &str) -> Cow<'_, str> {
+    if name.contains(',') {
+        name.replace(',', "[U+002C]").into()
+    } else {
+        name.into()
+    }
 }
