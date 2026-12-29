@@ -6,7 +6,7 @@ use service::api::inside::Change;
 use service::world::{Place, Presence, Rectangle};
 
 use super::super::camera::{Lie, Point, openness, rounded};
-use super::super::names::{Named, NamedPart, Of};
+use super::super::names::{Counts, Named, NamedPart, Of, Top};
 use super::super::parts::{Band, Floor, MOST_LINES, Part, Shape, Spot, Used};
 use super::super::things::{Holds, Stands};
 use super::super::{looks, outline, words};
@@ -156,17 +156,21 @@ impl<'a> Drawing<'a> {
         at([0.0, 1.0])[1] - at([0.0, 0.0])[1] >= LEAST
     }
 
-    /// How much is there of a part while a value is followed: less if it is a step that has nothing
-    /// to do with the value (D-184).
+    /// Whether a part is a step that has nothing to do with the value that is followed (D-184).
+    fn counts(&self, floor: &Floor, number: usize) -> Counts {
+        let Some(following) = self.following.filter(|it| it.function == floor.on.thing) else {
+            return Counts::AsAlways;
+        };
+        match floor.step_at(number) {
+            Some(step) if following.faint.contains(&step) => Counts::Less,
+            Some(_) if !following.faint.is_empty() => Counts::More,
+            _ => Counts::AsAlways,
+        }
+    }
+
+    /// How much is there of a part while a value is followed.
     fn lit(&self, floor: &Floor, number: usize) -> f64 {
-        let is_faint = self.following.is_some_and(|it| {
-            it.function == floor.on.thing
-                && !it.faint.is_empty()
-                && floor
-                    .step_at(number)
-                    .is_some_and(|step| it.faint.contains(&step))
-        });
-        if is_faint { FAINT } else { 1.0 }
+        lit(self.counts(floor, number))
     }
 
     /// Until it is half open you see its solid, and then the floor in it, as with the things of the
@@ -184,7 +188,8 @@ impl<'a> Drawing<'a> {
         let inside = self.map.floor_of(part);
         let open = inside.map_or(0.0, |_| openness(lie.size(self.pane, part.place)));
         let beside = if open > 0.0 { 1.0 } else { calm };
-        let lit = self.lit(floor, number);
+        let counts = self.counts(floor, number);
+        let lit = lit(counts);
         let There {
             things: there,
             names,
@@ -270,6 +275,13 @@ impl<'a> Drawing<'a> {
                 self.around(&top, &edge, there);
             }
         }
+        let on_top = (shape == Shape::Sheet)
+            .then(|| <[Point; 4]>::try_from(top.as_slice()).ok())
+            .flatten();
+        let on_top = on_top.map(|corners| Top {
+            corners,
+            colour: if is_lacking { look::ON_MAP } else { look::TEXT },
+        });
         let seen = if is_lacking { top } else { silhouette };
         self.mark_part(&spot, if is_solid { &seen } else { &ground });
         self.name(Named {
@@ -282,9 +294,13 @@ impl<'a> Drawing<'a> {
             at: on(&[[0.5, 1.0]], 0.0).first().copied().unwrap_or_default(),
             width: place.width * lie.scale,
             there: names,
+            top: on_top,
+            counts,
         });
         if is_solid {
-            self.solids.push(seen.clone());
+            if counts != Counts::Less {
+                self.solids.push(seen.clone());
+            }
             self.hits.push(Hit {
                 of: spot.clone(),
                 outline: seen,
@@ -493,4 +509,11 @@ fn bow([a, b, c, d]: [Point; 4], part: f64) -> Point {
             + 3.0 * left * part.powi(2) * c[axis]
             + part.powi(3) * d[axis]
     })
+}
+
+fn lit(counts: Counts) -> f64 {
+    match counts {
+        Counts::Less => FAINT,
+        Counts::AsAlways | Counts::More => 1.0,
+    }
 }

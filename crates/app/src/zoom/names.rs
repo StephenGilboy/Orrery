@@ -35,6 +35,8 @@ const ROWS: usize = 3;
 /// And for a part of a Function: a little less than its cell is wide (D-174).
 const ROW_OF_PART: f64 = 1.42;
 const ROWS_OF_PART: usize = 4;
+/// That of a step which belongs to the value that is followed can be wider, if it is whole then.
+const ROW_OF_STOP: f64 = 2.4;
 /// The most rows of what a band is for.
 const ROWS_OF_ANSWER: usize = 3;
 /// And between it and what else is said, if that stands behind it.
@@ -105,6 +107,26 @@ impl Of<'_> {
     }
 }
 
+/// How much a name counts while a value is followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Counts {
+    /// Nothing is followed here.
+    AsAlways,
+    /// It is of a step that belongs to the value.
+    More,
+    /// It is of one that doesn't.
+    Less,
+}
+
+/// The top of a sheet, on which its name stands if there is no room below it. The sheets of what
+/// goes in stand close behind each other.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Top {
+    pub(super) corners: [Point; 4],
+    /// What the name is written in there.
+    pub(super) colour: Color32,
+}
+
 /// Something that can have its name on the map.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Named<'a> {
@@ -115,6 +137,8 @@ pub(super) struct Named<'a> {
     pub(super) width: f64,
     /// How much of the name is there.
     pub(super) there: f64,
+    pub(super) top: Option<Top>,
+    pub(super) counts: Counts,
 }
 
 impl Named<'_> {
@@ -232,12 +256,27 @@ impl Names {
         }
         named.sort_by_key(|it| match it.of {
             _ if hovered.is_some() && it.of.spot().as_ref() == hovered => 0,
+            _ if it.counts == Counts::Less => 4,
             _ if it.is_changed() => 1,
             Of::Thing(_) | Of::Part(_) => 2,
             Of::Area(_) => 3,
         });
-        for it in named {
-            let name = self.one(ui, it, &mut room);
+        // What belongs to a value that is followed has its whole name, if that finds room at all.
+        let stops = named.iter().filter(|it| it.counts == Counts::More);
+        let mut left: Vec<_> = stops.collect();
+        for fits in [Fits::Whole, Fits::Wide, Fits::Cut] {
+            left.retain(|it| {
+                let name = self.one(ui, it, fits, &mut room);
+                if name.is_empty() {
+                    return true;
+                }
+                hits.extend(room.taken.last().and_then(|place| hit(it, *place)));
+                pieces.extend(name);
+                false
+            });
+        }
+        for it in named.iter().filter(|it| it.counts != Counts::More) {
+            let name = self.one(ui, it, Fits::Any, &mut room);
             if !name.is_empty() {
                 hits.extend(room.taken.last().and_then(|place| hit(it, *place)));
             }
@@ -252,13 +291,13 @@ impl Names {
     }
 
     /// The name of one thing where it has room, as large as it can be there.
-    fn one(&mut self, ui: &Ui, it: &Named<'_>, room: &mut Room<'_>) -> Vec<Piece> {
+    fn one(&mut self, ui: &Ui, it: &Named<'_>, fits: Fits, room: &mut Room<'_>) -> Vec<Piece> {
         let is_wide = it.width >= named_from(it.of);
         if !is_wide && !(it.is_changed() && it.width >= CHANGED_NAMED_FROM) {
             return vec![];
         }
         if let Of::Part(part) = it.of {
-            return self.of_part(ui, it, part, room);
+            return self.of_part(ui, it, part, fits, room);
         }
         let (width, rows) = match it.of {
             Of::Area(_) => (it.width - BESIDE_AREA, 1),
@@ -301,15 +340,21 @@ impl Names {
         ui: &Ui,
         it: &Named<'_>,
         part: NamedPart<'_>,
+        fits: Fits,
         room: &mut Room<'_>,
     ) -> Vec<Piece> {
         let at = pos2(it.at[0] as f32, it.at[1] as f32 + BELOW);
         let least = vec2(1.0, height(ui, SIZES[SIZES.len() - 1]));
         if !room.is_free(under(at, least)) {
             // No name is smaller, and there can be hundreds without room.
-            return vec![];
+            return self.on_top(ui, it, part, room);
         }
-        let width = (it.width * ROW_OF_PART) as f32;
+        let row = if fits == Fits::Wide {
+            ROW_OF_STOP
+        } else {
+            ROW_OF_PART
+        };
+        let width = (it.width * row) as f32;
         let mut name = self.signs(ui, &part.part.name(part.side));
         name.end_words_as_code_does();
         let with = part.part.with(part.side);
@@ -343,10 +388,48 @@ impl Names {
             laid.filter(|laid| laid.is_at_words == at_words)
         });
         let cut = || laid(ui, &name, SIZES[SIZES.len() - 1], width, 1, true, colour);
-        let is_wide = it.width >= PART_NAMED_FROM;
-        for laid in whole.chain(is_wide.then(cut).flatten()) {
+        let whole = whole.filter(|_| fits != Fits::Cut);
+        let is_cut = it.width >= PART_NAMED_FROM && matches!(fits, Fits::Cut | Fits::Any);
+        for laid in whole.chain(is_cut.then(cut).flatten()) {
             let place = under(at, laid.size());
             if room.is_free(place) {
+                room.taken.push(place);
+                return texts(laid, place);
+            }
+        }
+        vec![]
+    }
+
+    /// The name of a sheet on its top, as large as it can be there on one row, and cut if it is too
+    /// long for the smallest letters.
+    fn on_top(
+        &mut self,
+        ui: &Ui,
+        it: &Named<'_>,
+        part: NamedPart<'_>,
+        room: &mut Room<'_>,
+    ) -> Vec<Piece> {
+        let Some(Top { corners, colour }) = it.top else {
+            return vec![];
+        };
+        let name = self.signs(ui, &part.part.name(part.side));
+        let colour = colour.gamma_multiply(it.there as f32);
+        let points = corners.map(rounded);
+        let middle = Rect::from_points(&points).center();
+        let [back, right, front, left] = points;
+        let deep = (front.y - back.y).max(1.0);
+        // What a row of this height has between the slanting sides.
+        let width = |row: f32| (right.x - back.x) - (back.x - left.x).abs() * row / deep;
+        let least = SIZES[SIZES.len() - 1];
+        let whole = SIZES.map(|size| (size, false));
+        for (size, is_cut) in whole.into_iter().chain([(least, true)]) {
+            let row = height(ui, size);
+            let laid = laid(ui, &name, size, width(row), 1, is_cut, colour);
+            let Some(laid) = laid.filter(|_| row <= deep) else {
+                continue;
+            };
+            let place = Rect::from_center_size(middle, laid.size());
+            if room.has_none(place) {
                 room.taken.push(place);
                 return texts(laid, place);
             }
@@ -696,6 +779,19 @@ fn texts(laid: Laid, place: Rect) -> Vec<Piece> {
     rows.map(row).collect()
 }
 
+/// How a name may stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fits {
+    /// Whole, or else cut.
+    Any,
+    /// Whole alone.
+    Whole,
+    /// Whole, in wider rows.
+    Wide,
+    /// Cut alone.
+    Cut,
+}
+
 /// How what a band is for stands beside what else there is to say of it.
 #[derive(Debug, Clone, Copy)]
 enum Said {
@@ -731,13 +827,16 @@ impl<'a> Room<'a> {
         }
     }
 
+    /// Whether no name is there, in the pane.
+    fn has_none(&self, place: Rect) -> bool {
+        self.pane.contains_rect(place) && !self.taken.iter().any(|taken| taken.intersects(place))
+    }
+
     fn is_free(&self, place: Rect) -> bool {
         let is_on = |(around, outline): &(Rect, &[Point])| {
             around.intersects(place) && !outline::cut(outline.to_vec(), place).is_empty()
         };
-        self.pane.contains_rect(place)
-            && !self.taken.iter().any(|taken| taken.intersects(place))
-            && !self.solids.iter().any(is_on)
+        self.has_none(place) && !self.solids.iter().any(is_on)
     }
 }
 
