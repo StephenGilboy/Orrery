@@ -23,7 +23,8 @@ pub use explained::{Explained, name_to_repeat};
 pub use look::Functions;
 
 /// The explanation of a Function's steps in plain language: a line for each of some steps, what
-/// some values are, which Functions some steps call and how a call gets here. It was always generated, and says so.
+/// some values are, which Functions some steps call and how a call gets here. It was always
+/// generated, and says so.
 ///
 /// Its texts can hold anything, and are shown as typed. They are never logged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

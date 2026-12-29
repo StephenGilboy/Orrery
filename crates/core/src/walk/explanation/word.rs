@@ -25,15 +25,19 @@ fn is_number(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// Whether the name is there with nothing of a word right before or behind it.
+/// Whether the name is there and no word goes on over one of its ends. A sign at an end, as in
+/// `[key]`, is no part of a word, whatever is next to it.
 fn stands_in(text: &str, name: &str) -> bool {
-    let is_free = |next: Option<char>| !next.is_some_and(is_of_word);
+    let goes_on = |end: Option<char>, next: Option<char>| {
+        end.is_some_and(is_of_word) && next.is_some_and(is_of_word)
+    };
+    let (first, last) = (name.chars().next(), name.chars().next_back());
     let mut before = None;
     text.char_indices().any(|(at, letter)| {
-        let starts = is_free(before);
+        let starts = !goes_on(first, before);
         before = Some(letter);
         let behind = text[at..].strip_prefix(name).filter(|_| starts);
-        behind.is_some_and(|behind| is_free(behind.chars().next()))
+        behind.is_some_and(|behind| !goes_on(last, behind.chars().next()))
     })
 }
 

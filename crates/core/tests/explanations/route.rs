@@ -119,6 +119,9 @@ fn each_can_be_a_function_is_another_is_there_and_is_in_it_once() {
     let other = at(TOOLS, "publishing");
     let known = Known::new(&[(&other, "publishing()")]);
     assert!(to("publishing", vec![other], &known).is_ok());
+    let (one, two) = (at(TOOLS, "handler"), at(PAGES, "handler"));
+    let known = Known::new(&[(&one, "handler()"), (&two, "publishing()")]);
+    assert!(to("publishing", vec![one, two], &known).is_ok());
 }
 
 /// It has its own name in its text, so another one with the same last part passes (D-201).
@@ -257,6 +260,18 @@ fn of_a_name_the_last_part_is_looked_for() {
         ("jobs.my key", "jobs[\"my key\"]()", true),
         ("jobs.my key", "jobs[\"my keys\"]()", false),
         ("jobs.[Symbol.iterator]", "jobs[Symbol.iterator]()", true),
+        // A sign at an end is no part of a word, so a letter can be next to it.
+        ("jobs.[key]", "jobs[key]()", true),
+        ("jobs.[key]", "this[key]()", true),
+        ("jobs.[key]", "jobs[key]in", true),
+        ("jobs.[key]", "jobs[keys]()", false),
+        ("jobs.[key]", "jobs.key()", false),
+        ("jobs.[\"x\"]", "jobs[\"x\"]()", true),
+        ("jobs.[f(x)]", "jobs[f(x)]()", true),
+        ("jobs.-a", "b-a", true),
+        ("jobs.-a", "b-ab", false),
+        ("jobs.a-", "a-b", true),
+        ("jobs.a-", "ba-b", false),
         ("jobs.a::b.save", "jobs[\"a::b\"].save()", true),
         ("jobs.a.b::save", "save()", true),
         ("$", "$(\"a\")", true),

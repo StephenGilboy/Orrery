@@ -1232,7 +1232,6 @@ mod json {
         }
     }
 
-    /// Whether a step has this number and name is for whoever knows the version.
     #[test]
     fn a_field_that_is_not_known_is_passed_over() {
         for at in [
@@ -1250,6 +1249,7 @@ mod json {
         }
     }
 
+    /// Whether a step has this number and name is for whoever knows the version.
     #[test]
     fn a_name_that_no_step_has_is_read_and_does_not_fit() {
         let long = "a".repeat(101);
