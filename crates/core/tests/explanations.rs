@@ -409,6 +409,8 @@ mod its_step {
         // Nobody sees a space at the end, so one that the cut leaves there is no part of it.
         let words = format!("{} b", "a".repeat(99));
         assert_eq!(name_to_repeat(&text(&words)), "a".repeat(99));
+        let sorts = format!("{} \t\n\u{a0} b", "a".repeat(95));
+        assert_eq!(name_to_repeat(&text(&sorts)), "a".repeat(95));
         let before = format!(" {}", "a".repeat(100));
         assert_eq!(name_to_repeat(&text(&before)), &before[..100]);
         assert_eq!(name_to_repeat(&text(" a ")), " a ", "nothing is cut");
@@ -1043,6 +1045,30 @@ mod json {
         many["inputs"] = (1..=21).map(|number| entry(number, "line")).collect();
         let error = read(many).unwrap_err().to_string();
         assert!(error.contains("21 inputs"), "{error}");
+    }
+
+    /// An error is logged, and whatever is in the state file is no part of it.
+    #[test]
+    fn no_refusal_of_the_core_has_a_text_that_was_read() {
+        const SECRET: &str = "s3cr3t";
+        let long = || SECRET.repeat(30);
+        for (at, wrong) in [
+            ("/by", format!("{SECRET}\u{202e}")),
+            ("/function/path", format!("../{SECRET}")),
+            ("/function/path", format!("/{SECRET}")),
+            ("/steps/1/line", long()),
+            ("/steps/1/ends", long()),
+            ("/steps/1/holds", long()),
+            ("/inputs/0/holds", long()),
+        ] {
+            let mut value = stored();
+            *value.pointer_mut(at).unwrap() = wrong.into();
+            let error = read(value).unwrap_err();
+            assert!(
+                !format!("{error} {error:?}").contains(SECRET),
+                "{at}: {error}"
+            );
+        }
     }
 
     /// Whether a step has this number and name is for whoever knows the version.

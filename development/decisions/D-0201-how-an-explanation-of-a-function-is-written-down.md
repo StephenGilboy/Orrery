@@ -2,11 +2,11 @@
 
 **Which version.** An explanation is of the head if the head has the Function, and of the base only if the head lacks it. The Core works that out from the Function in the two Commits, and nobody hands it in. The number of a step is that of the version that is explained. An input is counted there too, in the order of the code, and not in the list of two Commits.
 
-**It is stored** as this, and in no other form:
+**It is stored** as this:
 
 `{"function":{"path":"src/a.ts","name":"publishing"},"side":"head","steps":[{"number":7,"name":"publishPageIndex","line":"Builds the new list.","ends":null,"holds":"the new list","calls":{"path":"src/api.ts","name":"publishPageIndex"}}],"inputs":[{"number":3,"name":"slug","holds":"the name of the page"}],"route":[{"path":"src/tools.ts","name":"runTool"}],"by":"Claude","generated":true}`
 
-Every field is always written: `null` for what a step or a writer doesn't have, `[]` for a list without anything. A field that is left out is refused, and so is `null` for a list. As in D-157 this is the form of the state file, and an answer to the Narrator has one of its own.
+Every field is always written: `null` for what a step or a writer doesn't have, `[]` for a list without anything. A field that is left out is refused, and so is `null` for a list. A field that isn't here is passed over, as in a Narration, and is gone when the explanation is written again. As in D-157 this is the form of the state file, and an answer to the Narrator has one of its own.
 
 **The Core looks** first whether there is a line, an input or a route at all, then at how many there are of each. Then it goes through the lines, the inputs and the route in the order in which they were given, and stops at the first thing that is wrong. A route alone is an explanation.
 
