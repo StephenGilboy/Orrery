@@ -1501,6 +1501,25 @@ mod how_it_looks {
         }
     }
 
+    /// The narrowest old path that is there at any width, of many with letters of many widths.
+    #[test]
+    fn an_old_path_is_there_from_40_on() {
+        let mut least = f32::INFINITY;
+        for from in ["a/tit.rs", "a/fij.rs", "a/cl.rs"] {
+            let text =
+                format!("package both (root) (root)\nfile 2 code from:crates/{from} 2 1 b.rs\n");
+            let mut window = window_of(&text, 2, vec2(900.0, 200.0));
+            for width in (400..800).map(|half| half as f32 / 2.0) {
+                window.harness.state_mut().width = Some(width);
+                window.harness.run();
+                let its = in_row(&window, "file b.rs");
+                let cut = its.iter().find(|(text, _)| text.starts_with('…'));
+                least = least.min(cut.map_or(f32::INFINITY, |(_, place)| place.width()));
+            }
+        }
+        assert!((40.0..41.0).contains(&least), "{least}");
+    }
+
     /// How wide `moved` is, if it stands there.
     fn window_word(its: &[(String, Rect)]) -> Option<f32> {
         let its = its[1..].iter().find(|(text, _)| text == "moved");
@@ -1811,10 +1830,10 @@ mod how_it_looks {
             let row = window.row("file src/a.rs").rect();
             // The edge, a step for each it stands in, the arrow, and as much as a hand is off.
             let end = 12.0 + 16.0 * depth + 8.0 + 4.0;
-            let right = window.clicks_at(pos2(end + 1.0, row.center().y));
+            let right = window.clicks_at(pos2(end + 0.5, row.center().y));
             assert_eq!(right, opened(file(id)));
             assert_eq!(window.is_open("file src/a.rs"), Some(true));
-            assert_eq!(window.clicks_at(pos2(end - 1.0, row.center().y)), []);
+            assert_eq!(window.clicks_at(pos2(end - 0.5, row.center().y)), []);
             assert_eq!(window.is_open("file src/a.rs"), Some(false));
         }
     }
