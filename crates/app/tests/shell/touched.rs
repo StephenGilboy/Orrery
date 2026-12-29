@@ -1,8 +1,8 @@
 //! The list of what was touched in the window (D-181, D-188): it and the diff lead to each other,
 //! and the map is one button away.
 
-use egui::Key;
 use egui::accesskit::Role;
+use egui::{Key, Rect};
 use service::api::commands::CommandError;
 use service::api::{Command, PullRequestState};
 
@@ -91,6 +91,45 @@ mod where_it_stands {
         assert_eq!(window.here(), "Counterpoint");
         window.click(BACK);
         assert!(window.touched_rows().iter().any(|row| row == TESTS_ROW));
+    }
+
+    /// In windows of each width, the list also in one far below the smallest that there can be.
+    #[test]
+    fn the_title_and_what_stands_beside_the_buttons_keep_clear_of_them() {
+        let (_, _, mut window) = opened();
+        let whole = window.place_of(LIST).width();
+        let mut cut = 0;
+        for width in (300_u16..=1440).step_by(6) {
+            window.resize([f32::from(width), 600.0]);
+            let list = window.part(Role::Tree, LIST);
+            let button = window.button(MAP).rect();
+            let title = window.place_of(LIST);
+            assert_eq!(button.right(), list.right() - 8.0, "{width}");
+            assert_eq!(title.left(), list.left() + 12.0, "{width}");
+            assert!((title.center().y - button.center().y).abs() < 1.0);
+            let room = button.left() - 12.0 - title.left();
+            assert!(title.width() <= room, "{width}: {title:?} {button:?}");
+            assert_eq!(window.is_cut(LIST), whole > room, "{width}");
+            cut += usize::from(whole > room);
+            let heard = window.part(Role::Label, LIST);
+            assert_eq!(heard.right(), button.left() - 8.0, "{width}");
+        }
+        assert!(cut > 10, "{cut}");
+        window.click(MAP);
+        for width in (820_u16..=1440).step_by(6) {
+            window.resize([f32::from(width), 600.0]);
+            let map = window.part(Role::ListBox, MAP);
+            let button = window.button(BACK).rect();
+            assert_eq!(button.left(), map.left() + 8.0, "{width}");
+            // What can be seen of the way, above the map and in its pane.
+            let above = Rect::from_x_y_ranges(map.x_range(), button.y_range());
+            let row = window.drawn().into_iter();
+            let row = row.filter(|(text, ..)| text != BACK);
+            let row = row.map(|(_, at, seen)| at.intersect(seen).intersect(above));
+            let left = row.filter(|at| at.is_positive()).map(|at| at.left());
+            let left = left.reduce(f32::min).unwrap();
+            assert_eq!(left, button.right() + 13.0, "{width}");
+        }
     }
 
     #[test]
