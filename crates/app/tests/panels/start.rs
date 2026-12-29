@@ -469,6 +469,11 @@ mod back {
             if is_read {
                 window.serve_diff(&making);
                 assert_eq!(window.at_top(), (70, 0.0));
+                // Those that come now are others, and leave the line at the top.
+                window.explain_at(&seven(), &making);
+                assert_eq!(window.at_top(), (70, 0.0));
+                assert!(window.is_at_none());
+                window.explain_at(&[], &making);
             }
             window.someone_else_does(move_to(2));
             window.someone_else_does(says(1, &seven()));
@@ -480,6 +485,24 @@ mod back {
                 "it was gone while you were there: {is_read}"
             );
         }
+    }
+
+    /// What was kept counts once, and from then on what is there.
+    #[test]
+    fn after_coming_back_a_note_goes_by_the_explanation_that_was_there_last() {
+        let making = two_steps();
+        let mut window = opened(&making, &seven(), &[]);
+        window.go_through(7);
+        window.click("Next, to note 2");
+        window.there_and_back(&making);
+        let mut others = seven();
+        others[1] = note(100, 100, "Elsewhere.");
+        window.explain_at(&others, &making);
+        window.go_through(7);
+        window.click("Next, to note 2");
+        assert_eq!((window.at(), window.lit()), (Some(2), vec![100]));
+        window.explain_at(&seven(), &making);
+        assert!(window.is_at_none());
     }
 
     /// Nobody has seen its lines yet.
