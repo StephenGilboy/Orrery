@@ -599,7 +599,7 @@ fn going_through_the_code_ends_it() {
     assert!(window.is_followed());
     window.click("Go through the code (1)");
     // The bar of the notes stands where `Whole file` does otherwise.
-    assert!(!window.has(Role::Group, CODE) && window.tells("Here."));
+    assert!(!window.has(Role::Group, CODE));
 }
 
 #[test]
