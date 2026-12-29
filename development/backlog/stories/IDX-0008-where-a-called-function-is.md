@@ -3,6 +3,7 @@ id: IDX-0008
 context: index
 epic: IDX
 title: Whether what a step calls is in the same File
+status: done
 type: domain
 wave: 26
 branch: story/IDX-0008-where-a-called-function-is

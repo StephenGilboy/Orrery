@@ -4,10 +4,11 @@ use std::collections::HashSet;
 use std::mem::take;
 use std::ops::Range;
 
-use core_rules::inside::{Called, Inside, NotOpened, Opener};
+use core_rules::inside::{Inside, NotOpened, Opener};
 use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
+use super::called::{Around, Binding, By, Means, Scopes};
 use super::grammar::{
     Answer, BlockKind, CallNode, Callee, ClosureNode, DecideKind, Form, Grammar, Guard, Leap, Link,
     ListCall, LoopEnd, OnAValue, Pair, SideBySide, Statement, TokenKind, WayNode, is_comment,
@@ -49,14 +50,14 @@ fn read(opened: &Opened, bytes: &[u8]) -> Result<Inside, NotOpened> {
     let mended = mend(function, bytes, parse).ok_or(NotOpened::NotUnderstood)?;
     let Some(mended) = &mended else {
         let tokens = Tokens::of::<TypeScript>(function, bytes);
-        return TypeScript::of(opened, bytes, &tokens).open(function);
+        return TypeScript::of(opened, bytes, &tokens).open(opened, function);
     };
     let tokens = Tokens::without::<TypeScript>(function, bytes, &mended.taken);
     let place = Place::of(function, &tokens);
     let again = place.find(mended.tree.root_node(), &tokens);
     let again = again.ok_or(NotOpened::NotUnderstood)?;
     let tokens = tokens.again::<TypeScript>(again, &mended.taken);
-    TypeScript::of(opened, bytes, &tokens).open(again)
+    TypeScript::of(opened, bytes, &tokens).open(opened, again)
 }
 
 /// By what a Function is known in two trees: its kind and its tokens, which are those of the File
@@ -101,13 +102,24 @@ impl<'a> TypeScript<'a> {
             named: opened
                 .functions
                 .iter()
-                .map(|it| Place::of(*it, tokens))
+                .map(|(it, _)| Place::of(*it, tokens))
                 .collect(),
         }
     }
 
-    fn open(&self, function: Node) -> Result<Inside, NotOpened> {
-        let called = |_: &_| Called::NotKnown;
+    fn open(&self, opened: &Opened, function: Node) -> Result<Inside, NotOpened> {
+        let Opened {
+            file, functions, ..
+        } = opened;
+        let around = Around::of(
+            self,
+            self.source,
+            *file,
+            opened.function,
+            function,
+            functions,
+        );
+        let called = |by: &By| around.called(self, self.source, by);
         open(self, &called, &self.signature(function), self.tokens)
     }
 
@@ -203,6 +215,16 @@ impl<'a> TypeScript<'a> {
 }
 
 impl Grammar for TypeScript<'_> {
+    fn by(&self, callee: &Callee) -> By {
+        match *callee {
+            Callee::Free(name) if name.kind() == "identifier" => By::Name(name.byte_range()),
+            Callee::Made { what, .. } if what.kind() == "identifier" => {
+                By::Through(what.byte_range())
+            }
+            _ => By::Other,
+        }
+    }
+
     fn form<'t>(&self, node: Node<'t>) -> Form<'t> {
         let field = |name| node.child_by_field_name(name);
         match node.kind() {
@@ -564,6 +586,201 @@ impl Grammar for TypeScript<'_> {
             _ => TokenKind::Other,
         }
     }
+}
+
+impl Scopes for TypeScript<'_> {
+    fn binds<'t>(&self, node: Node<'t>) -> Vec<Binding<'t>> {
+        let field = |name| node.child_by_field_name(name);
+        let means = |means, names: Vec<Node<'t>>| {
+            let names = names.into_iter();
+            names.map(|it| Binding::of(it, means)).collect()
+        };
+        let name = || {
+            field("name")
+                .map(|it| self.names_in(it))
+                .unwrap_or_default()
+        };
+        match node.kind() {
+            "function_declaration" | "generator_function_declaration" => {
+                means(Means::Function(node, 0), name())
+            }
+            "function_signature"
+            | "class_declaration"
+            | "abstract_class_declaration"
+            | "enum_declaration"
+            | "internal_module" => means(Means::Other, name()),
+            "lexical_declaration" => {
+                let is_const = field("kind").is_some_and(|word| word.kind() == "const");
+                let each = parts(node).into_iter().flat_map(|it| {
+                    let Some(name) = it.child_by_field_name("name") else {
+                        return vec![];
+                    };
+                    let value = it.child_by_field_name("value").map(same_value);
+                    match value {
+                        Some((value, false))
+                            if is_const && name.kind() == "identifier" && is_a_function(value) =>
+                        {
+                            vec![Binding::of(name, Means::Function(value, 0))]
+                        }
+                        _ => means(Means::Other, self.names_in(name)),
+                    }
+                });
+                each.collect()
+            }
+            "variable_declaration" => means(
+                Means::Other,
+                declared(node).flat_map(|it| self.names_in(it)).collect(),
+            ),
+            "import_alias" => means(Means::Other, parts(node).into_iter().take(1).collect()),
+            "import_statement" => imported(node),
+            _ => vec![],
+        }
+    }
+
+    /// At each `=`, `++`, `--` and `for`, but not at a `==` or a `=>`, which are many.
+    fn may_assign_at(&self, source: &[u8]) -> impl Iterator<Item = usize> {
+        let places = source.iter().enumerate();
+        places.filter_map(|(at, byte)| {
+            let is_one = match byte {
+                b'=' => {
+                    let before = at.checked_sub(1).and_then(|it| source.get(it));
+                    let next = source.get(at + 1);
+                    before != Some(&b'=') && !matches!(next, Some(b'=' | b'>'))
+                }
+                b'+' | b'-' => source.get(at + 1) == Some(byte),
+                b'f' => source.get(at..at + 3) == Some(b"for"),
+                _ => false,
+            };
+            is_one.then_some(at)
+        })
+    }
+
+    fn assigns<'t>(&self, node: Node<'t>) -> Vec<Node<'t>> {
+        let to = match node.kind() {
+            // `using a = b` comes as one too.
+            "assignment_expression" | "augmented_assignment_expression" => left(node),
+            "for_in_statement" if node.child_by_field_name("kind").is_none() => left(node),
+            "update_expression" => node.child_by_field_name("argument"),
+            _ => None,
+        };
+        to.map(|it| self.names_in(it)).unwrap_or_default()
+    }
+
+    fn binds_inside<'t>(&self, node: Node<'t>) -> Vec<Binding<'t>> {
+        let field = |name| node.child_by_field_name(name);
+        let mut patterns = vec![];
+        match node.kind() {
+            "class" => patterns.extend(field("name")),
+            "catch_clause" => patterns.extend(field("parameter")),
+            "for_in_statement" => {
+                patterns.extend(field("left").filter(|_| field("kind").is_some()))
+            }
+            _ if self.is_function(node) => {
+                if is_a_function(node) {
+                    patterns.extend(field("name"));
+                }
+                patterns.extend(field("parameter"));
+                let takes = field("parameters").map(parts).unwrap_or_default();
+                patterns.extend(
+                    takes
+                        .iter()
+                        .filter_map(|it| it.child_by_field_name("pattern")),
+                );
+            }
+            _ => {}
+        }
+        let names = patterns.into_iter().flat_map(|it| self.names_in(it));
+        names.map(|it| Binding::of(it, Means::Other)).collect()
+    }
+
+    fn is_scope(&self, node: Node) -> bool {
+        matches!(
+            node.kind(),
+            "statement_block" | "switch_body" | "for_statement"
+        ) || self.is_function(node)
+    }
+
+    fn is_function(&self, node: Node) -> bool {
+        is_a_function(node)
+            || matches!(
+                node.kind(),
+                "function_declaration" | "generator_function_declaration" | "method_definition"
+            )
+    }
+
+    fn has_members(&self, _: Node) -> bool {
+        false
+    }
+
+    fn is_module(&self, node: Node) -> bool {
+        matches!(node.kind(), "program" | "internal_module" | "module")
+    }
+
+    fn declared<'t>(&self, statement: Node<'t>) -> Node<'t> {
+        let mut node = statement;
+        loop {
+            let inner = match node.kind() {
+                "export_statement" => node.child_by_field_name("declaration"),
+                "ambient_declaration" => node.named_child(0),
+                // A namespace.
+                "expression_statement" => node
+                    .named_child(0)
+                    .filter(|it| it.kind() == "internal_module"),
+                _ => None,
+            };
+            match inner {
+                Some(inner) => node = inner,
+                None => return node,
+            }
+        }
+    }
+
+    /// One with an escape in it can be the same as one without.
+    fn is_plain(&self, name: &[u8]) -> bool {
+        !name.contains(&b'\\')
+    }
+}
+
+fn is_a_function(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "arrow_function" | "function_expression" | "generator_function"
+    )
+}
+
+/// The names that an `import` brings in.
+fn imported(statement: Node<'_>) -> Vec<Binding<'_>> {
+    // What is only imported as a Type is never what a call reaches. That is a global of the same
+    // name, if there is one.
+    let means = |is_type| match is_type {
+        true => Means::Other,
+        false => Means::Imported,
+    };
+    let is_type = is_for_types(statement);
+    let mut names = vec![];
+    let mut waiting = parts(statement);
+    while let Some(node) = waiting.pop() {
+        match node.kind() {
+            "identifier" => names.push(Binding::of(node, means(is_type))),
+            "import_specifier" => {
+                let field = |name| node.child_by_field_name(name);
+                let is_type = is_type || is_for_types(node);
+                let name = field("alias").or(field("name"));
+                names.extend(name.map(|it| Binding::of(it, means(is_type))));
+            }
+            "import_clause" | "namespace_import" | "named_imports" | "import_require_clause" => {
+                waiting.extend(parts(node));
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+/// Whether an import, or a name in its list, has the word `type` before it.
+fn is_for_types(import: Node) -> bool {
+    let mut cursor = import.walk();
+    import.children(&mut cursor).any(|it| it.kind() == "type")
 }
 
 /// On which way the right side of this operator runs, if it may not.
