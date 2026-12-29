@@ -1,6 +1,7 @@
 //! `claims_for_routed` after #565 of Polyphony, for the tests that compare it with what it was.
 
 use core_rules::inside::{Called, CodeText, InnerStep, InsideParts, Leaves, Symbol, Way};
+use core_rules::model::QualifiedName;
 
 use super::insides::{call_in, claims_for_routed, from_step, input, lines, step, text};
 
@@ -70,7 +71,7 @@ pub fn claims_after_565() -> InsideParts {
     let missing = InnerStep {
         text: missing_scope.clone(),
         calls: vec![up_to(470, "missing_scope", &missing_scope, "( spec )")],
-        called: Some(Called::NotKnown),
+        called: Some(Called::InFile(QualifiedName::new("missing_scope").unwrap())),
         uses: [spec].into(),
         ..step(2, Symbol::Cube, "missing_scope", 470)
     };
@@ -119,7 +120,7 @@ pub fn claims_after_565() -> InsideParts {
             text: new.clone(),
             lines: lines(478, 487),
             calls: vec![call(478, "ScopeClaims::new", &new, new.as_str())],
-            called: Some(Called::NotKnown),
+            called: Some(Called::Imported),
             uses: [ctx, spec, now, from_step(3), from_step(4)].into(),
             ..step(5, Symbol::Cube, "ScopeClaims::new", 478)
         },

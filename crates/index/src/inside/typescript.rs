@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::mem::take;
 use std::ops::Range;
 
-use core_rules::inside::{Inside, NotOpened, Opener};
+use core_rules::inside::{Called, Inside, NotOpened, Opener};
 use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
@@ -107,7 +107,8 @@ impl<'a> TypeScript<'a> {
     }
 
     fn open(&self, function: Node) -> Result<Inside, NotOpened> {
-        open(self, &self.signature(function), self.tokens)
+        let called = |_: &_| Called::NotKnown;
+        open(self, &called, &self.signature(function), self.tokens)
     }
 
     fn signature<'t>(&self, function: Node<'t>) -> Signature<'t> {

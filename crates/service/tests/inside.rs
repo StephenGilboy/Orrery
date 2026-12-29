@@ -215,9 +215,10 @@ mod claims_for_routed_of_565 {
 
     const CALLS: &str = "crates/server/src/calls.rs";
 
-    /// So that it starts on this line.
+    /// So that it starts on this line, with what its calls lead to before it.
     fn file(first: u32, function: &str) -> String {
-        "\n".repeat(first as usize - 1) + function
+        let before = "use a::ScopeClaims; fn missing_scope() {}";
+        format!("{before}{}{function}", "\n".repeat(first as usize - 1))
     }
 
     /// The written one.
@@ -1328,7 +1329,7 @@ fn the_window_can_read_all_of_an_answer_with_the_service_alone() {
         "1 diamond Same !ctx.token_scopes.allows(required) 469-469 [allows 469] \
          at 16.2 27.0 10.1 6.0 2.0",
         "yes leaves on 0 0 100 30, 0 0 12 30",
-        "1.1 cube Same missing_scope 470-470 [missing_scope 470] not known at 18.3 9.0 20.1 12.0 6.0",
+        "1.1 cube Same missing_scope 470-470 [missing_scope 470] in this File, missing_scope at 18.3 9.0 20.1 12.0 6.0",
         "no on 0 30 100 30, 0 30 12 30",
         "2 funnel OnlyBase scopes = filter 471-476 [iter 473, filter 474, cloned 475, collect 476] (i2) \
          at 30.6 27.0 10.1 6.0 3.0",
@@ -1337,7 +1338,7 @@ fn the_window_can_read_all_of_an_answer_with_the_service_alone() {
          [get 474, checked_add 475, ok_or 476, and_then 477] not known at 45.0 27.0 10.1 6.0 3.0",
         "4 cube OnlyHead std::iter::once 483-483 [std::iter::once 483, collect 483] not known \
          at 59.4 27.0 10.1 6.0 3.0",
-        "5 cube Changed ScopeClaims::new 478-487 [ScopeClaims::new 478] not known at 73.8 27.0 10.1 6.0 3.0",
+        "5 cube Changed ScopeClaims::new 478-487 [ScopeClaims::new 478] imported at 73.8 27.0 10.1 6.0 3.0",
         "Result<ScopeClaims, CounterpointError> Same at 88.0 25.5 12.0 9.0 2.0",
         "required_scope 468, Err 470, name 472, motif 472, clone 479, clone 480, clone 481, clone 482, \
          clone 483, clone 486",

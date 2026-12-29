@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use tree_sitter::Node;
 
 /// No name is longer, in bytes. Nested scopes could otherwise make the names of a File many times
-/// as long as the File (D-77).
+/// as long as the File (D-77). The service counts on it for what a step can weigh (D-198).
 const LONGEST: usize = 1_000;
 
 /// The source text of a node.
