@@ -10,6 +10,7 @@ mod annotation;
 mod command;
 mod error;
 mod event;
+mod explanation;
 mod narration;
 mod place;
 mod state;
@@ -20,6 +21,10 @@ pub use annotation::{Annotation, AnnotationDraft, AnnotationError, Characters, L
 pub use command::Command;
 pub use error::WalkError;
 pub use event::{Event, EventKind, EventSubject, EventTime, OpenedStep, OpenedSteps};
+pub use explanation::{
+    EntryError, Explained, ExplanationDraft, ExplanationError, ExplanationText,
+    FunctionExplanation, InputDraft, InputExplanation, StepDraft, StepExplanation, name_to_repeat,
+};
 pub use narration::{Narration, NarratorName};
 pub use place::{InnerPath, MapPlace};
 pub use state::{Progress, WalkStep, Walkthrough};
