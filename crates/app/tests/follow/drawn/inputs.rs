@@ -197,8 +197,12 @@ fn the_list_scrolls_to_what_has_the_focus() {
         assert!(at.min.y > top - 1.0 && at.max.y < top + 261.0, "{at}");
     };
     for _ in 0..40 {
-        window.press(Key::Tab);
+        // In the frame after the one that moved the focus, and not bit by bit.
+        window.harness.key_press(Key::Tab);
+        window.harness.step();
+        window.harness.step();
         shows(&window);
+        window.harness.run();
     }
     let last = format!("in{} T{0}", names.len() - 2 + 40);
     assert_eq!(window.focus(), Some(last));

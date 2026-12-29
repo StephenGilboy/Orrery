@@ -32,6 +32,47 @@ fn place(walk: &Walk) -> String {
     format!("{floor}|{step}|{}", number.unwrap_or_default())
 }
 
+/// A walk, a floor, and what doesn't belong there.
+type Beside<'a> = (&'a Walk, &'a [u32], &'a [&'a [u32]]);
+
+/// On the floor you are on and on those around it, and in a decision on the bands of all ways.
+#[test]
+fn what_does_not_belong_is_known_on_every_floor_that_is_seen() {
+    let opened = Opened::new(function("a", ROWS));
+    let walk = opened.walk("a", Side::Head);
+    let two = "
+1 cube beside
+2 diamond a <- a
+  = yes
+    3 cube one <- a
+    4 cube two
+  = no
+    5 cube three
+    6 cube four <- a
+";
+    let ways = Opened::new(function("a", two));
+    let in_ways = ways.walk("a", Side::Head);
+    let every = Walk::new(&opened.function, opened.presence, None, Side::Head);
+    let every = every.unwrap();
+    let rows: [Beside; 5] = [
+        (&walk, &[], &[&[3]]),
+        (&walk, &[2], &[&[2, 2], &[3]]),
+        (&walk, &[2, 3], &[&[2, 2], &[3]]),
+        (&in_ways, &[2], &[&[1], &[2, 2], &[2, 3]]),
+        (&every, &[2], &[]),
+    ];
+    for (walk, floor, expected) in rows {
+        let floor = (!floor.is_empty()).then(|| at(floor));
+        let beside: BTreeSet<_> = walk
+            .clone()
+            .beside_from(floor.as_ref())
+            .into_iter()
+            .collect();
+        let expected = expected.iter().map(|it| at(it)).collect();
+        assert_eq!(beside, expected, "{floor:?}");
+    }
+}
+
 type Row<'a> = (&'a str, fn(&mut Walk), &'a str);
 
 fn check(opened: &Opened, value: &str, rows: &[Row]) {

@@ -46,7 +46,7 @@ fn on_parts(shapes: &[Shape]) -> Vec<Pin> {
 }
 
 /// These steps in both Commits, of which all use what goes in after the change alone.
-fn all_use_more() -> OpenedFunction {
+pub fn all_use_more() -> OpenedFunction {
     let base = made(1, &SYMBOLS.map(|symbol| (symbol, "a")), true);
     let mut head = base.clone();
     for step in &mut head.steps {

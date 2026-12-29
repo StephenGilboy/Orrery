@@ -244,7 +244,7 @@ fn arrows(shapes: &[Shape]) -> Vec<[Pos2; 2]> {
     all.map(|(ends, ..)| ends).collect()
 }
 
-fn arrows_with_colours(shapes: &[Shape]) -> Vec<([Pos2; 2], Stroke)> {
+pub fn arrows_with_colours(shapes: &[Shape]) -> Vec<([Pos2; 2], Stroke)> {
     let pairs = shapes.windows(2).filter_map(|pair| {
         let [Shape::LineSegment { points, stroke }, Shape::Path(head)] = pair else {
             return None;

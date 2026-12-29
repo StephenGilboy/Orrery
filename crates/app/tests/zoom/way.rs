@@ -141,6 +141,7 @@ fn each_part_of_the_way_goes_there() {
                 is_out: true,
                 switched: Vec::new(),
                 selected: None,
+                moves: Vec::new(),
             };
             assert_eq!(pressed, expected);
             assert_eq!(hand.zoom.selected(), None);

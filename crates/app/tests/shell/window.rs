@@ -368,6 +368,11 @@ impl Window {
         self.harness.run_steps(40);
     }
 
+    /// Long enough for all that nothing moves for, and no longer: many presses in a row.
+    pub fn settle(&mut self) {
+        self.harness.run_steps(4);
+    }
+
     /// Clicks here with the mouse, in one frame. Two in a row are a double click.
     pub fn click_at(&mut self, at: egui::Pos2) {
         let button = |pressed| egui::Event::PointerButton {
@@ -516,6 +521,11 @@ impl Window {
             .into_iter()
             .filter(|(_, galley)| galley.text() == text);
         its.map(|(place, galley)| (place, galley.elided)).collect()
+    }
+
+    pub fn shapes(&self) -> Vec<egui::Shape> {
+        let shapes = self.harness.output().shapes.iter();
+        shapes.map(|clipped| clipped.shape.clone()).collect()
     }
 
     /// How much is drawn, in view or not.

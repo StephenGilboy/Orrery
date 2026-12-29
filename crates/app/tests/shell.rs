@@ -10,8 +10,12 @@ mod answers;
 mod changes;
 #[path = "shell/diagnostics.rs"]
 mod diagnostics;
+#[path = "shell/followed.rs"]
+mod followed;
 #[path = "shell/inside.rs"]
 mod inside;
+#[path = "../../core/tests/insides/mod.rs"]
+mod insides;
 #[path = "shell/open.rs"]
 mod open;
 #[path = "shell/opening.rs"]
@@ -22,6 +26,10 @@ mod reopening;
 mod together;
 #[path = "shell/touched.rs"]
 mod touched;
+#[path = "../../core/tests/insides/tree.rs"]
+mod tree;
+#[path = "shell/walked.rs"]
+mod walked;
 #[path = "shell/warnings.rs"]
 mod warnings;
 #[path = "shell/window.rs"]
