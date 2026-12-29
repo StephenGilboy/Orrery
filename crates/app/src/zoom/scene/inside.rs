@@ -1,8 +1,10 @@
 //! What is drawn on the floor in a Function: the arrows, the symbols over them, and over those the
 //! lines of what is used (D-138, D-174).
 
+use std::f64::consts::TAU;
+
 use egui::{Rect, vec2};
-use service::api::inside::Change;
+use service::api::inside::{CanEnd, Change};
 use service::world::{Place, Presence, Rectangle};
 
 use super::super::camera::{Lie, Point, openness, rounded};
@@ -34,6 +36,15 @@ const MOST_BEFORE: f64 = 0.5;
 /// How wide a line of what is used is, and how long its head is and how wide on each side.
 const LINE: f32 = 2.0;
 const HEAD_OF_LINE: [f64; 2] = [9.0, 4.0];
+/// How large half of the sign of an end is, as a part of the step's depth, from how many points of
+/// width on it is there, and of how many corners it is made.
+const END: f64 = 0.27;
+const LEAST_END: f64 = 5.0;
+const CORNERS_OF_END: u32 = 24;
+/// How wide the line of the ring is.
+const RING: f32 = 1.6;
+/// Half of its bar, in halves of the sign.
+const BAR: [f64; 2] = [0.62, 0.2];
 /// How far it goes straight up at both ends, as a part of the way between them, and in how many
 /// pieces it is drawn.
 const BOW: f64 = 0.4;
@@ -248,7 +259,7 @@ impl<'a> Drawing<'a> {
                 self.around(&opening, &edge, there);
             }
         } else {
-            let fill = looks::symbol(shape);
+            let fill = looks::symbol(part, self.side);
             let mut faces = sides(place, &corners, [&low, &top], fill, there);
             faces.push(face(&top, fill, there));
             if let Some(opening) = opening {
@@ -273,6 +284,9 @@ impl<'a> Drawing<'a> {
                 };
                 self.around(&top, &edge, there);
             }
+        }
+        if let Some(end) = part.ends(self.side) {
+            self.end(lie, place, end, there);
         }
         let on_top = (shape == Shape::Sheet)
             .then(|| <[Point; 4]>::try_from(top.as_slice()).ok())
@@ -312,6 +326,41 @@ impl<'a> Drawing<'a> {
         }
     }
 
+    /// The sign on the top of a step in which the call can end: a disc with a bar. If that is so only
+    /// further in, it is a ring (D-203).
+    fn end(&mut self, lie: Lie, place: Place, end: CanEnd, there: f64) {
+        let [wide, deep] = [place.width, place.depth].map(|side| END * place.depth / side);
+        let on = |right: f64, down: f64| {
+            let at = [0.5 + right * wide, 0.5 + down * deep];
+            lie.on_thing(self.pane, place, at, place.height)
+        };
+        if on(1.0, 0.0)[0] - on(-1.0, 0.0)[0] < LEAST_END {
+            return;
+        }
+        let round = (0..CORNERS_OF_END).map(|corner| {
+            let turn = f64::from(corner) / f64::from(CORNERS_OF_END) * TAU;
+            on(turn.cos(), turn.sin())
+        });
+        let round: Vec<_> = round.collect();
+        match end {
+            CanEnd::Here => {
+                let [long, high] = BAR;
+                let bar = [[-long, -high], [long, -high], [long, high], [-long, high]];
+                let bar = bar.map(|[right, down]| on(right, down));
+                self.flat(round, looks::END, there);
+                self.flat(bar.into(), looks::BAR, there);
+            }
+            CanEnd::Inside => {
+                let edge = Edge {
+                    colour: looks::END,
+                    width: RING,
+                    is_dashed: false,
+                };
+                self.around(&round, &edge, there);
+            }
+        }
+    }
+
     /// The line around the selected part.
     fn mark_part(&mut self, spot: &Spot, seen: &[Point]) {
         if self.spot == Some(spot) {
@@ -342,7 +391,7 @@ impl<'a> Drawing<'a> {
         let is_lacking = part.is_lacking(self.side);
         let is_changed = part.change != Change::Same;
         let shown = there.things * (3.0 * open).min(1.0);
-        let fill = (!is_lacking).then(|| looks::floor_in(part.kind.shape()));
+        let fill = (!is_lacking).then(|| looks::floor_in(part, self.side));
         let edge = Edge {
             colour: if is_changed {
                 look::CHANGED_EDGE

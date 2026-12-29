@@ -24,7 +24,8 @@
 //! middle of the pane, so that a part there has its lines and its name. MADE_UP puts others in
 //! their place, as large as somebody could make them: `inputs` has 65,600 that go in, `steps` has
 //! 2,000 steps and `lines` one step in the middle that uses 100,000 inputs. `names` has 2,000 steps
-//! with names of 1,000 letters, `within` has all but one of them in the first, a loop, and looks at its
+//! with names of 1,000 letters, `calls` the same, each with a call that isn't known and an end of
+//! the call, `within` has all but one of them in the first, a loop, and looks at its
 //! floor, and `ways` has them in eight ways of a decision, whose answers are as long. `apart` has 2,000 steps with such names and 100,000 lines in each of two versions,
 //! which have no step in common.
 
@@ -37,10 +38,10 @@ use std::{env, fs};
 use app::look;
 use app::zoom::{Camera, Following, ReadInside, Zoom};
 use core_rules::inside::{
-    CodeText, Each, InnerNumber, InnerStep, Input, InputNumber, Inside, InsideParts, Leaves, Sides,
-    Source, Symbol, Way, compare, place_inside,
+    Call, Called, CodeText, Column, Each, InnerNumber, InnerStep, Input, InputNumber, Inside,
+    InsideParts, Leaves, Place, Sides, Source, Symbol, Way, compare, place_inside,
 };
-use core_rules::model::LineRange;
+use core_rules::model::{LineNumber, LineRange};
 use core_rules::walk::InnerPath;
 use eframe::{App, Frame, NativeOptions};
 use egui::epaint::ClippedShape;
@@ -251,7 +252,7 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
         "inputs" => (65_600, 3, 0),
         "steps" => (0, 2_000, 0),
         "lines" => (100_000, 3, 100_000),
-        "names" | "within" | "ways" => (0, 2_000, 0),
+        "names" | "calls" | "within" | "ways" => (0, 2_000, 0),
         "apart" => (50, 2_000, 50),
         _ => {
             let all = "inputs, steps, lines, names, within, ways or apart for MADE_UP";
@@ -266,8 +267,21 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
     let lines = LineRange::new(1, 1).map_err(text)?;
     // They differ, so that egui can't keep one picture of the letters for all.
     let name = |number: u32| match which {
-        "names" | "within" | "ways" | "apart" => format!("{number}{}", "::repeat".repeat(125)),
+        "names" | "calls" | "within" | "ways" | "apart" => {
+            format!("{number}{}", "::repeat".repeat(125))
+        }
         _ => format!("std::iter::repeat_{number}"),
+    };
+    let calls = which == "calls";
+    let call = |number| {
+        Some(Call {
+            place: Place {
+                line: LineNumber::new(1).ok()?,
+                column: Column::new(number),
+            },
+            name: code("f"),
+            text: code("f ( )"),
+        })
     };
     let step = |number: u32| {
         let is_user = number == 2 || which == "apart";
@@ -280,10 +294,10 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
             bound_to: Some(code("something")),
             text: code("f ( )"),
             lines,
-            may_leave: None,
+            may_leave: calls.then_some(Leaves::Call),
             only_in_closures: BTreeSet::new(),
-            called: None,
-            calls: vec![],
+            called: calls.then_some(Called::NotKnown),
+            calls: call(number).into_iter().filter(|_| calls).collect(),
             uses: inputs.map(Source::Input).collect(),
             inside: vec![],
             ways: vec![],
