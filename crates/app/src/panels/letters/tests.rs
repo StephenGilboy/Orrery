@@ -253,6 +253,37 @@ fn a_text_that_is_too_long_loses_its_start_and_never_a_part_of_a_number() {
     });
 }
 
+/// Some letters stand nearer to each other than each is wide, and some further away. So at each
+/// quarter of a point as much is there as fits, tried here with each number of letters.
+#[test]
+fn as_much_of_a_text_is_there_as_fits_however_its_letters_stand() {
+    in_a_window(|ui| {
+        for font in [look::text(12.5), look::semibold(14.0), look::code(12.0)] {
+            for text in [
+                "ToToWaWaAVAVAYLTLT",
+                "ffifflrnrnf.f,r.r,",
+                "a/long-name/of.rs",
+                "<–<–<–<–<–<–<–<–",
+            ] {
+                let mut letters = Letters::new(font.clone());
+                let cuts: Vec<_> = text
+                    .char_indices()
+                    .map(|(from, _)| from)
+                    .chain([text.len()])
+                    .map(|from| letters.drawn(ui, &format!("…{}", &text[from..]), look::TEXT))
+                    .collect();
+                let whole = letters.drawn(ui, text, look::TEXT);
+                for room in (80..560).map(|quarter| quarter as f32 / 4.0) {
+                    let all = [&whole].into_iter().chain(&cuts[1..]);
+                    let expected = all.into_iter().find(|job| is_whole(ui, job, room));
+                    let its = letters.end(ui, text, look::TEXT, room);
+                    assert_eq!(its.text, expected.unwrap().text, "{font:?} in {room}");
+                }
+            }
+        }
+    });
+}
+
 /// Working out where to cut a text costs no more than its end does.
 #[test]
 fn of_a_text_of_a_million_letters_only_the_end_is_laid_out() {
