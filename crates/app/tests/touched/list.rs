@@ -1256,6 +1256,28 @@ mod for_a_reader {
     }
 
     #[test]
+    fn two_things_asked_for_in_one_frame_are_both_done() {
+        let mut window = window(EVERY_KIND, 2);
+        let rows = ["package fresh", "package tools"];
+        for row in rows {
+            assert_eq!(window.is_open(row), Some(false), "{row}");
+            let (target_node, _) = window.row(row).accesskit_node().locate();
+            let request = ActionRequest {
+                action: Action::Expand,
+                target_tree: TreeId::ROOT,
+                target_node,
+                data: None,
+            };
+            let events = &mut window.harness.input_mut().events;
+            events.push(Event::AccessKitActionRequest(request));
+        }
+        window.harness.run();
+        for row in rows {
+            assert_eq!(window.is_open(row), Some(true), "{row}");
+        }
+    }
+
+    #[test]
     fn a_row_says_which_of_the_two_it_can_do() {
         let window = window(EVERY_KIND, 2);
         for (row, expands, collapses) in [

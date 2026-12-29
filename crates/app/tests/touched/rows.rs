@@ -980,6 +980,23 @@ mod security {
         }
     }
 
+    /// They are one text for a reader, which ends after 10,000 letters with the name it is in.
+    #[test]
+    fn a_reader_hears_that_a_line_of_names_goes_on() {
+        let heard = |count: usize| {
+            let names = (0..count).map(|at| format!("other a/{at:0>1000} p{at}\n"));
+            let text = names.collect::<String>() + "package both (root) (root)\n";
+            let its = told_at_first(&touched(&text), 1).swap_remove(0);
+            (its.chars().count(), its.ends_with('…'))
+        };
+        // `Not touched: `, the names and what is between them.
+        assert_eq!(heard(9), (13 + 9 * 1_002 - 2, false));
+        assert_eq!(heard(10), (13 + 10 * 1_002 - 2, false));
+        for count in [11, 12, 50] {
+            assert_eq!(heard(count), (13 + 10 * 1_002 - 2 + 1, true), "{count}");
+        }
+    }
+
     #[test]
     fn a_reader_hears_the_number_of_a_mark_in_a_heading() {
         let text = "package both a\u{202E}b/c c\nfile 1 code modified 1 0 a\u{202E}b/c/x.rs\n\
