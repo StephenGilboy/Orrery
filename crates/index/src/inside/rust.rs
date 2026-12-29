@@ -598,11 +598,7 @@ impl Scopes for Rust {
             .into_iter()
             .filter_map(|it| it.child_by_field_name("name"));
         let takes = field("parameters").filter(|_| self.is_function(node));
-        let takes = match takes {
-            Some(takes) if takes.kind() == "closure_parameters" => vec![takes],
-            Some(takes) => parts(takes),
-            None => vec![],
-        };
+        let takes = takes.map(parts).unwrap_or_default();
         let takes = takes.into_iter().flat_map(|it| self.names_in(it));
         types
             .chain(takes)
@@ -622,12 +618,6 @@ impl Scopes for Rust {
         node.kind() == "declaration_list"
     }
 
-    fn is_passed_over(&self, node: Node) -> bool {
-        let kind = node.kind();
-        kind.ends_with("_type")
-            || matches!(kind, "type_arguments" | "macro_invocation" | "mod_item")
-    }
-
     fn is_module(&self, node: Node) -> bool {
         matches!(node.kind(), "source_file" | "mod_item")
     }
@@ -644,7 +634,7 @@ impl Scopes for Rust {
         if node.kind() != "attribute_item" {
             return Some(false);
         }
-        let attribute = parts(node).pop();
+        let attribute = node.named_child(0);
         let name = attribute.and_then(|it| it.child(0));
         let name = name.and_then(|name| source.get(name.byte_range()));
         (name == Some(b"cfg")).then_some(true)

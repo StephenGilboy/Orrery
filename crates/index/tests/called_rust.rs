@@ -287,6 +287,7 @@ fn what_binds_no_name_changes_nothing() {
         "impl S { fn get() {} }",
         "trait S { fn get() {} }",
         "enum E { get }",
+        "const A: u8 = { fn b() { let get = 1; } 1 };",
         "mod a { fn get() {} use other::*; }",
         "a::<get>;",
         "println!(\"{get}\");",
@@ -361,6 +362,8 @@ mod in_this_function {
             "own(); let own = || 1;",
             "{ let own = || 1; } own();",
             "{ fn own() {} } own();",
+            "if a { let own = || 1; } else { own(); }",
+            "match a { b => { let own = || 1; } c => own() }",
             "own(); { fn own() {} }",
             "v.a(|x| { let own = || 1; }); own();",
             "let own = || own();",
@@ -509,6 +512,16 @@ mod imported {
             "fn f() { crate::a(); crate::a::b(); }",
             &["crate::a: imported", "crate::a::b: imported"],
         );
+    }
+
+    #[test]
+    fn a_path_through_a_type_with_types_starts_where_it_starts() {
+        let file = "use other::a;\nfn f() { a::B::<T>::new(); a::B::<T>::C::new(1); }";
+        let inside = open(&RustOpener, "src/lib.rs", file, "f");
+        let said = inside
+            .in_order()
+            .map(|it| called::said(it.called.as_ref().unwrap()));
+        assert_eq!(said.collect::<Vec<_>>(), ["imported", "imported"]);
     }
 
     #[test]

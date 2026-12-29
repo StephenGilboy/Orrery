@@ -30,9 +30,6 @@ pub(super) trait Scopes {
     /// `impl`.
     fn has_members(&self, node: Node) -> bool;
 
-    /// Whether nothing in it is a value that is bound, as in a Type.
-    fn is_passed_over(&self, node: Node) -> bool;
-
     /// Whether it is a File or a module.
     fn is_module(&self, node: Node) -> bool;
 
@@ -341,7 +338,7 @@ fn walk<'t, G: Scopes>(
             }
             level.may_not_be = after(grammar, source, node, level.may_not_be);
         }
-        if !grammar.is_passed_over(node) && is_entered(node) {
+        if is_entered(node) {
             let scope = match grammar.is_scope(node) {
                 true => node,
                 false => scope,
