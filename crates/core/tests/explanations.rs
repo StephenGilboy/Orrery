@@ -297,6 +297,9 @@ mod limits {
                 let why = EntryError::TooLong { text, characters };
                 let taken = hand_in(put(letter.repeat(characters)), routed());
                 assert_eq!(taken, Err(refused(number, why)));
+                // White space around a text counts too.
+                let around = format!(" {}\n", letter.repeat(limit - 1));
+                assert_eq!(hand_in(put(around), routed()), Err(refused(number, why)));
             }
             for blank in BLANKS {
                 for blank in [blank.to_owned(), format!("{blank}{}", " ".repeat(200))] {
@@ -336,7 +339,14 @@ mod its_step {
 
     #[test]
     fn a_slip_by_one_is_refused_at_the_first_whose_name_is_another() {
-        for (number, name) in [(1, NAMES[1]), (2, NAMES[0]), (6, NAMES[4]), (3, "Filter")] {
+        for (number, name) in [
+            (1, NAMES[1]),
+            (2, NAMES[0]),
+            (6, NAMES[4]),
+            (3, "Filter"),
+            (3, " filter"),
+            (3, "filter "),
+        ] {
             let taken = hand_in(of_steps(vec![line_for(number, name)]), routed());
             assert_eq!(taken, Err(wrong_step(number, EntryError::AnotherName)));
         }
@@ -365,7 +375,7 @@ mod its_step {
         for (number, name) in [(1, "ctx"), (2, "spec"), (3, "now")] {
             assert!(hand_in(of_inputs(vec![holds(number, name)]), routed()).is_ok());
         }
-        for (number, name) in [(1, "spec"), (2, "ctx"), (3, "")] {
+        for (number, name) in [(1, "spec"), (2, "ctx"), (3, ""), (3, " now"), (3, "now ")] {
             let taken = hand_in(of_inputs(vec![holds(number, name)]), routed());
             assert_eq!(taken, Err(wrong_input(number, EntryError::AnotherName)));
         }
@@ -731,6 +741,44 @@ mod version {
         two.holds = Some("What it is.".to_owned());
         let taken = FunctionExplanation::new(of_steps(vec![two]), "Claude", &of);
         assert_eq!(taken, Err(wrong_step(2, EntryError::NothingNamed)));
+    }
+
+    /// The decision is in both Commits, and the way that ended the call is gone from the head.
+    #[test]
+    fn a_way_that_only_the_base_has_gives_no_ends() {
+        let decision = |ways: &[(&str, Option<Leaves>)]| {
+            let ways = ways.iter().map(|&(answer, leaves)| Way {
+                answer: text(answer),
+                leaves,
+                steps: vec![],
+            });
+            inside(vec![InnerStep {
+                ways: ways.collect(),
+                ..step(1, Symbol::Diamond, "f", 1)
+            }])
+        };
+        let (yes, no) = (("yes", Some(Leaves::Call)), ("no", None));
+        let function = claims();
+        for (base, head, taken) in [
+            (&[yes, no][..], &[no][..], Err(EntryError::NothingEnds)),
+            (&[no], &[yes, no], Ok(())),
+        ] {
+            let (base, head) = (decision(base), decision(head));
+            let inside = compare(Sides::Both { base, head });
+            assert_eq!(inside.steps.len(), 1, "both Commits have the decision");
+            assert_eq!(inside.steps[0].ways.len(), 2);
+            let of = Explained {
+                function: Sides::Both {
+                    base: &function,
+                    head: &function,
+                },
+                inside: &inside,
+            };
+            let mut draft = line_for(1, "f");
+            draft.ends = Some("It is over.".to_owned());
+            let said = FunctionExplanation::new(of_steps(vec![draft]), "Claude", &of);
+            assert_eq!(said.map(|_| ()), taken.map_err(|why| wrong_step(1, why)));
+        }
     }
 
     /// The head has the Function too, and couldn't be taken apart.
