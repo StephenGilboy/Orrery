@@ -101,7 +101,7 @@ fn slug_goes_through_13_cards_in_publishing() {
             "step `pagePublishedAnswer`, new",
             "Uses `slug`, goes in",
             "`next`, made by `publishPageIndex`, from `slug`",
-            "Nothing after this uses `slug` by name.",
+            "No step after this uses `slug` by name.",
         ],
     ];
     assert_eq!(cards, expected);
@@ -129,7 +129,7 @@ fn gate_has_two_cards_and_the_version_before_says_that_it_lacks_it() {
         "Uses `stop`, made by `gate`, from `gate`",
         "`yes`: ends the call",
         "`no`: no steps",
-        "Nothing after this uses `gate` by name.",
+        "No step after this uses `gate` by name.",
     ];
     is(&written(&Card::of(&walk)), &of_stop);
     walk.shows(Side::Base);
@@ -160,13 +160,13 @@ fn a_reader_hears_the_number_the_step_and_whether_the_call_can_end() {
         walk.goes_on();
     }
     let last = "13 of 13, step pagePublishedAnswer, new. Uses: slug, goes in. \
-        next, made by publishPageIndex, from slug. Nothing after this uses slug by name.";
+        next, made by publishPageIndex, from slug. No step after this uses slug by name.";
     assert_eq!(told(&walk), last);
 
     let read_r2 = Opened::new(function(READ_R2.0, READ_R2.1));
     let walk = read_r2.walk("bucket", Side::Head);
     let around = "1 of 1, loop do … while (cursor !== undefined), new, can end inside. \
-        Nothing after this uses bucket by name.";
+        No step after this uses bucket by name.";
     assert_eq!(told(&walk), around);
 }
 
@@ -209,10 +209,36 @@ fn a_question_mark_leaves_the_call_or_a_callback_and_only_sometimes() {
         "Uses `a`, goes in",
         "`Some(x)`: can end inside, with `load`",
         "`None`: `other`",
-        "Nothing after this uses `a` by name.",
+        "No step after this uses `a` by name.",
         "[Go into it: 1 step with `a`]",
     ];
     is(&cards[3], &inside);
+}
+
+/// In `if gone { return a; }` no step uses `a`, and yet the code does.
+#[test]
+fn beside_the_way_a_decision_speaks_of_its_steps() {
+    let rows = "
+1 cube f <- a
+2 diamond gone <- gone
+  = yes, Call
+  = no
+3 map other <- gone
+  4 cube g
+";
+    let opened = Opened::new(function("a, gone", rows));
+    let mut walk = opened.walk("a", Side::Head);
+    walk.is_clicked(&at(&[2]));
+    let decision = [
+        "decision `gone`, new",
+        "no step in it uses `a`",
+        "`yes`: ends the call",
+        "`no`: no steps",
+    ];
+    is(&written(&Card::of(&walk)), &decision);
+    walk.is_clicked(&at(&[3]));
+    let map = ["map step `other`, new", "doesn't use `a`"];
+    is(&written(&Card::of(&walk)), &map);
 }
 
 /// `panic!` never comes back, and Orrery doesn't know that, so it never says that a way goes on.
@@ -244,7 +270,7 @@ fn a_way_says_what_it_leaves_and_never_that_it_goes_on() {
         "`7`: goes to the catch, with `f`",
         "`8`: `panic!`",
         "`9`: no steps",
-        "Nothing after this uses `a` by name.",
+        "No step after this uses `a` by name.",
     ];
     is(&first("a", rows, "a", &[]), &expected);
 }
@@ -282,7 +308,7 @@ fn what_a_step_around_the_stop_hands_in_is_not_called_its_result() {
     let behind = [
         "step `use`, new",
         "Uses `t`, made by the decision `h(a)`, from `a`",
-        "Nothing after this uses `a` by name.",
+        "No step after this uses `a` by name.",
     ];
     is(&written(&Card::of(&walk)), &behind);
     let rows = "1 map rows <- a\n  2 cube idOf <- 1\n";
@@ -347,19 +373,19 @@ fn without_a_stop_the_card_says_why() {
         says(&walk, NoStop::NoValue, &words);
 
         let walk = opened(side, ("a", "1 cube f\n"), used).walk("a", side);
-        says(&walk, NoStop::NotUsed, "Nothing in this version uses `a`.");
+        says(&walk, NoStop::NotUsed, "No step in this version uses `a`.");
 
         let with_more = ("a", "1 map m <- a\n  2 cube f <- a\n");
         let unused = ("a", "1 map m <- a\n  2 cube f\n");
         let inside = |is_used_in_other| NoStop::NotUsedInHere { is_used_in_other };
         let mut walk = opened(side, unused, with_more).walk("a", side);
         walk.goes_into(&at(&[1]));
-        let words = format!("Nothing in here uses `a` {version}");
+        let words = format!("No step in here uses `a` {version}");
         says(&walk, inside(true), &words);
         assert_eq!(walk.main(), (Main::BackOut, true));
         let mut walk = opened(side, unused, unused).walk("a", side);
         walk.goes_into(&at(&[1]));
-        says(&walk, inside(false), "Nothing in here uses `a`.");
+        says(&walk, inside(false), "No step in here uses `a`.");
 
         let more_steps = ("a", "1 cube f <- a\n2 map m <- a\n  3 cube g <- a\n");
         let with_a_floor = opened(side, used, more_steps);
@@ -371,6 +397,14 @@ fn without_a_stop_the_card_says_why() {
         walk.shows(side);
         let words = format!("This step isn't {version}");
         says(&walk, NoStop::NoStep, &words);
+        // If no step there uses the value at all, that says more.
+        let mut walk = opened(side, ("a", "1 cube f\n"), more_steps).walk("a", other(side));
+        walk.goes_to(path(&inside[..1]));
+        walk.shows(side);
+        says(&walk, NoStop::NotUsed, "No step in this version uses `a`.");
+        let mut walk = with_a_floor.walk("a", other(side));
+        walk.goes_to(path(&inside[..1]));
+        walk.shows(side);
         walk.goes_out();
         assert_eq!(walk.number(), Some((1, 1)));
 
@@ -389,7 +423,7 @@ fn without_a_stop_the_card_says_why() {
     let without_a_change = [
         "step `f`",
         "Uses `a`, goes in",
-        "Nothing after this uses `a` by name.",
+        "No step after this uses `a` by name.",
     ];
     is(&written(&Card::of(&walk)), &without_a_change);
     walk.shows(Side::Base);

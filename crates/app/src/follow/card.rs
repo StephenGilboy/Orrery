@@ -132,7 +132,7 @@ impl Says<'_> {
     }
 
     fn rows(&self, step: &ComparedStep) -> Vec<Row> {
-        let mut rows = self.uses();
+        let mut rows = self.uses(step);
         let of_side = step.step.sides().on(self.side);
         if let Some(gives) = of_side.and_then(|step| step.bound_to.as_ref()) {
             rows.push(row("Gives", vec![code(gives)]));
@@ -150,7 +150,7 @@ impl Says<'_> {
         rows.extend(more(ways.len(), WAYS).map(|more| row("", vec![more])));
         if let Some(name) = self.name.filter(|_| self.walk.is_at_the_end()) {
             let words = [
-                text("Nothing after this uses "),
+                text("No step after this uses "),
                 code(name),
                 text(" by name."),
             ];
@@ -160,10 +160,17 @@ impl Says<'_> {
     }
 
     /// A step that only has others inside it which use the value says nothing here.
-    fn uses(&self) -> Vec<Row> {
+    fn uses(&self, step: &ComparedStep) -> Vec<Row> {
         if self.walk.is_beside() {
-            let name = self.name.map(|name| [text("doesn't use "), code(name)]);
-            return name.map(|it| row("", it.into())).into_iter().collect();
+            // A way can still leave with the value, which is no step (D-194).
+            let mut ways = step.ways.iter();
+            let words = if ways.any(|way| way.leaves.sides().on(self.side).is_some()) {
+                "no step in it uses "
+            } else {
+                "doesn't use "
+            };
+            let name = self.name.map(|name| row("", vec![text(words), code(name)]));
+            return name.into_iter().collect();
         }
         let givers = self.walk.stop().map_or(&[][..], |stop| &stop.uses);
         let named = givers.iter().take(GIVERS).map(|giver| self.giver(*giver));
@@ -280,7 +287,7 @@ fn no_stop(why: NoStop, walk: &Walk, name: Option<&CodeText>) -> Option<Row> {
             vec![code(name), text(format!(" doesn't go in here {version}"))]
         }
         (NoStop::NotUsed, Some(name)) => {
-            vec![text("Nothing in this version uses "), code(name), text(".")]
+            vec![text("No step in this version uses "), code(name), text(".")]
         }
         (NoStop::NotUsedInHere { is_used_in_other }, Some(name)) => {
             let end = if is_used_in_other {
@@ -288,7 +295,7 @@ fn no_stop(why: NoStop, walk: &Walk, name: Option<&CodeText>) -> Option<Row> {
             } else {
                 text(".")
             };
-            vec![text("Nothing in here uses "), code(name), end]
+            vec![text("No step in here uses "), code(name), end]
         }
         (_, None) => vec![text("No steps to show here.")],
     };

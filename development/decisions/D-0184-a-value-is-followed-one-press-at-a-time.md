@@ -61,3 +61,5 @@ Following with every step inside in one row was not chosen: `readR2` has 32 step
 **Amended by D-190** (2026-12-29): how the walk behaves at its edges, and what the card says of a giver that the stop stands inside of.
 
 **Amended by D-193** (2026-12-29): which names are lit.
+
+**Amended by D-194** (2026-12-29): the card speaks of steps where a value isn't used.

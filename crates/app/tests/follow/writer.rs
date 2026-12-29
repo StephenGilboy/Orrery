@@ -63,7 +63,7 @@ impl<'a> Writer<'a> {
         }
         rows.extend(self.does(own.step));
         if let Some(value) = value.filter(|_| is_last) {
-            rows.push(format!("Nothing after this uses `{value}` by name."));
+            rows.push(format!("No step after this uses `{value}` by name."));
         }
         if stop.further_in > 0 {
             let s = if stop.further_in == 1 { "" } else { "s" };
@@ -76,8 +76,14 @@ impl<'a> Writer<'a> {
 
     /// At a step that is no stop.
     pub fn beside(&self, step: &ComparedStep, value: &str) -> Vec<String> {
-        let mut rows = vec![self.title(step), format!("doesn't use `{value}`")];
-        rows.extend(self.does(self.own(step).step));
+        let own = self.own(step).step;
+        let words = if own.ways.is_empty() {
+            "doesn't use"
+        } else {
+            "no step in it uses"
+        };
+        let mut rows = vec![self.title(step), format!("{words} `{value}`")];
+        rows.extend(self.does(own));
         rows
     }
 

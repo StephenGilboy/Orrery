@@ -21,3 +21,5 @@ It amends D-184, whose table has `made by` and `the result of` for every giver, 
 *Why:* The words are read as facts. At a step in a loop “the result of the loop” would be wrong, and most stops further in are such. The rest follows from two rules: you always stand at a stop of what you see, and only what you do on purpose moves the walk.
 
 *Way back:* One module of `app`, and nothing is stored.
+
+**Amended by D-194** (2026-12-29): the card speaks of steps where a value isn't used.
