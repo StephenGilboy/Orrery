@@ -284,7 +284,7 @@ fn what_failed_can_be_tried_again_where_that_can_help() {
 }
 
 /// Presses the button of this name below the map, and gives what the window hears.
-fn presses(zoom: &mut Zoom, name: &str) -> Vec<BlockId> {
+pub fn presses(zoom: &mut Zoom, name: &str) -> Vec<BlockId> {
     use egui_kittest::kittest::Queryable;
     let mut heard = vec![];
     let mut harness = Harness::builder()

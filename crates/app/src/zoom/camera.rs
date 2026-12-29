@@ -219,6 +219,11 @@ impl Lie {
         }
     }
 
+    /// The same with this point of it in the middle of the pane.
+    pub(super) fn around_point(self, [x, y]: Point) -> Self {
+        Self { x, y, ..self }
+    }
+
     /// The same as many times as large. This point of the screen stays where it is, given from the
     /// middle of the pane.
     pub(super) fn enlarged(self, times: f64, around: Point) -> Self {

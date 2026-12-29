@@ -38,7 +38,7 @@ pub fn buttons(hand: &Hand) -> Vec<(String, Rect, NodeId)> {
     found
 }
 
-fn names(hand: &Hand) -> Vec<String> {
+pub fn names(hand: &Hand) -> Vec<String> {
     buttons(hand).into_iter().map(|(name, ..)| name).collect()
 }
 
@@ -138,6 +138,7 @@ fn each_part_of_the_way_goes_there() {
             let pressed = hand.clicks(place.center());
             let expected = Pressed {
                 gone_into: Some(id(there)),
+                is_left: false,
                 is_out: true,
                 switched: Vec::new(),
                 selected: None,
