@@ -15,7 +15,7 @@ use service::api::{PullRequestId, RepoError};
 use service::world::BlockId;
 
 use super::answers::CALLS;
-use super::open::{state_565, with};
+use super::open::{on_the_map, state_565};
 use super::opening::ROW_128;
 use super::window::{Ask, Window, commits};
 
@@ -68,7 +68,7 @@ fn a_step(name: &str) -> OpenedFunction {
 /// #565 in the window, in the File of code.
 fn in_the_file() -> (Window, PullRequestId) {
     let state = state_565();
-    let mut window = with(&state);
+    let mut window = on_the_map(&state);
     for thing in ["library Counterpoint", "calls.rs"] {
         window.go_into(thing);
     }

@@ -58,11 +58,21 @@ impl Window {
     }
 }
 
+/// The list of what was touched (D-181).
+pub const LIST: &str = "What this pull request touched";
+
 /// The window with this open.
 pub fn with(state: &PullRequestState) -> Window {
     let mut window = Window::with(commits(30));
     let asked = window.open_row(ROW_128);
     window.pull_request(asked, Ok(state.clone()));
+    window
+}
+
+/// The same with the map in the place of the list.
+pub fn on_the_map(state: &PullRequestState) -> Window {
+    let mut window = with(state);
+    window.click("Map");
     window
 }
 
@@ -79,7 +89,7 @@ fn narrated(state: &PullRequestState, text: &str) -> PullRequestState {
 #[test]
 fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
     let state = state_565();
-    let mut window = with(&state);
+    let mut window = on_the_map(&state);
     for told in [
         "polyphony",
         "PR #565",
@@ -113,7 +123,7 @@ fn an_opened_pull_request_has_its_bar_and_its_three_panes_of_one_step() {
     window.focus("function claims_for_call, only the comment above it changed, +7 −6");
     window.press(Key::Space);
     assert!(window.tells("2 changes, 1 folded"));
-    window.assert_matches_stored("window");
+    window.assert_matches_stored("map");
 }
 
 /// The widths of D-97.
@@ -124,11 +134,11 @@ fn the_panes_share_a_window_of_any_width_and_all_its_height_below_the_bar() {
         (1440.0, 420.0, 580.0, 100.0),
         (2040.0, 420.0, 921.0, 100.0),
         (1050.0, 420.0, 358.0, 100.0),
-        (1000.0, 400.0, 341.0, 100.0),
-        (1001.0, 400.0, 342.0, 100.0),
+        (1000.0, 400.0, 341.0, 132.0),
+        (1001.0, 400.0, 342.0, 132.0),
         (500.0, 200.0, 171.0, 132.0),
     ] {
-        let mut window = with(&state_565());
+        let mut window = on_the_map(&state_565());
         window.resize([width, 700.0]);
         let place = window.part(Role::ListBox, "Map");
         assert_eq!(place.x_range(), egui::Rangef::new(steps, steps + map));
@@ -261,9 +271,10 @@ mod walking {
     #[test]
     fn the_map_follows_the_marker_whoever_moved_it() {
         let state = state_565();
-        let mut window = with(&state);
+        let mut window = on_the_map(&state);
         window.panes_asked();
         assert_on(&window, 1);
+        window.tab_to("Steps");
         window.press(Key::ArrowRight);
         let id = state.id().clone();
         let command = Command::MoveMarker(step(2));
@@ -292,7 +303,7 @@ mod walking {
     #[test]
     fn one_that_opens_on_another_step_has_the_map_there_too() {
         let third = after(&state_565(), Command::MoveMarker(step(3)));
-        let mut window = with(&third);
+        let mut window = on_the_map(&third);
         assert_on(&window, 3);
         assert_eq!(
             (window.here(), window.on_map()),
@@ -306,7 +317,7 @@ mod walking {
     #[test]
     fn where_you_are_on_the_map_and_what_you_selected_stays() {
         let state = state_565();
-        let mut window = with(&state);
+        let mut window = on_the_map(&state);
         window.go_into("library Counterpoint");
         window.select("calls_behaviour.rs");
         let told = |window: &Window| {
@@ -337,6 +348,7 @@ mod walking {
             window.moves_less(false);
             let asked = window.open_row(ROW_128);
             window.pull_request(asked, Ok(state.clone()));
+            window.click("Map");
             let at = window.at_thing("library Counterpoint");
             window.click_at(at);
             for _ in 0..12 {
@@ -380,7 +392,7 @@ mod walking {
     #[test]
     fn a_state_of_another_pull_request_changes_nothing() {
         let state = state_565();
-        let mut window = with(&state);
+        let mut window = on_the_map(&state);
         let mut other = pull_request_565();
         other.head = 'c';
         other.title = "Another (#566)".to_owned();
@@ -409,9 +421,10 @@ mod walking {
 
 #[test]
 fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
-    let mut window = with(&state_565());
+    let mut window = on_the_map(&state_565());
+    window.tab_to("Steps");
     let mut stops = Vec::new();
-    for _ in 0..19 {
+    for _ in 0..20 {
         stops.push(window.focused().unwrap());
         window.press(Key::Tab);
     }
@@ -421,6 +434,7 @@ fn tab_goes_from_the_steps_to_the_map_the_diff_and_the_bar() {
         "Back",
         "Next step",
         "Understood",
+        "What was touched",
         "polyphony",
         "Before",
         "After",
@@ -524,7 +538,7 @@ mod one_change {
 
     /// #565 with its diff, in the File of code, with `claims_for_call` selected.
     fn on_call() -> Window {
-        let mut window = with(&state_565());
+        let mut window = on_the_map(&state_565());
         window.serve_diff();
         window.go_into("library Counterpoint");
         window.go_into("calls.rs");
@@ -717,7 +731,7 @@ mod one_change {
     #[test]
     fn the_arrow_of_the_file_folds_all_of_it_on_the_map() {
         let mut window = on_call();
-        window.focus("file crates/counterpoint/src/calls.rs, +10 −14, shown on the map");
+        window.focus("file crates/counterpoint/src/calls.rs, +10 −14, the one you went to");
         window.press(Key::Space);
         let is_folded = |words: &String| words.ends_with(", in this step, folded");
         assert!(window.things().iter().filter(|it| is_folded(it)).count() == 2);
@@ -775,7 +789,7 @@ mod one_change {
             Making::of(vec![calls]).state(),
             World::clone(&state_565().opened.world),
         );
-        let mut window = with(&state);
+        let mut window = on_the_map(&state);
         window.panes_asked();
         window.go_into("library Counterpoint");
         window.go_into("calls.rs");
@@ -838,6 +852,7 @@ mod one_change {
         let asked = window.open_row(ROW_128);
         window.pull_request(asked, Ok(state_565()));
         window.serve_diff();
+        window.click("Map");
         window.go_into("library Counterpoint");
         window.go_into("calls.rs");
         assert_open(&window, [true, true]);
@@ -846,7 +861,7 @@ mod one_change {
 
 #[test]
 fn you_come_back_to_the_panes_as_you_left_them_with_the_focus_on_the_steps() {
-    let mut window = with(&state_565());
+    let mut window = on_the_map(&state_565());
     window.panes_asked();
     window.go_into("library Counterpoint");
     window.select("calls.rs");
@@ -883,7 +898,7 @@ fn one_that_took_the_place_of_another_has_its_own_panes() {
 /// The groups have a place of their own in the Repository, so you find them again.
 #[test]
 fn another_pull_request_shows_all_of_the_system_again_with_its_groups_where_they_were() {
-    let mut window = with(&state_565());
+    let mut window = on_the_map(&state_565());
     let groups = ["library Counterpoint", "root"];
     let places = groups.map(|group| window.at_thing(group));
     window.go_into(groups[0]);
@@ -895,6 +910,9 @@ fn another_pull_request_shows_all_of_the_system_again_with_its_groups_where_they
     let mut other = pull_request_565();
     other.head = 'c';
     window.pull_request(asked, Ok(other.state()));
+    // It starts with the list.
+    assert!(window.has(Role::Tree, LIST) && !window.has(Role::ListBox, "Map"));
+    window.click("Map");
     assert!(window.tells("aaaaaaa → ccccccc"));
     assert_eq!(
         (window.here().as_str(), window.on_map()),
@@ -907,7 +925,7 @@ fn another_pull_request_shows_all_of_the_system_again_with_its_groups_where_they
 #[test]
 fn in_a_window_too_low_for_both_the_map_has_all_the_room() {
     for (height, below) in [(260.0, 97.0), (198.0, 97.0), (197.0, 0.0), (150.0, 0.0)] {
-        let mut window = with(&state_565());
+        let mut window = on_the_map(&state_565());
         window.resize([1440.0, height]);
         let map = window.part(Role::ListBox, "Map");
         assert_eq!(map.y_range(), egui::Rangef::new(100.0, height - below));
@@ -920,7 +938,7 @@ fn in_a_window_too_low_for_both_the_map_has_all_the_room() {
 #[test]
 fn in_a_window_too_small_for_the_row_above_the_map_it_reaches_into_no_other_pane() {
     for size in [[300.0, 700.0], [300.0, 85.0], [1440.0, 70.0]] {
-        let mut window = with(&state_565());
+        let mut window = on_the_map(&state_565());
         window.resize(size);
         let map = window.part(Role::ListBox, "Map");
         assert!(!map.is_negative(), "{size:?}: {map}");
@@ -945,7 +963,7 @@ fn a_system_without_groups_is_named_and_has_no_button() {
         steps: vec![],
         groups: vec![],
     };
-    let mut window = with(&with_world(state_565(), nothing));
+    let mut window = on_the_map(&with_world(state_565(), nothing));
     window.serve_diff();
     assert_eq!(window.here(), THE_SYSTEM);
     assert!(window.tells("Nothing to show"));
@@ -963,6 +981,8 @@ fn a_system_without_groups_is_named_and_has_no_button() {
 fn whole_file_stays_on_in_another_pull_request_and_its_diff_starts_at_the_top() {
     let long = Making::of(vec![Made::counted("src/long.rs", 1, 200)]);
     let mut window = with(&long.state());
+    // The list has the name of the File too.
+    window.click("Map");
     let whole = AskedLines::WholeFile {
         folded: BTreeSet::new(),
         annotated: vec![],

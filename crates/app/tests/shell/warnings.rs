@@ -382,6 +382,7 @@ fn a_pull_request_that_is_there_before_its_repository_is_warned_of_as_one_of_it(
     assert!(window.is_on("#565"));
     assert!(window.says(FULL));
     // And its map has the name of that one.
+    window.click("Map");
     assert_eq!(window.here(), "You are in copy");
     window.click(DISMISS);
     window.open_state(warned_565(vec![full()]));
@@ -550,7 +551,9 @@ fn every_button_is_whole_in_the_smallest_window() {
         window.press_with(Modifiers::COMMAND, key);
     }
     assert_eq!(window.zoom().to_bits(), 1.0_f32.to_bits());
-    assert_eq!(window.assert_buttons_whole(), 14);
+    assert_eq!(window.assert_buttons_whole(), 12);
+    window.click("Map");
+    assert_eq!(window.assert_buttons_whole(), 15);
     let steps = window.part(Role::ListBox, "Map").min.x;
     for name in ["Back", "Next step", "Understood"] {
         let button = window.button(name).rect();

@@ -23,7 +23,7 @@ use super::answers::without_lines;
 pub const WINDOW: [f32; 2] = [1440.0, 900.0];
 
 /// What the words of a row of the diff end with if the diff was last led to it.
-pub const SHOWN: &str = ", shown on the map";
+pub const SHOWN: &str = ", the one you went to";
 
 /// What stands above the field.
 pub const FIELD: &str =
@@ -396,10 +396,18 @@ impl Window {
         self.rows_at_the_top(1).swap_remove(0)
     }
 
+    /// Where the list or the map ends, whichever is there.
+    fn edge_of_the_diff(&self) -> f32 {
+        let list = self.harness.query_by_role(Role::Tree);
+        list.map_or_else(|| self.part(Role::ListBox, "Map"), |list| list.rect())
+            .max
+            .x
+    }
+
     /// What the row under the buttons of the bar above the diff names, as drawn.
     pub fn named(&self) -> Option<String> {
         let buttons = self.button("Next change").rect();
-        let left = self.part(Role::ListBox, "Map").max.x;
+        let left = self.edge_of_the_diff();
         let row = buttons.max.y + 4.0..buttons.max.y + 26.0;
         let mut drawn = self.drawn().into_iter();
         let is_it = |at: &Rect| at.min.x >= left && row.contains(&at.center().y);
@@ -412,7 +420,7 @@ impl Window {
             .harness
             .get_by_role_and_label(Role::CheckBox, "Whole file");
         let below = whole.rect().max.y + 26.0 + 12.0;
-        let left = self.part(Role::ListBox, "Map").max.x;
+        let left = self.edge_of_the_diff();
         let row_of = |at: &Rect| ((at.center().y - below) / 18.0).floor();
         let drawn = self.drawn();
         let its = drawn.iter().filter(|(text, at, _)| {
@@ -776,6 +784,48 @@ impl Window {
             .collect()
     }
 
+    fn touched(&self) -> Vec<Node<'_>> {
+        self.harness.get_all_by_role(Role::TreeItem).collect()
+    }
+
+    /// The rows of the list of what was touched, as a reader hears them.
+    pub fn touched_rows(&self) -> Vec<String> {
+        let rows = self.touched().into_iter();
+        rows.map(|row| row.accesskit_node().label().unwrap())
+            .collect()
+    }
+
+    /// Presses the first row of that list that is told so at its start, with the pointer.
+    pub fn press_touched(&mut self, start: &str) {
+        let is_it = |row: &Node<'_>| row.accesskit_node().label().unwrap().starts_with(start);
+        let row = self.touched().into_iter().find(is_it);
+        let at = row.unwrap_or_else(|| panic!("no {start}")).rect().center();
+        self.wait();
+        self.click_at(at);
+        self.run();
+    }
+
+    /// The row that is selected in that list.
+    pub fn touched_selected(&self) -> Option<String> {
+        let is_selected = |row: &Node<'_>| row.accesskit_node().is_selected() == Some(true);
+        let row = self.touched().into_iter().find(is_selected)?;
+        row.accesskit_node().label()
+    }
+
+    /// The row that has the mark in that list.
+    pub fn touched_marked(&self) -> Option<String> {
+        let list = self.harness.query_by_role(Role::Tree)?.rect();
+        let shapes = self.harness.output().shapes.iter();
+        let mut bars = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) if rect.rect.width() == 3.0 => Some(rect.rect),
+            _ => None,
+        });
+        let bar = bars.find(|bar| list.x_range().contains(bar.min.x))?;
+        let mut rows = self.touched().into_iter();
+        let row = rows.find(|row| row.rect().y_range().contains(bar.center().y))?;
+        row.accesskit_node().label()
+    }
+
     /// The one that is selected, and whether all of it is in view.
     pub fn selected(&self) -> (String, bool) {
         let rows = self.harness.get_all_by_role(Role::ListBoxOption);
@@ -892,6 +942,11 @@ impl Window {
         // In a list that has the focus it is on the current row for whoever can't see it, or on the text
         // that says where you are on the map.
         let role = focused.accesskit_node().role();
+        if role == Role::TreeItem {
+            let mut around = std::iter::successors(focused.parent(), NodeT::parent);
+            let list = around.find(|node| node.accesskit_node().role() == Role::Tree);
+            return list?.accesskit_node().label();
+        }
         if matches!(role, Role::ListBoxOption | Role::Label) {
             let mut around = std::iter::successors(focused.parent(), NodeT::parent);
             let list = around.find(|node| node.accesskit_node().role() == Role::ListBox);

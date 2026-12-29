@@ -102,7 +102,7 @@ pub struct Zoom {
     size: Option<Vec2>,
     /// What a reader can press, as it was last told.
     items: Vec<(NodeId, Spot)>,
-    /// Whether the map takes the focus once it is drawn, since a part of the way was pressed.
+    /// Whether the map takes the focus once it is drawn, such as after a part of the way was pressed.
     takes_focus: bool,
     /// The button below the map, if it was there in the last frame.
     button: Option<Id>,
@@ -355,6 +355,11 @@ impl Zoom {
             painter.rect_stroke(around, 0, line, StrokeKind::Inside);
         }
         pressed
+    }
+
+    /// The map takes the focus once it is drawn.
+    pub fn take_the_focus(&mut self) {
+        self.takes_focus = true;
     }
 
     /// Draws the row for above the map, as wide as there is room: the way to where you are with a

@@ -20,6 +20,8 @@ mod opening;
 mod reopening;
 #[path = "shell/together.rs"]
 mod together;
+#[path = "shell/touched.rs"]
+mod touched;
 #[path = "shell/warnings.rs"]
 mod warnings;
 #[path = "shell/window.rs"]

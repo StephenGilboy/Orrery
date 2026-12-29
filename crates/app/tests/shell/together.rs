@@ -8,21 +8,21 @@ use service::api::{Command, PullRequestState};
 
 use super::answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565};
 use super::changes::{after, step, wanted};
-use super::open::{state_565, with};
+use super::open::{on_the_map, state_565};
 use super::opening::ROW_128;
 use super::window::{Ask, PaneAsk, SHOWN, Window, commits};
 
 /// The two changes of Step 1, each with its first changed line, and their File.
-const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";
+pub const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";
 const CALL_LINE: &str = "/// They carry every Scope of the token that belongs to the";
-const ROUTED: &str = "function claims_for_routed, its code changed, +3 −8";
-const ROUTED_LINE: &str = "/// Crate-private, so no caller can pass a spec routing";
+pub const ROUTED: &str = "function claims_for_routed, its code changed, +3 −8";
+pub const ROUTED_LINE: &str = "/// Crate-private, so no caller can pass a spec routing";
 const FILE: &str = "file crates/counterpoint/src/calls.rs, +10 −14";
 
 /// Two of the Functions of its tests in Step 2, one added and one whose body changed.
-const TESTS: &str = "crates/counterpoint/tests/calls_behaviour.rs";
-const ADDED: &str = "given_a_token_with_a_read_and_a_write_scope_when_claims_are_built_for_a_read_tool_then_a_write_tool_refuses_them";
-const EDITED: &str =
+pub const TESTS: &str = "crates/counterpoint/tests/calls_behaviour.rs";
+pub const ADDED: &str = "given_a_token_with_a_read_and_a_write_scope_when_claims_are_built_for_a_read_tool_then_a_write_tool_refuses_them";
+pub const EDITED: &str =
     "given_bound_motifs_when_routing_and_issuing_claims_then_counterpoints_call_rules_apply";
 
 /// The one group with code and tests, and the other one.
@@ -34,7 +34,7 @@ const NOTHING: [&str; 0] = [];
 
 /// #565 with these two in it, so that Step 2 has changed Functions, and with lines outside any
 /// Function after them.
-fn with_tests() -> Making {
+pub fn with_tests() -> Making {
     let mut making = pull_request_565();
     let first = [ADDED, EDITED].map(|name| format!("fn {name}() {{"));
     let rows = first
@@ -67,7 +67,7 @@ fn with_one_that_stays() -> Making {
 
 /// The window with this and the diff of its Step, so low that every line can come to the top.
 fn low_with(making: &Making) -> Window {
-    let mut window = with(&making.state());
+    let mut window = on_the_map(&making.state());
     window.resize([1440.0, 420.0]);
     window.serve_diff_of(making);
     window
@@ -201,7 +201,7 @@ mod going_in {
     #[test]
     fn while_the_diff_is_read_the_last_one_counts() {
         let making = pull_request_565();
-        let mut window = with(&making.state());
+        let mut window = on_the_map(&making.state());
         window.resize([1440.0, 420.0]);
         window.go_into(LIBRARY);
         window.go_into("calls.rs");
@@ -217,7 +217,7 @@ mod going_in {
         let calls = Made::new(CALLS, 20, &[(5, &rows)]);
         let calls = calls.function("claims_for_call", "fn claims_for_call() {");
         let making = Making::of(vec![calls]);
-        let mut window = with(&making.state());
+        let mut window = on_the_map(&making.state());
         window.serve_diff_of(&making);
         for words in ["root", "calls.rs", "claims_for_call"] {
             window.go_into(words);
@@ -418,7 +418,7 @@ mod folded {
     /// What is folded there is a change of the Step that the Marker is on.
     #[test]
     fn on_a_later_step_its_changes_are_folded_on_the_map() {
-        let mut window = with(&after(&with_tests().state(), Command::MoveMarker(step(2))));
+        let mut window = on_the_map(&after(&with_tests().state(), Command::MoveMarker(step(2))));
         to_another_step::serve(&mut window, &with_tests());
         window.go_into(LIBRARY);
         window.go_into(TESTS);
@@ -454,6 +454,7 @@ mod on_the_way {
         let asked = window.open_row(ROW_128);
         window.pull_request(asked, Ok(state_565()));
         window.serve_diff();
+        window.click("Map");
         window
     }
 
@@ -557,7 +558,7 @@ mod on_the_way {
         window.click(super::super::opening::PICK);
         let asked = window.open_row(ROW_128);
         window.pull_request(asked, Ok(state_565()));
-        window.tab_to("Map");
+        window.click("Map");
         assert!(!moves(&mut window, Key::ArrowDown) && !moves(&mut window, Key::Enter));
         assert_ne!(window.here(), IN_THE_SYSTEM);
     }
@@ -616,7 +617,7 @@ mod to_another_step {
     fn on(name: &str) -> (Making, PullRequestState, Window) {
         let making = with_tests();
         let state = making.state();
-        let mut window = with(&state);
+        let mut window = on_the_map(&state);
         window.serve_diff_of(&making);
         window.go_into(LIBRARY);
         if name.starts_with("given") {
@@ -1078,7 +1079,7 @@ mod from_the_diff {
     fn lines_outside_any_function_go_into_their_file_and_not_to_its_path() {
         let making = with_tests();
         let state = after(&making.state(), Command::MoveMarker(step(2)));
-        let mut window = with(&state);
+        let mut window = on_the_map(&state);
         window.resize([1440.0, 420.0]);
         window.serve_diff_of(&making);
         // The two Functions come first.
@@ -1100,7 +1101,7 @@ mod from_the_diff {
         let making = Making::of(vec![
             Made::new("src/a.rs", 20, &[(5, &rows)]).function("goes", "fn goes() {"),
         ]);
-        let mut window = with(&making.state());
+        let mut window = on_the_map(&making.state());
         window.serve_diff_of(&making);
         go_on(&mut window, "Next change");
         assert_eq!(window.here(), "goes, not in this version");

@@ -56,6 +56,8 @@ pub struct List {
     takes_focus: bool,
     /// The button in the selected row, if it was there in the last frame.
     button: Option<Id>,
+    /// Whether that had the focus in the last frame.
+    is_on_button: bool,
     fonts: Fonts,
     /// How the rows fit, or how those before them did.
     fitted: Option<Fitted>,
@@ -87,6 +89,7 @@ impl List {
             is_selected_due: false,
             takes_focus: false,
             button: None,
+            is_on_button: false,
             fonts: Fonts::new(),
             fitted: None,
             are_new: true,
@@ -214,6 +217,12 @@ impl List {
 
         let is_gone = |id: &Id| button.is_none() && ui.memory(|memory| memory.has_focus(*id));
         let is_lost = self.button.as_ref().is_some_and(is_gone);
+        // Who gets to the button by the keys sees what Return would press.
+        let has_focus = button.is_some_and(|id| ui.memory(|memory| memory.has_focus(id)));
+        if has_focus && !self.is_on_button {
+            self.is_selected_due = true;
+        }
+        self.is_on_button = has_focus;
         self.button = button;
         // Not before the keys were taken, or the one that pressed a button would be one of the
         // list's too.
