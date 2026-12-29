@@ -65,8 +65,10 @@ impl Indexer for TypeScriptIndexer {
 /// A Function of a File, with what is needed to take it apart.
 pub(crate) struct Opened<'t> {
     pub(crate) function: Node<'t>,
-    /// All Functions of the File, by the names that [`TypeScriptIndexer`] gives.
-    pub(crate) functions: Vec<Node<'t>>,
+    pub(crate) file: Node<'t>,
+    /// All Functions of the File, by the names that [`TypeScriptIndexer`] gives. None if there was
+    /// no room for one.
+    pub(crate) functions: Vec<(Node<'t>, Option<String>)>,
     language: Language,
 }
 
@@ -98,11 +100,12 @@ pub(crate) fn with_function<T: Send>(
             if given == Some(name) {
                 found = Some(node);
             }
-            functions.push(node);
+            functions.push((node, given.map(str::to_owned)));
         });
         found.map(|function| {
             work(&Opened {
                 function,
+                file: tree.root_node(),
                 functions,
                 language,
             })
