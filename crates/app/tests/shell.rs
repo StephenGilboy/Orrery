@@ -24,6 +24,8 @@ mod opening;
 mod reopening;
 #[path = "shell/together.rs"]
 mod together;
+#[path = "shell/touched.rs"]
+mod touched;
 #[path = "../../core/tests/insides/tree.rs"]
 mod tree;
 #[path = "shell/walked.rs"]

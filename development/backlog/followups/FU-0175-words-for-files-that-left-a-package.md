@@ -1,7 +1,7 @@
 ---
 id: FU-0175
 picked_up_by: "APP-0031"
-status: "open"
+status: "done: APP-0031, D-188"
 ---
 
 The list of `core::touched` has two things that D-181 gives no words for (D-187):

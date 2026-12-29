@@ -20,7 +20,7 @@ use super::answers::{CALLS, pull_request_565};
 use super::changes::after;
 use super::inside::{CALL, ROUTED, function as function_id};
 use super::insides::generated_lines;
-use super::open::state_565;
+use super::open::{on_the_map, state_565};
 use super::tree::{PUBLISHING, function};
 use super::window::{PaneAsk, WINDOW};
 use super::*;
@@ -196,7 +196,7 @@ pub fn there_beside(
     code: impl FnOnce(&PullRequestId) -> Option<Sides<FunctionSource>>,
 ) -> (Window, PullRequestId) {
     let of = state.id().clone();
-    let mut window = super::open::with(state);
+    let mut window = on_the_map(state);
     window.serve_diff();
     for thing in [
         "library Counterpoint",
@@ -282,6 +282,7 @@ fn nothing_covers_anything_in_a_large_window_or_a_small_one() {
             let state = state_565();
             let asked = window.open_row(super::opening::ROW_128);
             window.pull_request(asked, Ok(state.clone()));
+            window.click("Map");
             (window, state.id().clone())
         };
         window.serve_diff();
@@ -596,6 +597,24 @@ fn what_ends_it_brings_the_diff_back_as_it_was() {
             "{name}: {asked:?}"
         );
     }
+}
+
+/// The list has no value to follow. The map stays in the Function, so you can begin again.
+#[test]
+fn going_to_the_list_ends_it() {
+    let (mut window, _) = there();
+    let rows = window.rows_at_the_top(12);
+    window.walks(FOLLOW);
+    window.click("List");
+    window.wait();
+    assert!(window.has(Role::Tree, "What was touched"));
+    assert!(!window.is_followed());
+    assert_eq!(window.rows_at_the_top(12), rows);
+    window.click("Map");
+    window.wait();
+    assert!(!window.is_followed());
+    window.walks(FOLLOW);
+    assert!(window.is_followed() && window.draws("1 of 13"));
 }
 
 #[test]

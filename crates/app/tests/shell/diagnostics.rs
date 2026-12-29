@@ -11,7 +11,7 @@ use service::api::{CommitError, DiffGaps, Problem, RepoError};
 use service::open::{CoreRun, GitRun, IndexRun, OpenRun};
 use service::snapshot::{FileCount, SnapshotRun};
 
-use super::open::{state_565, with};
+use super::open::{on_the_map, state_565, with};
 use super::opening::{DIAGNOSTICS, PICK, ROW_128, ROW_129, pull_request, with_one_open};
 use super::window::{Ask, Window, commit, commits, window_of};
 
@@ -362,7 +362,7 @@ mod coming_and_going {
 
     #[test]
     fn what_was_below_is_as_you_left_it() {
-        let mut window = with(&state_565());
+        let mut window = on_the_map(&state_565());
         window.serve_diff();
         window.tab_to("Map");
         window.press(Key::PageDown);

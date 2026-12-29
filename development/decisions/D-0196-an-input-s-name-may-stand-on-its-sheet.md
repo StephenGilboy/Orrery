@@ -6,8 +6,10 @@ While a value is followed, the names of the faint steps are placed last, so they
 
 Only sheets have this. The top of a step is small, and its picture says what kind of step it is.
 
-It amends D-174.
+**The list ends following.** The button `List` puts the list of what was touched in the place of the map (D-188), and that has no value to follow. So it ends following, and the diff is back beside the list. The map stays in the Function, and there you can begin again.
+
+It amends D-174, and D-190 in what ends following.
 
 *Why:* The walk begins with what goes in. In `publishing` of #710 the button said `Follow slug`, and no sheet on the map was called `slug`. Smaller letters weren't enough, and more room between the sheets would make the floor of a Function with ten inputs mostly empty.
 
-*Way back:* One function in `zoom/names.rs` and its field `top`.
+*Way back:* One function in `zoom/names.rs` and its field `top`, and one line in `shell/window.rs`.

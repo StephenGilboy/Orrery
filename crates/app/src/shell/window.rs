@@ -1,6 +1,7 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
-use egui::{Id, Rect, Ui, UiBuilder};
+use egui::accesskit::Role;
+use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::inside::OpenFunctionError;
 use service::api::queries::StepDiff;
 use service::api::{Command, PullRequestId, PullRequestState};
@@ -10,7 +11,10 @@ use service::world::BlockId;
 use super::bar::{self, Facts};
 use super::following::{Around, BEGIN};
 use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
-use crate::panels::{Ask, DiffAsk, Panes, draw};
+use crate::look;
+use crate::panels::draw::{self, Look};
+use crate::panels::{Ask, DiffAsk, Panes};
+use crate::touched::{LedTo, List};
 use crate::zoom::{ReadInside, Zoom};
 
 /// How wide the steps are at the most, and how much of a narrow window they take.
@@ -21,6 +25,9 @@ const MAP: f32 = 580.0;
 const DIFF: f32 = 440.0;
 /// How high what is written below the map is. Without room for the map it goes.
 const BELOW: f32 = 97.0;
+/// How high the row above the list is, and what is free around what stands in it.
+const TITLE: f32 = 40.0;
+const IN_TITLE: f32 = 8.0;
 
 /// What is shown of the Pull request that is open.
 pub(super) struct Window {
@@ -29,8 +36,15 @@ pub(super) struct Window {
     pub(super) warnings: Vec<OpenWarning>,
     facts: Facts,
     pub(super) panes: Panes,
+    pub(super) list: List,
     pub(super) map: Zoom,
     around: Around,
+    /// Whether the map has the room of the list.
+    is_map: bool,
+    /// What the diff was led to when the list and the map were last told.
+    told: Option<LedTo>,
+    /// Whether the map isn't there yet, since you haven't looked at it since then.
+    is_map_due: bool,
 }
 
 impl Window {
@@ -47,8 +61,12 @@ impl Window {
                 number: number.map(|number| format!("PR #{number}")),
                 commits: words::commits(&summary.id),
             },
+            list: List::new(state.opened.touched.clone(), state.walkthrough.marker()),
             map,
             around: Around::default(),
+            is_map: false,
+            told: None,
+            is_map_due: false,
             panes: Panes::new(state).with_whole_file(is_whole_file),
         }
     }
@@ -59,8 +77,53 @@ impl Window {
         if state.id() != &self.id {
             return;
         }
-        self.map.go_to(state.walkthrough.marker());
+        let marker = state.walkthrough.marker();
+        self.map.go_to(marker);
+        self.list.go_to(marker);
         self.panes.update(state);
+        if self.tell_led_to()
+            && let Some(led_to) = &self.told
+        {
+            // The one that you chose last is selected again, whatever was since (D-117).
+            self.list.reveal(led_to);
+        }
+    }
+
+    /// Tells the list and the map what the diff was led to, and gives whether that is another one.
+    fn tell_led_to(&mut self) -> bool {
+        let led_to = self.panes.led_to();
+        if led_to == self.told.as_ref().map(|told| &told.change) {
+            return false;
+        }
+        self.told = led_to.and_then(|change| {
+            Some(LedTo {
+                file: self.panes.file_of(change)?,
+                change: change.clone(),
+            })
+        });
+        self.list.mark(self.told.as_ref());
+        self.is_map_due = !self.is_map;
+        true
+    }
+
+    /// Puts the map in the place of the list, where the diff was last led to, or the list back,
+    /// which ends following.
+    fn switch(&mut self) {
+        self.is_map = !self.is_map;
+        if self.is_map {
+            if std::mem::take(&mut self.is_map_due)
+                && let Some(led_to) = &self.told
+            {
+                self.map.go_into(&led_to.change);
+            }
+            self.map.take_the_focus();
+        } else {
+            self.around.ends(&mut self.map);
+            if let Some(led_to) = &self.told {
+                self.list.reveal(led_to);
+            }
+            self.list.take_the_focus();
+        }
     }
 
     /// Takes what came of reading the steps of a Function. One is dropped if you went into another since, and
@@ -157,7 +220,7 @@ pub(super) fn show(
         let mut place = pane(ui, map.union(diff), "about");
         window.panes.show_about(&mut place, ask);
     } else {
-        show_map_and_diff(window, ui, map, diff, ask);
+        show_things_and_diff(window, ui, map, diff, ask);
     }
     shell.is_whole_file = window.panes.is_whole_file();
     if draw::is_pressed(ui, &diagnostics) {
@@ -168,19 +231,94 @@ pub(super) fn show(
     }
 }
 
-/// Draws the two, each of which leads to the other (D-158).
-fn show_map_and_diff(
+/// Draws the diff and beside it the list or the map, each of which leads to the other.
+fn show_things_and_diff(
     window: &mut Window,
     ui: &mut Ui,
-    map: Rect,
+    things: Rect,
     diff: Rect,
     ask: &mut dyn AskShell,
 ) {
+    let is_switched = if window.is_map {
+        show_map(window, ui, things, ask)
+    } else {
+        show_list(window, ui, things, ask)
+    };
+    let next = if window.around.is_followed() {
+        window.around.show_code(&mut pane(ui, diff, "code"));
+        None
+    } else {
+        window.panes.show_diff(&mut pane(ui, diff, "diff"), ask)
+    };
+    window.tell_led_to();
+    if let Some(change) = next {
+        // The next frame goes there. It is no press on the list or the map, so the diff stays.
+        if window.is_map {
+            window.map.go_into(&change);
+        } else if let Some(led_to) = &window.told {
+            window.list.reveal(led_to);
+        }
+    }
+    if is_switched {
+        window.switch();
+        ui.ctx().request_repaint();
+    }
+    if window.is_map {
+        window.ask_inside(ask);
+    }
+}
+
+/// Draws the list below its title (D-181), and gives whether the map is wanted.
+fn show_list(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell) -> bool {
+    let edge = (room.min.y + TITLE).min(room.max.y);
+    let title = room.with_max_y(edge);
+    let mut place = pane(ui, title, "title");
+    let wide = draw::small_width(&place, words::MAP);
+    let inner = title.shrink(IN_TITLE);
+    let line = inner.with_max_x(inner.max.x - wide - IN_TITLE);
+    let words = draw::plain(words::TOUCHED, look::semibold(14.0), look::TEXT);
+    let words = draw::fit(words, (line.width() - IN_TITLE).max(0.0), 1);
+    let galley = place.painter().layout_job(words);
+    let at = pos2(
+        line.min.x + IN_TITLE / 2.0,
+        line.center().y - galley.size().y / 2.0,
+    );
+    place.painter().galley(at, galley, look::TEXT);
+    let line = place.interact(line, Id::unique("title of the list"), Sense::hover());
+    line.widget_info(|| WidgetInfo::labeled(Role::Label, true, words::TOUCHED));
+    let button = inner.with_min_x(inner.max.x - wide);
+    let is_switched = is_pressed_at(&mut place, button, words::MAP);
+
+    let pressed = window
+        .list
+        .show(&mut pane(ui, room.with_min_y(edge), "list"));
+    if let Some(id) = pressed.opened {
+        window.panes.open(&id);
+    }
+    if let Some(id) = pressed.selected {
+        window.panes.go_there_instead(&id);
+    }
+    if let Some(id) = pressed.goes_to {
+        window.panes.go_to(&id, ask);
+    }
+    is_switched
+}
+
+/// Draws the map with the way there and its words (D-158), and gives whether the list is wanted.
+fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell) -> bool {
     let folded = window.panes.folded_things();
-    let mut place = pane(ui, map, "way");
-    place.set_clip_rect(map.intersect(ui.clip_rect()));
-    let by_way = window.map.show_way(&mut place);
-    let mut left = map.with_min_y(place.min_rect().max.y.min(map.max.y));
+    let clip = room.intersect(ui.clip_rect());
+    let wide = draw::small_width(ui, words::LIST);
+    let beside = room.with_max_x(room.min.x + IN_TITLE + wide);
+    let mut place = pane(ui, beside, "to the list");
+    let corner = beside.min + vec2(IN_TITLE, IN_TITLE);
+    let button = Rect::from_min_size(corner, vec2(wide, draw::SMALL));
+    let is_switched = is_pressed_at(&mut place, button, words::LIST);
+    let mut way = pane(ui, room.with_min_x(beside.max.x), "way");
+    way.set_clip_rect(clip);
+    let by_way = window.map.show_way(&mut way);
+    let edge = way.min_rect().max.y.min(room.max.y);
+    let mut left = room.with_min_y(edge);
     let subject = window.around.subject(&window.map);
     if let Some(of) = &subject {
         let side = window.map.side();
@@ -230,13 +368,14 @@ fn show_map_and_diff(
             window.panes.go_to(&id, ask);
         }
     }
-    if window.around.is_followed() {
-        window.around.show_code(&mut pane(ui, diff, "code"));
-    } else if let Some(change) = window.panes.show_diff(&mut pane(ui, diff, "diff"), ask) {
-        // The next frame goes there. It is no press on the map, so the diff stays.
-        window.map.go_into(&change);
-    }
-    window.ask_inside(ask);
+    is_switched
+}
+
+/// Draws a small button in this place, and gives whether it was pressed.
+fn is_pressed_at(ui: &mut Ui, place: Rect, name: &str) -> bool {
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(place));
+    let button = draw::small_button(&mut ui, name, Look::Other);
+    draw::is_pressed(&ui, &button)
 }
 
 /// Passes on what the panes ask for, and sees whether that moves the Marker.

@@ -23,3 +23,5 @@ It amends D-184, whose table has `made by` and `the result of` for every giver, 
 *Way back:* One module of `app`, and nothing is stored.
 
 **Amended by D-194** (2026-12-29): the card speaks of steps where a value isn't used.
+
+**Amended by D-196** (2026-12-29): the button `List` above the map ends following too.

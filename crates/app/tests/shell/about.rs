@@ -11,7 +11,7 @@ use service::open::OpenWarning;
 
 use super::answers::{Making, pull_request_565};
 use super::changes::{after, step};
-use super::open::{state_565, with};
+use super::open::{on_the_map, state_565, with};
 use super::opening::{DIAGNOSTICS, PICK, ROW_129};
 use super::window::{PaneAsk, Window, commits};
 
@@ -60,7 +60,12 @@ impl Window {
     /// Whether the view is there. Then the map and the diff aren't, and the other way round.
     fn is_about(&self) -> bool {
         let is_there = self.has(Role::Group, ABOUT);
-        assert_eq!(self.has(Role::ListBox, "Map"), !is_there);
+        let is_list = self.has(Role::Tree, super::open::LIST);
+        let is_map = self.has(Role::ListBox, "Map");
+        assert_eq!(
+            [is_list, is_map].map(usize::from).iter().sum::<usize>(),
+            usize::from(!is_there)
+        );
         assert_eq!(self.has(Role::CheckBox, "Whole file"), !is_there);
         is_there
     }
@@ -631,7 +636,7 @@ mod going_away {
 
     #[test]
     fn the_map_and_the_diff_come_back_as_they_were_left() {
-        let mut window = with(&state_565());
+        let mut window = on_the_map(&state_565());
         window.serve_diff();
         window.go_into("library Counterpoint");
         window.select("calls.rs");

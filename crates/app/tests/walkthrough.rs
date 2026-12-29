@@ -65,6 +65,7 @@ fn a_folded_change_has_no_lines_in_the_diff_until_you_go_into_its_function() {
     window.until(|window| window.draws(WEEKS));
     window.click("Fold all");
     window.until(|window| window.tells("2 changes, all folded") && !window.draws(WEEKS));
+    window.click("Map");
     window.go_into("library Lending");
     window.go_into("file of code");
     window.until(|window| window.tells("2 changes, all folded") && !window.draws(WEEKS));
@@ -95,6 +96,7 @@ fn from_a_file_of_another_step_a_button_moves_the_marker_there() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.tells(SHOWN));
+    window.click("Map");
     window.tab_to("Map");
     window.press_until(Key::ArrowLeft, |window| {
         window
@@ -119,6 +121,7 @@ fn from_a_function_of_another_step_the_button_leads_to_its_lines() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
+    window.click("Map");
     window.go_into("library Lending");
     window.go_into("file of tests");
     // Not the first, whose lines are at the top anyway.
@@ -198,6 +201,7 @@ fn going_into_a_function_shows_its_steps() {
     let world = World::opened();
     let mut window = world.start_on_step_1();
     window.until(|window| window.tells(SHOWN));
+    window.click("Map");
     window.go_into("library Lending");
     window.go_into("file of code");
     window.go_into("function fee, ");
@@ -224,6 +228,7 @@ fn steps_that_hang_do_not_hold_up_those_of_the_next_repository() {
     let hang = Arc::<Hold>::default();
     window.hang_on_the_next(INSIDE, hang.clone());
     let into = |window: &mut Window| {
+        window.click("Map");
         window.go_into("library Lending");
         window.go_into("file of code");
         window.go_into("function fee, ");
