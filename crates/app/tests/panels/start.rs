@@ -13,7 +13,7 @@ const TESTS: &str = "tests/b.rs";
 
 /// Two Steps with one File each, both longer than the pane. In the first, lines 21 to 120 are of
 /// `f0` and 121 to 220 of `f1`, and in the other lines 11 to 110 are new.
-fn two_steps() -> Making {
+pub(super) fn two_steps() -> Making {
     let mut making = long();
     let mut tests = file(&[(' ', 10), ('+', 100), (' ', 60)], &[]);
     tests.path = TESTS.to_owned();
@@ -22,18 +22,18 @@ fn two_steps() -> Making {
 }
 
 /// Seven notes on the first File. The last stands above all others, as in #710.
-fn seven() -> Vec<AnnotationDraft> {
+pub(super) fn seven() -> Vec<AnnotationDraft> {
     let lines = [60, 70, 80, 150, 160, 170, 22];
     let one = |(number, line)| note(line, line, &format!("Words {number}."));
     (1..).zip(lines).map(one).collect()
 }
 
 /// One on this line of the File of Step 2.
-fn on_the_tests(line: u32) -> AnnotationDraft {
+pub(super) fn on_the_tests(line: u32) -> AnnotationDraft {
     in_file(TESTS, note(line, line, "Tested."))
 }
 
-fn says(number: u32, notes: &[AnnotationDraft]) -> Command {
+pub(super) fn says(number: u32, notes: &[AnnotationDraft]) -> Command {
     Command::SetNarration {
         step: step(number),
         text: "What changed".to_owned(),
@@ -51,7 +51,11 @@ fn state_with(making: &Making, first: &[AnnotationDraft], other: &[AnnotationDra
 type State = PullRequestState;
 
 /// The same with the diff of its first Step there.
-fn opened(making: &Making, first: &[AnnotationDraft], other: &[AnnotationDraft]) -> Window {
+pub(super) fn opened(
+    making: &Making,
+    first: &[AnnotationDraft],
+    other: &[AnnotationDraft],
+) -> Window {
     let mut window = window(state_with(making, first, other));
     window.serve_diff(making);
     window
@@ -59,7 +63,7 @@ fn opened(making: &Making, first: &[AnnotationDraft], other: &[AnnotationDraft])
 
 impl Window {
     /// Goes to the other Step, whose diff comes.
-    fn go(&mut self, key: Key, making: &Making) {
+    pub(super) fn go(&mut self, key: Key, making: &Making) {
         self.press(key);
         self.serve();
         self.serve_diff(making);
@@ -485,6 +489,25 @@ mod back {
                 "it was gone while you were there: {is_read}"
             );
         }
+    }
+
+    /// Without a reading in between, as when a followed value stands in front of the diff.
+    #[test]
+    fn notes_that_come_back_before_anything_is_asked_for_are_still_the_ones_you_were_at() {
+        let making = two_steps();
+        let mut window = opened(&making, &seven(), &[]);
+        window.go_through(7);
+        window.click("Next, to note 2");
+        window.someone_else_does(move_to(2));
+        window.serve_diff(&making);
+        for command in [says(1, &[]), move_to(1), says(1, &seven())] {
+            let shown = window.harness.state_mut();
+            shown.state = after(&shown.state, command);
+            shown.update(shown.state.clone());
+        }
+        window.harness.run();
+        window.serve_diff(&making);
+        assert_eq!((window.at(), window.lit()), (Some(2), vec![70]));
     }
 
     /// What was kept counts once, and from then on what is there.
