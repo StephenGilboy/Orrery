@@ -184,8 +184,18 @@ impl Walk {
         stops.all.is_empty() || stops.places.contains_key(step)
     }
 
+    /// The steps of a floor, and of those around it, that don't belong.
+    pub fn beside_from(&mut self, floor: Option<&InnerPath>) -> Vec<InnerPath> {
+        let mut floors = vec![floor.cloned()];
+        while let Some(Some(step)) = floors.last() {
+            floors.push(around(step));
+        }
+        let floors = floors.iter();
+        floors.flat_map(|it| self.beside_on(it.as_ref())).collect()
+    }
+
     /// The steps of a floor that don't belong.
-    pub fn beside_on(&mut self, floor: Option<&InnerPath>) -> Vec<InnerPath> {
+    fn beside_on(&mut self, floor: Option<&InnerPath>) -> Vec<InnerPath> {
         let steps = match floor {
             None => self
                 .inside
@@ -348,6 +358,11 @@ impl Walk {
         if self.has_floor(step) {
             self.goes_to(Some(step.clone()));
         }
+    }
+
+    /// Whether [`Self::goes_into`] leads anywhere from here.
+    pub fn leads_into(&mut self, step: &InnerPath) -> bool {
+        self.is_stop(step) || self.has_floor(step)
     }
 
     /// Whether there is anything to go into.

@@ -8,6 +8,7 @@ use std::num::NonZeroU32;
 use std::ops::Range;
 use std::sync::Arc;
 
+use service::api::PullRequestId;
 use service::api::inside::{
     BandKind, Change, CodeText, Compared, ComparedStep, Each, End, InnerPath, InsideInPlace,
     Leaves, Line, ListedStep, NotOpened, OpenFunctionError, OpenedFunction, PlacedStep, Sheet,
@@ -311,13 +312,14 @@ impl ReadInside {
     }
 
     /// The same with the code of the Function.
-    pub fn with_sources(mut self, sources: Sides<FunctionSource>) -> Self {
+    pub fn with_sources(mut self, of: &PullRequestId, sources: Sides<FunctionSource>) -> Self {
         let (base, head) = match sources {
             Sides::Base(base) => (Some(base), None),
             Sides::Head(head) => (None, Some(head)),
             Sides::Both { base, head } => (Some(base), Some(head)),
         };
-        self.opened.sources = [base, head].map(|it| it.map(Arc::new));
+        self.opened.sources =
+            [base, head].map(|it| it.filter(|it| it.pull_request == *of).map(Arc::new));
         self
     }
 

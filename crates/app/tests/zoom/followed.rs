@@ -282,7 +282,7 @@ fn the_pin_of_a_faint_step_is_faint() {
 // What a press does.
 
 #[test]
-fn a_click_on_a_step_is_for_the_walk_and_a_second_one_goes_into_it() {
+fn a_click_on_a_step_is_for_the_walk_and_so_is_a_second_one() {
     let mut hand = followed();
     for (at, step) in [(0, 1), (EACH, 2), (2, 3)] {
         let its = path(&[step]);
@@ -290,13 +290,13 @@ fn a_click_on_a_step_is_for_the_walk_and_a_second_one_goes_into_it() {
             hand.clicks_alone(step_in_row(at)),
             moves(&[Move::Step(its.clone())])
         );
-        // The walk selects it, and nothing moves by itself.
+        // The walk selects it and knows a second click from a first one. Nothing moves by itself.
         assert!(!hand.zoom.is_moving());
         hand.zoom.select_step(&id(&claims()), Some(&its));
         hand.waits();
         assert_eq!(
             hand.clicks_alone(step_in_row(at)),
-            moves(&[Move::Into(its)])
+            moves(&[Move::Step(its)])
         );
         assert!(!hand.zoom.is_moving());
     }

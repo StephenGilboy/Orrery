@@ -44,7 +44,7 @@ use core_rules::walk::InnerPath;
 use eframe::{App, Frame, NativeOptions};
 use egui::epaint::ClippedShape;
 use egui::{Context, Event, RawInput, Rect, Shape, Ui, Vec2, ViewportBuilder};
-use service::api::inside::{InsideInPlace, OpenedFunction};
+use service::api::inside::{InsideInPlace, OpenedFunction, StepFloor};
 use service::api::{CommitId, Service};
 use service::folder::DataFolder;
 use service::world::{BlockId, World};
@@ -190,15 +190,28 @@ fn is_function(thing: &BlockId) -> bool {
     thing.to_string().starts_with("function:")
 }
 
-/// Makes every second step of the Function faint.
+/// Makes every second step of the Function faint, and of those right inside its steps.
 fn follow(zoom: &mut Zoom) {
     let Some((function, _, opened)) = zoom.opened() else {
         return;
     };
     let faint = match &*opened.function {
         OpenedFunction::Whole(inside) | OpenedFunction::InPart { inside, .. } => {
-            let steps = inside.placed.steps.iter().step_by(2);
-            steps.map(|step| step.id.clone()).collect()
+            let inner = inside
+                .placed
+                .steps
+                .iter()
+                .flat_map(|step| match &step.floor {
+                    Some(StepFloor::Steps(steps)) => steps.iter().collect(),
+                    Some(StepFloor::Bands(bands)) => {
+                        bands.iter().flat_map(|it| &it.steps).collect()
+                    }
+                    None => vec![],
+                });
+            // Where there are some further in, the frames show those.
+            let own = inside.placed.steps.iter().skip(1).step_by(2);
+            let all = own.chain(inner.step_by(2));
+            all.map(|step| step.id.clone()).collect()
         }
         OpenedFunction::Refused(_) => BTreeSet::new(),
     };

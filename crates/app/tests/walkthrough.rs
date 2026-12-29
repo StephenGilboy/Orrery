@@ -218,6 +218,11 @@ fn going_into_a_function_shows_its_steps() {
             "comes out u32".to_owned(),
         ]
     );
+    // And its code, which comes with them.
+    window.click("Follow days_late");
+    window.until(|window| !window.has_diff_of(1));
+    assert!(window.draws("fn fee("), "{:?}", window.told());
+    assert!(!window.tells("The code of this function can't be read."));
 }
 
 #[test]

@@ -178,10 +178,10 @@ impl Around {
         if seen.as_ref() == Some(&now) {
             return;
         }
-        // On the way from one floor to another you see both.
+        // You see the floors around too, and on the way out of a step still its own.
         let before = seen.replace(now.clone());
         let floors = [Some(now), before].into_iter().flatten();
-        let faint = floors.flat_map(|(_, floor)| walk.beside_on(floor.as_ref()));
+        let faint = floors.flat_map(|(_, floor)| walk.beside_from(floor.as_ref()));
         let faint = faint.collect();
         map.follow(Some(Following {
             function: of.function.clone(),
@@ -211,7 +211,9 @@ impl Around {
             match its {
                 Move::Floor(floor) => walk.goes_to(floor),
                 Move::Step(step) => walk.is_clicked(&step),
-                Move::Into(step) => walk.goes_into(&step),
+                Move::Into(step) if walk.leads_into(&step) => walk.goes_into(&step),
+                // The arrows have selected it, and there it stays.
+                Move::Into(_) => continue,
                 Move::Next => walk.goes_on(),
                 Move::Back => walk.goes_back(),
             }

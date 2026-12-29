@@ -375,7 +375,7 @@ impl Zoom {
         match key {
             Key::Enter => {
                 if let Some(Spot::Part(on, number)) = &self.selected
-                    && let Some(Move::Step(step) | Move::Into(step)) = self.follows(on, *number)
+                    && let Some(Move::Step(step)) = self.follows(on, *number)
                 {
                     pressed.moves.push(Move::Into(step));
                     return;

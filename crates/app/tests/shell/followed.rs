@@ -27,6 +27,8 @@ use super::*;
 
 const FOLLOW: &str = "Follow slug";
 const SLUG: &str = "slug string";
+/// What a name that counts stands on.
+const NAME: egui::Color32 = egui::Color32::from_rgb(0xFF, 0xCC, 0x33);
 pub const CODE: &str = "Code of publishing";
 /// The lines of the text. Step n of `publishing` stands on line n.
 const LINES: u32 = 60;
@@ -119,6 +121,16 @@ impl Window {
         on_it.map(|(text, ..)| text).collect()
     }
 
+    /// Where the names that count are lit.
+    pub fn lit_names(&self) -> Vec<Rect> {
+        let shapes = self.shapes().into_iter();
+        let places = shapes.filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) if rect.fill == NAME => Some(rect.rect),
+            _ => None,
+        });
+        places.collect()
+    }
+
     /// The number of the line at the top of the lit ones, as drawn. The text of one has it.
     fn lit(&self) -> Option<u32> {
         let texts = self.lit_texts();
@@ -208,7 +220,7 @@ pub fn there_beside(
     window.asked();
     let read = ReadInside::of(function_id(name), Arc::new(opened));
     let read = match code(&of) {
-        Some(code) => read.with_sources(code),
+        Some(code) => read.with_sources(&of, code),
         None => read,
     };
     window.read(&of, name, read);
@@ -291,7 +303,11 @@ fn nothing_covers_anything_in_a_large_window_or_a_small_one() {
         }
         window.asked();
         let read = ReadInside::of(function_id("claims_for_routed"), Arc::new(whole()));
-        window.read(&of, "claims_for_routed", read.with_sources(sources(&of)));
+        window.read(
+            &of,
+            "claims_for_routed",
+            read.with_sources(&of, sources(&of)),
+        );
         let place = |window: &Window, name| *window.part_named(name).last().unwrap();
         let map = |window: &Window| window.part(Role::ListBox, "Map");
         assert!(place(&window, "Every step").max.y <= map(&window).min.y + 0.5);
@@ -422,6 +438,29 @@ fn going_in_and_out_takes_the_walk_along() {
     }
 }
 
+/// The arrows select a step and leave the walk where it is. So the first click on one is no second
+/// click, and Return at a faint one without steps in it does nothing.
+#[test]
+fn a_step_that_the_arrows_selected_is_clicked_like_any_other() {
+    let (mut window, _) = followed();
+    window.select("indexOf");
+    let selected = window.at();
+    window.press(egui::Key::Enter);
+    window.wait();
+    assert_eq!(window.at(), selected);
+    assert!(window.draws("1 of 13") && window.lit() == Some(line_of("bytesFor")));
+    window.go_into("indexOf");
+    assert_eq!(window.at(), selected);
+    let mut texts = window.drawn().into_iter();
+    assert!(texts.any(|(text, ..)| text.contains("doesn't use slug")));
+    // One of the value with steps in it is gone to first, and into by the second click.
+    window.select("!next.ok");
+    window.go_into("!next.ok");
+    assert!(window.at().contains("!next.ok") && window.draws("4 of 13"));
+    window.go_into("!next.ok");
+    assert!(window.at().contains("nextRefusedAnswer"));
+}
+
 #[test]
 fn the_other_version_has_its_own_code_and_leads_back_to_the_stop() {
     let (mut window, _) = followed();
@@ -436,14 +475,23 @@ fn the_other_version_has_its_own_code_and_leads_back_to_the_stop() {
     window.press(egui::Key::B);
     assert!(!before(&window) && window.draws("1 of 13"));
     // What only one version has.
+    let unfollowed = there().0.fills();
     window.click("gate Gate");
     window.wait();
+    let followed = window.fills();
+    assert!(!(&followed - &unfollowed).is_empty());
     assert!(window.draws("1 of 2") && window.at().contains("gate"));
     window.tab_to("Map");
     window.press(egui::Key::B);
     assert!(!window.draws("1 of 2") && window.is_followed());
     assert_eq!(window.at(), "");
+    // Nothing is faint in the version that lacks it.
+    let (mut before, _) = there();
+    before.tab_to("Map");
+    before.press(egui::Key::B);
+    assert_eq!(window.fills(), before.fills());
     window.press(egui::Key::B);
+    assert_eq!(window.fills(), followed);
     assert!(window.draws("1 of 2") && window.at().contains("gate"));
 }
 
@@ -509,6 +557,14 @@ fn without_a_version_or_its_code_the_pane_says_so_and_the_walk_goes_on() {
     assert!(window.told().contains(&cant.to_owned()));
     window.walks("Next");
     assert!(window.draws("2 of 13"));
+    // That of another Pull request is not shown beside the steps of this one.
+    let mut making = pull_request_565();
+    making.head = 'c';
+    let making = making.state();
+    let other = |_: &PullRequestId| Some(sources(making.id()));
+    let (mut others, _) = there_beside(&state_565(), "claims_for_routed", new(), other);
+    others.walks(FOLLOW);
+    assert!(others.told().contains(&cant.to_owned()));
     // Both versions have it by what is on the map, so neither lacks it.
     window.tab_to("Map");
     window.press(egui::Key::B);

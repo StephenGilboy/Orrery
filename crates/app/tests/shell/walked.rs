@@ -65,6 +65,9 @@ fn go_through(
             let first = step.step.sides().on(Side::Head).unwrap().lines.first();
             let lit = window.lit_texts();
             assert!(lit.contains(&first.get().to_string()), "{name:?} {lit:?}");
+            // On the Function's own floor each names something of the value.
+            let names = window.lit_names().len();
+            assert!(floor.is_some() || names > 0, "{name:?}");
         }
         let card = window.card();
         cards.push(card.clone());

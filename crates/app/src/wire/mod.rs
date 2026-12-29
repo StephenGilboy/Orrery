@@ -298,7 +298,7 @@ impl Reader {
             // Without its code the steps are shown all the same.
             let sources = self.service.function_sources(&function);
             let read = match sources {
-                Ok(sources) => read.with_sources(sources),
+                Ok(sources) => read.with_sources(&answer.pull_request, sources),
                 Err(_) => read,
             };
             (answer.pull_request, read)

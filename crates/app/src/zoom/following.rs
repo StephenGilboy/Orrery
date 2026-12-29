@@ -27,9 +27,10 @@ pub struct Following {
 pub enum Move {
     /// Went to the floor in this step, or to the Function's own.
     Floor(Option<InnerPath>),
-    /// Clicked on a step.
+    /// Clicked on a step. Whether it is for the second time is for the walk to say, since the
+    /// arrows select one too.
     Step(InnerPath),
-    /// Pressed Return at one, or clicked on it again.
+    /// Pressed Return at one.
     Into(InnerPath),
     /// Pressed the key for the next stop.
     Next,
@@ -135,11 +136,6 @@ impl Zoom {
         if here.is_some_and(|here| here.numbers().starts_with(step.numbers())) {
             return Some(Move::Floor(Some(step)));
         }
-        let is_again = self.selected == Some(Spot::Part(on.clone(), number));
-        Some(if is_again {
-            Move::Into(step)
-        } else {
-            Move::Step(step)
-        })
+        Some(Move::Step(step))
     }
 }
