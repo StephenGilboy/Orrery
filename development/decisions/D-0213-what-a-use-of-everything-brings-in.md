@@ -18,7 +18,7 @@ D-198 says exactly when the names in a File settle where the code of a call is. 
 
 **B. A name that is bound around the Function**, and nowhere in it, in both languages. It is “in this File” if it is bound once there, to an inner Function or to a `const` closure, by the same words as “in this Function” (D-198, 2); if the call stands where that name is bound; and if the Indexer gives that Function a name, by which the window opens it. Else it isn't known. A Function that calls itself is one of them. It amends D-198, 3.
 
-**C. Each call.** Every call of a Function has an answer by the same rule: those of any step, of a cube with an operator, a decision, a loop or a list call, and those that are left out. The answer of a step keeps its rule. The core refuses a step that says something else than its one call does, if both say something.
+**C. Each call.** Every call of a Function has an answer by the same rule: those of any step, of a cube with an operator, a decision, a loop or a list call, and those that are left out. In a `mod` that is written in the Function, such as in a `const` there, only `crate::…` is known, since a `mod` sees none of the names around it. The answer of a step keeps its rule. The core refuses a step that says something else than its one call does, if both say something.
 
 **Where it can be wrong**, beside what D-198 says:
 - A `use` is read as Rust does since 2018. In a package of 2015 `use helpers::*` starts at its top.

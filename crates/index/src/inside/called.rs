@@ -183,6 +183,9 @@ enum OfOuter<'n> {
 /// All names that a call in a Function can mean.
 pub(super) struct Around<'a> {
     own: HashMap<&'a [u8], Own>,
+    /// Where the modules stand that are written in the Function, but for those in one of these. They
+    /// see no name around them.
+    modules: Vec<Range<usize>>,
     /// Whether something in it or around it binds names that aren't known.
     has_unknown: bool,
     /// What is bound around the Function, but in its module.
@@ -208,6 +211,7 @@ impl<'a> Around<'a> {
     ) -> Self {
         let mut around = Self {
             own: HashMap::new(),
+            modules: vec![],
             has_unknown: false,
             outer: HashMap::new(),
             brought: Brought::default(),
@@ -249,7 +253,12 @@ impl<'a> Around<'a> {
 
     fn look_inside<G: Grammar + Scopes>(&mut self, look: &Look<'_, 'a, G>, top: Node) {
         let mut found = vec![];
+        let modules = &mut self.modules;
         let is_own = |node: Node| {
+            let end = modules.last().map_or(0, |last| last.end);
+            if look.grammar.is_module(node) && node.start_byte() >= end {
+                modules.push(node.byte_range());
+            }
             node == top
                 || !look.grammar.is_function(node)
                 || matches!(look.grammar.form(node), Form::Closure(_))
@@ -347,6 +356,13 @@ impl<'a> Around<'a> {
             return Called::NotKnown;
         };
         if self.assigned.contains(name) {
+            return Called::NotKnown;
+        }
+        let module = self
+            .modules
+            .partition_point(|module| module.end <= bytes.start);
+        let module = self.modules.get(module);
+        if module.is_some_and(|module| module.contains(&bytes.start)) {
             return Called::NotKnown;
         }
         let is_bare = matches!(by, By::Name(_));
@@ -478,7 +494,7 @@ impl<'a, G: Scopes> Look<'_, 'a, G> {
     fn walk<'t>(
         &self,
         top: Node<'t>,
-        is_entered: impl Fn(Node) -> bool,
+        mut is_entered: impl FnMut(Node) -> bool,
         mut tell: impl FnMut(Binding<'t>, Node<'t>),
     ) {
         struct Level<'t> {
