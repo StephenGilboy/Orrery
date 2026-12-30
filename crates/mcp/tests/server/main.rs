@@ -700,7 +700,13 @@ fn each_reason_to_refuse_has_words_of_its_own() {
             let line = json!({"refused": {"reason": reason, "words": "/a/path"}});
             let app = Impostor::new(vec![format!("{line}\n").into_bytes()], true);
             let claude = app.claude(PATIENCE).await;
-            assert_eq!(claude.told("pull_request", &json!({})).await, words);
+            let sent = json!({"pull_request": id(&no_id()), "step": 1, "text": "It.",
+                "annotations": []});
+            assert_eq!(claude.told("set_narration", &sent).await, words);
+            // Nobody sent a step of an explanation.
+            let refused = json!({"reason": reason, "words": "", "entry": {"step": 1}});
+            let told = security::told_by(&refused, "set_narration", &sent).await;
+            assert_eq!(told, no_answer("set_narration"));
         }
     });
 }

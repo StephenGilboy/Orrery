@@ -104,7 +104,17 @@ pub(crate) fn can_refuse(message: &Message, refusal: &Refusal) -> bool {
         | Reason::RouteThroughItself
         | Reason::NotNamedBefore
         | Reason::TooManyExplanations => wrong(message, refusal.reason, refusal.entry).is_some(),
-        _ => true,
+        Reason::NarrationEmpty | Reason::NarrationTooLong => {
+            matches!(message, Message::SetNarration { .. }) && refusal.entry.is_none()
+        }
+        Reason::UnknownStep => {
+            matches!(
+                message,
+                Message::Step { .. } | Message::SetNarration { .. } | Message::MoveMarker { .. }
+            ) && refusal.entry.is_none()
+        }
+        // None of these is about a part of an explanation.
+        _ => refusal.entry.is_none(),
     }
 }
 
