@@ -3,6 +3,7 @@
 //! It puts the answers of git, the Indexers, the store and the Core in order, and decides nothing.
 
 mod error;
+mod origins;
 mod run;
 mod slots;
 mod summary;
@@ -24,11 +25,13 @@ use store::cache::{Cache, CacheError};
 use crate::snapshot::{
     FileCount, Limits, ReadSnapshot, SnapshotError, read_snapshot, read_snapshot_with,
 };
+use origins::{Unread, origins};
 use slots::with_slots;
 
 pub(crate) use run::ms;
 
 pub use error::OpenError;
+pub use origins::{CameFrom, OriginKind, Origins};
 pub use run::{CoreRun, GitRun, IndexRun, OpenRun};
 pub use slots::OpenWarning;
 pub use summary::{Summary, Totals};
@@ -44,6 +47,8 @@ pub struct OpenedPullRequest {
     pub world: Arc<World>,
     /// What it touched, Package by Package. Shared likewise.
     pub touched: Arc<Touched>,
+    /// Which Function of the base each new one came from. Shared likewise.
+    pub origins: Arc<Origins>,
     /// The Commit it starts from. A changed File whose Functions one of the two Commits lacks has
     /// none in either, because its Steps and the map were made without them.
     pub base: Snapshot,
@@ -140,6 +145,15 @@ fn open(
             Err(other) => return Err(OpenError::Steps(other)),
         };
         let touched = touched(&base, &new, &diff, &steps)?;
+        let (origins, unread) = origins(&base, &new, &steps, |blob| repository.blob(blob));
+        for Unread { path, reason } in unread {
+            // Both are quoted, so that a path with a line break in it stays on the one line.
+            let path = path.as_str();
+            log::warn!(
+                commit:% = head, path:?, reason:?;
+                "where the new Functions of a File came from isn't known"
+            );
+        }
         let opened = Opened {
             base: &base,
             head: &new,
@@ -156,10 +170,11 @@ fn open(
             steps,
             Arc::new(world),
             Arc::new(touched),
+            Arc::new(origins),
             warnings,
         ))
     })?;
-    let (summary, base, new, read_in_part, steps, world, touched, warnings) = made;
+    let (summary, base, new, read_in_part, steps, world, touched, origins, warnings) = made;
     let core = CoreRun {
         duration,
         steps: steps.as_slice().len(),
@@ -180,6 +195,7 @@ fn open(
         steps,
         world,
         touched,
+        origins,
         base,
         head: new,
         read_in_part,

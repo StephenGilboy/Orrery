@@ -11,8 +11,8 @@ pub struct OpenRun {
     pub git: GitRun,
     /// Reading the two Snapshots.
     pub index: IndexRun,
-    /// Making the summary, the Steps, the list of what was touched and the World, and reading and
-    /// storing the slots.
+    /// Making the summary, the Steps, the list of what was touched, the origins and the World, and
+    /// reading and storing the slots.
     pub core: CoreRun,
 }
 
