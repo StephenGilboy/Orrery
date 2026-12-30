@@ -199,3 +199,25 @@ fn claude_can_say_it_for_a_step_with_several_calls() {
     assert_eq!(told(step, Side::Head, None), None);
     assert_eq!(told(step, Side::Head, Some(&said)), claude("first"));
 }
+
+/// Orrery says nothing of what the condition calls, and what is in the ways has steps of its own.
+#[test]
+fn claude_can_say_it_for_a_decision_and_for_a_loop() {
+    let yes = Way {
+        answer: text("yes"),
+        leaves: None,
+        steps: vec![],
+    };
+    for (symbol, ways) in [
+        (Symbol::Diamond, vec![yes]),
+        (Symbol::Hexagon(Each::Loop), vec![]),
+    ] {
+        let mut one = calling(1, "f", None);
+        (one.symbol, one.ways) = (symbol, ways);
+        let list = compare(Sides::Head(inside(vec![one])));
+        let function = claims();
+        let said = naming(&[(1, "f", Some("first"))], &only_head(&function, &list));
+        let step = &list.steps[0];
+        assert_eq!(told(step, Side::Head, Some(&said)), claude("first"));
+    }
+}

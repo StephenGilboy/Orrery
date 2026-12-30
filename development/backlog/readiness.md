@@ -114,7 +114,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 28 | SVC-0015 A moved Function is opened beside where it came from, and named so | CORE-0020, SVC-0014, APP-0031 and PLAT-0010 merged | yes |
 | 29 | SVC-0016 The steps of a Function and their explanation, over the socket | STO-0006, SVC-0012 and SVC-0015 merged | yes |
 | 30 | IDX-0010 Where more calls lead | IDX-0008 and APP-0035 merged | yes |
-| 30 | SVC-0018 An explanation and the open map, for the window | SVC-0016 merged | no |
+| 30 | SVC-0018 An explanation and the open map, for the window | SVC-0016 merged | yes |
 | 31 | APP-0022 The code of a Function that a step calls | APP-0036 merged | no |
 | 31 | APP-0036 Claude's words at each step, and how a call gets here | APP-0035, SVC-0016 and SVC-0018 merged | no |
 | 31 | APP-0038 Where each call of a step leads | IDX-0010 and APP-0036 merged | no |

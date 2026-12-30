@@ -3,6 +3,7 @@ id: SVC-0018
 context: service
 epic: SVC
 title: An explanation and the open map, for the window
+status: done
 type: security
 wave: 30
 branch: story/SVC-0018-an-explanation-for-the-window

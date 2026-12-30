@@ -362,3 +362,78 @@ fn last() {}
     assert_eq!(inner, [claude("other"), last]);
     assert_eq!([of(decision), of(behind)], [None, claude("into")]);
 }
+
+/// A call of the Function that the step is in, once as Orrery sees it and once as only Claude does.
+#[test]
+fn a_function_can_call_itself_by_either_word() {
+    let text = "fn f(b: u8) {\n    f(b);\n    b.f();\n}\n";
+    let (fixture, ends) = change(&[], &[("a.rs", text)]);
+    let world = World::at(&fixture, &ends.head);
+    world.say(
+        "a.rs",
+        "f",
+        lines_of(vec![line(2, "f", "Again.", Some(draft("a.rs", "f")))]),
+    );
+    let by = |by| row("f", Some(("a.rs", "f", by)));
+    let expected = [by(ToldBy::Orrery), by(ToldBy::Narrator)];
+    assert_eq!(calls(&world.answer("a.rs", "f"), Side::Head), expected);
+}
+
+/// So the service doesn't have to keep it, and nothing that a program asks for can push it out.
+#[test]
+fn it_is_made_again_from_the_same_steps_and_nothing_is_read() {
+    let functions: String = (0..70).map(|n| format!("fn f{n}() {{ 2 }}\n")).collect();
+    let (fixture, ends) = change(&[("a.rs", "fn f0() { 1 }\n")], &[("a.rs", &functions)]);
+    let opener = Says::default();
+    let given = opener.given.clone();
+    let world = World::with(&fixture, &ends.head, opener);
+    let old = world.answer("a.rs", "f0");
+    let state = || world.service.pull_request().unwrap();
+    assert!(old.said.is_as_in(&state()));
+    world.say("a.rs", "f0", lines_of(vec![line(1, "f0", "It.", None)]));
+    // More than are kept.
+    for number in 1..70 {
+        world.answer("a.rs", &format!("f{number}"));
+    }
+    let read = given.lock().unwrap().len();
+    let now = state();
+    assert!(!old.said.is_as_in(&now));
+    let new = old.said.again(&now).unwrap();
+    assert_eq!(said(&new), [(1, "It.".to_owned())]);
+    assert!(new.is_as_in(&now));
+    // The old one is as it was, and a copy of the state is the same.
+    assert_eq!(old.said.explanation(), &Explaining::Missing);
+    assert!(new.is_as_in(&now.clone()));
+    assert_eq!(given.lock().unwrap().len(), read);
+    // What is said of another Function makes nothing old.
+    world.say("a.rs", "f1", lines_of(vec![line(1, "f1", "Else.", None)]));
+    assert!(new.is_as_in(&state()));
+}
+
+/// The old Function and the names are the same as with the steps.
+#[test]
+fn made_again_it_says_the_same_of_each_call() {
+    let (base, head) = (code("old", ""), code("new", "    j();\n"));
+    let (fixture, ends) = change(&[("a.rs", &base)], &[("b.rs", &head)]);
+    let world = World::at(&fixture, &ends.head);
+    let before = world.answer("b.rs", "new");
+    let calls_last = Some(draft("b.rs", "last"));
+    let lines = vec![line(2, "a", "Starts.", calls_last)];
+    world.say("b.rs", "new", lines_of(lines));
+    let state = world.service.pull_request().unwrap();
+    let again = InsideAnswer {
+        said: Arc::new(before.said.again(&state).unwrap()),
+        ..before.clone()
+    };
+    let after = world.answer("b.rs", "new");
+    for side in [Side::Base, Side::Head] {
+        assert_eq!(calls(&again, side), calls(&after, side));
+    }
+    assert_ne!(calls(&again, Side::Head), calls(&before, Side::Head));
+    assert_eq!(again.said, after.said);
+    // Of another Pull request it says nothing.
+    let other = change(&[], &[("b.rs", &head)]);
+    let other = World::at(&other.0, &other.1.head);
+    let state = other.service.pull_request().unwrap();
+    assert_eq!(before.said.again(&state), None);
+}

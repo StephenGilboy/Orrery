@@ -12,7 +12,7 @@ use core_rules::model::{
 use core_rules::walk::AnnotationDraft;
 use egui::Rect;
 use egui::accesskit::Role;
-use service::api::inside::{ComparedWith, InsideInPlace, OpenedFunction};
+use service::api::inside::{ComparedWith, InsideInPlace, OpenedFunction, SaidOfFunction};
 use service::api::queries::{FunctionSource, Side};
 use service::api::{Command, PullRequestState, StepNumber};
 use service::open::{CameFrom, OpenedPullRequest, OriginKind};
@@ -225,7 +225,13 @@ pub fn there_beside(
     window.serve_diff();
     window.open_map(name);
     window.asked();
-    let read = ReadInside::of(function_id(name), Arc::new(opened));
+    let opened = Arc::new(opened);
+    let named = FunctionId {
+        path: RepoPath::new(CALLS).unwrap(),
+        name: QualifiedName::new(name).unwrap(),
+    };
+    let said = SaidOfFunction::of(Sides::Head(named), opened.clone(), None, state);
+    let read = ReadInside::of(function_id(name), opened).with_said(Arc::new(said));
     let read = match code(&of) {
         Some(code) => read.with_sources(&of, code),
         None => read,
@@ -234,7 +240,7 @@ pub fn there_beside(
     (window, of)
 }
 
-fn followed() -> (Window, PullRequestId) {
+pub fn followed() -> (Window, PullRequestId) {
     let (mut window, of) = there();
     window.walks(FOLLOW);
     assert!(window.is_followed());

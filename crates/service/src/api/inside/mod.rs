@@ -132,8 +132,8 @@ impl Service {
         let in_commits = function_in_commits(function, base, head, steps).ok_or_else(unknown)?;
         let said = SaidOfFunction::of(
             in_commits.map(|function| function.id.clone()),
-            &known.function,
-            known.compared_with.as_deref(),
+            known.function.clone(),
+            known.compared_with.clone(),
             &self.newest(&open),
         );
         Ok(InsideAnswer {
