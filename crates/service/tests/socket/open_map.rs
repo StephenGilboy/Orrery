@@ -62,6 +62,19 @@ fn it_is_the_one_that_was_opened_last_with_its_path_and_its_name() {
     assert_eq!(world.told.load(Ordering::SeqCst), told);
 }
 
+/// After a start you are at no map, whatever was open when Orrery ended.
+#[test]
+fn it_is_not_kept_for_the_next_start() {
+    let world = of("fn f() {}\n");
+    world.open_map("a.rs", "f");
+    let service = Service::new(DataFolder::at(&world.folder.0).unwrap(), || ());
+    service.open_repository(world.repository.folder()).unwrap();
+    service.open_pull_request(&world.id.head).unwrap();
+    let refused = Reply::Refused(Refusal::new(Reason::NoOpenMap, NONE_OPEN));
+    assert_eq!(reply_to(&service, &bytes(&open_one())), refused);
+    world.assert_map_is_of("a.rs", "f");
+}
+
 /// The name on the map isn't always the one that an explanation goes by.
 #[test]
 fn a_function_that_is_gone_or_was_renamed_or_moved_has_the_path_and_name_to_ask_for() {

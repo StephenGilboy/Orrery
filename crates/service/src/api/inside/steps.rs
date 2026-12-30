@@ -474,6 +474,25 @@ mod tests {
         });
     }
 
+    /// The window tells it in a frame, so it isn't behind who copies or swaps what is open either.
+    #[test]
+    fn a_map_is_told_while_somebody_holds_what_is_open() {
+        let world = World::new();
+        let service = &world.service;
+        let id = service.pull_request().unwrap().id().clone();
+        thread::scope(|scope| {
+            // In here, so that whoever waits goes on if this fails.
+            let _shown = service.shown();
+            let (done, is_done) = channel();
+            scope.spawn(move || {
+                service.show_map(Some((&id, &on_map("free"))));
+                done.send(()).unwrap();
+            });
+            is_done.recv_timeout(LONG / 6).unwrap();
+        });
+        assert!(service.steps_of_open_map().is_ok());
+    }
+
     /// Asked for as the open one it goes through the same gate, and is read once.
     #[test]
     fn the_open_map_is_read_behind_the_others() {
