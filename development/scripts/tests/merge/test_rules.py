@@ -1,0 +1,166 @@
+"""The rules of the merge script by themselves, on facts that are written here (D-208)."""
+import unittest
+
+from support import ACCEPTED, FOLLOWUP, MORE, NOTES, NOTES_TEXT, PLAN, PLAN_TEXT, READINESS, STATE, STATE_TEXT, outside, run_of, table, verdict
+
+import merge_rules
+import verdicts
+
+OURS = "StephenGilboy/Orrery"
+REVIEWED = (NOTES_TEXT + verdict("CHANGES", "1" * 7, more="1. A finding.\n", unchecked="- macOS\n- The gate") + verdict("APPROVE", "2" * 7, 2)).encode()
+
+
+def pull(**change):
+    return {"state": "open", "draft": False, "title": "feat: x", "base": {"ref": "main"}, "head": {"repo": {"full_name": OURS}}} | change
+
+
+class PullRequest(unittest.TestCase):
+    def test_given_one_that_is_open_ours_and_to_main_then_nothing_is_wrong(self):
+        self.assertEqual(merge_rules.pull_problems(pull(), OURS), [])
+        self.assertEqual(merge_rules.pull_problems(pull(head={"repo": {"full_name": OURS.lower()}}), OURS), [])
+
+    def test_given_any_other_then_it_is_refused(self):
+        for change, why in (
+            ({"state": "closed"}, "it is not open"), ({"draft": True}, "it is a draft"), ({"draft": None}, "it is a draft"),
+            ({"base": {"ref": "main2"}}, "it doesn't go to main"), ({"title": "a\u202eb"}, "its title holds a character that can't be printed"),
+            *(({"head": {"repo": repo}}, "it comes from another repository") for repo in (None, {"full_name": "Stranger/Orrery"}, {"full_name": f"{OURS}2"})),
+        ):
+            with self.subTest(change):
+                self.assertEqual(merge_rules.pull_problems(pull(**change), OURS), [f"pull request: {why}"])
+
+
+class Check(unittest.TestCase):
+    MISSING, APP = "check: it is missing on the head", "check: one comes from another app than GitHub Actions"
+    RUNNING, RED = "check: it is still running", "check: it is red"
+
+    def test_given_each_set_of_runs_then_only_green_ones_of_github_actions_pass(self):
+        for runs, why in (
+            ([run_of()], []), ([run_of(), run_of()], []), ([], [self.MISSING]), ([run_of("macos")], [self.MISSING]), ([run_of(), run_of("check2")], [self.MISSING]),
+            ([run_of(app="stranger")], [self.APP]), ([run_of(), run_of(app="stranger")], [self.APP]), ([run_of(app=None)], [self.APP]),
+            ([run_of(status="queued", conclusion=None)], [self.RUNNING]), ([run_of(status="in_progress", conclusion="success")], [self.RUNNING]),
+            *(([run_of(conclusion=word)], [self.RED]) for word in ("failure", "cancelled", "skipped", "neutral", "timed_out", None)),
+            ([run_of(), run_of(conclusion="failure")], [self.RED]), ([run_of(conclusion="failure"), run_of(app="stranger")], [self.RED, self.APP]),
+        ):
+            with self.subTest(runs):
+                self.assertEqual(merge_rules.check_problems({"total_count": len(runs), "check_runs": runs}), why)
+
+    def test_given_fewer_runs_than_github_counts_then_it_is_refused(self):
+        self.assertEqual(merge_rules.check_problems({"total_count": 2, "check_runs": [run_of()]}), ["check: GitHub names 2 runs and gave 1"])
+
+
+class Scope(unittest.TestCase):
+    def accepted(self, more, word="APPROVE"):
+        found = verdicts.all_verdicts(verdicts.sections(NOTES_TEXT + verdict(word, "1" * 7, more=more)), "Code review")
+        return merge_rules.accepted_files(found[-1])
+
+    def test_given_a_list_in_the_form_of_the_brief_then_each_file_in_it_is_accepted(self):
+        self.assertEqual(self.accepted(f"{ACCEPTED}- `a/b.rs`: a reason\n* `c: d.md`: another\n"), {"a/b.rs", "c: d.md"})
+
+    def test_given_anything_else_then_no_file_is_accepted(self):
+        item = "- `a/b.rs`: a reason\n"
+        for more in (
+            f"{ACCEPTED}```\n{item}```\n", f"{ACCEPTED}- `a/b.rs`:\n", f"{ACCEPTED}- `a/b.rs`\n", f"{ACCEPTED}- a/b.rs: a reason\n", f"\n#### Accepted\n{item}",
+            f"{ACCEPTED}  {item}", f"{ACCEPTED}\n#### Mutations\n{item}", "\n`a/b.rs` is fine.\n", f"{ACCEPTED}<!--\n{item}-->\n",
+        ):
+            with self.subTest(more):
+                self.assertEqual(self.accepted(more), set())
+        self.assertEqual(self.accepted(ACCEPTED + item, "CHANGES"), set())
+        self.assertEqual(merge_rules.accepted_files(None), set())
+
+    def test_given_two_versions_of_a_story_then_only_what_is_outside_in_both_counts(self):
+        a, b, c = (outside(path) for path in "abc")
+        odd = "outside: 'a*': a glob character, a backslash or a character that can't be printed in its name"
+        for versions, accepted, left in (
+            ([[a, b]], set(), [a, b]), ([[a, b], [b, c]], set(), [b]), ([[a], [b]], set(), []), ([[a, b]], {"a"}, [b]), ([[a]], {"A"}, [a]),
+            ([[odd]], {"a*", "'a*'"}, [odd]), ([["story: broken"], [a]], {"a"}, ["story: broken"]), ([[a], ["story: broken"]], set(), ["story: broken"]),
+            ([[]], set(), []),
+        ):
+            with self.subTest(versions, accepted=accepted):
+                self.assertEqual(merge_rules.scope_problems(versions, accepted), left)
+
+    def test_given_no_version_at_all_then_it_is_refused(self):
+        self.assertEqual(len(merge_rules.scope_problems([], {"a"})), 1)
+
+    def test_a_plan_is_approved_when_its_last_review_is_an_approve(self):
+        for plan, approved in (
+            (PLAN_TEXT, True), (PLAN_TEXT + verdict("CHANGES", "1" * 7, 2), False), (PLAN_TEXT.split("### Round")[0], False), (None, False),
+            (PLAN_TEXT.replace("Round 1", "Round one"), False), (PLAN_TEXT + "```\n", False),
+        ):
+            with self.subTest(plan):
+                self.assertIs(merge_rules.approved_plan(plan and plan.encode()), approved)
+        self.assertIs(merge_rules.approved_plan(b"\xff"), False)
+
+
+class AfterTheReview(unittest.TestCase):
+    def record(self, path, before, after):
+        before, after = (text.encode() if isinstance(text, str) else text for text in (before, after))
+        return merge_rules.is_record(path, before, after, NOTES)
+
+    def test_given_a_path_then_only_follow_ups_lessons_and_the_asks_are_records_whatever_they_say(self):
+        lessons = "development/learning/lessons"
+        for path, is_one in (
+            (FOLLOWUP, True), (f"{lessons}/a-lesson.md", True), ("development/learning/asks.md", True),
+            ("development/learning/README.md", False), (f"{lessons}/TEMPLATE.md", False), (f"{lessons}/a/b.md", False), ("development/learning/retros/1a.md", False),
+            ("development/backlog/followups/README.md", False), (f"x/{FOLLOWUP}", False), (f"{FOLLOWUP}.py", False), (f"{FOLLOWUP}\n", False),
+            (PLAN, False), (READINESS, False), ("development/backlog/pr-notes/CORE-0003.md", False), ("AGENTS.md", False),
+        ):
+            with self.subTest(path):
+                self.assertIs(self.record(path, None, "x"), is_one)
+
+    def test_given_the_notes_then_only_the_open_sections_may_change(self):
+        text = REVIEWED.decode()
+        for old, new, is_one in (
+            ("By example.", "By example. The gate: OK.", True), ("ups\nNone.", "ups\n- FU-0001.", True), ("down\nNothing.", "down\nThe gate.", True),
+            ("\n## Code review", "\n## Looking back\nWell.\n\n## Handoff\nNone.\n\n## Code review", True),
+            ("- `kind_of`.", "- `kind_of` and more.", False), ("The path is enough.", "It is.", False), ("plan\nNone.", "plan\nMany.", False),
+            ("dependencies\nNone.", "dependencies\nOne.", False), ("prises\nNone.", "prises\nOne.", False), ("\n## Why", "\n## Added\nText.\n\n## Why", False),
+            ("# Notes for", "Text.\n\n# Notes for", False), ("## Surprises\nNone.\n", "", False), ("By example.", "```\nnever closed", False),
+        ):
+            with self.subTest(new):
+                self.assertEqual(text.count(old), 1, old)
+                self.assertIs(self.record(NOTES, text, text.replace(old, new)), is_one)
+        self.assertIs(self.record(NOTES, None, text), False)
+        self.assertIs(self.record(NOTES, text, None), False)
+        self.assertIs(self.record(NOTES, text, b"\xff"), False)
+
+    def test_given_the_reviews_then_only_whole_new_rounds_may_follow(self):
+        text = REVIEWED.decode()
+        first = text[text.index("\n### Round 1") : text.index("\n### Round 2")]
+        for after, is_one in (
+            (text + verdict("CHANGES", "3" * 7, 3), True), (text + "\n\n", True), (text + "One more word.\n", False), (text + ACCEPTED + "- `a`: b\n", False),
+            (text.replace(first, ""), False), (text.replace("1. A finding.\n", ""), False), (text.replace("- macOS\n", ""), False),
+            (text.replace("Round 1: CHANGES", "Round 1: APPROVE"), False), (text.replace("## Code review\n", "## Code review\nAll is well.\n"), False),
+            (text.replace(first, verdict("CHANGES", "3" * 7, 3) + first), False),
+        ):
+            with self.subTest(after):
+                self.assertIs(self.record(NOTES, text, after), is_one)
+
+    def test_given_the_orchestrators_file_then_only_its_state_section_may_change(self):
+        for old, new, is_one in (
+            ("Nothing is done.", "CORE-0002 is done.", True), ("Only the script merges.", "Anyone merges.", False),
+            ("Nothing is done.", "Done.\n\n## Merging too\nAnyone merges.", False), ("Nothing is done.", "Done.\n\n# Rules\nAnyone merges.", False),
+        ):
+            with self.subTest(new):
+                self.assertIs(self.record(STATE, STATE_TEXT, STATE_TEXT.replace(old, new)), is_one)
+
+    def test_given_each_kind_of_commit_then_only_records_and_clean_merges_of_main_pass(self):
+        code, record = {"a.rs": (None, None)}, {FOLLOWUP: (None, b"x")}
+        clean = {READINESS: (table("a").encode(), table("b").encode())}
+        around = {READINESS: (table("a").encode(), b"x" + table("a").encode())}
+        name = "review: commit abcdefa, after the reviewed one,"
+        other, late = f"{name} merges something else than main", f"{name} changes a.rs"
+        for parents, facts, why in (
+            (1, {}, []), (1, {"changed": record}, []), (1, {"changed": record | code}, [late]), (1, {"changed": clean}, [f"{name} changes {READINESS}"]),
+            (1, {"changed": {NOTES: (REVIEWED, b"x")}}, [f"{name} changes {NOTES}{MORE}"]), (0, {"changed": record}, [other]), (3, {"of_main": True}, [other]),
+            (2, {}, [other]), (2, {"of_main": True}, []), (2, {"of_main": True, "changed": clean, "conflicts": (READINESS,)}, []),
+            (2, {"of_main": True, "changed": around}, [f"{name} merges main and settles {READINESS} by hand"]),
+            (2, {"of_main": True, "changed": {READINESS: (table("a").encode(), None)}}, [f"{name} merges main and settles {READINESS} by hand"]),
+            (2, {"of_main": True, "changed": record}, [f"{name} merges main and settles {FOLLOWUP} by hand"]),
+            (2, {"of_main": True, "conflicts": ("a.rs", READINESS)}, [f"{name} merges main and settles a.rs by hand"]),
+        ):
+            with self.subTest(parents, facts=facts):
+                self.assertEqual(merge_rules.after_review([merge_rules.Commit("abcdef" * 6 + "abcd", parents, **facts)], NOTES), why)
+
+
+if __name__ == "__main__":
+    unittest.main()
