@@ -1,16 +1,23 @@
 //! What Claude writes about the steps of a Function (D-185, D-201): CORE-0022.
 #![cfg(test)]
 
+#[path = "explanations/calls.rs"]
+mod calls;
 mod insides;
+#[path = "explanations/route.rs"]
+mod route;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use core_rules::inside::{
-    CodeText, ComparedInside, Each, InnerStep, Input, InputNumber, Inside, InsideParts, Leaves,
-    Sides, Symbol, Way, compare,
+    Call, Called, CodeText, Column, ComparedInside, Each, InnerStep, Input, InputNumber, Inside,
+    InsideParts, Leaves, Place, Sides, Symbol, Way, compare,
 };
-use core_rules::model::{FunctionId, QualifiedName, RepoPath, Side};
+use core_rules::model::{FunctionId, LineNumber, QualifiedName, RepoPath, Side};
 use core_rules::walk::{
-    EntryError, Explained, ExplanationDraft, ExplanationError, ExplanationText,
-    FunctionExplanation, InputDraft, StepDraft, name_to_repeat,
+    EntryError, Explained, ExplanationDraft, ExplanationError, ExplanationText, FunctionDraft,
+    FunctionExplanation, Functions, InputDraft, RouteError, StepDraft, name_to_repeat,
 };
 use insides::{
     CLAIMS_FOR_ROUTED, FIRST, any_inside, any_leaves, claims_for_routed, from_step,
@@ -86,6 +93,7 @@ fn line_for(number: u32, name: &str) -> StepDraft {
         line: "What it does.".to_owned(),
         ends: None,
         holds: None,
+        calls: None,
     }
 }
 
@@ -100,14 +108,14 @@ fn holds(number: u32, name: &str) -> InputDraft {
 fn of_steps(steps: Vec<StepDraft>) -> ExplanationDraft {
     ExplanationDraft {
         steps,
-        inputs: vec![],
+        ..ExplanationDraft::default()
     }
 }
 
 fn of_inputs(inputs: Vec<InputDraft>) -> ExplanationDraft {
     ExplanationDraft {
-        steps: vec![],
         inputs,
+        ..ExplanationDraft::default()
     }
 }
 
@@ -116,8 +124,70 @@ fn hand_in(
     draft: ExplanationDraft,
     inside: Inside,
 ) -> Result<FunctionExplanation, ExplanationError> {
+    hand_in_with(draft, inside, &nothing())
+}
+
+fn hand_in_with(
+    draft: ExplanationDraft,
+    inside: Inside,
+    functions: &Known,
+) -> Result<FunctionExplanation, ExplanationError> {
     let (function, inside) = (claims(), compare(Sides::Head(inside)));
-    FunctionExplanation::new(draft, "Claude", &only_head(&function, &inside))
+    FunctionExplanation::new(draft, "Claude", &only_head(&function, &inside), functions)
+}
+
+/// The Functions of a version with their texts, and the names of those whose text was asked for.
+#[derive(Default)]
+struct Known {
+    texts: BTreeMap<FunctionId, String>,
+    read: RefCell<Vec<String>>,
+}
+
+impl Known {
+    fn new(functions: &[(&FunctionDraft, &str)]) -> Self {
+        let texts = functions.iter();
+        let texts = texts.map(|(it, text)| (id(&it.path, &it.name), (*text).to_owned()));
+        Self {
+            texts: texts.collect(),
+            read: RefCell::default(),
+        }
+    }
+}
+
+impl Functions for Known {
+    type Error = ExplanationError;
+
+    fn has(&self, function: &FunctionId) -> bool {
+        self.texts.contains_key(function)
+    }
+
+    fn text(&self, function: &FunctionId) -> Result<String, ExplanationError> {
+        self.read.borrow_mut().push(function.name.to_string());
+        Ok(self.texts[function].clone())
+    }
+}
+
+/// A version without any other Function.
+fn nothing() -> Known {
+    Known::default()
+}
+
+fn at(path: &str, name: &str) -> FunctionDraft {
+    FunctionDraft {
+        path: path.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+fn of_route(route: Vec<FunctionDraft>) -> ExplanationDraft {
+    ExplanationDraft {
+        route,
+        ..ExplanationDraft::default()
+    }
+}
+
+fn wrong_place(place: usize, why: RouteError) -> ExplanationError {
+    ExplanationError::Route { place, why }
 }
 
 fn only_head<'a>(function: &'a FunctionId, inside: &'a ComparedInside) -> Explained<'a> {
@@ -152,6 +222,7 @@ fn full() -> ExplanationDraft {
             line(4),
         ],
         inputs: vec![holds(3, "now"), holds(1, "ctx")],
+        route: vec![],
     }
 }
 
@@ -194,7 +265,7 @@ mod taken {
         let inside = compare(Sides::Head(routed()));
         let function = claims();
         let of = only_head(&function, &inside);
-        let taken = FunctionExplanation::new(full(), "\u{202e}", &of).unwrap();
+        let taken = FunctionExplanation::new(full(), "\u{202e}", &of, &nothing()).unwrap();
         assert_eq!(taken.by(), None);
     }
 
@@ -248,6 +319,9 @@ mod limits {
         let nothing = Err(ExplanationError::Nothing);
         assert_eq!(hand_in(of_steps(vec![]), routed()), nothing);
         assert!(hand_in(of_inputs(vec![holds(2, "spec")]), routed()).is_ok());
+        let main = at("src/main.rs", "main");
+        let known = Known::new(&[(&main, "fn main() { claims_for_routed() }")]);
+        assert!(hand_in_with(of_route(vec![main]), routed(), &known).is_ok());
     }
 
     /// What is said of `claims_for_routed` with this text at one place, and how it is refused.
@@ -321,6 +395,7 @@ mod limits {
         let both = ExplanationDraft {
             steps: vec![line(1)],
             inputs: vec![holds(1, "ctx")],
+            route: vec![],
         };
         assert!(hand_in(both, routed()).is_ok());
     }
@@ -521,6 +596,7 @@ mod first {
         let mut draft = ExplanationDraft {
             steps: vec![line(2); 41],
             inputs: vec![holds(1, "ctx"); 21],
+            route: vec![],
         };
         let refused = |draft: &ExplanationDraft| hand_in(draft.clone(), routed()).unwrap_err();
         let (steps, inputs) = (41, 21);
@@ -530,13 +606,21 @@ mod first {
             line: line.to_owned(),
             ends: Some(ends.to_owned()),
             holds: Some(holds.to_owned()),
+            calls: Some(at("/", "")),
             ..line_for(9, "nothing")
         };
         draft.steps = vec![line(6), bad(&empty, &empty, &empty), line_for(6, &empty)];
         assert_eq!(refused(&draft), ExplanationError::TooManyInputs { inputs });
+        draft.route = vec![at("a.rs", "gone"); 9];
         draft.inputs = vec![holds(3, "now"), holds(9, ""), holds(3, "")];
         draft.inputs[1].holds.clear();
         draft.inputs[2].holds.clear();
+        let functions = 9;
+        assert_eq!(
+            refused(&draft),
+            ExplanationError::RouteTooLong { functions }
+        );
+        draft.route.truncate(1);
 
         let is = |text| EntryError::Empty { text };
         let over = |text| EntryError::TooLong {
@@ -555,6 +639,8 @@ mod first {
         draft.steps[1] = bad("a", "a", &long);
         assert_eq!(refused(&draft), wrong_step(9, over(ExplanationText::Holds)));
         draft.steps[1] = bad("a", "a", "a");
+        assert_eq!(refused(&draft), wrong_step(9, EntryError::NotAFunction));
+        draft.steps[1].calls = Some(at("a.rs", "gone"));
         assert_eq!(refused(&draft), wrong_step(9, EntryError::NoSuchNumber));
         draft.steps[1].number = 4;
         assert_eq!(refused(&draft), wrong_step(4, EntryError::AnotherName));
@@ -563,6 +649,8 @@ mod first {
         draft.steps[1].ends = None;
         assert_eq!(refused(&draft), wrong_step(4, EntryError::NothingNamed));
         draft.steps[1].holds = None;
+        assert_eq!(refused(&draft), wrong_step(4, EntryError::NoSuchFunction));
+        draft.steps[1].calls = None;
         draft.steps[2].line = empty;
         assert_eq!(refused(&draft), wrong_step(6, EntryError::Twice));
         draft.steps.pop();
@@ -580,6 +668,8 @@ mod first {
         draft.inputs[1].name = "spec".to_owned();
         assert_eq!(refused(&draft), wrong_input(3, EntryError::Twice));
         draft.inputs.pop();
+        assert_eq!(refused(&draft), wrong_place(1, RouteError::NoSuchFunction));
+        draft.route.pop();
         assert!(hand_in(draft, routed()).is_ok());
     }
 
@@ -618,6 +708,10 @@ mod first {
         with(|one, text| one.line = text);
         with(|one, text| one.ends = Some(text));
         with(|one, text| one.holds = Some(text));
+        with(|one, text| one.calls = Some(at("a.rs", &text)));
+        with(|one, text| one.calls = Some(at(&format!("/{text}"), "a")));
+        drafts.push(of_route(vec![at("a.rs", secret)]));
+        drafts.push(of_route(vec![at(&format!("../{secret}"), "a")]));
         for draft in drafts {
             let error = hand_in(draft, routed()).unwrap_err();
             assert!(!format!("{error} {error:?}").contains(secret), "{error}");
@@ -650,6 +744,18 @@ mod first {
             (
                 wrong_input(2, EntryError::AnotherName),
                 "input 2: its name is not the one that was given",
+            ),
+            (
+                ExplanationError::RouteTooLong { functions: 9 },
+                "its route has 9 Functions, and 8 is the most",
+            ),
+            (
+                wrong_step(4, EntryError::CallIsKnown),
+                "step 4: it has `calls`, and Orrery knows what it calls",
+            ),
+            (
+                wrong_place(2, RouteError::NotNamed),
+                "place 2 of the route: no Function before it in the route has its name in its text",
             ),
         ] {
             assert_eq!(error.to_string(), words);
@@ -706,7 +812,7 @@ mod version {
             let of_step = of_steps(vec![line_for(number, name)]);
             let of_input = of_inputs(vec![holds(number, name)]);
             for draft in [of_step, of_input] {
-                let taken = FunctionExplanation::new(draft, "Claude", &of);
+                let taken = FunctionExplanation::new(draft, "Claude", &of, &nothing());
                 assert_eq!(taken.is_ok(), is_there, "{number} {name}");
                 if let Ok(taken) = taken {
                     assert_eq!((taken.side(), taken.function()), (Side::Head, &new));
@@ -722,9 +828,9 @@ mod version {
             function: Sides::Base(&function),
             inside: &inside,
         };
-        let taken = FunctionExplanation::new(full(), "Claude", &of).unwrap();
+        let taken = FunctionExplanation::new(full(), "Claude", &of, &nothing()).unwrap();
         assert_eq!((taken.side(), taken.function()), (Side::Base, &function));
-        assert!(taken.fits(&of));
+        assert!(taken.fits(&of, &nothing()));
     }
 
     #[test]
@@ -755,11 +861,11 @@ mod version {
         };
         let mut one = line_for(1, "f");
         one.ends = Some("It is over.".to_owned());
-        let taken = FunctionExplanation::new(of_steps(vec![one]), "Claude", &of);
+        let taken = FunctionExplanation::new(of_steps(vec![one]), "Claude", &of, &nothing());
         assert_eq!(taken, Err(wrong_step(1, EntryError::NothingEnds)));
         let mut two = line_for(2, "g");
         two.holds = Some("What it is.".to_owned());
-        let taken = FunctionExplanation::new(of_steps(vec![two]), "Claude", &of);
+        let taken = FunctionExplanation::new(of_steps(vec![two]), "Claude", &of, &nothing());
         assert_eq!(taken, Err(wrong_step(2, EntryError::NothingNamed)));
     }
 
@@ -796,7 +902,7 @@ mod version {
             };
             let mut draft = line_for(1, "f");
             draft.ends = Some("It is over.".to_owned());
-            let said = FunctionExplanation::new(of_steps(vec![draft]), "Claude", &of);
+            let said = FunctionExplanation::new(of_steps(vec![draft]), "Claude", &of, &nothing());
             assert_eq!(said.map(|_| ()), taken.map_err(|why| wrong_step(1, why)));
         }
     }
@@ -812,7 +918,7 @@ mod version {
             },
             inside: &inside,
         };
-        let taken = FunctionExplanation::new(of_steps(vec![line(1)]), "Claude", &of);
+        let taken = FunctionExplanation::new(of_steps(vec![line(1)]), "Claude", &of, &nothing());
         assert_eq!(taken, Err(wrong_step(1, EntryError::NoSuchNumber)));
         assert_eq!(of.inputs().count(), 0);
     }
@@ -824,7 +930,10 @@ mod read_again {
     fn fits(taken: &FunctionExplanation, inside: InsideParts) -> bool {
         let count = CLAIMS_FOR_ROUTED.lines().count() as u32;
         let inside = Inside::new(lines(FIRST, FIRST + count - 1), inside).unwrap();
-        taken.fits(&only_head(&claims(), &compare(Sides::Head(inside))))
+        taken.fits(
+            &only_head(&claims(), &compare(Sides::Head(inside))),
+            &nothing(),
+        )
     }
 
     #[test]
@@ -885,15 +994,15 @@ mod read_again {
             id("src/calls.rs", "claims"),
             id("src/other.rs", "claims_for_routed"),
         ] {
-            assert!(!taken.fits(&only_head(&other, &head)));
+            assert!(!taken.fits(&only_head(&other, &head), &nothing()));
         }
         let base = compare(Sides::Base(routed()));
         let of_base = Explained {
             function: Sides::Base(&own),
             inside: &base,
         };
-        assert!(!taken.fits(&of_base));
-        let old = FunctionExplanation::new(full(), "Claude", &of_base).unwrap();
+        assert!(!taken.fits(&of_base, &nothing()));
+        let old = FunctionExplanation::new(full(), "Claude", &of_base, &nothing()).unwrap();
         let both = compare(Sides::Both {
             base: routed(),
             head: routed(),
@@ -905,13 +1014,13 @@ mod read_again {
             },
             inside: &both,
         };
-        assert!(taken.fits(&of_both));
-        assert!(!old.fits(&of_both));
+        assert!(taken.fits(&of_both, &nothing()));
+        assert!(!old.fits(&of_both, &nothing()));
         let in_part = Explained {
             inside: &base,
             ..of_both
         };
-        assert!(!taken.fits(&in_part));
+        assert!(!taken.fits(&in_part, &nothing()));
     }
 }
 
@@ -922,12 +1031,23 @@ mod json {
 
     const STORED: &str = concat!(
         r#"{"function":{"path":"src/calls.rs","name":"claims_for_routed"},"side":"head","steps":["#,
-        r#"{"number":1,"name":"!ctx.token_scopes.allows(required)","line":"Is the permission missing?","ends":"The call is refused.","holds":null},"#,
-        r#"{"number":5,"name":"checked_add · and_then","line":"Adds a short lifetime.","ends":null,"holds":"when the pass runs out"},"#,
-        r#"{"number":4,"name":"scope.motif() == audience","line":"What it does.","ends":null,"holds":null}],"#,
+        r#"{"number":1,"name":"!ctx.token_scopes.allows(required)","line":"Is the permission missing?","ends":"The call is refused.","holds":null,"calls":null},"#,
+        r#"{"number":5,"name":"checked_add · and_then","line":"Adds a short lifetime.","ends":null,"holds":"when the pass runs out","calls":{"path":"src/time.rs","name":"later"}},"#,
+        r#"{"number":4,"name":"scope.motif() == audience","line":"What it does.","ends":null,"holds":null,"calls":null}],"#,
         r#""inputs":[{"number":3,"name":"now","holds":"What it is."},{"number":1,"name":"ctx","holds":"What it is."}],"#,
+        r#""route":[{"path":"src/main.rs","name":"main"},{"path":"src/calls.rs","name":"serve"}],"#,
         r#""by":"Claude","generated":true}"#,
     );
+
+    /// The Functions that the stored one names.
+    fn known() -> Known {
+        let serving = "fn serve() { claims_for_routed() }";
+        Known::new(&[
+            (&at("src/time.rs", "later"), ""),
+            (&at("src/main.rs", "main"), "fn main() { serve() }"),
+            (&at("src/calls.rs", "serve"), serving),
+        ])
+    }
 
     fn stored() -> Value {
         from_str(STORED).unwrap()
@@ -939,7 +1059,10 @@ mod json {
 
     #[test]
     fn the_stored_text_never_changes() {
-        let taken = hand_in(full(), routed()).unwrap();
+        let mut draft = full();
+        draft.steps[1].calls = Some(at("src/time.rs", "later"));
+        draft.route = vec![at("src/main.rs", "main"), at("src/calls.rs", "serve")];
+        let taken = hand_in_with(draft, routed(), &known()).unwrap();
         assert_eq!(to_string(&taken).unwrap(), STORED);
         assert_eq!(from_str::<FunctionExplanation>(STORED).unwrap(), taken);
     }
@@ -951,15 +1074,16 @@ mod json {
             function: Sides::Base(&function),
             inside: &inside,
         };
-        let taken = |draft| FunctionExplanation::new(draft, "", &of).unwrap();
+        let taken = |draft| FunctionExplanation::new(draft, "", &of, &nothing()).unwrap();
         let only_steps = json!({
             "function": {"path": "src/calls.rs", "name": "claims_for_routed"},
             "side": "base",
             "steps": [{
                 "number": 2, "name": "missing_scope", "line": "What it does.",
-                "ends": null, "holds": null,
+                "ends": null, "holds": null, "calls": null,
             }],
             "inputs": [],
+            "route": [],
             "by": null,
             "generated": true,
         });
@@ -977,11 +1101,24 @@ mod json {
         for (within, fields) in [
             (
                 "",
-                &["function", "side", "steps", "inputs", "by", "generated"][..],
+                &[
+                    "function",
+                    "side",
+                    "steps",
+                    "inputs",
+                    "route",
+                    "by",
+                    "generated",
+                ][..],
             ),
             ("/function", &["path", "name"]),
-            ("/steps/1", &["number", "name", "line", "ends", "holds"]),
+            (
+                "/steps/1",
+                &["number", "name", "line", "ends", "holds", "calls"],
+            ),
+            ("/steps/1/calls", &["path", "name"]),
             ("/inputs/1", &["number", "name", "holds"]),
+            ("/route/1", &["path", "name"]),
         ] {
             let count = stored().pointer(within).unwrap().as_object().unwrap().len();
             assert_eq!(count, fields.len());
@@ -992,7 +1129,7 @@ mod json {
                 assert!(read(value).is_err(), "{within} {field}");
             }
         }
-        for list in ["steps", "inputs"] {
+        for list in ["steps", "inputs", "route"] {
             let mut value = stored();
             value[list] = Value::Null;
             assert!(read(value).is_err(), "{list}");
@@ -1003,6 +1140,8 @@ mod json {
     fn a_rule_that_needs_no_version_holds_for_what_is_read() {
         let long = |count| Value::from("a".repeat(count));
         let same = stored()["steps"][0].clone();
+        let main = stored()["route"][0].clone();
+        let own = stored()["function"].clone();
         let cases = [
             ("/generated", json!(false), "generated"),
             ("/by", json!("a\u{202e}"), "name of a Narrator"),
@@ -1021,6 +1160,16 @@ mod json {
             ("/inputs/1/number", json!(3), "input 3: it is there twice"),
             ("/inputs/1/number", json!(0), "input 0: there is no such"),
             ("/inputs/0/holds", json!(""), "input 3: `holds` is empty"),
+            ("/steps/1/calls/path", json!("a//b"), "step 5: what `calls`"),
+            ("/steps/1/calls/name", json!(""), "step 5: what `calls`"),
+            (
+                "/route/1/path",
+                json!("/a"),
+                "place 2 of the route: it can't",
+            ),
+            ("/route/0/name", json!(""), "place 1 of the route: it can't"),
+            ("/route/1", main, "place 2 of the route: it is in"),
+            ("/route/1", own, "place 2 of the route: it is the"),
         ];
         for (at, wrong, words) in cases {
             let mut value = stored();
@@ -1032,11 +1181,13 @@ mod json {
         value["steps"] = json!([]);
         assert!(read(value.clone()).is_ok());
         value["inputs"] = json!([]);
+        assert!(read(value.clone()).is_ok());
+        value["route"] = json!([]);
         let error = read(value).unwrap_err().to_string();
         assert!(error.contains("there is nothing in it"), "{error}");
 
         let mut many = stored();
-        let entry = |number, text: &str| json!({"number": number, "name": "a", text: "a", "ends": null, "holds": "a"});
+        let entry = |number, text: &str| json!({"number": number, "name": "a", text: "a", "ends": null, "holds": "a", "calls": null});
         many["steps"] = (1..=41).map(|number| entry(number, "line")).collect();
         let error = read(many.clone()).unwrap_err().to_string();
         assert!(error.contains("41 steps"), "{error}");
@@ -1045,6 +1196,14 @@ mod json {
         many["inputs"] = (1..=21).map(|number| entry(number, "line")).collect();
         let error = read(many).unwrap_err().to_string();
         assert!(error.contains("21 inputs"), "{error}");
+
+        let mut long = stored();
+        let named = |number: u32| json!({"path": "a", "name": number.to_string()});
+        long["route"] = (1..=9).map(named).collect();
+        let error = read(long.clone()).unwrap_err().to_string();
+        assert!(error.contains("9 Functions"), "{error}");
+        long["route"].as_array_mut().unwrap().pop();
+        assert!(read(long).is_ok());
     }
 
     /// An error is logged, and whatever is in the state file is no part of it.
@@ -1056,6 +1215,8 @@ mod json {
             ("/by", format!("{SECRET}\u{202e}")),
             ("/function/path", format!("../{SECRET}")),
             ("/function/path", format!("/{SECRET}")),
+            ("/steps/1/calls/path", format!("../{SECRET}")),
+            ("/route/0/path", format!("../{SECRET}")),
             ("/steps/1/line", long()),
             ("/steps/1/ends", long()),
             ("/steps/1/holds", long()),
@@ -1071,15 +1232,37 @@ mod json {
         }
     }
 
+    #[test]
+    fn a_field_that_is_not_known_is_passed_over() {
+        for at in [
+            "",
+            "/function",
+            "/steps/1",
+            "/steps/1/calls",
+            "/inputs/0",
+            "/route/0",
+        ] {
+            let mut value = stored();
+            value.pointer_mut(at).unwrap()["more"] = json!(1);
+            let read = read(value).unwrap();
+            assert_eq!(to_string(&read).unwrap(), STORED, "{at}");
+        }
+    }
+
     /// Whether a step has this number and name is for whoever knows the version.
     #[test]
     fn a_name_that_no_step_has_is_read_and_does_not_fit() {
-        for (at, other) in [("/steps/0/name", ""), ("/inputs/0/name", "then")] {
+        let long = "a".repeat(101);
+        for (at, other) in [
+            ("/steps/0/name", ""),
+            ("/inputs/0/name", "then"),
+            ("/steps/0/name", &long),
+        ] {
             let mut value = stored();
             *value.pointer_mut(at).unwrap() = other.into();
             let read = read(value).unwrap();
             let inside = compare(Sides::Head(routed()));
-            assert!(!read.fits(&only_head(&claims(), &inside)));
+            assert!(!read.fits(&only_head(&claims(), &inside), &known()));
         }
     }
 }
@@ -1122,7 +1305,7 @@ proptest! {
         for (draft, step) in steps.iter_mut().zip(own.in_order()) {
             let number = draft.number;
             let hand_in = |draft: &StepDraft| {
-                FunctionExplanation::new(of_steps(vec![draft.clone()]), "Claude", &of)
+                FunctionExplanation::new(of_steps(vec![draft.clone()]), "Claude", &of, &nothing())
             };
             if !step.ways.iter().any(|way| way.leaves == Some(Leaves::Call)) {
                 prop_assert_eq!(hand_in(draft), Err(wrong_step(number, EntryError::NothingEnds)));
@@ -1134,10 +1317,11 @@ proptest! {
             }
             prop_assert!(hand_in(draft).is_ok());
         }
-        let draft = ExplanationDraft { steps, inputs };
+        let route = vec![];
+        let draft = ExplanationDraft { steps, inputs, route };
         prop_assume!(!(draft.steps.is_empty() && draft.inputs.is_empty()));
-        let taken = FunctionExplanation::new(draft, "Claude", &of).unwrap();
-        prop_assert!(taken.fits(&of));
+        let taken = FunctionExplanation::new(draft, "Claude", &of, &nothing()).unwrap();
+        prop_assert!(taken.fits(&of, &nothing()));
         let text = serde_json::to_string(&taken).unwrap();
         prop_assert_eq!(serde_json::from_str::<FunctionExplanation>(&text).unwrap(), taken);
     }

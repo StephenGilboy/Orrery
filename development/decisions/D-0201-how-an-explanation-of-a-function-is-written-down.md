@@ -22,12 +22,14 @@ A refusal has the number that was given with a line or an input, wherever it sta
 
 **What Orrery knows of a call** is `in this function` and `in this file` (D-198). `imported` says that the name comes from elsewhere and not from where, so Claude may name the Function there. A decision, a loop or a list call that calls something has no answer by D-198, so Claude may name one there too. A step calls nothing if no call belongs to it, whatever its symbol.
 
-**The name that is looked for** in a route is the last part of the Function's name, behind the last `::` or `.`, without the `#2` of a second one of that name and without `r#` before it. It has to stand there as a word: no letter, digit, `_` or `$` right before or behind it. The text of a Function goes from its signature to its end. Its doc comment doesn't count, since that often names a Function that isn't called. A comment inside does.
+**The name that is looked for** in a route is the last part of the Function's name, behind the last `::` or `.`, without the `#2` of a second one of that name and without `r#` before it. It has to stand there as a word: where it begins or ends with a letter, digit, `_` or `$`, there is none of those right next to it. A sign at its end is no part of a word, so `[key]` is there in `jobs[key]()`. The text of a Function goes from its signature to its end. Its doc comment doesn't count, since that often names a Function that isn't called. A comment inside does.
 
 So the check lets through what isn't true, as D-186 says. A Function's own name stands in its text, so a second one with the same last part passes behind it, such as `B.save` behind `A.save`. It also refuses some routes that are true, and they have to be left out:
 - through `new Page(…)`, whose Function is `Page.constructor`;
 - through a Function that is imported under another name, or that `export default` has without a name;
-- through a key that ends in `.`, or a computed one with spaces, since `[a + b]` is named `[a+b]`.
+- through a Function that is called without its name, as `from` is by `.into()`, `add` by `+` and `fmt` by `{}`;
+- through a key without a letter or digit, such as `"/"`, one that ends in `.` or `::`, or one that is written with an escape;
+- through a computed key with spaces, since `[a + b]` is named `[a+b]`.
 
 **A stored explanation fits** if it is of this Function and this version, if each number has its name, if `ends`, `holds` and `calls` still have something to stand at, and if the version has each Function that it names. Neither the texts of the route nor what Orrery knows of a call is asked again. The two Commits are the same, so the texts are. And if Orrery has learned where a call leads, its own answer goes before Claude's and the rest stays: otherwise the first better rule for calls (FU-0173) would throw away every line.
 
