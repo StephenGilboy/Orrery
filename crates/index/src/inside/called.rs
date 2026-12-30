@@ -173,13 +173,20 @@ enum Own {
     Other,
 }
 
+/// What a Function around binds under one name.
+enum OfOuter<'n> {
+    /// One Function, there in these bytes, with the name that it has in the File.
+    Function(Range<usize>, Option<&'n str>),
+    Other,
+}
+
 /// All names that a call in a Function can mean.
 pub(super) struct Around<'a> {
     own: HashMap<&'a [u8], Own>,
     /// Whether something in it or around it binds names that aren't known.
     has_unknown: bool,
     /// What is bound around the Function, but in its module.
-    outer: HashSet<&'a [u8]>,
+    outer: HashMap<&'a [u8], OfOuter<'a>>,
     brought: Brought<'a>,
     /// What gets another value somewhere in the File.
     assigned: HashSet<&'a [u8]>,
@@ -202,7 +209,7 @@ impl<'a> Around<'a> {
         let mut around = Self {
             own: HashMap::new(),
             has_unknown: false,
-            outer: HashSet::new(),
+            outer: HashMap::new(),
             brought: Brought::default(),
             assigned: HashSet::new(),
             has_error: file.has_error(),
@@ -307,13 +314,21 @@ impl<'a> Around<'a> {
             !look.grammar.is_function(node) || (ids.contains(&node.id()) && node != *function)
         };
         let mut found = vec![];
-        look.walk(look.grammar.declared(*top), is_around, |binding, _| {
-            found.push(binding.name.map(|it| it.byte_range()));
+        look.walk(look.grammar.declared(*top), is_around, |binding, scope| {
+            let bound = match binding.means {
+                Means::Function(node, _) => OfOuter::Function(scope.byte_range(), look.name(node)),
+                _ => OfOuter::Other,
+            };
+            found.push((binding.name.map(|it| it.byte_range()), bound));
         });
-        for name in found {
+        for (name, bound) in found {
             match name.and_then(|name| look.text(name)) {
                 Some(name) => {
-                    self.outer.insert(name);
+                    let bound = match self.outer.contains_key(name) {
+                        true => OfOuter::Other,
+                        false => bound,
+                    };
+                    self.outer.insert(name, bound);
                 }
                 None => self.has_unknown = true,
             }
@@ -340,7 +355,17 @@ impl<'a> Around<'a> {
                 return Called::InFunction;
             }
             Some(_) => return Called::NotKnown,
-            None if self.outer.contains(name) => return Called::NotKnown,
+            None => {}
+        }
+        let in_file =
+            |name: &str| QualifiedName::new(name).map_or(Called::NotKnown, Called::InFile);
+        match self.outer.get(name) {
+            Some(OfOuter::Function(within, Some(name)))
+                if is_bare && within.contains(&bytes.start) =>
+            {
+                return in_file(name);
+            }
+            Some(_) => return Called::NotKnown,
             None => {}
         }
         // A `use` may bring in only a module or a Type. Then such a name still means what it always
@@ -348,9 +373,7 @@ impl<'a> Around<'a> {
         let is_there = is_bare && grammar.is_always_there(name);
         match self.brought.means(name, is_bare) {
             Some(OfModule::Imported) if !is_there => Called::Imported,
-            Some(OfModule::Function(Some(name))) if is_bare => {
-                QualifiedName::new(name).map_or(Called::NotKnown, Called::InFile)
-            }
+            Some(OfModule::Function(Some(name))) if is_bare => in_file(name),
             _ => Called::NotKnown,
         }
     }
