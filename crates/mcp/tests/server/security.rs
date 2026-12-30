@@ -434,6 +434,20 @@ fn given_a_refusal_for_an_annotation_that_nobody_sent_then_it_is_no_answer() {
             assert_eq!(told.starts_with("There are more than 8"), is_told, "{told}");
             assert_eq!(told == no_answer(tool), !is_told, "{told}");
         }
+        // Only what is wrong with an explanation is about a part of one.
+        let open_map = json!({});
+        for (tool, arguments, reason) in [
+            ("set_narration", explain(9), "too_many_annotations"),
+            ("set_narration", explain(1), "annotation_words"),
+            ("function_steps", open_map, "no_open_map"),
+        ] {
+            let refused = json!({"reason": reason, "words": ORDER, "annotation": 1});
+            let told = told_by(&refused, tool, &arguments).await;
+            assert_ne!(told, no_answer(tool), "{reason}");
+            let refused = with(&refused, "entry", json!({"step": 1}));
+            let told = told_by(&refused, tool, &arguments).await;
+            assert_eq!(told, no_answer(tool), "{reason}");
+        }
     });
 }
 
