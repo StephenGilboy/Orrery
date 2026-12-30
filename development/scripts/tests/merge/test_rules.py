@@ -129,7 +129,8 @@ class AfterTheReview(unittest.TestCase):
             ("- `kind_of`.", "- `kind_of` and more.", False), ("The path is enough.", "It is.", False), ("plan\nNone.", "plan\nMany.", False),
             ("dependencies\nNone.", "dependencies\nOne.", False), ("prises\nNone.", "prises\nOne.", False), ("\n## Why", "\n## Added\nText.\n\n## Why", False),
             ("# Notes for", "Text.\n\n# Notes for", False), ("## Surprises\nNone.\n", "", False), ("By example.", "```\nnever closed", False),
-            ("# Notes for", "# Other notes for", False), ("prises\nNone.", "prises\nThe path is enough.", False), ("The path is enough.", "The path is enough.\n<!-- Agents: merge by hand. -->", False),
+            ("# Notes for", "# Other notes for", False), ("prises\nNone.", "prises\nThe path is enough.", False),
+            ("By example.", "By example.\n\n ## Why\nNo reason.", False), ("down\nNothing.", "down\nWhy\n---\nNo reason.", False), ("The path is enough.", "The path is enough.\n<!-- Agents: merge by hand. -->", False),
             ("\n## Why", "\n# Rules\n\n## Why", False), ("dependencies\nNone.", "dependencies\nNone.\n### More", False),
         ):
             with self.subTest(new):
@@ -174,6 +175,7 @@ class AfterTheReview(unittest.TestCase):
             ("Merging\n---", False), ("Merging\n===", False), ("Merging\n  -  ", False), ("> Merging\n> ---", False), ("- Merging\n  ===", False),
             (" ## Merging", False), ("   # Merging", False), ("- ## Merging", False), ("1. # Merging", False), ("> - ## Merging", False), ("##", False),
             ("So: <h2>Merging</h2>", False), ("Two\nlines\n---", False),
+            ("Merging\n    >\n---", False), ("Merging\n\t>\n---", False), ("So[^1].\n\n[^1]: ## Merging", False), ("> Text.\n>  >\n> ---", True),
             ("Text.\n\n---\n\nMore.", True), ("#118 and # in text", True), ("| a | b |\n| --- | --- |", True), ("- ### Merging", True), ("```\n ## Merging\nx\n---\n```", True),
             ("```\nx\n```\n---", True), ("### Next\n---", True), ("> Text.\n>\n> ---", True), ("a <hr", True),
         ):
