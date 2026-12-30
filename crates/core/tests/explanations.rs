@@ -6,6 +6,8 @@ mod calls;
 mod insides;
 #[path = "explanations/route.rs"]
 mod route;
+#[path = "explanations/steps.rs"]
+mod steps;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

@@ -17,6 +17,6 @@ mod thing;
 pub use error::WorldError;
 pub use floor::{FLOOR_DEPTH, FLOOR_WIDTH, Floor, Place, Rectangle};
 pub use folded::folded_things;
-pub use sides::function_in_commits;
+pub use sides::{function_in_commits, named_function};
 pub use system::place_world;
 pub use thing::{Area, Changed, File, Function, Group, LeftOut, Opened, Presence, Thing, World};

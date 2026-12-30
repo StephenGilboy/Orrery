@@ -24,7 +24,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [MCP-0006](../stories/MCP-0006-claude-writes-annotations.md) | Claude writes Annotations with an explanation | SVC-0012, MCP-0003 |
 | [MCP-0007](../stories/MCP-0007-claude-listens-and-answers.md) | Claude listens and answers | MCP-0006, SVC-0013 |
 | [MCP-0008](../stories/MCP-0008-what-claude-is-told.md) | Claude has the same names for the Steps as you, and hears the same about what is missing (D-156) | CORE-0018, MCP-0006, APP-0016 |
-| [MCP-0009](../stories/MCP-0009-claude-explains-a-function.md) | Claude explains the steps of a Function (D-185) | SVC-0016, MCP-0006 |
+| [MCP-0009](../stories/MCP-0009-claude-explains-a-function.md) | Claude explains the steps of a Function (D-185) | SVC-0016, SVC-0018, MCP-0006 |
 
 ### Milestone 1b: show what it reaches
 

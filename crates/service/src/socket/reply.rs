@@ -11,7 +11,9 @@ use super::Message;
 use super::answer::{
     AnnotationInStep, Answer, ChangedAnswer, PullRequestAnswer, StepAnswer, StepState, StepsAnswer,
 };
+use super::function_steps::FunctionStepsAnswer;
 use crate::api::commands::CommandError;
+use crate::api::inside::{OpenFunctionError, StepsError};
 use crate::api::queries::ReadError;
 use crate::api::{PullRequestState, Service};
 
@@ -19,11 +21,15 @@ use crate::api::{PullRequestState, Service};
 /// window, because four connections can each ask for one at once (D-96).
 pub const LINES_LIMIT: ByteCount = ByteCount::new(20_000_000);
 
+/// The words for each line that is refused as [`Reason::NotAMessage`].
+const NOT_A_MESSAGE: &str = "this is none of the messages that Orrery takes, or something in it is \
+    missing, unknown or of another form";
+
 /// What comes back for a line, whatever stood on it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reply {
-    /// It was one of the six, and this is what it asked for.
+    /// It was one of the seven, and this is what it asked for.
     Answer(Answer),
     /// It was refused, and nothing changed.
     Refused(Refusal),
@@ -57,7 +63,7 @@ impl Refusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
-    /// The line is none of the six messages, or something in it is missing or unknown.
+    /// The line is none of the seven messages, or something in it is missing or unknown.
     NotAMessage,
     /// The line has more than [`LINE_LIMIT`](super::LINE_LIMIT) bytes. The next one can be sent.
     LineTooLong,
@@ -73,6 +79,8 @@ pub enum Reason {
     UnknownStep,
     /// The Commit has no such Function.
     UnknownFunction,
+    /// Another Function was read for as long as one waits for it. Asking again helps.
+    StillReading,
     /// The Narration has nothing that can be seen.
     NarrationEmpty,
     /// The Narration has too many characters.
@@ -96,13 +104,14 @@ pub enum Reason {
     Failed,
 }
 
-/// Does what a message asks for, without its newline. Only the six in [`Message`] do anything.
+/// Does what a message asks for, without its newline. Only the seven in [`Message`] do anything.
 ///
 /// What it reads and changes, and what it refuses, is up to the [`Service`].
 pub fn reply_to(service: &Service, line: &[u8]) -> Reply {
     let message = serde_json::from_slice(line);
-    let message = message
-        .map_err(|error: serde_json::Error| Refusal::new(Reason::NotAMessage, error.to_string()));
+    // The words of the reader's own error can repeat what was sent.
+    let message =
+        message.map_err(|_: serde_json::Error| Refusal::new(Reason::NotAMessage, NOT_A_MESSAGE));
     match message.and_then(|message| answer(service, message)) {
         Ok(answer) => Reply::Answer(answer),
         Err(refusal) => Reply::Refused(refusal),
@@ -117,6 +126,10 @@ fn answer(service: &Service, message: Message) -> Result<Answer, Refusal> {
         Message::FunctionSource { side, path, name } => {
             let source = service.function_source(side, &FunctionId { path, name })?;
             Answer::FunctionSource(source.into())
+        }
+        Message::FunctionSteps { function } => {
+            let steps = service.steps_of(&function.into())?;
+            Answer::FunctionSteps(FunctionStepsAnswer::of(&steps))
         }
         Message::SetNarration {
             pull_request,
@@ -203,6 +216,21 @@ impl From<ReadError> for Refusal {
             ReadError::UnknownStep(_) => Reason::UnknownStep,
             ReadError::UnknownFunction { .. } => Reason::UnknownFunction,
             ReadError::UnknownChange(_) | ReadError::Repo(_) | ReadError::Lines(_) => {
+                Reason::Failed
+            }
+        };
+        Self::new(reason, error.to_string())
+    }
+}
+
+impl From<StepsError> for Refusal {
+    fn from(error: StepsError) -> Self {
+        let reason = match &error {
+            StepsError::Open(OpenFunctionError::NotOpen) => Reason::NothingOpen,
+            StepsError::UnknownFunction(_)
+            | StepsError::Open(OpenFunctionError::UnknownFunction(_)) => Reason::UnknownFunction,
+            StepsError::StillReading => Reason::StillReading,
+            StepsError::Open(OpenFunctionError::NoThread | OpenFunctionError::Repo(_)) => {
                 Reason::Failed
             }
         };

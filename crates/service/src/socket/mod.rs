@@ -1,10 +1,11 @@
 //! The local socket for the Narrator (D-20, D-96).
 //!
-//! A [`Message`] is one line of JSON, and so is the [`Reply`] to it. There are six messages, and
+//! A [`Message`] is one line of JSON, and so is the [`Reply`] to it. There are seven messages, and
 //! no way to anything else: any program that runs as you can send them.
 
 mod answer;
 mod error;
+mod function_steps;
 mod lines;
 mod message;
 mod place;
@@ -18,8 +19,12 @@ pub use answer::{
     StepAnswer, StepState, StepWithFiles, StepsAnswer, Totals,
 };
 pub use error::SocketError;
+pub use function_steps::{
+    CutText, FunctionSteps, FunctionStepsAnswer, InputOfFunction, StepOfFunction, StepsOrWhy,
+    UsedByStep, WayOfStep, WhatItCalls, WhatItDoes, WithinStep,
+};
 pub use lines::LINE_LIMIT;
-pub use message::{Message, NewAnnotation};
+pub use message::{Message, NamedFunction, NewAnnotation};
 pub use place::{Socket, path_in};
 pub use reply::{LINES_LIMIT, Reason, Refusal, Reply, reply_to};
 pub use serve::{CONNECTIONS, Serving};

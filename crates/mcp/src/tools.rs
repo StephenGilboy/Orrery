@@ -589,6 +589,7 @@ const fn refused(reason: Reason) -> &'static str {
             "The open pull request has no such function at this path on this side. Take path and \
              name as step gives them, and side base for one that was removed."
         }
+        Reason::StillReading => "Orrery is still reading another function. Try again in a moment.",
         Reason::NarrationEmpty => "The narration is empty, and nothing changed.",
         Reason::NarrationTooLong => {
             "The narration has more than 4,000 characters, and nothing changed. Shorten it."

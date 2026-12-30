@@ -1,9 +1,11 @@
 //! Which Functions the id of one means in the two Commits (D-164).
 
+use std::collections::BTreeSet;
+
 use super::any_pull_request::any_pull_request;
 use super::*;
 use core_rules::inside::Sides;
-use core_rules::world::{Presence, function_in_commits};
+use core_rules::world::{Presence, function_in_commits, named_function};
 use proptest::prelude::*;
 
 /// A Commit with these Files, and in them these Functions.
@@ -199,6 +201,91 @@ proptest! {
             prop_assert_eq!(base, Some(path.to_string()));
             if new != *path {
                 prop_assert_eq!(paths(&of, &BlockId::function(path, name)), at("", ""));
+            }
+        }
+    }
+}
+
+/// By the path that a Function has in the version that is explained (D-210).
+mod named {
+    use super::*;
+
+    fn found(of: &PullRequest, at: &str, name: &str) -> Option<BlockId> {
+        let function = FunctionId {
+            path: path(at),
+            name: QualifiedName::new(name).unwrap(),
+        };
+        named_function(&function, &of.base, &of.head, &of.steps)
+    }
+
+    #[test]
+    fn one_of_the_head_is_found_there_and_a_removed_one_where_the_base_has_it() {
+        let base = [("old.rs", "f"), ("old.rs", "goes"), ("b.rs", "g")];
+        let head = [("new.rs", "f"), ("new.rs", "comes"), ("b.rs", "g")];
+        let of = PullRequest::new(
+            commit(
+                'b',
+                &["old.rs", "b.rs", "d.rs"],
+                &[&base[..], &[("d.rs", "h")]].concat(),
+            ),
+            commit('e', &["new.rs", "b.rs"], &head),
+            &[("new.rs", renamed("old.rs")), ("d.rs", FileStatus::Deleted)],
+        );
+        for (at, name) in [
+            ("new.rs", "f"),
+            ("new.rs", "comes"),
+            ("b.rs", "g"),
+            ("d.rs", "h"),
+        ] {
+            assert_eq!(found(&of, at, name), Some(id(at, name)), "{at} {name}");
+        }
+        assert_eq!(found(&of, "old.rs", "goes"), Some(id("new.rs", "goes")));
+        for (at, name) in [
+            // The head has it, under its new path.
+            ("old.rs", "f"),
+            // The path that the head has for a Function that only the base has.
+            ("new.rs", "goes"),
+            ("old.rs", "comes"),
+            ("b.rs", "f"),
+            ("c.rs", "f"),
+        ] {
+            assert_eq!(found(&of, at, name), None, "{at} {name}");
+        }
+    }
+
+    #[test]
+    fn at_a_path_that_another_file_came_to_the_one_of_the_head_goes_first() {
+        let base = [("a.rs", "f"), ("a.rs", "goes"), ("c.rs", "f")];
+        let head = [("a.rs", "f"), ("b.rs", "g")];
+        let of = PullRequest::new(
+            commit('b', &["a.rs", "c.rs"], &base),
+            commit('e', &["a.rs", "b.rs"], &head),
+            &[("a.rs", renamed("c.rs")), ("b.rs", renamed("a.rs"))],
+        );
+        assert_eq!(found(&of, "a.rs", "f"), Some(id("a.rs", "f")));
+        assert_eq!(found(&of, "a.rs", "goes"), Some(id("b.rs", "goes")));
+        assert_eq!(found(&of, "c.rs", "f"), None);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { failure_persistence: None, ..Default::default() })]
+
+        #[test]
+        fn each_function_is_found_by_what_the_explained_version_calls_it(of in any_pull_request()) {
+            let all = of.head.functions().iter().chain(of.base.functions());
+            for function in all {
+                let FunctionId { path, name } = &function.id;
+                let found = named_function(&function.id, &of.base, &of.head, &of.steps);
+                // Every id that leads to a Function of this name there, by the other way round.
+                let mut files: Vec<_> = of.diff.files().iter().map(FileChange::path).collect();
+                files.push(&function.id.path);
+                let explained = files.into_iter().map(|path| BlockId::function(path, name));
+                let explained = explained.filter(|id| {
+                    let [base, head] = paths(&of, id);
+                    head.or(base).as_deref() == Some(path.as_str())
+                });
+                let explained: BTreeSet<_> = explained.collect();
+                prop_assert_eq!(explained, found.into_iter().collect());
             }
         }
     }

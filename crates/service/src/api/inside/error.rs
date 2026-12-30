@@ -1,4 +1,5 @@
 use core_rules::map::BlockId;
+use core_rules::model::FunctionId;
 use git::repo::RepoError;
 use thiserror::Error;
 
@@ -17,4 +18,19 @@ pub enum OpenFunctionError {
     /// The Repository can't be read any more, or something in it is gone.
     #[error(transparent)]
     Repo(#[from] RepoError),
+}
+
+/// Why there are no steps for whoever asked over the socket.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum StepsError {
+    /// Neither Commit has it under this path, or the head has it under another. The words don't
+    /// repeat what was sent (D-210).
+    #[error("neither Commit has a Function with this name in a File at this path")]
+    UnknownFunction(FunctionId),
+    /// Somebody else's was read for all the time that one waits.
+    #[error("another Function is still being read")]
+    StillReading,
+    /// It can't be opened this time.
+    #[error(transparent)]
+    Open(#[from] OpenFunctionError),
 }
