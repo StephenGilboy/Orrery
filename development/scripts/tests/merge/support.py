@@ -145,7 +145,8 @@ class MergeCase(unittest.TestCase):
         shutil.copy(ROOT / ".gitignore", self.clone / ".gitignore")
         self.main = self.commit("The start", {
             STORY: STORY_TEXT.replace("status: done\n", ""), OTHER: "---\nid: CORE-0003\n---\n", CODE: "// old\n",
-            READINESS: table("| CORE-0002 |"), STATE: STATE_TEXT, "Cargo.toml": '[workspace]\nmembers = ["crates/core"]\n',
+            READINESS: table("| CORE-0002 |"), STATE: STATE_TEXT, "development/decisions/D-0016-kinds.md": "a rule\n",
+            "Cargo.toml": '[workspace]\nmembers = ["crates/core"]\n',
         })
         self.push_main()
         self.git("checkout", "-q", "-b", "story")

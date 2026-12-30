@@ -47,7 +47,7 @@ class Security(MergeCase):
         changes = {
             "no pull request": {pull: [1, "gh: Not Found (HTTP 404)"]},
             "cut": {pull: [0, '{"number": 7, "sta']},
-            "empty": {runs: [0, ""]},
+            "empty": {runs: [0, ""]}, "too deep": {pull: [0, "[" * 200_000]},
             "a list": {pull: [0, "[]"]},
             "no head": {pull: {key: value for key, value in good[pull].items() if key != "head"}},
             "another number": {pull: good[pull] | {"number": 8}},
@@ -153,6 +153,13 @@ class Security(MergeCase):
         late = self.merge_main({"crates/git/src/lib.rs": None})
         dropped = "crates/git/src/lib.rs"
         self.assert_refused(outside(dropped), f"review: commit {late[:7]}, after the reviewed one, merges main and settles {dropped} by hand")
+
+    def test_given_a_commit_that_this_clone_replaces_when_run_then_the_real_one_is_judged(self):
+        head = self.git("rev-parse", "HEAD")
+        late = self.commit("docs(CORE-0002): the gate", {CODE: "// worse\n"})
+        harmless = self.git("commit-tree", "-p", head, "-m", "docs(CORE-0002): the gate", f"{head}^{{tree}}")
+        self.git("replace", late, harmless)
+        self.assert_refused(f"review: commit {late[:7]}, after the reviewed one, changes {CODE}")
 
     def test_given_a_merge_of_another_branch_when_run_then_it_is_refused(self):
         self.git("checkout", "-q", "-b", "other", self.main)
@@ -344,8 +351,10 @@ class Judgement(MergeCase):
         self.git("checkout", "-q", "-B", "story")
         old = "requirements/decisions/D-0003-old.md"
         trailer = "Co-Authored-By: Some Model <someone@example.com>"
+        known = "development/decisions/D-0016-kinds.md"
+        self.assertIn("a rule", self.read(known))
         built = self.commit(f"feat(CORE-0002): more\n\nText: not one\n\n{trailer}\nSigned-off-by: X <x@example.com>\n", {
-            CODE: "// newer\n", "development/decisions/D-0208-a-rule.md": "x\n", old: "x\n",
+            CODE: "// newer\n", "development/decisions/D-0208-a-rule.md": "x\n", old: "x\n", known: "a changed rule\n",
             NOTES: self.read(NOTES).replace("- `kind_of`.\n", "- `kind_of`.\n- The second part.\n"),
         })
         self.reviewed(built)
@@ -379,6 +388,14 @@ class Judgement(MergeCase):
     def test_given_scripts_that_differ_from_mains_when_run_dry_then_each_is_named(self):
         self.write({f"{SCRIPTS}/changed-scope.py": self.read(f"{SCRIPTS}/changed-scope.py") + "\n", f"{SCRIPTS}/lib/tomllib/__init__.py": "x"})
         self.assert_clean(*(f"note: {SCRIPTS}/{name} is not as it is on main" for name in ("changed-scope.py", "lib/tomllib/__init__.py")))
+
+    def test_given_a_script_of_main_that_is_not_here_when_run_dry_then_it_is_named(self):
+        self.main_moves({f"{SCRIPTS}/lib/newer.py": "x"})
+        self.assert_refused(OLD_MAIN, notes=[f"note: {SCRIPTS}/lib/newer.py is not as it is on main"])
+
+    def test_given_two_stories_of_one_id_when_run_then_nothing_is_said_but_that(self):
+        self.commit("chore: twice", {STORY.replace("kinds", "again"): STORY_TEXT})
+        self.assert_refused("not judged: there are 2 stories CORE-0002")
 
     def test_given_bad_usage_when_run_then_the_exit_code_is_2_and_nobody_is_asked(self):
         for args in ((), ("--dry-run",), ("--dry-run", "0"), ("--dry-run", "x"), ("--dry-run", "7;x"), ("--dry-run", "7", "8"), ("--merge", "7"), ("7",)):

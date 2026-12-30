@@ -147,10 +147,7 @@ def commits_after(reviewed, head, main):
             tree, *conflicts = merged[0].decode(errors="surrogateescape").rstrip("\0").split("\0")
             if merged[1] and not conflicts:
                 raise Failed(f"git could not merge the parents of {commit[:7]} and named no file")
-            # Against main, since in a conflict git's own version holds both sides of the table.
-            facts = {"of_main": True, "conflicts": tuple(conflicts), "changed": {
-                path: (text(parents[1], path), text(commit, path)) for path in changed(tree, commit)
-            }}
+            facts = {"of_main": True, "conflicts": tuple(conflicts), "changed": changed_texts(tree, commit)}
         commits.append(merge_rules.Commit(commit, len(parents), **facts))
     return commits
 

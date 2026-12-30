@@ -65,6 +65,9 @@ class Scope(unittest.TestCase):
             with self.subTest(more):
                 self.assertEqual(self.accepted(more), set())
         self.assertEqual(self.accepted(ACCEPTED + item, "CHANGES"), set())
+        # An item right below a new round isn't in the list of the round before.
+        text = NOTES_TEXT + verdict("CHANGES", "1" * 7, more="") + ACCEPTED + "### Round 2: APPROVE (mid tier, 2026-12-25, commit 2222222)\n" + item
+        self.assertEqual(merge_rules.accepted_files(verdicts.all_verdicts(verdicts.sections(text), "Code review")[-1]), set())
         self.assertEqual(merge_rules.accepted_files(None), set())
 
     def test_given_two_versions_of_a_story_then_only_what_is_outside_in_both_counts(self):
@@ -155,6 +158,8 @@ class AfterTheReview(unittest.TestCase):
             (2, {}, [other]), (2, {"of_main": True}, []), (2, {"of_main": True, "changed": clean, "conflicts": (READINESS,)}, []),
             (2, {"of_main": True, "changed": around}, [f"{name} merges main and settles {READINESS} by hand"]),
             (2, {"of_main": True, "changed": {READINESS: (table("a").encode(), None)}}, [f"{name} merges main and settles {READINESS} by hand"]),
+            (2, {"of_main": True, "changed": {READINESS: (b"x", b"y")}}, [f"{name} merges main and settles {READINESS} by hand"]),
+            (2, {"of_main": True, "changed": {PLAN: clean[READINESS]}}, [f"{name} merges main and settles {PLAN} by hand"]),
             (2, {"of_main": True, "changed": record}, [f"{name} merges main and settles {FOLLOWUP} by hand"]),
             (2, {"of_main": True, "conflicts": ("a.rs", READINESS)}, [f"{name} merges main and settles a.rs by hand"]),
         ):
