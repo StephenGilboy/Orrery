@@ -261,6 +261,24 @@ mod what_stands_there {
         }
     }
 
+    #[test]
+    fn one_of_another_step_has_where_it_came_from_too() {
+        let mut opened = Opened::default();
+        for key in [of_step("crates/core", 2), file("crates/core/src/a.rs")] {
+            opened.set(key, true);
+        }
+        let touched = touched(EVERY_KIND);
+        let origins = from(
+            "crates/core/src/a.rs",
+            "first",
+            "was_there",
+            OriginKind::Moved,
+        );
+        let its = app::touched::rows(&touched, &origins, step(4), &opened);
+        let words = "function first, moved from was_there, +4 −0, in step 2";
+        assert_eq!(told(&touched, &its)[4], words);
+    }
+
     /// From its second Step, with all that the first has of it open.
     #[test]
     fn a_reader_hears_which_step_has_a_row_that_the_current_one_has_not() {

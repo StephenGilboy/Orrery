@@ -2198,10 +2198,13 @@ mod how_it_looks {
     fn that_files_left_a_package_stays_whole_without_its_other_name() {
         let text = "package both crates/core core-rules\nfile 1 code modified 1 0 crates/core/x.rs\n\
             out crates/core/old.rs\npackage both (root) (root)\n";
-        let window = window_of(text, 1, vec2(330.0, 400.0));
-        let its = in_row(&window, "package core");
-        let its: Vec<_> = its.iter().map(|(text, _)| text.as_str()).collect();
-        assert_eq!(its, ["core", "changed, 1 file moved out", "+1 −0"]);
+        // Its other name goes first, and then the number of Files.
+        for (width, lines) in [(380.0, "1 file, +1 −0"), (330.0, "+1 −0")] {
+            let window = window_of(text, 1, vec2(width, 400.0));
+            let its = in_row(&window, "package core");
+            let its: Vec<_> = its.iter().map(|(text, _)| text.as_str()).collect();
+            assert_eq!(its, ["core", "changed, 1 file moved out", lines]);
+        }
     }
 
     /// What is drawn in this row, from the left.
