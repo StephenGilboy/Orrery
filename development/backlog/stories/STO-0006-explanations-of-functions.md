@@ -3,6 +3,7 @@ id: STO-0006
 context: store
 epic: STO
 title: Explanations of Functions in the state file
+status: done
 type: domain
 wave: 28
 branch: story/STO-0006-explanations-of-functions

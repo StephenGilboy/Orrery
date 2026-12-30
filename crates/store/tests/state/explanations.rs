@@ -288,7 +288,8 @@ fn an_explanation_and_the_events_leave_each_other_alone() {
 fn the_file_itself_refuses_a_second_one_for_a_function() {
     let (folder, id) = (Folder::new(), pull_request('a', 'b'));
     keep(&mut folder.open(), &id, &explained("a.rs", "f", "It."));
-    let again = "INSERT INTO explanations SELECT * FROM explanations";
+    let again = "INSERT INTO explanations
+        SELECT base, head, path, name, 'another' FROM explanations";
     assert!(folder.sqlite().execute(again, []).is_err());
 }
 
