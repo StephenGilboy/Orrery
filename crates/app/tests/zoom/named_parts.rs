@@ -293,6 +293,26 @@ fn a_narrow_part_has_its_whole_name_if_it_changed_and_never_a_cut_one() {
     }
 }
 
+/// Narrower than 16 not even one that changed has a name.
+#[test]
+fn a_tiny_part_has_no_name_though_it_changed() {
+    let base = made(0, &[(Symbol::Cube, "f"); 200], false);
+    let mut head = base.clone();
+    for step in &mut head.steps {
+        step.text = text("another");
+    }
+    let opened = whole(base, head);
+    // Of 200 each is 15 points wide, and then 18.
+    for (size, is_named) in [(0.9, false), (1.1, true)] {
+        let camera = Camera {
+            size,
+            ..on(&claims())
+        };
+        let rows = written(camera, &opened, Side::Head);
+        assert_eq!(rows.iter().any(|row| row.text == "f"), is_named, "{size}");
+    }
+}
+
 /// A Function with one step of this name, which gives a value to this one.
 fn one_step(name: &str, bound_to: Option<&str>) -> OpenedFunction {
     let mut parts = made(0, &[(Symbol::Cube, name)], false);

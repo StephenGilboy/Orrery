@@ -212,7 +212,7 @@ fn going_into_a_function_shows_its_steps() {
             removed("decision days_late < 7"),
             removed("step weeks = days_late / 7"),
             removed("step weeks * 50"),
-            "step days_late.div_ceil(7) * 50, new".to_owned(),
+            "step days_late.div_ceil(7) * 50, new, a call".to_owned(),
             "comes out u32".to_owned(),
         ]
     );
