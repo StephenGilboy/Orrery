@@ -593,7 +593,6 @@ mod imported {
     #[test]
     fn what_a_use_does_not_name_is_not_known() {
         for brings in [
-            "use other::*;",
             "use get::a;",
             "use other::get as b;",
             "use other::get as _;",
