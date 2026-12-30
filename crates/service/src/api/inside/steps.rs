@@ -6,11 +6,12 @@ use std::time::Duration;
 use core_rules::inside::{NotOpened, Sides};
 use core_rules::map::BlockId;
 use core_rules::model::{FunctionId, PullRequestId, Side};
-use core_rules::walk::{Explained, FunctionExplanation};
+use core_rules::walk::Explained;
 use core_rules::world::{function_in_commits, named_function};
 
+use super::said::{Explaining, explained, version};
 use super::{Open, OpenFunctionError, OpenedFunction, StepsError};
-use crate::api::{KeptExplanation, PullRequestState, Service, lock};
+use crate::api::{Service, lock};
 
 /// How long one waits for another reading. The Claude app waits longer for an answer, and any
 /// Function that isn't made for it is read in less.
@@ -29,78 +30,16 @@ pub struct StepsOfFunction {
     pub explanation: Explaining,
 }
 
-/// What the Narrator said about the steps of a Function, if that can still be shown at them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Explaining {
-    /// Nothing.
-    Missing,
-    /// Something that can't be read any more.
-    Unreadable,
-    /// Something whose place is gone, or whose Function can't be taken apart now.
-    DoesNotFit,
-    /// This.
-    Fits(Arc<FunctionExplanation>),
-}
-
-impl PullRequestState {
-    /// What was said about this version of a Function. It looks each step up that has a line, and
-    /// reads no File.
-    pub fn explanation_of(&self, explained: &Explained<'_>) -> Explaining {
-        self.explanation_at(explained.id(), Some(explained))
-    }
-
-    /// The same for a Function that may not be taken apart in the explained version.
-    fn explanation_at(&self, id: &FunctionId, explained: Option<&Explained<'_>>) -> Explaining {
-        let whole = match self.explanations.get(id) {
-            None => return Explaining::Missing,
-            Some(KeptExplanation::Unreadable) => return Explaining::Unreadable,
-            Some(KeptExplanation::Whole(whole)) => whole,
-        };
-        let fits = explained.is_some_and(|explained| {
-            let snapshot = self.snapshot(explained.side());
-            whole.fits(explained, |named| snapshot.function(named).is_some())
-        });
-        if fits {
-            Explaining::Fits(Arc::clone(whole))
-        } else {
-            Explaining::DoesNotFit
-        }
-    }
-}
-
 impl StepsOfFunction {
     /// The version that is explained, or why it can't be taken apart. If the head has the Function
     /// and only the base can be, its steps are not those that an explanation would be about.
     pub fn explained(&self) -> Result<Explained<'_>, NotOpened> {
-        let function = match &self.function {
-            Sides::Base(id) => Sides::Base(id),
-            Sides::Head(id) => Sides::Head(id),
-            Sides::Both { base, head } => Sides::Both { base, head },
-        };
-        let explained = |inside| Explained { function, inside };
-        match &*self.opened {
-            OpenedFunction::Whole(inside) => Ok(explained(&inside.list)),
-            OpenedFunction::InPart {
-                missing: Side::Base,
-                inside,
-                ..
-            } => Ok(explained(&inside.list)),
-            OpenedFunction::InPart {
-                missing: Side::Head,
-                reason,
-                ..
-            } => Err(*reason),
-            OpenedFunction::Refused(Sides::Base(why) | Sides::Head(why)) => Err(*why),
-            OpenedFunction::Refused(Sides::Both { head, .. }) => Err(*head),
-        }
+        explained(&self.function, &self.opened)
     }
 
     /// The version that an explanation is about, and what the Function is called there.
     pub fn version(&self) -> (Side, &FunctionId) {
-        match &self.function {
-            Sides::Base(id) => (Side::Base, id),
-            Sides::Head(id) | Sides::Both { head: id, .. } => (Side::Head, id),
-        }
+        version(&self.function)
     }
 }
 
@@ -167,19 +106,14 @@ impl Service {
                 }
             }
         };
-        let mut steps = StepsOfFunction {
+        let function = in_commits.map(|function| function.id.clone());
+        let explanation = self.newest(open).explaining(&function, &known.function);
+        Ok(StepsOfFunction {
             pull_request: open.state.id().clone(),
-            function: in_commits.map(|function| function.id.clone()),
+            function,
             opened: known.function,
-            explanation: Explaining::Missing,
-        };
-        // Something may have been said while this one was read or waited.
-        let now = self.pull_request();
-        let now = now.filter(|now| Arc::ptr_eq(&now.opened, &open.state.opened));
-        let state = now.as_ref().unwrap_or(&open.state);
-        let explained = steps.explained().ok();
-        steps.explanation = state.explanation_at(steps.version().1, explained.as_ref());
-        Ok(steps)
+            explanation,
+        })
     }
 }
 
@@ -201,6 +135,7 @@ mod tests {
     use git::fixtures::{Fixture, FixtureFile};
 
     use super::*;
+    use crate::api::KeptExplanation;
     use crate::api::commands::ExplainError;
     use crate::api::inside::Openers;
     use crate::folder::DataFolder;
@@ -415,37 +350,50 @@ mod tests {
         });
     }
 
-    /// What the Narrator says comes in at any time, also while a Function is read.
+    /// What the Narrator says comes in at any time, also while a Function is read, for a program and
+    /// for the window.
     #[test]
     fn what_was_said_while_a_function_was_read_comes_with_its_steps() {
         let world = World::new();
         let service = &world.service;
+        let head = service.pull_request().unwrap().id().head.clone();
         let say = || {
             let said = [(function("held"), KeptExplanation::Unreadable)];
             let mut shown = service.shown();
             shown.pull_request.as_mut().unwrap().explanations = Arc::new(said.into());
         };
-        thread::scope(|scope| {
-            let first = scope.spawn(|| ask(service, "held", LONG));
-            let (_, go) = world.next_one();
-            say();
-            go.send(Go::On).unwrap();
-            let steps = first.join().unwrap().unwrap();
-            assert_eq!(steps.explanation, Explaining::Unreadable);
-        });
-        // What is said of a Pull request that was opened meanwhile is not of this one.
-        let head = service.pull_request().unwrap().id().head.clone();
-        service.open_pull_request(&head).unwrap();
-        thread::scope(|scope| {
-            let first = scope.spawn(|| ask(service, "held", LONG));
-            let (_, go) = world.next_one();
-            service.open_pull_request(&world.next).unwrap();
-            say();
-            go.send(Go::On).unwrap();
-            let steps = first.join().unwrap().unwrap();
-            assert_eq!(steps.pull_request.head, head);
-            assert_eq!(steps.explanation, Explaining::Missing);
-        });
+        let program = || {
+            let steps = ask(service, "held", LONG).unwrap();
+            (steps.pull_request.head, steps.explanation)
+        };
+        let window = || {
+            let answer = service.inside(&on_map("held")).unwrap();
+            (answer.pull_request.head, answer.said.explanation().clone())
+        };
+        let readers: [&(dyn Fn() -> (CommitId, Explaining) + Sync); 2] = [&program, &window];
+        for read in readers {
+            // What was read and said before is not kept.
+            service.open_pull_request(&head).unwrap();
+            thread::scope(|scope| {
+                let first = scope.spawn(read);
+                let (_, go) = world.next_one();
+                say();
+                go.send(Go::On).unwrap();
+                let expected = (head.clone(), Explaining::Unreadable);
+                assert_eq!(first.join().unwrap(), expected);
+            });
+            // What is said of a Pull request that was opened meanwhile is not of this one.
+            service.open_pull_request(&head).unwrap();
+            thread::scope(|scope| {
+                let first = scope.spawn(read);
+                let (_, go) = world.next_one();
+                service.open_pull_request(&world.next).unwrap();
+                say();
+                go.send(Go::On).unwrap();
+                let expected = (head.clone(), Explaining::Missing);
+                assert_eq!(first.join().unwrap(), expected);
+            });
+        }
     }
 
     /// As a command holds it while it waits for the disk (D-92, D-211).
