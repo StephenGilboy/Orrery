@@ -646,11 +646,16 @@ impl Scopes for Rust {
     }
 
     fn made<'t>(&self, statement: Node<'t>, source: &[u8]) -> Made<'t> {
-        let called = match statement.kind() {
-            "expression_statement" => statement.named_child(0),
-            _ => Some(statement),
-        };
-        let Some(called) = called.filter(|it| it.kind() == "macro_invocation") else {
+        if statement.kind() == "foreign_mod_item" {
+            // What is declared in it belongs to the module.
+            let body = statement.child_by_field_name("body");
+            let mut items = body.map(parts).unwrap_or_default().into_iter();
+            return match items.any(|it| macro_called(it).is_some()) {
+                true => Made::Anything,
+                false => Made::Names(vec![]),
+            };
+        }
+        let Some(called) = macro_called(statement) else {
             return Made::Names(vec![]);
         };
         let name = called.child_by_field_name("macro");
@@ -742,6 +747,15 @@ const ALWAYS_THERE: [&[u8]; 10] = [
     b"size_of",
     b"size_of_val",
 ];
+
+/// The call of a macro that this item is.
+fn macro_called(item: Node<'_>) -> Option<Node<'_>> {
+    let called = match item.kind() {
+        "expression_statement" => item.named_child(0),
+        _ => Some(item),
+    };
+    called.filter(|it| it.kind() == "macro_invocation")
+}
 
 /// The names behind each `fn` that a macro is given, but for those in the bodies.
 fn functions_given_to(called: Node<'_>) -> Vec<Node<'_>> {

@@ -350,12 +350,8 @@ impl<'a> Around<'a> {
         // A `use` may bring in only a module or a Type. Then such a name still means what it always
         // does, and any other name has to come from another `use`.
         let is_there = is_bare && grammar.is_always_there(name);
-        let means = match (self.module.get(name), self.brought.get(name)) {
-            (Some(own), found) => Some(found.map_or(*own, |found| own.over(found))),
-            (None, Some(found)) => Some(found),
-            (None, None) => (is_bare && self.brought.has_more()).then_some(OfModule::Imported),
-        };
-        match means {
+        let own = self.module.get(name).copied();
+        match self.brought.means(name, own, is_bare) {
             Some(OfModule::Imported) if !is_there => Called::Imported,
             Some(OfModule::Function(Some(name))) if is_bare => {
                 QualifiedName::new(name).map_or(Called::NotKnown, Called::InFile)

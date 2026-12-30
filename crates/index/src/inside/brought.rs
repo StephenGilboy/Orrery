@@ -19,7 +19,7 @@ pub(super) enum OfModule<'a> {
 impl OfModule<'_> {
     /// What a name means if a glob brings in this one too. What a module declares goes before that,
     /// but a `use` may only bring in a module or a Type, or not be there. Then a call goes on.
-    pub(super) fn over(self, found: Self) -> Self {
+    fn over(self, found: Self) -> Self {
         match self {
             Self::Imported => self.and(found),
             _ => self,
@@ -119,6 +119,9 @@ pub(super) struct Brought<'a> {
     names: HashMap<&'a [u8], Found<'a>>,
     /// Whether names come from elsewhere too.
     has_more: bool,
+    /// Whether a macro may declare any name in the module of the Function. That goes before all
+    /// that is brought in.
+    is_hidden: bool,
 }
 
 struct Found<'a> {
@@ -126,13 +129,18 @@ struct Found<'a> {
     /// Whether a module that was passed on the way up declares it. Then nothing that comes from
     /// further up is meant by it.
     is_last: bool,
+    /// Whether a macro on the way there may have made another one, which goes before it.
+    may_be_made: bool,
 }
 
 impl<'a> Brought<'a> {
     /// `modules` are those around the Function, from the inside out, and what the first one brings
     /// in is asked for.
     pub(super) fn to<G: Scopes>(look: &Look<'_, 'a, G>, modules: &[Module<'a, '_>]) -> Self {
-        let mut brought = Self::default();
+        let mut brought = Self {
+            is_hidden: modules.first().is_some_and(|it| it.may_have_more),
+            ..Self::default()
+        };
         // What a macro makes goes before all that a glob brings.
         let mut may_be_made = false;
         for (at, module) in modules.iter().enumerate() {
@@ -143,8 +151,6 @@ impl<'a> Brought<'a> {
                 }
                 may_be_made |= module.may_have_more;
                 brought.has_more |= module.may_have_more;
-            } else if module.may_have_more {
-                return brought;
             }
             let mut goes_up = false;
             let mut seen = HashSet::new();
@@ -199,14 +205,13 @@ impl<'a> Brought<'a> {
     }
 
     fn add(&mut self, name: &'a [u8], means: OfModule<'a>, is_last: bool, may_be_made: bool) {
-        let means = match means {
-            // Whichever it is, the `use` on the way there brings it.
-            OfModule::Function(_) if may_be_made => OfModule::Imported,
-            means => means,
-        };
         match self.names.entry(name) {
             Entry::Vacant(place) => {
-                place.insert(Found { means, is_last });
+                place.insert(Found {
+                    means,
+                    is_last,
+                    may_be_made,
+                });
             }
             Entry::Occupied(mut place) => {
                 let found = place.get_mut();
@@ -218,13 +223,26 @@ impl<'a> Brought<'a> {
         }
     }
 
-    /// None if it doesn't bring this name in, or if nobody can say so.
-    pub(super) fn get(&self, name: &[u8]) -> Option<OfModule<'a>> {
-        self.names.get(name).map(|found| found.means)
-    }
-
-    /// Whether a name that it doesn't have can only come from elsewhere.
-    pub(super) fn has_more(&self) -> bool {
-        self.has_more
+    /// What a name means for which the module of the Function has this, or nothing. None if nobody
+    /// can say so. A bare name that nothing in the File has can only come from elsewhere.
+    pub(super) fn means(
+        &self,
+        name: &[u8],
+        own: Option<OfModule<'a>>,
+        is_bare: bool,
+    ) -> Option<OfModule<'a>> {
+        let found = self.names.get(name);
+        let alone = |found: &Found<'a>| match found.means {
+            // Whichever it is, the `use` on the way there brings it.
+            OfModule::Function(_) if found.may_be_made => OfModule::Imported,
+            means => means,
+        };
+        match own {
+            Some(own) => Some(found.map_or(own, |found| own.over(found.means))),
+            None if self.is_hidden => None,
+            None => found
+                .map(alone)
+                .or((is_bare && self.has_more).then_some(OfModule::Imported)),
+        }
     }
 }

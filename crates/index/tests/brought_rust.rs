@@ -710,6 +710,50 @@ mod a_use_of_a_name {
         }
     }
 
+    /// The macro can go before all that is brought in, but it needn't.
+    #[test]
+    fn does_not_hide_it_beside_a_macro_either() {
+        for made in ["make!();", "thread_local! { static A: u8 = 1; }"] {
+            for (file, name) in [
+                (
+                    "/*fn env() {}*/ mod a { MADE use std::env; use super::*; fn f() { env(); } }",
+                    "a::f",
+                ),
+                (
+                    "/*fn env() {}*/ mod a { MADE #[cfg(windows)] use b::env; use super::*; fn f() { env(); } }",
+                    "a::f",
+                ),
+                (
+                    "MADE use std::env; use h::*; mod h { /*pub fn env() {}*/ } fn f() { env(); }",
+                    "f",
+                ),
+                (
+                    "MADE use std::env; use h::*; mod h { /*pub fn env() {}*/ } fn f() { env::b(); }",
+                    "f",
+                ),
+            ] {
+                check_change(&file.replace("MADE", made), name, IMPORTED, NOT_KNOWN);
+            }
+            // Further up, between the `use` and what it doesn't hide.
+            for (file, name) in [
+                (
+                    "/*fn env() {}*/ mod b { MADE use super::*; mod a { use std::env; use super::*; fn f() { env(); } } }",
+                    "b::a::f",
+                ),
+                (
+                    "/*fn env() {}*/ mod b { MADE use super::*; use std::env; mod a { use super::*; fn f() { env(); } } }",
+                    "b::a::f",
+                ),
+                (
+                    "mod h { /*pub fn env() {}*/ } MADE use h::*; mod a { use std::env; use super::*; fn f() { env(); } }",
+                    "a::f",
+                ),
+            ] {
+                check_change(&file.replace("MADE", made), name, IMPORTED, NOT_KNOWN);
+            }
+        }
+    }
+
     /// What isn't read of a `use` behind a condition is brought in by one either way.
     #[test]
     fn behind_a_condition_of_the_other_use_it_is_imported() {
@@ -752,6 +796,28 @@ mod macros {
             "f",
             IMPORTED,
         );
+    }
+
+    /// What stands in such a block belongs to the module around it.
+    #[test]
+    fn one_in_an_extern_block_counts_as_one_beside_it() {
+        for block in [
+            "extern \"C\" { make!(); }",
+            "unsafe extern \"C\" { fn b(); make! { a } }",
+        ] {
+            let file =
+                format!("fn get() {{}} mod a {{ use super::*; /*{block}*/ fn f() {{ get(); }} }}");
+            check_change(&file, "a::f", GET, NOT_KNOWN);
+            let file = format!("mod a {{ use other::*; /*{block}*/ fn f() {{ get(); }} }}");
+            check_change(&file, "a::f", IMPORTED, NOT_KNOWN);
+            let file = format!(
+                "fn get() {{}} mod b {{ use super::*; /*{block}*/ mod a {{ use super::*; fn f() {{ get(); }} }} }}"
+            );
+            check_change(&file, "b::a::f", GET, IMPORTED);
+        }
+        let file =
+            "fn get() {} mod a { use super::*; /*extern \"C\" { fn b(); }*/ fn f() { get(); } }";
+        check_change(file, "a::f", GET, GET);
     }
 
     #[test]
