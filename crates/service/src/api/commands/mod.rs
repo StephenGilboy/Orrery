@@ -2,6 +2,7 @@
 //! if it was accepted.
 
 mod error;
+mod explain;
 mod resume;
 mod started;
 
@@ -20,6 +21,7 @@ use super::{
 use crate::open::ms;
 
 pub use error::{CommandError, OpenPullRequestError, OpenRepositoryError};
+pub use explain::{ExplainError, Explanation};
 pub use started::{StartedPullRequest, StartedRepository};
 
 impl Service {

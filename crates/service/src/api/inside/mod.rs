@@ -89,9 +89,9 @@ pub struct InsideInPlace {
 }
 
 /// What is open, and what is kept of its Functions, all of one moment.
-struct Open {
-    checkout: PathBuf,
-    state: PullRequestState,
+pub(in crate::api) struct Open {
+    pub(in crate::api) checkout: PathBuf,
+    pub(in crate::api) state: PullRequestState,
     kept: Arc<Kept>,
 }
 
@@ -128,7 +128,7 @@ impl Service {
         })
     }
 
-    fn open(&self) -> Option<Open> {
+    pub(in crate::api) fn open(&self) -> Option<Open> {
         let shown = self.shown();
         let (checkout, state) = shown.open()?;
         let kept = Arc::clone(&shown.functions);

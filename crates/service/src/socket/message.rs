@@ -1,6 +1,6 @@
 use core_rules::model::{FunctionId, PullRequestId, QualifiedName, RepoPath};
 use core_rules::steps::StepNumber;
-use core_rules::walk::AnnotationDraft;
+use core_rules::walk::{AnnotationDraft, ExplanationDraft, FunctionDraft, InputDraft, StepDraft};
 use serde::{Deserialize, Serialize};
 
 use super::wire;
@@ -54,6 +54,23 @@ pub enum Message {
         /// What the writer calls itself.
         by: String,
     },
+    /// Explains the steps of a Function, in place of what was said about them before.
+    ExplainFunction {
+        /// The Pull request that is meant (D-53).
+        #[serde(with = "wire::Id")]
+        pull_request: PullRequestId,
+        /// The Function, as in `function_steps`.
+        function: NamedFunction,
+        /// What to say about some steps. Each of the three lists can be empty, but it has to be
+        /// there.
+        steps: Vec<NewStepLine>,
+        /// What some inputs are.
+        inputs: Vec<NewInputLine>,
+        /// How a call gets to the Function: from where it enters to the last before this one.
+        route: Vec<AnyFunction>,
+        /// What the writer calls itself.
+        by: String,
+    },
     /// Puts the Marker on a Step.
     MoveMarker {
         /// The Pull request that is meant (D-53).
@@ -87,6 +104,107 @@ impl From<&FunctionId> for NamedFunction {
             path: path.clone(),
             name: name.clone(),
         }
+    }
+}
+
+/// A line about a step of a Function. As with a [`NewAnnotation`] the values are taken as they come,
+/// and the command names the first that is wrong (D-201).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewStepLine {
+    /// The number of the step in `function_steps`.
+    pub number: u32,
+    /// Its name as it is there.
+    pub name: String,
+    /// What the step does, or the question that a decision asks.
+    pub line: String,
+    /// What it means for who called that the call ends there.
+    // Named, so that serde refuses one that is missing and doesn't read it as none.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub ends: Option<String>,
+    /// What its value is.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub holds: Option<String>,
+    /// The Function that it calls, where Orrery doesn't know it.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub calls: Option<AnyFunction>,
+}
+
+/// What an input of a Function is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewInputLine {
+    /// The number of the input in `function_steps`.
+    pub number: u32,
+    /// Its name as it is there.
+    pub name: String,
+    /// What it is.
+    pub holds: String,
+}
+
+/// A path and a name that may be no Function's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnyFunction {
+    /// The File it is in.
+    pub path: String,
+    /// Its name in that File.
+    pub name: String,
+}
+
+impl From<AnyFunction> for FunctionDraft {
+    fn from(AnyFunction { path, name }: AnyFunction) -> Self {
+        Self { path, name }
+    }
+}
+
+impl From<NewStepLine> for StepDraft {
+    fn from(new: NewStepLine) -> Self {
+        let NewStepLine {
+            number,
+            name,
+            line,
+            ends,
+            holds,
+            calls,
+        } = new;
+        Self {
+            number,
+            name,
+            line,
+            ends,
+            holds,
+            calls: calls.map(Into::into),
+        }
+    }
+}
+
+impl From<NewInputLine> for InputDraft {
+    fn from(
+        NewInputLine {
+            number,
+            name,
+            holds,
+        }: NewInputLine,
+    ) -> Self {
+        Self {
+            number,
+            name,
+            holds,
+        }
+    }
+}
+
+/// The three lists of an explanation as the Core takes them.
+pub(super) fn explanation(
+    steps: Vec<NewStepLine>,
+    inputs: Vec<NewInputLine>,
+    route: Vec<AnyFunction>,
+) -> ExplanationDraft {
+    ExplanationDraft {
+        steps: steps.into_iter().map(Into::into).collect(),
+        inputs: inputs.into_iter().map(Into::into).collect(),
+        route: route.into_iter().map(Into::into).collect(),
     }
 }
 

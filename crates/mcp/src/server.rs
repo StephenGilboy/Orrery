@@ -92,7 +92,9 @@ impl Server {
                 reading(tool, call, &answer.pull_request, own, &content)
             }
             // No tool asks for it yet (MCP-0009).
-            Answer::FunctionSteps(_) => Err(Failure::Ask(AskError::NoAnswer(Missing::InWhatCame))),
+            Answer::FunctionSteps(_) | Answer::Explained(_) => {
+                Err(Failure::Ask(AskError::NoAnswer(Missing::InWhatCame)))
+            }
             Answer::Changed(answer) => {
                 let content = Content::of_changed(&answer);
                 let done = Done {

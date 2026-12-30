@@ -4,7 +4,8 @@ use core_rules::change::lines::changed_within;
 use core_rules::inside::Sides;
 use core_rules::map::BlockId;
 use core_rules::model::{
-    Function, FunctionId, FunctionLines, LineRange, PullRequestId, RepoPath, Side, Snapshot,
+    Function, FunctionId, FunctionLines, LineNumber, LineRange, PullRequestId, RepoPath, Side,
+    Snapshot,
 };
 use core_rules::world::function_in_commits;
 use git::repo::{Blob, RepoError, Repository};
@@ -41,8 +42,7 @@ impl Service {
     ) -> Result<FunctionSource, ReadError> {
         let (checkout, state) = self.open_now()?;
         let snapshot = state.snapshot(side);
-        let mut in_file = snapshot.functions_in(&function.path).iter();
-        let found = in_file.find(|other| other.id == *function);
+        let found = snapshot.function(function);
         let found = found.ok_or_else(|| ReadError::UnknownFunction {
             side,
             function: function.clone(),
@@ -136,8 +136,19 @@ fn text_of(bytes: &[u8], lines: FunctionLines) -> String {
 /// The lines of a Function in the bytes of its File, from the first of its doc comment to its last,
 /// with their newlines.
 pub(in crate::api) fn own_bytes(bytes: &[u8], lines: FunctionLines) -> &[u8] {
-    let before = lines.first().get() - 1;
-    let count = lines.last().get() - before;
+    bytes_from(bytes, lines.first(), lines.last())
+}
+
+/// The same without its doc comment.
+pub(in crate::api) fn code_of(bytes: &[u8], lines: FunctionLines) -> &[u8] {
+    let code = lines.signature().or(lines.body());
+    let first = code.map_or(lines.first(), LineRange::first);
+    bytes_from(bytes, first, lines.last())
+}
+
+fn bytes_from(bytes: &[u8], first: LineNumber, last: LineNumber) -> &[u8] {
+    let before = first.get() - 1;
+    let count = last.get() - before;
     let mut rows = bytes
         .split_inclusive(|byte| *byte == b'\n')
         .map(<[u8]>::len);
