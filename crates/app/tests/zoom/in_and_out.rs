@@ -601,7 +601,7 @@ proptest! {
 }
 
 /// Each click finds the map as it was before the first one, with the pointer beside it. The name of
-/// what the pointer rests on finds room before all others (D-120), so those stand elsewhere then.
+/// what the pointer rests on finds room before all others (D-150), so those stand elsewhere then.
 fn check_clicks(
     world: &Arc<World>,
     camera: &Camera,

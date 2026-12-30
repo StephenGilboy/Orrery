@@ -6,7 +6,7 @@ D-186 gives calls words and a second blue, and D-184 gives words to a step in wh
 
 **The words** are those of the version that is shown. A step that this version lacks has none, since it does nothing there. Where a call leads can differ between two versions without a sign of change (D-198). Only cubes say where a call leads. A step of any shape can say `can end here` or `can end inside`.
 
-**The sign of an end.** On the top of a step in which the call can end lies a light disc with a dark bar, and on one that has such a step only further in a ring. It is 0.54 of the step's depth across, lies on the top like the sign of a File, and is left out below 5 points of width. The words often have no room, and the sign always has.
+**The sign of an end.** On the top of a step in which the call can end lies a light disc with a dark bar, and on one that has such a step only further in a light ring that is dark at both sides. It is 0.54 of the step's depth across, lies on the top like the sign of a File, and is left out below 5 points of width. The words often have no room, and the sign always has.
 
 **Where they stand.** Below the name and below what the value is bound to, in the font of text, so that a variable called `imported` can't pass for them. Where the call leads is in the paler colour of that row, `#A9BBD1`, and the end in a light pink, `#F0A6C8`. Both are on one row, `imported, can end here`, or else on two. A row of them may be 72 points wide also where the rows of the name are narrower.
 

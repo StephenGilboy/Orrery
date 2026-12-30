@@ -295,7 +295,7 @@ A step that both versions have gets a pin without a number if something changed 
 | --- | --- |
 | `in this file`, `in this function`, `imported`, or `a call` where Orrery doesn't know, in `#A9BBD1` | A cube that calls something |
 | `can end here`, in `#F0A6C8`, and on its top a light disc with a dark bar | One with a `?` that ends the call, or a decision with a way that does |
-| `can end inside`, in `#F0A6C8`, and on its top a ring | One that has such a step only further in |
+| `can end inside`, in `#F0A6C8`, and on its top a light ring that is dark at both sides | One that has such a step only further in |
 
 Both are on one row, `imported, can end here`, or on two. They are there only if the whole name is there and no other name loses its place: the letters get smaller first, then what the value is bound to is cut and left out, then where the call leads goes, then the end. The colour and the sign are always there. A step that the shown version lacks has none of them.
 

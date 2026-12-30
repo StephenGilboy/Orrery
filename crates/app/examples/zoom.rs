@@ -255,7 +255,7 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
         "names" | "calls" | "within" | "ways" => (0, 2_000, 0),
         "apart" => (50, 2_000, 50),
         _ => {
-            let all = "inputs, steps, lines, names, within, ways or apart for MADE_UP";
+            let all = "inputs, steps, lines, names, calls, within, ways or apart for MADE_UP";
             return Err(missing(&[all]));
         }
     };

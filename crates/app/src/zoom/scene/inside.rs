@@ -41,8 +41,10 @@ const HEAD_OF_LINE: [f64; 2] = [9.0, 4.0];
 const END: f64 = 0.27;
 const LEAST_END: f64 = 5.0;
 const CORNERS_OF_END: u32 = 24;
-/// How wide the line of the ring is.
+/// How wide the line of the ring is, and with what is dark at both sides of it. On the light tops of
+/// loops and decisions it couldn't be seen alone.
 const RING: f32 = 1.6;
+const AROUND_RING: f32 = 4.0;
 /// Half of its bar, in halves of the sign.
 const BAR: [f64; 2] = [0.62, 0.2];
 /// How far it goes straight up at both ends, as a part of the way between them, and in how many
@@ -351,12 +353,14 @@ impl<'a> Drawing<'a> {
                 self.flat(bar.into(), looks::BAR, there);
             }
             CanEnd::Inside => {
-                let edge = Edge {
-                    colour: looks::END,
-                    width: RING,
-                    is_dashed: false,
-                };
-                self.around(&round, &edge, there);
+                for (colour, width) in [(looks::BAR, AROUND_RING), (looks::END, RING)] {
+                    let edge = Edge {
+                        colour,
+                        width,
+                        is_dashed: false,
+                    };
+                    self.around(&round, &edge, there);
+                }
             }
         }
     }

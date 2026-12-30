@@ -12,13 +12,15 @@ use super::inside::{
     same, solid_at, whole, with,
 };
 use super::insides::{step, text};
-use super::steps::{at, in_step, path};
+use super::steps::{at, focused, in_step, path, words_below};
 use super::told::items;
 use super::tree::{self, PUBLISHING, READ_R2};
 use super::*;
 
 const CUBE: Color32 = Color32::from_rgb(0x68, 0x80, 0xA0);
 const ELSEWHERE: Color32 = Color32::from_rgb(0x5B, 0x93, 0xE8);
+const FUNNEL: Color32 = Color32::from_rgb(0x54, 0xB8, 0xE2);
+const RHOMB_TOP: Color32 = Color32::from_rgb(0xD6, 0x6C, 0xA0);
 const PALER: Color32 = Color32::from_rgb(0xA9, 0xBB, 0xD1);
 const PINK: Color32 = Color32::from_rgb(0xF0, 0xA6, 0xC8);
 const SIGN: Color32 = Color32::from_rgb(0xE8, 0xEE, 0xF6);
@@ -86,10 +88,16 @@ fn sign_on(shapes: &[Shape], place: Place) -> Option<CanEnd> {
                     && is_there(&it.vertices.iter().map(|at| at.pos).collect::<Vec<_>>()))
         })
     };
-    let ring = shapes.iter().any(|shape| {
-        matches!(shape, Shape::Path(it) if it.fill == Color32::TRANSPARENT && it.points.len() > 8 && it.stroke.width == 1.6
-            && it.stroke.color == egui::epaint::ColorMode::Solid(SIGN) && is_there(&it.points))
-    });
+    let is_line = |width: f32, colour: Color32| {
+        shapes.iter().any(|shape| {
+            matches!(shape, Shape::Path(it) if it.fill == Color32::TRANSPARENT
+                && it.points.len() > 8 && it.stroke.width == width
+                && it.stroke.color == egui::epaint::ColorMode::Solid(colour)
+                && is_there(&it.points))
+        })
+    };
+    let ring = is_line(1.6, SIGN);
+    assert_eq!(is_line(4.0, BAR), ring);
     match (filled(SIGN), filled(BAR), ring) {
         (true, true, false) => Some(CanEnd::Here),
         (false, false, true) => Some(CanEnd::Inside),
@@ -237,6 +245,7 @@ fn read_r2_can_end_only_inside_its_loop() {
     let shapes = drawn(&opened, Side::Head);
     let signs = steps_of(&opened).into_iter();
     let signs: Vec<_> = signs.map(|(_, place)| sign_on(&shapes, place)).collect();
+    assert_matches_stored(with(&opened, Side::Head), "calls-inside");
     let inside = Some(CanEnd::Inside);
     assert_eq!(signs, [None, None, inside, None, None, None]);
 
@@ -624,6 +633,29 @@ fn both_are_on_one_row_where_it_is_wide_enough() {
     assert_eq!(at_size(1.4), ["imported, can end here"]);
 }
 
+/// The words are a part of the name for a click too.
+#[test]
+fn a_click_on_the_words_selects_their_step() {
+    let mut parts = made(1, &[(Symbol::Cube, "get")], false);
+    parts.steps[0].may_leave = Some(Leaves::Call);
+    parts.steps[0].calls = vec![call(1, "get")];
+    parts.steps[0].called = Some(Called::Imported);
+    let opened = same(parts);
+    let camera = Camera {
+        size: 0.8,
+        ..on(&claims())
+    };
+    for words in ["imported", "can end here"] {
+        let mut hand = focused(camera.clone(), &opened, Side::Head);
+        assert!(!words_below(&mut hand).contains("get"));
+        let rows = said(hand.shapes()).into_iter();
+        let mut rows = rows.filter(|row| row.text() == words);
+        let at = rows.next().unwrap().at.center();
+        hand.clicks(at);
+        assert_eq!(words_below(&mut hand), "step get, imported, can end here");
+    }
+}
+
 /// One step with everything to say goes down to the edge of the pane.
 #[test]
 fn what_gives_way_is_the_size_then_the_bound_name_then_the_call_then_the_end() {
@@ -780,6 +812,10 @@ fn the_new_blue_and_the_words_can_be_seen_on_the_floor_of_a_function() {
         assert!(contrast(words, floor) > 4.5, "{words:?}");
     }
     assert!(contrast(SIGN, BAR) > 4.5);
+    // The dark in the disc and beside the ring tells both from every top that they lie on.
+    for top in [CUBE, ELSEWHERE, FUNNEL, RHOMB_TOP] {
+        assert!(contrast(BAR, top) > 3.0, "{top:?}");
+    }
 }
 
 /// Without a call or an end there is nothing of all this.
