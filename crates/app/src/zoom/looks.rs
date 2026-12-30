@@ -21,9 +21,9 @@ pub(super) const BAND: Color32 = Color32::from_rgba_unmultiplied_const(0xFF, 0xF
 
 /// What goes in and out of a Function.
 const SHEET: Color32 = Color32::from_rgb(0x9B, 0x82, 0xDC);
-const CUBE: Color32 = Color32::from_rgb(0x68, 0x80, 0xA0);
+pub(super) const CUBE: Color32 = Color32::from_rgb(0x68, 0x80, 0xA0);
 /// One that calls code which isn't known to be in the same File (D-203).
-const CALL: Color32 = Color32::from_rgb(0x5B, 0x93, 0xE8);
+pub(super) const CALL: Color32 = Color32::from_rgb(0x5B, 0x93, 0xE8);
 const DIAMOND: Color32 = Color32::from_rgb(0xD6, 0x6C, 0xA0);
 /// A step that does something with each of many things.
 const ON_MANY: Color32 = Color32::from_rgb(0x54, 0xB8, 0xE2);

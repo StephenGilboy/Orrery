@@ -100,7 +100,12 @@ impl<'a> Writer<'a> {
             Symbol::Cube => "step",
             other => kind(other),
         };
-        format!("{kind} `{}`{became}", own.name.as_str())
+        let end = match self.end(step) {
+            Some(CanEnd::Here) => ", can end here",
+            Some(CanEnd::Inside) => ", can end inside",
+            None => "",
+        };
+        format!("{kind} `{}`{became}{end}", own.name.as_str())
     }
 
     fn giver(&self, giver: Giver, user: &Placed, value: Option<&str>) -> String {
@@ -128,14 +133,23 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// What it gives, whether a `?` in it can leave, and its ways.
+    /// What it calls and gives, whether a `?` in it can leave a callback, and its ways.
     fn does(&self, step: &InnerStep) -> Vec<String> {
+        let calls = step.called.as_ref().map(|called| match called {
+            Called::InFile(name) => format!("Calls `{name}`, in this file"),
+            Called::InFunction => "Calls in this function".to_owned(),
+            Called::Imported => "Calls imported. Orrery doesn't know where it leads.".to_owned(),
+            Called::NotKnown if step.calls.len() > 1 => {
+                let count = step.calls.len();
+                format!("Calls {count} calls. Orrery doesn't know where their code is.")
+            }
+            Called::NotKnown => "Calls Orrery doesn't know where its code is.".to_owned(),
+        });
+        let mut rows: Vec<_> = calls.into_iter().collect();
         let gives = step.bound_to.iter();
-        let mut rows: Vec<_> = gives.map(|it| format!("Gives `{}`", it.as_str())).collect();
-        match step.may_leave {
-            Some(Leaves::Call) => rows.push("can end the call".to_owned()),
-            Some(_) => rows.push("can end this callback".to_owned()),
-            None => {}
+        rows.extend(gives.map(|it| format!("Gives `{}`", it.as_str())));
+        if step.may_leave.is_some_and(|leaves| leaves != Leaves::Call) {
+            rows.push("can end this callback".to_owned());
         }
         for way in &step.ways {
             let names = way
@@ -166,8 +180,8 @@ impl<'a> Writer<'a> {
         rows
     }
 
-    /// Whether a reader hears that the call can end here, or inside.
-    pub fn end(&self, step: &ComparedStep) -> Option<CanEnd> {
+    /// Whether the call can end here, or inside.
+    fn end(&self, step: &ComparedStep) -> Option<CanEnd> {
         let own = self.own(step).step;
         match ends_itself(own) {
             true => Some(CanEnd::Here),
@@ -275,14 +289,13 @@ fn check(opened: &Opened, trees: &[Option<InsideParts>; 2]) -> Result<(), TestCa
 
                 let number = walk.number();
                 let number = number.map(|(at, all)| format!("{at} of {all}, "));
-                let end = match writer.end(step) {
-                    Some(CanEnd::Here) => ", can end here",
-                    Some(CanEnd::Inside) => ", can end inside",
-                    None => "",
-                };
                 let title = writer.title(step).replace('`', "");
-                let start = format!("{}{title}{end}.", number.unwrap_or_default());
+                let start = format!("{}{title}.", number.unwrap_or_default());
                 prop_assert!(card.told().starts_with(&start), "{} {}", card.told(), start);
+                let ends = ["can end here", ", can end inside"]
+                    .map(|end| card.told().matches(end).count());
+                let ends = ends[0] + ends[1];
+                prop_assert!(ends <= 1, "{}", card.told());
             }
         }
     }

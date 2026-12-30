@@ -169,6 +169,16 @@ On the map of a Function whose steps are known, from top to bottom: the row with
 - `What goes in` with a button for each input, its name and its Type, in two rows at most. The others are in a list behind `4 more`. `Every step` ends the row. The picked one is filled with `#4B3596`, and pressing it again ends following. So does the button `What was touched`.
 - Until one is picked, the words for one thing and the keys stand below the map as always, and below them the main button, such as `Follow slug`, or `Go through every step`.
 - Then the card has their place, 118 high, or down to 80 so that the map keeps 160. It names the step, what it uses of the value and where that comes from, what it gives, and for a decision what each way does. What doesn't fit scrolls, with the wheel, or with Up, Down, Page Up and Page Down while one of its buttons has the focus. `Go into it: 3 steps with slug` has a row of its own at its end.
+- Behind the step's name and `new`, `changed` or `removed`, which are in the colour of a change, stands `can end here` or `can end inside` in the colour of secondary text (D-203). A step that calls something has a row `Calls`:
+
+| Known | The card |
+| --- | --- |
+| In this file | `publishPageIndex, in this file`, with the Function's name |
+| In this Function | `in this function` |
+| Imported | `imported. Orrery doesn't know where it leads.` |
+| Not known, one call | `Orrery doesn't know where its code is.` |
+| Not known, several calls | `3 calls. Orrery doesn't know where their code is.` |
+
 - Below it `4 of 13` at the left, and `Back`, in a step `Back out`, and the main button at the right: `Next`, at the end `From the start`, or in a step `Back out`.
 - Beside it the code of the whole Function takes the place of the diff with its bar. When following ends the diff is back as it was.
 
@@ -178,6 +188,7 @@ On the map the steps that have nothing to do with the value are faint, at 0.22, 
 | --- | --- |
 | Click a step | Goes to that stop, or selects a step that is none |
 | Click the stop you are at, or Return at a step | Goes into it, if it has steps in it |
+| Click a faint step that you selected with a click before | Goes into it, if it has steps in it |
 | `N` and `P`, on the map and its buttons | The next stop and the one before |
 | `B`, or `Before` and `After` | The same step in the other version, or the last stop before it, and by the second press back |
 | Escape | Goes out of a step to the stop you came from, and out of the Function, which ends following |
@@ -403,5 +414,7 @@ The selected thing has a white line around it, and so has a selected part of a F
 **Below the map** stand, on the map's background, the words for one thing: the selected one, or else the one you are in, or during a move the one it goes to (D-158). They are the words that a reader hears, such as `function claims_for_routed, its code changed, in this step`, and for the System `polyphony, the whole system`. They are those of the selected part of a Function too, or of the step you are in. After them stands what isn't drawn in a group or a File, such as `12 files of tests and 3 other files didn't change and aren't drawn` or `1 test didn't change and isn't drawn`. The letters are those of code, 12 high, or 10 or 8 where the words don't fit at more. What doesn't fit at 8 either loses the start of its name, with `…` in its place, so what the thing is, the end of its name and what happened to it are there. The accessibility tree has all of it.
 
 At their right stands the button `Go to step 2`, if the thing is a File or a Function that changed in another Step than the one you are in. In a narrow pane it is below them.
+
+In a Function, above the keys, stands what the colours and signs of its steps say (D-203), 11 high on up to two rows, and only what the shown version has: a square of the cube's `#6880A0` with `calls code in this file`, one of `#5B93E8` with `calls other code, or Orrery doesn't know where`, the disc with `the call can end here`, and the ring with `it can end inside`. It gives way if the words for the thing would keep less than 26 of height. A reader hears nothing of it, since each step says these things in words.
 
 At the bottom are the keys, 11 high, on two rows where one is too narrow: `Click or Return in   Esc out   Arrows select   Space fold   + − zoom   0 all   B before and after`.

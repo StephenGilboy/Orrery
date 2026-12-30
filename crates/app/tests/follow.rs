@@ -21,9 +21,9 @@ use std::num::NonZeroU32;
 
 use app::follow::{Card, Main, NoStop, Piece, Walk};
 use core_rules::inside::{
-    CanEnd, Change, ComparedInside, ComparedStep, Each, Followed, Giver, InnerNumber, InnerStep,
-    Inside, InsideParts, Leaves, ListedInput, ListedStep, NotOpened, Sides, StepInCommit, Symbol,
-    compare, place_inside,
+    Called, CanEnd, Change, ComparedInside, ComparedStep, Each, Followed, Giver, InnerNumber,
+    InnerStep, Inside, InsideParts, Leaves, ListedInput, ListedStep, NotOpened, Sides,
+    StepInCommit, Symbol, compare, place_inside,
 };
 use core_rules::model::Side;
 use core_rules::walk::InnerPath;
@@ -207,7 +207,8 @@ fn written(card: &Card) -> Vec<String> {
     };
     let mut rows = vec![];
     if !card.title.is_empty() {
-        rows.push(words(&card.title));
+        let end = card.end.as_ref().map(std::slice::from_ref);
+        rows.push(words(&card.title) + &end.map(words).unwrap_or_default());
     }
     rows.extend(card.rows.iter().map(|row| match row.label {
         "" => words(&row.pieces),

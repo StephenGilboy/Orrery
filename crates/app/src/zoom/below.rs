@@ -1,13 +1,17 @@
-//! What stands below the map: which thing is meant, a way to its Step, and the keys (D-158).
+//! What stands below the map: which thing is meant, a way to its Step, what the colours and signs of
+//! a Function's steps say (D-203), and the keys (D-158).
 
 use std::sync::Arc;
 
 use egui::accesskit::Role;
 use egui::text::LayoutJob;
-use egui::{Galley, Id, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
+use egui::{Galley, Id, Painter, Pos2, Rect, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 use service::api::StepNumber;
+use service::api::inside::CanEnd;
 
-use super::words::Line;
+use super::looks;
+use super::parts::Sign;
+use super::words::{self, Line};
 use crate::look;
 use crate::panels::draw::{self, Look};
 use crate::panels::words::{TRY_AGAIN, go_to};
@@ -21,6 +25,20 @@ const KEYS_OF_ONE: &str = "Click or Return in   Esc out, then to the list   Arro
 const KEYS_ROWS: usize = 2;
 const KEYS_GAP: f32 = 3.0;
 const KEYS_SIZE: f32 = 11.0;
+
+/// On how many rows the signs go at the most, how high one is, how large a sign is, what is free
+/// beside it and between two of them.
+const SIGNS_ROWS: usize = 2;
+const SIGNS_ROW: f32 = 13.0;
+const SIGN: f32 = 10.0;
+const BESIDE_SIGN: f32 = 5.0;
+const BETWEEN_SIGNS: f32 = 14.0;
+/// The bar in the sign of an end, and how thick the ring is, alone and with its dark sides.
+const BAR: Vec2 = vec2(6.0, 2.0);
+const RING: f32 = 1.6;
+const AROUND_RING: f32 = 4.0;
+/// The words for the thing keep so much: two rows of 10.
+const LEAST_WORDS: f32 = 26.0;
 
 /// The sizes of the letters that name the thing.
 const SIZES: [f32; 3] = [12.0, 10.0, 8.0];
@@ -46,11 +64,12 @@ pub(super) struct Button {
     pub(super) is_pressed: bool,
 }
 
-/// Writes the words of a thing and the keys, which are others on the map of one Function, and gives
-/// the button, if there is something for it to do.
+/// Writes the words of a thing, what these signs say if there is room, and the keys, which are others
+/// on the map of one Function. Gives the button, if there is something for it to do.
 pub(super) fn show(
     ui: &mut Ui,
     line: &Line,
+    signs: &[Sign],
     is_of_one: bool,
     does: Option<Does>,
 ) -> Option<Button> {
@@ -64,7 +83,7 @@ pub(super) fn show(
     let keys = draw::fit(keys, room.width().max(0.0), KEYS_ROWS);
     let keys = ui.painter().layout_job(keys);
     let at = pos2(room.min.x, room.max.y - keys.size().y);
-    let above = room.with_max_y(at.y - KEYS_GAP);
+    let mut above = room.with_max_y(at.y - KEYS_GAP);
     if !above.is_positive() {
         return None;
     }
@@ -74,11 +93,28 @@ pub(super) fn show(
         Does::TriesAgain => TRY_AGAIN.to_owned(),
         Does::GoesTo(step) => go_to(step),
     });
+    let wide = name.as_ref().map(|name| draw::small_width(ui, name));
+    let is_below = wide.is_some_and(|wide| above.width() - wide - GAP < NARROW);
+    let signs = laid(ui, signs, above.width());
+    let least = LEAST_WORDS
+        + if is_below {
+            draw::SMALL + GAP / 2.0
+        } else {
+            0.0
+        };
+    if let Some(high) = signs.last().map(|last| last.at.y + SIGNS_ROW + KEYS_GAP)
+        && above.height() - high >= least
+    {
+        above.max.y -= high;
+        let from = pos2(above.min.x, above.max.y + KEYS_GAP);
+        for sign in signs {
+            sign.draw(ui.painter(), from);
+        }
+    }
     let mut words = above;
     let mut place = above;
-    if let Some(name) = &name {
-        let wide = draw::small_width(ui, name);
-        if above.width() - wide - GAP < NARROW {
+    if let Some(wide) = wide {
+        if is_below {
             words.max.y -= draw::SMALL + GAP / 2.0;
             place = Rect::from_min_size(pos2(above.min.x, words.max.y), vec2(wide, draw::SMALL));
         } else {
@@ -103,6 +139,67 @@ pub(super) fn show(
         id: button.id,
         is_pressed: draw::is_pressed(ui, &button),
     })
+}
+
+/// A sign with its words, from the left top corner of the key.
+struct Laid {
+    sign: Sign,
+    at: Vec2,
+    words: Arc<Galley>,
+}
+
+/// Where each of them stands, one after the other and in rows. None of them if that takes too many.
+fn laid(ui: &Ui, signs: &[Sign], width: f32) -> Vec<Laid> {
+    let mut at = Vec2::ZERO;
+    let mut all = vec![];
+    for sign in signs {
+        let words = draw::plain(words::sign(*sign), look::text(KEYS_SIZE), look::KEYS);
+        let words = ui.painter().layout_job(words);
+        let wide = SIGN + BESIDE_SIGN + words.size().x;
+        if at.x + wide > width {
+            at = vec2(0.0, at.y + SIGNS_ROW);
+        }
+        if wide > width || at.y >= SIGNS_ROWS as f32 * SIGNS_ROW {
+            return vec![];
+        }
+        all.push(Laid {
+            sign: *sign,
+            at,
+            words,
+        });
+        at.x += wide + BETWEEN_SIGNS;
+    }
+    all
+}
+
+impl Laid {
+    /// It is only painted: a reader hears at each step what it calls and whether the call can end
+    /// there, and never a colour or a sign.
+    fn draw(self, painter: &Painter, from: Pos2) {
+        let row = Rect::from_min_size(from + self.at, vec2(SIGN, SIGNS_ROW));
+        let place = Rect::from_center_size(row.center(), Vec2::splat(SIGN));
+        let middle = place.center();
+        match self.sign {
+            Sign::CallsThisFile => {
+                painter.rect_filled(place, 0, looks::CUBE);
+            }
+            Sign::CallsElsewhere => {
+                painter.rect_filled(place, 0, looks::CALL);
+            }
+            Sign::CanEnd(CanEnd::Here) => {
+                painter.circle_filled(middle, SIGN / 2.0, looks::END);
+                painter.rect_filled(Rect::from_center_size(middle, BAR), 0, looks::BAR);
+            }
+            Sign::CanEnd(CanEnd::Inside) => {
+                let radius = (SIGN - RING) / 2.0;
+                painter.circle_stroke(middle, radius, (AROUND_RING, looks::BAR));
+                painter.circle_stroke(middle, radius, (RING, looks::END));
+            }
+        }
+        let high = self.words.size().y;
+        let at = pos2(place.max.x + BESIDE_SIGN, middle.y - high / 2.0);
+        painter.galley(at, self.words, look::KEYS);
+    }
 }
 
 /// The words in the largest letters that fit this room. What fits in none loses its start, since
