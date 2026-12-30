@@ -49,6 +49,7 @@
 | `name` of an input | `The name of the input in the same record, with JSON's escapes undone.` |
 | `holds` of an input | `60 characters at most: what this input is, such as "the page that is shown now".` |
 | `route` | `How a call gets to this function, for the user who asks where it comes from: from the function where a call enters the program to the last one before this one, 8 at most, each by path and whole name. Give it only if you have read them. The name of each but the first, and that of this function, has to stand in the code of one before it. So give an empty list if you don't know the way, or if it goes through a constructor such as new Page(), a function that is imported under another name, or a call without a name, such as .into() or +.` |
+| An entry of `route` | `One function on the way.` |
 | `path` of a named function | `The path of its file in the same version as the explained function.` |
 | `name` of a named function | `Its whole name, as function_source takes it.` |
 
