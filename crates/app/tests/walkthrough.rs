@@ -11,7 +11,7 @@ use std::time::Duration;
 use egui::{Context, Event, Key, Modifiers, PointerButton, RawInput, Theme};
 use service::socket::{Socket, path_in};
 
-use world::{Hold, World};
+use world::{Hold, Window, World};
 
 /// Threads of the wire.
 const ASIDE: &str = "aside";
@@ -221,6 +221,30 @@ fn going_into_a_function_shows_its_steps() {
     window.until(|window| !window.has_diff_of(1));
     assert!(window.draws("fn fee("), "{:?}", window.told());
     assert!(!window.tells("The code of this function can't be read."));
+}
+
+/// `new` has the lines of what was `old`, and one call more.
+/// The service compares the two, and the window shows them so.
+#[test]
+fn a_function_that_moved_is_shown_beside_the_one_it_came_from() {
+    let body = "    a();\n    b();\n    c();\n    d();\n    e();\n    f();\n";
+    let old = format!("fn old() {{\n{body}}}\n");
+    let new = format!("fn new() {{\n{body}    g();\n}}\n");
+    let world = World::between(&old, &new);
+    let mut window = world.start();
+    window.until(|window| window.has_a_button(ABOUT));
+    window.press(Key::Escape);
+    window.click("Open the map of new");
+    window.until(|window| !window.things().is_empty());
+    let is_new = |step: &String| step.contains(", new");
+    let things = window.things();
+    assert_eq!(things.len(), 7, "{things:?}");
+    assert!(!things[..6].iter().any(is_new) && is_new(&things[6]));
+    let says = |window: &Window, words: &str| window.told().iter().any(|it| it.contains(words));
+    assert!(says(&window, "function new, moved from old"));
+    window.click("Before");
+    assert!(says(&window, "function old, moved to new"));
+    assert!(says(&window, "You are in old") && window.has_a_button("old"));
 }
 
 #[test]
@@ -631,6 +655,7 @@ mod world {
     use egui_kittest::kittest::{NodeT, Queryable};
     use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_setup};
     use egui_kittest::{Harness, Node};
+    use git::fixtures::{Fixture, FixtureFile};
     use serde_json::{Value, json};
     use service::api::{Recent, Service};
     use service::fixtures::PullRequestFixture;
@@ -706,8 +731,11 @@ mod world {
     impl World {
         /// Orrery never ran here.
         pub fn new() -> Self {
+            Self::with(PullRequestFixture::new().unwrap())
+        }
+
+        fn with(fixture: PullRequestFixture) -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
-            let fixture = PullRequestFixture::new().unwrap();
             // Short, because the socket's path has a limit.
             let folder = loop {
                 let name = format!("orrery-w{}", NEXT.fetch_add(1, Ordering::Relaxed));
@@ -733,7 +761,23 @@ mod world {
 
         /// Its Pull request was.
         pub fn opened() -> Self {
-            let world = Self::new();
+            Self::with_open(Self::new())
+        }
+
+        /// A Pull request was open that turns the one text of a File into the other.
+        pub fn between(old: &str, new: &str) -> Self {
+            let mut repository = Fixture::new().unwrap();
+            let [old, new] = [old, new].map(|text| [FixtureFile::file("a.rs", text)]);
+            let base = repository.commit(&[], "Before", &old).unwrap();
+            let head = repository.commit(&[&base], "After (#1)", &new).unwrap();
+            Self::with_open(Self::with(PullRequestFixture {
+                repository,
+                base,
+                head,
+            }))
+        }
+
+        fn with_open(world: Self) -> Self {
             let service = world.service();
             service.open_repository(world.checkout()).unwrap();
             service.open_pull_request(&world.fixture.head).unwrap();

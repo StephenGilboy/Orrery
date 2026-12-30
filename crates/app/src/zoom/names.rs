@@ -12,7 +12,7 @@ use service::world::{Area, BlockId, File, Group, World};
 use super::camera::{Point, rounded};
 use super::parts::{CallTo, Part, Spot};
 use super::scene::{Answer, Empty, Hit, Piece, Scene, corners_of};
-use super::things::{Holds, On, Stands};
+use super::things::{Holds, Map, On, Stands};
 use super::words::{self, Also};
 use super::{looks, outline};
 use crate::look;
@@ -266,6 +266,7 @@ impl Names {
         hovered: Option<&Spot>,
     ) -> Vec<Piece> {
         let Scene {
+            map,
             named,
             selected,
             solids,
@@ -275,8 +276,9 @@ impl Names {
             ..
         } = scene;
         let mut room = Room::new(pane, solids);
+        let map = *map;
         let on_top = selected.as_ref();
-        let mut on_top = on_top.and_then(|selected| self.selected(ui, pane, selected, false));
+        let mut on_top = on_top.and_then(|selected| self.selected(ui, pane, map, selected, false));
         room.taken.extend(on_top.iter().map(|(ground, _)| *ground));
         let lines = empty.iter().filter_map(|it| on_empty(ui, it, &mut room));
         let mut pieces: Vec<_> = lines.collect();
@@ -302,7 +304,7 @@ impl Names {
                     Some(Written::OnTop(name)) => name,
                     None => vec![],
                 },
-                Of::Thing(_) | Of::Area(_) => self.one(ui, it, &mut room),
+                Of::Thing(_) | Of::Area(_) => self.one(ui, map, it, &mut room),
             };
             if !name.is_empty() {
                 hits.extend(room.taken.last().and_then(|place| hit(it, *place)));
@@ -315,7 +317,7 @@ impl Names {
             pieces.extend(texts(laid, place));
         }
         if let (Some(it), Some((ground, name))) = (selected.as_ref(), &mut on_top)
-            && let Some(more) = self.selected_with_words(ui, it, &room)
+            && let Some(more) = self.selected_with_words(ui, map, it, &room)
         {
             (*ground, *name) = more;
         }
@@ -328,7 +330,7 @@ impl Names {
     }
 
     /// The name of one thing where it has room, as large as it can be there.
-    fn one(&mut self, ui: &Ui, it: &Named<'_>, room: &mut Room<'_>) -> Vec<Piece> {
+    fn one(&mut self, ui: &Ui, map: Map<'_>, it: &Named<'_>, room: &mut Room<'_>) -> Vec<Piece> {
         let is_wide = it.width >= NAMED_FROM;
         if !is_wide && !(it.is_changed() && it.width >= CHANGED_NAMED_FROM) {
             return vec![];
@@ -342,7 +344,7 @@ impl Names {
             Of::Thing(Stands::File(_)) if it.is_changed() => width.max(ROW_OF_CHANGED),
             _ => width,
         };
-        let signs = self.signs(ui, &self.text(it.of));
+        let signs = self.signs(ui, &self.text(map, it.of));
         let colour = look::ON_MAP.gamma_multiply(it.there as f32);
         let at = pos2(it.at[0] as f32, it.at[1] as f32);
         let whole = SIZES.map(|size| (size, wide, rows, false));
@@ -561,13 +563,14 @@ impl Names {
         &mut self,
         ui: &Ui,
         pane: Rect,
+        map: Map<'_>,
         it: &Named<'_>,
         with_words: bool,
     ) -> Option<(Rect, Vec<Piece>)> {
         let text = match it.of {
-            Of::Thing(stands) => whole(stands),
+            Of::Thing(stands) => whole(map, stands),
             Of::Part(part) => part.whole(),
-            of @ Of::Area(_) => self.text(of),
+            of @ Of::Area(_) => self.text(map, of),
         };
         let signs = self.signs(ui, &text);
         let size = SIZES[0];
@@ -593,10 +596,11 @@ impl Names {
     fn selected_with_words(
         &mut self,
         ui: &Ui,
+        map: Map<'_>,
         it: &Named<'_>,
         room: &Room<'_>,
     ) -> Option<(Rect, Vec<Piece>)> {
-        let all = self.selected(ui, room.pane, it, true)?;
+        let all = self.selected(ui, room.pane, map, it, true)?;
         // The first place is that of the name without it.
         let mut others = room.taken.iter().skip(1);
         let is_free = !others.any(|taken| taken.intersects(all.0));
@@ -604,13 +608,13 @@ impl Names {
     }
 
     /// What something is called on the way there: as on the map, but a Function by its whole name.
-    pub(super) fn on_the_way(&self, it: Holds<'_>, side: Side) -> String {
+    pub(super) fn on_the_way(&self, map: Map<'_>, it: Holds<'_>) -> String {
         match it {
-            Holds::Thing(Stands::Function(function)) => function.name.to_string(),
+            Holds::Thing(thing @ Stands::Function(_)) => whole(map, thing),
             Holds::Thing(thing @ (Stands::Group(_) | Stands::File(_))) => {
-                self.text(Of::Thing(thing))
+                self.text(map, Of::Thing(thing))
             }
-            Holds::Step(part, _) => part.whole(side, LETTERS),
+            Holds::Step(part, _) => part.whole(map.side, LETTERS),
         }
     }
 
@@ -683,7 +687,7 @@ impl Names {
     }
 
     /// What a thing is called on the map.
-    fn text(&self, of: Of<'_>) -> String {
+    fn text(&self, map: Map<'_>, of: Of<'_>) -> String {
         match of {
             Of::Area(area) => area.name.clone(),
             Of::Part(part) => part.part.name(part.side).into_owned(),
@@ -691,9 +695,7 @@ impl Names {
             Of::Thing(Stands::File(file)) => {
                 self.files.get(&file.thing.id).cloned().unwrap_or_default()
             }
-            Of::Thing(Stands::Function(function)) => {
-                last_part(&function.name.to_string()).to_owned()
-            }
+            Of::Thing(Stands::Function(function)) => last_part(map.name_of(function)).to_owned(),
         }
     }
 
@@ -722,11 +724,11 @@ impl Names {
 }
 
 /// The whole name of a thing.
-pub(super) fn whole(stands: Stands<'_>) -> String {
+pub(super) fn whole(map: Map<'_>, stands: Stands<'_>) -> String {
     match stands {
         Stands::Group(group) => group.name.clone(),
         Stands::File(file) => file.path.to_string(),
-        Stands::Function(function) => function.name.to_string(),
+        Stands::Function(function) => map.name_of(function).to_owned(),
     }
 }
 

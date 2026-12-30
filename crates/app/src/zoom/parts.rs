@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use service::api::PullRequestId;
 use service::api::inside::{
-    BandKind, Called as Known, CanEnd, Change, CodeText, Compared, ComparedStep, Each, End,
-    InnerPath, InsideInPlace, Leaves, Line, ListedStep, NotOpened, OpenFunctionError,
+    BandKind, Called as Known, CanEnd, Change, CodeText, Compared, ComparedStep, ComparedWith,
+    Each, End, InnerPath, InsideInPlace, Leaves, Line, ListedStep, NotOpened, OpenFunctionError,
     OpenedFunction, PlacedStep, Sheet, Sides, StepFloor, StepInCommit, Symbol,
 };
 use service::api::queries::{FunctionSource, Side};
@@ -340,6 +340,8 @@ pub(super) struct Inside {
     pub(super) hides_a_changed_input: bool,
     /// Whether the Function changed and nothing that is drawn says so.
     pub(super) hides_a_change: bool,
+    /// The Function whose steps are those before, if this one is new and came from it.
+    compared_with: Option<Arc<ComparedWith>>,
     /// The signs that its steps have in the base and in the head, however deep they are.
     signs: [Vec<Sign>; 2],
     /// The Commit that couldn't be taken apart, if the other could, and why.
@@ -363,6 +365,7 @@ pub struct Opened {
 pub struct ReadInside {
     pub(super) function: BlockId,
     opened: Opened,
+    compared_with: Option<Arc<ComparedWith>>,
     steps: Steps,
 }
 
@@ -390,8 +393,16 @@ impl ReadInside {
                 function: opened,
                 sources: [None, None],
             },
+            compared_with: None,
             steps,
         }
+    }
+
+    /// The same of a new Function whose steps were compared with those of the one it came from, if
+    /// they were.
+    pub fn with_origin(mut self, compared_with: Option<Arc<ComparedWith>>) -> Self {
+        self.compared_with = compared_with;
+        self
     }
 
     /// The same with the code of the Function.
@@ -407,13 +418,28 @@ impl ReadInside {
     }
 
     /// The steps, with what the World knows of this Function, which is the one that was opened.
+    ///
+    /// The service has the code of the old Function also if its steps couldn't be compared. That
+    /// isn't kept then, so that the code and the steps are always of the same one (D-206).
     pub(super) fn steps_of(self, function: &Function) -> Steps {
-        let mut steps = self.steps;
+        let Self {
+            mut opened,
+            compared_with,
+            mut steps,
+            ..
+        } = self;
         if let Steps::Known(inside) = &mut steps {
-            if let OpenedFunction::Whole(opened) = &*self.opened.function {
-                inside.hides_a_change = opened.list.hides_a_change(function);
+            if let OpenedFunction::Whole(whole) = &*opened.function {
+                inside.hides_a_change = match &compared_with {
+                    Some(old) => old.hides_a_change,
+                    None => whole.list.hides_a_change(function),
+                };
             }
-            inside.opened = Some(self.opened);
+            if compared_with.is_none() && function.thing.presence == Presence::OnlyHead {
+                opened.sources[0] = None;
+            }
+            inside.compared_with = compared_with;
+            inside.opened = Some(opened);
         }
         steps
     }
@@ -609,6 +635,11 @@ fn used(lines: Option<Vec<Line>>, on_floor: impl Fn(End) -> Option<usize>) -> Ve
 }
 
 impl Inside {
+    /// The Function that it was compared with, if this one came from it.
+    pub(super) fn compared_with(&self) -> Option<&ComparedWith> {
+        self.compared_with.as_deref()
+    }
+
     /// `missing` is the Commit that couldn't be taken apart, and why.
     fn of(id: &BlockId, inside: &InsideInPlace, missing: Option<(Side, NotOpened)>) -> Self {
         let InsideInPlace { list, placed } = inside;
@@ -686,6 +717,7 @@ impl Inside {
             inputs: list.takes.len(),
             // The World knows more of it.
             hides_a_change: false,
+            compared_with: None,
             hides_a_changed_input: missing.is_none() && placed.hides_a_changed_input(list),
             signs,
             missing,

@@ -4,7 +4,7 @@ use core_rules::inside::{
     Call, Change, Compared, ComparedInside, ComparedStep, ComparedWay, Each, Input, Leaves, Sides,
     StepInCommit, Symbol,
 };
-use core_rules::model::{FunctionEdit, LineRange};
+use core_rules::model::LineRange;
 use core_rules::world::Presence;
 
 /// One thing inside a Function.
@@ -63,9 +63,9 @@ impl Row {
 /// A row for each thing in it: what goes in, the steps with all that is in them, what comes out
 /// and the calls that were left out.
 ///
-/// If none of them differs though the code did, one more says so. That needs the edit, and it is
-/// not to be asked of a Function that opened in part.
-pub fn rows(list: &ComparedInside, edit: Option<FunctionEdit>) -> Vec<Row> {
+/// If none of them differs, one more says what does: what a step uses, or something that isn't drawn
+/// if there may be such a thing. For a Function that opened in part there is none.
+pub fn rows(list: &ComparedInside, may_hide: bool) -> Vec<Row> {
     let mut rows: Vec<Row> = list.takes.iter().map(takes).collect();
     all(&list.steps, 0, &mut rows);
     rows.extend(list.gives.iter().map(|gives| {
@@ -78,9 +78,8 @@ pub fn rows(list: &ComparedInside, edit: Option<FunctionEdit>) -> Vec<Row> {
     let left_out: Vec<Row> = list.left_out.iter().map(left_out).collect();
     let is_same = |row: &Row| row.text.starts_with("same: ");
     let nothing_differs = rows.iter().chain(&left_out).all(is_same);
-    let of_code = matches!(edit, Some(FunctionEdit::Signature | FunctionEdit::Body));
-    if of_code && nothing_differs {
-        let uses = list.uses.iter().any(|it| it.presence != Presence::InBoth);
+    let uses = list.uses.iter().any(|it| it.presence != Presence::InBoth);
+    if nothing_differs && (uses || may_hide) {
         let what = match uses {
             true => "what a step uses",
             false => "something that isn't drawn here",

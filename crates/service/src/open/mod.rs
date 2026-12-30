@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use core_rules::change::functions::leave_out_unread;
 use core_rules::change::kinds::KindRules;
-use core_rules::model::{CommitId, Indexer, RepoPath, Snapshot};
+use core_rules::map::BlockId;
+use core_rules::model::{CommitId, Function, FunctionId, Indexer, RepoPath, Snapshot};
 use core_rules::steps::{Steps, StepsError, steps_of};
 use core_rules::touched::{Touched, touched};
 use core_rules::world::{Opened, World, place_world};
@@ -61,6 +62,15 @@ pub struct OpenedPullRequest {
     pub run: OpenRun,
     /// What went wrong beside it.
     pub warnings: Vec<OpenWarning>,
+}
+
+impl OpenedPullRequest {
+    /// The Function of the base that the new one with this id on the map came from.
+    pub(crate) fn origin_of(&self, function: &BlockId) -> Option<(&Arc<FunctionId>, &Function)> {
+        let from = &self.origins.of(function)?.function;
+        let mut in_file = self.base.functions_in(&from.path).iter();
+        Some((from, in_file.find(|old| old.id == **from)?))
+    }
 }
 
 /// Opens the Pull request that was merged as this Commit.

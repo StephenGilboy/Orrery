@@ -12,9 +12,10 @@ use core_rules::model::{
 use core_rules::walk::AnnotationDraft;
 use egui::Rect;
 use egui::accesskit::Role;
-use service::api::inside::{InsideInPlace, OpenedFunction};
+use service::api::inside::{ComparedWith, InsideInPlace, OpenedFunction};
 use service::api::queries::{FunctionSource, Side};
 use service::api::{Command, PullRequestState, StepNumber};
+use service::open::{CameFrom, OpenedPullRequest, OriginKind};
 
 use super::answers::{CALLS, pull_request_565};
 use super::changes::after;
@@ -143,6 +144,11 @@ impl Window {
         let texts = self.lit_texts();
         let mut numbers = texts.iter().filter_map(|text| text.split("line ").nth(1));
         numbers.find_map(|number| number.parse().ok())
+    }
+
+    /// Whether something is told that has these words in it.
+    fn tells_part(&self, words: &str) -> bool {
+        self.told().iter().any(|told| told.contains(words))
     }
 
     fn is_followed(&self) -> bool {
@@ -540,6 +546,93 @@ fn a_floor_of_one_version_is_there_again_with_it() {
         assert!(window.here().contains("!next.ok"), "{}", window.here());
         assert!(window.at().contains("nextRefusedAnswer") && window.draws("1 of 1"));
         assert_eq!(window.lit(), Some(10));
+    }
+}
+
+/// #565 in the window, in `is_alone`, which only the head has and which came from `was_there`. The
+/// service hands out the code of both, whether it could compare their steps or not.
+fn there_moved(is_compared: bool) -> Window {
+    let mut making = pull_request_565();
+    let calls = &mut making.files[0];
+    for (at, row) in ["fn is_alone() {", "", "}"].into_iter().enumerate() {
+        calls.rows[at + 10] = format!("+{row}");
+    }
+    *calls = calls.clone().function("is_alone", "fn is_alone() {");
+    let state = making.state();
+    let old = Arc::new(FunctionId {
+        path: RepoPath::new(CALLS).unwrap(),
+        name: QualifiedName::new("was_there").unwrap(),
+    });
+    let came_from = CameFrom {
+        function: old.clone(),
+        kind: OriginKind::Moved,
+    };
+    let opened = OpenedPullRequest {
+        origins: Arc::new([(function_id("is_alone"), came_from)].into_iter().collect()),
+        ..OpenedPullRequest::clone(&state.opened)
+    };
+    let state = PullRequestState {
+        opened: Arc::new(opened),
+        ..state
+    };
+    let of = state.id().clone();
+    let mut window = with(&state);
+    window.serve_diff();
+    window.open_map("is_alone");
+    window.asked();
+    let steps = if is_compared {
+        whole()
+    } else {
+        OpenedFunction::Whole(in_place(Sides::Head(publishing())))
+    };
+    let compared_with = is_compared.then(|| {
+        Arc::new(ComparedWith {
+            function: old,
+            hides_a_change: false,
+        })
+    });
+    let read = ReadInside::of(function_id("is_alone"), Arc::new(steps));
+    let read = read.with_origin(compared_with);
+    window.read(&of, "is_alone", read.with_sources(&of, sources(&of)));
+    window
+}
+
+/// A value goes on through the old Function, whose code is beside it.
+#[test]
+fn of_a_function_that_moved_before_has_the_one_it_came_from() {
+    let mut window = there_moved(true);
+    assert_eq!(window.here(), "is_alone");
+    assert!(window.tells_part("moved from was_there"));
+    window.walks(FOLLOW);
+    window.walks("Next");
+    assert!(window.draws("Head line 5"));
+    window.click("Before");
+    window.wait();
+    assert_eq!(window.here(), "was_there");
+    assert!(window.draws("Base line 5") && !window.draws("Head line 5"));
+    assert!(window.draws("2 of 13") && !window.tells_part("not in this version"));
+    window.walks("Next");
+    assert!(window.at().contains(STOPS[2].0) && window.draws("Base line 7"));
+}
+
+/// The code and the steps are always of the same Function.
+#[test]
+fn of_one_that_could_not_be_compared_before_shows_neither_steps_nor_code() {
+    let mut window = there_moved(false);
+    assert!(window.tells_part("moved from was_there"));
+    for is_followed in [false, true] {
+        if is_followed {
+            window.walks(FOLLOW);
+            assert!(window.draws("Head line 4"));
+        }
+        window.click("Before");
+        window.wait();
+        assert_eq!(window.here(), "is_alone, not in this version");
+        assert!(!window.draws("Base line 4"));
+        let why = "This function isn't in the version before.".to_owned();
+        assert_eq!(window.told().contains(&why), is_followed);
+        window.click("After");
+        window.wait();
     }
 }
 

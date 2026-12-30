@@ -300,7 +300,8 @@ impl Reader {
     fn open(&self, of: PullRequestId, function: BlockId) {
         let answer = self.service.inside(&function);
         let read = |answer: InsideAnswer| {
-            let read = ReadInside::of(function.clone(), answer.function);
+            let read =
+                ReadInside::of(function.clone(), answer.function).with_origin(answer.compared_with);
             // Without its code the steps are shown all the same.
             let sources = self.service.function_sources(&function);
             let read = match sources {

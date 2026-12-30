@@ -53,7 +53,8 @@ impl Service {
 
     /// The text of the Function with this id on the map in each Commit that has it, whether it
     /// changed or not. It is there for each Function that [`Self::inside`] opens, also if that says
-    /// that it can't be taken apart.
+    /// that it can't be taken apart. A new Function that came from another has that one's text for
+    /// the base, also where [`Self::inside`] couldn't compare the two.
     pub fn function_sources(
         &self,
         function: &BlockId,
@@ -66,7 +67,13 @@ impl Service {
         let source = |side, function| state.source_of(&repository, side, function);
         Ok(match found {
             Sides::Base(base) => Sides::Base(source(Side::Base, base)?),
-            Sides::Head(head) => Sides::Head(source(Side::Head, head)?),
+            Sides::Head(head) => match opened.origin_of(function) {
+                Some((_, base)) => Sides::Both {
+                    base: source(Side::Base, base)?,
+                    head: source(Side::Head, head)?,
+                },
+                None => Sides::Head(source(Side::Head, head)?),
+            },
             Sides::Both { base, head } => Sides::Both {
                 base: source(Side::Base, base)?,
                 head: source(Side::Head, head)?,
