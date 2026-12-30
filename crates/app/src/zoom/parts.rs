@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use service::api::PullRequestId;
 use service::api::inside::{
-    BandKind, Change, CodeText, Compared, ComparedStep, Each, End, InnerPath, InsideInPlace,
-    Leaves, Line, ListedStep, NotOpened, OpenFunctionError, OpenedFunction, PlacedStep, Sheet,
-    Sides, StepFloor, StepInCommit, Symbol,
+    BandKind, Called as Known, CanEnd, Change, CodeText, Compared, ComparedStep, Each, End,
+    InnerPath, InsideInPlace, Leaves, Line, ListedStep, NotOpened, OpenFunctionError,
+    OpenedFunction, PlacedStep, Sheet, Sides, StepFloor, StepInCommit, Symbol,
 };
 use service::api::queries::{FunctionSource, Side};
 use service::world::{BlockId, Function, Place, Presence, Rectangle};
@@ -52,6 +52,35 @@ pub(super) struct Part {
     pub(super) is_changed_in_use: bool,
     /// What it is called in the base and in the head.
     called: [Option<Called>; 2],
+    /// Where the code is that it calls in each of them, if it is a cube that calls something.
+    calls: [Option<CallTo>; 2],
+    /// Whether the call can end in it, in each of them.
+    ends: [Option<CanEnd>; 2],
+}
+
+/// Where the code is that a step calls, as far as Orrery knows (D-186, D-198).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CallTo {
+    SameFunction,
+    SameFile,
+    Imported,
+    NotKnown,
+}
+
+impl CallTo {
+    fn of(known: &Known) -> Self {
+        match known {
+            Known::InFunction => Self::SameFunction,
+            Known::InFile(_) => Self::SameFile,
+            Known::Imported => Self::Imported,
+            Known::NotKnown => Self::NotKnown,
+        }
+    }
+
+    /// Whether it isn't known to be in the same File, which is what the second blue says.
+    pub(super) fn is_elsewhere(self) -> bool {
+        matches!(self, Self::Imported | Self::NotKnown)
+    }
 }
 
 /// How many lines a part has in one Commit.
@@ -182,6 +211,24 @@ impl Part {
     /// Whether the Commit on this side lacks it.
     pub(super) fn is_lacking(&self, side: Side) -> bool {
         is_lacking(self.change, side)
+    }
+
+    /// Where the code is that it calls in the Commit on this side. None if that one lacks it.
+    pub(super) fn calls(&self, side: Side) -> Option<CallTo> {
+        *on(&self.calls, side)
+    }
+
+    /// Whether the call can end in it there. None if that Commit lacks it.
+    pub(super) fn ends(&self, side: Side) -> Option<CanEnd> {
+        *on(&self.ends, side)
+    }
+}
+
+/// What there is of the Commit on this side.
+fn on<T>([base, head]: &[T; 2], side: Side) -> &T {
+    match side {
+        Side::Base => base,
+        Side::Head => head,
     }
 }
 
@@ -685,6 +732,8 @@ fn sheet(kind: Kind, sheet: &Sheet, called: [Option<Called>; 2]) -> Part {
         opens: None,
         is_changed_in_use: false,
         called,
+        calls: [None; 2],
+        ends: [None; 2],
     }
 }
 
@@ -708,12 +757,14 @@ fn step(placed: &PlacedStep, listed: &ComparedStep) -> Part {
         opens: None,
         is_changed_in_use: false,
         called: both(&listed.step, called),
+        calls: both(&listed.step, |step| step.called.as_ref().map(CallTo::of)).map(Option::flatten),
+        ends: [Side::Base, Side::Head].map(|side| listed.can_end(side)),
     }
 }
 
-fn both<T>(it: &Compared<T>, called: impl Fn(&T) -> Called) -> [Option<Called>; 2] {
+fn both<T, U>(it: &Compared<T>, read: impl Fn(&T) -> U) -> [Option<U>; 2] {
     let sides = it.sides();
-    [sides.base(), sides.head()].map(|side| side.map(&called))
+    [sides.base(), sides.head()].map(|side| side.map(&read))
 }
 
 /// What is known of the steps of a Function that was gone into.

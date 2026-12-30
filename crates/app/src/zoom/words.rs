@@ -8,10 +8,10 @@ use service::map::FunctionEdit;
 use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
 
 use super::names::LETTERS;
-use super::parts::{Band, BandOf, Floor, Inside, Kind as KindOfPart, Part, Steps};
+use super::parts::{Band, BandOf, CallTo, Floor, Inside, Kind as KindOfPart, Part, Steps};
 use super::pins::{Look, Pins};
 use super::things::Stands;
-use crate::look::words::{after_a_name, function};
+use crate::look::words::{after_a_name, can_end, function};
 use crate::panels::letters::told;
 
 /// Of a thing that the shown Commit lacks.
@@ -77,6 +77,8 @@ pub(super) fn part(floor: &Floor, number: usize, side: Side) -> Option<Line> {
     let part = floor.parts.get(number)?;
     let mut parts = vec![start(&part.whole(side, LETTERS))];
     parts.extend(signs(part).into_iter().map(str::to_owned));
+    parts.extend(part.calls(side).map(|it| call_to(it).to_owned()));
+    parts.extend(part.ends(side).map(|it| can_end(it).to_owned()));
     if part.is_lacking(side) {
         parts.push(NOT_HERE.to_owned());
     }
@@ -99,6 +101,16 @@ pub(super) fn part(floor: &Floor, number: usize, side: Side) -> Option<Line> {
         kind: format!("{kind} "),
         rest: parts.join(", "),
     })
+}
+
+/// Where the code is that a step calls (D-186).
+pub(super) fn call_to(call: CallTo) -> &'static str {
+    match call {
+        CallTo::SameFunction => "in this function",
+        CallTo::SameFile => "in this file",
+        CallTo::Imported => "imported",
+        CallTo::NotKnown => "a call",
+    }
 }
 
 /// What else there is to say of a band.

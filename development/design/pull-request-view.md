@@ -277,7 +277,7 @@ Why a Function can't be opened (D-176):
 | Shape | What it stands for | Colour |
 | --- | --- | --- |
 | Slanted sheet | What goes in, and what comes out | `#9B82DC` |
-| Cube | A step | `#6880A0` |
+| Cube | A step | `#6880A0`, or `#5B93E8` if it calls code that isn't known to be in the same file |
 | Diamond | A decision | `#D66CA0` |
 | Funnel, narrower at its foot and open at its top | A filter step | `#54B8E2` |
 | Hexagon | A map step, or a loop | `#54B8E2` |
@@ -288,6 +288,16 @@ Arrows, `#7F9CC2`, lead on the floor from each step to the next one, and from th
 A step that both versions have gets a pin without a number if something changed further in, or if it is the same and what it uses changed. The pin is there in both versions and looks like the one of the Function: filled, a ring, or grey.
 
 **Below each part stands its name**, in the letters of code, 13 high or as low as 10. Its rows are at most 1.42 times as wide as the part, and up to four. They end where a word does, which in code is also before a capital and behind a bracket. On one more row, in `#A9BBD1`, stands what the value of a step is bound to, or the Type of what goes in. Without room for both the name stands alone, then its start with `…`, then nothing. The name of what goes in or comes out then stands on its sheet, in dark letters (D-196). On the map it is cut to 200 characters. The selected part has its whole name on a dark ground, such as `scopes = filter`, and so has the one that the pointer rests on, each up to 1,000 characters.
+
+**Below the name of a step stands** where the code is that it calls, and whether the call can end there (D-186, D-184, D-203). It is in Inter, so that no name can pass for it.
+
+| Words | Of which steps |
+| --- | --- |
+| `in this file`, `in this function`, `imported`, or `a call` where Orrery doesn't know, in `#A9BBD1` | A cube that calls something |
+| `can end here`, in `#F0A6C8`, and on its top a light disc with a dark bar | One with a `?` that ends the call, or a decision with a way that does |
+| `can end inside`, in `#F0A6C8`, and on its top a light ring that is dark at both sides | One that has such a step only further in |
+
+Both are on one row, `imported, can end here`, or on two. They are there only if the whole name is there and no other name loses its place: the letters get smaller first, then what the value is bound to is cut and left out, then where the call leads goes, then the end. The colour and the sign are always there. A step that the shown version lacks has none of them.
 
 **Going into a step** with steps in it (D-177) is like going into a File. Its floor has the colour of its top, darkened, with an orange edge if the step itself changed, and the steps on it look as those on the Function's floor do. What stands beside it gets paler as it opens. Names of parts are there from 26 points of width on, and of those that changed from 16 on.
 
@@ -354,6 +364,8 @@ So `test call_rules_apply, removed, in step 2, not in this version`. The reader 
 | What comes out | `comes out` and its Type |
 | Only one Commit has it, or it reads differently | `new`, `removed`, `changed` |
 | A pin | `something in it changed`, `what it uses changed` or both |
+| Where the code is that a cube calls | `in this file`, `in this function`, `imported` or `a call` |
+| Where the call can end | `can end here` or `can end inside` |
 | A dashed outline | `not in this version` |
 | More lines than are drawn | `500 of 100,000 lines shown` |
 

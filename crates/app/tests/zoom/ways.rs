@@ -389,7 +389,7 @@ fn a_click_and_return_go_into_a_decision_and_escape_comes_out() {
     let mut hand = Hand::on(with(&whole_claims(), Side::Head), PANE);
     goes(&mut hand, middle(parts()[DECISION]));
     assert_eq!(*hand.zoom.camera(), in_step(&[1]));
-    let words = "decision !ctx.token_scopes.allows(required)";
+    let words = "decision !ctx.token_scopes.allows(required), can end here";
     assert_eq!(words_below(&mut hand), words);
     hand.types(Key::Escape);
     hand.arrives();
@@ -413,7 +413,7 @@ fn a_decision_without_anything_to_see_in_it_is_selected() {
     let middle = decides[0] + (decides[2] - decides[0]) / 2.0;
     hand.clicks(middle);
     assert!(!hand.zoom.is_moving());
-    assert_eq!(words_below(&mut hand), "decision decides");
+    assert_eq!(words_below(&mut hand), "decision decides, can end here");
     let opened = changing(ways(None), ways(CALL));
     let mut hand = focused(on(&claims()), &opened, Side::Head);
     goes(&mut hand, middle);

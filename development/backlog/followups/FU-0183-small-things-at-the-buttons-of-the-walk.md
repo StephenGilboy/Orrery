@@ -1,6 +1,6 @@
 ---
 id: FU-0183
-picked_up_by: ""
+picked_up_by: "APP-0035"
 status: "open"
 ---
 

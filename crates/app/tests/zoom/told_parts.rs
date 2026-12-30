@@ -54,17 +54,20 @@ fn a_reader_hears_each_part_of_claims_for_routed() {
             "goes in ctx: &CallContext".to_owned(),
             "goes in spec: &ToolSpec".to_owned(),
             "goes in now: UnixSeconds".to_owned(),
-            "decision !ctx.token_scopes.allows(required)".to_owned(),
+            "decision !ctx.token_scopes.allows(required), can end here".to_owned(),
             format!("filter step scopes = filter, removed{filter}"),
-            "step expires_at = checked_add · and_then".to_owned(),
+            "step expires_at = checked_add · and_then, a call, can end here".to_owned(),
             format!("step std::iter::once, new{once}"),
-            "step ScopeClaims::new, changed".to_owned(),
+            "step ScopeClaims::new, changed, imported".to_owned(),
             "comes out Result<ScopeClaims, CounterpointError>".to_owned(),
         ]
     };
     let lacking = ", not in this version";
     assert_eq!(heard(&whole_claims(), Side::Base), expected("", lacking));
-    assert_eq!(heard(&whole_claims(), Side::Head), expected(lacking, ""));
+    assert_eq!(
+        heard(&whole_claims(), Side::Head),
+        expected(lacking, ", a call")
+    );
     for side in [Side::Base, Side::Head] {
         assert_eq!(way(&whole_claims(), side), WAY);
     }

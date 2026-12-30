@@ -26,12 +26,29 @@ impl Line {
     }
 }
 
+/// What stands below the name of a step, in the letters of text too (D-203).
+const BELOW_A_NAME: [&str; 6] = [
+    "in this file",
+    "in this function",
+    "imported",
+    "a call",
+    "can end here",
+    "can end inside",
+];
+
 /// Names are in the letters of code, and numbers in bold ones.
 pub fn lines(shapes: &[Shape]) -> Vec<Line> {
     let line = |shape: &Shape| {
         let Shape::Text(TextShape { pos, galley, .. }) = shape else {
             return None;
         };
+        if galley
+            .text()
+            .split(", ")
+            .all(|it| BELOW_A_NAME.contains(&it))
+        {
+            return None;
+        }
         let format = &galley.job.sections[0].format;
         let rows = galley.rows.iter();
         (format.font_id.family == FontFamily::Proportional).then(|| {

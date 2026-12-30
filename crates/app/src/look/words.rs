@@ -2,6 +2,7 @@
 //! The design page, `development/design/pull-request-view.md`, has the list.
 
 use service::api::FileStatus;
+use service::api::inside::CanEnd;
 use service::map::FunctionEdit;
 
 /// The changed lines of a File outside every Function.
@@ -17,6 +18,14 @@ pub(crate) fn function(edit: FunctionEdit) -> &'static str {
         FunctionEdit::Signature => "How it is called, or what it gives back, changed",
         FunctionEdit::Body => "Its code changed",
         FunctionEdit::DocOnly => "Only the comment above it changed",
+    }
+}
+
+/// Whether the call can end in a step, or in one further in (D-184).
+pub(crate) fn can_end(end: CanEnd) -> &'static str {
+    match end {
+        CanEnd::Here => "can end here",
+        CanEnd::Inside => "can end inside",
     }
 }
 

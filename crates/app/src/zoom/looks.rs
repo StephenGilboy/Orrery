@@ -1,8 +1,9 @@
 //! The colours of the new map that nothing else in the window has (D-138).
 
 use egui::Color32;
+use service::api::queries::Side;
 
-use super::parts::Shape;
+use super::parts::{CallTo, Part, Shape};
 use super::things::Stands;
 use crate::look;
 
@@ -21,6 +22,8 @@ pub(super) const BAND: Color32 = Color32::from_rgba_unmultiplied_const(0xFF, 0xF
 /// What goes in and out of a Function.
 const SHEET: Color32 = Color32::from_rgb(0x9B, 0x82, 0xDC);
 const CUBE: Color32 = Color32::from_rgb(0x68, 0x80, 0xA0);
+/// One that calls code which isn't known to be in the same File (D-203).
+const CALL: Color32 = Color32::from_rgb(0x5B, 0x93, 0xE8);
 const DIAMOND: Color32 = Color32::from_rgb(0xD6, 0x6C, 0xA0);
 /// A step that does something with each of many things.
 const ON_MANY: Color32 = Color32::from_rgb(0x54, 0xB8, 0xE2);
@@ -28,6 +31,11 @@ const ON_MANY: Color32 = Color32::from_rgb(0x54, 0xB8, 0xE2);
 pub(super) const ARROW: Color32 = Color32::from_rgb(0x7F, 0x9C, 0xC2);
 /// What a part's value is bound to, or its Type, below its name.
 pub(super) const BOUND_TO: Color32 = Color32::from_rgb(0xA9, 0xBB, 0xD1);
+/// Below that, that the call can end there.
+pub(super) const CAN_END: Color32 = Color32::from_rgb(0xF0, 0xA6, 0xC8);
+/// The sign on a step in which the call can end, and the bar in it.
+pub(super) const END: Color32 = look::ON_MAP;
+pub(super) const BAR: Color32 = look::MAP;
 /// How bright the opening of a funnel is.
 const OPENING: f32 = 0.42;
 
@@ -51,9 +59,10 @@ pub(super) fn top(of: Stands<'_>) -> Color32 {
     }
 }
 
-/// The top of a symbol.
-pub(super) fn symbol(shape: Shape) -> Color32 {
-    match shape {
+/// The top of a part's symbol in the Commit on this side.
+pub(super) fn symbol(of: &Part, side: Side) -> Color32 {
+    match of.kind.shape() {
+        Shape::Cube if of.calls(side).is_some_and(CallTo::is_elsewhere) => CALL,
         Shape::Sheet => SHEET,
         Shape::Cube => CUBE,
         Shape::Diamond => DIAMOND,
@@ -84,8 +93,8 @@ pub(super) fn floor(of: Stands<'_>) -> Color32 {
 }
 
 /// The floor in a step: that of the Function in the colour of the step's own top.
-pub(super) fn floor_in(shape: Shape) -> Color32 {
-    shaded(symbol(shape), FLOOR_IN_STEP)
+pub(super) fn floor_in(of: &Part, side: Side) -> Color32 {
+    shaded(symbol(of, side), FLOOR_IN_STEP)
 }
 
 /// A side of a solid with a top of this colour. `front` is 1 for one that looks to the front, 0
