@@ -1,10 +1,11 @@
 //! The window with no display, and what it asks for. The test answers when it wants.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use app::look;
 use app::panels::{CommandNumber, DiffAsk};
-use app::shell::{AskShell, Asked, Shell};
+use app::shell::{AskShell, Asked, SaidNumber, Shell};
 use core_rules::model::CommitId;
 use egui::accesskit::Role;
 use egui::{Color32, Key, Modifiers, Rect, Stroke};
@@ -13,6 +14,7 @@ use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_set
 use egui_kittest::{Harness, Node};
 use image::RgbaImage;
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
+use service::api::inside::SaidOfFunction;
 use service::api::queries::{CommitsError, StepDiff};
 use service::api::{Command, HistoryEntry, Message, PullRequestId, PullRequestState};
 use service::world::BlockId;
@@ -51,12 +53,25 @@ pub enum PaneAsk {
     Part(DiffAsk),
 }
 
+/// An ask for what is said of a Function now, as it stands in this state.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SaidAsk {
+    pub number: SaidNumber,
+    pub function: BlockId,
+    pub old: Arc<SaidOfFunction>,
+    pub now: PullRequestState,
+}
+
 /// Writes down what is asked for.
 pub struct Notes {
     asks: Vec<Ask>,
     of_panes: Vec<PaneAsk>,
     /// Whose map it said is open, each time.
     maps: Vec<Option<(PullRequestId, BlockId)>>,
+    /// What it asked for of what is said, each time.
+    saids: Vec<SaidAsk>,
+    /// How often it did.
+    said_count: u64,
     /// How many commands there were.
     commands: u64,
     /// What the computer says about motion. A map that doesn't move is where it goes at once.
@@ -132,6 +147,23 @@ impl AskShell for Notes {
         self.maps.push(map);
     }
 
+    fn said(
+        &mut self,
+        function: &BlockId,
+        old: &Arc<SaidOfFunction>,
+        now: &PullRequestState,
+    ) -> SaidNumber {
+        self.said_count += 1;
+        let number = SaidNumber(self.said_count);
+        self.saids.push(SaidAsk {
+            number,
+            function: function.clone(),
+            old: old.clone(),
+            now: now.clone(),
+        });
+        number
+    }
+
     fn wants_less_motion(&self) -> bool {
         self.is_motion_reduced
     }
@@ -177,6 +209,8 @@ pub fn window_of(size: [f32; 2]) -> Window {
                     asks: vec![],
                     of_panes: vec![],
                     maps: vec![],
+                    saids: vec![],
+                    said_count: 0,
                     commands: 0,
                     is_motion_reduced: true,
                 },
@@ -240,6 +274,16 @@ impl Window {
     /// Whose map it said is open since the last time.
     pub fn maps_told(&mut self) -> Vec<Option<(PullRequestId, BlockId)>> {
         std::mem::take(&mut self.harness.state_mut().notes.maps)
+    }
+
+    /// What it asked for of what is said since the last time.
+    pub fn saids_asked(&mut self) -> Vec<SaidAsk> {
+        std::mem::take(&mut self.harness.state_mut().notes.saids)
+    }
+
+    /// What the window has of what is said of the Function on the open map.
+    pub fn said_on_map(&self) -> Option<Arc<SaidOfFunction>> {
+        self.harness.state().shell.said_on_map().cloned()
     }
 
     /// What the panes asked for since the last time.

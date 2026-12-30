@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use core_rules::inside::{ComparedStep, NotOpened, Sides};
-use core_rules::model::{FunctionId, Side};
+use core_rules::model::{FunctionId, PullRequestId, Side};
 use core_rules::walk::{CalledFunction, Explained, FunctionExplanation, called_function};
 
 use super::{ComparedWith, OpenedFunction};
@@ -24,31 +24,67 @@ pub enum Explaining {
 
 /// What is said of an opened Function beside its steps: its explanation, and which Functions its
 /// steps call.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SaidOfFunction {
-    /// The Function that has the steps of each Commit. For a moved one that of the base is the one
-    /// that it came from.
-    names: Sides<FunctionId>,
+    pull_request: PullRequestId,
+    /// What it is called in each Commit that has it itself.
+    function: Sides<FunctionId>,
+    /// Its steps, which it shares with who was given them.
+    opened: Arc<OpenedFunction>,
+    /// For a moved one the Function that the steps of the base are of.
+    compared_with: Option<Arc<ComparedWith>>,
+    /// What the state had of it.
+    entry: Option<KeptExplanation>,
     explanation: Explaining,
 }
 
 impl SaidOfFunction {
-    /// `function` is what it is called in each Commit that has it itself.
-    pub(super) fn of(
+    /// What this state has of it. `function` is what it is called in each Commit that has it
+    /// itself, and the rest is as it was opened.
+    pub fn of(
         function: Sides<FunctionId>,
-        opened: &OpenedFunction,
-        compared_with: Option<&ComparedWith>,
+        opened: Arc<OpenedFunction>,
+        compared_with: Option<Arc<ComparedWith>>,
         state: &PullRequestState,
     ) -> Self {
-        let explanation = state.explaining(&function, opened);
-        let names = match (function, compared_with) {
-            (Sides::Head(head), Some(old)) => Sides::Both {
-                base: (*old.function).clone(),
-                head,
-            },
-            (function, _) => function,
-        };
-        Self { names, explanation }
+        Self {
+            pull_request: state.id().clone(),
+            entry: state.explanations.get(version(&function).1).cloned(),
+            explanation: state.explaining(&function, &opened),
+            function,
+            opened,
+            compared_with,
+        }
+    }
+
+    /// Whether nothing was said of it since, up to this state of its Pull request. It compares
+    /// addresses, so it can be asked in each frame.
+    pub fn is_as_in(&self, state: &PullRequestState) -> bool {
+        let newest = state.explanations.get(version(&self.function).1);
+        match (&self.entry, newest) {
+            (None, None) => true,
+            (Some(KeptExplanation::Unreadable), Some(KeptExplanation::Unreadable)) => true,
+            (Some(KeptExplanation::Whole(one)), Some(KeptExplanation::Whole(newest))) => {
+                Arc::ptr_eq(one, newest)
+            }
+            _ => false,
+        }
+    }
+
+    /// The same Function with what is said of it in this state. None if that is of another Pull
+    /// request. Nothing is read for it, but for a large File it takes longer than a frame.
+    pub fn again(&self, state: &PullRequestState) -> Option<Self> {
+        let Self {
+            pull_request,
+            function,
+            opened,
+            compared_with,
+            ..
+        } = self;
+        (pull_request == state.id()).then(|| {
+            let (opened, compared_with) = (opened.clone(), compared_with.clone());
+            Self::of(function.clone(), opened, compared_with, state)
+        })
     }
 
     /// What the Narrator said about its steps. The route is in there too.
@@ -60,8 +96,11 @@ impl SaidOfFunction {
     /// and if that is in the Function itself.
     pub fn called<'a>(&'a self, step: &'a ComparedStep, side: Side) -> Option<CalledFunction<'a>> {
         let of = match side {
-            Side::Base => self.names.base(),
-            Side::Head => self.names.head(),
+            Side::Base => {
+                let old = self.compared_with.as_ref().map(|old| &*old.function);
+                old.or(self.function.base())
+            }
+            Side::Head => self.function.head(),
         };
         let said = match &self.explanation {
             Explaining::Fits(said) => Some(&**said),

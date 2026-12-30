@@ -28,7 +28,7 @@ pub fn function(name: &str) -> BlockId {
 }
 
 /// A Function with one step that has this name.
-fn a_step(name: &str) -> OpenedFunction {
+pub fn a_step(name: &str) -> OpenedFunction {
     let text = |text: &str| CodeText::new(text);
     let line = LineNumber::new(1).unwrap();
     let lines = LineRange::new(1, 9).unwrap();

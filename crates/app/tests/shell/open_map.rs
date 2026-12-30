@@ -1,6 +1,7 @@
 //! The window says whose map is open, for whoever asks for the open one (D-211).
 
 use egui::Key;
+use egui::accesskit::Role;
 use service::api::{PullRequestId, PullRequestState};
 use service::world::BlockId;
 
@@ -109,4 +110,18 @@ fn a_map_ends_with_its_repository_before_anything_is_drawn() {
     window.run();
     assert_eq!(window.maps_told(), [None]);
     assert!(matches!(window.asked_one(), Ask::History(_)));
+}
+
+/// Nothing else may draw another frame soon, and Claude can be asked in between.
+#[test]
+fn a_map_is_told_in_the_frame_in_which_it_opens_or_closes() {
+    let (mut window, state) = opened();
+    let at = window.map_buttons(ROUTED)[0].center();
+    window.wait();
+    window.click_at(at);
+    assert_eq!(window.maps_told(), [of(&state, ROUTED)]);
+    window.wait();
+    let list = window.part(Role::Button, "What was touched").center();
+    window.click_at(list);
+    assert_eq!(window.maps_told(), [None]);
 }
