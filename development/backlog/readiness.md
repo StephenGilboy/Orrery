@@ -111,7 +111,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 27 | CORE-0022 An explanation of a Function's steps | IDX-0008 and CORE-0016 merged | yes |
 | 28 | APP-0028 The steps of a note light up on the Function's map | APP-0034, APP-0032, APP-0033, APP-0030 and APP-0027 merged | no |
 | 28 | STO-0006 Explanations of Functions in the state file | CORE-0022 and STO-0004 merged | yes |
-| 28 | SVC-0015 A moved Function is opened beside where it came from, and named so | CORE-0020, SVC-0014, APP-0031 and PLAT-0010 merged | no |
+| 28 | SVC-0015 A moved Function is opened beside where it came from, and named so | CORE-0020, SVC-0014, APP-0031 and PLAT-0010 merged | yes |
 | 29 | SVC-0016 The steps of a Function and their explanation, over the socket and for the window | STO-0006, SVC-0012 and SVC-0015 merged | no |
 | 30 | APP-0036 Claude's words at each step, and how a call gets here | APP-0035 and SVC-0016 merged | no |
 | 30 | MCP-0009 Claude explains the steps of a Function | SVC-0016 and MCP-0006 merged | no |

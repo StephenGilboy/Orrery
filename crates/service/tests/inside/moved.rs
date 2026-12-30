@@ -342,10 +342,11 @@ fn on_the_map_it_stays_a_function_that_only_the_head_has() {
 
 /// It is found by its id, and not by where it stands in the File.
 #[test]
-fn it_is_compared_with_the_one_it_came_from_and_not_with_the_first_of_its_file() {
+fn it_is_compared_with_the_one_it_came_from_and_not_with_the_first_or_the_last_of_its_file() {
     let (base, head) = moved(("fn old()", ""), ("fn new()", ""));
     let first = "fn first() {\n    z();\n}\n";
-    let [base, head] = [base, head].map(|text| format!("{first}{text}"));
+    let last = "fn last() {\n    y();\n}\n";
+    let [base, head] = [base, head].map(|text| format!("{first}{text}{last}"));
     let (fixture, ends) = change(&[("a.rs", &base)], &[("a.rs", &head)]);
     let world = World::at(&fixture, &ends.head);
     let steps = ["a", "b", "c", "d", "e", "f", "g", "h"].map(|name| one(Same, name));

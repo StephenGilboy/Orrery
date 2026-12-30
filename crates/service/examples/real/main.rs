@@ -26,7 +26,7 @@ use service::snapshot::{SnapshotRun, read_snapshot};
 use store::cache::Cache;
 
 use ask::asked;
-use inside::{at, every, one, open_pull_request as open_in, report, unlike};
+use inside::{Opened, at, every, one, open_pull_request as open_in, report, unlike};
 use missing::missing;
 use opened::{differences, differences_of_second};
 use written::{
@@ -171,28 +171,36 @@ fn print(number: u64, cold: &OpenedPullRequest, warm: &OpenedPullRequest) {
     }
 }
 
-/// Opens every Function that the open Pull request changed or added, prints how many opened and how
-/// long the slowest and those that are written down took, and gives what is not as written.
+/// Opens every Function that the open Pull request changed or added, prints what came of it and gives
+/// what is not as written.
 fn check_functions(written: &Written, service: &Service) -> Result<Vec<String>, String> {
-    let opened = every(service)?;
-    let report = report(&opened);
+    let (lines, found) = told_of_functions(written, &every(service)?);
+    for line in lines {
+        println!("  {line}");
+    }
+    Ok(found)
+}
+
+/// How many opened, why the others didn't, and how long the slowest and those that are written down
+/// took. Then what is not as written.
+fn told_of_functions(written: &Written, opened: &[Opened]) -> (Vec<String>, Vec<String>) {
+    let report = report(opened);
     let [whole, in_part, not] = report.counts;
-    println!("  Functions changed or added: {whole} open whole, {in_part} in part, {not} don't");
-    for line in report.told {
-        println!("    {line}");
-    }
-    if let Some(slowest) = report.slowest {
-        println!("  the slowest to open: {slowest}");
-    }
+    let mut lines = vec![format!(
+        "Functions changed or added: {whole} open whole, {in_part} in part, {not} don't"
+    )];
+    lines.extend(report.told.iter().map(|line| format!("  {line}")));
+    let slowest = report.slowest.iter();
+    lines.extend(slowest.map(|slowest| format!("the slowest to open: {slowest}")));
     let mut found = report.wrong;
     for written in written.insides {
         let id = written.id();
         for one in opened.iter().filter(|one| one.id == id) {
-            println!("  {} {id}", ms(one.took));
+            lines.push(format!("{} {id}", ms(one.took)));
         }
-        found.extend(unlike(written, &opened));
+        found.extend(unlike(written, opened));
     }
-    Ok(found)
+    (lines, found)
 }
 
 /// Reads the Snapshot of one Commit alone, twice, and gives what is not as written.

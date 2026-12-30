@@ -1,5 +1,6 @@
 //! The list by itself, used by hand and by a reader.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -13,8 +14,9 @@ use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_set
 use egui_kittest::{Harness, HarnessBuilder, Node};
 use image::RgbaImage;
 use service::map::BlockId;
+use service::open::OriginKind;
 
-use super::made::{EVERY_KIND, PULL_REQUEST_538, path, step, touched};
+use super::made::{EVERY_KIND, PULL_REQUEST_538, from, path, step, touched};
 
 /// The room of the map in a window of 1440 by 900, below the title of the list.
 const PANE: Vec2 = vec2(580.0, 800.0);
@@ -446,6 +448,32 @@ mod by_pointer {
                 drawn.iter().any(|(text, _)| text.contains('\n'))
             );
         }
+    }
+}
+
+/// The marks in it are in the letters of the Repository, and the row isn't higher.
+#[test]
+fn an_old_name_that_was_cut_is_there_whole_at_the_pointer() {
+    let mut window = window_of(EVERY_KIND, 2, vec2(300.0, 400.0));
+    let row = window.row("function first").rect();
+    for kind in [OriginKind::Moved, OriginKind::Copied] {
+        let old = format!("a\u{202E}b{}", "_c".repeat(30));
+        let origins = from("crates/core/src/a.rs", "first", &old, kind);
+        window
+            .harness
+            .state_mut()
+            .list
+            .name_origins(Arc::new(origins));
+        window.harness.hover_at(row.center());
+        window.harness.run_steps(60);
+        assert_eq!(window.row("function first").rect(), row);
+        let words = match kind {
+            OriginKind::Moved => "moved from",
+            OriginKind::Copied => "most of its code is from",
+        };
+        let whole = format!("first\n{words} a[U+202E]b{}", "_c".repeat(30));
+        let drawn = window.drawn();
+        assert!(drawn.iter().any(|(text, _)| *text == whole), "{drawn:?}");
     }
 }
 
@@ -2116,6 +2144,67 @@ mod how_it_looks {
             before = count;
         }
         assert_eq!(before, 1);
+    }
+
+    /// The old name goes before our words and our words before the new name, and then they are the
+    /// short ones: `new` for a copy, since the old one is where it was.
+    #[test]
+    fn where_a_function_came_from_gives_way_in_a_narrow_pane() {
+        for (kind, words, short) in [
+            (OriginKind::Moved, "moved from", "moved"),
+            (OriginKind::Copied, "most of its code is from", "new"),
+        ] {
+            let row = |width: f32| {
+                let mut window = window_of(EVERY_KIND, 2, vec2(width, 400.0));
+                let old = "a_rather_long_old_name";
+                let origins = from("crates/core/src/a.rs", "first", old, kind);
+                let list = &mut window.harness.state_mut().list;
+                list.name_origins(Arc::new(origins));
+                window.harness.run();
+                let its = in_row(&window, "function first");
+                let its = its.into_iter().map(|(text, _)| text);
+                let is_ours = |text: &String| !["Open its map", "Map"].contains(&&**text);
+                its.filter(is_ours).collect::<Vec<_>>()
+            };
+            let whole = "a_rather_long_old_name";
+            // From 480 on the button is longer, so the name has less room there than just below it.
+            let mut seen = BTreeSet::new();
+            for widths in [48_u8..=80, 28..=47] {
+                let ranks = widths.map(|width| {
+                    let its = row(f32::from(width) * 10.0);
+                    let its: Vec<_> = its.iter().map(String::as_str).collect();
+                    match its[..] {
+                        ["first", "+4 −0"] => 0,
+                        ["first", ours, "+4 −0"] if ours == short => 1,
+                        ["first", ours, old, "+4 −0"] if ours == words && old == whole => 3,
+                        ["first", ours, old, "+4 −0"] if ours == words => {
+                            assert!(old.starts_with('…') && old.ends_with("ame"), "{old}");
+                            2
+                        }
+                        _ => panic!("{width}: {its:?}"),
+                    }
+                });
+                let ranks: Vec<_> = ranks.collect();
+                assert!(ranks.is_sorted(), "{ranks:?}");
+                seen.extend(ranks);
+            }
+            assert_eq!(seen, [0, 1, 2, 3].into());
+            assert_eq!(row(800.0), ["first", words, whole, "+4 −0"]);
+        }
+    }
+
+    /// Our words have a short form only where an old name or path stands after them.
+    #[test]
+    fn that_files_left_a_package_stays_whole_without_its_other_name() {
+        let text = "package both crates/core core-rules\nfile 1 code modified 1 0 crates/core/x.rs\n\
+            out crates/core/old.rs\npackage both (root) (root)\n";
+        // Its other name goes first, and then the number of Files.
+        for (width, lines) in [(380.0, "1 file, +1 −0"), (330.0, "+1 −0")] {
+            let window = window_of(text, 1, vec2(width, 400.0));
+            let its = in_row(&window, "package core");
+            let its: Vec<_> = its.iter().map(|(text, _)| text.as_str()).collect();
+            assert_eq!(its, ["core", "changed, 1 file moved out", lines]);
+        }
     }
 
     /// What is drawn in this row, from the left.

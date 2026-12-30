@@ -3,10 +3,12 @@
 use std::borrow::Cow;
 
 use service::api::{FileStatus, StepNumber};
+use service::open::{CameFrom, OriginKind};
 use service::touched::{FunctionEdit, Kind, Presence, StepFiles, TouchedPackage};
 
 use super::rows::{Key, Thing};
 use crate::look::pictures::Picture;
+use crate::look::words as happened;
 use crate::panels::letters::{TOLD, told_start};
 use crate::panels::words::{count, grouped, lines};
 
@@ -19,26 +21,26 @@ pub(super) const KEYS: &str =
 /// The same with less room.
 pub(super) const SHORT_KEYS: &str = "↑ ↓ → ←   Return lines   M map";
 
-/// Of a File in a row that is too narrow for its old path.
-pub(super) const MOVED: &str = "moved";
-
 /// Of `(root)` if nothing in it changed.
 pub(super) const NOT_TOUCHED: &str = "not touched";
 
-/// What happened to something, and the path that it had before if it was moved.
+/// What happened to something, and the path or the name that it had before if it was moved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Happened {
     /// Our words.
     pub words: String,
     /// What stands after them, which is the Repository's.
     pub from: Option<String>,
+    /// Our words in place of both, in a row that is too narrow for what stands after them.
+    pub short: &'static str,
 }
 
-impl From<&str> for Happened {
-    fn from(words: &str) -> Self {
+impl From<&'static str> for Happened {
+    fn from(words: &'static str) -> Self {
         Self {
             words: words.to_owned(),
             from: None,
+            short: words,
         }
     }
 }
@@ -69,12 +71,25 @@ pub(super) fn file(status: &FileStatus) -> Happened {
         FileStatus::Renamed { from } => Happened {
             words: "moved from ".to_owned(),
             from: Some(from.as_str().to_owned()),
+            short: "moved",
         },
     }
 }
 
-/// What happened to a Function.
-pub(super) fn function(edit: FunctionEdit) -> Happened {
+/// What happened to a Function, and where a new one came from, if it came from another one
+/// (D-183).
+pub(super) fn function(edit: FunctionEdit, from: Option<&CameFrom>) -> Happened {
+    if let Some(CameFrom { function, kind }) = from {
+        let short = match kind {
+            OriginKind::Moved => "moved",
+            OriginKind::Copied => "new",
+        };
+        return Happened {
+            words: format!("{} ", happened::from(*kind)),
+            from: Some(function.name.as_str().to_owned()),
+            short,
+        };
+    }
     let words = match edit {
         FunctionEdit::Added => "new",
         FunctionEdit::Removed => "removed",

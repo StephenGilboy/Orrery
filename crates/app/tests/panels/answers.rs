@@ -19,7 +19,9 @@ use core_rules::touched::touched;
 use core_rules::walk::{EventTime, OpenedSteps, Walkthrough};
 use core_rules::world::{Opened, place_world};
 use service::api::{DiffGaps, Message, PullRequestState};
-use service::open::{CoreRun, GitRun, IndexRun, OpenRun, OpenedPullRequest, Summary, Totals};
+use service::open::{
+    CoreRun, GitRun, IndexRun, OpenRun, OpenedPullRequest, Origins, Summary, Totals,
+};
 use service::snapshot::{FileCount, SnapshotRun};
 
 /// A File of the Diff.
@@ -174,6 +176,8 @@ pub struct Making {
     pub gaps: DiffGaps,
     /// The digit that the id of its head is made of.
     pub head: char,
+    /// Where its new Functions came from.
+    pub origins: Origins,
 }
 
 impl Making {
@@ -186,6 +190,7 @@ impl Making {
             problems: 0,
             gaps: DiffGaps::default(),
             head: 'b',
+            origins: Origins::default(),
         }
     }
 
@@ -274,7 +279,7 @@ impl Making {
             steps,
             world: Arc::new(world),
             touched: Arc::new(touched),
-            origins: Arc::default(),
+            origins: Arc::new(self.origins.clone()),
             base,
             head,
             read_in_part: BTreeSet::new(),
@@ -439,6 +444,7 @@ pub fn pull_request_565() -> Making {
         problems: 0,
         gaps: DiffGaps::default(),
         head: 'b',
+        origins: Origins::default(),
     }
 }
 

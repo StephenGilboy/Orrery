@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use service::open::{CameFrom, Origins};
 use service::steps::StepNumber;
 use service::touched::{
     BlockId, ChangedLines, Folder, StepFiles, Touched, TouchedFile, TouchedFunction, TouchedPackage,
@@ -297,7 +298,7 @@ fn add_package<'a>(
 
 /// The rows of the list. There are at most 2,000, open or not: those of the current Step first, and
 /// then the others from the top (D-181).
-pub fn rows(touched: &Touched, current: StepNumber, opened: &Opened) -> Rows {
+pub fn rows(touched: &Touched, origins: &Origins, current: StepNumber, opened: &Opened) -> Rows {
     let nodes = nodes(touched, current);
     let firsts = nodes.iter().filter(|node| node.is_first).count();
     let [mut room, mut for_others] = [ROWS, ROWS.saturating_sub(firsts)];
@@ -340,7 +341,7 @@ pub fn rows(touched: &Touched, current: StepNumber, opened: &Opened) -> Rows {
             is_shown_in.push(false);
             continue;
         }
-        let row = row(node, current, opened, holds[at]);
+        let row = row(node, origins, current, opened, holds[at]);
         is_shown_in.push(matches!(&row, Row::Thing(thing) if thing.is_open == Some(true)));
         all.push(row);
     }
@@ -355,7 +356,13 @@ pub fn rows(touched: &Touched, current: StepNumber, opened: &Opened) -> Rows {
     Rows { all }
 }
 
-fn row(node: &Node<'_>, current: StepNumber, opened: &Opened, holds: bool) -> Row {
+fn row(
+    node: &Node<'_>,
+    origins: &Origins,
+    current: StepNumber,
+    opened: &Opened,
+    holds: bool,
+) -> Row {
     let depth = node.depth;
     let mut thing = match node.what {
         What::Heading(path) => return Row::Heading(path.to_owned()),
@@ -371,7 +378,10 @@ fn row(node: &Node<'_>, current: StepNumber, opened: &Opened, holds: bool) -> Ro
         What::Package(package) => of_package(package, current),
         What::Step(package, files) => of_step(package, files),
         What::File(files, file) => of_file(files, file, current),
-        What::Function(files, function) => of_function(files, function, current),
+        What::Function(files, function) => {
+            let from = origins.of(&function.id);
+            of_function(files, function, from, current)
+        }
     };
     thing.depth = depth;
     thing.is_open = holds.then(|| opened.is_open(&thing.key, thing.is_of_the_step));
@@ -434,7 +444,12 @@ fn of_file(files: &StepFiles, file: &TouchedFile, current: StepNumber) -> Thing 
     )
 }
 
-fn of_function(files: &StepFiles, function: &TouchedFunction, current: StepNumber) -> Thing {
+fn of_function(
+    files: &StepFiles,
+    function: &TouchedFunction,
+    from: Option<&CameFrom>,
+    current: StepNumber,
+) -> Thing {
     let change = &function.change;
     let lines = ChangedLines {
         added: change.added(),
@@ -444,7 +459,7 @@ fn of_function(files: &StepFiles, function: &TouchedFunction, current: StepNumbe
         Key::Function(function.id.clone()),
         Picture::of_function(change.edit()),
         change.id().name.as_str(),
-        words::function(change.edit()),
+        words::function(change.edit(), from),
         lines,
         (files.step, current),
     )
