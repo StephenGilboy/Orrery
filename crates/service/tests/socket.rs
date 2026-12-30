@@ -4,6 +4,8 @@
 
 #[path = "socket/annotations.rs"]
 mod annotations;
+#[path = "socket/explain.rs"]
+mod explain;
 #[path = "socket/function_steps.rs"]
 mod function_steps;
 
@@ -30,8 +32,8 @@ use service::api::{
 use service::fixtures::PullRequestFixture;
 use service::folder::{DataFolder, FolderError};
 use service::socket::{
-    CONNECTIONS, LINE_LIMIT, Message, NamedFunction, NewAnnotation, Reason, Refusal, Reply,
-    Serving, Socket, SocketError, path_in, reply_to,
+    CONNECTIONS, LINE_LIMIT, Message, NamedFunction, NewAnnotation, NewInputLine, Reason, Refusal,
+    Reply, Serving, Socket, SocketError, path_in, reply_to,
 };
 use store::state::State;
 
@@ -163,7 +165,7 @@ impl World {
     }
 
     /// One of each message, all of them accepted if the Pull request of the fixture is open.
-    fn each_message(&self) -> [Value; 7] {
+    fn each_message(&self) -> [Value; 8] {
         [
             json!({"message": "pull_request"}),
             json!({"message": "steps"}),
@@ -173,6 +175,10 @@ impl World {
                 "text": "Weeks count from their start.", "by": "Claude", "annotations": []}),
             json!({"message": "move_marker", "pull_request": self.id(), "step": 2}),
             json!({"message": "function_steps", "function": {"path": LOANS, "name": "fee"}}),
+            json!({"message": "explain_function", "pull_request": self.id(),
+                "function": {"path": LOANS, "name": "fee"}, "steps": [], "by": "Claude",
+                "inputs": [{"number": 1, "name": "days_late", "holds": "how late it is"}],
+                "route": []}),
         ]
     }
 }
@@ -363,7 +369,7 @@ mod security {
         for (base, head) in [(base, &nobody), (&nobody, head), (head, base)] {
             let (base, head) = (base.clone(), head.clone());
             let other = id(&PullRequestId { base, head });
-            for message in [&each[4], &each[5]] {
+            for message in [&each[4], &each[5], &each[7]] {
                 let other = with(message, "pull_request", other.clone());
                 let words = "that Pull request is not the open one";
                 let expected = Refusal::new(Reason::NotTheOpenOne, words);
@@ -553,7 +559,23 @@ mod messages {
                     name: QualifiedName::new("fee").unwrap(),
                 },
             },
+            Message::ExplainFunction {
+                pull_request: world.id.clone(),
+                function: NamedFunction {
+                    path: RepoPath::new(LOANS).unwrap(),
+                    name: QualifiedName::new("fee").unwrap(),
+                },
+                steps: vec![],
+                inputs: vec![NewInputLine {
+                    number: 1,
+                    name: "days_late".to_owned(),
+                    holds: "how late it is".to_owned(),
+                }],
+                route: vec![],
+                by: "Claude".to_owned(),
+            },
         ];
+        assert_eq!(messages.len(), world.each_message().len());
         for (message, written) in messages.iter().zip(world.each_message()) {
             assert_eq!(serde_json::to_value(message).unwrap(), written);
             let read: Message = serde_json::from_value(written).unwrap();
@@ -606,7 +628,7 @@ mod messages {
         let world = World::new();
         let before = world.all();
         let each = world.each_message();
-        for message in each[..4].iter().chain(&each[6..]) {
+        for message in each[..4].iter().chain([&each[6]]) {
             assert!(world.ask(message)["answer"].is_object(), "{message}");
         }
         assert!(world.all() == before);
@@ -1370,13 +1392,13 @@ mod serving {
     const PATIENCE: Duration = Duration::from_secs(20);
 
     impl World {
-        fn serve(&self) -> Serving {
+        pub(crate) fn serve(&self) -> Serving {
             let data = DataFolder::at(&self.folder.0).unwrap();
             let socket = Socket::bind(&data).unwrap();
             socket.serve(self.service.clone()).unwrap()
         }
 
-        fn connect(&self) -> Client {
+        pub(crate) fn connect(&self) -> Client {
             let path = path_in(&DataFolder::at(&self.folder.0).unwrap());
             let stream = UnixStream::connect(path).unwrap();
             // macOS refuses it if the other side has closed already.
@@ -1402,21 +1424,21 @@ mod serving {
         }
     }
 
-    struct Client(BufReader<UnixStream>);
+    pub(crate) struct Client(BufReader<UnixStream>);
 
     impl Client {
-        fn send(&mut self, bytes: &[u8]) {
+        pub(crate) fn send(&mut self, bytes: &[u8]) {
             self.0.get_mut().write_all(bytes).unwrap();
         }
 
-        fn answer(&mut self) -> Value {
+        pub(crate) fn answer(&mut self) -> Value {
             let mut line = String::new();
             self.0.read_line(&mut line).unwrap();
             assert!(line.ends_with('\n'), "{line:?}");
             serde_json::from_str(&line).unwrap()
         }
 
-        fn reason(&mut self) -> String {
+        pub(crate) fn reason(&mut self) -> String {
             let answer = self.answer();
             answer["refused"]["reason"].as_str().unwrap().to_owned()
         }

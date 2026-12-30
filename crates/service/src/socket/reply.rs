@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use core_rules::change::lines::Extent;
 use core_rules::model::{FunctionId, PullRequestId};
 use core_rules::steps::StepNumber;
-use core_rules::walk::{AnnotationError, Command, WalkError};
+use core_rules::walk::{
+    AnnotationError, Command, EntryError, ExplanationError, RouteError, WalkError,
+};
 use git::repo::ByteCount;
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +14,8 @@ use super::answer::{
     AnnotationInStep, Answer, ChangedAnswer, PullRequestAnswer, StepAnswer, StepState, StepsAnswer,
 };
 use super::function_steps::FunctionStepsAnswer;
-use crate::api::commands::CommandError;
+use super::message::explanation;
+use crate::api::commands::{CommandError, ExplainError};
 use crate::api::inside::{OpenFunctionError, StepsError};
 use crate::api::queries::ReadError;
 use crate::api::{PullRequestState, Service};
@@ -29,7 +32,7 @@ const NOT_A_MESSAGE: &str = "this is none of the messages that Orrery takes, or 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reply {
-    /// It was one of the seven, and this is what it asked for.
+    /// It was one of the eight, and this is what it asked for.
     Answer(Answer),
     /// It was refused, and nothing changed.
     Refused(Refusal),
@@ -46,15 +49,32 @@ pub struct Refusal {
     /// Which Annotation is meant, counted from 1, if it is refused for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotation: Option<usize>,
+    /// Which part of an explanation is meant, if it is refused for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<Entry>,
+}
+
+/// A part of an explanation of a Function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Entry {
+    /// What it says of the step with this number, as it was sent.
+    Step(u32),
+    /// What it says of the input with this number, as it was sent.
+    Input(u32),
+    /// The Function at this place of the route, from 1. The explained one has the place behind the
+    /// last.
+    Route(usize),
 }
 
 impl Refusal {
-    /// One that isn't for an Annotation.
+    /// One that isn't for an Annotation or a part of an explanation.
     pub fn new(reason: Reason, words: impl Into<String>) -> Self {
         Self {
             reason,
             words: words.into(),
             annotation: None,
+            entry: None,
         }
     }
 }
@@ -63,7 +83,7 @@ impl Refusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
-    /// The line is none of the seven messages, or something in it is missing or unknown.
+    /// The line is none of the eight messages, or something in it is missing or unknown.
     NotAMessage,
     /// The line has more than [`LINE_LIMIT`](super::LINE_LIMIT) bytes. The next one can be sent.
     LineTooLong,
@@ -98,13 +118,47 @@ pub enum Reason {
     AnnotationPart,
     /// The part of an Annotation isn't in its line exactly once.
     AnnotationPartNotOnce,
+    /// The Function has no steps that can be explained.
+    NoSteps,
+    /// The explanation says nothing.
+    ExplanationEmpty,
+    /// It has lines for too many steps.
+    TooManySteps,
+    /// It is about too many inputs.
+    TooManyInputs,
+    /// Its route has too many Functions.
+    RouteTooLong,
+    /// A step, an input or a Function of the route is there twice.
+    GivenTwice,
+    /// A text of it has nothing that can be seen, or too many characters. The words say which.
+    ExplanationWords,
+    /// No step or input has this number.
+    UnknownNumber,
+    /// The step or the input with this number has another name.
+    AnotherName,
+    /// `ends` stands at a step without a way that ends the call.
+    NothingEnds,
+    /// `holds` stands at a step whose value has no name.
+    NothingNamed,
+    /// `calls` stands at a step that calls nothing.
+    CallsNothing,
+    /// `calls` stands at a step of which Orrery knows what it calls.
+    CallIsKnown,
+    /// `calls` or the route names a Function that the version lacks.
+    NamesNoFunction,
+    /// The route goes through the explained Function.
+    RouteThroughItself,
+    /// The name of a Function isn't in the text of any before it in the route.
+    NotNamedBefore,
+    /// Too many Functions of the Pull request have an explanation already.
+    TooManyExplanations,
     /// It can't be stored, so it would be gone after a restart.
     NotKept,
     /// Something that is needed for it can't be read.
     Failed,
 }
 
-/// Does what a message asks for, without its newline. Only the seven in [`Message`] do anything.
+/// Does what a message asks for, without its newline. Only the eight in [`Message`] do anything.
 ///
 /// What it reads and changes, and what it refuses, is up to the [`Service`].
 pub fn reply_to(service: &Service, line: &[u8]) -> Reply {
@@ -145,6 +199,21 @@ fn answer(service: &Service, message: Message) -> Result<Answer, Refusal> {
                 by,
             };
             Answer::Changed(walk(service, &pull_request, step, command)?)
+        }
+        Message::ExplainFunction {
+            pull_request,
+            function,
+            steps,
+            inputs,
+            route,
+            by,
+        } => {
+            let draft = explanation(steps, inputs, route);
+            let said = service.explain_function(&pull_request, &function.into(), draft, &by);
+            Answer::Explained(
+                said.map_err(|error| explain_refused(service, error))?
+                    .into(),
+            )
         }
         Message::MoveMarker { pull_request, step } => {
             let command = Command::MoveMarker(step);
@@ -202,6 +271,14 @@ fn walk(
         pull_request: state.id().clone(),
         step: step_in(&state, step)?,
     })
+}
+
+/// It says the same as [`walk`] if nothing is open.
+fn explain_refused(service: &Service, error: ExplainError) -> Refusal {
+    match error {
+        ExplainError::NotOpen if service.pull_request().is_none() => ReadError::NotOpen.into(),
+        other => other.into(),
+    }
 }
 
 fn step_in(state: &PullRequestState, number: StepNumber) -> Result<StepState, Refusal> {
@@ -264,6 +341,63 @@ impl From<CommandError> for Refusal {
             annotation,
             ..refusal
         }
+    }
+}
+
+impl From<ExplainError> for Refusal {
+    fn from(error: ExplainError) -> Self {
+        let words = error.to_string();
+        let (reason, entry) = match error {
+            ExplainError::NotOpen => (Reason::NotTheOpenOne, None),
+            ExplainError::Steps(error) => return error.into(),
+            ExplainError::NoSteps(_) => (Reason::NoSteps, None),
+            ExplainError::Refused(why) => reason_and_entry(why),
+            ExplainError::Unread(_) => (Reason::Failed, None),
+            ExplainError::TooMany => (Reason::TooManyExplanations, None),
+            ExplainError::NotKept(_) => (Reason::NotKept, None),
+        };
+        Self {
+            entry,
+            ..Self::new(reason, words)
+        }
+    }
+}
+
+fn reason_and_entry(why: ExplanationError) -> (Reason, Option<Entry>) {
+    match why {
+        ExplanationError::Nothing => (Reason::ExplanationEmpty, None),
+        ExplanationError::TooManySteps { .. } => (Reason::TooManySteps, None),
+        ExplanationError::TooManyInputs { .. } => (Reason::TooManyInputs, None),
+        ExplanationError::RouteTooLong { .. } => (Reason::RouteTooLong, None),
+        ExplanationError::Step { number, why } => (reason_of_entry(why), Some(Entry::Step(number))),
+        ExplanationError::Input { number, why } => {
+            (reason_of_entry(why), Some(Entry::Input(number)))
+        }
+        ExplanationError::Route { place, why } => {
+            let reason = match why {
+                RouteError::NotAFunction | RouteError::NoSuchFunction => Reason::NamesNoFunction,
+                RouteError::IsExplained => Reason::RouteThroughItself,
+                RouteError::Twice => Reason::GivenTwice,
+                RouteError::NotNamed => Reason::NotNamedBefore,
+            };
+            (reason, Some(Entry::Route(place)))
+        }
+        // Only of a stored one.
+        ExplanationError::NotAFunction | ExplanationError::NotGenerated => (Reason::Failed, None),
+    }
+}
+
+fn reason_of_entry(why: EntryError) -> Reason {
+    match why {
+        EntryError::Twice => Reason::GivenTwice,
+        EntryError::Empty { .. } | EntryError::TooLong { .. } => Reason::ExplanationWords,
+        EntryError::NoSuchNumber => Reason::UnknownNumber,
+        EntryError::AnotherName => Reason::AnotherName,
+        EntryError::NothingEnds => Reason::NothingEnds,
+        EntryError::NothingNamed => Reason::NothingNamed,
+        EntryError::CallsNothing => Reason::CallsNothing,
+        EntryError::CallIsKnown => Reason::CallIsKnown,
+        EntryError::NotAFunction | EntryError::NoSuchFunction => Reason::NamesNoFunction,
     }
 }
 

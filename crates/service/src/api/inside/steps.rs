@@ -8,7 +8,7 @@ use core_rules::model::{FunctionId, PullRequestId, Side};
 use core_rules::walk::{Explained, FunctionExplanation};
 use core_rules::world::{function_in_commits, named_function};
 
-use super::{OpenFunctionError, OpenedFunction, StepsError};
+use super::{Open, OpenFunctionError, OpenedFunction, StepsError};
 use crate::api::{KeptExplanation, PullRequestState, Service};
 
 /// How long one waits for another reading. The Claude app waits longer for an answer, and any
@@ -57,10 +57,7 @@ impl PullRequestState {
         };
         let fits = explained.is_some_and(|explained| {
             let snapshot = self.snapshot(explained.side());
-            whole.fits(explained, |named| {
-                let mut there = snapshot.functions_in(&named.path).iter();
-                there.any(|function| function.id == *named)
-            })
+            whole.fits(explained, |named| snapshot.function(named).is_some())
         });
         if fits {
             Explaining::Fits(Arc::clone(whole))
@@ -113,16 +110,26 @@ impl Service {
     /// For one opening of a Pull request only one Function is read at a time here, whoever asks
     /// for it. The window asks [`Service::inside`], which waits for none of these.
     pub fn steps_of(&self, function: &FunctionId) -> Result<StepsOfFunction, StepsError> {
-        self.steps_within(function, WAIT)
+        let open = self.open().ok_or(OpenFunctionError::NotOpen)?;
+        self.steps_in(&open, function)
+    }
+
+    /// The same for whoever has looked already at what is open.
+    pub(in crate::api) fn steps_in(
+        &self,
+        open: &Open,
+        function: &FunctionId,
+    ) -> Result<StepsOfFunction, StepsError> {
+        self.steps_within(open, function, WAIT)
     }
 
     /// The same for whoever waits no longer than this, so that a test need not either.
     fn steps_within(
         &self,
+        open: &Open,
         function: &FunctionId,
         wait: Duration,
     ) -> Result<StepsOfFunction, StepsError> {
-        let open = self.open().ok_or(OpenFunctionError::NotOpen)?;
         let (base, head) = (&open.state.opened.base, &open.state.opened.head);
         let steps = &open.state.opened.steps;
         let unknown = || StepsError::UnknownFunction(function.clone());
@@ -135,7 +142,7 @@ impl Service {
                 // Whoever was in before may have read this very one.
                 match open.kept.get(&id) {
                     Some(known) => known,
-                    None => self.read(&open, &id)?,
+                    None => self.read(open, &id)?,
                 }
             }
         };
@@ -148,7 +155,7 @@ impl Service {
         // Something may have been said while this one was read or waited.
         let now = self.pull_request();
         let now = now.filter(|now| Arc::ptr_eq(&now.opened, &open.state.opened));
-        let state = now.unwrap_or(open.state);
+        let state = now.as_ref().unwrap_or(&open.state);
         let explained = steps.explained().ok();
         steps.explanation = state.explanation_at(steps.version().1, explained.as_ref());
         Ok(steps)
@@ -287,7 +294,8 @@ mod tests {
     }
 
     fn ask(service: &Service, name: &str, wait: Duration) -> Result<StepsOfFunction, StepsError> {
-        service.steps_within(&function(name), wait)
+        let open = service.open().unwrap();
+        service.steps_within(&open, &function(name), wait)
     }
 
     fn function(name: &str) -> FunctionId {

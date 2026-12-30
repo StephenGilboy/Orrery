@@ -30,8 +30,9 @@ pub use core_rules::model::{
 };
 pub use core_rules::steps::StepNumber;
 pub use core_rules::walk::{
-    Annotation, AnnotationDraft, AnnotationError, Command, Lines, Narration, NarratorName,
-    Progress, WalkError, WalkStep, Walkthrough,
+    Annotation, AnnotationDraft, AnnotationError, Command, EntryError, ExplanationDraft,
+    ExplanationError, FunctionDraft, FunctionExplanation, InputDraft, Lines, Narration,
+    NarratorName, Progress, RouteError, StepDraft, WalkError, WalkStep, Walkthrough,
 };
 pub use git::commits::{
     CommitError, Heading, HistoryEntry, Message, PullRequestNumber, Section, Title,
