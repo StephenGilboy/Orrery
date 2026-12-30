@@ -5,6 +5,7 @@
 //! what a name means where it stands, and [`flow`] what a value was read from. No part of it
 //! calls itself, however deep a Function nests.
 
+mod brought;
 mod called;
 mod chain;
 mod flow;

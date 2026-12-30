@@ -32,3 +32,5 @@ It makes the table of D-186 exact, and amends D-171 in one number.
 *Why:* A wrong colour would send a reader to the wrong place and cost the trust in all the others. The rule was tried on all of Polyphony at 7e6f9521 before it was built: TypeScript's own compiler was asked about 10,172 answers in 6,900 Functions, and none was wrong. To follow scopes, so that a name bound elsewhere in the Function stays known where that doesn't reach, would have won 131 answers more, and each mistake in a scope would be a wrong one.
 
 *Way back:* The Indexer says “not known” for all. Nothing of it is stored (D-120).
+
+**Amended by D-213** (2026-12-30): in Rust a `use …::*` at the top of a module is read. A name that the module has only from a `use` isn't always “imported” any more, and one that it doesn't have can be “in this File” or “imported” (6 and the table). A name that a Function around binds can be “in this File” (3). Each call has an answer of its own.
