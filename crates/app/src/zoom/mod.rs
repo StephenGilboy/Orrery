@@ -30,7 +30,7 @@ use std::sync::Arc;
 use egui::accesskit::NodeId;
 use egui::{Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
-use service::api::inside::OpenFunctionError;
+use service::api::inside::{OpenFunctionError, SaidOfFunction};
 use service::api::queries::Side;
 use service::open::Origins;
 use service::world::{BlockId, Function, Place, Presence, World};
@@ -256,18 +256,31 @@ impl Zoom {
     /// the last two Functions that it was given, and a selected part isn't selected any more if it
     /// was in this one or in one that isn't kept. One that the World lacks changes nothing.
     pub fn show_inside(&mut self, read: ReadInside) {
-        let id = read.function.clone();
+        let (id, said) = (read.function.clone(), read.said.clone());
         let steps = self.function(&id).map(|function| read.steps_of(function));
         if let Some(steps) = steps {
-            self.keeps(&id, steps);
+            self.keeps(&id, steps, said);
         }
+    }
+
+    /// What is said of this Function, if its steps came with that and are kept. What is drawn of it
+    /// is asked for here each time, since a newer one can take its place (D-211).
+    pub fn said(&self, function: &BlockId) -> Option<&Arc<SaidOfFunction>> {
+        self.insides.said(function)
+    }
+
+    /// Puts what is said of a Function now in the place of what it came with. Nothing else changes:
+    /// neither where you are nor what is selected or followed. One that isn't kept any more, or
+    /// whose steps are read anew, stays as it is.
+    pub fn say(&mut self, function: &BlockId, said: Arc<SaidOfFunction>) {
+        self.insides.say(function, said);
     }
 
     /// Says on the floor of this Function why its steps can't be read this time. Where that can
     /// help, a button below the map has [`Self::wants_inside`] give it again.
     pub fn say_why_not(&mut self, function: &BlockId, error: OpenFunctionError) {
         if self.function(function).is_some() {
-            self.keeps(function, Steps::Failed(error));
+            self.keeps(function, Steps::Failed(error), None);
         }
     }
 
@@ -278,7 +291,7 @@ impl Zoom {
     pub fn wants_inside(&mut self) -> Option<BlockId> {
         let near = self.coming().filter(|id| self.function(id).is_some())?;
         self.insides.lacks(&near).then(|| {
-            self.keeps(&near, Steps::Awaited);
+            self.keeps(&near, Steps::Awaited, None);
             near
         })
     }
@@ -289,8 +302,9 @@ impl Zoom {
         self.insides.steps(function) == Some(&Steps::Awaited)
     }
 
-    fn keeps(&mut self, function: &BlockId, steps: Steps) {
-        self.insides.keep(function.clone(), steps, &self.camera.on);
+    fn keeps(&mut self, function: &BlockId, steps: Steps, said: Option<Arc<SaidOfFunction>>) {
+        let seen = &self.camera.on;
+        self.insides.keep(function.clone(), steps, said, seen);
         self.lets_go_of_a_part(Some(function));
         self.stays_on_a_floor();
     }

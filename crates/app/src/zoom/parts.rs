@@ -12,7 +12,7 @@ use service::api::PullRequestId;
 use service::api::inside::{
     BandKind, Called as Known, CanEnd, Change, CodeText, Compared, ComparedStep, ComparedWith,
     Each, End, InnerPath, InsideInPlace, Leaves, Line, ListedStep, NotOpened, OpenFunctionError,
-    OpenedFunction, PlacedStep, Sheet, Sides, StepFloor, StepInCommit, Symbol,
+    OpenedFunction, PlacedStep, SaidOfFunction, Sheet, Sides, StepFloor, StepInCommit, Symbol,
 };
 use service::api::queries::{FunctionSource, Side};
 use service::world::{BlockId, Function, Place, Presence, Rectangle};
@@ -366,6 +366,7 @@ pub struct ReadInside {
     pub(super) function: BlockId,
     opened: Opened,
     compared_with: Option<Arc<ComparedWith>>,
+    pub(super) said: Option<Arc<SaidOfFunction>>,
     steps: Steps,
 }
 
@@ -394,8 +395,15 @@ impl ReadInside {
                 sources: [None, None],
             },
             compared_with: None,
+            said: None,
             steps,
         }
+    }
+
+    /// The same with what is said of it.
+    pub fn with_said(mut self, said: Arc<SaidOfFunction>) -> Self {
+        self.said = Some(said);
+        self
     }
 
     /// The same of a new Function whose steps were compared with those of the one it came from, if
@@ -865,7 +873,16 @@ pub(super) enum Steps {
 
 /// What is known of the Functions that were gone into last, the last one at the end.
 #[derive(Debug, Default)]
-pub(super) struct Insides(Vec<(BlockId, Steps)>);
+pub(super) struct Insides(Vec<Kept>);
+
+#[derive(Debug)]
+struct Kept {
+    function: BlockId,
+    steps: Steps,
+    /// What is said of it, if its steps came with that. It stands beside them, since a Function
+    /// that can't be taken apart has it too (D-211).
+    said: Option<Arc<SaidOfFunction>>,
+}
 
 impl Insides {
     /// Its steps, if they are known.
@@ -877,29 +894,55 @@ impl Insides {
     }
 
     pub(super) fn steps(&self, function: &BlockId) -> Option<&Steps> {
-        let mut kept = self.0.iter();
-        kept.find_map(|(id, steps)| (id == function).then_some(steps))
+        self.kept(function).map(|kept| &kept.steps)
+    }
+
+    /// What is said of it, if that came with its steps.
+    pub(super) fn said(&self, function: &BlockId) -> Option<&Arc<SaidOfFunction>> {
+        self.kept(function)?.said.as_ref()
+    }
+
+    fn kept(&self, function: &BlockId) -> Option<&Kept> {
+        self.0.iter().find(|kept| kept.function == *function)
+    }
+
+    /// Puts this in the place of what was said of it before, if anything was there.
+    pub(super) fn say(&mut self, function: &BlockId, newer: Arc<SaidOfFunction>) {
+        let kept = self.0.iter_mut().find(|kept| kept.function == *function);
+        if let Some(said) = kept.and_then(|kept| kept.said.as_mut()) {
+            *said = newer;
+        }
     }
 
     /// Takes the place of what was there of this Function, or else of the one that was gone into
     /// before all others. The map is in `seen` still, so that one stays.
-    pub(super) fn keep(&mut self, function: BlockId, steps: Steps, seen: &BlockId) {
-        self.0.retain(|(id, _)| *id != function);
+    pub(super) fn keep(
+        &mut self,
+        function: BlockId,
+        steps: Steps,
+        said: Option<Arc<SaidOfFunction>>,
+        seen: &BlockId,
+    ) {
+        self.forget(&function);
         let mut too_many = (self.0.len() + 1).saturating_sub(KEPT);
-        self.0.retain(|(id, _)| {
-            let goes = too_many > 0 && id != seen;
+        self.0.retain(|kept| {
+            let goes = too_many > 0 && kept.function != *seen;
             too_many -= usize::from(goes);
             !goes
         });
-        self.0.push((function, steps));
+        self.0.push(Kept {
+            function,
+            steps,
+            said,
+        });
     }
 
     /// Makes this Function the last one that was gone into, and waits for the steps of no other.
     /// Gives whether nothing is known of it.
     pub(super) fn lacks(&mut self, function: &BlockId) -> bool {
         self.0
-            .retain(|(id, steps)| id == function || *steps != Steps::Awaited);
-        let at = self.0.iter().position(|(id, _)| id == function);
+            .retain(|kept| kept.function == *function || kept.steps != Steps::Awaited);
+        let at = self.0.iter().position(|kept| kept.function == *function);
         if let Some(at) = at {
             let last = self.0.remove(at);
             self.0.push(last);
@@ -908,6 +951,6 @@ impl Insides {
     }
 
     pub(super) fn forget(&mut self, function: &BlockId) {
-        self.0.retain(|(id, _)| id != function);
+        self.0.retain(|kept| kept.function != *function);
     }
 }

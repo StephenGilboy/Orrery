@@ -16,11 +16,13 @@ mod window;
 mod words;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use egui::accesskit::Live;
 use egui::text::LayoutJob;
 use egui::{Event, Rect, Response, Sense, Ui, UiBuilder};
-use service::api::{CommitId, HistoryEntry, PullRequestId};
+use service::api::inside::SaidOfFunction;
+use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
 use service::world::BlockId;
 
 use crate::look;
@@ -71,6 +73,16 @@ pub trait AskShell: Ask {
     /// when this returns, and waits for nothing (D-211).
     fn show_map(&mut self, map: Option<(&PullRequestId, &BlockId)>);
 
+    /// Makes anew what is said of this Function, which is on the open map, from this state of its
+    /// Pull request. [`Shell::said`] has the answer to this number, also if there is none. It waits
+    /// for nothing that is opened or read, and for no command (D-211).
+    fn said(
+        &mut self,
+        function: &BlockId,
+        old: &Arc<SaidOfFunction>,
+        now: &PullRequestState,
+    ) -> SaidNumber;
+
     /// Whether someone asked their computer for less motion, which is known at once.
     fn wants_less_motion(&self) -> bool;
 }
@@ -78,6 +90,10 @@ pub trait AskShell: Ask {
 /// Tells one ask from another. A later one is greater.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Asked(pub(crate) u64);
+
+/// Tells one ask for what is said of a Function from another, in all Pull requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaidNumber(pub u64);
 
 /// All that the window shows.
 pub struct Shell {
@@ -235,6 +251,12 @@ impl Shell {
                 name: Letters::new(look::title(17.0)),
             },
         }
+    }
+
+    /// What is said of the Function on the open map, as far as the window has it. None without a map,
+    /// and until its steps are there. Nothing of it is drawn yet: that is APP-0036.
+    pub fn said_on_map(&self) -> Option<&Arc<SaidOfFunction>> {
+        self.pull_request.as_ref()?.window.said_on_map()
     }
 
     /// Draws the window in all the room there is, and takes its keys and clicks.

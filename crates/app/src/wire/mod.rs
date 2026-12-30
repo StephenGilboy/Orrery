@@ -14,13 +14,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use egui::{Context, Theme};
-use service::api::inside::InsideAnswer;
+use service::api::inside::{InsideAnswer, SaidOfFunction};
 use service::api::queries::{ReadError, StepDiff};
-use service::api::{Command, CommitId, Extent, PullRequestId, Service, StepNumber};
+use service::api::{
+    Command, CommitId, Extent, PullRequestId, PullRequestState, Service, StepNumber,
+};
 use service::world::BlockId;
 
 use crate::panels::{Ask, AskedLines, CommandNumber, DiffAsk};
-use crate::shell::{AskShell, Asked, NoChooser, Shell};
+use crate::shell::{AskShell, Asked, NoChooser, SaidNumber, Shell};
 use crate::zoom::ReadInside;
 use crate::{look, zoom};
 use newest::Newest;
@@ -66,6 +68,8 @@ pub struct Wire {
     is_changed: Arc<AtomicBool>,
     /// How many commands there were.
     commands: u64,
+    /// How often it was asked what is said of a Function.
+    saids: u64,
 }
 
 /// The way back to the window, from any thread.
@@ -109,6 +113,7 @@ impl Wire {
             answers: answered,
             is_changed,
             commands: 0,
+            saids: 0,
         };
         wire.reader().start()?;
         Ok(wire)
@@ -272,6 +277,24 @@ impl AskShell for Wire {
         self.service.show_map(map);
     }
 
+    /// Not by the thread for the asks, since a command on it can wait for a disk.
+    fn said(
+        &mut self,
+        function: &BlockId,
+        old: &Arc<SaidOfFunction>,
+        now: &PullRequestState,
+    ) -> SaidNumber {
+        self.saids += 1;
+        let number = SaidNumber(self.saids);
+        let (function, old, now) = (function.clone(), old.clone(), now.clone());
+        let back = self.back.clone();
+        aside(move || {
+            let said = old.again(&now);
+            back.give(move |shell, _| shell.said(number, now.id(), &function, said));
+        });
+        number
+    }
+
     fn wants_less_motion(&self) -> bool {
         zoom::wants_less_motion()
     }
@@ -304,8 +327,9 @@ impl Reader {
     fn open(&self, of: PullRequestId, function: BlockId) {
         let answer = self.service.inside(&function);
         let read = |answer: InsideAnswer| {
-            let read =
-                ReadInside::of(function.clone(), answer.function).with_origin(answer.compared_with);
+            let read = ReadInside::of(function.clone(), answer.function)
+                .with_origin(answer.compared_with)
+                .with_said(answer.said);
             // Without its code the steps are shown all the same.
             let sources = self.service.function_sources(&function);
             let read = match sources {
