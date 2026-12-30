@@ -17,3 +17,5 @@ Adds to D-44, D-51, D-84 and D-88.
 *Why:* An error for the state file would close the Pull request to you over a file that only holds marks and places. Handles are cheap, and an opening that takes seconds must not hold the one that commands use. Of a File whose Functions are known on one side only, every one would read as added or removed, which is wrong.
 
 *Way back:* It is all in `service::open`, but for the Functions, which are one function of the Core. Nothing of it is stored.
+
+**Amended by D-206** (2026-12-30): the stage core also reads the Files that a new Function may have come from, to find out.

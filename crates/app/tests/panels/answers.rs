@@ -274,6 +274,7 @@ impl Making {
             steps,
             world: Arc::new(world),
             touched: Arc::new(touched),
+            origins: Arc::default(),
             base,
             head,
             read_in_part: BTreeSet::new(),
