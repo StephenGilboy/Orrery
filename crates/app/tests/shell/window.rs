@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use app::look;
 use app::panels::{CommandNumber, DiffAsk};
-use app::shell::{AskShell, Asked, SaidNumber, Shell};
+use app::shell::{AskShell, Asked, SaidNumber, Shell, SourceNumber};
 use core_rules::model::CommitId;
 use egui::accesskit::Role;
 use egui::{Color32, Key, Modifiers, Rect, Stroke};
@@ -15,8 +15,8 @@ use egui_kittest::{Harness, Node};
 use image::RgbaImage;
 use service::api::commands::{OpenPullRequestError, OpenRepositoryError};
 use service::api::inside::SaidOfFunction;
-use service::api::queries::{CommitsError, StepDiff};
-use service::api::{Command, HistoryEntry, Message, PullRequestId, PullRequestState};
+use service::api::queries::{CommitsError, Side, StepDiff};
+use service::api::{Command, FunctionId, HistoryEntry, Message, PullRequestId, PullRequestState};
 use service::world::BlockId;
 
 use super::answers::without_lines;
@@ -62,6 +62,15 @@ pub struct SaidAsk {
     pub now: PullRequestState,
 }
 
+/// An ask for the code of a Function.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceAsk {
+    pub number: SourceNumber,
+    pub of: PullRequestId,
+    pub side: Side,
+    pub function: FunctionId,
+}
+
 /// Writes down what is asked for.
 pub struct Notes {
     asks: Vec<Ask>,
@@ -72,6 +81,9 @@ pub struct Notes {
     saids: Vec<SaidAsk>,
     /// How often it did.
     said_count: u64,
+    /// The code that it asked for, each time.
+    sources: Vec<SourceAsk>,
+    source_count: u64,
     /// How many commands there were.
     commands: u64,
     /// What the computer says about motion. A map that doesn't move is where it goes at once.
@@ -164,6 +176,18 @@ impl AskShell for Notes {
         number
     }
 
+    fn source(&mut self, of: &PullRequestId, side: Side, function: &FunctionId) -> SourceNumber {
+        self.source_count += 1;
+        let number = SourceNumber(self.source_count);
+        self.sources.push(SourceAsk {
+            number,
+            of: of.clone(),
+            side,
+            function: function.clone(),
+        });
+        number
+    }
+
     fn wants_less_motion(&self) -> bool {
         self.is_motion_reduced
     }
@@ -211,6 +235,8 @@ pub fn window_of(size: [f32; 2]) -> Window {
                     maps: vec![],
                     saids: vec![],
                     said_count: 0,
+                    sources: vec![],
+                    source_count: 0,
                     commands: 0,
                     is_motion_reduced: true,
                 },
@@ -279,6 +305,11 @@ impl Window {
     /// What it asked for of what is said since the last time.
     pub fn saids_asked(&mut self) -> Vec<SaidAsk> {
         std::mem::take(&mut self.harness.state_mut().notes.saids)
+    }
+
+    /// The code that it asked for since the last time.
+    pub fn sources_asked(&mut self) -> Vec<SourceAsk> {
+        std::mem::take(&mut self.harness.state_mut().notes.sources)
     }
 
     /// What the window has of what is said of the Function on the open map.

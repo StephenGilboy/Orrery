@@ -6,6 +6,8 @@
 mod about;
 #[path = "panels/answers.rs"]
 mod answers;
+#[path = "shell/beside.rs"]
+mod beside;
 #[path = "panels/changes.rs"]
 mod changes;
 #[path = "shell/diagnostics.rs"]

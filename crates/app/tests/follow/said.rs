@@ -244,7 +244,6 @@ fn of_what_is_left_out_of_uses_nothing_is_said() {
     );
 }
 
-/// Nobody knows which way it is about if two end the call.
 /// The step around is not done yet, so what it gives in the end isn't there, nor is its name.
 #[test]
 fn of_what_a_step_hands_in_nothing_is_said_until_it_is_done() {
@@ -277,6 +276,7 @@ fn of_what_a_step_hands_in_nothing_is_said_until_it_is_done() {
     assert_eq!(told(&walk, &said), heard);
 }
 
+/// Nobody knows which way it is about if two end the call.
 #[test]
 fn what_the_end_means_stands_at_its_way_or_after_all_of_them() {
     let ends = |rows: &str| {

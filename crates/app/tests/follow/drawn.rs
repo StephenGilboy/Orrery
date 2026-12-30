@@ -255,6 +255,8 @@ mod around;
 mod code;
 #[path = "drawn/inputs.rs"]
 mod inputs;
+#[path = "drawn/route.rs"]
+mod route;
 #[path = "drawn/said.rs"]
 mod said;
 #[path = "drawn/stored.rs"]

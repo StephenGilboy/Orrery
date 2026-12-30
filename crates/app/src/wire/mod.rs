@@ -15,14 +15,14 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use egui::{Context, Theme};
 use service::api::inside::{InsideAnswer, SaidOfFunction};
-use service::api::queries::{ReadError, StepDiff};
+use service::api::queries::{ReadError, Side, StepDiff};
 use service::api::{
-    Command, CommitId, Extent, PullRequestId, PullRequestState, Service, StepNumber,
+    Command, CommitId, Extent, FunctionId, PullRequestId, PullRequestState, Service, StepNumber,
 };
 use service::world::BlockId;
 
 use crate::panels::{Ask, AskedLines, CommandNumber, DiffAsk};
-use crate::shell::{AskShell, Asked, NoChooser, SaidNumber, Shell};
+use crate::shell::{AskShell, Asked, NoChooser, SaidNumber, Shell, SourceNumber};
 use crate::zoom::ReadInside;
 use crate::{look, zoom};
 use newest::Newest;
@@ -60,6 +60,8 @@ pub struct Wire {
     diffs: Arc<Newest<DiffAsk>>,
     /// The Function that is wanted now.
     insides: Arc<Newest<(PullRequestId, BlockId)>>,
+    /// The code of a Function that is wanted now, with its number.
+    sources: Arc<Newest<(SourceNumber, SourceAsk)>>,
     choose: Arc<Choose>,
     service: Service,
     back: Back,
@@ -70,7 +72,12 @@ pub struct Wire {
     commands: u64,
     /// How often it was asked what is said of a Function.
     saids: u64,
+    /// How often the code of a Function was asked for.
+    asked_sources: u64,
 }
+
+/// Which code: of which Pull request, in which of its Commits, and which Function.
+type SourceAsk = (PullRequestId, Side, FunctionId);
 
 /// The way back to the window, from any thread.
 #[derive(Clone)]
@@ -107,6 +114,7 @@ impl Wire {
             asks: threads::in_turn("asks")?,
             diffs: Arc::default(),
             insides: Arc::default(),
+            sources: Arc::default(),
             choose: Arc::new(choose),
             service,
             back: Back { answers, wake },
@@ -114,6 +122,7 @@ impl Wire {
             is_changed,
             commands: 0,
             saids: 0,
+            asked_sources: 0,
         };
         wire.reader().start()?;
         Ok(wire)
@@ -167,6 +176,7 @@ impl Wire {
         Reader {
             diffs: self.diffs.clone(),
             insides: self.insides.clone(),
+            sources: self.sources.clone(),
             service,
             back,
         }
@@ -177,6 +187,7 @@ impl Drop for Wire {
     fn drop(&mut self) {
         self.diffs.close();
         self.insides.close();
+        self.sources.close();
     }
 }
 
@@ -295,17 +306,27 @@ impl AskShell for Wire {
         number
     }
 
+    fn source(&mut self, of: &PullRequestId, side: Side, function: &FunctionId) -> SourceNumber {
+        self.asked_sources += 1;
+        let number = SourceNumber(self.asked_sources);
+        let wanted = (of.clone(), side, function.clone());
+        self.sources.put((number, wanted));
+        number
+    }
+
     fn wants_less_motion(&self) -> bool {
         zoom::wants_less_motion()
     }
 }
 
 /// Reads the diffs, one at a time, because one can take hundreds of megabytes (D-94), and beside
-/// them what is inside Functions, one at a time too, because one can take ten seconds (D-176).
+/// them what is inside Functions, one at a time too, because one can take ten seconds (D-176). The
+/// code of a single Function has a thread of its own, so that it waits for neither.
 #[derive(Clone)]
 struct Reader {
     diffs: Arc<Newest<DiffAsk>>,
     insides: Arc<Newest<(PullRequestId, BlockId)>>,
+    sources: Arc<Newest<(SourceNumber, SourceAsk)>>,
     service: Service,
     back: Back,
 }
@@ -317,10 +338,37 @@ impl Reader {
         threads::start("diff", move || {
             reader.diffs.take_each(|wanted| reader.read(wanted));
         })?;
+        let reader = self.clone();
+        threads::start("source", move || {
+            reader
+                .sources
+                .take_each(|(number, wanted)| reader.source(number, wanted));
+        })?;
         threads::start("inside", move || {
             self.insides
                 .take_each(|(of, function)| self.open(of, function));
         })
+    }
+
+    /// Reads the code of a Function.
+    fn source(&self, number: SourceNumber, (of, side, function): SourceAsk) {
+        let answer = self.service.function_source(side, &function);
+        let read = answer.as_ref().ok().map(|source| &source.pull_request);
+        if self.is_of(&of, read) {
+            self.back.give(move |shell, _| shell.source(number, answer));
+        }
+    }
+
+    /// Whether an answer is of this Pull request. If another one is open by now, the window is
+    /// about to have that one. `read` is of which an answer says that it is.
+    fn is_of(&self, of: &PullRequestId, read: Option<&PullRequestId>) -> bool {
+        read.map_or_else(
+            || {
+                let open = self.service.pull_request();
+                open.is_some_and(|state| state.id() == of)
+            },
+            |read| read == of,
+        )
     }
 
     /// Reads what is inside this Function.
@@ -346,15 +394,8 @@ impl Reader {
     fn read(&self, wanted: DiffAsk) {
         let DiffAsk { of, step, lines } = &wanted;
         let answer = self.answer(*step, lines);
-        // If another Pull request is open by now, the window is about to have that one.
-        let is_of_it = match &answer {
-            Ok(diff) => diff.pull_request == *of,
-            Err(_) => self
-                .service
-                .pull_request()
-                .is_some_and(|state| state.id() == of),
-        };
-        if is_of_it {
+        let read = answer.as_ref().ok().map(|diff| &diff.pull_request);
+        if self.is_of(of, read) {
             self.back.give(move |shell, _| {
                 if let Some(old) = shell.read(&wanted, answer) {
                     aside(move || drop(old));
@@ -394,7 +435,6 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use service::api::inside::StepsError;
-    use service::api::queries::Side;
     use service::api::{LineRange, Lines};
     use service::fixtures::PullRequestFixture;
     use service::folder::DataFolder;
@@ -486,6 +526,65 @@ mod tests {
         quiet("orrery-wire10", |mut wire, _, id, _| {
             wire.inside(id, &BlockId::parse("function:a.rs//f").unwrap());
             drop(wire.answers.recv_timeout(LIMIT).unwrap());
+        });
+    }
+
+    /// Neither the steps nor another code that is being read holds up more than one.
+    #[test]
+    fn codes_are_read_one_at_a_time_with_the_number_of_their_ask() {
+        quiet("orrery-wire14", |mut wire, _, id, _| {
+            let (told, tells) = channel();
+            let (let_go, held) = channel::<()>();
+            let sources = wire.sources.clone();
+            threads::start("test", move || {
+                sources.take_each(|(number, wanted)| {
+                    told.send((number, wanted)).unwrap();
+                    let _ = held.recv();
+                });
+            })
+            .unwrap();
+            let named = |name: &str| FunctionId {
+                path: service::api::RepoPath::new("a.rs").unwrap(),
+                name: service::api::QualifiedName::new(name).unwrap(),
+            };
+            let (number, first) = loop {
+                let number = wire.source(id, Side::Base, &named("f"));
+                if let Ok(first) = tells.recv_timeout(Duration::from_millis(50)) {
+                    break (number, first);
+                }
+            };
+            assert_eq!(first, (number, (id.clone(), Side::Base, named("f"))));
+            let numbers = ["g", "h", "i"].map(|name| wire.source(id, Side::Head, &named(name)));
+            assert!(numbers.iter().all(|it| *it != number) && numbers[1] != numbers[2]);
+            assert!(tells.recv_timeout(Duration::from_millis(50)).is_err());
+            drop(let_go);
+            let last = tells.recv_timeout(LIMIT).unwrap();
+            assert_eq!(last, (numbers[2], (id.clone(), Side::Head, named("i"))));
+            assert!(tells.recv_timeout(Duration::from_millis(50)).is_err());
+        });
+    }
+
+    /// Whether it can be read or not. One of another Pull request is for nobody.
+    #[test]
+    fn a_code_is_answered_if_it_is_of_the_open_pull_request() {
+        quiet("orrery-wire15", |mut wire, _, id, _| {
+            let fee = FunctionId {
+                path: service::api::RepoPath::new("crates/lending/src/loans.rs").unwrap(),
+                name: service::api::QualifiedName::new("fee").unwrap(),
+            };
+            let mut nobody = fee.clone();
+            nobody.name = service::api::QualifiedName::new("nobody").unwrap();
+            for function in [&fee, &nobody] {
+                wire.source(id, Side::Head, function);
+                drop(wire.answers.recv_timeout(LIMIT).unwrap());
+            }
+            let mut other = id.clone();
+            std::mem::swap(&mut other.base, &mut other.head);
+            for function in [&fee, &nobody] {
+                wire.source(&other, Side::Head, function);
+                let answer = wire.answers.recv_timeout(Duration::from_millis(200));
+                assert!(answer.is_err());
+            }
         });
     }
 

@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use egui::accesskit::Role;
-use egui::{Align2, Color32, FontId, Rect, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, FontId, Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use service::api::LineRange;
 use service::api::inside::{InnerPath, places_of};
 use service::api::queries::{FunctionSource, Side};
@@ -173,8 +173,8 @@ impl Fitted {
 impl Code {
     /// Draws it in all the room that there is, with the lines of this step lit and in them its names
     /// more strongly. They come into view when it is another step or another text than before, and
-    /// nothing else moves the code by itself.
-    pub fn show(&mut self, ui: &mut Ui, shown: Shown<'_>, at: Option<At<'_>>) {
+    /// nothing else moves the code by itself. Gives the id of the pane, which can have the focus.
+    pub fn show(&mut self, ui: &mut Ui, shown: Shown<'_>, at: Option<At<'_>>) -> Id {
         let all = ui.max_rect();
         let id = ui.scope_id().with("code");
         let pane = ui.interact(all, id, Sense::click());
@@ -210,6 +210,7 @@ impl Code {
             draw::write(&mut place, fit(job, width, usize::MAX), why);
         }
         draw::focus_ring_at(&ui, &pane, all.shrink(2.0));
+        id
     }
 
     fn title(&mut self, ui: &mut Ui, source: &FunctionSource, room: Rect) {

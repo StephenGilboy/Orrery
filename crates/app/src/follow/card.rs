@@ -10,8 +10,9 @@ use service::api::inside::{
     SaidOfFunction, StepInCommit, Symbol, ToldBy,
 };
 use service::api::queries::Side;
-use service::api::{NarratorName, RepoPath, StepExplanation};
+use service::api::{NarratorName, StepExplanation};
 
+use super::file_name;
 use super::walk::{NoStop, Walk};
 use crate::look::words::can_end;
 use crate::panels::letters::told;
@@ -422,11 +423,6 @@ impl Says<'_> {
     fn step_name(&self, step: &ComparedStep) -> Option<Piece> {
         Some(code(&step.step.sides().on(self.side)?.name))
     }
-}
-
-fn file_name(path: &RepoPath) -> &str {
-    let path = path.as_str();
-    path.rsplit('/').next().unwrap_or(path)
 }
 
 /// What Orrery itself says of that.

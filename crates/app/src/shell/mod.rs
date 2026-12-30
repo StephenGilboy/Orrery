@@ -4,6 +4,7 @@
 
 mod answers;
 mod bar;
+mod beside;
 mod chooser;
 mod diagnostics;
 mod first;
@@ -22,7 +23,8 @@ use egui::accesskit::Live;
 use egui::text::LayoutJob;
 use egui::{Event, Rect, Response, Sense, Ui, UiBuilder};
 use service::api::inside::SaidOfFunction;
-use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
+use service::api::queries::Side;
+use service::api::{CommitId, FunctionId, HistoryEntry, PullRequestId, PullRequestState};
 use service::world::BlockId;
 
 use crate::look;
@@ -83,9 +85,17 @@ pub trait AskShell: Ask {
         now: &PullRequestState,
     ) -> SaidNumber;
 
+    /// Reads the code of this Function in one Commit of this Pull request. [`Shell::source`] has the
+    /// answer to this number, unless another one is asked for before.
+    fn source(&mut self, of: &PullRequestId, side: Side, function: &FunctionId) -> SourceNumber;
+
     /// Whether someone asked their computer for less motion, which is known at once.
     fn wants_less_motion(&self) -> bool;
 }
+
+/// Tells one ask for the code of a Function from another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourceNumber(pub u64);
 
 /// Tells one ask from another. A later one is greater.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

@@ -122,6 +122,12 @@ impl<'a> Explained<'a> {
         steps
     }
 
+    /// Whether there is any. A step of the other version alone is none.
+    pub fn has_steps(&self) -> bool {
+        let mut steps = self.inside.steps.iter();
+        steps.any(|step| step.step.sides().on(self.side()).is_some())
+    }
+
     /// Shows each step without what it uses, with its number in the list of both Commits.
     fn each_step(&self, see: &mut impl FnMut(ListedStep, ExplainedStep<'a>)) {
         each_on(self.side(), &self.inside.steps, None, see);

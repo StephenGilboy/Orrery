@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use service::api::commands::{CommandError, OpenPullRequestError, OpenRepositoryError};
 use service::api::inside::{OpenFunctionError, SaidOfFunction};
-use service::api::queries::{CommitsError, LastRun, ReadError, StepDiff};
+use service::api::queries::{CommitsError, FunctionSource, LastRun, ReadError, StepDiff};
 use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
 use service::socket::SocketError;
 use service::world::BlockId;
@@ -12,7 +12,7 @@ use service::world::BlockId;
 use super::window::Window;
 use super::{
     AskShell, Asked, Focus, List, NoChooser, OpenPullRequest, OpenRepository, Place, SaidNumber,
-    Shell, Wanted, words,
+    Shell, SourceNumber, Wanted, words,
 };
 use crate::panels::{CommandNumber, DiffAsk};
 use crate::zoom::ReadInside;
@@ -278,6 +278,13 @@ impl Shell {
         let open = self.pull_request.as_mut();
         if let Some(open) = open.filter(|open| open.window.id == *of) {
             open.window.said(number, function, said);
+        }
+    }
+
+    /// Takes the code of a Function. One that isn't waited for any more is dropped.
+    pub fn source(&mut self, number: SourceNumber, answer: Result<FunctionSource, ReadError>) {
+        if let Some(open) = &mut self.pull_request {
+            open.window.beside.take(number, answer);
         }
     }
 
