@@ -12,8 +12,10 @@ use service::open::OpenWarning;
 use service::world::BlockId;
 
 use super::bar::{self, Facts};
+use super::beside::Beside;
 use super::following::{Around, BEGIN};
 use super::{AskShell, Focus, Press, SaidNumber, Shell, diagnostics, take_focus, warnings, words};
+use crate::follow::route::{self, Called, Route};
 use crate::look;
 use crate::panels::draw::{self, Look};
 use crate::panels::{Ask, CommandNumber, DiffAsk, Led, Panes};
@@ -44,6 +46,9 @@ pub(super) struct Window {
     pub(super) list: List,
     pub(super) map: Zoom,
     around: Around,
+    route: Route,
+    /// The code of a Function of the route.
+    pub(super) beside: Beside,
     /// The Function whose map has the room of the list, with its File.
     on_map: Option<LedTo>,
     /// What the diff was led to when the list was last told.
@@ -73,6 +78,8 @@ impl Window {
             list,
             map,
             around: Around::default(),
+            route: Route::default(),
+            beside: Beside::default(),
             on_map: None,
             told: None,
             awaits_said: None,
@@ -126,6 +133,7 @@ impl Window {
             return;
         }
         self.map.take_the_focus();
+        self.route = Route::default();
         self.awaits_said = None;
         self.on_map = Some(LedTo {
             change: function,
@@ -143,6 +151,7 @@ impl Window {
     fn back_to_list(&mut self) {
         if let Some(was) = self.on_map.take() {
             self.around.ends(&mut self.map);
+            self.beside.close();
             self.list.come_back_to(&was);
         }
     }
@@ -265,6 +274,7 @@ pub(super) fn show(
         .show_steps(&mut pane(ui, steps, "steps"), &mut watched);
     if is_for_the_diff || watched.is_marker_moved || (was_about && !window.panes.is_about()) {
         window.around.ends(&mut window.map);
+        window.beside.close();
     }
     if window.panes.is_about() {
         let mut place = pane(ui, map.union(diff), "about");
@@ -294,7 +304,13 @@ fn show_things_and_diff(
     } else {
         (show_list(window, ui, things, ask), false)
     };
-    let led = if window.around.is_followed() {
+    let led = if window.beside.function().is_some() {
+        let mut place = pane(ui, diff, "beside");
+        if window.beside.show(&mut place, &window.id, ask) {
+            close_beside(window, ui);
+        }
+        Led::default()
+    } else if window.around.is_followed() {
         window.around.show_code(&mut pane(ui, diff, "code"));
         Led::default()
     } else {
@@ -382,6 +398,9 @@ fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell
         window.around.show_inputs(&mut place, of, &mut window.map);
         left = rest;
     }
+    if subject.is_some() {
+        left = show_route(window, ui, left, ask);
+    }
     let is_followed = window.around.is_followed();
     if let Some(of) = subject.as_ref().filter(|_| !is_followed) {
         let [rest, begin] = left.split_top_bottom_at_y(left.max.y - BEGIN).into();
@@ -410,7 +429,51 @@ fn show_map(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell
             window.panes.go_to(&id, ask);
         }
     }
+    let is_there = window.beside.side() == Some(window.map.side());
+    if window.around.take_led() || !is_there {
+        window.beside.close();
+    }
     is_left
+}
+
+/// Draws the row with how a call gets here, if Claude could say that of this Function (D-218). Gives
+/// what is left below it, which is the same with a route and without one.
+fn show_route(window: &mut Window, ui: &mut Ui, room: Rect, ask: &mut dyn AskShell) -> Rect {
+    let on_map = window.on_map.as_ref();
+    let said = on_map.and_then(|on_map| window.map.said(&on_map.change));
+    let Some(said) = said.filter(|said| said.can_be_explained()) else {
+        return room;
+    };
+    let side = window.map.side();
+    let route = said.route(side);
+    let called = (!route.is_empty()).then(|| Called {
+        route,
+        by: said.by(),
+        open: window.beside.function(),
+    });
+    let [row, rest] = room
+        .split_top_bottom_at_y((room.min.y + route::HEIGHT).min(room.max.y))
+        .into();
+    let done = window.route.show(&mut pane(ui, row, "called by"), called);
+    if done.has_lost_the_focus {
+        window.map.take_the_focus();
+    }
+    if done.is_escaped
+        || (done.pressed.is_some() && done.pressed.as_ref() == window.beside.function())
+    {
+        close_beside(window, ui);
+    } else if let Some(name) = done.pressed {
+        window.beside.open(&window.id, side, name, ask);
+    }
+    rest
+}
+
+/// Closes the code of a Function of the route, and the name in the row has the focus again.
+fn close_beside(window: &mut Window, ui: &Ui) {
+    if let Some(name) = window.beside.close() {
+        window.route.take_the_focus(&name);
+        ui.ctx().request_repaint();
+    }
 }
 
 /// Draws a small button in this place, and gives whether it was pressed.

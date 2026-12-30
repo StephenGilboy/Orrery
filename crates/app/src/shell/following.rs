@@ -27,6 +27,8 @@ pub(super) struct Around {
     below: Below,
     code: Code,
     walking: Option<Walking>,
+    /// Whether something was done that leads the pane beside the map: a walk began, moved or ended.
+    has_led: bool,
 }
 
 /// A walk through a Function.
@@ -80,6 +82,11 @@ impl Around {
     pub(super) fn subject(&self, map: &Zoom) -> Option<Subject> {
         let walking = self.walking.as_ref().map(|walking| walking.of.clone());
         walking.or_else(|| Subject::on(map))
+    }
+
+    /// Whether the walk led somewhere since this was asked last.
+    pub(super) fn take_led(&mut self) -> bool {
+        std::mem::take(&mut self.has_led)
     }
 
     fn picked(&self) -> Option<Pick> {
@@ -152,6 +159,7 @@ impl Around {
 
     pub(super) fn ends(&mut self, map: &mut Zoom) {
         if self.walking.take().is_some() {
+            self.has_led = true;
             map.follow(None);
         }
     }
@@ -163,6 +171,7 @@ impl Around {
         };
         let function = &walking.of.function;
         map.select_step(function, walking.walk.step());
+        self.has_led = true;
         if is_moved {
             map.go_to_floor(function, walking.walk.floor());
         }

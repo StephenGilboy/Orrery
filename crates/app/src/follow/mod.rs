@@ -5,11 +5,13 @@ pub mod below;
 mod card;
 pub mod code;
 pub mod inputs;
+pub mod route;
 mod walk;
 
 use egui::epaint::text::ByteRangeExt as _;
 use egui::text::LayoutJob;
 use egui::{Color32, Ui};
+use service::api::RepoPath;
 
 use crate::panels::letters::Letters;
 
@@ -23,4 +25,10 @@ fn add_code(ui: &Ui, names: &mut Letters, job: &mut LayoutJob, text: &str, color
         let part = section.byte_range.slice(&its.text);
         job.append(part, section.leading_space, section.format);
     }
+}
+
+/// The name of a File without its folders.
+fn file_name(path: &RepoPath) -> &str {
+    let path = path.as_str();
+    path.rsplit('/').next().unwrap_or(path)
 }

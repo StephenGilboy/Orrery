@@ -118,6 +118,19 @@ impl SaidOfFunction {
         self.fitting().is_some()
     }
 
+    /// Whether Claude can say anything of it: only of a Function with a step in the version that
+    /// an explanation is about, if that could be taken apart.
+    pub fn can_be_explained(&self) -> bool {
+        explained(&self.function, &self.opened).is_ok_and(|explained| explained.has_steps())
+    }
+
+    /// How a call gets to it in this Commit, from where it enters to the last before this one. Empty
+    /// if nothing is said of that, and in the other version than the explained one.
+    pub fn route(&self, side: Side) -> &[FunctionId] {
+        let said = self.fitting().filter(|said| said.side() == side);
+        said.map_or(&[], FunctionExplanation::route)
+    }
+
     /// Who wrote what is said. None if that has no name, and if nothing fits.
     pub fn by(&self) -> Option<&NarratorName> {
         self.fitting()?.by()
