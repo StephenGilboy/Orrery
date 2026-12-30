@@ -914,3 +914,36 @@ fn an_answer_has_less_and_less_said_where_there_is_less_room() {
         assert_eq!(of_first.join("|"), expected, "{count} {width}");
     }
 }
+
+/// A decision that begins to open has no words on its bands yet. A name behind it that may stand
+/// over it, since it has nothing to do with the followed value, keeps all of its rows.
+#[test]
+fn words_of_a_band_that_are_not_there_yet_take_no_room() {
+    let long = "a name that goes on and on over all of its rows, and then still further than \
+                anybody would ever want to read in one go on a map, because it was written by a \
+                machine that had no reason at all to stop";
+    let behind = InnerStep {
+        bound_to: Some(text("something")),
+        may_leave: CALL,
+        ..cube(long)
+    };
+    let ways = vec![
+        way("Answer0", None, vec![]),
+        way("Answer1", None, vec![cube("z")]),
+    ];
+    let outer = vec![
+        way("way0", None, vec![behind]),
+        way("way1", None, vec![deciding(vec![], ways)]),
+        way("way2", None, vec![cube("last")]),
+    ];
+    let camera = Camera {
+        x: 24.0,
+        y: 12.0,
+        size: 2.3,
+        ..in_step(&[2])
+    };
+    let mut zoom = at(camera, &same(with_ways(vec![], outer)), Side::Head);
+    zoom.follow(super::followed::following(&[&[2, 2]]));
+    let rows = rows(&shapes(&mut zoom, PANE));
+    assert!(rows.iter().any(|row| row.text == "something"));
+}

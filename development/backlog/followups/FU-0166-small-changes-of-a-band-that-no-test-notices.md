@@ -12,4 +12,4 @@ CORE-0021 has the test for a way that the shown version lacks.
 
 What settles it: a test for each of the other three, and `more way` gone from `crates/app/src/zoom/words.rs`. The next story that changes the inside of a Function on the map can take it.
 
-**Settled by APP-0035** (Dec 30, 2026): the words of a band beside a step that opens and those of a cut band have a test, and `more way` is gone. The third has none, because nothing can be seen of it: the review compared the texts of 920 views of a step on a band that opens, with and without the condition `there.names > 0.0` in `crates/app/src/zoom/scene/inside.rs`, and none differed. The condition only saves work.
+**Settled by APP-0035** (Dec 30, 2026): each of the three has a test, and `more way` is gone. That words which can't be seen take no room can be seen in one kind of view only: a decision that has nothing to do with the followed value begins to open on a band, and a long name behind it stands over it. Without the condition that name loses a row.
