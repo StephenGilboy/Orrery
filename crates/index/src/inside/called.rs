@@ -180,7 +180,6 @@ pub(super) struct Around<'a> {
     has_unknown: bool,
     /// What is bound around the Function, but in its module.
     outer: HashSet<&'a [u8]>,
-    module: HashMap<&'a [u8], OfModule<'a>>,
     brought: Brought<'a>,
     /// What gets another value somewhere in the File.
     assigned: HashSet<&'a [u8]>,
@@ -204,7 +203,6 @@ impl<'a> Around<'a> {
             own: HashMap::new(),
             has_unknown: false,
             outer: HashSet::new(),
-            module: HashMap::new(),
             brought: Brought::default(),
             assigned: HashSet::new(),
             has_error: file.has_error(),
@@ -238,9 +236,7 @@ impl<'a> Around<'a> {
         };
         around.look_around(&look, &path[body + 1..]);
         let modules = bodies.iter().map(|at| Module::of(&look, path[*at]));
-        let mut modules: Vec<Module> = modules.collect();
-        around.brought = Brought::to(&look, &modules);
-        around.module = modules.swap_remove(0).names;
+        around.brought = Brought::to(&look, &modules.collect::<Vec<_>>());
         around
     }
 
@@ -350,8 +346,7 @@ impl<'a> Around<'a> {
         // A `use` may bring in only a module or a Type. Then such a name still means what it always
         // does, and any other name has to come from another `use`.
         let is_there = is_bare && grammar.is_always_there(name);
-        let own = self.module.get(name).copied();
-        match self.brought.means(name, own, is_bare) {
+        match self.brought.means(name, is_bare) {
             Some(OfModule::Imported) if !is_there => Called::Imported,
             Some(OfModule::Function(Some(name))) if is_bare => {
                 QualifiedName::new(name).map_or(Called::NotKnown, Called::InFile)

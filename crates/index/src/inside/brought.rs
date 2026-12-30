@@ -17,15 +17,6 @@ pub(super) enum OfModule<'a> {
 }
 
 impl OfModule<'_> {
-    /// What a name means if a glob brings in this one too. What a module declares goes before that,
-    /// but a `use` may only bring in a module or a Type, or not be there. Then a call goes on.
-    fn over(self, found: Self) -> Self {
-        match self {
-            Self::Imported => self.and(found),
-            _ => self,
-        }
-    }
-
     /// What a name means that has one more thing under it. Two that are imported are both that.
     fn and(self, other: Self) -> Self {
         match (self, other) {
@@ -37,7 +28,7 @@ impl OfModule<'_> {
 
 /// A module around the Function.
 pub(super) struct Module<'a, 't> {
-    pub(super) names: HashMap<&'a [u8], OfModule<'a>>,
+    names: HashMap<&'a [u8], OfModule<'a>>,
     /// The bodies of the modules that are written in it, by their names. A name that it has twice
     /// isn't among them.
     modules: HashMap<&'a [u8], Node<'t>>,
@@ -110,7 +101,7 @@ impl<'a, 't> Module<'a, 't> {
     }
 }
 
-/// What a module brings in without naming it.
+/// What the names in a module mean, with those that it brings in without naming them.
 ///
 /// Rust refuses a call of a name that two of them bring in. So what is found in the File is what is
 /// called, whatever comes from elsewhere.
@@ -134,24 +125,19 @@ struct Found<'a> {
 }
 
 impl<'a> Brought<'a> {
-    /// `modules` are those around the Function, from the inside out, and what the first one brings
-    /// in is asked for.
+    /// `modules` are those around the Function, from the inside out, and the first one is asked for.
     pub(super) fn to<G: Scopes>(look: &Look<'_, 'a, G>, modules: &[Module<'a, '_>]) -> Self {
-        let mut brought = Self {
-            is_hidden: modules.first().is_some_and(|it| it.may_have_more),
-            ..Self::default()
-        };
+        let mut brought = Self::default();
         // What a macro makes goes before all that a glob brings.
         let mut may_be_made = false;
         for (at, module) in modules.iter().enumerate() {
-            if at > 0 {
-                for (name, means) in &module.names {
-                    let is_last = *means != OfModule::Imported;
-                    brought.add(name, *means, is_last, may_be_made);
-                }
-                may_be_made |= module.may_have_more;
-                brought.has_more |= module.may_have_more;
+            for (name, means) in &module.names {
+                let is_last = *means != OfModule::Imported;
+                brought.add(name, *means, is_last, may_be_made);
             }
+            may_be_made |= module.may_have_more;
+            brought.has_more |= module.may_have_more;
+            brought.is_hidden |= at == 0 && module.may_have_more;
             let mut goes_up = false;
             let mut seen = HashSet::new();
             for glob in &module.globs {
@@ -206,6 +192,7 @@ impl<'a> Brought<'a> {
 
     fn add(&mut self, name: &'a [u8], means: OfModule<'a>, is_last: bool, may_be_made: bool) {
         match self.names.entry(name) {
+            Entry::Vacant(_) if self.is_hidden => {}
             Entry::Vacant(place) => {
                 place.insert(Found {
                     means,
@@ -214,6 +201,7 @@ impl<'a> Brought<'a> {
                 });
             }
             Entry::Occupied(mut place) => {
+                // A `use` may only bring in a module or a Type, or not be there. Then a call goes on.
                 let found = place.get_mut();
                 if !found.is_last && found.means != means {
                     // Whatever else comes, it stays that.
@@ -223,26 +211,16 @@ impl<'a> Brought<'a> {
         }
     }
 
-    /// What a name means for which the module of the Function has this, or nothing. None if nobody
-    /// can say so. A bare name that nothing in the File has can only come from elsewhere.
-    pub(super) fn means(
-        &self,
-        name: &[u8],
-        own: Option<OfModule<'a>>,
-        is_bare: bool,
-    ) -> Option<OfModule<'a>> {
-        let found = self.names.get(name);
-        let alone = |found: &Found<'a>| match found.means {
-            // Whichever it is, the `use` on the way there brings it.
-            OfModule::Function(_) if found.may_be_made => OfModule::Imported,
-            means => means,
-        };
-        match own {
-            Some(own) => Some(found.map_or(own, |found| own.over(found.means))),
-            None if self.is_hidden => None,
-            None => found
-                .map(alone)
-                .or((is_bare && self.has_more).then_some(OfModule::Imported)),
+    /// What a name means, or none if nobody can say so. A bare name that nothing in the File has can only come from
+    /// elsewhere.
+    pub(super) fn means(&self, name: &[u8], is_bare: bool) -> Option<OfModule<'a>> {
+        match self.names.get(name) {
+            Some(found) => Some(match found.means {
+                // Whichever it is, the `use` on the way there brings it.
+                OfModule::Function(_) if found.may_be_made => OfModule::Imported,
+                means => means,
+            }),
+            None => (is_bare && self.has_more && !self.is_hidden).then_some(OfModule::Imported),
         }
     }
 }
