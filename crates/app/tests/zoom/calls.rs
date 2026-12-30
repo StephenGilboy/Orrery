@@ -867,40 +867,55 @@ fn the_sign_lies_on_the_top_and_goes_with_its_size() {
 /// It is 5 points wide at least, and the step is there before it is.
 #[test]
 fn a_step_too_small_for_a_sign_has_none() {
-    let mut parts = made(0, &[(Symbol::Cube, "get"); 200], false);
-    for step in &mut parts.steps {
-        step.may_leave = Some(Leaves::Call);
-    }
-    let opened = same(parts);
-    let place = steps_of(&opened)[0].1;
-    let (mut without, mut with_one) = (0, 0);
-    for hundredth in (40..200).step_by(4) {
-        let camera = Camera {
-            size: f64::from(hundredth) / 100.0,
-            ..on(&claims())
-        };
-        let shapes = shapes(&mut from(camera.clone(), &opened, Side::Head), PANE);
-        let middle = corners_from(&camera, place, &[[0.5, 0.5]], place.height)[0];
-        let discs = shapes.iter().filter_map(|shape| match shape {
-            Shape::Path(it) if it.points.len() == 24 => Some(Rect::from_points(&it.points)),
-            // It lets the floor through as long as the Function opens.
-            Shape::Mesh(it) if it.vertices.len() == 24 => {
-                let points: Vec<_> = it.vertices.iter().map(|at| at.pos).collect();
-                Some(Rect::from_points(&points))
+    for is_ring in [false, true] {
+        let mut parts = made(0, &[(Symbol::Cube, "get"); 200], false);
+        for (it, number) in parts.steps.iter_mut().zip((1..).step_by(2)) {
+            let end = Some(Leaves::Call);
+            if is_ring {
+                let within = InnerStep {
+                    may_leave: end,
+                    ..step(number + 1, Symbol::Cube, "b", 1)
+                };
+                it.number = step(number, Symbol::Cube, "a", 1).number;
+                it.inside = vec![within];
+            } else {
+                it.may_leave = end;
             }
-            _ => None,
-        });
-        let mut discs = discs.filter(|it| near(it.center(), middle));
-        let top = corners_from(&camera, place, &outline_of(Symbol::Cube), place.height);
-        match discs.next() {
-            Some(disc) => {
-                assert!(disc.width() >= 4.95, "{hundredth} {disc}");
-                with_one += 1;
-            }
-            None => without += usize::from(solid_at(&shapes, &top).is_some()),
         }
+        let opened = same(parts);
+        let place = steps_of(&opened)[0].1;
+        let (mut without, mut with_one) = (0, 0);
+        for hundredth in (40..200).step_by(4) {
+            let camera = Camera {
+                size: f64::from(hundredth) / 100.0,
+                ..on(&claims())
+            };
+            let shapes = shapes(&mut from(camera.clone(), &opened, Side::Head), PANE);
+            let middle = corners_from(&camera, place, &[[0.5, 0.5]], place.height)[0];
+            let discs = shapes.iter().filter_map(|shape| match shape {
+                Shape::Path(it) if it.points.len() == 24 => Some(Rect::from_points(&it.points)),
+                // It lets the floor through as long as the Function opens.
+                Shape::Mesh(it) if it.vertices.len() == 24 => {
+                    let points: Vec<_> = it.vertices.iter().map(|at| at.pos).collect();
+                    Some(Rect::from_points(&points))
+                }
+                _ => None,
+            });
+            let mut discs = discs.filter(|it| near(it.center(), middle));
+            let top = corners_from(&camera, place, &outline_of(Symbol::Cube), place.height);
+            match discs.next() {
+                Some(disc) => {
+                    assert!(disc.width() >= 4.95, "{hundredth} {disc}");
+                    with_one += 1;
+                }
+                None => without += usize::from(solid_at(&shapes, &top).is_some()),
+            }
+        }
+        assert!(
+            without > 0 && with_one > 0,
+            "{is_ring} {without} {with_one}"
+        );
     }
-    assert!(without > 0 && with_one > 0, "{without} {with_one}");
 }
 
 /// Beside a step that opens a sign gets as pale as the step under it, and the ring is thicker than
@@ -957,6 +972,69 @@ fn a_sign_goes_with_its_step_when_another_one_opens() {
         }
     }
     assert!(paler_words > 0);
+}
+
+/// The colours of the lines of all rings, the dark one of each first.
+fn lines_of_rings(shapes: &[Shape]) -> Vec<Color32> {
+    let lines = shapes.iter().filter_map(|shape| match shape {
+        Shape::Path(it) if it.points.len() == 24 && it.fill == Color32::TRANSPARENT => {
+            match it.stroke.color {
+                egui::epaint::ColorMode::Solid(colour) => Some(colour),
+                egui::epaint::ColorMode::UV(_) => None,
+            }
+        }
+        _ => None,
+    });
+    lines.collect()
+}
+
+/// A step with a ring opens itself, since it has steps in it. The ring goes as its solid goes, and so
+/// half as fast as the name.
+#[test]
+fn a_ring_goes_when_its_step_opens() {
+    let opened = same(InsideParts {
+        steps: vec![InnerStep {
+            inside: vec![InnerStep {
+                may_leave: Some(Leaves::Call),
+                ..step(2, Symbol::Cube, "b", 2)
+            }],
+            ..step(1, Symbol::Funnel, "each", 1)
+        }],
+        ..made(0, &[], false)
+    });
+    let (mut before, mut with_name, mut was_whole) = (255, 0, false);
+    let mut seen = vec![];
+    for hundredth in 10..90 {
+        let camera = Camera {
+            size: f64::from(hundredth) / 100.0,
+            ..in_step(&[1])
+        };
+        let shapes = shapes(&mut at(camera, &opened, Side::Head), PANE);
+        let lines = lines_of_rings(&shapes);
+        let Some(first) = lines.first() else {
+            continue;
+        };
+        assert_eq!(lines.len(), 2);
+        assert!(lines[1].a().abs_diff(first.a()) <= 1, "{lines:?}");
+        assert!(first.a() <= before, "{hundredth} {} {before}", first.a());
+        before = first.a();
+        let mut names = names(&shapes).into_iter().flat_map(|row| row.parts);
+        let name = names.find(|(text, _)| text == "each");
+        let Some((_, name)) = name.filter(|(_, name)| was_whole || name.a() == 255) else {
+            seen.push(before);
+            continue;
+        };
+        // From here on the Function is open, and the name goes only with its step.
+        was_whole = true;
+        let half = (255 + u16::from(name.a())) / 2;
+        assert!(
+            half.abs_diff(before.into()) <= 2,
+            "{hundredth} {name:?} {before}"
+        );
+        with_name += usize::from(before < 230);
+        seen.push(before);
+    }
+    assert!(seen[0] == 255 && before < 60 && with_name > 0, "{seen:?}");
 }
 
 mod security {
