@@ -281,6 +281,7 @@ fn made_up(which: &str) -> Result<OpenedFunction, String> {
             },
             name: code("f"),
             text: code("f ( )"),
+            called: Called::NotKnown,
         })
     };
     let step = |number: u32| {
