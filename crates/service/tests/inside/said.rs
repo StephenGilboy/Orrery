@@ -321,3 +321,44 @@ fn a_function_in_the_same_file_has_the_path_that_the_file_has_in_each_commit() {
         assert_eq!(calls(&answer, side)[0], row("last", last));
     }
 }
+
+/// Two steps with one name, one in a way of a decision and one behind it.
+#[test]
+fn a_step_in_a_way_has_its_own_line_and_call() {
+    let text = "\
+fn f(b: u8) {
+    if b > 1 {
+        b.into();
+        last();
+    }
+    b.into();
+}
+fn into() {}
+fn other() {}
+fn last() {}
+";
+    let (fixture, ends) = change(&[], &[("a.rs", text)]);
+    let world = World::at(&fixture, &ends.head);
+    let into = |number, name| line(number, "into", name, Some(draft("a.rs", name)));
+    world.say(
+        "a.rs",
+        "f",
+        lines_of(vec![into(2, "other"), into(4, "into")]),
+    );
+    let answer = world.answer("a.rs", "f");
+    let OpenedFunction::Whole(inside) = &*answer.function else {
+        panic!("it is not whole");
+    };
+    let [decision, behind] = &inside.list.steps[..] else {
+        panic!("{:?}", inside.list.steps);
+    };
+    let of = |step| {
+        let called = answer.said.called(step, Side::Head)?;
+        Some((called.name.to_string(), called.by))
+    };
+    let inner: Vec<_> = decision.ways[0].steps.iter().map(of).collect();
+    let claude = |name: &str| Some((name.to_owned(), ToldBy::Narrator));
+    let last = Some(("last".to_owned(), ToldBy::Orrery));
+    assert_eq!(inner, [claude("other"), last]);
+    assert_eq!([of(decision), of(behind)], [None, claude("into")]);
+}
