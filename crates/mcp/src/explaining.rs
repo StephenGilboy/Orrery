@@ -6,7 +6,9 @@ use serde::de::{DeserializeOwned, Error};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use service::api::FunctionExplanation;
-use service::socket::{AnyFunction, Entry, Message, NewInputLine, NewStepLine, Reason};
+use service::socket::{
+    AnyFunction, Entry, Message, NamedFunction, NewInputLine, NewStepLine, Reason,
+};
 
 use crate::tools::read;
 
@@ -171,6 +173,7 @@ pub(crate) fn lists() -> [Value; 3] {
 /// and then it is no answer of Orrery's (D-162).
 pub(crate) fn wrong(message: &Message, reason: Reason, entry: Option<Entry>) -> Option<String> {
     let Message::ExplainFunction {
+        function,
         steps,
         inputs,
         route,
@@ -192,7 +195,7 @@ pub(crate) fn wrong(message: &Message, reason: Reason, entry: Option<Entry>) -> 
             let times = inputs.iter().filter(|input| input.number == number).count();
             input(times, number, reason)
         }
-        Some(Entry::Route(place)) => on_the_route(route.len(), place, reason),
+        Some(Entry::Route(place)) => on_the_route(route, function, place, reason),
     }
 }
 
@@ -316,23 +319,34 @@ fn input(times: usize, number: u32, reason: Reason) -> Option<String> {
 
 /// The explained Function has the place behind the last. It is only ever wrong there that its name
 /// isn't in the code before it, and in an empty route nothing is wrong (D-201).
-fn on_the_route(length: usize, place: usize, reason: Reason) -> Option<String> {
-    let sent = (1..=length).contains(&place);
-    let has_one_before = (2..=length).contains(&place);
+fn on_the_route(
+    route: &[AnyFunction],
+    explained: &NamedFunction,
+    place: usize,
+    reason: Reason,
+) -> Option<String> {
+    let length = route.len();
+    let at = place
+        .checked_sub(1)
+        .and_then(|at| route.split_at_checked(at));
+    let (before, this) = at.map_or((route, None), |(before, on)| (before, on.first()));
+    let has_one_before = this.is_some() && !before.is_empty();
     let (can_be, words) = match reason {
         Reason::GivenTwice => (
-            has_one_before,
+            this.is_some_and(|this| before.contains(this)),
             format!("Function {place} of the route is there twice."),
         ),
         Reason::NamesNoFunction => (
-            sent,
+            this.is_some(),
             format!(
                 "Function {place} of the route is no function of this version. Check path and name with \
                 function_source, or give an empty list."
             ),
         ),
         Reason::RouteThroughItself => (
-            sent,
+            this.is_some_and(|this| {
+                this.path == explained.path.as_str() && this.name == explained.name.as_str()
+            }),
             format!(
                 "Function {place} of the route is the one that is explained. End the route with the \
                 function that calls it."

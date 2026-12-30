@@ -59,6 +59,60 @@ async fn said_of(claude: &Claude, function: &Value) -> Value {
     claude.ask("function_steps", function).await["explanation"].clone()
 }
 
+/// 40 steps that each call another Function, 20 inputs, and a route through 8 more.
+#[test]
+fn the_longest_explanation_is_taken_and_given_whole() {
+    run(async {
+        let numbers = |most: usize| 1..=most;
+        let inputs: Vec<_> = numbers(20).map(|n| format!("p{n}: Book")).collect();
+        let calls: String = numbers(40).map(|n| format!("    p1.m{n}();\n")).collect();
+        let called: String = numbers(40).map(|n| format!("fn m{n}() {{}}\n")).collect();
+        let route: String = numbers(8)
+            .map(|n| {
+                let next = if n == 8 {
+                    "f".to_owned()
+                } else {
+                    format!("r{}", n + 1)
+                };
+                format!("fn r{n}() {{\n    {next}();\n}}\n")
+            })
+            .collect();
+        let file = format!("fn f({}) {{\n{calls}}}\n{called}{route}", inputs.join(", "));
+        let world = World::change("T", &[], &[FixtureFile::file("a.rs", &file)]);
+        let claude = world.claude().await;
+        let steps: Vec<_> = numbers(40)
+            .map(|n| {
+                let name = format!("m{n}");
+                json!({"number": n, "name": name, "line": "é".repeat(160), "calls": at(&name)})
+            })
+            .collect();
+        let inputs: Vec<_> = numbers(20)
+            .map(|n| json!({"number": n, "name": format!("p{n}"), "holds": "é".repeat(60)}))
+            .collect();
+        let route: Vec<_> = numbers(8).map(|n| at(&format!("r{n}"))).collect();
+        let all = json!({"pull_request": id(&world.id), "path": "a.rs", "name": "f",
+            "steps": steps, "inputs": inputs, "route": route});
+        let answer = claude.ask("explain_function", &all).await;
+        let taken = json!({"steps": 40, "inputs": 20, "route": 8});
+        assert_eq!(answer["explained"], taken, "{answer}");
+        let answer = claude.ask("function_steps", &at("f")).await;
+        let said = &answer["explanation"];
+        for (at, step) in (1..).zip(said["steps"].as_array().unwrap()) {
+            let line = json!({"number": at, "line": "é".repeat(160), "ends": null, "holds": null,
+                "calls": at});
+            assert_eq!(*step, line);
+        }
+        assert_eq!(said["steps"].as_array().unwrap().len(), 40);
+        assert_eq!(said["inputs"].as_array().unwrap().len(), 20);
+        assert_eq!(said["route"], json!((41..=48).collect::<Vec<_>>()));
+        let content = answer["repository_content"].as_str().unwrap();
+        for (at, name) in [(1, "m1"), (40, "m40"), (41, "r1"), (48, "r8")] {
+            let named = format!("\nNamed {at}: \"{name}\" in \"a.rs\"\n");
+            assert!(content.contains(&named), "{content}");
+        }
+    });
+}
+
 #[test]
 fn it_is_taken_with_how_much_there_was_and_function_steps_gives_it() {
     run(async {
@@ -530,6 +584,11 @@ mod security {
             let twice = |list: &str, one: Value| with(&good, list, json!([one, one]));
             let steps = twice("steps", good["steps"][0].clone());
             let inputs = twice("inputs", good["inputs"][0].clone());
+            let again = with(&good, "route", json!([at("into"), at("g"), at("into")]));
+            // The File is another one in the first.
+            let mut other = at("f");
+            other["path"] = json!("b.rs");
+            let itself = with(&good, "route", json!([other, at("f")]));
             let no_route = with(&good, "route", json!([]));
             let nothing = with(&with(&no_route, "steps", json!([])), "inputs", json!([]));
             let only = |list: &str| with(&nothing, list, good[list].clone());
@@ -579,7 +638,10 @@ mod security {
                 (&good, "given_twice", input(2), false),
                 (&inputs, "given_twice", input(2), true),
                 (&good, "given_twice", route(1), false),
-                (&good, "given_twice", route(2), true),
+                (&good, "given_twice", route(2), false),
+                (&again, "given_twice", route(1), false),
+                (&again, "given_twice", route(2), false),
+                (&again, "given_twice", route(3), true),
                 (&good, "given_twice", route(3), false),
                 (&good, "explanation_words", step(1), true),
                 (&good, "explanation_words", step(3), false),
@@ -612,7 +674,18 @@ mod security {
                 (&good, "names_no_function", route(1), true),
                 (&good, "names_no_function", route(2), true),
                 (&good, "names_no_function", route(3), false),
-                (&good, "route_through_itself", route(1), true),
+                (&good, "route_through_itself", route(1), false),
+                (&itself, "route_through_itself", route(1), false),
+                (&itself, "route_through_itself", route(2), true),
+                (&good, "unknown_step", none(), false),
+                (&good, "unknown_step", step(99), false),
+                (&good, "narration_empty", none(), false),
+                (&good, "narration_empty", input(99), false),
+                (&good, "narration_too_long", none(), false),
+                (&good, "unknown_function", none(), true),
+                (&good, "unknown_function", step(99), false),
+                (&good, "failed", none(), true),
+                (&good, "failed", route(99), false),
                 (&good, "route_through_itself", route(3), false),
                 (&good, "route_through_itself", step(1), false),
                 // Nothing stands before the first, and the explained one stands behind the last.
@@ -630,7 +703,8 @@ mod security {
                 assert_eq!(is_none, !is_told, "{reason} {entry}: {told}");
                 assert!(!told.contains("secret"));
                 // Nobody else sent one.
-                if !matches!(reason, "still_reading" | "no_open_map") {
+                let of_any = ["still_reading", "no_open_map", "unknown_function", "failed"];
+                if !of_any.contains(&reason) {
                     let told = told_by(&refused, "steps", &json!({})).await;
                     assert_eq!(told, no_answer("steps"), "{reason}");
                 }

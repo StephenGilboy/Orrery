@@ -16,7 +16,7 @@ What else they named as unclear, for whoever changes the words next:
 - Constants outside a Function can't be read.
 - Where a `route` begins, and whether a part of one is welcome.
 - What the question is at a decision with one way, such as `let … else`, or with many, such as `match`.
-- One `ends` has to do for several reasons behind one way. Both wrong texts of the trial are of that kind.
+- One `ends` has to do for several reasons behind one way. Four of the eight texts that were wrong or misleading are of that kind. The other four say that a copy stops, where its caller can leave one store out and go on.
 - Whether to give the explanation in the chat as well.
 
 It waits because the explanations were right without it. It goes to MCP-0008, which changes the words of `function_source`. A new message on the socket is more than that story has, so its plan says whether it takes that in or makes a story of it.
