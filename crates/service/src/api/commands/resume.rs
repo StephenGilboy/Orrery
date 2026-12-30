@@ -203,4 +203,18 @@ mod tests {
         assert!(matches!(state, Err(StateError::Unavailable { .. })));
         assert_eq!(world.stored(), []);
     }
+
+    /// Those of another file could be there, and `none` would be a wrong answer.
+    #[test]
+    fn given_events_that_can_be_read_and_explanations_that_cannot_then_the_file_is_not_used() {
+        let mut world = World::new();
+        let state = world.open();
+        let other = Connection::open(world.file()).unwrap();
+        other.execute_batch("DROP TABLE explanations").unwrap();
+        assert!(state.events(&world.opened.summary.id).is_ok());
+        let (resumed, state) = read(state, &mut world.opened, AT);
+        assert!(matches!(state, Err(StateError::Unavailable { .. })));
+        assert_eq!(resumed.walkthrough.marker(), StepNumber::FIRST);
+        assert!(resumed.explanations.is_empty());
+    }
 }

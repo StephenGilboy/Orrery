@@ -231,6 +231,7 @@ fn a_function_without_inputs_and_steps_has_empty_lists() {
 mod explained {
     use super::*;
     use core_rules::walk::FunctionExplanation;
+    use service::api::inside::Explaining;
 
     const TWO: &str = "\
 fn f(a: u8, b: u8) -> u8 {
@@ -303,6 +304,29 @@ fn into() { g(); }
         // The steps are as they were, and nothing is said of another Function.
         assert_eq!(world.steps("a.rs", "f").len(), 2);
         assert_eq!(world.explanation("a.rs", "g"), "none");
+    }
+
+    /// Claude says something of a Step and then asks for the steps of a Function.
+    #[test]
+    fn it_is_the_same_after_each_command_and_for_the_window() {
+        let world = file("a.rs", TWO).with_kept(&[one(said())]);
+        let before = world.explanation("a.rs", "f");
+        assert!(before["whole"].is_object());
+        let id = world.id();
+        for command in [
+            json!({"message": "set_narration", "pull_request": id, "step": 1, "text": "A file.",
+                "by": "Claude", "annotations": []}),
+            json!({"message": "move_marker", "pull_request": id, "step": 1}),
+        ] {
+            assert!(world.ask(&command)["answer"].is_object(), "{command}");
+            assert_eq!(world.explanation("a.rs", "f"), before, "{command}");
+        }
+        let f = serde_json::from_value::<NamedFunction>(json!({"path": "a.rs", "name": "f"}));
+        let steps = world.service.steps_of(&f.unwrap().into()).unwrap();
+        let state = world.service.pull_request().unwrap();
+        let shown = state.explanation_of(&steps.explained().unwrap());
+        assert_eq!(shown, Explaining::Fits(Arc::new(one(said()))));
+        assert_eq!(shown, steps.explanation);
     }
 
     #[test]
