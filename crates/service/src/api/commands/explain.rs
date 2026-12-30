@@ -73,17 +73,18 @@ impl Service {
         draft: ExplanationDraft,
         by: &str,
     ) -> Result<Explanation, ExplainError> {
-        self.explain_with(of, function, draft, by, || ())
+        self.explain_with(of, function, draft, by, &|_| ())
     }
 
-    /// The same with something to do before it is stored, so that a test can hold it back.
+    /// The same with something to do before each File of the route is read and before it is stored,
+    /// so that a test can hold it back.
     fn explain_with(
         &self,
         of: &PullRequestId,
         function: &FunctionId,
         draft: ExplanationDraft,
         by: &str,
-        meanwhile: impl FnOnce(),
+        before: &dyn Fn(Before),
     ) -> Result<Explanation, ExplainError> {
         self.run("explain_function", |_| {
             let open = self.open().filter(|open| open.state.id() == of);
@@ -94,9 +95,10 @@ impl Service {
                 snapshot: open.state.snapshot(explained.side()),
                 checkout: &open.checkout,
                 repository: OnceCell::new(),
+                before,
             };
             let said = FunctionExplanation::new(draft, by, &explained, &version)?;
-            meanwhile();
+            before(Before::Storing);
             self.keep(of, Arc::new(said))
         })
     }
@@ -124,12 +126,20 @@ impl Service {
     }
 }
 
+/// What comes next, for a test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Before {
+    Reading,
+    Storing,
+}
+
 /// The Functions of the version that is explained. A text is only read if there is a route, and
 /// only of a File that the Commit has.
 struct Version<'a> {
     snapshot: &'a Snapshot,
     checkout: &'a Path,
     repository: OnceCell<Repository>,
+    before: &'a dyn Fn(Before),
 }
 
 impl Version<'_> {
@@ -154,6 +164,7 @@ impl Functions for Version<'_> {
         let Some(found) = self.snapshot.function(function) else {
             return Ok(String::new());
         };
+        (self.before)(Before::Reading);
         let bytes = bytes_of(self.repository()?, self.snapshot, &function.path)?;
         Ok(String::from_utf8_lossy(code_of(&bytes, found.lines)).into_owned())
     }
@@ -163,6 +174,7 @@ impl Functions for Version<'_> {
 #[cfg(test)]
 #[cfg(feature = "fixtures")]
 mod tests {
+    use std::cell::RefCell;
     use std::fs;
     use std::path::PathBuf;
 
@@ -204,7 +216,7 @@ mod tests {
             }
         }
 
-        fn explain(&self, meanwhile: impl FnOnce()) -> Result<Explanation, ExplainError> {
+        fn explain(&self, before: &dyn Fn(Before)) -> Result<Explanation, ExplainError> {
             let id = self.service.pull_request().unwrap().id().clone();
             let f = FunctionId {
                 path: RepoPath::new("a.rs").unwrap(),
@@ -218,8 +230,7 @@ mod tests {
                 route,
                 ..ExplanationDraft::default()
             };
-            self.service
-                .explain_with(&id, &f, draft, "Claude", meanwhile)
+            self.service.explain_with(&id, &f, draft, "Claude", before)
         }
     }
 
@@ -232,24 +243,48 @@ mod tests {
     #[test]
     fn given_another_pull_request_that_was_opened_meanwhile_then_it_is_refused_and_not_in_that() {
         let world = World::new("orrery-explain-other");
-        let open = || {
-            world.service.open_pull_request(&world.next).unwrap();
+        let first = world.service.pull_request().unwrap().id().head.clone();
+        let open = |before| {
+            if before == Before::Storing {
+                world.service.open_pull_request(&world.next).unwrap();
+            }
         };
-        assert_eq!(world.explain(open), Err(ExplainError::NotOpen));
+        assert_eq!(world.explain(&open), Err(ExplainError::NotOpen));
         let state = world.service.pull_request().unwrap();
         assert_eq!(state.id().head, world.next);
         assert!(state.explanations.is_empty());
+        // Nor is it stored for the first one.
+        let state = world.service.open_pull_request(&first).unwrap();
+        assert!(state.explanations.is_empty());
+    }
+
+    /// Whoever holds the lock keeps your marks waiting. That it is free while the Function itself is
+    /// read is in `inside/steps.rs`.
+    #[test]
+    fn nothing_is_locked_while_a_file_of_the_route_is_read() {
+        let world = World::new("orrery-explain-lock");
+        let seen = RefCell::new(vec![]);
+        let look = |before| {
+            let free = world.service.0.turn.try_lock().is_ok();
+            seen.borrow_mut().push((before, free));
+        };
+        world.explain(&look).unwrap();
+        let free = [(Before::Reading, true), (Before::Storing, true)];
+        assert_eq!(seen.into_inner(), free);
     }
 
     #[test]
     fn what_was_marked_meanwhile_stays() {
         let world = World::new("orrery-explain-mark");
-        let mark = || {
+        let mark = |before| {
+            if before == Before::Reading {
+                return;
+            }
             let id = world.service.pull_request().unwrap().id().clone();
             let mark = Command::SetUnderstood(StepNumber::FIRST);
             world.service.walk(&id, mark).unwrap();
         };
-        world.explain(mark).unwrap();
+        world.explain(&mark).unwrap();
         let state = world.service.pull_request().unwrap();
         assert!(state.walkthrough.steps()[0].understood());
         assert_eq!(state.explanations.len(), 1);

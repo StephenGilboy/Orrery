@@ -177,9 +177,11 @@ mod tests {
     use core_rules::inside::{Inside, Opener};
     use core_rules::map::BlockId;
     use core_rules::model::{CommitId, QualifiedName, RepoPath};
+    use core_rules::walk::{ExplanationDraft, StepDraft};
     use git::fixtures::{Fixture, FixtureFile};
 
     use super::*;
+    use crate::api::commands::ExplainError;
     use crate::api::inside::Openers;
     use crate::folder::DataFolder;
     use crate::socket::{Reason, Refusal};
@@ -426,6 +428,35 @@ mod tests {
         });
     }
 
+    /// An explanation reads the Function too, and your marks don't wait for that.
+    #[test]
+    fn nothing_is_locked_while_a_function_is_read_for_its_explanation() {
+        let world = World::new();
+        let service = &world.service;
+        let id = service.pull_request().unwrap().id().clone();
+        let steps = vec![StepDraft {
+            number: 1,
+            name: "a".to_owned(),
+            line: "Starts.".to_owned(),
+            ends: None,
+            holds: None,
+            calls: None,
+        }];
+        let draft = ExplanationDraft {
+            steps,
+            ..ExplanationDraft::default()
+        };
+        thread::scope(|scope| {
+            let said =
+                scope.spawn(|| service.explain_function(&id, &function("held"), draft, "Claude"));
+            let (_, go) = world.next_one();
+            let free = service.0.turn.try_lock().is_ok();
+            go.send(Go::On).unwrap();
+            assert!(said.join().unwrap().is_ok());
+            assert!(free);
+        });
+    }
+
     #[test]
     fn whoever_fails_lets_the_next_one_in() {
         let world = World::new();
@@ -454,6 +485,8 @@ mod tests {
         let refusal = Refusal::from(StepsError::StillReading);
         let words = "another Function is still being read";
         assert_eq!(refusal, Refusal::new(Reason::StillReading, words));
+        let explaining = ExplainError::Steps(StepsError::StillReading);
+        assert_eq!(Refusal::from(explaining), refusal);
         assert_eq!(
             serde_json::to_string(&Reason::StillReading).unwrap(),
             "\"still_reading\""

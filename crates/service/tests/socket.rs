@@ -35,7 +35,7 @@ use service::socket::{
     CONNECTIONS, LINE_LIMIT, Message, NamedFunction, NewAnnotation, NewInputLine, Reason, Refusal,
     Reply, Serving, Socket, SocketError, path_in, reply_to,
 };
-use store::state::State;
+use store::state::{KeptExplanations, State};
 
 /// A folder of the test's own, removed with it. Its path has no link in it.
 struct Folder(PathBuf);
@@ -65,6 +65,13 @@ impl Drop for Folder {
 }
 
 /// A Repository with a Pull request, and a service with a data folder of its own.
+/// What the state file has of the Pull request.
+#[derive(PartialEq)]
+struct Stored {
+    events: Vec<Event>,
+    explanations: KeptExplanations,
+}
+
 struct World {
     repository: Fixture,
     id: PullRequestId,
@@ -147,14 +154,17 @@ impl World {
 
     /// All that a message could change: what is open and marked, what is stored, how often the
     /// listener was told, and the Repository.
-    fn all(&self) -> (Option<PullRequestState>, Vec<Event>, usize, impl PartialEq) {
+    fn all(&self) -> (Option<PullRequestState>, Stored, usize, impl PartialEq) {
         let data = DataFolder::at(&self.folder.0).unwrap();
         let checkout = self.repository.folder();
         let files = data.of_repository(checkout).unwrap();
         let state = State::open(&files, checkout).unwrap().state;
         (
             self.service.pull_request(),
-            state.events(&self.id).unwrap().events,
+            Stored {
+                events: state.events(&self.id).unwrap().events,
+                explanations: state.explanations(&self.id).unwrap(),
+            },
             self.told.load(Ordering::SeqCst),
             self.repository.contents().unwrap(),
         )
@@ -650,7 +660,8 @@ mod messages {
         let told = walk.steps().iter().map(|step| step.narration().is_some());
         assert_eq!(told.collect::<Vec<_>>(), [true, false, false]);
         assert_eq!(world.told.load(Ordering::SeqCst), before.2 + 2);
-        assert_eq!(world.all().1.len(), before.1.len() + 2);
+        let events = world.all().1.events;
+        assert_eq!(events.len(), before.1.events.len() + 2);
     }
 
     #[test]

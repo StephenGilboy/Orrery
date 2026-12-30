@@ -407,6 +407,28 @@ fn what_it_names_can_stand_in_other_files_and_is_read_there() {
     assert_eq!(refusal.reason, Reason::NamesNoFunction);
 }
 
+/// The text of a Function starts with its signature, which can stand on several lines and have a
+/// call in it. Bytes that are no text are none of its name.
+#[test]
+fn a_name_in_a_signature_and_one_beside_bytes_that_are_no_text_count() {
+    let odd = b"function h() {\n  return '\xff\xfe' + f();\n}\n".to_vec();
+    let world = World::change(
+        &[],
+        &[
+            FixtureFile::file("a.ts", "function f() {\n  return 1;\n}\n"),
+            FixtureFile::file("b.ts", "function g(a = f(),\n  b = 1) {\n  return 1;\n}\n"),
+            FixtureFile::file("c.ts", odd),
+        ],
+    );
+    for (path, name) in [("b.ts", "g"), ("c.ts", "h")] {
+        let message = json!({"message": "explain_function", "pull_request": world.id(),
+            "function": {"path": "a.ts", "name": "f"}, "steps": [], "inputs": [],
+            "route": [{"path": path, "name": name}], "by": "Claude"});
+        let answer = world.ask(&message);
+        assert_eq!(answer["answer"]["explained"]["route"], 1, "{answer}");
+    }
+}
+
 #[test]
 fn it_takes_the_place_of_one_that_cannot_be_read_any_more() {
     let world = world();
@@ -611,6 +633,8 @@ mod security {
         };
         let good = whole(&world);
         assert_eq!(ask(good.clone()), Reason::Failed);
+        // This one wasn't read before.
+        assert_eq!(ask(set(&good, "/function", at("last"))), Reason::Failed);
         let absolute = checkout.join("left.rs");
         for path in [
             "left.rs",
