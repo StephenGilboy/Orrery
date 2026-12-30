@@ -99,6 +99,8 @@ pub enum Reason {
     UnknownStep,
     /// The Commit has no such Function.
     UnknownFunction,
+    /// No map is open in the window.
+    NoOpenMap,
     /// Another Function was read for as long as one waits for it. Asking again helps.
     StillReading,
     /// The Narration has nothing that can be seen.
@@ -182,7 +184,10 @@ fn answer(service: &Service, message: Message) -> Result<Answer, Refusal> {
             Answer::FunctionSource(source.into())
         }
         Message::FunctionSteps { function } => {
-            let steps = service.steps_of(&function.into())?;
+            let steps = match function {
+                Some(function) => service.steps_of(&function.into())?,
+                None => service.steps_of_open_map()?,
+            };
             Answer::FunctionSteps(FunctionStepsAnswer::of(&steps))
         }
         Message::SetNarration {
@@ -304,8 +309,9 @@ impl From<StepsError> for Refusal {
     fn from(error: StepsError) -> Self {
         let reason = match &error {
             StepsError::Open(OpenFunctionError::NotOpen) => Reason::NothingOpen,
-            StepsError::UnknownFunction(_)
+            StepsError::UnknownFunction
             | StepsError::Open(OpenFunctionError::UnknownFunction(_)) => Reason::UnknownFunction,
+            StepsError::NoOpenMap => Reason::NoOpenMap,
             StepsError::StillReading => Reason::StillReading,
             StepsError::Open(OpenFunctionError::NoThread | OpenFunctionError::Repo(_)) => {
                 Reason::Failed

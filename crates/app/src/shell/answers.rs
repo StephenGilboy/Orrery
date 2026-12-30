@@ -98,6 +98,8 @@ impl Shell {
             self.dismissed.move_to(&repository.checkout, open.asked);
         }
         self.join();
+        // The next frame can come late, such as with a window that is hidden.
+        self.tell_map(ask);
         if self.pull_request.is_none() {
             self.is_on_list = true;
             self.focus_due = Some(Focus::Main);
@@ -193,6 +195,7 @@ impl Shell {
             window,
         });
         self.join();
+        self.tell_map(ask);
         if self.diagnostics.is_some() {
             self.diagnostics = Some(self.new_diagnostics(ask));
             // The problems may have the focus, and they are gone until the answer is there.

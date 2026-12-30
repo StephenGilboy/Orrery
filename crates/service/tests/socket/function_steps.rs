@@ -766,12 +766,7 @@ mod security {
         let world = file("a.rs", "fn f() { g(); }\n");
         let whole = asking("a.rs", "f");
         let function = &whole["function"];
-        let mut others = vec![
-            json!(null),
-            json!("f"),
-            json!([]),
-            json!(["a.rs", "f", "g"]),
-        ];
+        let mut others = vec![json!("f"), json!([]), json!(["a.rs", "f", "g"])];
         for field in ["side", "id", "commit", "checkout"] {
             others.push(with(function, field, json!("base")));
         }

@@ -67,6 +67,10 @@ pub trait AskShell: Ask {
     /// take ten seconds.
     fn inside(&mut self, of: &PullRequestId, function: &BlockId);
 
+    /// Says whose map is open now, or that none is, for whoever asks for the open one. It is done
+    /// when this returns, and waits for nothing (D-211).
+    fn show_map(&mut self, map: Option<(&PullRequestId, &BlockId)>);
+
     /// Whether someone asked their computer for less motion, which is known at once.
     fn wants_less_motion(&self) -> bool;
 }
@@ -86,6 +90,8 @@ pub struct Shell {
     refusal: Option<String>,
     repository: Option<OpenRepository>,
     pull_request: Option<OpenPullRequest>,
+    /// The map that was told last as the open one.
+    told_map: Option<(PullRequestId, BlockId)>,
     /// Whether you are on the list although a Pull request is open.
     is_on_list: bool,
     /// What is typed in the field for an id or a number.
@@ -215,6 +221,7 @@ impl Shell {
             refusal: None,
             repository: None,
             pull_request: None,
+            told_map: None,
             is_on_list: false,
             typed: String::new(),
             focus_due: Some(Focus::Main),
@@ -250,6 +257,18 @@ impl Shell {
         };
         if let Some(press) = press {
             self.press(press, ask);
+        }
+        self.tell_map(ask);
+    }
+
+    /// Tells whose map is open if that is another one than was told last. One that something
+    /// stands in front of is open, since you come back to it.
+    fn tell_map(&mut self, ask: &mut dyn AskShell) {
+        let map = self.pull_request.as_ref();
+        let map = map.and_then(|open| open.window.open_map());
+        if map != self.told_map.as_ref().map(|(of, function)| (of, function)) {
+            ask.show_map(map);
+            self.told_map = map.map(|(of, function)| (of.clone(), function.clone()));
         }
     }
 

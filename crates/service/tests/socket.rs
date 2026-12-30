@@ -8,6 +8,8 @@ mod annotations;
 mod explain;
 #[path = "socket/function_steps.rs"]
 mod function_steps;
+#[path = "socket/open_map.rs"]
+mod open_map;
 
 use std::fs::{self, Permissions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
@@ -64,7 +66,6 @@ impl Drop for Folder {
     }
 }
 
-/// A Repository with a Pull request, and a service with a data folder of its own.
 /// What the state file has of the Pull request.
 #[derive(PartialEq)]
 struct Stored {
@@ -72,6 +73,7 @@ struct Stored {
     explanations: KeptExplanations,
 }
 
+/// A Repository with a Pull request, and a service with a data folder of its own.
 struct World {
     repository: Fixture,
     id: PullRequestId,
@@ -564,10 +566,10 @@ mod messages {
                 step: two,
             },
             Message::FunctionSteps {
-                function: NamedFunction {
+                function: Some(NamedFunction {
                     path: RepoPath::new(LOANS).unwrap(),
                     name: QualifiedName::new("fee").unwrap(),
-                },
+                }),
             },
             Message::ExplainFunction {
                 pull_request: world.id.clone(),

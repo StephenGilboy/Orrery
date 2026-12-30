@@ -4,12 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use core_rules::inside::{NotOpened, Sides};
+use core_rules::map::BlockId;
 use core_rules::model::{FunctionId, PullRequestId, Side};
 use core_rules::walk::{Explained, FunctionExplanation};
 use core_rules::world::{function_in_commits, named_function};
 
 use super::{Open, OpenFunctionError, OpenedFunction, StepsError};
-use crate::api::{KeptExplanation, PullRequestState, Service};
+use crate::api::{KeptExplanation, PullRequestState, Service, lock};
 
 /// How long one waits for another reading. The Claude app waits longer for an answer, and any
 /// Function that isn't made for it is read in less.
@@ -114,6 +115,15 @@ impl Service {
         self.steps_in(&open, function)
     }
 
+    /// The same for the Function whose map is open in the window, by its id there (D-211).
+    pub fn steps_of_open_map(&self) -> Result<StepsOfFunction, StepsError> {
+        let open = self.open().ok_or(OpenFunctionError::NotOpen)?;
+        let map = lock(&self.0.map).clone();
+        let map = map.filter(|(of, _)| of == open.state.id());
+        let (_, id) = map.ok_or(StepsError::NoOpenMap)?;
+        self.steps_at(&open, &id, WAIT)
+    }
+
     /// The same for whoever has looked already at what is open.
     pub(in crate::api) fn steps_in(
         &self,
@@ -132,17 +142,28 @@ impl Service {
     ) -> Result<StepsOfFunction, StepsError> {
         let (base, head) = (&open.state.opened.base, &open.state.opened.head);
         let steps = &open.state.opened.steps;
-        let unknown = || StepsError::UnknownFunction(function.clone());
-        let id = named_function(function, base, head, steps).ok_or_else(unknown)?;
-        let in_commits = function_in_commits(&id, base, head, steps).ok_or_else(unknown)?;
-        let known = match open.kept.get(&id) {
+        let id = named_function(function, base, head, steps).ok_or(StepsError::UnknownFunction)?;
+        self.steps_at(open, &id, wait)
+    }
+
+    /// The same for the Function with this id on the map.
+    fn steps_at(
+        &self,
+        open: &Open,
+        id: &BlockId,
+        wait: Duration,
+    ) -> Result<StepsOfFunction, StepsError> {
+        let (base, head) = (&open.state.opened.base, &open.state.opened.head);
+        let in_commits = function_in_commits(id, base, head, &open.state.opened.steps);
+        let in_commits = in_commits.ok_or(StepsError::UnknownFunction)?;
+        let known = match open.kept.get(id) {
             Some(known) => known,
             None => {
                 let _in = open.kept.gate.enter(wait).ok_or(StepsError::StillReading)?;
                 // Whoever was in before may have read this very one.
-                match open.kept.get(&id) {
+                match open.kept.get(id) {
                     Some(known) => known,
-                    None => self.read(open, &id)?,
+                    None => self.read(open, id)?,
                 }
             }
         };
@@ -175,7 +196,6 @@ mod tests {
     use std::time::Instant;
 
     use core_rules::inside::{Inside, Opener};
-    use core_rules::map::BlockId;
     use core_rules::model::{CommitId, QualifiedName, RepoPath};
     use core_rules::walk::{ExplanationDraft, StepDraft};
     use git::fixtures::{Fixture, FixtureFile};
@@ -238,7 +258,7 @@ mod tests {
         fn new() -> Self {
             let folder = new_folder();
             let mut repository = Fixture::new().unwrap();
-            let text = "fn held() { a(); }\nfn held_too() {}\nfn free() {}\n";
+            let text = "fn held() { a(); }\nfn held_too() {}\nfn free() {}\nfn more_free() {}\n";
             let file = |text| [FixtureFile::file("a.rs", text)];
             let base = repository.commit(&[], "base", &[]).unwrap();
             let head = repository.commit(&[&base], "head", &file(text)).unwrap();
@@ -425,6 +445,55 @@ mod tests {
             let steps = first.join().unwrap().unwrap();
             assert_eq!(steps.pull_request.head, head);
             assert_eq!(steps.explanation, Explaining::Missing);
+        });
+    }
+
+    /// As a command holds it while it waits for the disk (D-92, D-211).
+    #[test]
+    fn given_a_map_opened_and_closed_while_a_command_waits_then_none_is_open_and_nobody_waited() {
+        let world = World::new();
+        let service = &world.service;
+        let id = service.pull_request().unwrap().id().clone();
+        thread::scope(|scope| {
+            // In here, so that whoever waits goes on if this fails.
+            let _turn = service.turn();
+            let (done, is_done) = channel();
+            scope.spawn(move || {
+                let of_map = |name| {
+                    service.show_map(Some((&id, &on_map(name))));
+                    service.steps_of_open_map().unwrap().function
+                };
+                let maps = [of_map("free"), of_map("more_free")];
+                service.show_map(None);
+                done.send((maps, service.steps_of_open_map())).unwrap();
+            });
+            let (maps, closed) = is_done.recv_timeout(LONG / 6).unwrap();
+            let expected = ["free", "more_free"].map(|name| Sides::Head(function(name)));
+            assert_eq!(maps, expected);
+            assert_eq!(closed, Err(StepsError::NoOpenMap));
+        });
+    }
+
+    /// Asked for as the open one it goes through the same gate, and is read once.
+    #[test]
+    fn the_open_map_is_read_behind_the_others() {
+        let world = World::new();
+        let service = &world.service;
+        let id = service.pull_request().unwrap().id().clone();
+        service.show_map(Some((&id, &on_map("held"))));
+        thread::scope(|scope| {
+            let first = scope.spawn(|| ask(service, "held", LONG));
+            let (_, go) = world.next_one();
+            let open = scope.spawn(|| service.steps_of_open_map());
+            while Arc::strong_count(&service.0.shown.lock().unwrap().functions) < 3 {
+                thread::yield_now();
+            }
+            // Whatever map is opened now, that is the one it was asked for.
+            service.show_map(Some((&id, &on_map("free"))));
+            go.send(Go::On).unwrap();
+            let [first, open] = [first, open].map(|one| one.join().unwrap().unwrap());
+            assert_eq!(first, open);
+            assert_eq!(world.count(), 1);
         });
     }
 
