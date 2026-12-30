@@ -2,6 +2,9 @@
 //! last. None of it can be made again.
 #![cfg(test)]
 
+#[path = "state/explanations.rs"]
+mod explanations;
+
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, Permissions};
@@ -20,13 +23,13 @@ use core_rules::model::{
     Side, StepContents, StepFile, StepKey,
 };
 use core_rules::walk::{
-    Annotation, AnnotationDraft, Event, EventKind, EventTime, LitUp, MapPlace, Narration,
-    OpenedStep, OpenedSteps, Tour, View, Walkthrough,
+    Annotation, AnnotationDraft, Event, EventKind, EventTime, FunctionExplanation, LitUp, MapPlace,
+    Narration, OpenedStep, OpenedSteps, Tour, View, Walkthrough,
 };
 use proptest::prelude::*;
 use rusqlite::Connection;
 use store::cache::{Cache, CacheKey};
-use store::state::{Opened, Recent, State, StateError, StoredEvents};
+use store::state::{ExplanationNotKept, Opened, Recent, State, StateError, StoredEvents};
 
 const FILE: &str = "state.sqlite";
 const JOURNAL: &str = "state.sqlite-journal";
@@ -1044,10 +1047,10 @@ mod file {
 
         folder
             .sqlite()
-            .execute_batch("PRAGMA user_version = 5")
+            .execute_batch("PRAGMA user_version = 6")
             .unwrap();
         let file = folder.at(FILE);
-        let newer = StateError::NewerSchema { file, version: 5 };
+        let newer = StateError::NewerSchema { file, version: 6 };
         assert_eq!(open(&link).err(), Some(newer));
 
         fs::write(folder.at(FILE), "no database").unwrap();
@@ -1147,7 +1150,11 @@ mod older_versions {
         version >= 3
     }
 
-    /// No Narration in them has Annotations.
+    /// Whether that version can hold Annotations.
+    fn has_annotations(version: u32) -> bool {
+        version >= 4
+    }
+
     pub(super) fn events(version: u32) -> [(PullRequestId, Vec<Event>); 2] {
         let first = [
             opened(&KEYS, "x"),
@@ -1164,6 +1171,9 @@ mod older_versions {
         let mut second = vec![at(9, opened(&["tests"], "x"))];
         if has_groups(version) {
             second.push(at(10, toured("Here.", "n")));
+        }
+        if has_annotations(version) {
+            second.push(at(11, annotated("tests", "Why.", eight("Here."), "n")));
         }
         [
             (
@@ -1505,12 +1515,29 @@ mod damaged {
 
     type Call = fn(&mut State) -> Result<(), StateError>;
 
-    const CALLS: [(&str, Call); 4] = [
+    fn one() -> FunctionExplanation {
+        explanations::explained("a.rs", "f", "It.")
+    }
+
+    const CALLS: [(&str, Call); 7] = [
         ("events", |state| state.events(&marked().0).map(drop)),
         ("slots", |state| state.slots().map(drop)),
         ("add", |state| state.add(&marked().0, &marked().1)),
         ("keep_slots", |state| {
             state.keep_slots(&SlotTable::default())
+        }),
+        ("explanation", |state| {
+            state.explanation(&marked().0, one().function()).map(drop)
+        }),
+        ("count_explanations", |state| {
+            state.count_explanations(&marked().0).map(drop)
+        }),
+        ("keep_explanation", |state| {
+            match state.keep_explanation(&marked().0, &one()) {
+                Err(ExplanationNotKept::State(error)) => Err(error),
+                Err(ExplanationNotKept::TooMany) => panic!("there is room"),
+                Ok(()) => Ok(()),
+            }
         }),
     ];
 
@@ -1656,14 +1683,14 @@ mod another_version {
     fn given_a_newer_file_when_opened_then_it_is_refused_and_unchanged() {
         let folder = filled();
         // Another program's file is one too, and so is one that only a later SQLite can write.
-        let changes = "CREATE TABLE more (x); PRAGMA user_version = 5";
+        let changes = "CREATE TABLE more (x); PRAGMA user_version = 6";
         folder.sqlite().execute_batch(changes).unwrap();
         let mut unwritable = fs::read(folder.at(FILE)).unwrap();
         unwritable[18] = 3;
         for bytes in [fs::read(folder.at(FILE)).unwrap(), unwritable] {
             fs::write(folder.at(FILE), &bytes).unwrap();
             fs::set_permissions(folder.at(FILE), Permissions::from_mode(0o644)).unwrap();
-            is_newer(&folder, 5);
+            is_newer(&folder, 6);
             assert!(fs::read(folder.at(FILE)).unwrap() == bytes);
             assert_eq!(folder.files(), [(FILE.to_owned(), 0o644)]);
         }
@@ -1717,8 +1744,18 @@ mod another_version {
     const ADD_REPOSITORY: &str = "CREATE TABLE repository (path TEXT NOT NULL) STRICT";
     const RENAME: &str = "UPDATE repository SET path = '/repo'";
 
+    /// What every migration ends with, before the number.
+    const EXPLANATIONS: &str = "CREATE TABLE explanations (
+    base TEXT NOT NULL,
+    head TEXT NOT NULL,
+    path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    explanation TEXT NOT NULL,
+    PRIMARY KEY (base, head, path, name)
+) STRICT";
+
     /// All but the first were opened for `/before`.
-    const OLDER: [Older; 3] = [
+    const OLDER: [Older; 4] = [
         Older {
             version: 1,
             bytes: include_bytes!("data/state-1.sqlite"),
@@ -1737,6 +1774,12 @@ mod another_version {
             first_step: RENAME,
             other_tables: "DROP TABLE repository",
         },
+        Older {
+            version: 4,
+            bytes: include_bytes!("data/state-4.sqlite"),
+            first_step: RENAME,
+            other_tables: "DROP TABLE repository",
+        },
     ];
 
     fn with_file(bytes: &[u8]) -> Folder {
@@ -1748,6 +1791,7 @@ mod another_version {
     fn holds_all_of(older: &Older, state: &State) {
         for (id, events) in older_versions::events(older.version) {
             assert_eq!(events_of(state, &id), events);
+            assert_eq!(state.count_explanations(&id), Ok(0));
         }
         assert_eq!(state.slots().unwrap(), older_versions::slots(older.version));
     }
@@ -1775,7 +1819,7 @@ mod another_version {
             // The second time it is there already.
             for _ in 0..2 {
                 holds_all_of(&older, &folder.open());
-                assert_eq!(version_and_paths(&folder), (4, vec!["/repo".to_owned()]));
+                assert_eq!(version_and_paths(&folder), (5, vec!["/repo".to_owned()]));
                 assert_eq!(folder.files(), [(FILE.to_owned(), 0o600)]);
             }
             let (id, mut events) = older_versions::events(older.version)[0].clone();
@@ -1794,9 +1838,12 @@ mod another_version {
             let slots = older_versions::slots(older.version)
                 .with(Some(BlockId::system()), [group("named:cadence")]);
             state.keep_slots(&slots).unwrap();
+            let one = explanations::explained("src/a.rs", "a::b", "It.");
+            state.keep_explanation(&id, &one).unwrap();
             let state = folder.open();
             assert_eq!(events_of(&state, &id), events);
             assert_eq!(state.slots().unwrap(), slots);
+            explanations::has(&state, &id, &one);
         }
     }
 
@@ -1813,7 +1860,7 @@ mod another_version {
             let folder = with_file(older.bytes);
             let before = changes(&folder);
             drop(folder.open());
-            assert_eq!(version(&folder), 4);
+            assert_eq!(version(&folder), 5);
             assert_eq!(changes(&folder), before + 1, "{}", older.version);
         }
     }
@@ -1824,7 +1871,7 @@ mod another_version {
             let (folder, copy) = (with_file(older.bytes), Folder::new());
             let sqlite = folder.sqlite();
             let migrate = format!(
-                "PRAGMA cache_size = 1; BEGIN; {}; PRAGMA user_version = 4;
+                "PRAGMA cache_size = 1; BEGIN; {}; {EXPLANATIONS}; PRAGMA user_version = 5;
                 UPDATE events SET event = hex(zeroblob(9000))",
                 older.first_step
             );
@@ -1834,7 +1881,7 @@ mod another_version {
             }
             assert!(fs::read(copy.at(FILE)).unwrap() != older.bytes);
             holds_all_of(&older, &copy.open());
-            assert_eq!(version_and_paths(&copy), (4, vec!["/repo".to_owned()]));
+            assert_eq!(version_and_paths(&copy), (5, vec!["/repo".to_owned()]));
         }
     }
 
@@ -1843,7 +1890,7 @@ mod another_version {
         let more = "CREATE TABLE more (x)";
         let unreadable = "INSERT INTO slots VALUES ('', 'no id', 7)";
         for older in OLDER {
-            for change in [more, unreadable, older.other_tables] {
+            for change in [more, unreadable, older.other_tables, EXPLANATIONS] {
                 let folder = with_file(older.bytes);
                 folder.sqlite().execute_batch(change).unwrap();
                 let before = fs::read(folder.at(FILE)).unwrap();
@@ -1857,7 +1904,7 @@ mod another_version {
         }
     }
 
-    /// Up to and including version 3, Orrery refuses a file whose number is above its own, and
+    /// Every version of Orrery refuses a file whose number is above its own, and
     /// asks for that before anything else.
     #[test]
     fn a_file_with_annotations_is_newer_to_an_orrery_of_the_version_before() {
@@ -1865,15 +1912,24 @@ mod another_version {
         let mut state = folder.open();
         let narration = at(1, annotated("tests", "Why.", eight("Here."), "n"));
         state.add(&marked().0, [&narration]).unwrap();
+        assert!(version(&folder) > 3);
+    }
+
+    /// The same for one with an explanation of a Function and version 4.
+    #[test]
+    fn a_file_with_an_explanation_is_newer_to_an_orrery_of_the_version_before() {
+        let folder = Folder::new();
+        let one = explanations::explained("a.rs", "f", "It.");
+        folder.open().keep_explanation(&marked().0, &one).unwrap();
         let version_before = OLDER.map(|older| older.version)[OLDER.len() - 1];
-        assert_eq!(version_before, 3);
+        assert_eq!(version_before, 4);
         assert!(version(&folder) > version_before);
     }
 
     #[test]
     fn the_file_names_the_repository_it_was_last_opened_for() {
         let folder = filled();
-        assert_eq!(version_and_paths(&folder), (4, vec!["/repo".to_owned()]));
+        assert_eq!(version_and_paths(&folder), (5, vec!["/repo".to_owned()]));
         let before = fs::read(folder.at(FILE)).unwrap();
         drop(folder.open());
         assert!(fs::read(folder.at(FILE)).unwrap() == before);
@@ -1881,7 +1937,7 @@ mod another_version {
         drop(State::open(&folder.0, odd).unwrap());
         assert_eq!(
             version_and_paths(&folder),
-            (4, vec!["/a'\u{fffd}".to_owned()])
+            (5, vec!["/a'\u{fffd}".to_owned()])
         );
     }
 }
