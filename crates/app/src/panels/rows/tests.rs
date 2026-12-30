@@ -10,6 +10,7 @@ use service::api::{
     PullRequestId, RepoPath, StepNumber,
 };
 use service::map::{BlockId, FunctionEdit};
+use service::open::{CameFrom, OriginKind};
 
 use super::super::letters::{Letters, tests::in_a_window};
 use super::*;
@@ -73,6 +74,7 @@ pub(in crate::panels) const ALL: Shown<'_> = Shown {
     folded: &BTreeSet::new(),
     folded_files: &BTreeSet::new(),
     is_by_change: false,
+    origins: None,
 };
 
 /// One wide, but for a few.
@@ -376,6 +378,71 @@ fn every_changed_line_is_said_to_be_here_unless_the_file_says_that_some_are_not(
         assert_eq!(told[1], expected, "{lines:?}");
         assert_eq!(told[2], WHOLE);
     }
+}
+
+/// The old name of a Function counts as its own does: it can be as long.
+#[test]
+fn where_a_function_came_from_counts_as_letters() {
+    let mut its = file("a", &[&["+last"]]);
+    let id = its.changes[0].id.clone();
+    its.changes = vec![function(&id, "new", FunctionEdit::Added)];
+    let diff = diff(vec![its]);
+    let old = FunctionId {
+        path: RepoPath::new("a").unwrap(),
+        name: QualifiedName::new("0123456789").unwrap(),
+    };
+    let from = CameFrom {
+        function: Arc::new(old),
+        kind: OriginKind::Moved,
+    };
+    let origins = Arc::new([(id, from)].into_iter().collect());
+    let shown = Shown {
+        origins: Some(&origins),
+        ..ALL
+    };
+    let words = "New function, moved from 0123456789";
+    let all = "a".len() + "new".len() + words.len() + 16 + "last".len() + 16;
+    for (letters, is_there) in [(all, true), (all - 1, false)] {
+        let told = told_of(&diff, &[], shown, letters);
+        assert_eq!(told[..3], ["a", "new", words]);
+        assert_eq!(told.contains(&"last".to_owned()), is_there, "{told:?}");
+    }
+}
+
+#[test]
+fn only_the_function_that_came_from_another_one_says_so() {
+    let mut its = file("a", &[&["+line"]]);
+    let id = |name: &str| {
+        BlockId::function(
+            &RepoPath::new("a").unwrap(),
+            &QualifiedName::new(name).unwrap(),
+        )
+    };
+    let new = ["first", "it", "last"].map(|name| function(&id(name), name, FunctionEdit::Added));
+    its.changes = new.into();
+    let diff = diff(vec![its]);
+    let from = CameFrom {
+        function: Arc::new(FunctionId {
+            path: RepoPath::new("a").unwrap(),
+            name: QualifiedName::new("old").unwrap(),
+        }),
+        kind: OriginKind::Moved,
+    };
+    let origins = Arc::new([(id("it"), from)].into_iter().collect());
+    let shown = Shown {
+        origins: Some(&origins),
+        ..ALL
+    };
+    let rows = rows_with(&diff, &[], shown, LETTERS);
+    let words = [0, 1, 2].map(|change| rows.text(&diff, Item::Change { file: 0, change }));
+    assert_eq!(
+        words,
+        [
+            "firstNew function",
+            "itNew function, moved from old",
+            "lastNew function"
+        ]
+    );
 }
 
 /// Also after a File that took all the room for letters.
@@ -821,6 +888,7 @@ fn a_folded_file_has_only_its_path_and_what_is_said_of_it() {
             folded: &folded,
             folded_files: &[id("a.rs")].into(),
             is_by_change,
+            origins: None,
         };
         for is_too_much in [false, true] {
             if is_too_much {

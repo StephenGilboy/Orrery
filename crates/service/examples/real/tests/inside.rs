@@ -140,6 +140,56 @@ mod every_function_that_changed {
         );
     }
 
+    /// Two are written down: one that opened whole, and one that opened in part.
+    #[test]
+    fn the_check_tells_the_reasons_and_the_times_and_one_that_opened_in_part_is_not_as_written() {
+        const INSIDES: &[WrittenInside] = &[
+            WrittenInside {
+                path: LOANS,
+                name: "a",
+                shown: Shown::All,
+                rows: &["new: cube plain [plain]"],
+            },
+            WrittenInside {
+                path: "other.rs",
+                name: "b",
+                shown: Shown::All,
+                rows: &["new: cube plain [plain]"],
+            },
+        ];
+        let world = World::with(
+            &[("other.rs", "fn b() {\n    word();\n}\n")],
+            &[
+                (LOANS, "fn a() {\n    plain();\n}\n"),
+                ("other.rs", "fn b() {\n    plain();\n}\n"),
+            ],
+            NOT_UNDERSTOOD,
+        );
+        let mut opened = every(&world.service).unwrap();
+        for (one, ms) in opened.iter_mut().zip([3, 9]) {
+            one.took = std::time::Duration::from_millis(ms);
+        }
+        let written = Written {
+            number: 1,
+            commit: "",
+            lines: &[],
+            insides: INSIDES,
+        };
+        let (lines, found) = crate::told_of_functions(&written, &opened);
+        let why =
+            "other.rs//b: opened in part. In the base the Function's body can't be understood";
+        let expected = [
+            "Functions changed or added: 1 open whole, 1 in part, 0 don't",
+            &format!("  {why}"),
+            "the slowest to open: 9 ms other.rs//b",
+            "3 ms loans.rs//a",
+            "9 ms other.rs//b",
+        ];
+        assert_eq!(lines, expected);
+        let isnt_there = "other.rs//b: it isn't among the Functions that opened";
+        assert_eq!(found, [why, isnt_there]);
+    }
+
     #[test]
     fn the_slowest_is_named() {
         let world = World::of(&[], &[(LOANS, "fn a() {}\nfn b() {}\nfn c() {}\n")]);

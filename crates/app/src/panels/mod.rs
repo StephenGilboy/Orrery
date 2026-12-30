@@ -20,6 +20,7 @@ mod steps;
 pub(crate) mod words;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use egui::{Event, EventFilter, Id, Key, Ui};
 use service::api::commands::CommandError;
@@ -28,6 +29,7 @@ use service::api::{
     Command, Lines, Narration, PullRequestId, PullRequestState, WalkStep, Walkthrough, changes_in,
 };
 use service::map::BlockId;
+use service::open::Origins;
 use service::steps::StepNumber;
 
 use crate::look;
@@ -201,6 +203,8 @@ struct View {
 
 /// What the diff pane keeps from one frame to the next.
 struct DiffPane {
+    /// Where the new Functions came from.
+    origins: Arc<Origins>,
     scroll: Scroll,
     /// Which changes of the current Step you want to see.
     choice: Choice,
@@ -367,6 +371,7 @@ impl Panes {
     /// The panes of a Pull request that was just opened. They take the focus.
     pub fn new(state: PullRequestState) -> Self {
         let diff = DiffPane {
+            origins: state.opened.origins.clone(),
             scroll: Scroll::default(),
             choice: Choice::all_of(&state),
             is_due: true,

@@ -2,6 +2,7 @@
 //! D-146).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use egui::{Color32, pos2, vec2};
 
@@ -35,6 +36,19 @@ fn functions_of_d_129() -> [(&'static str, Made); 5] {
         ("Its code changed", made(&body, "fn it() {")),
         ("Only the comment above it changed", made(&doc, "/// Old")),
     ]
+}
+
+/// A new Function `it` whose lines were in this one of the base.
+fn that_came_from(old: &str, kind: OriginKind) -> Making {
+    let [(_, made), ..] = functions_of_d_129();
+    let it = BlockId::function(&path(&made.path), &QualifiedName::new("it").unwrap());
+    let function = Arc::new(FunctionId {
+        path: path("src/old.rs"),
+        name: QualifiedName::new(old).unwrap(),
+    });
+    let mut making = Making::of(vec![made]);
+    making.origins = [(it, CameFrom { function, kind })].into_iter().collect();
+    making
 }
 
 /// A File of one change that is new, deleted or moved.
@@ -364,6 +378,28 @@ mod words {
     }
 
     #[test]
+    fn where_a_new_function_came_from_stands_there_too() {
+        for (kind, words) in [
+            (OriginKind::Moved, "New function, moved from publishPage"),
+            (
+                OriginKind::Copied,
+                "New function. Most of its code is from publishPage",
+            ),
+        ] {
+            let window = window_with(&that_came_from("publishPage", kind));
+            let [name, said] = ["it", words].map(|text| window.place_of(text));
+            assert_eq!(said.min.x, name.min.x, "{words}");
+            assert_eq!((said.min.y - name.min.y).round(), ROW, "{words}");
+            assert_eq!(window.color_of(words), look::SECONDARY_TEXT);
+            let told = format!("function it, {}, +2 −0", small(words));
+            assert_eq!(window.arrows()[0].0, told);
+            // The lines of what is new are all there, as before.
+            assert!(window.drawn().iter().any(|(text, _)| text == "fn it() {"));
+            assert!(DESIGN.contains(&format!("`{words}`")), "{words}");
+        }
+    }
+
+    #[test]
     fn what_happened_to_a_file_stands_in_its_own_row_under_the_path() {
         let from = path("old/Path.rs");
         for (status, words) in [
@@ -579,6 +615,31 @@ mod security {
             let below = window.row_at(first.max.y - ROW / 2.0);
             assert_eq!(below.len(), 1, "{name:?}");
             assert_eq!(below[0].0, "Its code changed");
+        }
+    }
+
+    /// Its marks stand as numbers, and it takes the rows that it needs, all beside the picture.
+    #[test]
+    fn given_an_old_name_with_marks_or_1_000_letters_then_it_is_shown_as_any_name_is() {
+        let old = format!("a\u{202e}b{}", "x".repeat(1_000));
+        for kind in [OriginKind::Moved, OriginKind::Copied] {
+            let making = that_came_from(&old, kind);
+            let window = window_with(&making);
+            let arrow = window.arrows().swap_remove(0).0;
+            let place = window.arrow(&arrow).rect();
+            let drawn = window.drawn().into_iter();
+            let its = drawn.filter(|(_, at)| place.contains(at.center()));
+            let its: Vec<_> = its.filter(|(_, at)| at.min.y > place.min.y + ROW).collect();
+            let shown: String = its.iter().map(|(text, _)| text.as_str()).collect();
+            let shown = shown.replace(' ', "");
+            let whole = format!("from a[U+202E]b{}", "x".repeat(1_000)).replace(' ', "");
+            assert!(shown.ends_with(&whole), "{shown}");
+            for (text, at) in &its {
+                assert!(at.min.x - window.left() >= CHANGE[1] - 0.5, "{text}");
+                assert!(at.max.x <= place.max.x, "{text}");
+            }
+            assert!(!arrow.contains('\u{202e}') && arrow.contains("from a[U+202E]bxx"));
+            assert!(arrow.ends_with("xx, +2 −0"), "{arrow}");
         }
     }
 

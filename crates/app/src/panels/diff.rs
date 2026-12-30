@@ -256,6 +256,7 @@ fn lines(
         folded: pane.choice.folded(),
         folded_files: pane.choice.folded_files(),
         is_by_change: wanted.lines.is_by_change(),
+        origins: Some(&pane.origins),
     };
     let mut fitted = fitted.unwrap_or_else(|| {
         let letters = &mut fonts.code;
@@ -437,7 +438,7 @@ fn lines(
             let arrow = ui.interact(place, pane_id.with((at, change)), Sense::click());
             arrow.widget_info(|| {
                 let mut told = match change {
-                    Some(change) => told_change(file, change),
+                    Some(change) => told_change(rows, file, change),
                     None => told_file(file),
                 };
                 if led_to.is_some_and(|id| rows.is_of(diff, item, id)) {
@@ -676,7 +677,7 @@ impl Shown<'_> {
             if self.of_whole_file().is_some()
                 && let Some(file) = self.diff.files.get(file)
             {
-                self.tell_this(ui, place, &told_change(file, change));
+                self.tell_this(ui, place, &told_change(self.rows, file, change));
             }
             // Any other has an arrow, which tells it.
             return;
@@ -712,12 +713,13 @@ fn told_path(file: &FileDiff) -> String {
 }
 
 /// A change in one line, such as `function claims_for_routed, its code changed, +3 −8`.
-fn told_change(file: &FileDiff, change: usize) -> String {
+fn told_change(rows: &Rows, file: &FileDiff, change: usize) -> String {
     let lines = lines_of(file, change);
-    match words::change(&file.changes, change) {
+    let (name, words) = rows.change(file, change);
+    match (name, told_start(&words)) {
         ("", words) => format!("{words}, {lines}"),
         (name, words) => {
-            let words = happened::after_a_name(words);
+            let words = happened::after_a_name(&words);
             format!("function {}, {words}, {lines}", told_start(name))
         }
     }

@@ -13,6 +13,8 @@
 //! the folder it holds and the name in its manifest. The numbers are the Step and the lines that are
 //! new and gone. `out` is a File that left the Package. The root is the last.
 
+use std::sync::Arc;
+
 use core_rules::model::{
     FileStatus, FunctionChange, FunctionEdit, FunctionId, Kind, LineCount, PackageRoot,
     QualifiedName, RepoPath,
@@ -24,6 +26,7 @@ use core_rules::touched::{
 };
 use core_rules::world::Presence;
 use service::map::BlockId;
+use service::open::{CameFrom, OriginKind, Origins};
 
 /// Polyphony's pull request #538, at 58111b8b, as the service has it.
 pub const PULL_REQUEST_538: &str = include_str!("pull-request-538.txt");
@@ -91,6 +94,17 @@ fn folder<'a>(folders: &'a mut Vec<Folder>, root: &str) -> &'a mut Folder {
         folders.len() - 1
     });
     &mut folders[at]
+}
+
+/// Where the Function with this name came from, in a File of the head.
+pub fn from(at: &str, new: &str, old: &str, kind: OriginKind) -> Origins {
+    let name = |text| QualifiedName::new(text).unwrap();
+    let function = Arc::new(FunctionId {
+        path: path("crates/old.rs"),
+        name: name(old),
+    });
+    let it = BlockId::function(&path(at), &name(new));
+    [(it, CameFrom { function, kind })].into_iter().collect()
 }
 
 /// The folders come in the order of the text.
