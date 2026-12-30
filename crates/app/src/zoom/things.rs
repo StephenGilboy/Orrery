@@ -1,7 +1,8 @@
 //! What stands on a floor, whatever it is.
 
-use service::api::inside::InnerPath;
+use service::api::inside::{ComparedWith, InnerPath};
 use service::api::queries::Side;
+use service::open::{CameFrom, Origins};
 use service::world::{BlockId, File, Function, Group, Place, Presence, Thing, World};
 
 use super::parts::{Floor, Insides, Part};
@@ -25,6 +26,8 @@ impl From<BlockId> for On {
 pub(super) struct Map<'a> {
     pub(super) world: &'a World,
     pub(super) insides: &'a Insides,
+    /// Where the new Functions came from.
+    pub(super) origins: &'a Origins,
     /// The Commit that is shown.
     pub(super) side: Side,
     /// The Function that the map is of, if it isn't of the System (D-199).
@@ -54,14 +57,6 @@ impl<'a> Holds<'a> {
         }
     }
 
-    /// Whether the Commit on this side lacks it.
-    pub(super) fn is_lacking(self, side: Side) -> bool {
-        match self {
-            Self::Thing(stands) => stands.is_lacking(side),
-            Self::Step(part, _) => part.is_lacking(side),
-        }
-    }
-
     pub(super) fn thing(self) -> Option<Stands<'a>> {
         match self {
             Self::Thing(stands) => Some(stands),
@@ -71,6 +66,47 @@ impl<'a> Holds<'a> {
 }
 
 impl<'a> Map<'a> {
+    /// Whether the shown Commit lacks this.
+    pub(super) fn is_lacking(&self, holds: Holds<'_>) -> bool {
+        match holds {
+            Holds::Thing(stands) => self.lacks(stands),
+            Holds::Step(part, _) => part.is_lacking(self.side),
+        }
+    }
+
+    /// The same of a thing. The base doesn't lack a Function whose steps there are those of the one
+    /// that it came from.
+    pub(super) fn lacks(&self, stands: Stands<'_>) -> bool {
+        let lacking = match self.side {
+            Side::Base => Presence::OnlyHead,
+            Side::Head => Presence::OnlyBase,
+        };
+        stands.thing().presence == lacking && self.compared_with(stands).is_none()
+    }
+
+    /// The Function of the base that this one was compared with, if it came from one.
+    pub(super) fn compared_with(&self, stands: Stands<'_>) -> Option<&'a ComparedWith> {
+        self.insides.get(&stands.thing().id)?.compared_with()
+    }
+
+    /// Where this one came from, whether its steps are known or not.
+    pub(super) fn came_from(&self, stands: Stands<'_>) -> Option<&'a CameFrom> {
+        self.origins.of(&stands.thing().id)
+    }
+
+    /// The Function that this one is shown as, under another name than its own: the one that it
+    /// came from, while Before is shown (D-206).
+    pub(super) fn shown_as(&self, stands: Stands<'_>) -> Option<&'a str> {
+        let old = self.compared_with(stands)?;
+        (self.side == Side::Base).then(|| old.function.name.as_str())
+    }
+
+    /// The whole name of a Function in the shown Commit.
+    pub(super) fn name_of(&self, function: &'a Function) -> &'a str {
+        let old = self.shown_as(Stands::Function(function));
+        old.unwrap_or(function.name.as_str())
+    }
+
     /// The way from the System's floor to the one in this, which is the last of it. It is empty for
     /// the System itself, and there is none for what the World lacks, and for a step in a Function
     /// whose steps aren't known. It is there whichever Commit is shown. On the map of one Function
@@ -146,14 +182,6 @@ impl<'a> Stands<'a> {
             Self::Group(group) => group.files.iter().map(Self::File).collect(),
             Self::File(file) => file.functions.iter().map(Self::Function).collect(),
             Self::Function(_) => vec![],
-        }
-    }
-
-    /// Whether the Commit on this side lacks it.
-    pub(super) fn is_lacking(self, side: Side) -> bool {
-        match side {
-            Side::Base => self.thing().presence == Presence::OnlyHead,
-            Side::Head => self.thing().presence == Presence::OnlyBase,
         }
     }
 }

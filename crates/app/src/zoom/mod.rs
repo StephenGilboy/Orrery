@@ -32,6 +32,7 @@ use egui::{Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use service::api::StepNumber;
 use service::api::inside::OpenFunctionError;
 use service::api::queries::Side;
+use service::open::Origins;
 use service::world::{BlockId, Function, Place, Presence, World};
 
 use crate::look;
@@ -118,6 +119,8 @@ pub struct Zoom {
     /// For the row above the map.
     letters: Letters,
     following: Option<Following>,
+    /// Where the new Functions came from.
+    origins: Arc<Origins>,
     /// Whether the selected part is to be brought into the pane.
     shows_selected: bool,
 }
@@ -148,6 +151,7 @@ impl Zoom {
             button: None,
             letters: Letters::new(look::code(row::SIZE)),
             following: None,
+            origins: Arc::default(),
             shows_selected: false,
         }
     }
@@ -182,6 +186,11 @@ impl Zoom {
     /// Calls the System this from now on.
     pub fn name_system(&mut self, name: &str) {
         name.clone_into(&mut self.system);
+    }
+
+    /// Says from now on where these new Functions came from.
+    pub fn name_origins(&mut self, origins: Arc<Origins>) {
+        self.origins = origins;
     }
 
     /// Where the map is seen from. During a move that is somewhere on the way.
@@ -312,6 +321,7 @@ impl Zoom {
         Map {
             world: &self.world,
             insides: &self.insides,
+            origins: &self.origins,
             side: self.side,
             only: self.only.as_ref(),
         }
@@ -366,12 +376,15 @@ impl Zoom {
         let selected = self.selected.as_ref();
         let pins = Pins::new(self.step, left_out, self.only.as_ref());
         let told = Told {
-            world: &self.world,
+            map: Map {
+                world: &self.world,
+                insides: &self.insides,
+                origins: &self.origins,
+                side: self.side,
+                only: self.only.as_ref(),
+            },
             system: &self.system,
             names: &self.names,
-            insides: &self.insides,
-            only: self.only.as_ref(),
-            side: self.side,
             selected,
             pins,
         };
@@ -414,6 +427,7 @@ impl Zoom {
         let map = Map {
             world: &self.world,
             insides: &self.insides,
+            origins: &self.origins,
             side: self.side,
             only: self.only.as_ref(),
         };
@@ -421,7 +435,7 @@ impl Zoom {
             return pressed;
         };
         let here = way.here(&pane);
-        let is_lacking = here.last().is_some_and(|it| it.is_lacking(self.side));
+        let is_lacking = here.last().is_some_and(|it| map.is_lacking(it));
         let part = |on, name: &str, whole: &str| Part {
             on,
             name: words::start(name),
@@ -431,10 +445,10 @@ impl Zoom {
         let mut parts: Vec<_> = self.only.is_none().then(system).into_iter().collect();
         parts.extend(here.on_the_map().iter().map(|it| {
             let whole = match it {
-                Holds::Thing(stands) => names::whole(*stands),
+                Holds::Thing(stands) => names::whole(map, *stands),
                 Holds::Step(part, _) => part.whole(self.side, names::LETTERS),
             };
-            part(it.on(), &self.names.on_the_way(*it, self.side), &whole)
+            part(it.on(), &self.names.on_the_way(map, *it), &whole)
         }));
         // In a place of its own, or the map after it would be another one to egui with each part.
         let row = |ui: &mut Ui| row::show(ui, &mut self.letters, &parts, is_lacking, self.side);
@@ -462,10 +476,7 @@ impl Zoom {
         let pins = Pins::new(self.step, left_out, self.only.as_ref());
         let line = stands.map_or_else(
             || words::system(&self.system),
-            |stands| {
-                let inside = self.insides.get(&stands.thing().id);
-                words::line(stands, self.side, &pins, inside)
-            },
+            |stands| words::line(self.seen(), stands, &pins),
         );
         let of_part = self.part_named().and_then(|(on, number)| {
             let inside = self.insides.get(&on.thing)?;
@@ -576,7 +587,10 @@ impl Zoom {
     /// What it says at the pointer. The System has no name there.
     fn whole_name(&self, spot: &Spot) -> Option<String> {
         match spot {
-            Spot::Thing(id) => Some(names::whole(things::way_to(&self.world, id)?.pop()?)),
+            Spot::Thing(id) => {
+                let stands = things::way_to(&self.world, id)?.pop()?;
+                Some(names::whole(self.seen(), stands))
+            }
             Spot::Part(on, number) => {
                 let inside = self.insides.get(&on.thing)?;
                 let floor = inside.floor(self.side, on.step.as_ref())?;
@@ -607,6 +621,7 @@ impl Zoom {
         let map = Map {
             world: &self.world,
             insides: &self.insides,
+            origins: &self.origins,
             side: self.side,
             only: self.only.as_ref(),
         };

@@ -369,7 +369,7 @@ fn it_can_be_tried_again_from_when_the_floor_begins_to_open() {
 
 // Acceptance 6.
 
-const HIDDEN: &str = ", something that isn't drawn here changed";
+pub const HIDDEN: &str = ", something that isn't drawn here changed";
 
 /// `changes` with these before and after.
 fn told_with(name: &str, inside: &OpenedFunction) -> [String; 2] {

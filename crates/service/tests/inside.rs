@@ -6,6 +6,8 @@
 mod after_565;
 #[path = "../../core/tests/insides/mod.rs"]
 mod insides;
+#[path = "inside/moved.rs"]
+mod moved;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -250,8 +252,9 @@ mod claims_for_routed_of_565 {
         let InsideAnswer {
             pull_request,
             function,
+            compared_with,
         } = world.service.inside(&function).unwrap();
-        assert_eq!(pull_request, ends);
+        assert_eq!((pull_request, compared_with), (ends, None));
         assert_eq!(*function, OpenedFunction::Whole(written()));
     }
 }
@@ -1290,7 +1293,9 @@ mod with_the_service_alone {
         let InsideAnswer {
             pull_request,
             function,
+            compared_with,
         } = answer;
+        assert!(compared_with.is_none());
         let rows = match &**function {
             OpenedFunction::Whole(inside) => all(inside),
             OpenedFunction::InPart {

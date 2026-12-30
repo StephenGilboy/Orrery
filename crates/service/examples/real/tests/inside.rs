@@ -6,7 +6,7 @@ use index::inside::rust::RustOpener;
 
 use super::*;
 use crate::ask::{Asked, asked};
-use crate::inside::{Opened, every, one, report, unlike};
+use crate::inside::{Opened, every, one, open, report, unlike};
 use crate::missing::ADVICE;
 use crate::written::{Shown, WrittenInside};
 
@@ -383,6 +383,55 @@ mod one_that_is_asked_for {
                 "No calls were left out",
             ]
         );
+    }
+
+    /// One that says by itself if it hides something, and by its edit if the base has it too.
+    #[test]
+    fn a_new_one_that_came_from_another_is_printed_beside_it_and_says_what_is_hidden() {
+        let of = |name: &str, gives: u32| {
+            format!(
+                "fn {name}() -> u32 {{\n    a();\n    b();\n    c();\n    d();\n    {gives}\n}}\n"
+            )
+        };
+        let hidden = "changed: something that isn't drawn here";
+        for (gives, is_hidden) in [(1, false), (2, true)] {
+            let world = World::of(&[(LOANS, &of("old", 1))], &[(LOANS, &of("new", gives))]);
+            let (path, name) = (RepoPath::new(LOANS), QualifiedName::new("new"));
+            let answer = open(&world.service, &path.unwrap(), &name.unwrap(), "#1");
+            let lines = answer.unwrap().unwrap().lines;
+            let compared = "New, and compared with loans.rs//old, which it came from";
+            assert_eq!(lines[1], compared);
+            assert_eq!(lines[2], "Steps on its floor: 4 before, 4 after");
+            assert_eq!(lines.iter().any(|line| line.contains(hidden)), is_hidden);
+
+            let mut rows = vec!["same: cube a [a]", "same: cube b [b]"];
+            rows.extend(["same: cube c [c]", "same: cube d [d]", "same: gives u32"]);
+            rows.extend(is_hidden.then_some(hidden));
+            let written = WrittenInside {
+                path: LOANS,
+                name: "new",
+                shown: Shown::All,
+                rows: rows.leak(),
+            };
+            let none: [String; 0] = [];
+            assert_eq!(unlike(&written, &every(&world.service).unwrap()), none);
+        }
+    }
+
+    /// It hides nothing then, so the row is there for what is used alone.
+    #[test]
+    fn of_a_new_one_that_came_from_another_it_says_that_another_value_is_used() {
+        let of = |name: &str, end: &str| {
+            format!("fn {name}() {{\n    let x = a(1);\n    {{\n        let x = b(2);\n{end}}}\n")
+        };
+        let base = of("old", "        c(x);\n    }\n");
+        let head = of("new", "    }\n    c(x);\n");
+        let world = World::of(&[(LOANS, &base)], &[(LOANS, &head)]);
+        let lines = world.printed(LOANS, "new").unwrap();
+        assert!(lines[1].starts_with("New, and compared with loans.rs//old"));
+        let said = lines.iter().filter(|line| line.contains(" changed: "));
+        let said: Vec<_> = said.map(|line| line.trim()).collect();
+        assert_eq!(said, ["changed: what a step uses"]);
     }
 
     #[test]

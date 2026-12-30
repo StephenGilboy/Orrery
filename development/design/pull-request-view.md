@@ -68,6 +68,7 @@ The cubes, pages and blocks of the map, their floors and a grey pin have the col
 
 - `Open its map` in the list or in the diff, or M with the focus on the row, puts the map of that Function in the place of the list, and the map gets the focus. The diff stays at the same line. From the diff another one takes the place of the one that is open.
 - Each opening is a new one: in front of the Function, with After shown, or Before if only the base has it, and with nothing selected. One that can't be taken apart shows the reason (D-176).
+- A new Function whose lines came from another one opens beside that one (D-183, D-206): only the steps that differ are new, and `Before` has the steps, the code and the name of the other one, in the row above the map too. If the other one can't be taken apart, or until the steps are read, all is as for a new one, and `Before` says `not in this version`. The line below the map says where it came from either way.
 - Nothing around the Function is drawn. Zooming out ends where its floor fits the pane, and so does dragging. `0` goes there.
 - Escape on its floor, and the button `What was touched` above the map at any time, go back to the list. The focus is on it, the row of that Function is selected and in view, and what was open still is. What was closed around it opens, and closes again when another Step comes. In a step Escape goes out one floor, and a held Escape stops at the Function's floor.
 - `Next change`, `Previous change` and another Step leave the map as it is. Back in the list the mark is at what they went to.
@@ -357,6 +358,8 @@ If the shown Commit doesn't have that thing, `, not in this version` follows. Th
 | A File, with its whole path | `file of code crates/counterpoint/src/calls.rs`, `file of tests crates/counterpoint/tests/calls_behaviour.rs`, `document GLOSSARY.md` |
 | A Function, with its whole name | `function claims_for_routed`, `test call_rules_apply` |
 | Only one Commit has it | `new`, `removed`; with nothing changed in it only for a group |
+| A new Function that came from another one, in place of `new` | `function publishing, moved from publishPage`; `function shareable_link_with, most of its code is from shareable_link` if the other one is still there |
+| The same while `Before` shows the steps of the other one, by that one's name | `function publishPage, moved to publishing`; `function shareable_link, most of its code is in shareable_link_with too` |
 | The code of a File or a Function | `its code changed` |
 | Something else in a Function that isn't a test | `only the comment above it changed` |
 | Something in a test, a group or any other File | `changed` |

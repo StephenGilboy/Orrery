@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use core_rules::inside::{compare, place_inside};
+use core_rules::inside::{Written, compare, place_inside};
 use core_rules::map::BlockId;
 use core_rules::model::{Function, FunctionId, PullRequestId, Side, Snapshot};
 use core_rules::world::function_in_commits;
@@ -18,7 +18,7 @@ use git::repo::Repository;
 use super::Service;
 use super::queries::{bytes_of, own_bytes};
 use crate::open::{OpenedPullRequest, ms};
-use kept::Size;
+use kept::{Known, Size};
 
 pub(super) use kept::Kept;
 pub(super) use openers::Openers;
@@ -41,6 +41,19 @@ pub struct InsideAnswer {
     pub pull_request: PullRequestId,
     /// What came of it. As long as it is kept, each answer about it shares the same one.
     pub function: Arc<OpenedFunction>,
+    /// For a new Function that came from one of the base: the one whose steps stand there as those
+    /// of this one before. None if the base has this Function itself, and if one of the two can't
+    /// be taken apart, since then all is as for a new one (D-206).
+    pub compared_with: Option<Arc<ComparedWith>>,
+}
+
+/// The Function of the base that a new one was compared with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComparedWith {
+    /// Which one, under the path that the File has in the base.
+    pub function: Arc<FunctionId>,
+    /// Whether the two differ in something that isn't drawn, but for the name (D-183, D-192).
+    pub hides_a_change: bool,
 }
 
 /// What came of opening a Function in each Commit that has it.
@@ -75,6 +88,7 @@ pub struct InsideInPlace {
 /// A Function that was read just now.
 struct Read {
     function: OpenedFunction,
+    compared_with: Option<Arc<ComparedWith>>,
     /// How many there are in the base and in the head.
     steps: [usize; 2],
     size: Size,
@@ -97,9 +111,10 @@ impl Service {
             (shown.open(), Arc::clone(&shown.functions))
         };
         let (checkout, state) = open.ok_or(OpenFunctionError::NotOpen)?;
-        let answer = |function| InsideAnswer {
+        let answer = |known: Known| InsideAnswer {
             pull_request: state.id().clone(),
-            function,
+            function: known.function,
+            compared_with: known.compared_with,
         };
         if let Some(known) = kept.get(function) {
             return Ok(answer(known));
@@ -108,9 +123,12 @@ impl Service {
         let read = self.read_function(&checkout, &state.opened, function);
         log(function, since, &read);
         let read = read?;
-        let opened = Arc::new(read.function);
-        kept.keep(function.clone(), Arc::clone(&opened), read.size);
-        Ok(answer(opened))
+        let known = Known {
+            function: Arc::new(read.function),
+            compared_with: read.compared_with,
+        };
+        kept.keep(function.clone(), known.clone(), read.size);
+        Ok(answer(known))
     }
 
     /// Reads the Function in each Commit that has it and takes it apart. No lock is held.
@@ -124,12 +142,17 @@ impl Service {
         let found = function_in_commits(id, base, head, &opened.steps);
         let found = found.ok_or_else(|| OpenFunctionError::UnknownFunction(id.clone()))?;
         let repository = Repository::open(checkout)?;
-        let take_apart = |snapshot: &Snapshot, function: &Function| {
+        let in_file = |bytes: &[u8], function: &Function| {
             let FunctionId { path, name } = &function.id;
-            let bytes = bytes_of(&repository, snapshot, path)?;
-            let inside = self.0.opener.open(path, &bytes, name);
+            let inside = self.0.opener.open(path, bytes, name);
             let inside = inside.ok_or(OpenFunctionError::NoThread)?;
-            Ok::<_, OpenFunctionError>((inside, own_bytes(&bytes, function.lines).len()))
+            Ok::<_, OpenFunctionError>((inside, own_bytes(bytes, function.lines).len()))
+        };
+        let take_apart = |snapshot: &Snapshot, function: &Function| {
+            in_file(
+                &bytes_of(&repository, snapshot, &function.id.path)?,
+                function,
+            )
         };
         let file = |snapshot: &Snapshot, function: &Function| {
             let file = snapshot.file(&function.id.path)?;
@@ -137,7 +160,26 @@ impl Service {
         };
         Ok(Read::of(match found {
             Sides::Base(old) => Sides::Base(take_apart(base, old)?),
-            Sides::Head(new) => Sides::Head(take_apart(head, new)?),
+            Sides::Head(new) => {
+                let text = bytes_of(&repository, head, &new.id.path)?;
+                let after = in_file(&text, new)?;
+                let origin = opened.origin_of(id).filter(|_| after.0.is_ok());
+                let Some((from, old)) = origin else {
+                    return Ok(Read::of(Sides::Head(after)));
+                };
+                let old_text = bytes_of(&repository, base, &old.id.path)?;
+                let before = in_file(&old_text, old)?;
+                if before.0.is_err() {
+                    return Ok(Read::of(Sides::Head(after)));
+                }
+                let written = |function, text| Written { function, text };
+                let ends = [written(old, &old_text), written(new, &text)];
+                let both = Sides::Both {
+                    base: before,
+                    head: after,
+                };
+                return Ok(Read::of(both).compared_with(from, ends));
+            }
             // Nothing in the File has changed, so it is read once.
             Sides::Both {
                 base: old,
@@ -176,6 +218,7 @@ impl Read {
         };
         Self {
             function,
+            compared_with: None,
             steps: [base.0, head.0],
             size: Size {
                 bytes: base.1 + head.1,
@@ -183,6 +226,17 @@ impl Read {
                 uses,
             },
         }
+    }
+
+    /// The same, of a new Function and the one that it came from, with both as they are written.
+    fn compared_with(mut self, from: &Arc<FunctionId>, [base, head]: [Written<'_>; 2]) -> Self {
+        if let OpenedFunction::Whole(inside) = &self.function {
+            self.compared_with = Some(Arc::new(ComparedWith {
+                function: Arc::clone(from),
+                hides_a_change: inside.list.moved_hides_a_change(base, head),
+            }));
+        }
+        self
     }
 }
 

@@ -4,6 +4,7 @@
 use service::api::FileStatus;
 use service::api::inside::CanEnd;
 use service::map::FunctionEdit;
+use service::open::OriginKind;
 
 /// The changed lines of a File outside every Function.
 pub(crate) const REST: &str = "Rest of the file";
@@ -18,6 +19,14 @@ pub(crate) fn function(edit: FunctionEdit) -> &'static str {
         FunctionEdit::Signature => "How it is called, or what it gives back, changed",
         FunctionEdit::Body => "Its code changed",
         FunctionEdit::DocOnly => "Only the comment above it changed",
+    }
+}
+
+/// What stands before the name of the Function that a new one came from (D-183).
+pub(crate) fn from(kind: OriginKind) -> &'static str {
+    match kind {
+        OriginKind::Moved => "moved from",
+        OriginKind::Copied => "most of its code is from",
     }
 }
 

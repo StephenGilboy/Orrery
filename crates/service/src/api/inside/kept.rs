@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use core_rules::inside::{Giver, Line, Use};
 use core_rules::map::BlockId;
 
-use super::OpenedFunction;
+use super::{ComparedWith, OpenedFunction};
 use crate::api::lock;
 
 /// The most answers that are kept (D-120).
@@ -51,26 +51,33 @@ impl Size {
 #[derive(Default)]
 pub(in crate::api) struct Kept(Mutex<Vec<One>>);
 
+/// What is known of a Function that was opened.
+#[derive(Clone)]
+pub(super) struct Known {
+    pub(super) function: Arc<OpenedFunction>,
+    pub(super) compared_with: Option<Arc<ComparedWith>>,
+}
+
 struct One {
     id: BlockId,
-    function: Arc<OpenedFunction>,
+    known: Known,
     weight: u64,
 }
 
 impl Kept {
     /// The answer for this id, which is from now on the one asked for last.
-    pub(super) fn get(&self, id: &BlockId) -> Option<Arc<OpenedFunction>> {
+    pub(super) fn get(&self, id: &BlockId) -> Option<Known> {
         let mut all = lock(&self.0);
         let at = all.iter().position(|one| one.id == *id)?;
         let one = all.remove(at);
-        let function = Arc::clone(&one.function);
+        let known = one.known.clone();
         all.push(one);
-        Some(function)
+        Some(known)
     }
 
     /// Keeps this one, and lets go of the oldest that are too many or too heavy. This one stays,
     /// however heavy it is.
-    pub(super) fn keep(&self, id: BlockId, function: Arc<OpenedFunction>, size: Size) {
+    pub(super) fn keep(&self, id: BlockId, known: Known, size: Size) {
         let weight = size.weight();
         // What goes can be large, so it is let go after the lock.
         let _gone: Vec<One> = {
@@ -85,11 +92,7 @@ impl Kept {
             });
             let gone = all.len() - older.count();
             let gone = all.drain(..gone).chain(twice).collect();
-            all.push(One {
-                id,
-                function,
-                weight,
-            });
+            all.push(One { id, known, weight });
             gone
         };
     }
@@ -107,8 +110,12 @@ mod tests {
         BlockId::function(&RepoPath::new("a.rs").unwrap(), &name)
     }
 
-    fn answer() -> Arc<OpenedFunction> {
-        Arc::new(OpenedFunction::Refused(Sides::Head(NotOpened::NoBody)))
+    fn answer() -> Known {
+        let function = OpenedFunction::Refused(Sides::Head(NotOpened::NoBody));
+        Known {
+            function: Arc::new(function),
+            compared_with: None,
+        }
     }
 
     /// Keeps the answer for a Function of so many bytes.
@@ -215,8 +222,9 @@ mod tests {
             ..Size::default()
         };
         let later = answer();
-        kept.keep(id(0), Arc::clone(&later), size);
+        kept.keep(id(0), later.clone(), size);
         assert_eq!(there(&kept), ids([1, 2, 0]));
-        assert!(Arc::ptr_eq(&kept.get(&id(0)).unwrap(), &later));
+        let now = kept.get(&id(0)).unwrap();
+        assert!(Arc::ptr_eq(&now.function, &later.function));
     }
 }

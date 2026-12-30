@@ -99,6 +99,8 @@ pub(super) struct Face {
 
 /// What is drawn, but for the names.
 pub(super) struct Scene<'a> {
+    /// Of what it is.
+    pub(super) map: Map<'a>,
     pub(super) pieces: Vec<Piece>,
     /// What can have a name, from the back to the front.
     pub(super) named: Vec<Named<'a>>,
@@ -177,6 +179,7 @@ pub(super) fn scene<'a>(
         drawing.system(there);
     }
     Scene {
+        map,
         pieces: drawing.pieces,
         named: drawing.named,
         selected: drawing.selected,
@@ -309,7 +312,7 @@ impl<'a> Drawing<'a> {
             }
             if is_solid {
                 self.hits.truncate(hits);
-                let is_flat = it.stands.is_lacking(self.side);
+                let is_flat = self.map.lacks(it.stands);
                 let outline = if is_flat { &it.top } else { &it.silhouette };
                 self.hit(&it.stands.thing().id, outline.clone());
             }
@@ -338,7 +341,7 @@ impl<'a> Drawing<'a> {
             is_dashed: false,
         };
         let place = it.stands.thing().place;
-        let outline = match (is_solid, it.stands.is_lacking(self.side)) {
+        let outline = match (is_solid, self.map.lacks(it.stands)) {
             (true, false) => &it.silhouette,
             (true, true) => &it.top,
             (false, _) => &self.on_ground(lie, place),
@@ -416,7 +419,7 @@ impl<'a> Drawing<'a> {
     fn open(&mut self, lie: Lie, depth: Option<usize>, it: &Seen<'a>, there: There) {
         let (stands, open) = (it.stands, it.openness);
         let thing = stands.thing();
-        let is_lacking = stands.is_lacking(self.side);
+        let is_lacking = self.map.lacks(stands);
         let is_changed = thing.changed == Changed::Code;
         let edge = Edge {
             colour: match (is_changed, is_lacking) {
@@ -572,7 +575,7 @@ impl<'a> Drawing<'a> {
     fn solid(&mut self, lie: Lie, it: &Seen<'_>, there: f64) {
         let (thing, fill) = (it.stands.thing(), looks::top(it.stands));
         let is_changed = thing.changed == Changed::Code;
-        if it.stands.is_lacking(self.side) {
+        if self.map.lacks(it.stands) {
             let edge = Edge {
                 colour: if is_changed { look::CHANGED_EDGE } else { fill },
                 width: LACKING,

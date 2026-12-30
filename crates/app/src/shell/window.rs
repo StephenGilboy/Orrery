@@ -54,6 +54,7 @@ impl Window {
         // It has a Function on it once it is seen, so the System needs no name.
         let mut map = Zoom::new(state.opened.world.clone(), "");
         map.go_to(state.walkthrough.marker());
+        map.name_origins(state.opened.origins.clone());
         Self {
             id: summary.id.clone(),
             warnings: warnings::sorted(&state.opened.warnings),

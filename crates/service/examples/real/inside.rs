@@ -8,7 +8,7 @@ use core_rules::inside::{ComparedInside, NotOpened, Sides};
 use core_rules::map::BlockId;
 use core_rules::model::{CommitId, FunctionEdit, QualifiedName, RepoPath, Side};
 use service::api::Service;
-use service::api::inside::{OpenFunctionError, OpenedFunction};
+use service::api::inside::{ComparedWith, OpenFunctionError, OpenedFunction};
 use service::folder::DataFolder;
 
 use crate::ask::Asked;
@@ -21,7 +21,7 @@ use crate::written::{Shown, WrittenInside};
 pub struct Opened {
     /// Its path and its name.
     pub id: String,
-    edit: FunctionEdit,
+    may_hide: bool,
     /// How long a first opening took.
     pub took: Duration,
     answer: Result<Arc<OpenedFunction>, OpenFunctionError>,
@@ -62,8 +62,14 @@ pub fn every(service: &Service) -> Result<Vec<Opened>, String> {
         let answer = service.inside(&BlockId::function(&id.path, &id.name));
         Opened {
             id: named(&id.path, &id.name),
-            edit: change.edit(),
             took: since.elapsed(),
+            may_hide: may_hide(
+                answer
+                    .as_ref()
+                    .ok()
+                    .and_then(|it| it.compared_with.as_deref()),
+                Some(change.edit()),
+            ),
             answer: answer.map(|answer| answer.function),
         }
     });
@@ -107,11 +113,11 @@ pub fn report(opened: &[Opened]) -> Report {
 /// What is written of a Function and isn't so, or is so and isn't written.
 pub fn unlike(written: &WrittenInside, opened: &[Opened]) -> Vec<String> {
     let id = written.id();
-    let Some((list, edit)) = opened.iter().find(|one| one.id == id).and_then(whole) else {
+    let Some((list, may_hide)) = opened.iter().find(|one| one.id == id).and_then(whole) else {
         return vec![format!("{id}: it isn't among the Functions that opened")];
     };
     let found = match written.shown {
-        Shown::All => rows(list, Some(edit)),
+        Shown::All => rows(list, may_hide),
         Shown::Floor => floor(list),
     };
     let found: Vec<String> = found.into_iter().map(|row| row.text).collect();
@@ -123,9 +129,9 @@ pub fn unlike(written: &WrittenInside, opened: &[Opened]) -> Vec<String> {
     unlike
 }
 
-fn whole(opened: &Opened) -> Option<(&ComparedInside, FunctionEdit)> {
+fn whole(opened: &Opened) -> Option<(&ComparedInside, bool)> {
     match opened.answer.as_deref() {
-        Ok(OpenedFunction::Whole(inside)) => Some((&inside.list, opened.edit)),
+        Ok(OpenedFunction::Whole(inside)) => Some((&inside.list, opened.may_hide)),
         _ => None,
     }
 }
@@ -217,9 +223,15 @@ pub fn open(
     let took = since.elapsed();
     let id = named(path, name);
     let mut lines = vec![format!("{id} in {label}, {}", answer.pull_request.head)];
+    let compared = answer.compared_with.as_deref();
+    if let Some(ComparedWith { function, .. }) = compared {
+        let old = named(&function.path, &function.name);
+        lines.push(format!("New, and compared with {old}, which it came from"));
+    }
     match &*answer.function {
         OpenedFunction::Whole(inside) => {
-            lines.extend(printed(&inside.list, edit_of(service, path, name)));
+            let may_hide = may_hide(compared, edit_of(service, path, name));
+            lines.extend(printed(&inside.list, may_hide));
         }
         OpenedFunction::InPart {
             inside,
@@ -232,7 +244,7 @@ pub fn open(
             };
             lines.push(format!("Opened in part. {}", why(*missing, *reason)));
             lines.push(format!("The rows are those of the {other}."));
-            lines.extend(printed(&inside.list, None));
+            lines.extend(printed(&inside.list, false));
         }
         OpenedFunction::Refused(reasons) => {
             lines.push(format!("Not opened. {}", why_not(reasons)));
@@ -241,7 +253,7 @@ pub fn open(
     Ok(Some(Answer { lines, took }))
 }
 
-fn printed(list: &ComparedInside, edit: Option<FunctionEdit>) -> Vec<String> {
+fn printed(list: &ComparedInside, may_hide: bool) -> Vec<String> {
     let on_floor = |side| {
         let steps = list.steps.iter();
         steps
@@ -255,7 +267,7 @@ fn printed(list: &ComparedInside, edit: Option<FunctionEdit>) -> Vec<String> {
             .to_owned(),
         "can't be seen are escaped, and a backslash is two.".to_owned(),
     ];
-    let rows = rows(list, edit);
+    let rows = rows(list, may_hide);
     if rows.is_empty() {
         lines.push("No steps to show here".to_owned());
         return lines;
@@ -268,6 +280,15 @@ fn printed(list: &ComparedInside, edit: Option<FunctionEdit>) -> Vec<String> {
         lines.push("No calls were left out".to_owned());
     }
     lines
+}
+
+/// Whether something that isn't drawn may differ in a Function that opened whole. Of a new one that
+/// was compared with another the service knows it, and else the edit says that the code changed.
+fn may_hide(compared: Option<&ComparedWith>, edit: Option<FunctionEdit>) -> bool {
+    match compared {
+        Some(compared) => compared.hides_a_change,
+        None => matches!(edit, Some(FunctionEdit::Signature | FunctionEdit::Body)),
+    }
 }
 
 /// What the open Pull request did to the Function. None if nothing, or if it removed it.
