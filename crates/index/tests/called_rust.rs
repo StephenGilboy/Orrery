@@ -873,6 +873,14 @@ mod limits {
     }
 
     #[test]
+    fn given_calls_in_50000_modules_in_it_when_opened_then_an_answer_comes_back() {
+        let modules = many(50_000, |at| format!("mod m{at} {{ const A: G = get(); }}"));
+        let file = format!("fn get() {{}} fn f() {{ get(); {modules} get(); }}");
+        let known = opened(&file).unwrap();
+        assert_eq!(known, ["get: in this File, get", "get: in this File, get"]);
+    }
+
+    #[test]
     fn given_50000_functions_in_the_file_when_opened_then_an_answer_comes_back() {
         let calls = many(2_000, |at| format!("n{at}();"));
         let each = many(50_000, |at| format!("fn n{at}() {{}}\n"));

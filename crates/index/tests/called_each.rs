@@ -86,6 +86,10 @@ fn in_rust_each_says_it_in_any_step_and_in_none() {
         ),
         ("Some(1);", &["no step <- Some: not known"]),
         (
+            "const A: u8 = get();",
+            &["no step <- get: in this File, get"],
+        ),
+        (
             "v.x(crate::a::b(1));",
             &[
                 "crate::a::b: imported <- crate::a::b: imported",
@@ -102,6 +106,48 @@ fn in_rust_each_says_it_in_any_step_and_in_none() {
             "in\n{file}"
         );
     }
+}
+
+/// What is in the Function or in the File isn't seen from there. In the first three something else
+/// runs: what Rust always has, and what the macro makes.
+#[test]
+fn in_a_module_in_the_function_only_what_starts_at_the_package_is_known() {
+    for (around, body, name) in [
+        (
+            "fn size_of() {}",
+            "const X: usize = size_of::<u8>();",
+            "size_of::<u8>",
+        ),
+        ("", "const X: usize = align_of::<u8>();", "align_of::<u8>"),
+        ("fn get() {}", "make!(); const X: u8 = get();", "get"),
+        ("use other::get;", "static X: u8 = get();", "get"),
+        ("fn get() {}", "enum E { A = get() }", "get"),
+        (
+            "fn get() {}",
+            "mod n { fn a() {} } const X: u8 = get();",
+            "get",
+        ),
+        ("fn get() {}", "fn get() {} const X: u8 = get();", "get"),
+    ] {
+        let file = format!(
+            "{around}\nfn f() {{ fn align_of() {{}} mod l {{}} mod m {{ {body} }} mod o {{}} }}"
+        );
+        let name = name.trim_end_matches("::<u8>");
+        let expected = [format!("no step <- {name}: not known")];
+        assert_eq!(
+            each(&RustOpener, "src/lib.rs", &file),
+            expected,
+            "in\n{file}"
+        );
+    }
+    let file = "fn get() {}\nfn f() { mod m { const X: u8 = crate::get(); } get(); }";
+    assert_eq!(
+        each(&RustOpener, "src/lib.rs", file),
+        [
+            "get: in this File, get <- get: in this File, get",
+            "no step <- crate::get: imported"
+        ]
+    );
 }
 
 #[test]
