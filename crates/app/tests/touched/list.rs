@@ -468,7 +468,7 @@ fn an_old_name_that_was_cut_is_there_whole_at_the_pointer() {
         assert_eq!(window.row("function first").rect(), row);
         let words = match kind {
             OriginKind::Moved => "moved from",
-            OriginKind::Copied => "new, most of its code is from",
+            OriginKind::Copied => "most of its code is from",
         };
         let whole = format!("first\n{words} a[U+202E]b{}", "_c".repeat(30));
         let drawn = window.drawn();
@@ -2151,7 +2151,7 @@ mod how_it_looks {
     fn where_a_function_came_from_gives_way_in_a_narrow_pane() {
         for (kind, words, short) in [
             (OriginKind::Moved, "moved from", "moved"),
-            (OriginKind::Copied, "new, most of its code is from", "new"),
+            (OriginKind::Copied, "most of its code is from", "new"),
         ] {
             let row = |width: f32| {
                 let mut window = window_of(EVERY_KIND, 2, vec2(width, 400.0));

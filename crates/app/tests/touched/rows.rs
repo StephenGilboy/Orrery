@@ -249,10 +249,7 @@ mod what_stands_there {
         let without = at_first(&touched, 2);
         for (kind, words) in [
             (OriginKind::Moved, "moved from was_there"),
-            (
-                OriginKind::Copied,
-                "new, most of its code is from was_there",
-            ),
+            (OriginKind::Copied, "most of its code is from was_there"),
         ] {
             let origins = from("crates/core/src/a.rs", "first", "was_there", kind);
             let its = app::touched::rows(&touched, &origins, step(2), &Opened::default());

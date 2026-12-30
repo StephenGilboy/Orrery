@@ -80,13 +80,12 @@ pub(super) fn file(status: &FileStatus) -> Happened {
 /// (D-183).
 pub(super) fn function(edit: FunctionEdit, from: Option<&CameFrom>) -> Happened {
     if let Some(CameFrom { function, kind }) = from {
-        let its = happened::from(*kind);
-        let (words, short) = match kind {
-            OriginKind::Moved => (format!("{its} "), "moved"),
-            OriginKind::Copied => (format!("new, {its} "), "new"),
+        let short = match kind {
+            OriginKind::Moved => "moved",
+            OriginKind::Copied => "new",
         };
         return Happened {
-            words,
+            words: format!("{} ", happened::from(*kind)),
             from: Some(function.name.as_str().to_owned()),
             short,
         };
