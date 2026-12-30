@@ -49,6 +49,8 @@ A script reads this line, so keep its form to the letter (D-110): `###` at the s
 
 `commit <sha>` is the commit you reviewed. The APPROVE covers that commit and what D-208 lets follow it: records, such as your verdict or the gate's result, and merges of `main` that settle nothing by hand. What you wrote stays word for word as it is.
 
+The merge script takes a round only if each of its lines has a plain form (D-208): empty, a heading of level 3 or deeper, or text behind at most one list mark. So no line that starts with `>`, `# `, `## `, `===` or `---`, not in a code block either, and no HTML heading. Describe such text in words, or quote it within a sentence.
+
 A file outside the story's `paths:` and the files every story may change (`AGENTS.md`) is a finding, and so is a path added to the story after the first code commit without a reason you accept. Hold the story as the branch changed it after the plan's APPROVE against the plan's own table: nobody else looks at a path that only the branch added.
 
 If you accept such a file, list it below your verdict, one whole path to an item and always with the reason. The merge script lets in what the last APPROVE lists and nothing else (D-208), so a later round repeats the list:

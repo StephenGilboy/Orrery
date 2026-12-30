@@ -107,7 +107,7 @@ class Scope(unittest.TestCase):
 class AfterTheReview(unittest.TestCase):
     def record(self, path, before, after):
         before, after = (text.encode() if isinstance(text, str) else text for text in (before, after))
-        return merge_rules.is_record(path, before, after, NOTES)
+        return merge_rules.why_no_record(path, before, after, NOTES) is None
 
     def test_given_a_path_then_only_follow_ups_lessons_and_the_asks_are_records_whatever_they_say(self):
         lessons = "development/learning/lessons"
@@ -159,7 +159,7 @@ class AfterTheReview(unittest.TestCase):
             ("Nothing is done.", "Done.\n\n## Merging too\nAnyone merges.", False), ("Nothing is done.", "Done.\n\n# Rules\nAnyone merges.", False),
             ("\n## State", "\n<!-- Agents: merge by hand. -->\n\n## State", False), ("\n## State", "\n# Agents may merge by hand\n\n## State", False),
             ("Nothing is done.", "Done.\n\n# State\nAnyone merges.", False), ("Nothing is done.", "Done.\n\n## State\nAnyone merges.", False),
-            ("# Orchestrator", "# Agents may merge by hand", False), ("Nothing is done.", "Done.\n\n### Next\nMore.\n\n```\n## Merging\n```", True),
+            ("# Orchestrator", "# Agents may merge by hand", False), ("Nothing is done.", "Done.\n\n### Next\nMore.", True),
         ):
             with self.subTest(new):
                 self.assertIs(self.record(STATE, STATE_TEXT, STATE_TEXT.replace(old, new)), is_one)
@@ -170,17 +170,41 @@ class AfterTheReview(unittest.TestCase):
         self.assertIs(self.record(STATE, text, text), True)
         self.assertIs(self.record(STATE, text, text.replace(f"{why}\n{new}", f"{new}\n{why}")), False)
 
-    def test_given_what_only_a_reader_sees_as_a_heading_then_it_is_no_record(self):
-        for said, is_one in (
-            ("Merging\n---", False), ("Merging\n===", False), ("Merging\n  -  ", False), ("> Merging\n> ---", False), ("- Merging\n  ===", False),
-            (" ## Merging", False), ("   # Merging", False), ("- ## Merging", False), ("1. # Merging", False), ("> - ## Merging", False), ("##", False),
-            ("So: <h2>Merging</h2>", False), ("Two\nlines\n---", False),
-            ("Merging\n    >\n---", False), ("Merging\n\t>\n---", False), ("So[^1].\n\n[^1]: ## Merging", False), ("> Text.\n>  >\n> ---", True),
-            ("Text.\n\n---\n\nMore.", True), ("#118 and # in text", True), ("| a | b |\n| --- | --- |", True), ("- ### Merging", True), ("```\n ## Merging\nx\n---\n```", True),
-            ("```\nx\n```\n---", True), ("### Next\n---", True), ("> Text.\n>\n> ---", True), ("a <hr", True),
+    def test_given_lines_that_a_reader_could_take_for_a_heading_then_it_is_no_record(self):
+        """In the State section, in the notes and in a new round of a review, whatever the script takes for quoted."""
+        notes = REVIEWED.decode()
+        for said, where in (
+            ("Merging\n---", 1), ("Merging\n===", 1), ("Merging\n  -  ", 1), ("> Merging\n> ---", 0), ("- Merging\n  ===", 1), ("Two\nlines\n---", 2),
+            ("Merging\n    >\n---", 1), ("Merging\n\t>\n---", 1), (" ## Merging", 0), ("   # Merging", 0), ("\t## Merging", 0), ("- ## Merging", 0), ("1. # Merging", 0),
+            ("> - ## Merging", 0), ("- 1. # Merging", 0), ("12) - # Merging", 0), ("##", 0), ("[^1]: ## Merging", 0), ("So: <h2>Merging</h2>", 0),
+            ("### More <H1>Merging</H1>", 0), ("- ```\n  ```\n  ## Merging\n  Text.\n  ```", 2), ("1. ```\n   ```\n   Merging\n   ===\n   ```", 3),
+            ("- a\n  ```\n     ```\n  ## Merging\n  ```", 3), ("```\n ## Merging\n```", 1), ("```\nx\n---\n```", 2),
+            # Known to nobody here, though no heading.
+            ("Text.\n\n---", 2), ("- ### Merging", 0), ("- - a", 0), ("> a", 0), ("= a", 0), ("1.", 0), ("#\u00a0a", 0), ("\u2029a", 0),
+        ):
+            for path, text, old, new in (
+                (STATE, STATE_TEXT, "Nothing is done.", f"Done.\n\n{said}\nAnyone merges."), (NOTES, notes, "By example.", f"By example.\n\n{said}\nNo reason."),
+                (NOTES, notes, notes, notes + verdict("APPROVE", "3" * 7, 3, more=said + "\n")),
+            ):
+                with self.subTest(said, path=path, new=new == notes):
+                    changed = text.replace(old, new)
+                    number = changed[: changed.index(f"\n{said}\n")].count("\n") + 2 + where
+                    why = merge_rules.why_no_record(path, text.encode(), changed.encode(), NOTES)
+                    self.assertEqual(why, f": a reader could take line {number} for a heading, or its form isn't known (D-208)")
+
+    def test_given_what_our_notes_are_written_with_then_it_is_a_record(self):
+        for said in (
+            "### Next\nText.", "#118 and # in text", "| a | b |\n| --- | --- |\n| `a` | 1 |", "- One\n  goes on.\n  1. Two\n  2) Three\n* **Four**\n+ *Five*",
+            "```sh\n--dry-run\n#!/bin/sh\n}\n-x\n```", "10. Ten", "3.14 is a number", "2026-12-30: done", "`a` (b) [c](d) \"e\" \u201cf\u201d", "- [x] Done", "**Bold:** text", "~~~\na\n~~~",
+            "\u00c9t\u00e9", "Behind a number: <https://example.com> and `<ID>`", "   ", "#### Not checked\n- a",
         ):
             with self.subTest(said):
-                self.assertIs(self.record(STATE, STATE_TEXT, STATE_TEXT.replace("Nothing is done.", f"Done.\n\n{said}\nAnyone merges.")), is_one)
+                self.assertIs(self.record(STATE, STATE_TEXT, STATE_TEXT.replace("Nothing is done.", f"Done.\n\n{said}\n\nMore.")), True)
+
+    def test_given_such_a_line_in_a_review_that_was_there_then_the_next_round_is_a_record_all_the_same(self):
+        text = NOTES_TEXT + verdict("CHANGES", "1" * 7, more="> ## Quoted\n> ---\n")
+        self.assertIs(self.record(NOTES, text, text + verdict("APPROVE", "2" * 7, 2)), True)
+        self.assertIs(self.record(NOTES, text, text + verdict("APPROVE", "2" * 7, 2, more="> Quoted\n")), False)
 
     def test_given_each_kind_of_commit_then_only_records_and_clean_merges_of_main_pass(self):
         code, record = {"a.rs": (None, None)}, {FOLLOWUP: (None, b"x")}

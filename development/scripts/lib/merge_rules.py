@@ -21,12 +21,16 @@ RECORD = re.compile(
 OPEN = ("How it's tested", "Follow-ups", "What slowed me down", "Looking back", "Handoff", "Code review")
 MORE = " in more than the sections that may still change"
 OUTSIDE = "outside: {}: outside the story's paths"
-# What a reader may see as a heading of level 1 or 2, and lib/verdicts.py takes for text: indented, behind the
-# mark of a list, a quotation or a footnote, with nothing in it, or in HTML. The other form is a line of text with this below it.
-HEADING = re.compile(r"(?:[ \t]|[-*+>]|[0-9]+[.)]|\[\^[^]]+\]:)*#{1,2}(?:[ \t]|$)|.*<[hH][12]\b")
-# In a quotation too, but a mark that stands further in goes on with the text above it.
-EMPTY = re.compile(r"(?: {0,3}>)*[ \t]*")
-UNDERLINE = re.compile(r"[ \t>]*(?:=+|-+)[ \t]*")
+# The lines that may follow a review (D-208). None of them is a heading of level 1 or 2 for a reader, or makes one of
+# its neighbours, in a list, a quotation, a code block or anywhere else, so nobody has to know where they stand:
+# an empty line, a heading of level 3 or deeper, or text behind at most one list mark. Text starts with a letter, a
+# number that is no list mark, a sign that means nothing there, or one that means something only before a blank.
+KNOWN = re.compile(
+    r"[ \t]*|#{3,6}[ \t].*|[ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?"
+    r"(?:[^\W\d]|[0-9]+(?![0-9]|[.)](?:[ \t]|$))|[`~|\"'(){}\]\\/$%&.,:;!?@“”‘’…]|\[(?!\^)|#+[^\s#]|[-*+]+[^\s*+-]).*"
+)
+# The one kind of HTML that is a heading wherever it stands.
+TAG = re.compile(r"<[hH][0-9]")
 ACCEPTED_ITEM = re.compile(r"[-*] `([^`]+)`: \S.*")
 
 
@@ -127,8 +131,8 @@ def after_review(commits, notes):
     for commit in commits:
         name = f"review: commit {commit.id[:7]}, after the reviewed one,"
         if commit.parents == 1:
-            changed = [path for path, texts in commit.changed.items() if not is_record(path, *texts, notes)]
-            found += [f"{name} changes {path}{MORE if path in (STATE, notes) else ''}" for path in changed]
+            reasons = {path: why_no_record(path, *texts, notes) for path, texts in commit.changed.items()}
+            found += [f"{name} changes {path}{why}" for path, why in reasons.items() if why is not None]
         elif commit.parents != 2 or not commit.of_main:
             found.append(f"{name} merges something else than main")
         else:
@@ -148,51 +152,48 @@ def same_but_table(before, after):
     return bool(parts[0]) and parts[0] == parts[1]
 
 
-def is_record(path, before, after, notes=None):
-    """Whether this change decides nothing: it writes down what is known already."""
-    if after is None:
-        return False
-    if RECORD.fullmatch(path):
-        return True
-    if path not in (STATE, notes) or before is None:
-        return False
+def why_no_record(path, before, after, notes=None):
+    """None when this change decides nothing, since it writes down what is known already. Else the reason, behind the path."""
+    if after is not None and RECORD.fullmatch(path):
+        return None
+    if path not in (STATE, notes):
+        return ""
+    if before is None or after is None:
+        return MORE
     free = ("State",) if path == STATE else OPEN
     try:
-        (held, old), (holds, new) = (as_written(front_matter.text_of(text), free) for text in (before, after))
+        (held, _, old), (holds, others, new) = (as_written(front_matter.text_of(text), free) for text in (before, after))
     except (front_matter.Unreadable, verdicts.Unreadable):
-        return False
-    return holds == held and new[: len(old)] == old and not odd_heading(front_matter.text_of(after))
-
-
-def odd_heading(text):
-    """Whether something in it may be a heading for a reader alone. It could open a section that nobody reviewed."""
-    above = ""
-    for line in verdicts.lines_of(text):
-        if not line.quoted and (not line.level and HEADING.match(line.text) or UNDERLINE.fullmatch(line.text) and not EMPTY.fullmatch(above)):
-            return True
-        above = "" if line.quoted or line.level else line.text
-    return False
+        return MORE
+    if holds != held or [part for _, part in new[: len(old)]] != [part for _, part in old]:
+        return MORE
+    for start, part in others + new[len(old) :]:
+        for number, line in enumerate(part.split("\n"), start):
+            if not KNOWN.fullmatch(line) or TAG.search(line):
+                return f": a reader could take line {number} for a heading, or its form isn't known (D-208)"
+    return None
 
 
 def as_written(text, free):
-    """All that stands outside the free sections, and the code reviews one by one, with comments and headings.
+    """What stands outside the free sections, the parts of the free ones, and the code reviews one by one.
 
-    Of the reviews, the first is what stands before them. Empty lines at the end of a part don't count.
+    All with comments and headings, but for the names of the free sections. The parts and reviews come with the number
+    of their first line. The first review is what stands before them. Empty lines at the end of a part don't count.
     """
     # It refuses a name that is used twice.
     verdicts.sections(text)
     # A heading in a comment or a code block is none.
     marks = [line for line in verdicts.lines_of(text) if line.level in (1, 2, 3)]
-    held, reviews, name, start = [], [], None, 0
+    held, parts, reviews, name, start = [], [], [], None, 1
     lines = text.split("\n")
     for mark in [*marks, None]:
-        part = "\n".join(lines[start : mark.number - 1 if mark else None]).rstrip()
-        if name == "Code review" and name in free:
-            reviews.append(part)
-        elif name not in free:
+        part = "\n".join(lines[start - 1 : mark.number - 1 if mark else None]).rstrip()
+        if name not in free:
             held.append(part)
+        else:
+            (reviews if name == "Code review" else parts).append((start, part))
         if mark:
-            start = mark.number - 1
             if mark.level < 3:
                 name = mark.title if mark.level == 2 else None
-    return held, reviews
+            start = mark.number + (mark.level < 3 and name in free)
+    return held, parts, reviews
