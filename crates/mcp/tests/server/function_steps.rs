@@ -261,6 +261,104 @@ fn an_explanation_stands_beside_the_content_and_the_functions_it_names_in_it() {
     });
 }
 
+/// What a program says of a step.
+fn said(number: u32, name: &str, line: &str) -> StepDraft {
+    StepDraft {
+        number,
+        name: name.to_owned(),
+        line: line.to_owned(),
+        ends: None,
+        holds: None,
+        calls: None,
+    }
+}
+
+#[test]
+fn what_orrery_took_for_the_steps_is_given_by_their_numbers() {
+    run(async {
+        let world = with_file(SAVE);
+        let refuse = FunctionDraft {
+            path: PATH.to_owned(),
+            name: "refuse".to_owned(),
+        };
+        let steps = vec![
+            StepDraft {
+                calls: Some(refuse.clone()),
+                ..said(4, "put", "Stores it.")
+            },
+            StepDraft {
+                ends: Some("Nothing is stored.".to_owned()),
+                ..said(2, "!found", "Is there none?")
+            },
+            StepDraft {
+                holds: Some("whether there is one".to_owned()),
+                ..said(1, "\"result\" in page", "Is there one?")
+            },
+        ];
+        let draft = ExplanationDraft {
+            steps,
+            ..ExplanationDraft::default()
+        };
+        let save = FunctionId {
+            path: RepoPath::new(PATH).unwrap(),
+            name: QualifiedName::new("save").unwrap(),
+        };
+        let explained = world
+            .service
+            .explain_function(&world.id, &save, draft, "Somebody");
+        explained.unwrap();
+        let claude = world.claude().await;
+        let answer = claude.ask("function_steps", &named(PATH, "save")).await;
+        let line = |number: u32, line: &str| json!({"number": number, "line": line, "ends": null, "holds": null, "calls": null});
+        let steps = json!([
+            with(&line(4, "Stores it."), "calls", json!(1)),
+            with(
+                &line(2, "Is there none?"),
+                "ends",
+                json!("Nothing is stored.")
+            ),
+            with(
+                &line(1, "Is there one?"),
+                "holds",
+                json!("whether there is one")
+            ),
+        ]);
+        assert_eq!(answer["explanation"]["steps"], steps);
+        let content = answer["repository_content"].as_str().unwrap();
+        assert!(content.ends_with("\nNamed 1: \"refuse\" in \"src/a.ts\"\n"));
+    });
+}
+
+/// More than a client was asked to keep in the chat could be saved to a file (D-99).
+#[test]
+fn a_full_part_with_the_longest_explanation_stays_in_the_chat() {
+    run(async {
+        let world = with_file(&long("many"));
+        let longest = |number: u32| said(number, &format!("many{}", number - 1), &"x".repeat(160));
+        let draft = ExplanationDraft {
+            steps: (1..=40).map(longest).collect(),
+            ..ExplanationDraft::default()
+        };
+        let many = FunctionId {
+            path: RepoPath::new(PATH).unwrap(),
+            name: QualifiedName::new("many").unwrap(),
+        };
+        let explained = world
+            .service
+            .explain_function(&world.id, &many, draft, "Somebody");
+        explained.unwrap();
+        let claude = world.claude().await;
+        let call = claude.call("function_steps", &named(PATH, "many")).await;
+        let text = &call.unwrap().content[0].as_text().unwrap().text.clone();
+        let answer: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(answer["explanation"]["steps"].as_array().unwrap().len(), 40);
+        assert!(answer["repository_content"].as_str().unwrap().len() > 38_000);
+        // `ends` and `holds` at each step, 20 inputs and 48 Functions of 200 characters more.
+        let more = 40 * 160 + 20 * 100 + 48 * 260;
+        assert!(text.chars().count() + more < 100_000, "{}", text.len());
+    });
+}
+
 fn whole(text: &str) -> Value {
     json!({"text": text, "left_out": 0})
 }
@@ -291,7 +389,8 @@ fn inside() -> Value {
         json!([a_way(whole("yes")), a_way(whole("no"))]),
     );
     json!({"inputs": [an_input(1)], "inputs_left_out": 0, "gives": null,
-        "steps": [with(&decision, "does", json!("decision")), a_step(2)]})
+        "steps": [with(&decision, "does", json!("decision")),
+            with(&a_step(2), "calls", json!("not_known"))]})
 }
 
 /// The same with this in its second step.
@@ -381,6 +480,9 @@ mod security {
                 let inside = second(field, json!(vec![one; count]));
                 let mut inside = inside;
                 inside["steps"][1][format!("{field}_left_out")] = json!(left_out);
+                if field == "ways" {
+                    inside["steps"][1]["does"] = json!("decision");
+                }
                 inside
             };
             let used = || json!({"input": 1});
@@ -408,6 +510,11 @@ mod security {
             let uses_input = |number: u32, left_out: usize| {
                 let mut inside = inputs(100, left_out);
                 inside["steps"][1]["uses"] = json!([{"input": number}]);
+                inside
+            };
+            let first_calls = |calls: Value| {
+                let mut inside = inside();
+                inside["steps"][0]["calls"] = calls;
                 inside
             };
             let long_name = second("calls", json!({"in_this_file": x(300)}));
@@ -499,7 +606,7 @@ mod security {
                 ),
                 (
                     "an answer of 201",
-                    second("ways", json!([a_way(whole(&x(201)))])),
+                    listed("ways", 1, a_way(whole(&x(201))), 0),
                     false,
                 ),
                 (
@@ -509,6 +616,46 @@ mod security {
                 ),
                 ("é is one", second("name", whole(&"é".repeat(100))), true),
                 ("the name of a function", long_name, true),
+                ("a name of 1", second("name", whole("x")), true),
+                ("a step without a name", second("name", whole("")), false),
+                (
+                    "nothing left of a name",
+                    second("name", cut(String::new(), 101)),
+                    false,
+                ),
+                ("an input without a name", input("name", whole("")), false),
+                ("an empty type", input("written_type", whole("")), false),
+                ("an empty bound name", second("bound_to", whole("")), false),
+                (
+                    "an empty answer",
+                    listed("ways", 1, a_way(whole("")), 0),
+                    false,
+                ),
+                ("one way", listed("ways", 1, way(), 0), true),
+                ("ways of an action", second("ways", json!([way()])), false),
+                (
+                    "a decision without",
+                    second("does", json!("decision")),
+                    false,
+                ),
+                ("uses itself", second("uses", json!([{"step": 2}])), false),
+                (
+                    "a decision that calls",
+                    first_calls(json!("not_known")),
+                    true,
+                ),
+                ("one here", first_calls(json!("in_this_function")), false),
+                (
+                    "one in this file",
+                    first_calls(json!({"in_this_file": "b"})),
+                    false,
+                ),
+                ("one from elsewhere", first_calls(json!("imported")), false),
+                (
+                    "an action from elsewhere",
+                    second("calls", json!("imported")),
+                    true,
+                ),
             ] {
                 let answer = of(json!({"opened": inside}), json!("none"));
                 assert_eq!(is_given_on(&answer).await, wanted, "{what}");
@@ -519,7 +666,10 @@ mod security {
     #[test]
     fn given_an_explanation_that_orrery_can_not_have_then_it_is_no_answer() {
         run(async {
-            let opened = json!({"opened": inside()});
+            // Step 1 has a way that ends the call, and the value of step 2 has a name.
+            let mut inside_it = second("bound_to", whole("v"));
+            inside_it["steps"][0]["ways"][1]["leaves"] = json!("call");
+            let opened = json!({"opened": inside_it});
             let step = |field: &str, to: Value| {
                 let mut said = explanation();
                 said["steps"][0][field] = to;
@@ -542,6 +692,12 @@ mod security {
                     json!([1]),
                 )
             };
+            let at_1 = |field: &str, to: Value| {
+                let mut said = steps(1);
+                said["steps"][0][field] = to;
+                said
+            };
+            let twice = json!([named("c.ts", "c"), named("c.ts", "c")]);
             let itself = with(
                 &explanation(),
                 "named",
@@ -564,7 +720,17 @@ mod security {
                 ("a line of 160", step("line", json!("é".repeat(160))), true),
                 ("a line of 161", step("line", json!("é".repeat(161))), false),
                 ("an empty line", step("line", json!(" ")), false),
-                ("ends of 101", step("ends", json!("x".repeat(101))), false),
+                ("ends of 100", at_1("ends", json!("x".repeat(100))), true),
+                ("ends of 101", at_1("ends", json!("x".repeat(101))), false),
+                ("ends where none does", step("ends", json!("x")), false),
+                ("holds of 60", step("holds", json!("x".repeat(60))), true),
+                ("holds of nothing", at_1("holds", json!("x")), false),
+                ("a call of nothing", at_1("calls", json!(1)), false),
+                (
+                    "one named twice",
+                    with(&explanation(), "named", twice),
+                    false,
+                ),
                 ("holds of 61", step("holds", json!("x".repeat(61))), false),
                 ("place 0", step("calls", json!(0)), false),
                 ("place 3", step("calls", json!(3)), false),
@@ -601,6 +767,15 @@ mod security {
             for (number, wanted) in [(107, true), (108, false)] {
                 let answer = of(json!({"opened": many}), input(number));
                 assert_eq!(is_given_on(&answer).await, wanted, "{number}");
+            }
+            let round = with(&a_way(whole("w")), "leaves", json!("round"));
+            // The way that ends the call can be one that isn't listed.
+            for (left_out, wanted) in [(0, false), (1, true)] {
+                let mut many = inside();
+                many["steps"][0]["ways"] = json!(vec![round.clone(); 100]);
+                many["steps"][0]["ways_left_out"] = json!(left_out);
+                let answer = of(json!({"opened": many}), at_1("ends", json!("x")));
+                assert_eq!(is_given_on(&answer).await, wanted, "{left_out}");
             }
             // With 41 steps to explain there are too many lines, and with 40 there aren't.
             let all: Vec<_> = (1..=41).map(a_step).collect();

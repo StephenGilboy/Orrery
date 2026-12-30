@@ -4,13 +4,14 @@
 use std::collections::BTreeSet;
 
 use serde_json::json;
-use service::api::inside::Inside;
+use service::api::inside::{Inside, Leaves};
 use service::api::queries::Side;
 use service::api::{Annotation, AnnotationDraft, FunctionExplanation, Narration};
 use service::socket::{
     AnnotationInStep, Answer, CutText, ExplanationInSteps, ExplanationOrWhy, FunctionSourceAnswer,
     FunctionSteps, FunctionStepsAnswer, InputOfFunction, Message, NamedFunction, PartOfLine,
-    Reason, Refusal, StepAnswer, StepOfFunction, StepState, StepsOrWhy, UsedByStep, WithinStep,
+    Reason, Refusal, SaidOfStep, StepAnswer, StepOfFunction, StepState, StepsOrWhy, UsedByStep,
+    WhatItCalls, WhatItDoes, WithinStep,
 };
 
 /// Any that a File can have. The path of an Annotation isn't in an answer, so it isn't looked at.
@@ -145,7 +146,12 @@ fn steps(of: &FunctionSteps) -> bool {
 fn one_step(step: &StepOfFunction, of: &FunctionSteps) -> bool {
     let uses = |used: &UsedByStep| match used {
         UsedByStep::Input(number) => has_input(of, *number),
-        UsedByStep::Step(number) => step_of(of, *number).is_some(),
+        UsedByStep::Step(number) => (1..step.number).contains(number),
+    };
+    // Where a call leads is only said of an action (D-198).
+    let calls = match step.calls {
+        None | Some(WhatItCalls::NotKnown) => true,
+        Some(_) => step.does == WhatItDoes::Action,
     };
     name(&step.name)
         && step.first <= step.last
@@ -157,6 +163,8 @@ fn one_step(step: &StepOfFunction, of: &FunctionSteps) -> bool {
         && list(step.uses.len(), step.uses_left_out)
         && step.ways.iter().all(|way| text(&way.answer))
         && list(step.ways.len(), step.ways_left_out)
+        && step.ways.is_empty() != (step.does == WhatItDoes::Decision)
+        && calls
 }
 
 /// A way that isn't listed has its number all the same.
@@ -186,7 +194,7 @@ const fn list(listed: usize, left_out: usize) -> bool {
 fn name(CutText { text, left_out }: &CutText) -> bool {
     let length = text.chars().count();
     let is_cut = *left_out > 0;
-    length <= LONGEST_NAME
+    (1..=LONGEST_NAME).contains(&length)
         && (!is_cut
             || (length.saturating_add(*left_out) > LONGEST_NAME
                 && !text.ends_with(char::is_whitespace)))
@@ -194,7 +202,17 @@ fn name(CutText { text, left_out }: &CutText) -> bool {
 
 fn text(CutText { text, left_out }: &CutText) -> bool {
     let length = text.chars().count();
-    length == LONGEST_TEXT || (length < LONGEST_TEXT && *left_out == 0)
+    length == LONGEST_TEXT || ((1..LONGEST_TEXT).contains(&length) && *left_out == 0)
+}
+
+/// Whether each thing that is said has its place at this step (D-201).
+fn has_place(said: &SaidOfStep, step: &StepOfFunction) -> bool {
+    // The way that ends the call can be one that isn't listed.
+    let ends =
+        step.ways_left_out > 0 || step.ways.iter().any(|way| way.leaves == Some(Leaves::Call));
+    (said.ends.is_none() || ends)
+        && (said.holds.is_none() || step.bound_to.is_some())
+        && (said.calls.is_none() || step.calls.is_some())
 }
 
 /// The Core reads it as if it were stored, and so holds it against its own rules (D-201). The rest
@@ -207,7 +225,8 @@ fn explanation(
 ) -> bool {
     let named = |place: usize| said.named.get(place.checked_sub(1)?);
     let steps = said.steps.iter().map(|one| {
-        let name = &step_of(of, one.number)?.name.text;
+        let step = step_of(of, one.number).filter(|step| has_place(one, step))?;
+        let name = &step.name.text;
         let calls = match one.calls {
             Some(place) => Some(named(place)?),
             None => None,
@@ -241,5 +260,9 @@ fn explanation(
         "route": route, "by": said.by, "generated": said.generated});
     let calls = said.steps.iter().filter_map(|one| one.calls);
     let used: BTreeSet<usize> = calls.chain(said.route.iter().copied()).collect();
-    used.len() == said.named.len() && serde_json::from_value::<FunctionExplanation>(stored).is_ok()
+    let once = (1..)
+        .zip(&said.named)
+        .all(|(at, one)| !said.named.iter().skip(at).any(|other| other == one));
+    once && used.len() == said.named.len()
+        && serde_json::from_value::<FunctionExplanation>(stored).is_ok()
 }
