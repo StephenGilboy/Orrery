@@ -376,6 +376,39 @@ fn odd_names_are_told_by_their_numbers_and_without_their_end() {
     }
 }
 
+/// The new one's name stands in the words of the old one.
+#[test]
+fn so_is_an_odd_name_that_it_has_now() {
+    let new = format!("a\u{202E}b{}", "x".repeat(100_000));
+    let functions = [("stays", Edit::Same), (new.as_str(), Edit::Added)];
+    let file = MadeFile::new("app/src/both.rs", Edit::Changed, &functions);
+    let world = Arc::new(world_of(&[("app", "app", 900)], 10, &[file]));
+    let functions = &world.groups[0].files[0].functions;
+    let it = functions.iter().find(|it| it.name.as_str() == new).unwrap();
+    let it = it.thing.id.clone();
+    for (kind, before, after) in [
+        (OriginKind::Moved, "moved to ", ""),
+        (OriginKind::Copied, "most of its code is in ", " too"),
+    ] {
+        let function = Arc::new(old_id("was"));
+        let came_from = CameFrom {
+            function: function.clone(),
+            kind,
+        };
+        let old = ComparedWith {
+            function,
+            hides_a_change: false,
+        };
+        let mut zoom = zoom(&world, on(FILE), Side::Base);
+        zoom.name_origins(Arc::new([(it.clone(), came_from)].into_iter().collect()));
+        zoom.show_inside(read(&it, &before_and_after()).with_origin(Some(Arc::new(old))));
+        zoom.select(Some(it.clone()));
+        let shown = format!("a[U+202E]b{}…", "x".repeat(997));
+        let words = format!("function was, {before}{shown}{after}, in this step");
+        assert_eq!(selected_in(zoom), words);
+    }
+}
+
 #[test]
 fn the_design_page_has_the_words_for_where_it_came_from() {
     for words in [

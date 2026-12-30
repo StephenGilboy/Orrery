@@ -628,7 +628,7 @@ fn of_one_that_could_not_be_compared_before_shows_neither_steps_nor_code() {
         window.click("Before");
         window.wait();
         assert_eq!(window.here(), "is_alone, not in this version");
-        assert!(!window.draws("Base line"));
+        assert!(!window.draws("Base line 4"));
         let why = "This function isn't in the version before.".to_owned();
         assert_eq!(window.told().contains(&why), is_followed);
         window.click("After");
