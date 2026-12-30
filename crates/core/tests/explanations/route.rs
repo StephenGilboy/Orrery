@@ -193,6 +193,16 @@ fn a_stored_one_fits_while_each_of_them_is_there() {
         known.texts.remove(&id(&gone.path, &gone.name)).unwrap();
         assert!(!taken.fits(&of, |one| known.has(one)), "{gone:?}");
     }
+    // Of a Function that only the base has too.
+    let inside = compare(Sides::Base(routed()));
+    let of = Explained {
+        function: Sides::Base(&function),
+        inside: &inside,
+    };
+    let draft = of_route(vec![run_tool(), publish_page(), asking()]);
+    let taken = FunctionExplanation::new(draft, "Claude", &of, &known).unwrap();
+    assert!(taken.fits(&of, |one| known.has(one)));
+    assert!(!taken.fits(&of, |_| false));
 }
 
 /// Whether a Function of this name counts as called in this text.

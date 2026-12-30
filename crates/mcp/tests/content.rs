@@ -242,7 +242,8 @@ fn a_function_has_a_record_for_each_input_each_step_and_each_way() {
     let inside = json!({"opened": {
         "inputs": [
             {"number": 1, "name": whole("a\"\n"), "written_type": whole("T\"\n")},
-            {"number": 2, "name": {"text": "b", "left_out": 7}, "written_type": null},
+            {"number": 2, "name": {"text": "b", "left_out": 7},
+                "written_type": {"text": "B", "left_out": 1}},
         ],
         "inputs_left_out": 3,
         "gives": whole("G\"\n"),
@@ -263,7 +264,7 @@ fn a_function_has_a_record_for_each_input_each_step_and_each_way() {
     let lines = [
         r#"Function "f\"\n" in "p\"\n.rs", as it is after the change"#,
         r#"Input 1: "a\"\n", type "T\"\n""#,
-        r#"Input 2: "b" (and 7 characters more)"#,
+        r#"Input 2: "b" (and 7 characters more), type "B" (and 1 character more)"#,
         "Not listed: 3 more inputs",
         r#"Gives "G\"\n""#,
         r#"Step 1: decision "x\"\nStep 9: y", line 1"#,

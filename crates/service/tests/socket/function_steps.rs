@@ -370,6 +370,39 @@ fn into() { g(); }
         assert_eq!(answer["explanation"], "does_not_fit");
     }
 
+    /// Many Files have a `new`, so a name alone says nothing.
+    #[test]
+    fn two_functions_of_one_name_in_two_files_are_two() {
+        let head = [
+            FixtureFile::file("a.rs", TWO),
+            FixtureFile::file("b.rs", "fn g() {}\n"),
+        ];
+        let mut of_both = said();
+        of_both["steps"][0]["calls"] = json!({"path": "b.rs", "name": "g"});
+        of_both["route"] = json!([{"path": "a.rs", "name": "g"}]);
+        let world = World::change(&[], &head).with_kept(&[one(of_both)]);
+        let whole = &world.explanation("a.rs", "f")["whole"];
+        let named = json!([{"path": "b.rs", "name": "g"}, {"path": "a.rs", "name": "g"}]);
+        assert_eq!(whole["named"], named);
+        assert_eq!(whole["steps"][0]["calls"], 1);
+        assert_eq!(whole["route"], json!([2]));
+    }
+
+    /// It is stored for the path and the name that the Function has after the change.
+    #[test]
+    fn one_of_a_function_whose_file_was_renamed_is_there() {
+        let base = [FixtureFile::file("old.rs", TWO)];
+        let head = [FixtureFile::file("a.rs", TWO.replace("a > 3", "a > 4"))];
+        let mut after = said();
+        after["steps"][1]["name"] = json!("a > 4");
+        let world = World::change(&base, &head).with_kept(&[one(after)]);
+        let whole = &world.explanation("a.rs", "f")["whole"];
+        assert_eq!(whole["steps"][1]["line"], "Keeps it.", "{whole}");
+        // It is the same Function, or the old path would lead to the one of the base.
+        let refusal = world.refused(&bytes(&asking("old.rs", "f")));
+        assert_eq!(refusal.reason, Reason::UnknownFunction);
+    }
+
     /// The names are looked up in the version that is explained.
     #[test]
     fn one_of_a_removed_function_names_those_of_the_base() {
@@ -377,9 +410,13 @@ fn into() { g(); }
         let head = [FixtureFile::file("b.rs", "fn other() {}\n")];
         let mut of_base = said();
         of_base["side"] = json!("base");
-        let world = World::change(&base, &head).with_kept(&[one(of_base)]);
+        let world = World::change(&base, &head).with_kept(&[one(of_base.clone())]);
         let explanation = world.explanation("a.rs", "f");
         assert_eq!(explanation["whole"]["route"], json!([1, 2]));
+        // One that only the head has is none of the base.
+        of_base["route"][1] = json!({"path": "b.rs", "name": "other"});
+        let world = World::change(&base, &head).with_kept(&[one(of_base)]);
+        assert_eq!(world.explanation("a.rs", "f"), "does_not_fit");
     }
 
     #[test]

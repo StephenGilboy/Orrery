@@ -93,12 +93,14 @@ fn new(opened: &OpenedPullRequest, at: EventTime) -> Resumed {
 mod tests {
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use core_rules::steps::StepNumber;
-    use core_rules::walk::{Event, EventKind};
+    use core_rules::walk::{Event, EventKind, FunctionExplanation};
     use git::fixtures::FixtureFile;
     use rusqlite::Connection;
+    use store::state::KeptExplanation;
 
     use super::*;
     use crate::fixtures::{PullRequestFixture, files_of_head};
@@ -166,7 +168,14 @@ mod tests {
             at: AT,
             kind: EventKind::UnderstoodSet(key),
         };
-        state.unwrap().add(&id, [&mark]).unwrap();
+        let mut state = state.unwrap();
+        state.add(&id, [&mark]).unwrap();
+        let said = r#"{"function": {"path": "a.rs", "name": "f"}, "side": "head", "steps": [],
+            "inputs": [{"number": 1, "name": "a", "holds": "A book."}], "route": [],
+            "by": null, "generated": true}"#;
+        let said: FunctionExplanation = serde_json::from_str(said).unwrap();
+        state.keep_explanation(&id, &said).unwrap();
+        drop(state);
         // This one has a note too, so its last Step isn't the one that is stored.
         let mut fixture = PullRequestFixture::new().unwrap();
         let note = FixtureFile::file("note.md", "one\n");
@@ -186,6 +195,11 @@ mod tests {
         assert_eq!(walkthrough.steps().len(), 3);
         assert!(walkthrough.steps()[0].understood());
         assert_eq!(walkthrough.progress().understood, 1);
+        let whole = KeptExplanation::Whole(Arc::new(said));
+        assert_eq!(
+            resumed.explanations.into_values().collect::<Vec<_>>(),
+            [whole]
+        );
         assert!(matches!(state, Err(StateError::Unavailable { .. })));
         drop(reader);
         assert_eq!(world.stored(), before);

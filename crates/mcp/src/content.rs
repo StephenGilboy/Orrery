@@ -385,6 +385,7 @@ fn cut_text(text: &CutText) -> String {
     let shown = quoted(&text.text);
     match text.left_out {
         0 => shown,
+        1 => format!("{shown} (and 1 character more)"),
         more => format!("{shown} (and {more} characters more)"),
     }
 }
