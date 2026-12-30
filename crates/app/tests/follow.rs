@@ -9,8 +9,12 @@ mod drawn;
 mod edges;
 #[path = "../../core/tests/insides/mod.rs"]
 mod insides;
+#[path = "panels/made.rs"]
+mod made;
 #[path = "follow/plain.rs"]
 mod plain;
+#[path = "follow/said.rs"]
+mod said;
 #[path = "../../core/tests/insides/tree.rs"]
 mod tree;
 #[path = "follow/writer.rs"]
@@ -196,12 +200,14 @@ fn any_opened() -> impl Strategy<Value = (Opened, [Option<InsideParts>; 2])> {
     })
 }
 
-/// The card as rows, with what is of the code between `\u{60}`.
+/// The card as rows, with what is of the code between `\u{60}` and what is Claude's in `<>`.
 fn written(card: &Card) -> Vec<String> {
     let words = |pieces: &[Piece]| {
         let words = pieces.iter().map(|piece| match piece {
             Piece::Code(name) => format!("`{name}`"),
             Piece::Text(words) => words.clone().into_owned(),
+            Piece::Claude(words) => format!("<{words}>"),
+            Piece::Generated(words) => format!("<<{words}>>"),
         });
         words.collect::<String>()
     };

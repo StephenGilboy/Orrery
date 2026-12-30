@@ -46,3 +46,5 @@ Adds to D-126, D-153 and D-154.
 *Why:* In the trial without values the empty stops were those without a sentence. The agent that tried it said that plain questions at the checks closed more of the gap than real values did. A line under a true map can still be wrong, so it never replaces what the code says.
 
 *Way back:* Without the two tools the walk is what D-184 says. What is stored can be passed over.
+
+**Amended by D-217** (2026-12-30): the message to ask for an explanation stands in a row below the map and not in the card, and whose words they are.

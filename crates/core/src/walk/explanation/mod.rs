@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::NarratorName;
+use crate::inside::{InnerNumber, InputNumber};
 use crate::model::{FunctionId, Side};
 use explained::Version;
 use look::{InVersion, Look};
@@ -200,6 +201,16 @@ impl FunctionExplanation {
     /// What it says of inputs, in the order given.
     pub fn inputs(&self) -> &[InputExplanation] {
         &self.inputs
+    }
+
+    /// What it says of the step with this number in the explained version.
+    pub fn step(&self, number: InnerNumber) -> Option<&StepExplanation> {
+        self.steps.iter().find(|step| step.number() == number)
+    }
+
+    /// What it says of the input with this number there.
+    pub fn input(&self, number: InputNumber) -> Option<&InputExplanation> {
+        self.inputs.iter().find(|input| input.number() == number)
     }
 
     /// How a call gets to the Function, from where it enters to the last before this one. Each is

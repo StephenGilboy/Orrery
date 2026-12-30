@@ -3,7 +3,7 @@
 use core_rules::model::FileStatus;
 use service::api::queries::FileLines;
 
-use super::answers::{MadeFunction, path};
+use super::answers::made::{MadeFunction, path};
 use super::*;
 
 const CALL: &str = "function claims_for_call, only the comment above it changed, +7 −6";

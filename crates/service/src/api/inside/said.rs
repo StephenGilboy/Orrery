@@ -2,9 +2,12 @@
 
 use std::sync::Arc;
 
-use core_rules::inside::{ComparedStep, NotOpened, Sides};
+use core_rules::inside::{ComparedStep, ListedInput, NotOpened, Sides};
 use core_rules::model::{FunctionId, PullRequestId, Side};
-use core_rules::walk::{CalledFunction, Explained, FunctionExplanation, called_function};
+use core_rules::walk::{
+    CalledFunction, Explained, FunctionExplanation, InputExplanation, NarratorName,
+    StepExplanation, called_function,
+};
 
 use super::{ComparedWith, OpenedFunction};
 use crate::api::{KeptExplanation, PullRequestState};
@@ -102,11 +105,43 @@ impl SaidOfFunction {
             }
             Side::Head => self.function.head(),
         };
-        let said = match &self.explanation {
-            Explaining::Fits(said) => Some(&**said),
+        called_function(step, side, of?, self.fitting())
+    }
+
+    /// The version that an explanation of it is about: the head, or the base if the head lacks it.
+    pub fn side(&self) -> Side {
+        version(&self.function).0
+    }
+
+    /// Whether there is an explanation of it that fits.
+    pub fn has_an_explanation(&self) -> bool {
+        self.fitting().is_some()
+    }
+
+    /// Who wrote what is said. None if that has no name, and if nothing fits.
+    pub fn by(&self) -> Option<&NarratorName> {
+        self.fitting()?.by()
+    }
+
+    /// What is said of one of its steps in this Commit, which is nothing in the other version than
+    /// the explained one.
+    pub fn of_step(&self, step: &ComparedStep, side: Side) -> Option<&StepExplanation> {
+        let said = self.fitting().filter(|said| said.side() == side)?;
+        said.step(step.step.sides().on(side)?.number)
+    }
+
+    /// The same of what goes in, by its number in the list of both Commits.
+    pub fn of_input(&self, input: ListedInput, side: Side) -> Option<&InputExplanation> {
+        let said = self.fitting().filter(|said| said.side() == side)?;
+        let explained = explained(&self.function, &self.opened).ok()?;
+        said.input(explained.number_of(input)?)
+    }
+
+    fn fitting(&self) -> Option<&FunctionExplanation> {
+        match &self.explanation {
+            Explaining::Fits(said) => Some(said),
             Explaining::Missing | Explaining::Unreadable | Explaining::DoesNotFit => None,
-        };
-        called_function(step, side, of?, said)
+        }
     }
 }
 

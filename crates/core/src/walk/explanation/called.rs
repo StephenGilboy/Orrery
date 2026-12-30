@@ -40,9 +40,7 @@ pub fn called_function<'a>(
         Some(Called::InFile(name)) => (&of.path, name, ToldBy::Orrery),
         Some(Called::Imported | Called::NotKnown) | None => {
             let said = said.filter(|said| said.side() == side)?;
-            let mut steps = said.steps().iter();
-            let step = steps.find(|step| step.number() == own.number)?;
-            let FunctionId { path, name } = step.calls()?;
+            let FunctionId { path, name } = said.step(own.number)?.calls()?;
             (path, name, ToldBy::Narrator)
         }
     };

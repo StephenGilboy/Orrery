@@ -254,7 +254,7 @@ impl Shell {
     }
 
     /// What is said of the Function on the open map, as far as the window has it. None without a map,
-    /// and until its steps are there. Nothing of it is drawn yet: that is APP-0036.
+    /// and until its steps are there.
     pub fn said_on_map(&self) -> Option<&Arc<SaidOfFunction>> {
         self.pull_request.as_ref()?.window.said_on_map()
     }

@@ -65,3 +65,5 @@ Following with every step inside in one row was not chosen: `readR2` has 32 step
 **Amended by D-194** (2026-12-29): the card speaks of steps where a value isn't used.
 
 **Amended by D-203** (2026-12-29): the end in the title of the card, and no row for a `?` that can end the call.
+
+**Amended by D-217 and D-218** (2026-12-30): the order of Tab has the names of the row `Called by` before the map, and `Copy the message` after it (D-218, D-217).

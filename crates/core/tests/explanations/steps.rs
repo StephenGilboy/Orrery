@@ -1,6 +1,6 @@
 //! The steps as an explanation goes by them (D-210).
 
-use core_rules::inside::Source;
+use core_rules::inside::{InnerNumber, ListedInput, Source};
 use core_rules::walk::Within;
 
 use super::*;
@@ -129,6 +129,59 @@ fn they_have_the_numbers_places_ways_and_uses_of_the_head() {
     // The same two Commits, for a new Function that came from another one.
     let moved = only_head(&function, &inside);
     assert_eq!(moved.steps(), steps);
+}
+
+/// The base has `lost` and `kept`, and the head `kept` and `added`.
+#[test]
+fn an_input_of_the_list_has_the_number_of_the_explained_version() {
+    let (function, inside) = (claims(), before_and_after());
+    let names = inside.takes.iter().map(|input| {
+        let sides = input.sides();
+        sides.head().or(sides.base()).unwrap().name.to_string()
+    });
+    let names: Vec<_> = names.collect();
+    let numbers = |of: Explained<'_>| {
+        let listed = (1..).filter_map(ListedInput::new).zip(&names);
+        let numbers = listed.map(|(listed, name)| (name.as_str(), of.number_of(listed)));
+        let mut numbers: Vec<_> = numbers
+            .map(|(name, own)| (name, own.map(InputNumber::get)))
+            .collect();
+        numbers.sort();
+        numbers
+    };
+    let of_head = [("added", Some(2)), ("kept", Some(1)), ("lost", None)];
+    let both = Sides::Both {
+        base: &function,
+        head: &function,
+    };
+    let of = |function| Explained {
+        function,
+        inside: &inside,
+    };
+    assert_eq!(numbers(of(both)), of_head);
+    assert_eq!(numbers(only_head(&function, &inside)), of_head);
+    let none = ListedInput::new(4).unwrap();
+    assert_eq!(only_head(&function, &inside).number_of(none), None);
+}
+
+#[test]
+fn what_is_said_is_found_by_its_number() {
+    let steps = vec![line(5), line(2)];
+    let inputs = vec![holds(2, "spec"), holds(1, "ctx")];
+    let draft = ExplanationDraft {
+        steps,
+        inputs,
+        ..ExplanationDraft::default()
+    };
+    let said = hand_in(draft, routed()).unwrap();
+    let step = |number| said.step(InnerNumber::new(number).unwrap());
+    assert_eq!(step(5), Some(&said.steps()[0]));
+    assert_eq!(step(2), Some(&said.steps()[1]));
+    assert_eq!(step(1), None);
+    let input = |number| said.input(InputNumber::new(number).unwrap());
+    assert_eq!(input(2), Some(&said.inputs()[0]));
+    assert_eq!(input(1), Some(&said.inputs()[1]));
+    assert_eq!(input(3), None);
 }
 
 proptest! {

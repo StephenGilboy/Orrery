@@ -38,3 +38,5 @@ It amends D-174, D-175, D-184 and D-186.
 *Why:* On a Function's floor `#4A7AC4` has a contrast of 2.94 to 1, less than any colour of D-138 there, and beside a cube's `#6880A0` its brightness differs by 1.06 to 1. Whoever sees hues badly would have one blue. `#5B93E8` has 4.09 and 1.31. The words say it too, so nobody needs the colour. The sign came from the first try in the real window: of the six checks of `publishing` in #710 one had room for `can end here`, since the rows of steps stand close there, and the other five looked like any decision. A name tells more than where its code is, so no name gives way to words.
 
 *Way back:* One table and a few constants in the app. Nothing is stored.
+
+**Amended by D-217** (2026-12-30): the words of a cube for which Claude names the Function.
