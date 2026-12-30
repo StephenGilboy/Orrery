@@ -12,6 +12,8 @@ use egui::{
     pos2, vec2,
 };
 
+use service::api::inside::SaidOfFunction;
+
 use super::add_code;
 use super::card::{Card, Piece};
 use super::walk::{Main, Place, Walk};
@@ -52,11 +54,15 @@ pub enum Pressed {
 /// The card and the buttons, and how far the card is scrolled.
 pub struct Below {
     names: Letters,
+    /// Those of what Claude wrote.
+    words: Letters,
     scroll: Scroll,
     /// The card that was drawn last, and where that was. A long Function takes a while to look
     /// through for one, so that isn't done in each frame.
     card: Card,
     at: Option<Place>,
+    /// What was said of the Function then.
+    said: Option<Arc<SaidOfFunction>>,
     /// Whether the main button gets the focus when it is drawn.
     takes_focus: bool,
 }
@@ -65,9 +71,11 @@ impl Default for Below {
     fn default() -> Self {
         Self {
             names: Letters::new(look::code(SIZE)),
+            words: Letters::new(look::text(SIZE)),
             scroll: Scroll::default(),
             card: Card::default(),
             at: None,
+            said: None,
             takes_focus: false,
         }
     }
@@ -79,12 +87,26 @@ impl Below {
         self.takes_focus = true;
     }
 
-    /// Draws both in all the room that there is.
-    pub fn show(&mut self, ui: &mut Ui, walk: &Walk) -> Option<Pressed> {
-        if !self.at.as_ref().is_some_and(|place| walk.is_at(place)) {
+    /// Draws both in all the room that there is, with what is said of the Function now. A newer one
+    /// is there without a move of the card (D-217).
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        walk: &Walk,
+        said: Option<&Arc<SaidOfFunction>>,
+    ) -> Option<Pressed> {
+        let is_there = self.at.as_ref().is_some_and(|place| walk.is_at(place));
+        let is_the_same = match (&self.said, said) {
+            (Some(before), Some(now)) => Arc::ptr_eq(before, now),
+            (before, now) => before.is_none() && now.is_none(),
+        };
+        if !is_there {
             self.at = Some(walk.place());
-            self.card = Card::of(walk);
             self.scroll.back_to_top();
+        }
+        if !is_there || !is_the_same {
+            self.said = said.cloned();
+            self.card = Card::of(walk, said.map(|said| &**said));
         }
         let all = ui.max_rect();
         ui.set_clip_rect(all.intersect(ui.clip_rect()));
@@ -166,6 +188,7 @@ impl Below {
         });
         let Self {
             names,
+            words: claudes,
             scroll,
             card,
             ..
@@ -178,7 +201,7 @@ impl Below {
                 let (at, _) = ui.allocate_exact_size(number.size(), Sense::hover());
                 ui.painter().galley(at.min, number, look::TEXT);
             }
-            words(ui, names, card);
+            words(ui, &mut [names, claudes], card);
         });
         scroll.drawn(&output);
         into.map(|(place, name)| {
@@ -243,18 +266,19 @@ fn buttons(ui: &Ui, walk: &Walk) -> Vec<Button> {
 const BACK_OUT: &str = "Back out";
 
 /// Writes the title and the rows. For a reader all of it is one text, said when you get there.
-fn words(ui: &mut Ui, names: &mut Letters, card: &Card) {
+/// The letters are those of names and of Claude's words.
+fn words(ui: &mut Ui, letters: &mut [&mut Letters; 2], card: &Card) {
     let mut jobs = vec![];
     if let [kind, name, became @ ..] = &card.title[..] {
         let mut job = LayoutJob::default();
-        add(ui, names, &mut job, kind, look::SECONDARY_TEXT);
-        add(ui, names, &mut job, name, look::TEXT);
+        add(ui, letters, &mut job, kind, look::SECONDARY_TEXT);
+        add(ui, letters, &mut job, name, look::TEXT);
         for became in became {
-            add(ui, names, &mut job, became, look::MAIN_BUTTON);
+            add(ui, letters, &mut job, became, look::MAIN_BUTTON);
         }
         // Not in the colour of a change, since it says nothing of one.
         if let Some(end) = &card.end {
-            add(ui, names, &mut job, end, look::SECONDARY_TEXT);
+            add(ui, letters, &mut job, end, look::SECONDARY_TEXT);
         }
         jobs.push(job);
     }
@@ -266,7 +290,7 @@ fn words(ui: &mut Ui, names: &mut Letters, card: &Card) {
             job.append(&label, 0.0, format);
         }
         for piece in &row.pieces {
-            add(ui, names, &mut job, piece, look::TEXT);
+            add(ui, letters, &mut job, piece, look::TEXT);
         }
         jobs.push(job);
     }
@@ -294,14 +318,27 @@ fn words(ui: &mut Ui, names: &mut Letters, card: &Card) {
 }
 
 /// Adds a piece in its own font.
-fn add(ui: &Ui, names: &mut Letters, job: &mut LayoutJob, piece: &Piece, color: Color32) {
+fn add(
+    ui: &Ui,
+    [names, claudes]: &mut [&mut Letters; 2],
+    job: &mut LayoutJob,
+    piece: &Piece,
+    color: Color32,
+) {
+    let mut on_its_ground = |words, color| {
+        let format = TextFormat {
+            background: look::CODE,
+            ..claudes.format(color)
+        };
+        claudes.add(ui, job, words, 0.0, &format);
+    };
     match piece {
+        Piece::Claude(words) => on_its_ground(words, color),
+        Piece::Generated(words) => on_its_ground(words, look::SECONDARY_TEXT),
         Piece::Text(words) => {
             job.append(words, 0.0, TextFormat::simple(look::text(SIZE), color));
         }
-        Piece::Code(name) => {
-            add_code(ui, names, job, name, color);
-        }
+        Piece::Code(name) => add_code(ui, names, job, name, color),
     }
 }
 
@@ -310,6 +347,7 @@ fn way_in(ui: &Ui, names: &mut Letters, into: &[Piece], room: f32) -> String {
     let words = into.iter().map(|piece| match piece {
         Piece::Code(name) => names.drawn(ui, name, look::TEXT).text,
         Piece::Text(words) => words.clone().into_owned(),
+        Piece::Claude(words) | Piece::Generated(words) => words.clone(),
     });
     let whole: String = words.collect();
     if draw::small_width(ui, &whole) <= room {

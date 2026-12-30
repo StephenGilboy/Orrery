@@ -163,7 +163,7 @@ fn every_card_is_drawn_and_told() {
         loop {
             window.harness.state_mut().walk = Some(walk.clone());
             window.harness.run();
-            let card = Card::of(&walk);
+            let card = Card::of(&walk, None);
             assert_eq!(window.heard(), card.told());
             window.stays_in_its_place();
             let texts = window.texts();

@@ -8,10 +8,10 @@ use super::*;
 
 /// The cards of all stops from here to the end of the floor.
 fn all(walk: &mut Walk) -> Vec<Vec<String>> {
-    let mut cards = vec![written(&Card::of(walk))];
+    let mut cards = vec![written(&Card::of(walk, None))];
     while walk.main() == (Main::Next, true) {
         walk.goes_on();
-        cards.push(written(&Card::of(walk)));
+        cards.push(written(&Card::of(walk, None)));
     }
     cards
 }
@@ -21,7 +21,7 @@ fn first(takes: &str, rows: &str, value: &str, floor: &[u32]) -> Vec<String> {
     let opened = Opened::new(function(takes, rows));
     let mut walk = opened.walk(value, Side::Head);
     walk.goes_to(path(floor));
-    written(&Card::of(&walk))
+    written(&Card::of(&walk, None))
 }
 
 /// Names in the table stand between `\u{60}`.
@@ -124,7 +124,7 @@ fn gate_has_two_cards_and_the_version_before_says_that_it_lacks_it() {
     let opened = publishing_and_before();
     let mut walk = opened.walk("gate", Side::Head);
     let of_gate = ["step `gate`, new", "Uses `gate`, goes in", "Gives `stop`"];
-    is(&written(&Card::of(&walk)), &of_gate);
+    is(&written(&Card::of(&walk, None)), &of_gate);
     walk.goes_on();
     let of_stop = [
         "decision `stop !== undefined`, new, can end here",
@@ -133,21 +133,21 @@ fn gate_has_two_cards_and_the_version_before_says_that_it_lacks_it() {
         "`no`: no steps",
         "No step after this uses `gate` by name.",
     ];
-    is(&written(&Card::of(&walk)), &of_stop);
+    is(&written(&Card::of(&walk, None)), &of_stop);
     walk.shows(Side::Base);
     let lacking = "`gate` doesn't go in here in the version before.";
-    is(&written(&Card::of(&walk)), &[lacking]);
+    is(&written(&Card::of(&walk, None)), &[lacking]);
     assert_eq!(walk.no_stop(), Some(NoStop::NoValue));
     assert!(walk.belongs(&at(&[1])), "nothing is faint");
     walk.shows(Side::Head);
-    is(&written(&Card::of(&walk)), &of_stop);
+    is(&written(&Card::of(&walk, None)), &of_stop);
 }
 
 #[test]
 fn a_reader_hears_the_number_the_step_and_whether_the_call_can_end() {
     let opened = Opened::new(function(PUBLISHING.0, PUBLISHING.1));
     let mut walk = opened.walk("slug", Side::Head);
-    let told = |walk: &Walk| Card::of(walk).told();
+    let told = |walk: &Walk| Card::of(walk, None).told();
     let first = "1 of 13, step bytesFor, new. Uses: slug, goes in. Gives: text.";
     assert_eq!(told(&walk), first);
     walk.is_clicked(&at(&[8]));
@@ -238,13 +238,13 @@ fn beside_the_way_a_decision_speaks_of_its_steps() {
         "`yes`: ends the call",
         "`no`: no steps",
     ];
-    is(&written(&Card::of(&walk)), &decision);
+    is(&written(&Card::of(&walk, None)), &decision);
     walk.is_clicked(&at(&[3]));
     let map = ["map step `other`, new", "doesn't use `a`"];
-    is(&written(&Card::of(&walk)), &map);
+    is(&written(&Card::of(&walk, None)), &map);
     walk.is_clicked(&at(&[4]));
     let each = ["loop `each`, new", "no step in it uses `a`"];
-    is(&written(&Card::of(&walk)), &each);
+    is(&written(&Card::of(&walk, None)), &each);
 }
 
 /// `panic!` never comes back, and Orrery doesn't know that, so it never says that a way goes on.
@@ -316,7 +316,7 @@ fn what_a_step_around_the_stop_hands_in_is_not_called_its_result() {
         "Uses `t`, made by the decision `h(a)`, from `a`",
         "No step after this uses `a` by name.",
     ];
-    is(&written(&Card::of(&walk)), &behind);
+    is(&written(&Card::of(&walk, None)), &behind);
     let rows = "1 map rows <- a\n  2 cube idOf <- 1\n";
     let of_each_step = ["step `idOf`, new", "Uses handed in by the map step `rows`"];
     is(&first("a", rows, "*", &[1]), &of_each_step);
@@ -348,7 +348,10 @@ fn every_step_says_nothing_of_a_value() {
     is(&first("", "1 cube f\n", "*", &[]), &["step `f`, new"]);
     let none = Opened::new(function("a", ""));
     let walk = none.walk("*", Side::Head);
-    is(&written(&Card::of(&walk)), &["No steps to show here."]);
+    is(
+        &written(&Card::of(&walk, None)),
+        &["No steps to show here."],
+    );
     assert_eq!(walk.main(), (Main::Next, false));
 }
 
@@ -368,7 +371,7 @@ fn without_a_stop_the_card_says_why() {
     };
     let says = |walk: &Walk, why: NoStop, words: &str| {
         assert_eq!(walk.no_stop(), Some(why));
-        is(&written(&Card::of(walk)), &[words]);
+        is(&written(&Card::of(walk, None)), &[words]);
         assert_eq!((walk.number(), walk.can_go_back()), (None, false));
         assert_eq!((walk.lines(), walk.names().len()), (None, 0));
     };
@@ -431,11 +434,11 @@ fn without_a_stop_the_card_says_why() {
         "Uses `a`, goes in",
         "No step after this uses `a` by name.",
     ];
-    is(&written(&Card::of(&walk)), &without_a_change);
+    is(&written(&Card::of(&walk, None)), &without_a_change);
     walk.shows(Side::Base);
     // The floor says why.
     assert_eq!(walk.no_stop(), Some(NoStop::NotOpened));
-    is(&written(&Card::of(&walk)), &[]);
+    is(&written(&Card::of(&walk, None)), &[]);
 }
 
 #[test]
@@ -444,7 +447,7 @@ fn a_decision_has_its_steps_in_the_order_of_the_version_that_is_shown() {
     let head = "1 diamond a <- a\n  = yes\n    2 cube h\n    3 cube f\n    4 cube g\n";
     let opened = Opened::both(function("a", base), function("a", head));
     for (side, names) in [(Side::Base, "`f`, `g`, `h`"), (Side::Head, "`h`, `f`, `g`")] {
-        let card = written(&Card::of(&opened.walk("a", side)));
+        let card = written(&Card::of(&opened.walk("a", side), None));
         assert_eq!(card[2], format!("`yes`: {names}"));
     }
 }
@@ -463,7 +466,7 @@ fn of_more_than_fits_the_card_has_the_number() {
         let opened = Opened::new(function("", &rows));
         let mut walk = opened.walk("*", Side::Head);
         walk.is_clicked(&at(&[givers + 1]));
-        let card = written(&Card::of(&walk));
+        let card = written(&Card::of(&walk, None));
         assert_eq!(card.len(), 1 + 20 + usize::from(more.is_some()));
         assert_eq!(
             card.last()
@@ -504,7 +507,7 @@ fn a_name_can_not_pass_for_words_of_orrery() {
     parts.steps[0].bound_to = Some(CodeText::new(&"x".repeat(1_000)));
     let opened = Opened::new(parts);
     let mut walk = opened.walk("a", Side::Head);
-    let card = Card::of(&walk);
+    let card = Card::of(&walk, None);
     let name = Piece::Code("ends the call\u{202E}".to_owned());
     assert_eq!(card.title[1], name);
     let told = card.told();
@@ -514,7 +517,7 @@ fn a_name_can_not_pass_for_words_of_orrery() {
     );
     walk.goes_on();
     let long = format!("{}…", "x".repeat(199));
-    assert_eq!(Card::of(&walk).rows[0].pieces[0], Piece::Code(long));
+    assert_eq!(Card::of(&walk, None).rows[0].pieces[0], Piece::Code(long));
 }
 
 /// The table of D-203, in the version that is shown.
@@ -561,7 +564,7 @@ fn a_cube_says_where_the_code_is_that_it_calls() {
             let opened = Opened::both(base, answer(other.clone(), *other_count));
             for (side, words) in [(Side::Base, words), (Side::Head, other_words)] {
                 let walk = opened.walk("a", side);
-                let card = Card::of(&walk);
+                let card = Card::of(&walk, None);
                 let says = written(&card).split_off(1);
                 let uses = ["Uses `a`, goes in"].into_iter();
                 let end = ["Gives `x`", "No step after this uses `a` by name."];
@@ -583,7 +586,7 @@ fn a_cube_says_where_the_code_is_that_it_calls() {
     let mut walk = opened.walk("a", Side::Head);
     walk.is_clicked(&at(&[2]));
     let beside = ["step `g`, new", "doesn't use `a`", imported];
-    is(&written(&Card::of(&walk)), &beside);
+    is(&written(&Card::of(&walk, None)), &beside);
 }
 
 fn call(at: usize) -> Call {

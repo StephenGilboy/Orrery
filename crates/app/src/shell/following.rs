@@ -221,10 +221,10 @@ impl Around {
 
     /// Draws the card and the buttons, and does what was pressed.
     pub(super) fn show_below(&mut self, ui: &mut Ui, map: &mut Zoom) {
-        let Some(Walking { walk, .. }) = &mut self.walking else {
+        let Some(Walking { of, walk, .. }) = &mut self.walking else {
             return;
         };
-        match self.below.show(ui, walk) {
+        match self.below.show(ui, walk, map.said(&of.function)) {
             Some(Pressed::Main) => walk.goes_on(),
             Some(Pressed::Back) => walk.goes_back(),
             Some(Pressed::BackOut) => walk.goes_out(),

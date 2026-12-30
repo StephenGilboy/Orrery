@@ -1,9 +1,9 @@
 //! What Claude said comes with an opened Function, and which Functions its steps call (SVC-0018,
 //! D-211).
 
-use core_rules::walk::{ExplanationDraft, FunctionDraft, StepDraft};
+use core_rules::walk::{ExplanationDraft, FunctionDraft, InputDraft, NarratorName, StepDraft};
 use service::api::FunctionId;
-use service::api::inside::{Explaining, SaidOfFunction, ToldBy};
+use service::api::inside::{Explaining, ListedInput, SaidOfFunction, ToldBy};
 
 use super::*;
 
@@ -436,4 +436,84 @@ fn made_again_it_says_the_same_of_each_call() {
     let other = World::at(&other.0, &other.1.head);
     let state = other.service.pull_request().unwrap();
     assert_eq!(before.said.again(&state), None);
+}
+
+/// By the numbers of the explained version, and nothing for the other one, also if that is the old
+/// Function of a moved one.
+#[test]
+fn what_is_said_of_a_step_and_of_an_input_is_for_its_own_version() {
+    let calls = "    a();\n    b();\n    c();\n    d();\n    e();\n    g();\n    h();\n    i();\n";
+    let code =
+        |name: &str, takes: &str, first: &str| format!("fn {name}({takes}) {{\n{first}{calls}}}\n");
+    let base = code("old", "lost: u8, kept: u8", "");
+    let head = code("new", "kept: u8, added: u8", "    z();\n");
+    let (fixture, ends) = change(&[("a.rs", &base)], &[("b.rs", &head)]);
+    let world = World::at(&fixture, &ends.head);
+    let input = |number, name: &str, holds: &str| InputDraft {
+        number,
+        name: name.to_owned(),
+        holds: holds.to_owned(),
+    };
+    let inputs = vec![input(1, "kept", "one"), input(2, "added", "two")];
+    let steps = vec![line(2, "a", "Starts.", None)];
+    world.say(
+        "b.rs",
+        "new",
+        ExplanationDraft {
+            steps,
+            inputs,
+            ..ExplanationDraft::default()
+        },
+    );
+    let answer = world.answer("b.rs", "new");
+    assert!(answer.compared_with.is_some());
+    let OpenedFunction::Whole(inside) = &*answer.function else {
+        panic!("it is not whole");
+    };
+    assert_eq!(answer.said.side(), Side::Head);
+    let lines = |side| {
+        let lines = inside.list.steps.iter();
+        let lines = lines.filter_map(|step| answer.said.of_step(step, side));
+        lines.map(|step| step.line().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(lines(Side::Head), ["Starts."]);
+    assert_eq!(lines(Side::Base), Vec::<String>::new());
+    let held = |side| {
+        let listed = (1..).filter_map(ListedInput::new).zip(&inside.list.takes);
+        let mut held: Vec<_> = listed
+            .filter_map(|(listed, input)| {
+                let said = answer.said.of_input(listed, side)?;
+                let name = input.sides().head()?.name.to_string();
+                Some((name, said.holds().to_owned()))
+            })
+            .collect();
+        held.sort();
+        held
+    };
+    let both = [("added", "two"), ("kept", "one")];
+    let both = both.map(|(name, holds)| (name.to_owned(), holds.to_owned()));
+    assert_eq!(held(Side::Head), both);
+    assert_eq!(held(Side::Base), []);
+    assert_eq!(answer.said.by().map(NarratorName::as_str), Some("Claude"));
+}
+
+/// The last Function of a File that the head lacks, before anything is said and then.
+#[test]
+fn a_removed_function_is_explained_as_the_base_has_it() {
+    let (fixture, ends) = change(&[("a.rs", "fn f(a: u8) { g(a) }\n")], &[]);
+    let world = World::at(&fixture, &ends.head);
+    let nothing = world.answer("a.rs", "f").said;
+    assert_eq!((nothing.side(), nothing.by()), (Side::Base, None));
+    assert!(!nothing.has_an_explanation());
+    world.say("a.rs", "f", lines_of(vec![line(1, "g", "It.", None)]));
+    let answer = world.answer("a.rs", "f");
+    assert!(answer.said.has_an_explanation());
+    let OpenedFunction::Whole(inside) = &*answer.function else {
+        panic!("it is not whole");
+    };
+    let of = |side| {
+        let said = answer.said.of_step(&inside.list.steps[0], side);
+        said.map(|said| said.line().to_owned())
+    };
+    assert_eq!([of(Side::Base), of(Side::Head)], [Some("It.".into()), None]);
 }

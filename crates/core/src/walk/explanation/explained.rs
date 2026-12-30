@@ -71,6 +71,22 @@ impl<'a> Explained<'a> {
         (1..).filter_map(InputNumber::new).zip(takes)
     }
 
+    /// The number that an input of the list of both Commits has there. None if that version lacks
+    /// it.
+    pub fn number_of(&self, input: ListedInput) -> Option<InputNumber> {
+        let mut numbers = self.numbers();
+        numbers.find_map(|(listed, own)| (listed == input).then_some(own))
+    }
+
+    /// The place in the list of both Commits of each input that is there, and its own number.
+    fn numbers(&self) -> impl Iterator<Item = (ListedInput, InputNumber)> + use<'a> {
+        let side = self.side();
+        let listed = (1..).filter_map(ListedInput::new).zip(&self.inside.takes);
+        let there = listed.filter(move |(_, input)| input.sides().on(side).is_some());
+        let own = (1..).filter_map(InputNumber::new);
+        there.map(|(listed, _)| listed).zip(own)
+    }
+
     /// The steps there, in the order of their numbers.
     pub fn steps(&self) -> Vec<ExplainedStep<'a>> {
         let side = self.side();
@@ -80,12 +96,7 @@ impl<'a> Explained<'a> {
             became.insert(listed, (step.own.number, steps.len()));
             steps.push(step);
         });
-        // An input has the place in the list of both Commits there, and its own number is another.
-        let listed = (1..).filter_map(ListedInput::new).zip(&self.inside.takes);
-        let listed = listed.filter(|(_, input)| input.sides().on(side).is_some());
-        let own = (1..).filter_map(InputNumber::new);
-        let inputs: BTreeMap<_, _> = listed.map(|(listed, _)| listed).zip(own).collect();
-
+        let inputs: BTreeMap<_, _> = self.numbers().collect();
         let elsewhere = match side {
             Side::Base => Presence::OnlyHead,
             Side::Head => Presence::OnlyBase,
