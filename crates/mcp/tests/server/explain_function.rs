@@ -532,6 +532,7 @@ mod security {
             let inputs = twice("inputs", good["inputs"][0].clone());
             let no_route = with(&good, "route", json!([]));
             let nothing = with(&with(&no_route, "steps", json!([])), "inputs", json!([]));
+            let only = |list: &str| with(&nothing, list, good[list].clone());
             let of = |list: &str, one: &str, count: usize| {
                 with(&good, list, json!(vec![good.pointer(one).unwrap(); count]))
             };
@@ -541,6 +542,9 @@ mod security {
             let none = || json!(null);
             for (sent, reason, entry, is_told) in [
                 (&good, "explanation_empty", none(), false),
+                (&only("steps"), "explanation_empty", none(), false),
+                (&only("inputs"), "explanation_empty", none(), false),
+                (&only("route"), "explanation_empty", none(), false),
                 (&nothing, "explanation_empty", none(), true),
                 (&nothing, "explanation_empty", step(1), false),
                 (
