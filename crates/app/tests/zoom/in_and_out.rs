@@ -596,32 +596,84 @@ proptest! {
             _ => group.thing.id.clone(),
         };
         let camera = Camera { on, x, y, size, step: None };
-        let mut hand = hand(&world, camera.clone());
-        let covered = names_and_pins(&hand);
-        let (all, screen) = solids(&world, &camera, PANE);
-        let (closed, floors) = by_openness(&world, &all);
-        for (x, y) in points {
-            let at = pos2(x, y);
-            // Names and pins have tests of their own.
-            if covered.iter().any(|it| it.contains(at)) {
-                continue;
-            }
-            let Some(solid) = seen_at(at, (&[], &closed), &screen) else {
-                continue;
-            };
-            let floor = floors.iter().rev().find(|it| screen.is_on_ground(at, it));
-            let seen = solid.or(floor.copied()).map(|it| it.id.clone());
-            let here = floors.iter().rev().find(|it| screen.is_over(it));
-            let system = Some(BlockId::system());
-            let here = here.map(|it| it.id.clone()).or(system.clone());
-            let seen = seen.or_else(|| system.filter(|_| screen.is_on_system(at)));
-            let expected = seen.filter(|it| Some(it) != here.as_ref());
-            hand.zoom.look_from(camera.clone());
-            hand.waits();
-            let gone = hand.clicks_alone(at).gone_into;
-            prop_assert_eq!(gone, expected, "at {}", at);
-        }
+        check_clicks(&world, &camera, points)?;
     }
+}
+
+/// Each click finds the map as it was before the first one, with the pointer beside it. The name of
+/// what the pointer rests on finds room before all others (D-120), so those stand elsewhere then.
+fn check_clicks(
+    world: &Arc<World>,
+    camera: &Camera,
+    points: Vec<(f32, f32)>,
+) -> Result<(), TestCaseError> {
+    let mut hand = hand(world, camera.clone());
+    let covered = names_and_pins(&hand);
+    let (all, screen) = solids(world, camera, PANE);
+    let (closed, floors) = by_openness(world, &all);
+    for (x, y) in points {
+        let at = pos2(x, y);
+        // Names and pins have tests of their own.
+        if covered.iter().any(|it| it.contains(at)) {
+            continue;
+        }
+        let Some(solid) = seen_at(at, (&[], &closed), &screen) else {
+            continue;
+        };
+        let floor = floors.iter().rev().find(|it| screen.is_on_ground(at, it));
+        let seen = solid.or(floor.copied()).map(|it| it.id.clone());
+        let here = floors.iter().rev().find(|it| screen.is_over(it));
+        let system = Some(BlockId::system());
+        let here = here.map(|it| it.id.clone()).or(system.clone());
+        let seen = seen.or_else(|| system.filter(|_| screen.is_on_system(at)));
+        let expected = seen.filter(|it| Some(it) != here.as_ref());
+        hand.zoom.look_from(camera.clone());
+        hand.frame(vec![Event::PointerGone]);
+        let gone = hand.clicks_alone(at).gone_into;
+        prop_assert_eq!(gone, expected, "at {}", at);
+    }
+    Ok(())
+}
+
+fn between_two_groups() -> (Arc<World>, Camera, [(f32, f32); 2]) {
+    let packages = [(1, 0), (3, 2), (2, 0), (0, 0)].map(|at| (at, 10, vec![0]));
+    let camera = Camera {
+        on: BlockId::system(),
+        x: 60.72039506226323,
+        y: 16.896369310668074,
+        size: 0.2761893840540582,
+        step: None,
+    };
+    let points = [(256.48355, 294.3295), (313.22952, 327.332)];
+    (world(&packages), camera, points)
+}
+
+/// A random case that failed while the pointer stayed where the first click was (FU-0194).
+#[test]
+fn a_click_after_another_goes_into_what_is_seen_there() {
+    let (world, camera, points) = between_two_groups();
+    check_clicks(&world, &camera, points.into()).unwrap();
+}
+
+/// The same case with the pointer still there. The name of the group under it has the best place, so
+/// that of the shared packages is where the second click goes, and leads into them.
+#[test]
+fn a_name_that_made_way_is_pressed_where_it_stands_now() {
+    let (world, camera, [first, second]) = between_two_groups();
+    let mut hand = hand(&world, camera.clone());
+    let second = Pos2::from(second);
+    let is_named = |hand: &Hand| {
+        let rows = hand.shapes().iter().filter_map(row_of);
+        let mut rows = rows.filter(|(_, at)| at.expand(3.0).contains(second));
+        rows.next().map(|(words, _)| words)
+    };
+    assert_eq!(is_named(&hand), None);
+    let shop = hand.clicks_alone(first.into()).gone_into;
+    assert_eq!(shop, Some(id("group:named:shop")));
+    hand.zoom.look_from(camera);
+    hand.waits();
+    assert_eq!(is_named(&hand).as_deref(), Some("packages"));
+    assert_eq!(hand.clicks_alone(second).gone_into, Some(id("group:shared")));
 }
 
 /// The solids that stand on something open and are less than half open themselves, and the ones
