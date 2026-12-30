@@ -1,4 +1,5 @@
-//! Where the code of a call is, as far as the names in the File say it for certain (D-186, D-198).
+//! Where the code of a call is, as far as the names in the File say it for certain (D-186, D-198,
+//! D-213).
 //!
 //! It doesn't ask which of several things a name means at a place. A name that anything in the
 //! Function binds, or anything around it, is never one of the File's, wherever it is bound.
@@ -10,7 +11,8 @@ use core_rules::inside::Called;
 use core_rules::model::QualifiedName;
 use tree_sitter::Node;
 
-use super::grammar::Grammar;
+use super::brought::{Brought, Module, OfModule};
+use super::grammar::{Form, Grammar, parts};
 
 /// What the names around calls mean, for one language.
 pub(super) trait Scopes {
@@ -53,6 +55,31 @@ pub(super) trait Scopes {
         Some(false)
     }
 
+    /// What this statement of a module brings in without naming it.
+    fn globs<'t>(&self, _statement: Node<'t>) -> Vec<Glob<'t>> {
+        vec![]
+    }
+
+    /// What a macro in this statement of a module declares there.
+    fn made<'t>(&self, _statement: Node<'t>, _source: &[u8]) -> Made<'t> {
+        Made::Names(vec![])
+    }
+
+    /// Whether the module around sees what this statement of an inner module declares.
+    fn is_seen_outside(&self, _statement: Node, _source: &[u8]) -> Seen {
+        Seen::No
+    }
+
+    /// Whether this name means something without any import.
+    fn is_always_there(&self, _name: &[u8]) -> bool {
+        false
+    }
+
+    /// Whether a condition is met everywhere in a build or nowhere, as a `cfg` is.
+    fn is_same_everywhere(&self, _condition: Node, _source: &[u8]) -> bool {
+        false
+    }
+
     /// Whether two names in the code can be the same though their bytes differ.
     fn is_plain(&self, name: &[u8]) -> bool;
 
@@ -60,6 +87,33 @@ pub(super) trait Scopes {
     fn bare<'n>(&self, name: &'n [u8]) -> &'n [u8] {
         name
     }
+}
+
+/// Where names come from that a module brings in without naming them.
+pub(super) enum Glob<'t> {
+    /// All of the module around it, as with `use super::*`.
+    Around,
+    /// All that can be seen of the module with this name in it, as with `use helpers::*`.
+    Within(Node<'t>),
+    /// The same of one beside it, as with `use super::helpers::*`.
+    Beside(Node<'t>),
+    /// Anywhere else.
+    Elsewhere,
+}
+
+/// What isn't declared by the code itself.
+pub(super) enum Made<'t> {
+    /// Nothing but these names.
+    Names(Vec<Node<'t>>),
+    Anything,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Seen {
+    Yes,
+    No,
+    /// It depends on more than what is written there.
+    NotKnown,
 }
 
 /// Something that gets a name.
@@ -75,15 +129,17 @@ pub(super) enum Means<'t> {
     /// Always this Function or closure, from this byte on to the end of its scope.
     Function(Node<'t>, usize),
     Imported,
+    /// A module, whose body this is.
+    Module(Node<'t>),
     /// Anything else, or something that may change.
     Other,
 }
 
 impl<'t> Binding<'t> {
     /// The same if it may not be there. What is imported is that either way.
-    fn if_there(self, may_not_be: bool) -> Self {
+    pub(super) fn if_there(self, may_not_be: bool) -> Self {
         let means = match self.means {
-            Means::Function(..) if may_not_be => Means::Other,
+            Means::Function(..) | Means::Module(_) if may_not_be => Means::Other,
             means => means,
         };
         Self { means, ..self }
@@ -117,13 +173,6 @@ enum Own {
     Other,
 }
 
-/// What the module binds under one name.
-enum OfModule<'n> {
-    Function(Option<&'n str>),
-    Imported,
-    Other,
-}
-
 /// All names that a call in a Function can mean.
 pub(super) struct Around<'a> {
     own: HashMap<&'a [u8], Own>,
@@ -132,6 +181,7 @@ pub(super) struct Around<'a> {
     /// What is bound around the Function, but in its module.
     outer: HashSet<&'a [u8]>,
     module: HashMap<&'a [u8], OfModule<'a>>,
+    brought: Brought<'a>,
     /// What gets another value somewhere in the File.
     assigned: HashSet<&'a [u8]>,
     /// Whether the parser didn't understand a part of the File. Then something may stand there that
@@ -155,37 +205,53 @@ impl<'a> Around<'a> {
             has_unknown: false,
             outer: HashSet::new(),
             module: HashMap::new(),
+            brought: Brought::default(),
             assigned: HashSet::new(),
             has_error: file.has_error(),
         };
-        around.look_inside(grammar, source, read);
+        let (path, held) = path_to(grammar, source, file, function);
+        let named = named
+            .iter()
+            .map(|(node, name)| (node.id(), name.as_deref()));
+        let look = Look {
+            grammar,
+            source,
+            held,
+            named: named.collect(),
+        };
+        around.look_inside(&look, read);
         around.look_for_assignments(grammar, source, file);
         if around.has_error {
             // The other tree can have more of it.
             around.look_for_assignments(grammar, source, read);
+            return around;
         }
-        let path = path_to(file, function);
-        let module = path.iter().rposition(|node| grammar.is_module(*node));
-        let Some(module) = module else {
+        // Where the body of each module stands in the path, from the inside out.
+        let modules = (0..path.len())
+            .rev()
+            .filter(|at| grammar.is_module(path[*at]));
+        let bodies: Vec<usize> = modules
+            .map(|at| at + usize::from(path[at] != file))
+            .collect();
+        let Some(body) = bodies.first() else {
             return around;
         };
-        if around.has_error {
-            return around;
-        }
-        let body = module + usize::from(path[module] != file);
-        around.look_around(grammar, source, &path[body + 1..]);
-        around.look_at_module(grammar, source, path[body], named);
+        around.look_around(&look, &path[body + 1..]);
+        let modules = bodies.iter().map(|at| Module::of(&look, path[*at]));
+        let mut modules: Vec<Module> = modules.collect();
+        around.brought = Brought::to(&look, &modules);
+        around.module = modules.swap_remove(0).names;
         around
     }
 
-    fn look_inside<G: Grammar + Scopes>(&mut self, grammar: &G, source: &'a [u8], top: Node) {
+    fn look_inside<G: Grammar + Scopes>(&mut self, look: &Look<'_, 'a, G>, top: Node) {
         let mut found = vec![];
         let is_own = |node: Node| {
             node == top
-                || !grammar.is_function(node)
-                || matches!(grammar.form(node), super::grammar::Form::Closure(_))
+                || !look.grammar.is_function(node)
+                || matches!(look.grammar.form(node), Form::Closure(_))
         };
-        walk(grammar, source, top, is_own, |binding, scope| {
+        look.walk(top, is_own, |binding, scope| {
             let within = match binding.means {
                 Means::Function(_, from) => Some(from.max(scope.start_byte())..scope.end_byte()),
                 _ => None,
@@ -193,7 +259,7 @@ impl<'a> Around<'a> {
             found.push((binding.name.map(|it| it.byte_range()), within));
         });
         for (name, within) in found {
-            match name.and_then(|name| text(grammar, source, name)) {
+            match name.and_then(|name| look.text(name)) {
                 Some(name) => {
                     let own = match within {
                         Some(within) if !self.own.contains_key(name) => Own::Function(within),
@@ -236,65 +302,25 @@ impl<'a> Around<'a> {
     }
 
     /// `path` is from the statement of the module to the Function.
-    fn look_around<G: Grammar + Scopes>(&mut self, grammar: &G, source: &'a [u8], path: &[Node]) {
+    fn look_around<G: Grammar + Scopes>(&mut self, look: &Look<'_, 'a, G>, path: &[Node]) {
         let (Some(top), Some(function)) = (path.first(), path.last()) else {
             return;
         };
         let ids: HashSet<usize> = path.iter().map(Node::id).collect();
         let is_around = |node: Node| {
-            !grammar.is_function(node) || (ids.contains(&node.id()) && node != *function)
+            !look.grammar.is_function(node) || (ids.contains(&node.id()) && node != *function)
         };
-        let mut own = vec![];
-        walk(
-            grammar,
-            source,
-            grammar.declared(*top),
-            is_around,
-            |binding, _| {
-                own.push(binding.name.map(|it| it.byte_range()));
-            },
-        );
-        for name in own {
-            match name.and_then(|name| text(grammar, source, name)) {
+        let mut found = vec![];
+        look.walk(look.grammar.declared(*top), is_around, |binding, _| {
+            found.push(binding.name.map(|it| it.byte_range()));
+        });
+        for name in found {
+            match name.and_then(|name| look.text(name)) {
                 Some(name) => {
                     self.outer.insert(name);
                 }
                 None => self.has_unknown = true,
             }
-        }
-    }
-
-    fn look_at_module<'t, G: Grammar + Scopes>(
-        &mut self,
-        grammar: &G,
-        source: &'a [u8],
-        module: Node<'t>,
-        named: &'a [(Node<'t>, Option<String>)],
-    ) {
-        let names: HashMap<usize, Option<&str>> = named
-            .iter()
-            .map(|(node, name)| (node.id(), name.as_deref()))
-            .collect();
-        let mut may_not_be = false;
-        for statement in super::grammar::parts(module) {
-            let bound = grammar.binds(grammar.declared(statement)).into_iter();
-            for binding in bound.map(|it| it.if_there(may_not_be)) {
-                let Some(name) = binding
-                    .name
-                    .and_then(|it| text(grammar, source, it.byte_range()))
-                else {
-                    continue;
-                };
-                let means = match (binding.means, self.module.get(name)) {
-                    (Means::Function(node, _), None) => {
-                        OfModule::Function(names.get(&node.id()).copied().flatten())
-                    }
-                    (Means::Imported, None | Some(OfModule::Imported)) => OfModule::Imported,
-                    _ => OfModule::Other,
-                };
-                self.module.insert(name, means);
-            }
-            may_not_be = after(grammar, source, statement, may_not_be);
         }
     }
 
@@ -321,8 +347,16 @@ impl<'a> Around<'a> {
             None if self.outer.contains(name) => return Called::NotKnown,
             None => {}
         }
-        match self.module.get(name) {
-            Some(OfModule::Imported) => Called::Imported,
+        // A `use` may bring in only a module or a Type. Then such a name still means what it always
+        // does, and any other name has to come from another `use`.
+        let is_there = is_bare && grammar.is_always_there(name);
+        let means = match (self.module.get(name), self.brought.get(name)) {
+            (Some(own), found) => Some(found.map_or(*own, |found| own.over(found))),
+            (None, Some(found)) => Some(found),
+            (None, None) => (is_bare && self.brought.has_more()).then_some(OfModule::Imported),
+        };
+        match means {
+            Some(OfModule::Imported) if !is_there => Called::Imported,
             Some(OfModule::Function(Some(name))) if is_bare => {
                 QualifiedName::new(name).map_or(Called::NotKnown, Called::InFile)
             }
@@ -336,87 +370,148 @@ fn text<'a, G: Scopes>(grammar: &G, source: &'a [u8], bytes: Range<usize>) -> Op
     grammar.is_plain(name).then_some(name)
 }
 
+/// The conditions, as they are written, that a Function stands behind itself, or something that it
+/// stands in. Wherever it is there, they are met.
+type Held<'a> = HashSet<&'a [u8]>;
+
 /// The nodes from the top of the File to this one, both included.
-fn path_to<'t>(file: Node<'t>, to: Node<'t>) -> Vec<Node<'t>> {
+fn path_to<'a, 't, G: Scopes>(
+    grammar: &G,
+    source: &'a [u8],
+    file: Node<'t>,
+    to: Node<'t>,
+) -> (Vec<Node<'t>>, Held<'a>) {
     let mut path = vec![];
+    let mut held = Held::new();
+    let mut before = vec![];
     let mut cursor = file.walk();
     loop {
         let node = cursor.node();
         if node.end_byte() < to.end_byte() || node.start_byte() > to.start_byte() {
+            match grammar.is_condition(node, source) {
+                Some(true) if grammar.is_same_everywhere(node, source) => {
+                    before.extend(source.get(node.byte_range()));
+                }
+                Some(false) => before.clear(),
+                _ => {}
+            }
             if !cursor.goto_next_sibling() {
-                return vec![];
+                return (vec![], held);
             }
             continue;
         }
+        held.extend(before.drain(..));
         path.push(node);
         if node == to || !cursor.goto_first_child() {
-            return path;
+            return (path, held);
         }
     }
 }
 
-/// Whether what comes behind this node may not be there.
-fn after<G: Scopes>(grammar: &G, source: &[u8], node: Node, may_not_be: bool) -> bool {
-    match grammar.is_condition(node, source) {
-        Some(true) => true,
-        Some(false) => false,
-        None => may_not_be,
-    }
+/// What everything that is asked of the File needs.
+pub(super) struct Look<'g, 'a, G> {
+    pub(super) grammar: &'g G,
+    source: &'a [u8],
+    held: Held<'a>,
+    /// The names that the Functions of the File have, by their nodes.
+    named: HashMap<usize, Option<&'a str>>,
 }
 
-/// Tells of all that is bound in this node and of the scope that it is bound in. A Function is only
-/// entered if that is one to enter, but its own name is always told.
-fn walk<'t, G: Scopes>(
-    grammar: &G,
-    source: &[u8],
-    top: Node<'t>,
-    is_entered: impl Fn(Node) -> bool,
-    mut tell: impl FnMut(Binding<'t>, Node<'t>),
-) {
-    struct Level<'t> {
-        scope: Node<'t>,
-        has_members: bool,
-        may_not_be: bool,
+impl<'a, G: Scopes> Look<'_, 'a, G> {
+    /// None if it can be written in two ways.
+    pub(super) fn text(&self, bytes: Range<usize>) -> Option<&'a [u8]> {
+        text(self.grammar, self.source, bytes)
     }
-    let mut cursor = top.walk();
-    let mut levels: Vec<Level> = vec![];
-    loop {
-        let node = cursor.node();
-        let level = levels.last_mut();
-        let scope = level.as_ref().map_or(top, |level| level.scope);
-        // What the top binds is for whoever is around it.
-        if let Some(level) = level {
-            if !level.has_members {
-                let bound = grammar.binds(node).into_iter();
-                bound.for_each(|it| tell(it.if_there(level.may_not_be), scope));
+
+    /// What the File calls this Function, if it has a name.
+    pub(super) fn name(&self, function: Node) -> Option<&'a str> {
+        self.named.get(&function.id()).copied().flatten()
+    }
+
+    /// Whether what comes behind this node may not be there.
+    fn after(&self, node: Node, may_not_be: bool) -> bool {
+        let is_held = || {
+            let written = self.source.get(node.byte_range());
+            written.is_some_and(|it| self.held.contains(it))
+        };
+        match self.grammar.is_condition(node, self.source) {
+            Some(true) => may_not_be || !is_held(),
+            Some(false) => false,
+            None => may_not_be,
+        }
+    }
+
+    pub(super) fn made<'t>(&self, statement: Node<'t>) -> Made<'t> {
+        self.grammar.made(statement, self.source)
+    }
+
+    pub(super) fn is_seen_outside(&self, statement: Node) -> Seen {
+        self.grammar.is_seen_outside(statement, self.source)
+    }
+
+    /// Tells of each statement in the body of a module, and whether what it declares may not be
+    /// there.
+    pub(super) fn each_statement<'t>(&self, body: Node<'t>, mut tell: impl FnMut(Node<'t>, bool)) {
+        let mut may_not_be = false;
+        for statement in parts(body) {
+            tell(statement, may_not_be);
+            may_not_be = self.after(statement, may_not_be);
+        }
+    }
+
+    /// Tells of all that is bound in this node and of the scope that it is bound in. A Function is
+    /// only entered if that is one to enter, but its own name is always told.
+    fn walk<'t>(
+        &self,
+        top: Node<'t>,
+        is_entered: impl Fn(Node) -> bool,
+        mut tell: impl FnMut(Binding<'t>, Node<'t>),
+    ) {
+        struct Level<'t> {
+            scope: Node<'t>,
+            has_members: bool,
+            may_not_be: bool,
+        }
+        let mut cursor = top.walk();
+        let mut levels: Vec<Level> = vec![];
+        loop {
+            let node = cursor.node();
+            let level = levels.last_mut();
+            let scope = level.as_ref().map_or(top, |level| level.scope);
+            // What the top binds is for whoever is around it.
+            if let Some(level) = level {
+                if !level.has_members {
+                    let bound = self.grammar.binds(node).into_iter();
+                    bound.for_each(|it| tell(it.if_there(level.may_not_be), scope));
+                }
+                level.may_not_be = self.after(node, level.may_not_be);
             }
-            level.may_not_be = after(grammar, source, node, level.may_not_be);
-        }
-        if is_entered(node) {
-            let scope = match grammar.is_scope(node) {
-                true => node,
-                false => scope,
-            };
-            grammar
-                .binds_inside(node)
-                .into_iter()
-                .for_each(|it| tell(it, scope));
-            if cursor.goto_first_child() {
-                levels.push(Level {
-                    scope,
-                    has_members: grammar.has_members(node),
-                    may_not_be: false,
-                });
-                continue;
+            if is_entered(node) {
+                let scope = match self.grammar.is_scope(node) {
+                    true => node,
+                    false => scope,
+                };
+                self.grammar
+                    .binds_inside(node)
+                    .into_iter()
+                    .for_each(|it| tell(it, scope));
+                if cursor.goto_first_child() {
+                    levels.push(Level {
+                        scope,
+                        has_members: self.grammar.has_members(node),
+                        may_not_be: false,
+                    });
+                    continue;
+                }
             }
-        }
-        if levels.is_empty() {
-            return;
-        }
-        while !cursor.goto_next_sibling() {
-            levels.pop();
-            if levels.is_empty() || !cursor.goto_parent() {
+            if levels.is_empty() {
                 return;
+            }
+            while !cursor.goto_next_sibling() {
+                levels.pop();
+                if levels.is_empty() || !cursor.goto_parent() {
+                    return;
+                }
             }
         }
     }
