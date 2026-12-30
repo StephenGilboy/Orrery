@@ -55,4 +55,4 @@ That is 26.0% in TypeScript, where the rough count had 25.5%, and 50.7% in Rust,
 
 **Amended by D-203** (2026-12-29): the second blue is `#5B93E8`, and what the card says of several calls.
 
-**Amended by D-217** (2026-12-30): where the row `Called by` stands and what a press in it opens (D-218), and the words for a Function that Claude names (D-217).
+**Amended by D-217 and D-218** (2026-12-30): where the row `Called by` stands and what a press in it opens (D-218), and the words for a Function that Claude names (D-217).
