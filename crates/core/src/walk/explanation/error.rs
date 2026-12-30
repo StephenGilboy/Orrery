@@ -23,6 +23,12 @@ pub enum ExplanationError {
         /// How many there are.
         inputs: usize,
     },
+    /// Its route has at most [`FunctionExplanation::LONGEST_ROUTE`] Functions.
+    #[error("its route has {functions} Functions, and {max} is the most", max = FunctionExplanation::LONGEST_ROUTE)]
+    RouteTooLong {
+        /// How many it has.
+        functions: usize,
+    },
     /// What it says of a step has its place there. This is the first that hasn't.
     #[error("step {number}: {why}")]
     Step {
@@ -39,6 +45,21 @@ pub enum ExplanationError {
         /// What is wrong.
         why: EntryError,
     },
+    /// Each Function of the route can lead to the next. This is the first that can't.
+    #[error("place {place} of the route: {why}")]
+    Route {
+        /// Where it stands in the route, counted from 1. The explained Function has the place
+        /// behind the last.
+        place: usize,
+        /// What is wrong.
+        why: RouteError,
+    },
+    /// A stored one is about something that can be a Function.
+    #[error("what it is about can't be a Function")]
+    NotAFunction,
+    /// Every explanation was generated, and its JSON has to say so.
+    #[error("it does not say that it was generated")]
+    NotGenerated,
 }
 
 /// What is wrong with what an explanation says of one step or input.
@@ -73,6 +94,39 @@ pub enum EntryError {
     /// Only a step whose value has a name in the code has `holds`.
     #[error("it has `holds`, and its value has no name")]
     NothingNamed,
+    /// `calls` has a path and a name that a Function can have.
+    #[error("what `calls` names can't be a Function")]
+    NotAFunction,
+    /// Only a step that calls something has `calls`.
+    #[error("it has `calls`, and it calls nothing")]
+    CallsNothing,
+    /// `calls` is only for a call of which Orrery doesn't know where it leads.
+    #[error("it has `calls`, and Orrery knows what it calls")]
+    CallIsKnown,
+    /// The version has the Function that `calls` names.
+    #[error("the Function that `calls` names is not there")]
+    NoSuchFunction,
+}
+
+/// What is wrong with a Function in the route of an explanation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum RouteError {
+    /// It has a path and a name that a Function can have.
+    #[error("it can't be a Function")]
+    NotAFunction,
+    /// The route leads to the explained Function and doesn't go through it.
+    #[error("it is the explained Function")]
+    IsExplained,
+    /// The route goes through each Function once.
+    #[error("it is in the route already")]
+    Twice,
+    /// The version has it.
+    #[error("there is no such Function")]
+    NoSuchFunction,
+    /// The name of each but the first, and of the explained one, stands in the text of one before
+    /// it.
+    #[error("no Function before it in the route has its name in its text")]
+    NotNamed,
 }
 
 /// One of the texts of an explanation.

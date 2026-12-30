@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use super::{EntryError, InputExplanation, StepExplanation};
 use crate::inside::{
-    CodeText, Compared, ComparedInside, ComparedStep, InnerNumber, Input, InputNumber, Leaves,
-    Sides, StepInCommit, each_step,
+    Called, CodeText, Compared, ComparedInside, ComparedStep, InnerNumber, Input, InputNumber,
+    Leaves, Sides, StepInCommit, each_step,
 };
 use crate::model::{FunctionId, Side};
 
@@ -46,12 +46,14 @@ impl<'a> Explained<'a> {
     }
 }
 
-/// What has to be given as the name of a step or an input: its first 100 characters, or all of
-/// it if there are no more.
+/// What has to be given as the name of a step or an input: its first 100 characters without white
+/// space at their end, or all of it if there are no more.
 pub fn name_to_repeat(name: &CodeText) -> &str {
     let name = name.as_str();
-    let end = name.char_indices().nth(REPEATED).map(|(at, _)| at);
-    &name[..end.unwrap_or(name.len())]
+    match name.char_indices().nth(REPEATED) {
+        Some((end, _)) => name[..end].trim_end(),
+        None => name,
+    }
 }
 
 /// The steps and inputs of the version that is explained, by their numbers.
@@ -77,7 +79,8 @@ impl<'a> Version<'a> {
         }
     }
 
-    /// Whether all that is said of this step has its place there.
+    /// Whether all that is said of this step has its place there. It doesn't ask for the Function
+    /// that is called.
     pub fn step(&self, said: &StepExplanation) -> Result<(), EntryError> {
         let step = self.steps.get(&said.number());
         let (step, own) = step.ok_or(EntryError::NoSuchNumber)?;
@@ -91,7 +94,20 @@ impl<'a> Version<'a> {
         if said.holds().is_some() && own.bound_to.is_none() {
             return Err(EntryError::NothingNamed);
         }
+        if said.calls().is_some() && own.calls.is_empty() {
+            return Err(EntryError::CallsNothing);
+        }
         Ok(())
+    }
+
+    /// Whether Orrery knows itself which code this step calls.
+    pub fn knows_call_of(&self, number: InnerNumber) -> bool {
+        let step = self.steps.get(&number);
+        let called = step.and_then(|(_, own)| own.called.as_ref());
+        match called {
+            Some(Called::InFunction | Called::InFile(_)) => true,
+            Some(Called::Imported | Called::NotKnown) | None => false,
+        }
     }
 
     /// The same for an input.

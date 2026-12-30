@@ -11,4 +11,4 @@ CORE-0022 settled how an explanation of a Function is looked at (D-201). Six thi
 - **`Functions::has`** asks the Snapshot of the explained side, and opens nothing. **`text`** is what `function_source` has, without the doc comment.
 - **Orrery's answer goes before Claude's** at a step where `called` is `InFunction` or `InFile`. A stored explanation can have one there, if a later Orrery knows more.
 - **Claude can name a Function at a decision, a loop or a list call.** D-186 has words only for a cube, so APP-0036 decides what is shown there.
-- **The words of the tool** (MCP-0009) should say that a route has to be left out if one of its Functions is called by another name than its own, as `Page.constructor` is.
+- **The words of the tool** (MCP-0009) should say that a route has to be left out if one of its Functions is called by another name than its own, as `Page.constructor` is, or without a name, as `from` is by `.into()` in Rust.
