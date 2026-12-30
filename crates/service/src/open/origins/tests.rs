@@ -102,6 +102,11 @@ fn in_a_renamed_file_the_old_function_has_the_old_path() {
     let (_repository, opened) = open(&[("old.rs", &old)], &[("new.rs", &new)]);
     let expected = ["function:new.rs//publishing <- old.rs//publish_page Moved"];
     assert_eq!(shown(&opened.origins), expected);
+
+    // One that can't be read is told by its path in the head, as in the diff.
+    let (_, unread) = anew(&opened, |id| Err(RepoError::MissingObject(id.to_string())));
+    let paths: Vec<_> = unread.iter().map(|it| it.path.as_str()).collect();
+    assert_eq!(paths, ["new.rs"]);
 }
 
 #[test]

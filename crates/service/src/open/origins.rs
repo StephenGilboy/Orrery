@@ -1,12 +1,12 @@
 //! Where the new Functions of a Pull request came from (D-183, D-192, D-206).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use core_rules::change::origins::{FileSide, comes_from};
+use core_rules::change::origins::{FileSide, Origin, comes_from};
 use core_rules::map::BlockId;
-use core_rules::model::{BlobId, FunctionEdit, FunctionId, RepoPath, Snapshot};
-use core_rules::steps::{ChangedFile, Steps};
+use core_rules::model::{BlobId, FileChange, FunctionEdit, FunctionId, RepoPath, Snapshot};
+use core_rules::steps::Steps;
 use git::repo::{Blob, RepoError};
 
 pub use core_rules::change::origins::OriginKind;
@@ -56,13 +56,84 @@ pub(super) struct Unread {
 }
 
 /// Works them out for each changed File with a new Function that has a Function in the base. Only
-/// these are read, each blob once, and one File after the other. One that is too large has none.
+/// these are read, one after the other. One that is too large has none.
 pub(super) fn origins(
     base: &Snapshot,
     head: &Snapshot,
     steps: &Steps,
     read: impl Fn(&BlobId) -> Result<Blob, RepoError>,
 ) -> (Origins, Vec<Unread>) {
-    let _ = (base, head, steps, read);
-    (Origins::default(), vec![])
+    let mut origins = Origins::default();
+    let mut unread = vec![];
+    for file in steps.as_slice().iter().flat_map(|step| step.files()) {
+        let change = file.change();
+        let mut functions = file.functions().changes().iter();
+        let has_new = functions.any(|function| function.edit() == FunctionEdit::Added);
+        let Some(old_path) = change.base_path().filter(|_| has_new) else {
+            continue;
+        };
+        if base.functions_in(old_path).is_empty() {
+            continue;
+        }
+        let sides = [(base, old_path), (head, change.path())];
+        match of_file(change, sides, &read) {
+            Ok(found) => origins.0.extend(found),
+            Err(reason) => unread.push(Unread {
+                path: change.path().clone(),
+                reason,
+            }),
+        }
+    }
+    (origins, unread)
+}
+
+/// Those of one File, which has these paths in the base and in the head.
+fn of_file(
+    change: &FileChange,
+    sides: [(&Snapshot, &RepoPath); 2],
+    read: impl Fn(&BlobId) -> Result<Blob, RepoError>,
+) -> Result<Vec<(BlockId, CameFrom)>, String> {
+    let mut texts = [vec![], vec![]];
+    for (text, (snapshot, path)) in texts.iter_mut().zip(sides) {
+        let Some(file) = snapshot.file(path) else {
+            return Ok(vec![]);
+        };
+        match read(file.blob()).map_err(|error| error.to_string())? {
+            Blob::Bytes(bytes) => *text = bytes,
+            Blob::TooLarge(_) => return Ok(vec![]),
+        }
+    }
+    let [(base, old_path), (head, path)] = sides;
+    let [old_text, text] = &texts;
+    let old = FileSide {
+        functions: base.functions_in(old_path),
+        text: old_text,
+    };
+    let new = FileSide {
+        functions: head.functions_in(path),
+        text,
+    };
+    let found = comes_from(change, old, new).map_err(|error| error.to_string())?;
+
+    // Each name is held once, since a File made for it can have very many that came from one.
+    let mut known = BTreeMap::new();
+    let origins = found.into_iter().map(|origin| {
+        let Origin {
+            function,
+            from,
+            kind,
+        } = origin;
+        let from = known.entry(from).or_insert_with_key(|name| {
+            Arc::new(FunctionId {
+                path: old_path.clone(),
+                name: name.clone(),
+            })
+        });
+        let from = CameFrom {
+            function: Arc::clone(from),
+            kind,
+        };
+        (BlockId::function(path, &function), from)
+    });
+    Ok(origins.collect())
 }
