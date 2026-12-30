@@ -210,11 +210,9 @@ impl<'a> Brought<'a> {
             }
             Entry::Occupied(mut place) => {
                 let found = place.get_mut();
-                if !found.is_last {
-                    if found.means != means {
-                        found.means = OfModule::Other;
-                    }
-                    found.is_last = is_last;
+                if !found.is_last && found.means != means {
+                    // Whatever else comes, it stays that.
+                    found.means = OfModule::Other;
                 }
             }
         }

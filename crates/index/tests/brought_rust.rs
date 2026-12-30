@@ -768,6 +768,16 @@ mod macros {
         ] {
             check_change(file, "a::f", without, IMPORTED);
         }
+        // Two modules further up it still counts, and what isn't a Function isn't known.
+        for (has, without, with) in [
+            ("fn get() {}", GET, IMPORTED),
+            ("struct get(u8);", NOT_KNOWN, NOT_KNOWN),
+        ] {
+            let file = format!(
+                "{has} mod c {{ use super::*; mod b {{ /*make!();*/ use super::*; mod a {{ use super::*; fn f() {{ get(); }} }} }} }}"
+            );
+            check_change(&file, "c::b::a::f", without, with);
+        }
         // This one doesn't go through the module with the macro.
         check_change(
             "/*make!();*/ mod helpers { pub fn get() {} } mod a { use super::helpers::*; fn f() { get(); } }",
@@ -809,6 +819,7 @@ mod macros {
                 GET,
             ),
             ("proptest! { fn a() { fn get() {} } }", GET),
+            ("proptest! { fn a() -> get { b() } }", GET),
             ("proptest! {}", GET),
             ("proptest! { fn get(b in 0..3) {} }", NOT_KNOWN),
             (
@@ -915,6 +926,16 @@ mod conditions {
         check_change(file, "S::f", NOT_KNOWN, GET);
         let file = "#[cfg(test)] fn get() {}\n/*#[cfg(test)]*/ impl S { fn f() { get(); } }";
         check_change(file, "S::f", NOT_KNOWN, GET);
+    }
+
+    #[test]
+    fn all_conditions_before_something_have_to_be_met() {
+        for conditions in ["#[cfg(unix)] #[cfg(test)]", "#[cfg(test)] #[cfg(unix)]"] {
+            let file = format!(
+                "{conditions} fn get() {{}}\n#[cfg(test)] /*#[cfg(unix)]*/ fn f() {{ get(); }}"
+            );
+            check_change(&file, "f", NOT_KNOWN, GET);
+        }
     }
 
     /// Such as a macro, which may do something else each time.

@@ -750,7 +750,7 @@ fn functions_given_to(called: Node<'_>) -> Vec<Node<'_>> {
         let mut cursor = given.walk();
         let mut is_next = false;
         for token in given.children(&mut cursor).filter(|it| !is_comment(*it)) {
-            names.extend((is_next && token.kind() == "identifier").then_some(token));
+            names.extend(is_next.then_some(token));
             is_next = token.kind() == "fn";
         }
     }
@@ -811,10 +811,9 @@ fn leads_to<'t>(path: &[Node<'t>]) -> Glob<'t> {
     };
     match path {
         [only] if only.kind() == "super" => Glob::Around,
-        [name] if name.kind() == "identifier" => Glob::Within(*name),
-        [first, name] if first.kind() == "super" && name.kind() == "identifier" => {
-            Glob::Beside(*name)
-        }
+        // No module has a name such as `crate`, so that leads elsewhere.
+        [name] => Glob::Within(*name),
+        [first, name] if first.kind() == "super" => Glob::Beside(*name),
         _ => Glob::Elsewhere,
     }
 }
