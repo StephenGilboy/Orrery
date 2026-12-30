@@ -61,7 +61,8 @@ def git(*args, codes=(0,)):
 
 
 def lines(*args):
-    return git(*args)[0].decode(errors="surrogateescape").splitlines()
+    # Not by splitlines, which also cuts at characters that a commit can have in its subject.
+    return git(*args)[0].decode(errors="surrogateescape").split("\n")[:-1]
 
 
 def github(path):
@@ -92,8 +93,11 @@ def changed(before, after):
 
 
 def changed_texts(before, after):
-    """The same with both texts, where a rule reads them."""
-    return {path: (text(before, path), text(after, path)) if path.endswith(".md") else (None, None) for path in changed(before, after)}
+    """The same with both texts, where a rule reads them: those of plain files, and None for a link or anything else."""
+    def plain(tree, path):
+        return text(tree, path) if path.endswith(".md") and files(tree).get(path, " ")[0] == "100644" else None
+
+    return {path: (plain(before, path), plain(after, path)) for path in changed(before, after)}
 
 
 def is_ancestor(older, newer):
@@ -102,11 +106,11 @@ def is_ancestor(older, newer):
 
 def own_differences(main):
     """Which of the files that decide are not as they are on main, or not there at all."""
-    ours = {path for path in (HERE / "lib").rglob("*") if path.is_file() and "__pycache__" not in path.parts}
+    ours = {path for path in (HERE / "lib").rglob("*") if (path.is_file() or path.is_symlink()) and "__pycache__" not in path.parts}
     ours |= {HERE / name for name in ("review-and-merge.py", "changed-scope.py", "build-merge-message.py")}
     here = {f"{SCRIPTS}/{path.relative_to(HERE)}": path for path in ours}
     there = {path for path in files(main) if path.startswith(f"{SCRIPTS}/lib/")}
-    return sorted(path for path in {*here, *there} if path not in here or here[path].read_bytes() != text(main, path))
+    return sorted(path for path in {*here, *there} if path not in here or path not in files(main) or here[path].read_bytes() != text(main, path))
 
 
 def story_path(tree, story_id):
@@ -248,8 +252,7 @@ def judge(number, folder):
     # An owner path is one whatever the story says.
     found, owners = scope(paths, stories or [b""], base, head, story_id, folder)
     problems += merge_rules.scope_problems(found if stories else [], merge_rules.accepted_files(review))
-    if len(stories) == 2:
-        notes += [f"only the story of the approved plan names it: {line.split(': ')[1]}" for line in found[0] if line not in found[1]]
+    notes += merge_rules.scope_notes(found[0] if on_main else None, None if frozen is None else found[-1])
 
     if review is None or review.word != "APPROVE":
         problems.append("review: the notes hold no code review that ends in an APPROVE")
@@ -264,9 +267,9 @@ def judge(number, folder):
     return problems + refused, owners, notes, built
 
 
-def shown(said):
-    """Text with nothing in it that a terminal acts on."""
-    return "\n".join(line if line.isprintable() else ascii(line) for line in said.split("\n"))
+def shown(line):
+    """One line, with nothing in it that a terminal acts on."""
+    return line if line.isprintable() else ascii(line)
 
 
 def main():
@@ -288,7 +291,7 @@ def main():
     for line in [*(f"note: {line}" for line in notes), *problems, *owners]:
         print(shown(line))
     if built:
-        print(shown(f"--- The squash message\n{built[0]}\n{built[1]}---"))
+        print(*map(shown, f"--- The squash message\n{built[0]}\n{built[1]}---".split("\n")), sep="\n")
     if problems:
         print(f"REFUSED: {len(problems)} problem{'s' * (len(problems) > 1)}")
     elif owners:

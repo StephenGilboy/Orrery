@@ -20,6 +20,7 @@ RECORD = re.compile(
 # The sections of a story's notes that may change after its review.
 OPEN = ("How it's tested", "Follow-ups", "What slowed me down", "Looking back", "Handoff", "Code review")
 MORE = " in more than the sections that may still change"
+OUTSIDE = "outside: {}: outside the story's paths"
 ACCEPTED_ITEM = re.compile(r"[-*] `([^`]+)`: \S.*")
 
 
@@ -28,7 +29,8 @@ class Commit:
     """A commit that came after the one a review names."""
     id: str
     parents: int
-    # What it changed: the text before and after, by path. Of a merge, what differs from the one git makes by itself.
+    # What it changed: the text before and after, by path, and None for one that is no plain file then. Of a merge,
+    # what differs from the one git makes by itself.
     changed: dict = field(default_factory=dict)
     # Of a merge: whether the second parent is a commit of main, and the files that git could not merge.
     of_main: bool = False
@@ -98,8 +100,19 @@ def scope_problems(versions, accepted):
     # Judged by a story that can't be read, the list says nothing on the files.
     if broken := [line for lines in versions for line in lines if line.startswith("story: ")]:
         return broken
-    let_in = {f"outside: {path}: outside the story's paths" for path in accepted}
+    let_in = {OUTSIDE.format(path) for path in accepted}
     return [line for line in versions[0] if all(line in lines for lines in versions[1:]) and line not in let_in]
+
+
+def scope_notes(on_main, frozen):
+    """What a reader has to know when the story that the branch froze lets a file in. Each is a list like above, or None."""
+    if frozen is None:
+        return []
+    if on_main is None:
+        return ["main has no such story, so the one of the approved plan decides alone, and nobody reviewed that text itself"]
+    start, end = OUTSIDE.split("{}")
+    alone = [line for line in on_main if line not in frozen and line.startswith(start) and line.endswith(end)]
+    return [f"only the story of the approved plan names it: {line[len(start):-len(end)]}" for line in alone]
 
 
 def after_review(commits, notes):
@@ -131,31 +144,39 @@ def same_but_table(before, after):
 
 def is_record(path, before, after, notes=None):
     """Whether this change decides nothing: it writes down what is known already."""
+    if after is None:
+        return False
     if RECORD.fullmatch(path):
         return True
-    if path not in (STATE, notes) or before is None or after is None:
-        return False
-    try:
-        old, new = (verdicts.sections(front_matter.text_of(text)) for text in (before, after))
-    except (front_matter.Unreadable, verdicts.Unreadable):
+    if path not in (STATE, notes) or before is None:
         return False
     free = ("State",) if path == STATE else OPEN
-    if any(old.get(name) != new.get(name) for name in {*old, *new} if name not in free):
+    try:
+        (held, old), (holds, new) = (as_written(front_matter.text_of(text), free) for text in (before, after))
+    except (front_matter.Unreadable, verdicts.Unreadable):
         return False
-    if path == STATE:
-        return True
-    old, new = (rounds(found.get("Code review", ())) for found in (old, new))
-    return new[: len(old)] == old
+    return holds == held and new[: len(old)] == old
 
 
-def rounds(lines):
-    """The code reviews of some notes, each with all that is written below it. The first is what stands before them."""
-    found = [[]]
-    for line in lines:
-        if line.level == 3:
-            found.append([])
-        found[-1].append(line)
-    for each in found:
-        while each and not each[-1].text.strip():
-            each.pop()
-    return found
+def as_written(text, free):
+    """All that stands outside the free sections, and the code reviews one by one, with comments and headings.
+
+    Of the reviews, the first is what stands before them. Empty lines at the end of a part don't count.
+    """
+    # It refuses a name that is used twice.
+    verdicts.sections(text)
+    # A heading in a comment or a code block is none.
+    marks = [line for line in verdicts.lines_of(text) if line.level in (1, 2, 3)]
+    held, reviews, name, start = [], [], None, 0
+    lines = text.split("\n")
+    for mark in [*marks, None]:
+        part = "\n".join(lines[start : mark.number - 1 if mark else None]).rstrip()
+        if name == "Code review" and name in free:
+            reviews.append(part)
+        elif name not in free:
+            held.append(part)
+        if mark:
+            start = mark.number - 1
+            if mark.level < 3:
+                name = mark.title if mark.level == 2 else None
+    return held, reviews

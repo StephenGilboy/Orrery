@@ -42,6 +42,8 @@ class Line:
     quoted: bool = False
     # The number of # when it is a heading, and 0 when it is none.
     level: int = 0
+    # Where it stands in the file, from 1.
+    number: int = field(default=0, compare=False)
 
     @property
     def title(self):
@@ -77,7 +79,7 @@ def lines_of(text):
             # What looks like its start could be the end of one that began behind a list mark.
             if margin and (STRAY.match(line) or HEADED.match(line)):
                 raise Unreadable(f"line {number}: a verdict in an indented code block, which may not be one")
-            lines.append(Line(line, quoted=True))
+            lines.append(Line(line, quoted=True, number=number))
             if re.fullmatch(rf" {{0,3}}{fence[0]}{{{len(fence)},}}[ \t]*", line):
                 fence = None
         elif comment or line.startswith("<!--"):
@@ -87,12 +89,12 @@ def lines_of(text):
             comment = not end
         elif opened := FENCE.fullmatch(line):
             fence, margin = opened[2] or opened[3], len(opened[1])
-            lines.append(Line(line, quoted=True))
+            lines.append(Line(line, quoted=True, number=number))
         elif HTML.match(line):
             raise Unreadable(f"line {number}: HTML other than a comment at the start of a line")
         else:
             heading = HEADING.fullmatch(line)
-            lines.append(Line(line, level=len(heading[1]) if heading else 0))
+            lines.append(Line(line, level=len(heading[1]) if heading else 0, number=number))
     if fence or comment:
         raise Unreadable(f"a {'code block' if fence else 'comment'} is never closed")
     return lines

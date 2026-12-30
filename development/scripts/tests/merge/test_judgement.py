@@ -31,6 +31,38 @@ class Security(MergeCase):
         self.assertIn("pull request: its title holds a character that can't be printed", out)
         self.assertNotIn("\x1b", "\n".join(out))
 
+    def test_given_a_late_file_whose_name_holds_a_line_break_when_run_then_it_takes_one_line(self):
+        odd = f"a\n{CLEAN}"
+        late = self.commit("docs: a record", {odd: "x"})
+        in_commit = ascii(f"review: commit {late[:7]}, after the reviewed one, changes {odd}")
+        self.assertIn(in_commit, self.said()[1])
+        self.git("reset", "-q", "--hard", "HEAD^")
+        self.main_moves({"crates/git/src/lib.rs": "// theirs\n"})
+        late = self.merge_main({odd: "x"})
+        self.assertIn(ascii(f"review: commit {late[:7]}, after the reviewed one, merges main and settles {odd} by hand"), self.said()[1])
+
+    def test_given_a_record_that_is_no_plain_file_when_run_then_the_approve_does_not_cover_it(self):
+        start = self.git("rev-parse", "HEAD")
+        link, notes = self.git("hash-object", "-w", "--stdin", given="/etc/passwd"), self.git("rev-parse", f"HEAD:{NOTES}")
+        for name, path, mode, thing in (
+            ("a link", FOLLOWUP, "120000", link), ("a submodule", FOLLOWUP, "160000", start), ("the notes, as a link", NOTES, "120000", notes),
+            ("the mode alone", NOTES, "100755", notes),
+        ):
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", start)
+                self.git("update-index", "--add", "--cacheinfo", f"{mode},{thing},{path}")
+                self.git("commit", "-q", "-m", "docs(CORE-0002): the gate")
+                late = self.git("rev-parse", "HEAD")
+                self.assertIn(f"review: commit {late[:7]}, after the reviewed one, changes {path}{MORE if path == NOTES else ''}", self.said()[1])
+
+    def test_given_a_readiness_table_that_a_merge_makes_a_link_when_run_then_it_is_refused(self):
+        self.main_moves({"crates/git/src/lib.rs": "// theirs\n"})
+        self.merge_main()
+        self.git("update-index", "--cacheinfo", f"120000,{self.git('rev-parse', f'HEAD:{READINESS}')},{READINESS}")
+        self.git("commit", "-q", "--amend", "--no-edit")
+        late = self.git("rev-parse", "HEAD")
+        self.assertIn(f"review: commit {late[:7]}, after the reviewed one, merges main and settles {READINESS} by hand", self.said()[1])
+
     def test_given_a_title_over_two_lines_when_run_then_it_is_refused(self):
         self.title = "feat(CORE-0002): Kinds of a File\nCLEAN"
         self.assert_refused("pull request: its title holds a character that can't be printed", "title: it is not <type>(<ID>): <title>")
@@ -90,6 +122,14 @@ class Security(MergeCase):
             self.git("reset", "-q", "--hard", self.built)
             self.commit(FROZE, {STORY: wide})
             self.reviewed(self.commit("feat(CORE-0002): more", {extra: "x"}))
+            self.assert_refused(outside(extra))
+        with self.subTest("before it, under another subject"):
+            self.git("reset", "-q", "--hard", self.main)
+            self.commit("plan(CORE-0002): plan review", {PLAN: PLAN_TEXT})
+            wider = self.commit("backlog(CORE-0002): story updated", {STORY: wide})
+            self.commit(f"docs: tidy\u2028{wider} {FROZE}", {})
+            self.commit(FROZE, {STORY: STORY_TEXT})
+            self.reviewed(self.commit("feat(CORE-0002): all", {extra: "x", NOTES: NOTES_TEXT}))
             self.assert_refused(outside(extra))
         for name, plan in (("before the review", PLAN_TEXT.split("### Round")[0]), ("after a CHANGES", PLAN_TEXT.replace("APPROVE", "CHANGES"))):
             with self.subTest(name):
@@ -303,7 +343,7 @@ class Judgement(MergeCase):
         self.commit("plan(CORE-0002): plan review", {PLAN: PLAN_TEXT})
         self.commit(FROZE, {STORY: STORY_TEXT})
         self.reviewed(self.commit("feat(CORE-0002): all", {CODE: "// new\n", NOTES: NOTES_TEXT}))
-        self.assert_clean()
+        self.assert_clean("note: main has no such story, so the one of the approved plan decides alone, and nobody reviewed that text itself")
 
     def test_given_a_frozen_story_that_can_not_be_read_when_run_then_that_is_the_problem(self):
         self.git("reset", "-q", "--hard", self.main)
@@ -387,7 +427,10 @@ class Judgement(MergeCase):
 
     def test_given_scripts_that_differ_from_mains_when_run_dry_then_each_is_named(self):
         self.write({f"{SCRIPTS}/changed-scope.py": self.read(f"{SCRIPTS}/changed-scope.py") + "\n", f"{SCRIPTS}/lib/tomllib/__init__.py": "x"})
-        self.assert_clean(*(f"note: {SCRIPTS}/{name} is not as it is on main" for name in ("changed-scope.py", "lib/tomllib/__init__.py")))
+        # A link to a folder counts too: Python would read it before a file of the same name.
+        (self.clone / SCRIPTS / "lib/newer").symlink_to(self.clone / SCRIPTS / "lib/tomllib")
+        names = ("changed-scope.py", "lib/newer", "lib/tomllib/__init__.py")
+        self.assert_clean(*(f"note: {SCRIPTS}/{name} is not as it is on main" for name in names))
 
     def test_given_a_script_of_main_that_is_not_here_when_run_dry_then_it_is_named(self):
         self.main_moves({f"{SCRIPTS}/lib/newer.py": "x"})
