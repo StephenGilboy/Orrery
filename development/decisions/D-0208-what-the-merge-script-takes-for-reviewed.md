@@ -5,7 +5,7 @@
 **A file that nobody foresaw** passes if the last code review of the pull request, an APPROVE, names it under `#### Accepted outside the paths`, as ``- `path/of/file`: reason``. An item is one whole file. An owner path waits for Stephen all the same.
 
 **What may follow an APPROVE.** On the head's way of first parents, only two kinds of commits:
-- One that changes records alone: follow-ups, lessons, `development/learning/asks.md`, the State section of `orchestrator.md`, and in the story's notes "How it's tested", "Follow-ups", "What slowed me down", "Looking back", "Handoff" and "Code review". A review that is there stays word for word, with its lists. Only a whole new round may follow it. Whatever stands outside those sections is compared as it is written, with comments and headings, and the file is still there as a plain one: no link, no submodule, no program.
+- One that changes records alone: follow-ups, lessons, `development/learning/asks.md`, the State section of `orchestrator.md`, and in the story's notes "How it's tested", "Follow-ups", "What slowed me down", "Looking back", "Handoff" and "Code review". A review that is there stays word for word, with its lists. Only a whole new round may follow it. Whatever stands outside those sections is compared as it is written, with comments and headings, and the file is still there as a plain one: no link, no submodule, no program. What only a reader would take for a heading of level 1 or 2, such as an underlined line, is refused.
 - A merge of a commit of `main` whose files are what git makes of the two by itself. Only the table in `readiness.md` may differ, since the gate refuses one that doesn't fit the stories.
 
 This changes the sentence of D-42 on what may follow an APPROVE.

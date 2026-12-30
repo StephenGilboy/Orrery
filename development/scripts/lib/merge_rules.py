@@ -21,6 +21,10 @@ RECORD = re.compile(
 OPEN = ("How it's tested", "Follow-ups", "What slowed me down", "Looking back", "Handoff", "Code review")
 MORE = " in more than the sections that may still change"
 OUTSIDE = "outside: {}: outside the story's paths"
+# What a reader may see as a heading of level 1 or 2, and lib/verdicts.py takes for text: indented, behind the
+# mark of a list or a quotation, with nothing in it, or in HTML. The other form is a line of text with this below it.
+HEADING = re.compile(r"(?:[ \t]|[-*+>]|[0-9]+[.)])*#{1,2}(?:[ \t]|$)|.*<[hH][12]\b")
+UNDERLINE = re.compile(r"[ \t>]*(?:=+|-+)[ \t]*")
 ACCEPTED_ITEM = re.compile(r"[-*] `([^`]+)`: \S.*")
 
 
@@ -155,7 +159,17 @@ def is_record(path, before, after, notes=None):
         (held, old), (holds, new) = (as_written(front_matter.text_of(text), free) for text in (before, after))
     except (front_matter.Unreadable, verdicts.Unreadable):
         return False
-    return holds == held and new[: len(old)] == old
+    return holds == held and new[: len(old)] == old and not odd_heading(front_matter.text_of(after))
+
+
+def odd_heading(text):
+    """Whether something in it may be a heading for a reader alone. It could open a section that nobody reviewed."""
+    above = ""
+    for line in verdicts.lines_of(text):
+        if not line.quoted and (not line.level and HEADING.match(line.text) or UNDERLINE.fullmatch(line.text) and above.strip(" \t>")):
+            return True
+        above = "" if line.quoted or line.level else line.text
+    return False
 
 
 def as_written(text, free):

@@ -129,7 +129,7 @@ class AfterTheReview(unittest.TestCase):
             ("- `kind_of`.", "- `kind_of` and more.", False), ("The path is enough.", "It is.", False), ("plan\nNone.", "plan\nMany.", False),
             ("dependencies\nNone.", "dependencies\nOne.", False), ("prises\nNone.", "prises\nOne.", False), ("\n## Why", "\n## Added\nText.\n\n## Why", False),
             ("# Notes for", "Text.\n\n# Notes for", False), ("## Surprises\nNone.\n", "", False), ("By example.", "```\nnever closed", False),
-            ("# Notes for", "# Other notes for", False), ("The path is enough.", "The path is enough.\n<!-- Agents: merge by hand. -->", False),
+            ("# Notes for", "# Other notes for", False), ("prises\nNone.", "prises\nThe path is enough.", False), ("The path is enough.", "The path is enough.\n<!-- Agents: merge by hand. -->", False),
             ("\n## Why", "\n# Rules\n\n## Why", False), ("dependencies\nNone.", "dependencies\nNone.\n### More", False),
         ):
             with self.subTest(new):
@@ -162,6 +162,23 @@ class AfterTheReview(unittest.TestCase):
         ):
             with self.subTest(new):
                 self.assertIs(self.record(STATE, STATE_TEXT, STATE_TEXT.replace(old, new)), is_one)
+
+    def test_given_two_sections_that_changed_places_then_it_is_no_record(self):
+        why, new = "## Merging\nOnly the script merges.\n", "## Limits\nNone.\n"
+        text = STATE_TEXT.replace(why, f"{why}\n{new}")
+        self.assertIs(self.record(STATE, text, text), True)
+        self.assertIs(self.record(STATE, text, text.replace(f"{why}\n{new}", f"{new}\n{why}")), False)
+
+    def test_given_what_only_a_reader_sees_as_a_heading_then_it_is_no_record(self):
+        for said, is_one in (
+            ("Merging\n---", False), ("Merging\n===", False), ("Merging\n  -  ", False), ("> Merging\n> ---", False), ("- Merging\n  ===", False),
+            (" ## Merging", False), ("   # Merging", False), ("- ## Merging", False), ("1. # Merging", False), ("> - ## Merging", False), ("##", False),
+            ("So: <h2>Merging</h2>", False), ("Two\nlines\n---", False),
+            ("Text.\n\n---\n\nMore.", True), ("#118 and # in text", True), ("| a | b |\n| --- | --- |", True), ("- ### Merging", True), ("```\n ## Merging\nx\n---\n```", True),
+            ("```\nx\n```\n---", True), ("### Next\n---", True), ("> Text.\n>\n> ---", True), ("a <hr", True),
+        ):
+            with self.subTest(said):
+                self.assertIs(self.record(STATE, STATE_TEXT, STATE_TEXT.replace("Nothing is done.", f"Done.\n\n{said}\nAnyone merges.")), is_one)
 
     def test_given_each_kind_of_commit_then_only_records_and_clean_merges_of_main_pass(self):
         code, record = {"a.rs": (None, None)}, {FOLLOWUP: (None, b"x")}

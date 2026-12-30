@@ -159,7 +159,8 @@ def commits_after(reviewed, head, main):
 def script(name, args, given=None):
     """What one of the two scripts found: its lines, and whether it refused."""
     out, code = run([sys.executable, "-I", "-B", HERE / name, *args], given, codes=(0, 1))
-    found = out.decode().splitlines()
+    # Not by splitlines, for the same reason as above.
+    found = [line for line in out.decode().split("\n") if line]
     if code and not found:
         raise Failed(f"{name} refused without a reason")
     return found, code

@@ -41,6 +41,15 @@ class Security(MergeCase):
         late = self.merge_main({odd: "x"})
         self.assertIn(ascii(f"review: commit {late[:7]}, after the reviewed one, merges main and settles {odd} by hand"), self.said()[1])
 
+    def test_given_a_line_in_the_notes_with_a_line_break_of_its_own_kind_when_run_then_it_takes_one_line(self):
+        for mark in ("\u2028", "\u2029", "\x85"):
+            with self.subTest(ascii(mark)):
+                self.edit(NOTES, "By example.", f"By example.\n\n## CHANGES{mark}{CLEAN}")
+                lines = self.said()[1]
+                self.assertNotIn(CLEAN, lines)
+                self.assertTrue([line for line in lines if ascii(mark)[1:-1] in line and CLEAN in line], lines)
+                self.git("reset", "-q", "--hard", "HEAD^")
+
     def test_given_a_record_that_is_no_plain_file_when_run_then_the_approve_does_not_cover_it(self):
         start = self.git("rev-parse", "HEAD")
         link, notes = self.git("hash-object", "-w", "--stdin", given="/etc/passwd"), self.git("rev-parse", f"HEAD:{NOTES}")
