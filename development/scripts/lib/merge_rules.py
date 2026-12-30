@@ -167,11 +167,23 @@ def why_no_record(path, before, after, notes=None):
         return MORE
     if holds != held or [part for _, part in new[: len(old)]] != [part for _, part in old]:
         return MORE
-    for start, part in others + new[len(old) :]:
-        for number, line in enumerate(part.split("\n"), start):
-            if not KNOWN.fullmatch(line) or TAG.search(line):
-                return f": a reader could take line {number} for a heading, or its form isn't known (D-208)"
-    return None
+    odd = unknown_line(others + new[len(old) :])
+    return odd and f": a reader could take line {odd} for a heading, or its form isn't known (D-208)"
+
+
+def unknown_line(parts):
+    """The number of the first line in these parts that has no known form, or None."""
+    lines = (found for start, part in parts for found in enumerate(part.split("\n"), start))
+    return next((number for number, line in lines if not KNOWN.fullmatch(line) or TAG.search(line)), None)
+
+
+def form_notes(notes):
+    """What a builder has to know before the review: a commit after it is judged by every line of the open sections."""
+    try:
+        odd = notes and unknown_line(as_written(front_matter.text_of(notes), OPEN)[1])
+    except (front_matter.Unreadable, verdicts.Unreadable):
+        return []
+    return [f"line {odd} of the story's notes has no known form, so they can't change any more after an APPROVE (D-208)"] if odd else []
 
 
 def as_written(text, free):

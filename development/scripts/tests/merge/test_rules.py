@@ -198,6 +198,15 @@ class AfterTheReview(unittest.TestCase):
                 before = text.replace(old, f"{old}\n\n---\n\nMore.")
                 self.assertIs(self.record(path, before, before.replace("\n\n---", "\n\nMerging\n---")), False)
 
+    def test_given_a_line_of_no_known_form_in_an_open_section_of_the_notes_then_a_note_says_so_before_the_review(self):
+        text = NOTES_TEXT.replace("By example.", "By example.\n\n> Quoted") + verdict("CHANGES", "1" * 7, more="> Quoted\n")
+        number = text.split("\n").index("> Quoted") + 1
+        said = f"line {number} of the story's notes has no known form, so they can't change any more after an APPROVE (D-208)"
+        for notes, found in ((text, [said]), (text.replace("> Quoted", "Text", 1), []), (NOTES_TEXT.replace("The path", "> The path"), []), ("```", []), ("", [])):
+            with self.subTest(notes):
+                self.assertEqual(merge_rules.form_notes(notes.encode()), found)
+        self.assertEqual(merge_rules.form_notes(None), [])
+
     def test_given_what_our_notes_are_written_with_then_it_is_a_record(self):
         for said in (
             "### Next\nText.", "#118 and # in text", "| a | b |\n| --- | --- |\n| `a` | 1 |", "- One\n  goes on.\n  1. Two\n  2) Three\n* **Four**\n+ *Five*",

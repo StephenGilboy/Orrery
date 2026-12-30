@@ -253,6 +253,7 @@ def judge(number, folder):
     # An owner path is one whatever the story says.
     found, owners = scope(paths, stories or [b""], base, head, story_id, folder)
     problems += merge_rules.scope_problems(found if stories else [], merge_rules.accepted_files(review))
+    notes += merge_rules.form_notes(text(head, notes_path))
     notes += merge_rules.scope_notes(found[0] if on_main else None, None if frozen is None else found[-1])
 
     if review is None or review.word != "APPROVE":

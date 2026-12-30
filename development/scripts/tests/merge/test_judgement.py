@@ -279,6 +279,18 @@ class Judgement(MergeCase):
         self.reviewed(self.built, number=2)
         self.assertIn("By example. The gate: OK.", self.assert_clean())
 
+    def test_given_notes_with_a_line_of_no_known_form_when_run_then_a_note_says_so_and_a_later_record_is_refused(self):
+        self.git("reset", "-q", "--hard", self.built)
+        built = self.edit(NOTES, "By example.", "By example.\n\n> Quoted")
+        number = self.read(NOTES).split("\n").index("> Quoted") + 1
+        note = f"note: line {number} of the story's notes has no known form, so they can't change any more after an APPROVE (D-208)"
+        self.assertEqual(self.said()[1][0], note)
+        late = self.reviewed(built)
+        self.assert_refused(
+            f"review: commit {late[:7]}, after the reviewed one, changes {NOTES}: a reader could take line {number} for a heading, or its form isn't known (D-208)",
+            notes=[note],
+        )
+
     def test_given_another_section_changed_after_the_approve_when_run_then_it_is_refused(self):
         late = self.edit(NOTES, "plan\nNone.", "plan\nMany.")
         self.assertTrue(self.assert_refused(f"review: commit {late[:7]}, after the reviewed one, changes {NOTES}{MORE}"))
