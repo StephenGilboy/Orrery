@@ -504,6 +504,24 @@ mod tests {
         });
     }
 
+    /// It can take longer than a frame, and its number says which ask an answer is to.
+    #[test]
+    fn what_is_said_is_made_again_beside_the_window_and_each_time_with_another_number() {
+        quiet("orrery-wire13", |mut wire, service, _, _| {
+            let function = BlockId::parse("function:crates/lending/src/loans.rs//fee").unwrap();
+            let old = service.inside(&function).unwrap().said;
+            let now = service.pull_request().unwrap();
+            let (tell, told) = channel();
+            // Whoever has the answer wakes the window.
+            wire.back.wake = Arc::new(move || tell.send(thread::current().id()).unwrap());
+            let first = wire.said(&function, &old, &now);
+            assert_ne!(wire.said(&function, &old, &now), first);
+            for _ in 0..2 {
+                assert_ne!(told.recv_timeout(LIMIT).unwrap(), thread::current().id());
+            }
+        });
+    }
+
     #[test]
     fn each_command_has_a_number_of_its_own() {
         quiet("orrery-wire11", |mut wire, _, id, _| {
