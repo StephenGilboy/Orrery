@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::function_steps::FunctionStepsAnswer;
 use super::wire;
 use crate::api::PullRequestState;
+use crate::api::commands::Explanation;
 use crate::api::queries::{self, AnnotationPlace, FileDiff, FunctionSource, Side, StepDiff};
 use crate::open;
 
@@ -32,6 +33,32 @@ pub enum Answer {
     FunctionSteps(FunctionStepsAnswer),
     /// To `set_narration` and `move_marker`, once it is done.
     Changed(ChangedAnswer),
+    /// To `explain_function`, once it is kept.
+    Explained(ExplainedAnswer),
+}
+
+/// How much there is now of what was said about the steps of a Function.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExplainedAnswer {
+    /// Of which Pull request.
+    pub pull_request: PullRequestId,
+    /// How many steps have a line.
+    pub steps: usize,
+    /// How many inputs have one.
+    pub inputs: usize,
+    /// How many Functions the route has.
+    pub route: usize,
+}
+
+impl From<Explanation> for ExplainedAnswer {
+    fn from(Explanation { pull_request, said }: Explanation) -> Self {
+        Self {
+            pull_request,
+            steps: said.steps().len(),
+            inputs: said.inputs().len(),
+            route: said.route().len(),
+        }
+    }
 }
 
 /// What a Pull request is, and how much changed.

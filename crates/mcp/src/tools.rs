@@ -606,6 +606,28 @@ const fn refused(reason: Reason) -> &'static str {
         | Reason::AnnotationPartNotOnce => {
             "An annotation of the narration is wrong, and nothing changed."
         }
+        Reason::TooManyExplanations => {
+            "200 functions of this pull request have an explanation already, and nothing changed."
+        }
+        // No tool sends an explanation yet, so none gets one of these (MCP-0009).
+        Reason::NoSteps
+        | Reason::ExplanationEmpty
+        | Reason::TooManySteps
+        | Reason::TooManyInputs
+        | Reason::RouteTooLong
+        | Reason::GivenTwice
+        | Reason::ExplanationWords
+        | Reason::UnknownNumber
+        | Reason::AnotherName
+        | Reason::NothingEnds
+        | Reason::NothingNamed
+        | Reason::CallsNothing
+        | Reason::CallIsKnown
+        | Reason::NamesNoFunction
+        | Reason::RouteThroughItself
+        | Reason::NotNamedBefore => {
+            "Something in the explanation of the function is wrong, and nothing changed."
+        }
         Reason::LineTooLong => "This is more than Orrery takes in one message. Nothing changed.",
         Reason::NotKept => {
             "Orrery can't store this, and nothing changed. The reason is in the log of this server."

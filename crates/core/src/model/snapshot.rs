@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::ids::refuse_path_twice;
-use super::{CommitId, FileEntry, Function, ModelError, Packages, Problem, RepoPath};
+use super::{CommitId, FileEntry, Function, FunctionId, ModelError, Packages, Problem, RepoPath};
 
 /// Everything the app knows about one Commit.
 ///
@@ -94,6 +94,12 @@ impl Snapshot {
         let (_, from) = self.functions.split_at(start);
         let (these, _) = from.split_at(from.partition_point(|f| f.id.path == *path));
         these
+    }
+
+    /// The Function with this path and this name.
+    pub fn function(&self, id: &FunctionId) -> Option<&Function> {
+        let mut in_file = self.functions_in(&id.path).iter();
+        in_file.find(|function| function.id == *id)
     }
 
     /// The same without the Functions of these Files, which stay.

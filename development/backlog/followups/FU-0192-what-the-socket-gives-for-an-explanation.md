@@ -1,7 +1,7 @@
 ---
 id: FU-0192
 picked_up_by: "SVC-0016"
-status: "open"
+status: "done: SVC-0016"
 ---
 
 CORE-0022 settled how an explanation of a Function is looked at (D-201). Seven things follow for whoever gives the steps and takes the explanation.
@@ -13,3 +13,5 @@ CORE-0022 settled how an explanation of a Function is looked at (D-201). Seven t
 - **Claude can name a Function at a decision, a loop or a list call.** D-186 has words only for a cube, so APP-0036 decides what is shown there.
 - **The words of the tool** (MCP-0009) should say that a route has to be left out if one of its Functions is called by another name than its own, as `Page.constructor` is, or without a name, as `from` is by `.into()` in Rust.
 - **A third answer from the state file** (STO-0006, D-204). Beside one that is there and none, a stored explanation can be `Unreadable`. It isn't none, so whoever asks should hear that, and a new one takes its place. The limit of 200 is `State::MOST_EXPLANATIONS`, and going over it is `ExplanationNotKept::TooMany`.
+
+**Done in SVC-0016:** the names, the numbers, `has` and `text`, and the third answer. What is left stands elsewhere: that Orrery's answer goes before Claude's is an acceptance line of SVC-0018, what is shown at a decision is APP-0036's, and the words of the tool are MCP-0009's.

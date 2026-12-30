@@ -3,6 +3,7 @@ id: SVC-0016
 context: service
 epic: SVC
 title: The steps of a Function and their explanation, over the socket
+status: done
 type: security
 wave: 29
 branch: story/SVC-0016-steps-and-explanations-over-the-socket

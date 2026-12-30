@@ -20,7 +20,7 @@ pub use error::{CommitsError, ReadError};
 pub use explained::{AnnotationPlace, Explained};
 pub use last_run::LastRun;
 pub use source::FunctionSource;
-pub(super) use source::{bytes_of, own_bytes};
+pub(super) use source::{bytes_of, code_of, own_bytes};
 pub use touched::{FoundFile, TouchedAnswer};
 pub use world::{FoundFunction, WorldAnswer};
 
