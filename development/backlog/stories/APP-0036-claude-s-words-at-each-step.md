@@ -4,7 +4,7 @@ context: app
 epic: APP
 title: Claude's words at each step, and how a call gets here
 type: shell
-wave: 30
+wave: 31
 branch: story/APP-0036-claude-s-words-at-each-step
 model_tier: mid
 paths:
@@ -15,7 +15,7 @@ paths:
   - "crates/app/src/wire/**"
   - "crates/app/tests/**"
   - "development/design/**"
-depends_on: [APP-0035, SVC-0016]
+depends_on: [APP-0035, SVC-0016, SVC-0018]
 decisions: [D-95, D-126, D-132, D-153, D-184, D-185, D-186]
 blocked_by_oq: []
 acceptance:

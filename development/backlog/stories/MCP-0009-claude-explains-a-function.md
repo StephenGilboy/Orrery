@@ -4,7 +4,7 @@ context: mcp
 epic: MCP
 title: Claude explains the steps of a Function
 type: security
-wave: 30
+wave: 31
 branch: story/MCP-0009-claude-explains-a-function
 model_tier: mid
 paths:
@@ -12,7 +12,7 @@ paths:
   - "development/rehearsal/**"
   - "development/connect-claude.md"
   - "development/threat-model.md"
-depends_on: [SVC-0016, MCP-0006]
+depends_on: [SVC-0016, SVC-0018, MCP-0006]
 decisions: [D-20, D-53, D-99, D-126, D-154, D-162, D-185, D-186]
 blocked_by_oq: []
 acceptance:
@@ -41,6 +41,7 @@ Claude can say in plain words what each step of a Function is for, and says noth
 - The draft that four Claudes were given, by the questions they had: whether inputs can have `holds` (yes); whether constants in the code may be named (yes, they aren't real values); whether a comment counts as read (it helps, the code decides); what to do with a step that they can't tell (leave it out, there is no need for all); that yes and no go by the condition as it is written; how far to look (the Functions that are called, and what those call only if the first don't say it).
 - Both wrong lines of that trial came from a Claude that found the called function's name and not its code, since it is in another Package. `function_source` reads any Function, so the words should send it there.
 - Not beside MCP-0007, which changes the same files (D-41).
+- SVC-0018 is needed only for `function_steps` without a path and a name, and so for the third acceptance line. The two tools with a name, their words and the rehearsal need SVC-0016 alone and could begin before it.
 - Stephen has to allow the new tools in the Claude app once.
 
 ## Out of scope

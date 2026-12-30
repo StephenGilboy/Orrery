@@ -52,7 +52,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [APP-0034](../stories/APP-0034-follow-a-value.md) | You follow a value through a Function, one press at a time (D-184) | CORE-0021, APP-0023, APP-0037 |
 | [APP-0037](../stories/APP-0037-the-code-beside-the-map.md) | The code of a whole Function beside its map, for APP-0034 | SVC-0017 |
 | [APP-0035](../stories/APP-0035-calls-and-ends-stand-out.md) | Calls to other code, and where a call can end, stand out (D-186) | APP-0034, IDX-0008 |
-| [APP-0036](../stories/APP-0036-claude-s-words-at-each-step.md) | Claude’s words at each step, and how a call gets here (D-185, D-186) | APP-0035, SVC-0016 |
+| [APP-0036](../stories/APP-0036-claude-s-words-at-each-step.md) | Claude’s words at each step, and how a call gets here (D-185, D-186) | APP-0035, SVC-0016, SVC-0018 |
 
 ### After the gate of Zoom 1: notes for the backlog
 
