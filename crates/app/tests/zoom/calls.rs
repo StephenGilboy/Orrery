@@ -615,7 +615,10 @@ fn both_are_on_one_row_where_it_is_wide_enough() {
             ..on(&claims())
         };
         let shapes = shapes(&mut from(camera, &opened, Side::Head), PANE);
-        said(&shapes).iter().map(Row::text).collect::<Vec<_>>()
+        let words = said(&shapes).into_iter().map(|row| row.text());
+        // Another floor in the pane says this.
+        let words = words.filter(|it| it != "Nothing here yet");
+        words.collect::<Vec<_>>()
     };
     assert_eq!(at_size(0.6), ["imported", "can end here"]);
     assert_eq!(at_size(1.4), ["imported, can end here"]);
@@ -680,21 +683,56 @@ fn the_selected_step_says_it_too_and_costs_no_other_its_name() {
     let unselected = names(&drawn(&opened, Side::Head)).len();
     assert!(unselected > 20);
     let mut with_words = 0;
-    for (at, (step, _)) in steps.iter().enumerate() {
-        let mut zoom = with(&opened, Side::Head);
-        zoom.select_step(&id(&claims()), Some(&path(&[at as u32 + 1])));
-        let shapes = shapes(&mut zoom, PANE);
-        let line = heard_selected(&shapes, step);
-        with_words += usize::from(line);
-        let all = rows(&shapes);
-        for (at, row) in all.iter().enumerate() {
-            for other in &all[at + 1..] {
-                let [one, other] = [row, other].map(|it| it.at.shrink2(vec2(0.1, 1.5)));
-                assert!(!one.intersects(other), "{row:?}");
+    for size in [0.5, 0.6, 0.7, 0.85, 1.0] {
+        let camera = Camera {
+            size,
+            ..on(&claims())
+        };
+        for (at, (step, _)) in steps.iter().enumerate() {
+            let mut zoom = from(camera.clone(), &opened, Side::Head);
+            zoom.select_step(&id(&claims()), Some(&path(&[at as u32 + 1])));
+            let shapes = shapes(&mut zoom, PANE);
+            with_words += usize::from(heard_selected(&shapes, step));
+            let all = rows(&shapes);
+            for (at, row) in all.iter().enumerate() {
+                for other in &all[at + 1..] {
+                    let [one, other] = [row, other].map(|it| it.at.shrink2(vec2(0.1, 1.5)));
+                    assert!(!one.intersects(other), "{size} {row:?} {other:?}");
+                }
             }
         }
     }
-    assert!(with_words >= 10, "{with_words}");
+    assert!(with_words >= 40, "{with_words}");
+}
+
+/// A pane that has no room for the row below it has the name alone.
+#[test]
+fn the_words_of_the_selected_step_stay_in_a_low_pane() {
+    let opened = same(alone(InnerStep {
+        may_leave: Some(Leaves::Call),
+        ..step(1, Symbol::Cube, "get", 1)
+    }));
+    let mut seen = BTreeSet::new();
+    for height in 26..60 {
+        let pane = vec2(400.0, height as f32);
+        // As near as in a high one.
+        let camera = Camera {
+            size: 400.0 / f64::from(height),
+            ..on(&claims())
+        };
+        let mut zoom = from(camera, &opened, Side::Head);
+        zoom.select_step(&id(&claims()), Some(&path(&[1])));
+        let rows = rows(&shapes(&mut zoom, pane));
+        let own = rows.iter().filter(|row| row.size == 13.0);
+        let own: Vec<_> = own.filter(|row| row.text() != "Nothing here yet").collect();
+        for row in &own {
+            let is_in = row.at.min.y >= -0.1 && row.at.max.y <= pane.y + 0.1;
+            assert!(is_in, "{height} {row:?}");
+        }
+        seen.insert(own.len());
+    }
+    // In the lowest not even the name has room.
+    assert!(seen.contains(&1) && seen.contains(&2), "{seen:?}");
 }
 
 /// Whether one of the words stands right below the whole name in letters of the largest size.

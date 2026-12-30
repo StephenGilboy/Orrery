@@ -673,7 +673,10 @@ fn a_name_that_made_way_is_pressed_where_it_stands_now() {
     hand.zoom.look_from(camera);
     hand.waits();
     assert_eq!(is_named(&hand).as_deref(), Some("packages"));
-    assert_eq!(hand.clicks_alone(second).gone_into, Some(id("group:shared")));
+    assert_eq!(
+        hand.clicks_alone(second).gone_into,
+        Some(id("group:shared"))
+    );
 }
 
 /// The solids that stand on something open and are less than half open themselves, and the ones
