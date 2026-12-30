@@ -26,6 +26,9 @@ const LONGEST_NAME: usize = 100;
 /// The most characters of any other text that is cut (D-210).
 const LONGEST_TEXT: usize = 200;
 
+/// The most Functions that an explanation can name: one for each step, and those of a route.
+const MOST_NAMED: usize = FunctionExplanation::MOST_STEPS + FunctionExplanation::LONGEST_ROUTE;
+
 /// Whether this can be the answer to that.
 pub(crate) fn fits(message: &Message, answer: &Answer) -> bool {
     match (message, answer) {
@@ -223,12 +226,25 @@ fn explanation(
     side: Side,
     of: &FunctionSteps,
 ) -> bool {
+    // Asked first: what follows takes longer the more there is, and no time limit is left (D-162).
+    // A route that comes back to a Function is none.
+    let through: BTreeSet<usize> = said.route.iter().copied().take(MOST_NAMED).collect();
+    let odd = through.len() != said.route.len()
+        || said.steps.len() > FunctionExplanation::MOST_STEPS
+        || said.inputs.len() > FunctionExplanation::MOST_INPUTS
+        || said.route.len() > FunctionExplanation::LONGEST_ROUTE
+        || said.named.len() > MOST_NAMED;
+    if odd {
+        return false;
+    }
     let named = |place: usize| said.named.get(place.checked_sub(1)?);
     let steps = said.steps.iter().map(|one| {
         let step = step_of(of, one.number).filter(|step| has_place(one, step))?;
         let name = &step.name.text;
+        // The Core holds nothing against the Function that a step calls. A copy of its name for each
+        // step could take more memory than there is.
         let calls = match one.calls {
-            Some(place) => Some(named(place)?),
+            Some(place) => named(place).map(|_| Some(json!({"path": SOME_PATH, "name": "one"})))?,
             None => None,
         };
         Some(
@@ -259,7 +275,7 @@ fn explanation(
     let stored = json!({"function": function, "side": side, "steps": steps, "inputs": inputs,
         "route": route, "by": said.by, "generated": said.generated});
     let calls = said.steps.iter().filter_map(|one| one.calls);
-    let used: BTreeSet<usize> = calls.chain(said.route.iter().copied()).collect();
+    let used: BTreeSet<usize> = calls.chain(through).collect();
     let once = (1..)
         .zip(&said.named)
         .all(|(at, one)| !said.named.iter().skip(at).any(|other| other == one));

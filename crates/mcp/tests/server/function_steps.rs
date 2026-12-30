@@ -1,5 +1,7 @@
 //! What Claude reads of the steps inside a Function.
 
+use std::time::{Duration, Instant};
+
 use git::fixtures::FixtureFile;
 use mcp::tools::Tool;
 use serde_json::{Value, json};
@@ -664,6 +666,21 @@ mod security {
     }
 
     #[test]
+    fn given_an_explanation_with_far_too_much_in_it_then_it_is_soon_no_answer() {
+        run(async {
+            // Comparing each with each would take a minute, and nothing would stop it.
+            let named: Vec<_> = (0..80_000)
+                .map(|at| named("c.ts", &format!("c{at}")))
+                .collect();
+            let started = Instant::now();
+            let names = with(&explanation(), "named", json!(named));
+            let answer = of(json!({"opened": inside()}), names);
+            assert!(!is_given_on(&answer).await);
+            assert!(started.elapsed() < Duration::from_secs(20));
+        });
+    }
+
+    #[test]
     fn given_an_explanation_that_orrery_can_not_have_then_it_is_no_answer() {
         run(async {
             // Step 1 has a way that ends the call, and the value of step 2 has a name.
@@ -753,6 +770,11 @@ mod security {
                     false,
                 ),
                 ("a route through itself", itself, false),
+                (
+                    "a route to place 1 twice",
+                    with(&explanation(), "route", json!([2, 1, 1])),
+                    false,
+                ),
             ] {
                 let answer = of(opened.clone(), said);
                 assert_eq!(is_given_on(&answer).await, wanted, "{what}");
