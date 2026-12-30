@@ -230,13 +230,14 @@ impl Says<'_> {
     }
 
     /// The names here that Claude says something of, each with that: what the stop uses, and what
-    /// the step gives.
+    /// the step gives. What a step hands in has no name in the card.
     fn held<'s>(&'s self, step: &'s ComparedStep) -> Vec<(&'s CodeText, &'s str)> {
         let stop = self.walk.stop().filter(|_| !self.walk.is_beside());
         let givers = stop.map_or(&[][..], |stop| &stop.uses);
         let givers = givers.iter().take(GIVERS);
         let used = givers.filter_map(|giver| match giver {
             Giver::Input(input) => Some((self.walk.name_of(*input)?, self.of_input(*giver)?)),
+            Giver::Step(_) if self.is_handed_in(*giver) => None,
             Giver::Step(giver) => self.given(self.steps.get(giver)?),
         });
         used.chain(self.given(step)).collect()
@@ -321,6 +322,12 @@ impl Says<'_> {
         rows
     }
 
+    /// Whether the stop has this from a step around it, which isn't done yet.
+    fn is_handed_in(&self, giver: Giver) -> bool {
+        let stop = self.walk.stop();
+        stop.is_some_and(|stop| self.walk.list().is_handed_in(stop, giver))
+    }
+
     /// Where something that the stop uses comes from.
     fn giver(&self, giver: Giver) -> Vec<Piece> {
         let step = match giver {
@@ -337,8 +344,7 @@ impl Says<'_> {
             return vec![];
         };
         let kind = kind(step.symbol);
-        let stop = self.walk.stop();
-        let is_handed_in = stop.is_some_and(|stop| self.walk.list().is_handed_in(stop, giver));
+        let is_handed_in = self.is_handed_in(giver);
         let of_side = step.step.sides().on(self.side);
         let given = of_side.and_then(|step| step.bound_to.as_ref());
         let mut pieces = match given {

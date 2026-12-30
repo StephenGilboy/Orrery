@@ -18,6 +18,7 @@ paths:
   - "crates/core/src/walk/explanation/**"
   - "crates/core/tests/**"
   - "crates/service/src/api/inside/**"
+  - "crates/service/src/api/mod.rs"
   - "crates/service/tests/**"
   - "development/design/**"
 depends_on: [APP-0035, SVC-0016, SVC-0018]
