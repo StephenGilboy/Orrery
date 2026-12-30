@@ -697,7 +697,10 @@ pub fn count(books: &[String]) -> usize {
             );
         }
         let told = unknown(Side::Base, "a\nb.rs", "x").to_string();
-        assert_eq!(told, "the base has no Function \"x\" in \"a\\nb.rs\"");
+        assert_eq!(
+            told,
+            "the base has no Function with this name in a File at this path"
+        );
         assert!(
             unknown(Side::Head, "a", "x")
                 .to_string()

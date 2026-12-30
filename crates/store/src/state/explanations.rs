@@ -1,23 +1,27 @@
 //! What the Narrator wrote about the steps of Functions, one explanation for each (D-185, D-204).
 
+use std::collections::BTreeMap;
 use std::error::Error;
+use std::sync::Arc;
 
-use core_rules::model::{FunctionId, PullRequestId};
+use core_rules::model::{FunctionId, PullRequestId, QualifiedName, RepoPath};
 use core_rules::walk::FunctionExplanation;
 use rusqlite::{Connection, TransactionBehavior, params};
 
 use super::{ExplanationNotKept, State, StateError, unavailable};
 
-/// What the state file has for a Function.
+/// The explanations of a Pull request, by the path and the name that a Function has in the version
+/// that is explained.
+pub type KeptExplanations = BTreeMap<FunctionId, KeptExplanation>;
+
+/// What the state file has for a Function that has an explanation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeptExplanation {
-    /// No explanation.
-    Missing,
     /// One that can't be read, or that is about another Function. A new one takes its place.
     Unreadable,
     /// This one. Whether it still fits its Function isn't asked here; see
     /// [`FunctionExplanation::fits`].
-    Whole(FunctionExplanation),
+    Whole(Arc<FunctionExplanation>),
 }
 
 impl State {
@@ -39,14 +43,10 @@ impl State {
         }
     }
 
-    /// The explanation of this Function, by its path and its name in the version that is
-    /// explained.
-    pub fn explanation(
-        &self,
-        of: &PullRequestId,
-        function: &FunctionId,
-    ) -> Result<KeptExplanation, StateError> {
-        self.read_explanation(of, function)
+    /// The explanation of each Function of the Pull request that has one. One in a place that no
+    /// Function can have is left out, though it counts.
+    pub fn explanations(&self, of: &PullRequestId) -> Result<KeptExplanations, StateError> {
+        self.read_explanations(of)
             .map_err(|error| unavailable(&self.folder, error))
     }
 
@@ -59,29 +59,34 @@ impl State {
         count.map_err(|error| unavailable(&self.folder, error))
     }
 
-    fn read_explanation(
-        &self,
-        of: &PullRequestId,
-        function: &FunctionId,
-    ) -> Result<KeptExplanation, Box<dyn Error>> {
+    fn read_explanations(&self, of: &PullRequestId) -> Result<KeptExplanations, Box<dyn Error>> {
         let _locked = self.file.hold()?;
         let mut select = self.file.connection.prepare(
-            "SELECT explanation FROM explanations
-            WHERE base = ?1 AND head = ?2 AND path = ?3 AND name = ?4",
+            "SELECT path, name, explanation FROM explanations WHERE base = ?1 AND head = ?2",
         )?;
-        let (path, name) = (function.path.as_str(), function.name.as_str());
-        let mut rows = select.query(params![of.base.as_str(), of.head.as_str(), path, name])?;
-        let Some(row) = rows.next()? else {
-            return Ok(KeptExplanation::Missing);
-        };
-        // An error of the JSON can quote the explanation, so nothing is told of it.
-        let read = serde_json::from_slice(row.get_ref(0)?.as_bytes()?).ok();
-        // A wrong letter would put its lines at the steps of another Function.
-        let read = read.filter(|read: &FunctionExplanation| read.function() == function);
-        if read.is_none() {
-            log::warn!(folder:? = self.folder; "an explanation can't be read");
+        let mut rows = select.query([of.base.as_str(), of.head.as_str()])?;
+        let mut all = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let [path, name, json] = [
+                row.get_ref(0)?.as_bytes()?,
+                row.get_ref(1)?.as_bytes()?,
+                row.get_ref(2)?.as_bytes()?,
+            ];
+            let function = function_at(path, name);
+            // An error of the JSON can quote the explanation, so nothing is told of it.
+            let read = serde_json::from_slice(json).ok();
+            // A wrong letter would put its lines at the steps of another Function.
+            let read = read
+                .filter(|read: &FunctionExplanation| Some(read.function()) == function.as_ref());
+            if read.is_none() {
+                log::warn!(folder:? = self.folder; "an explanation can't be read");
+            }
+            if let Some(function) = function {
+                let whole = |read| KeptExplanation::Whole(Arc::new(read));
+                all.insert(function, read.map_or(KeptExplanation::Unreadable, whole));
+            }
         }
-        Ok(read.map_or(KeptExplanation::Unreadable, KeptExplanation::Whole))
+        Ok(all)
     }
 
     /// Whether there was room for it. If there wasn't, nothing is written.
@@ -122,6 +127,13 @@ impl State {
         transaction.commit()?;
         Ok(true)
     }
+}
+
+/// The Function that a row is about, if a Function can be there.
+fn function_at(path: &[u8], name: &[u8]) -> Option<FunctionId> {
+    let path = RepoPath::new(str::from_utf8(path).ok()?).ok()?;
+    let name = QualifiedName::new(str::from_utf8(name).ok()?).ok()?;
+    Some(FunctionId { path, name })
 }
 
 fn count(connection: &Connection, of: &PullRequestId) -> Result<usize, Box<dyn Error>> {

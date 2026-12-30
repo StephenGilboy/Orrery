@@ -1,13 +1,15 @@
 //! The answer to `function_steps` (D-210).
 
 use core_rules::inside::{Called, CodeText, Each, Leaves, NotOpened, Source, Symbol};
-use core_rules::model::{LineNumber, PullRequestId, QualifiedName};
-use core_rules::walk::{Explained, ExplainedStep, Within, name_to_repeat};
+use core_rules::model::{FunctionId, LineNumber, PullRequestId, QualifiedName};
+use core_rules::walk::{
+    Explained, ExplainedStep, FunctionExplanation, NarratorName, Within, name_to_repeat,
+};
 use serde::{Deserialize, Serialize};
 
 use super::message::NamedFunction;
 use super::wire;
-use crate::api::inside::StepsOfFunction;
+use crate::api::inside::{Explaining, StepsOfFunction};
 use crate::api::queries::Side;
 
 /// The most characters of a text that nobody has to give back.
@@ -18,8 +20,8 @@ const MOST: usize = 100;
 
 /// The steps of a Function, in the version that an explanation is about.
 ///
-/// Every number is the one that it has in that version. All texts but those of
-/// [`StepsOrWhy::NotOpened`] are from the Repository.
+/// Every number is the one that it has in that version. All texts are from the Repository, but for
+/// the words of [`StepsOrWhy::NotOpened`] and what `explanation` says of its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionStepsAnswer {
     /// Of which Pull request.
@@ -31,6 +33,66 @@ pub struct FunctionStepsAnswer {
     pub side: Side,
     /// What is in it.
     pub inside: StepsOrWhy,
+    /// What was said about its steps.
+    pub explanation: ExplanationOrWhy,
+}
+
+/// What was said about the steps of a Function, or why it can't be given.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExplanationOrWhy {
+    /// Nothing was said.
+    #[serde(rename = "none")]
+    Missing,
+    /// It can't be read any more.
+    Unreadable,
+    /// Something in it has lost its place, so none of it is given.
+    DoesNotFit,
+    /// All that it says.
+    Whole(Box<ExplanationInSteps>),
+}
+
+/// What a program wrote about the steps of a Function. Only the paths and names in `named` are
+/// from the Repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExplanationInSteps {
+    /// A line for each of some steps, in the order in which they were given.
+    pub steps: Vec<SaidOfStep>,
+    /// What some inputs are.
+    pub inputs: Vec<SaidOfInput>,
+    /// How a call gets to the Function: places in `named`, from 1. Empty if it isn't said.
+    pub route: Vec<usize>,
+    /// The Functions that it names, each once.
+    pub named: Vec<NamedFunction>,
+    /// What its writer calls itself.
+    pub by: Option<NarratorName>,
+    /// Whether it was generated, which is always so.
+    pub generated: bool,
+}
+
+/// What is said of a step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaidOfStep {
+    /// The number of the step.
+    pub number: u32,
+    /// What it does.
+    pub line: String,
+    /// What it means if the call ends there.
+    pub ends: Option<String>,
+    /// What its value is.
+    pub holds: Option<String>,
+    /// The Function that it calls, by its place in `named`, from 1. It is the writer's word: where
+    /// Orrery knows one, the step itself says so.
+    pub calls: Option<usize>,
+}
+
+/// What is said of an input.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaidOfInput {
+    /// The number of the input.
+    pub number: u32,
+    /// What it is.
+    pub holds: String,
 }
 
 /// What is in a Function, or why nobody knows.
@@ -181,15 +243,53 @@ impl FunctionStepsAnswer {
         let (side, function) = steps.version();
         Self {
             pull_request: steps.pull_request.clone(),
-            function: NamedFunction {
-                path: function.path.clone(),
-                name: function.name.clone(),
-            },
+            function: function.into(),
             side,
             inside: match steps.explained() {
                 Ok(explained) => StepsOrWhy::Opened(FunctionSteps::of(&explained)),
                 Err(why) => StepsOrWhy::NotOpened(why),
             },
+            explanation: match &steps.explanation {
+                Explaining::Missing => ExplanationOrWhy::Missing,
+                Explaining::Unreadable => ExplanationOrWhy::Unreadable,
+                Explaining::DoesNotFit => ExplanationOrWhy::DoesNotFit,
+                Explaining::Fits(whole) => {
+                    ExplanationOrWhy::Whole(Box::new(ExplanationInSteps::of(whole)))
+                }
+            },
+        }
+    }
+}
+
+impl ExplanationInSteps {
+    fn of(explanation: &FunctionExplanation) -> Self {
+        let mut named: Vec<&FunctionId> = vec![];
+        let mut place = |function| {
+            let known = named.iter().position(|other| *other == function);
+            known.unwrap_or_else(|| {
+                named.push(function);
+                named.len() - 1
+            }) + 1
+        };
+        let steps = explanation.steps().iter().map(|step| SaidOfStep {
+            number: step.number().get(),
+            line: step.line().to_owned(),
+            ends: step.ends().map(str::to_owned),
+            holds: step.holds().map(str::to_owned),
+            calls: step.calls().map(&mut place),
+        });
+        let steps = steps.collect();
+        let inputs = explanation.inputs().iter().map(|input| SaidOfInput {
+            number: input.number().get(),
+            holds: input.holds().to_owned(),
+        });
+        Self {
+            steps,
+            inputs: inputs.collect(),
+            route: explanation.route().iter().map(place).collect(),
+            named: named.into_iter().map(Into::into).collect(),
+            by: explanation.by().cloned(),
+            generated: explanation.is_generated(),
         }
     }
 }

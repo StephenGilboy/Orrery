@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use core_rules::inside::Opener;
+use core_rules::model::{Side, Snapshot};
 use store::state::State;
 
 use crate::folder::DataFolder;
@@ -36,7 +37,7 @@ pub use git::commits::{
     CommitError, Heading, HistoryEntry, Message, PullRequestNumber, Section, Title,
 };
 pub use git::repo::{ByteCount, RepoError};
-pub use store::state::{Recent, StateError};
+pub use store::state::{KeptExplanation, KeptExplanations, Recent, StateError};
 
 /// The one handle on what is open. A copy of it is the same handle, for another thread.
 #[derive(Clone)]
@@ -96,12 +97,22 @@ pub struct PullRequestState {
     pub opened: Arc<OpenedPullRequest>,
     /// Its Marker, its marks and its Narration.
     pub walkthrough: Walkthrough,
+    /// What the Narrator said about the steps of Functions, by the path and the name that each has
+    /// in the version that is explained. [`Self::explanation_of`] says whether one still fits.
+    pub explanations: Arc<KeptExplanations>,
 }
 
 impl PullRequestState {
     /// The two Commits that tell it apart.
     pub fn id(&self) -> &PullRequestId {
         &self.opened.summary.id
+    }
+
+    fn snapshot(&self, side: Side) -> &Snapshot {
+        match side {
+            Side::Base => &self.opened.base,
+            Side::Head => &self.opened.head,
+        }
     }
 }
 

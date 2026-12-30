@@ -145,7 +145,7 @@ fn a_stored_one_fits_while_the_function_is_there_and_something_is_called() {
     let taken = name_at(there(), calling(Symbol::Cube, 1, None)).unwrap();
     let fits = |inside, known: &Known| {
         let inside = compare(Sides::Head(inside));
-        taken.fits(&only_head(&claims(), &inside), known)
+        taken.fits(&only_head(&claims(), &inside), |one| known.has(one))
     };
     let known = Known::new(&[(&there(), "")]);
     assert!(fits(calling(Symbol::Cube, 1, None), &known));

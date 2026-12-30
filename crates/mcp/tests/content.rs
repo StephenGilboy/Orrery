@@ -1,9 +1,9 @@
 //! How a long text is cut into parts.
 #![cfg(test)]
 
-use mcp::content::{Content, Part, cut};
+use mcp::content::{Content, PART_LIMIT, Part, cut};
 use proptest::prelude::*;
-use serde_json::json;
+use serde_json::{Value, json};
 use service::api::queries::Side;
 use service::api::{
     CommitId, Function, FunctionId, FunctionLines, LineRange, PullRequestId, QualifiedName,
@@ -207,4 +207,226 @@ proptest! {
             }
         }
     }
+}
+
+/// An answer to `function_steps` with this inside and this explanation.
+fn steps_of(side: &str, inside: Value, explanation: Value) -> Content {
+    let id = json!({"base": "1".repeat(40), "head": "2".repeat(40)});
+    let answer = json!({"pull_request": id, "function": {"path": "p\"\n.rs", "name": "f\"\n"},
+        "side": side, "inside": inside, "explanation": explanation});
+    Content::of_function_steps(&serde_json::from_value(answer).unwrap())
+}
+
+fn whole(text: &str) -> Value {
+    json!({"text": text, "left_out": 0})
+}
+
+/// A step on one line that says nothing but its name.
+fn step(number: u32, does: &str, name: &str) -> Value {
+    json!({"number": number, "within": null, "does": does, "name": whole(name), "first": number,
+        "last": number, "bound_to": null, "may_leave": null, "uses": [], "uses_left_out": 0,
+        "calls": null, "ways": [], "ways_left_out": 0})
+}
+
+fn having(mut step: Value, fields: Value) -> Value {
+    for (field, value) in fields.as_object().unwrap() {
+        assert!(step.get(field).is_some(), "{field}");
+        step[field] = value.clone();
+    }
+    step
+}
+
+#[test]
+fn a_function_has_a_record_for_each_input_each_step_and_each_way() {
+    let way = |answer: &str, leaves: Value| json!({"answer": whole(answer), "leaves": leaves});
+    let inside = json!({"opened": {
+        "inputs": [
+            {"number": 1, "name": whole("a\"\n"), "written_type": whole("T\"\n")},
+            {"number": 2, "name": {"text": "b", "left_out": 7},
+                "written_type": {"text": "B", "left_out": 1}},
+        ],
+        "inputs_left_out": 3,
+        "gives": whole("G\"\n"),
+        "steps": [
+            having(step(1, "decision", "x\"\nStep 9: y"), json!({
+                "ways": [way("yes\"\n", json!("call")), way("no", json!(null))],
+                "ways_left_out": 4,
+            })),
+            having(step(2, "action", "put"), json!({
+                "within": {"step": 1, "way": 2}, "last": 5, "bound_to": whole("c\"\n"),
+                "may_leave": "catch", "uses": [{"input": 2}, {"step": 1}], "uses_left_out": 6,
+                "calls": {"in_this_file": "g\"\n"},
+            })),
+            having(step(3, "loop", "for"), json!({"within": {"step": 2, "way": null}})),
+        ],
+    }});
+    let text = steps_of("head", inside, json!("none"));
+    let lines = [
+        r#"Function "f\"\n" in "p\"\n.rs", as it is after the change"#,
+        r#"Input 1: "a\"\n", type "T\"\n""#,
+        r#"Input 2: "b" (and 7 characters more), type "B" (and 1 character more)"#,
+        "Not listed: 3 more inputs",
+        r#"Gives "G\"\n""#,
+        r#"Step 1: decision "x\"\nStep 9: y", line 1"#,
+        r#"Way 1 of step 1: "yes\"\n", to the end of the call"#,
+        r#"Way 2 of step 1: "no""#,
+        "Not listed: 4 more ways of step 1",
+        concat!(
+            r#"Step 2 in way 2 of step 1: action "put", lines 2 to 5, kept as "c\"\n", "#,
+            r#"may leave to the catch, uses input 2, step 1 and 6 more, calls "g\"\n" in this file"#
+        ),
+        r#"Step 3 in step 2: loop "for", line 3"#,
+    ];
+    assert_eq!(text.text(), lines.join("\n") + "\n");
+}
+
+#[test]
+fn each_word_of_a_step_has_one_of_its_own() {
+    let steps = |all: Vec<Value>| {
+        let inside = json!({"opened": {"inputs": [], "inputs_left_out": 0, "gives": null,
+            "steps": all}});
+        let content = steps_of("base", inside, json!("none"));
+        let records: Vec<_> = content.text().lines().map(str::to_owned).collect();
+        assert!(
+            records[0].ends_with(", removed, as it was before"),
+            "{records:?}"
+        );
+        records[1..].to_vec()
+    };
+    let does = [
+        "decision",
+        "filter",
+        "list_call",
+        "loop",
+        "reduce",
+        "action",
+    ];
+    let words = [
+        "decision",
+        "filter",
+        "list call",
+        "loop",
+        "reduce",
+        "action",
+    ];
+    let given = steps(does.map(|does| step(1, does, "a")).into());
+    assert_eq!(
+        given,
+        words.map(|word| format!("Step 1: {word} \"a\", line 1"))
+    );
+
+    let leaves = [
+        "call", "callback", "round", "loop", "switch", "block", "catch",
+    ];
+    let words = [
+        "the end of the call",
+        "the end of the closure",
+        "the next round",
+        "behind the loop",
+        "behind the switch",
+        "behind the block",
+        "the catch",
+    ];
+    let given = leaves.map(|to| having(step(1, "action", "a"), json!({"may_leave": to})));
+    let words = words.map(|word| format!("Step 1: action \"a\", line 1, may leave to {word}"));
+    assert_eq!(steps(given.into()), words);
+
+    let calls = ["in_this_function", "imported", "not_known"];
+    let words = [
+        "a function inside this one",
+        "something imported",
+        "something, and nobody knows where it is",
+    ];
+    let given = calls.map(|calls| having(step(1, "action", "a"), json!({"calls": calls})));
+    let words = words.map(|word| format!("Step 1: action \"a\", line 1, calls {word}"));
+    assert_eq!(steps(given.into()), words);
+}
+
+#[test]
+fn a_function_without_steps_says_why() {
+    for (why, words) in [
+        (
+            "no_such_function",
+            "It has no steps here: its file has no such function.",
+        ),
+        ("no_body", "It has no steps: it has no body."),
+        (
+            "not_understood",
+            "It has no steps here: its code can't be understood.",
+        ),
+        (
+            "too_many_steps",
+            "It has no steps here: it has more than 2,000.",
+        ),
+        (
+            "too_deep",
+            "It has no steps here: they stand in each other too deep.",
+        ),
+        (
+            "too_much_used",
+            "It has no steps here: they use too much of each other.",
+        ),
+    ] {
+        let content = steps_of("head", json!({"not_opened": why}), json!("does_not_fit"));
+        let records: Vec<_> = content.text().lines().collect();
+        assert_eq!(records[1..], [words]);
+    }
+    let nothing = json!({"opened": {"inputs": [], "inputs_left_out": 0, "gives": null,
+        "steps": []}});
+    let content = steps_of("head", nothing, json!("none"));
+    assert_eq!(content.text().lines().count(), 1);
+}
+
+/// What a program wrote is not from the Repository, and has to stand under its flag (D-99).
+#[test]
+fn the_functions_that_an_explanation_names_come_last_and_its_words_not_at_all() {
+    let inside = json!({"opened": {"inputs": [], "inputs_left_out": 0, "gives": null,
+        "steps": [step(1, "action", "a")]}});
+    let explanation = json!({"whole": {
+        "steps": [{"number": 1, "line": "words", "ends": "words", "holds": "words", "calls": 1}],
+        "inputs": [{"number": 1, "holds": "words"}], "route": [2],
+        "named": [{"path": "a\"\n", "name": "b\"\n"}, {"path": "c", "name": "d"}],
+        "by": "words", "generated": true,
+    }});
+    let without = steps_of("head", inside.clone(), json!("none"));
+    let with = steps_of("head", inside, explanation);
+    let named = with.text().strip_prefix(without.text()).unwrap();
+    assert_eq!(
+        named,
+        "Named 1: \"b\\\"\\n\" in \"a\\\"\\n\"\nNamed 2: \"d\" in \"c\"\n"
+    );
+    assert!(!with.text().contains("words"));
+}
+
+/// A step whose ways don't fit is cut between two, and the next part says its number again.
+#[test]
+fn the_parts_of_a_long_function_end_with_a_record_and_are_together_the_whole() {
+    let way = json!({"answer": {"text": "\u{1}".repeat(200), "left_out": 1}, "leaves": "call"});
+    let steps: Vec<_> = (1..=15)
+        .map(|n| {
+            having(
+                step(n, "decision", "a"),
+                json!({"ways": vec![way.clone(); 100]}),
+            )
+        })
+        .collect();
+    let inside = json!({"opened": {"inputs": [], "inputs_left_out": 0, "gives": null,
+        "steps": steps}});
+    let content = steps_of("head", inside, json!("none"));
+    let parts = parts(content.text(), PART_LIMIT);
+    assert!(parts.len() > 30, "{}", parts.len());
+    let mut all = String::new();
+    for part in &parts {
+        assert!(size(part.text) <= PART_LIMIT);
+        assert!(!part.starts_inside_a_line && part.text.ends_with('\n'));
+        all.push_str(part.text);
+    }
+    assert_eq!(all, content.text());
+    let starts = parts.iter().filter(|part| part.text.starts_with("Way "));
+    assert!(starts.clone().count() > 15);
+    assert!(
+        starts
+            .clone()
+            .all(|part| part.text.lines().next().unwrap().contains(" of step "))
+    );
 }

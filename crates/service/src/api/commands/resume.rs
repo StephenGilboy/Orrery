@@ -1,10 +1,16 @@
 //! The state file, once a Pull request is opened.
 
 use core_rules::walk::{EventTime, OpenedSteps, Walkthrough};
-use store::state::{Opened, State, StateError};
+use store::state::{KeptExplanations, Opened, State, StateError};
 
 use crate::api::OpenRepository;
 use crate::open::{OpenWarning, OpenedPullRequest};
+
+/// What is known of a Pull request from before.
+pub(super) struct Resumed {
+    pub(super) walkthrough: Walkthrough,
+    pub(super) explanations: KeptExplanations,
+}
 
 /// Where you left this Pull request, and the state file for what comes next. An Opened event is
 /// stored if its Steps are not the same as then.
@@ -19,8 +25,8 @@ pub(super) fn resume(
     repository: &OpenRepository,
     opened: &mut OpenedPullRequest,
     at: EventTime,
-) -> (Walkthrough, Result<State, StateError>) {
-    let (walkthrough, state) = match State::open(&repository.data, &repository.checkout) {
+) -> (Resumed, Result<State, StateError>) {
+    let (resumed, state) = match State::open(&repository.data, &repository.checkout) {
         Ok(Opened { state, set_aside }) => {
             for warning in set_aside.into_iter().map(OpenWarning::StateSetAside) {
                 if !opened.warnings.contains(&warning) {
@@ -40,17 +46,19 @@ pub(super) fn resume(
             opened.warnings.push(warning);
         }
     }
-    (walkthrough, state)
+    (resumed, state)
 }
 
 fn read(
     mut state: State,
     opened: &mut OpenedPullRequest,
     at: EventTime,
-) -> (Walkthrough, Result<State, StateError>) {
+) -> (Resumed, Result<State, StateError>) {
     let id = &opened.summary.id;
-    let stored = match state.events(id) {
-        Ok(stored) => stored,
+    let read = state.events(id);
+    let read = read.and_then(|stored| Ok((stored, state.explanations(id)?)));
+    let (stored, explanations) = match read {
+        Ok(read) => read,
         Err(error) => return (new(opened, at), Err(error)),
     };
     let steps = OpenedSteps::from(&opened.steps);
@@ -63,12 +71,20 @@ fn read(
             others,
         });
     }
-    (walkthrough, kept.map(|()| state))
+    let resumed = Resumed {
+        walkthrough,
+        explanations,
+    };
+    (resumed, kept.map(|()| state))
 }
 
 /// As it is when it was never opened before.
-fn new(opened: &OpenedPullRequest, at: EventTime) -> Walkthrough {
-    Walkthrough::open([], &OpenedSteps::from(&opened.steps), at).0
+fn new(opened: &OpenedPullRequest, at: EventTime) -> Resumed {
+    let (walkthrough, _) = Walkthrough::open([], &OpenedSteps::from(&opened.steps), at);
+    Resumed {
+        walkthrough,
+        explanations: KeptExplanations::new(),
+    }
 }
 
 /// What happens between the opening of the file and the first use of it.
@@ -77,12 +93,14 @@ fn new(opened: &OpenedPullRequest, at: EventTime) -> Walkthrough {
 mod tests {
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use core_rules::steps::StepNumber;
-    use core_rules::walk::{Event, EventKind};
+    use core_rules::walk::{Event, EventKind, FunctionExplanation};
     use git::fixtures::FixtureFile;
     use rusqlite::Connection;
+    use store::state::KeptExplanation;
 
     use super::*;
     use crate::fixtures::{PullRequestFixture, files_of_head};
@@ -150,7 +168,14 @@ mod tests {
             at: AT,
             kind: EventKind::UnderstoodSet(key),
         };
-        state.unwrap().add(&id, [&mark]).unwrap();
+        let mut state = state.unwrap();
+        state.add(&id, [&mark]).unwrap();
+        let said = r#"{"function": {"path": "a.rs", "name": "f"}, "side": "head", "steps": [],
+            "inputs": [{"number": 1, "name": "a", "holds": "A book."}], "route": [],
+            "by": null, "generated": true}"#;
+        let said: FunctionExplanation = serde_json::from_str(said).unwrap();
+        state.keep_explanation(&id, &said).unwrap();
+        drop(state);
         // This one has a note too, so its last Step isn't the one that is stored.
         let mut fixture = PullRequestFixture::new().unwrap();
         let note = FixtureFile::file("note.md", "one\n");
@@ -165,10 +190,16 @@ mod tests {
         let state = world.open();
         let reader = Connection::open(world.file()).unwrap();
         reader.execute_batch("BEGIN; SELECT * FROM events").unwrap();
-        let (walkthrough, state) = read(state, &mut world.opened, AT);
+        let (resumed, state) = read(state, &mut world.opened, AT);
+        let walkthrough = resumed.walkthrough;
         assert_eq!(walkthrough.steps().len(), 3);
         assert!(walkthrough.steps()[0].understood());
         assert_eq!(walkthrough.progress().understood, 1);
+        let whole = KeptExplanation::Whole(Arc::new(said));
+        assert_eq!(
+            resumed.explanations.into_values().collect::<Vec<_>>(),
+            [whole]
+        );
         assert!(matches!(state, Err(StateError::Unavailable { .. })));
         drop(reader);
         assert_eq!(world.stored(), before);
@@ -179,10 +210,25 @@ mod tests {
         let mut world = World::new();
         let state = world.open();
         fs::remove_file(world.file()).unwrap();
-        let (walkthrough, state) = read(state, &mut world.opened, AT);
+        let (resumed, state) = read(state, &mut world.opened, AT);
+        let walkthrough = resumed.walkthrough;
         assert_eq!(walkthrough.steps().len(), 3);
         assert_eq!(walkthrough.marker(), StepNumber::FIRST);
         assert!(matches!(state, Err(StateError::Unavailable { .. })));
         assert_eq!(world.stored(), []);
+    }
+
+    /// Those of another file could be there, and `none` would be a wrong answer.
+    #[test]
+    fn given_events_that_can_be_read_and_explanations_that_cannot_then_the_file_is_not_used() {
+        let mut world = World::new();
+        let state = world.open();
+        let other = Connection::open(world.file()).unwrap();
+        other.execute_batch("DROP TABLE explanations").unwrap();
+        assert!(state.events(&world.opened.summary.id).is_ok());
+        let (resumed, state) = read(state, &mut world.opened, AT);
+        assert!(matches!(state, Err(StateError::Unavailable { .. })));
+        assert_eq!(resumed.walkthrough.marker(), StepNumber::FIRST);
+        assert!(resumed.explanations.is_empty());
     }
 }

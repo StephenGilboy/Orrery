@@ -133,11 +133,12 @@ impl StartedPullRequest {
             return Err(OpenPullRequestError::CalledOff);
         }
         let mut opened = opened?;
-        let (walkthrough, kept) = resume::resume(repository, &mut opened, now());
+        let (resumed, kept) = resume::resume(repository, &mut opened, now());
         service.remember(repository, Some(&opened));
         let state = PullRequestState {
             opened: Arc::new(opened),
-            walkthrough,
+            walkthrough: resumed.walkthrough,
+            explanations: Arc::new(resumed.explanations),
         };
         turn.kept = Some(kept);
         // Let go after the lock too.

@@ -34,8 +34,9 @@ pub enum ReadError {
     /// The Step has no change that was to be hidden.
     #[error("{0} is no change of the Step")]
     UnknownChange(BlockId),
-    /// This Commit has no such Function, or its Functions weren't read.
-    #[error("the {side} has no Function {:?} in {:?}", function.name.as_str(), function.path.as_str())]
+    /// This Commit has no such Function, or its Functions weren't read. The words don't repeat what
+    /// was sent (D-210).
+    #[error("the {side} has no Function with this name in a File at this path")]
     UnknownFunction {
         /// Where it was looked for.
         side: Side,
