@@ -26,6 +26,7 @@ A chunk is one outcome for one epic. It becomes one story or several when its mi
 | [IDX-0007](../stories/IDX-0007-what-a-step-uses-in-typescript.md) | What each step uses, in TypeScript | IDX-0005, IDX-0006 |
 | [IDX-0008](../stories/IDX-0008-where-a-called-function-is.md) | Whether what a step calls is in the same File, only where that is certain (D-186) | CORE-0021 |
 | [IDX-0009](../stories/IDX-0009-names-taken-from-promise-all.md) | Names taken from `Promise.all` stand at their steps, and following one leads to its own step (FU-0187) | IDX-0007, PLAT-0010 |
+| [IDX-0010](../stories/IDX-0010-where-more-calls-lead.md) | More calls say where they lead: names by `use super::*` in Rust, Functions around, and each call of a step (FU-0173, FU-0190) | IDX-0008, APP-0035 |
 
 ### Milestone 1b: show what it reaches
 

@@ -4,7 +4,7 @@ use core_rules::inside::{Inside, NotOpened, Opener};
 use core_rules::model::{Content, QualifiedName, RepoPath};
 use tree_sitter::Node;
 
-use super::called::{Around, Binding, By, Means, Scopes};
+use super::called::{Around, Binding, By, Glob, Made, Means, Scopes, Seen};
 use super::grammar::{
     Alone, Answer, BlockKind, CallNode, Callee, ClosureNode, DecideKind, Form, Grammar, Guard,
     Leap, Link, ListCall, LoopEnd, OnAValue, Statement, TokenKind, WayNode, is_comment, parts,
@@ -591,7 +591,13 @@ impl Scopes for Rust {
             ),
             "match_pattern" => other(self.names_in(node)),
             "const_item" | "static_item" | "struct_item" | "enum_item" | "union_item"
-            | "type_item" | "trait_item" | "mod_item" => other(field("name").into_iter().collect()),
+            | "type_item" | "trait_item" => other(field("name").into_iter().collect()),
+            "mod_item" => {
+                let body = field("body").filter(|it| !starts_with_attribute(*it));
+                let means = body.map_or(Means::Other, Means::Module);
+                let name = field("name").into_iter();
+                name.map(|it| Binding::of(it, means)).collect()
+            }
             _ => vec![],
         }
     }
@@ -629,6 +635,59 @@ impl Scopes for Rust {
 
     fn declared<'t>(&self, statement: Node<'t>) -> Node<'t> {
         statement
+    }
+
+    fn globs<'t>(&self, statement: Node<'t>) -> Vec<Glob<'t>> {
+        let argument = match statement.kind() {
+            "use_declaration" => statement.child_by_field_name("argument"),
+            _ => None,
+        };
+        argument.map(globs).unwrap_or_default()
+    }
+
+    fn made<'t>(&self, statement: Node<'t>, source: &[u8]) -> Made<'t> {
+        if statement.kind() == "foreign_mod_item" {
+            // What is declared in it belongs to the module.
+            let body = statement.child_by_field_name("body");
+            let mut items = body.map(parts).unwrap_or_default().into_iter();
+            return match items.any(|it| macro_called(it).is_some()) {
+                true => Made::Anything,
+                false => Made::Names(vec![]),
+            };
+        }
+        let Some(called) = macro_called(statement) else {
+            return Made::Names(vec![]);
+        };
+        let name = called.child_by_field_name("macro");
+        match name.and_then(|it| source.get(it.byte_range())) {
+            Some(b"proptest" | b"proptest::proptest") => Made::Names(functions_given_to(called)),
+            _ => Made::Anything,
+        }
+    }
+
+    fn is_seen_outside(&self, statement: Node, source: &[u8]) -> Seen {
+        if statement.kind() == "foreign_mod_item" {
+            // Each of the Functions in it has a word of its own.
+            return Seen::NotKnown;
+        }
+        let mut cursor = statement.walk();
+        let mut children = statement.children(&mut cursor);
+        let Some(word) = children.find(|it| it.kind() == "visibility_modifier") else {
+            return Seen::No;
+        };
+        match source.get(word.byte_range()) {
+            Some(b"pub" | b"pub(crate)" | b"pub(super)") => Seen::Yes,
+            _ => Seen::NotKnown,
+        }
+    }
+
+    fn is_same_everywhere(&self, condition: Node, source: &[u8]) -> bool {
+        let name = condition.named_child(0).and_then(|it| it.child(0));
+        name.and_then(|it| source.get(it.byte_range())) == Some(b"cfg")
+    }
+
+    fn is_always_there(&self, name: &[u8]) -> bool {
+        ALWAYS_THERE.contains(&name)
     }
 
     /// Every attribute counts that isn't known to leave what it is about as it is: others hold a
@@ -673,6 +732,105 @@ const CHANGE_NOTHING: [&[u8]; 13] = [
     b"track_caller",
     b"warn",
 ];
+
+/// What can be called by its bare name without any `use`: what every module of Rust has, in any
+/// edition, and `Self`.
+const ALWAYS_THERE: [&[u8]; 10] = [
+    b"Err",
+    b"None",
+    b"Ok",
+    b"Self",
+    b"Some",
+    b"align_of",
+    b"align_of_val",
+    b"drop",
+    b"size_of",
+    b"size_of_val",
+];
+
+/// The call of a macro that this item is.
+fn macro_called(item: Node<'_>) -> Option<Node<'_>> {
+    let called = match item.kind() {
+        "expression_statement" => item.named_child(0),
+        _ => Some(item),
+    };
+    called.filter(|it| it.kind() == "macro_invocation")
+}
+
+/// The names behind each `fn` that a macro is given, but for those in the bodies.
+fn functions_given_to(called: Node<'_>) -> Vec<Node<'_>> {
+    let mut names = vec![];
+    for given in parts(called) {
+        let mut cursor = given.walk();
+        let mut is_next = false;
+        for token in given.children(&mut cursor).filter(|it| !is_comment(*it)) {
+            names.extend(is_next.then_some(token));
+            is_next = token.kind() == "fn";
+        }
+    }
+    names
+}
+
+/// What a `use` brings in without naming it.
+fn globs(argument: Node<'_>) -> Vec<Glob<'_>> {
+    let mut found = vec![];
+    // Each with the names before it. None if they lead elsewhere, whatever comes behind.
+    let mut waiting = vec![(argument, Some(vec![]))];
+    while let Some((node, before)) = waiting.pop() {
+        match node.kind() {
+            "scoped_use_list" => {
+                let before = before.and_then(|it| longer(it, node.child_by_field_name("path")));
+                waiting.extend(node.child_by_field_name("list").map(|list| (list, before)));
+            }
+            "use_list" => {
+                let parts = parts(node).into_iter();
+                waiting.extend(parts.map(|it| (it, before.clone())));
+            }
+            "use_wildcard" => {
+                let path = match parts(node).into_iter().next() {
+                    Some(path) => before.and_then(|it| longer(it, Some(path))),
+                    None => before,
+                };
+                found.push(path.map_or(Glob::Elsewhere, |path| leads_to(&path)));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The names of a path behind those before it, if it can still lead into this File.
+fn longer<'t>(mut before: Vec<Node<'t>>, path: Option<Node<'t>>) -> Option<Vec<Node<'t>>> {
+    // At most `self::super::helpers`.
+    const MOST: usize = 3;
+    let at = before.len();
+    let mut path = path?;
+    while before.len() < MOST {
+        if path.kind() != "scoped_identifier" {
+            before.insert(at, path);
+            return Some(before);
+        }
+        before.insert(at, path.child_by_field_name("name")?);
+        // Without one it starts with `::`, at a package.
+        path = path.child_by_field_name("path")?;
+    }
+    None
+}
+
+/// Where the names behind this path are, as Rust reads one since 2018.
+fn leads_to<'t>(path: &[Node<'t>]) -> Glob<'t> {
+    let path = match path {
+        [first, rest @ ..] if first.kind() == "self" => rest,
+        path => path,
+    };
+    match path {
+        [only] if only.kind() == "super" => Glob::Around,
+        // No module has a name such as `crate`, so that leads elsewhere.
+        [name] => Glob::Within(*name),
+        [first, name] if first.kind() == "super" => Glob::Beside(*name),
+        _ => Glob::Elsewhere,
+    }
+}
 
 /// Whether a block has an attribute of its own, which only comments can stand before.
 fn starts_with_attribute(block: Node) -> bool {
