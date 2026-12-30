@@ -11,10 +11,10 @@ use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, ServiceExt};
 use serde::Serialize;
 use service::api::queries::Side;
-use service::api::{LineRange, PullRequestId, StepNumber};
+use service::api::{LineRange, NarratorName, PullRequestId, StepNumber};
 use service::socket::{
-    AnnotationInStep, Answer, FunctionSourceAnswer, NarrationInStep, PullRequestAnswer, Reason,
-    StepState, StepsAnswer, Totals,
+    AnnotationInStep, Answer, ExplanationOrWhy, FunctionSourceAnswer, Message, NarrationInStep,
+    PullRequestAnswer, Reason, SaidOfInput, SaidOfStep, StepState, StepsAnswer, Totals,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -91,10 +91,16 @@ impl Server {
                 let own = OneFunction::of(&answer);
                 reading(tool, call, &answer.pull_request, own, &content)
             }
-            // No tool asks for it yet (MCP-0009).
-            Answer::FunctionSteps(_) | Answer::Explained(_) => {
-                Err(Failure::Ask(AskError::NoAnswer(Missing::InWhatCame)))
+            Answer::FunctionSteps(answer) => {
+                let content = Content::of_function_steps(&answer);
+                let own = StepsInside {
+                    side: side(answer.side),
+                    explanation: (call.part == 1).then(|| Explained::of(&answer.explanation)),
+                };
+                reading(tool, call, &answer.pull_request, own, &content)
             }
+            // No tool asks for it yet (MCP-0009).
+            Answer::Explained(_) => Err(Failure::Ask(AskError::NoAnswer(Missing::InWhatCame))),
             Answer::Changed(answer) => {
                 let content = Content::of_changed(&answer);
                 let done = Done {
@@ -267,15 +273,60 @@ impl OneFunction {
         let lines = answer.function.lines;
         let start = |range: Option<LineRange>| range.map(|range| range.first().get());
         Self {
-            side: match answer.side {
-                Side::Base => "base",
-                Side::Head => "head",
-            },
+            side: side(answer.side),
             is_test: answer.function.is_test,
             first_line: lines.first().get(),
             last_line: lines.last().get(),
             signature_starts: start(lines.signature()),
             body_starts: start(lines.body()),
+        }
+    }
+}
+
+const fn side(side: Side) -> &'static str {
+    match side {
+        Side::Base => "base",
+        Side::Head => "head",
+    }
+}
+
+/// Which version of a Function its steps are of, and what was said about them. That can change
+/// between two parts, so it comes with the first.
+#[derive(Serialize)]
+struct StepsInside<'a> {
+    side: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    explanation: Option<Explained<'a>>,
+}
+
+/// What a program wrote about the steps of a Function, or why it can't be given.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Explained<'a> {
+    Not(&'static str),
+    Whole {
+        steps: &'a [SaidOfStep],
+        inputs: &'a [SaidOfInput],
+        route: &'a [usize],
+        by: Option<&'a NarratorName>,
+        generated: bool,
+    },
+}
+
+impl<'a> Explained<'a> {
+    /// The Functions that it names are text from the Repository, so they are in the content.
+    fn of(explanation: &'a ExplanationOrWhy) -> Self {
+        match explanation {
+            ExplanationOrWhy::Missing => Self::Not("none"),
+            ExplanationOrWhy::Unreadable => Self::Not("unreadable"),
+            ExplanationOrWhy::DoesNotFit => Self::Not("does_not_fit"),
+            ExplanationOrWhy::Whole(whole) => Self::Whole {
+                steps: &whole.steps,
+                inputs: &whole.inputs,
+                route: &whole.route,
+                by: whole.by.as_ref(),
+                generated: whole.generated,
+            },
         }
     }
 }
@@ -325,7 +376,13 @@ fn reading(
     };
     let next = (call.part < of).then(|| {
         let (name, next) = (tool.name(), call.part + 1);
-        format!("This is not all. Call {name} again with the same arguments and part {next}.")
+        let with = if matches!(call.message, Message::FunctionSteps { function: None }) {
+            // The user can open another map before the next call.
+            format!("part {next}, and with the path and the name in the first record")
+        } else {
+            format!("the same arguments and part {next}")
+        };
+        format!("This is not all. Call {name} again with {with}.")
     });
     let answer = Reading {
         pull_request,
@@ -386,6 +443,8 @@ impl ServerHandler for Server {
                 let outcome = match why {
                     Unsent::WrongArguments => "wrong arguments",
                     Unsent::NoSuchFunction => "no such function",
+                    Unsent::HalfAFunction => "half a function",
+                    Unsent::PartOfOpenMap => "a part of the open map",
                 };
                 written_down(tool.name(), outcome, None, start);
                 Err(tool.unsent(why))
