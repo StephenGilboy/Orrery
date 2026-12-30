@@ -10,6 +10,7 @@ use core_rules::steps::{ChangedFile, Step, StepNumber};
 use core_rules::walk::{Annotation, Narration, NarratorName, WalkStep};
 use serde::{Deserialize, Serialize};
 
+use super::function_steps::FunctionStepsAnswer;
 use super::wire;
 use crate::api::PullRequestState;
 use crate::api::queries::{self, AnnotationPlace, FileDiff, FunctionSource, Side, StepDiff};
@@ -27,6 +28,8 @@ pub enum Answer {
     Step(StepAnswer),
     /// To `function_source`.
     FunctionSource(FunctionSourceAnswer),
+    /// To `function_steps`.
+    FunctionSteps(FunctionStepsAnswer),
     /// To `set_narration` and `move_marker`, once it is done.
     Changed(ChangedAnswer),
 }

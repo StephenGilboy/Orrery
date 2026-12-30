@@ -4,6 +4,8 @@
 
 #[path = "socket/annotations.rs"]
 mod annotations;
+#[path = "socket/function_steps.rs"]
+mod function_steps;
 
 use std::fs::{self, Permissions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
@@ -28,8 +30,8 @@ use service::api::{
 use service::fixtures::PullRequestFixture;
 use service::folder::{DataFolder, FolderError};
 use service::socket::{
-    CONNECTIONS, LINE_LIMIT, Message, NewAnnotation, Reason, Refusal, Reply, Serving, Socket,
-    SocketError, path_in, reply_to,
+    CONNECTIONS, LINE_LIMIT, Message, NamedFunction, NewAnnotation, Reason, Refusal, Reply,
+    Serving, Socket, SocketError, path_in, reply_to,
 };
 use store::state::State;
 
@@ -135,6 +137,9 @@ impl World {
             unreachable!("{}", String::from_utf8_lossy(line));
         };
         assert!(self.all() == before, "{}", String::from_utf8_lossy(line));
+        if refusal.reason == Reason::NotAMessage {
+            assert_eq!(refusal, Refusal::new(Reason::NotAMessage, NOT_A_MESSAGE));
+        }
         refusal
     }
 
@@ -158,7 +163,7 @@ impl World {
     }
 
     /// One of each message, all of them accepted if the Pull request of the fixture is open.
-    fn six(&self) -> [Value; 6] {
+    fn each_message(&self) -> [Value; 7] {
         [
             json!({"message": "pull_request"}),
             json!({"message": "steps"}),
@@ -167,9 +172,14 @@ impl World {
             json!({"message": "set_narration", "pull_request": self.id(), "step": 1,
                 "text": "Weeks count from their start.", "by": "Claude", "annotations": []}),
             json!({"message": "move_marker", "pull_request": self.id(), "step": 2}),
+            json!({"message": "function_steps", "function": {"path": LOANS, "name": "fee"}}),
         ]
     }
 }
+
+/// The words for every line that is no message, so that they never have any of it.
+const NOT_A_MESSAGE: &str = "this is none of the messages that Orrery takes, or something in it is \
+    missing, unknown or of another form";
 
 /// The File of code that the fixture changes.
 const LOANS: &str = "crates/lending/src/loans.rs";
@@ -213,7 +223,7 @@ mod security {
     use super::*;
 
     #[test]
-    fn given_a_message_outside_the_six_then_it_is_refused_and_nothing_changes() {
+    fn given_a_message_outside_the_list_then_it_is_refused_and_nothing_changes() {
         let world = World::new();
         let checkout = world.repository.folder().to_str().unwrap();
         for name in [
@@ -248,14 +258,13 @@ mod security {
     }
 
     #[test]
-    fn given_an_unknown_field_in_any_of_the_six_then_it_is_refused_and_nothing_changes() {
+    fn given_an_unknown_field_in_any_message_then_it_is_refused_and_nothing_changes() {
         let world = World::new();
-        for message in world.six() {
+        for message in world.each_message() {
             for field in ["understood", "hidden", "extent", "Step", "generated"] {
                 let more = with(&message, field, json!(true));
                 let refusal = world.refused(&bytes(&more));
                 assert_eq!(refusal.reason, Reason::NotAMessage, "{more}");
-                assert!(refusal.words.contains(field), "{}", refusal.words);
             }
             if message.get("pull_request").is_some() {
                 let more = with(&world.id(), "understood", json!(true));
@@ -269,7 +278,7 @@ mod security {
     #[test]
     fn given_a_field_that_is_missing_or_there_twice_then_it_is_refused_and_nothing_changes() {
         let world = World::new();
-        for message in world.six() {
+        for message in world.each_message() {
             for (field, value) in message.as_object().unwrap() {
                 let refusal = world.refused(&bytes(&without(&message, field)));
                 assert_eq!(refusal.reason, Reason::NotAMessage, "{message} {field}");
@@ -277,7 +286,6 @@ mod security {
                 let twice = format!("{{\"{field}\":{value},{}", &line[1..]);
                 let refusal = world.refused(twice.as_bytes());
                 assert_eq!(refusal.reason, Reason::NotAMessage, "{twice}");
-                assert!(refusal.words.contains("duplicate"), "{}", refusal.words);
             }
         }
     }
@@ -285,7 +293,7 @@ mod security {
     #[test]
     fn given_a_line_that_does_not_parse_then_it_is_refused_and_nothing_changes() {
         let world = World::new();
-        let marker = world.six()[5].to_string();
+        let marker = world.each_message()[5].to_string();
         let deep = "[".repeat(60_000);
         let hidden = format!(r#"{{"message":"steps","x":{deep}"#);
         for line in [
@@ -311,22 +319,20 @@ mod security {
         assert_eq!(world.refused(&odd).reason, Reason::NotAMessage);
         // Bytes that are no UTF-8 inside a text, where a careless reader would replace them.
         for (at, text) in [(3, "fee"), (4, "Weeks"), (4, "Claude")] {
-            let line = world.six()[at].to_string();
+            let line = world.each_message()[at].to_string();
             let (before, after) = line.split_once(text).unwrap();
             for odd in [&b"\xff"[..], b"\xed\xa0\x80", b"\xc0\x80"] {
                 let line = [before.as_bytes(), odd, after.as_bytes()].concat();
                 assert_eq!(world.refused(&line).reason, Reason::NotAMessage);
             }
         }
-        let words = world.refused(b"{\"message\":\"").words;
-        assert_eq!(words, "EOF while parsing a string at line 1 column 12");
     }
 
     #[test]
     fn given_a_step_that_does_not_exist_then_it_is_refused_and_nothing_changes() {
         let world = World::new();
-        let six = world.six();
-        for message in [&six[2], &six[4], &six[5]] {
+        let each = world.each_message();
+        for message in [&each[2], &each[4], &each[5]] {
             for number in [4, u32::MAX] {
                 let refusal = world.refused(&bytes(&with(message, "step", json!(number))));
                 let expected =
@@ -346,21 +352,18 @@ mod security {
                 assert_eq!(refusal.reason, Reason::NotAMessage);
             }
         }
-        let zero = world.refused(&bytes(&with(&six[5], "step", json!(0))));
-        let words = "invalid value: integer `0`, expected a number from 1 on";
-        assert_eq!(zero.words, words);
     }
 
     #[test]
     fn given_another_pull_request_than_the_open_one_then_it_is_refused_and_nothing_changes() {
         let world = World::new();
-        let six = world.six();
+        let each = world.each_message();
         let nobody = CommitId::new(&"a".repeat(40)).unwrap();
         let (base, head) = (&world.id.base, &world.id.head);
         for (base, head) in [(base, &nobody), (&nobody, head), (head, base)] {
             let (base, head) = (base.clone(), head.clone());
             let other = id(&PullRequestId { base, head });
-            for message in [&six[4], &six[5]] {
+            for message in [&each[4], &each[5]] {
                 let other = with(message, "pull_request", other.clone());
                 let words = "that Pull request is not the open one";
                 let expected = Refusal::new(Reason::NotTheOpenOne, words);
@@ -369,14 +372,14 @@ mod security {
         }
         // A short id names no Pull request here.
         let short = json!({"base": base.as_str(), "head": &head.as_str()[..7]});
-        let short = with(&six[5], "pull_request", short);
+        let short = with(&each[5], "pull_request", short);
         assert_eq!(world.refused(&bytes(&short)).reason, Reason::NotAMessage);
     }
 
     #[test]
     fn given_narration_of_the_wrong_length_then_it_is_refused_and_nothing_changes() {
         let world = World::new();
-        let narration = &world.six()[4];
+        let narration = &world.each_message()[4];
         let refused = |text: &str| world.refused(&bytes(&with(narration, "text", json!(text))));
         assert_eq!(refused("").reason, Reason::NarrationEmpty);
         assert_eq!(refused(" \n\u{7}").words, "the Narration is empty");
@@ -391,7 +394,7 @@ mod security {
     fn given_a_function_or_a_path_outside_both_commits_then_its_source_is_refused() {
         let world = World::new();
         fs::write(world.repository.folder().join("own.rs"), "fn own() {}\n").unwrap();
-        let source = &world.six()[3];
+        let source = &world.each_message()[3];
         let of = |path: &str, name: &str| {
             let message = with(&with(source, "path", json!(path)), "name", json!(name));
             world.refused(&bytes(&message)).reason
@@ -425,12 +428,14 @@ mod security {
         let narration = json!({"message": "set_narration", "pull_request": world.id(),
             "step": 1, "text": "secret", "by": "secret", "annotations": [{"side": "head",
             "path": "one.rs", "first": 1, "last": 1, "part": "secret", "words": "secret"}]});
-        let mut messages = world.six();
+        let mut messages = world.each_message();
+        messages[6] = json!({"message": "function_steps",
+            "function": {"path": "one.rs", "name": "one"}});
         messages[3] = source;
         world.ask(&narration);
         messages[4] = narration.clone();
         let from = lines().len();
-        for at in [0, 2, 3, 4, 1] {
+        for at in [0, 2, 3, 4, 1, 6] {
             let message = &messages[at];
             let answer = world.ask(message);
             assert!(answer["answer"].is_object(), "{answer}");
@@ -445,6 +450,68 @@ mod security {
         for line in lines {
             assert!(!line.contains("secret"), "{line}");
         }
+    }
+}
+
+/// One at a time in all of the places that a line has: this in the place of what stands there, and
+/// this as a field that nobody knows.
+fn everywhere(message: &Value, secret: &Value) -> Vec<Value> {
+    let mut lines = vec![secret.clone()];
+    match message {
+        Value::Object(fields) => {
+            lines.push(with(message, "secret", secret.clone()));
+            for (field, value) in fields {
+                let inner = everywhere(value, secret);
+                lines.extend(inner.into_iter().map(|it| with(message, field, it)));
+            }
+        }
+        Value::Array(all) => {
+            for (at, value) in all.iter().enumerate() {
+                let inner = everywhere(value, secret).into_iter().map(|it| {
+                    let mut all = all.clone();
+                    all[at] = it;
+                    Value::Array(all)
+                });
+                lines.extend(inner);
+            }
+        }
+        _ => {}
+    }
+    lines
+}
+
+/// What isn't a message is refused with the same words always, and `refused` looks at them.
+#[test]
+fn given_a_text_anywhere_in_a_line_that_is_no_message_then_no_answer_and_no_log_has_it() {
+    listen();
+    let world = World::new();
+    let mut messages = world.each_message();
+    let annotation = json!({"side": "head", "path": LOANS, "first": 1, "last": 1, "part": "a",
+        "words": "Why."});
+    messages[4]["annotations"] = json!([annotation]);
+    let start = lines().len();
+    let mut refused = 0;
+    for message in messages {
+        for secret in [
+            json!("secret"),
+            json!(["secret"]),
+            json!({"secret": "secret"}),
+            json!(-7777),
+        ] {
+            for line in everywhere(&message, &secret) {
+                // Words in the place of words, a path or a name are no mistake of the form.
+                if serde_json::from_value::<Message>(line.clone()).is_ok() {
+                    continue;
+                }
+                refused += 1;
+                let refusal = world.refused(&bytes(&line));
+                assert_eq!(refusal.reason, Reason::NotAMessage, "{line}");
+            }
+        }
+    }
+    assert!(refused > 100, "{refused}");
+    for line in lines().split_off(start) {
+        assert!(!line.contains("secret") && !line.contains("7777"), "{line}");
     }
 }
 
@@ -477,8 +544,14 @@ mod messages {
                 pull_request: world.id.clone(),
                 step: two,
             },
+            Message::FunctionSteps {
+                function: NamedFunction {
+                    path: RepoPath::new(LOANS).unwrap(),
+                    name: QualifiedName::new("fee").unwrap(),
+                },
+            },
         ];
-        for (message, written) in messages.iter().zip(world.six()) {
+        for (message, written) in messages.iter().zip(world.each_message()) {
             assert_eq!(serde_json::to_value(message).unwrap(), written);
             let read: Message = serde_json::from_value(written).unwrap();
             assert_eq!(read, *message);
@@ -503,10 +576,10 @@ mod messages {
     }
 
     #[test]
-    fn with_no_pull_request_open_each_of_the_six_is_refused_with_nothing_open() {
+    fn with_no_pull_request_open_each_message_is_refused_with_nothing_open() {
         let world = World::closed();
         let ask = |when: &str| {
-            for message in world.six() {
+            for message in world.each_message() {
                 let nothing = json!({"refused": {"reason": "nothing_open",
                     "words": "no Pull request is open"}});
                 assert_eq!(world.ask(&message), nothing, "{when}: {message}");
@@ -517,7 +590,7 @@ mod messages {
         world.service.open_repository(checkout).unwrap();
         ask("a Repository is open");
         world.service.open_pull_request(&world.id.head).unwrap();
-        for message in world.six() {
+        for message in world.each_message() {
             assert!(world.ask(&message)["answer"].is_object(), "{message}");
         }
         world.service.open_repository(checkout).unwrap();
@@ -529,8 +602,8 @@ mod messages {
     fn those_that_only_read_change_nothing_and_those_that_write_change_what_they_say() {
         let world = World::new();
         let before = world.all();
-        let six = world.six();
-        for message in &six[..4] {
+        let each = world.each_message();
+        for message in each[..4].iter().chain(&each[6..]) {
             assert!(world.ask(message)["answer"].is_object(), "{message}");
         }
         assert!(world.all() == before);
@@ -539,11 +612,11 @@ mod messages {
             "generated": true});
         let first = untouched(1, "What changed", &lending(), true);
         let first = with(&first, "narration", narration);
-        let answer = world.ask(&six[4]);
+        let answer = world.ask(&each[4]);
         let changed = |step: &Value| json!({"answer": {"changed": {"pull_request": world.id(), "step": step}}});
         assert_eq!(answer, changed(&first));
         let second = untouched(2, "The proof", &Value::Null, true);
-        assert_eq!(world.ask(&six[5]), changed(&second));
+        assert_eq!(world.ask(&each[5]), changed(&second));
 
         let state = world.service.pull_request().unwrap();
         let walk = &state.walkthrough;
@@ -586,7 +659,11 @@ mod messages {
             " \t<b>\"Weeks\"</b>\n\n\u{202e}count \u{1b}[31m\u{e9}\u{1f4da} \n",
         ] {
             let by = " Claude \"3\" ";
-            let message = with(&with(&world.six()[4], "text", json!(text)), "by", json!(by));
+            let message = with(
+                &with(&world.each_message()[4], "text", json!(text)),
+                "by",
+                json!(by),
+            );
             let changed = world.ask(&message)["answer"]["changed"]["step"].clone();
             let mut expected = untouched(1, "What changed", &lending(), true);
             expected["understood"] = json!(true);
@@ -708,7 +785,7 @@ mod answers {
     #[test]
     fn a_step_comes_with_its_changes_and_each_line_with_its_numbers_and_its_change() {
         let world = World::new();
-        world.ask(&world.six()[4]);
+        world.ask(&world.each_message()[4]);
         let given = &world.ask(&json!({"message": "step", "step": 1}))["answer"]["step"];
         let narration = json!({"text": "Weeks count from their start.", "by": "Claude",
             "generated": true});
@@ -911,7 +988,7 @@ mod answers {
     fn a_function_comes_with_its_text_and_its_lines_from_the_side_that_was_asked_for() {
         let world = World::new();
         let ask = |side| {
-            let message = with(&world.six()[3], "side", json!(side));
+            let message = with(&world.each_message()[3], "side", json!(side));
             world.ask(&message)["answer"]["function_source"].clone()
         };
         let range = |first, last| json!({"first": first, "last": last});
@@ -968,12 +1045,12 @@ mod failing {
         sqlite.pragma_update(None, "user_version", 99).unwrap();
         drop(sqlite);
         let world = world.opened();
-        let answer = world.ask(&world.six()[4]);
+        let answer = world.ask(&world.each_message()[4]);
         assert_eq!(answer["refused"]["reason"], "not_kept", "{answer}");
         let state = world.service.pull_request().unwrap();
         assert!(state.walkthrough.steps()[0].narration().is_none());
         // The Marker moves all the same (D-92).
-        let answer = world.ask(&world.six()[5]);
+        let answer = world.ask(&world.each_message()[5]);
         assert_eq!(answer["answer"]["changed"]["step"]["marker"], true);
     }
 }
@@ -1366,11 +1443,11 @@ mod serving {
     }
 
     #[test]
-    fn each_of_the_six_gets_over_the_socket_what_it_gets_without_one() {
+    fn each_message_gets_over_the_socket_what_it_gets_without_one() {
         let (world, other) = (World::new(), World::new());
         let _serving = world.serve();
         let mut client = world.connect();
-        for (message, same) in world.six().iter().zip(other.six()) {
+        for (message, same) in world.each_message().iter().zip(other.each_message()) {
             assert_eq!(client.ask(message), other.ask(&same), "{message}");
         }
         // The window sees it too.
@@ -1384,7 +1461,7 @@ mod serving {
         let world = World::new();
         let _serving = world.serve();
         let mut client = world.connect();
-        let [first, second] = [0, 1].map(|at| world.six()[at].to_string());
+        let [first, second] = [0, 1].map(|at| world.each_message()[at].to_string());
         client.send(format!("{first}\n{second}\n").as_bytes());
         assert!(client.answer()["answer"]["pull_request"].is_object());
         assert!(client.answer()["answer"]["steps"].is_object());
@@ -1415,7 +1492,7 @@ mod serving {
         // The four are as they were, and each place can be had again, more than once.
         for at in [0, 3, 1, 2, 0] {
             for client in &mut four {
-                assert!(client.ask(&world.six()[1])["answer"].is_object());
+                assert!(client.ask(&world.each_message()[1])["answer"].is_object());
             }
             four[at].0.get_mut().shutdown(Shutdown::Both).unwrap();
             four[at] = world.seated();
@@ -1442,14 +1519,14 @@ mod serving {
         let mut others = [(); CONNECTIONS - 1].map(|()| world.seated());
         for _ in 0..5 {
             let mut client = world.seated();
-            client.send(format!("{}\n", world.six()[5]).as_bytes());
+            client.send(format!("{}\n", world.each_message()[5]).as_bytes());
             assert_eq!(client.rest(), b"");
             // Whoever sees the end finds the place free at once.
             let mut next = world.connect();
-            assert!(next.ask(&world.six()[0])["answer"].is_object());
+            assert!(next.ask(&world.each_message()[0])["answer"].is_object());
         }
         for client in &mut others {
-            assert!(client.ask(&world.six()[0])["answer"].is_object());
+            assert!(client.ask(&world.each_message()[0])["answer"].is_object());
         }
     }
 
@@ -1508,7 +1585,7 @@ mod serving {
         let start = Instant::now();
         let understood = Command::SetUnderstood(step(1));
         world.service.walk(&world.id, understood).unwrap();
-        assert!(world.ask(&world.six()[0])["answer"].is_object());
+        assert!(world.ask(&world.each_message()[0])["answer"].is_object());
         assert_eq!(world.connect().reason(), "busy");
         drop(serving);
         assert!(start.elapsed() < Duration::from_secs(10));
@@ -1545,7 +1622,7 @@ mod serving {
             .map(|at| {
                 format!(
                     "{}\n",
-                    with(&world.six()[5], "step", json!((at + 1) % 3 + 1))
+                    with(&world.each_message()[5], "step", json!((at + 1) % 3 + 1))
                 )
             })
             .collect();
@@ -1553,7 +1630,7 @@ mod serving {
         held.wait();
         // The others don't wait for the one that is held, nor does the end.
         let mut other = world.connect();
-        for message in &world.six()[..4] {
+        for message in &world.each_message()[..4] {
             assert!(other.ask(message)["answer"].is_object());
         }
         drop(serving);
@@ -1584,10 +1661,10 @@ mod serving {
             for length in [LINE_LIMIT + 1, 2 * LINE_LIMIT + 1, 5_000_000] {
                 client.send(&line_of(length));
                 assert_eq!(client.answer(), too_long, "{length}");
-                assert!(client.ask(&world.six()[0])["answer"].is_object());
+                assert!(client.ask(&world.each_message()[0])["answer"].is_object());
             }
             // A whole message is refused for its length alone.
-            let marker = world.six()[5].to_string();
+            let marker = world.each_message()[5].to_string();
             let room = " ".repeat(LINE_LIMIT - marker.len());
             client.send(format!("{marker} {room}\n").as_bytes());
             assert_eq!(client.answer(), too_long);
@@ -1610,13 +1687,13 @@ mod serving {
             let world = World::of(repository, PullRequestId { base, head }).opened();
             let serving = world.serve();
             let mut client = world.connect();
-            let narration = with(&world.six()[4], "text", json!("overheard"));
+            let narration = with(&world.each_message()[4], "text", json!("overheard"));
             let narration = with(&narration, "by", json!("overheard"));
             for message in [
                 &narration,
-                &world.six()[0],
-                &world.six()[1],
-                &world.six()[2],
+                &world.each_message()[0],
+                &world.each_message()[1],
+                &world.each_message()[2],
             ] {
                 let answer = client.ask(message);
                 assert!(answer["answer"].is_object(), "{answer}");
@@ -1645,7 +1722,7 @@ mod serving {
             let world = World::new();
             let _serving = world.serve();
             let text = "\\ud83d\\udcda".repeat(4_000);
-            let message = world.six()[4].to_string();
+            let message = world.each_message()[4].to_string();
             let message = message.replace("Weeks count from their start.", &text);
             let mut client = world.connect();
             client.send(format!("{message}\n").as_bytes());
@@ -1689,7 +1766,7 @@ mod serving {
             let _serving = world.serve();
             let before = world.all();
             let mut client = world.connect();
-            client.send(world.six()[5].to_string().as_bytes());
+            client.send(world.each_message()[5].to_string().as_bytes());
             client.0.get_mut().shutdown(Shutdown::Write).unwrap();
             // It ends once all that was sent has been read.
             assert_eq!(client.rest(), b"");
@@ -1697,18 +1774,18 @@ mod serving {
         }
 
         #[test]
-        fn given_the_six_and_a_thousand_narrations_then_the_repository_is_the_same_and_little_kept()
-        {
+        fn given_each_message_and_a_thousand_narrations_then_the_repository_is_the_same_and_little_kept()
+         {
             let world = World::new();
             let before = world.repository.contents().unwrap();
             let serving = world.serve();
             let mut client = world.connect();
-            for message in world.six() {
+            for message in world.each_message() {
                 assert!(client.ask(&message)["answer"].is_object(), "{message}");
             }
             for at in 0..1_000 {
                 let text = format!("{at} {}", "\u{1f4da}".repeat(3_900));
-                let message = with(&world.six()[4], "text", json!(text));
+                let message = with(&world.each_message()[4], "text", json!(text));
                 let one = json!({"side": "head", "path": LOANS, "first": at % 25 + 1,
                     "last": at % 25 + 1, "part": null, "words": "\u{1f4da}".repeat(300)});
                 let message = with(&message, "annotations", json!(vec![one; 8]));

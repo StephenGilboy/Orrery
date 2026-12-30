@@ -1,4 +1,4 @@
-use core_rules::model::{PullRequestId, QualifiedName, RepoPath};
+use core_rules::model::{FunctionId, PullRequestId, QualifiedName, RepoPath};
 use core_rules::steps::StepNumber;
 use core_rules::walk::AnnotationDraft;
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,11 @@ pub enum Message {
         /// Its name in that File.
         name: QualifiedName,
     },
+    /// The steps of a Function, as an explanation of them goes by them.
+    FunctionSteps {
+        /// Which one, by what it is called in the head, or in the base if the head lacks it.
+        function: NamedFunction,
+    },
     /// Explains a Step, in place of what was said about it before.
     SetNarration {
         /// The Pull request that is meant (D-53).
@@ -45,7 +50,6 @@ pub enum Message {
         text: String,
         /// What to say about a few lines at a time, in the order in which to read it. The list
         /// can be empty, but it has to be there.
-        #[serde(deserialize_with = "wire::annotations")]
         annotations: Vec<NewAnnotation>,
         /// What the writer calls itself.
         by: String,
@@ -59,6 +63,22 @@ pub enum Message {
         #[serde(with = "wire::step_number")]
         step: StepNumber,
     },
+}
+
+/// A Function, by the path of its File and its name there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedFunction {
+    /// The File it is in.
+    pub path: RepoPath,
+    /// Its name in that File.
+    pub name: QualifiedName,
+}
+
+impl From<NamedFunction> for FunctionId {
+    fn from(NamedFunction { path, name }: NamedFunction) -> Self {
+        Self { path, name }
+    }
 }
 
 /// A few lines of a File of the Step with what to say about them. The values are taken as they come

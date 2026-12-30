@@ -19,7 +19,7 @@ use stored::StoredExplanation;
 
 pub use entry::{FunctionDraft, InputDraft, InputExplanation, StepDraft, StepExplanation};
 pub use error::{EntryError, ExplanationError, ExplanationText, RouteError};
-pub use explained::{Explained, name_to_repeat};
+pub use explained::{Explained, ExplainedStep, Within, name_to_repeat};
 pub use look::Functions;
 
 /// The explanation of a Function's steps in plain language: a line for each of some steps, what

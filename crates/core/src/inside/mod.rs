@@ -28,7 +28,6 @@ pub use compare::{
 };
 pub use error::InsideError;
 pub use follow::Followed;
-pub(crate) use named::each_step;
 pub use named::places_of;
 pub use number::{InnerNumber, InputNumber, ListedInput, ListedStep, Source};
 pub use opener::{NotOpened, Opener};

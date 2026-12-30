@@ -592,6 +592,10 @@ fn each_reason_to_refuse_has_words_of_its_own() {
                 "This is more than Orrery takes in one message. Nothing changed.",
             ),
             (
+                Reason::StillReading,
+                "Orrery is still reading another function. Try again in a moment.",
+            ),
+            (
                 Reason::NotKept,
                 "Orrery can't store this, and nothing changed. The reason is in the log of this server.",
             ),
