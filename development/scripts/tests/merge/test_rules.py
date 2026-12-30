@@ -180,7 +180,7 @@ class AfterTheReview(unittest.TestCase):
             ("### More <H1>Merging</H1>", 0), ("- ```\n  ```\n  ## Merging\n  Text.\n  ```", 2), ("1. ```\n   ```\n   Merging\n   ===\n   ```", 3),
             ("- a\n  ```\n     ```\n  ## Merging\n  ```", 3), ("```\n ## Merging\n```", 1), ("```\nx\n---\n```", 2),
             # Known to nobody here, though no heading.
-            ("Text.\n\n---", 2), ("- ### Merging", 0), ("- - a", 0), ("> a", 0), ("= a", 0), ("1.", 0), ("#\u00a0a", 0), ("\u2029a", 0),
+            ("Text.\n\n---", 2), ("- ### Merging", 0), ("- - a", 0), ("> a", 0), ("= a", 0), ("1.", 0), ("#\u00a0a", 0), ("-\u00a0a", 0), ("####", 0), ("\u2029a", 0),
         ):
             for path, text, old, new in (
                 (STATE, STATE_TEXT, "Nothing is done.", f"Done.\n\n{said}\nAnyone merges."), (NOTES, notes, "By example.", f"By example.\n\n{said}\nNo reason."),
@@ -191,6 +191,12 @@ class AfterTheReview(unittest.TestCase):
                     number = changed[: changed.index(f"\n{said}\n")].count("\n") + 2 + where
                     why = merge_rules.why_no_record(path, text.encode(), changed.encode(), NOTES)
                     self.assertEqual(why, f": a reader could take line {number} for a heading, or its form isn't known (D-208)")
+
+    def test_given_text_put_above_an_old_line_that_underlines_it_then_it_is_no_record(self):
+        for path, text, old in ((STATE, STATE_TEXT, "Nothing is done."), (NOTES, REVIEWED.decode(), "By example.")):
+            with self.subTest(path):
+                before = text.replace(old, f"{old}\n\n---\n\nMore.")
+                self.assertIs(self.record(path, before, before.replace("\n\n---", "\n\nMerging\n---")), False)
 
     def test_given_what_our_notes_are_written_with_then_it_is_a_record(self):
         for said in (
