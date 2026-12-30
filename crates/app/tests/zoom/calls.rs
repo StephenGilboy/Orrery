@@ -803,7 +803,7 @@ fn the_sign_lies_on_the_top_and_goes_with_its_size() {
     }));
     let place = steps_of(&opened)[0].1;
     let mut widths = vec![];
-    for size in [0.05, 0.1, 0.4, 0.5, 0.7, 1.0, 1.5] {
+    for size in [0.4, 0.5, 0.7, 1.0, 1.5] {
         let camera = Camera {
             size,
             ..on(&claims())
@@ -819,18 +819,52 @@ fn the_sign_lies_on_the_top_and_goes_with_its_size() {
         });
         let discs: Vec<_> = discs.collect();
         assert!(discs.iter().all(|it| around.contains_rect(*it)));
-        assert!(
-            discs.iter().all(|it| it.width() >= 3.0),
-            "{size}: {discs:?}"
-        );
         widths.push(discs.first().map_or(0.0, |it| it.width() / around.width()));
         assert!(line_around(&shapes, &top).is_some() || size < 1.0);
     }
-    assert_eq!(widths[0], 0.0);
     assert!(
-        widths[5] > 0.1 && (widths[5] - widths[6]).abs() < 0.01,
+        widths[3] > 0.1 && (widths[3] - widths[4]).abs() < 0.01,
         "{widths:?}"
     );
+}
+
+/// It is 5 points wide at least, and the step is there before it is.
+#[test]
+fn a_step_too_small_for_a_sign_has_none() {
+    let mut parts = made(0, &[(Symbol::Cube, "get"); 200], false);
+    for step in &mut parts.steps {
+        step.may_leave = Some(Leaves::Call);
+    }
+    let opened = same(parts);
+    let place = steps_of(&opened)[0].1;
+    let (mut without, mut with_one) = (0, 0);
+    for hundredth in (40..200).step_by(4) {
+        let camera = Camera {
+            size: f64::from(hundredth) / 100.0,
+            ..on(&claims())
+        };
+        let shapes = shapes(&mut from(camera.clone(), &opened, Side::Head), PANE);
+        let middle = corners_from(&camera, place, &[[0.5, 0.5]], place.height)[0];
+        let discs = shapes.iter().filter_map(|shape| match shape {
+            Shape::Path(it) if it.points.len() == 24 => Some(Rect::from_points(&it.points)),
+            // It lets the floor through as long as the Function opens.
+            Shape::Mesh(it) if it.vertices.len() == 24 => {
+                let points: Vec<_> = it.vertices.iter().map(|at| at.pos).collect();
+                Some(Rect::from_points(&points))
+            }
+            _ => None,
+        });
+        let mut discs = discs.filter(|it| near(it.center(), middle));
+        let top = corners_from(&camera, place, &outline_of(Symbol::Cube), place.height);
+        match discs.next() {
+            Some(disc) => {
+                assert!(disc.width() >= 4.95, "{hundredth} {disc}");
+                with_one += 1;
+            }
+            None => without += usize::from(solid_at(&shapes, &top).is_some()),
+        }
+    }
+    assert!(without > 0 && with_one > 0, "{without} {with_one}");
 }
 
 /// Beside a step that opens a sign gets as pale as the step under it, and the ring is thicker than
