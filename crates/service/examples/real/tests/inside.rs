@@ -418,6 +418,22 @@ mod one_that_is_asked_for {
         }
     }
 
+    /// It hides nothing then, so the row is there for what is used alone.
+    #[test]
+    fn of_a_new_one_that_came_from_another_it_says_that_another_value_is_used() {
+        let of = |name: &str, end: &str| {
+            format!("fn {name}() {{\n    let x = a(1);\n    {{\n        let x = b(2);\n{end}}}\n")
+        };
+        let base = of("old", "        c(x);\n    }\n");
+        let head = of("new", "    }\n    c(x);\n");
+        let world = World::of(&[(LOANS, &base)], &[(LOANS, &head)]);
+        let lines = world.printed(LOANS, "new").unwrap();
+        assert!(lines[1].starts_with("New, and compared with loans.rs//old"));
+        let said = lines.iter().filter(|line| line.contains(" changed: "));
+        let said: Vec<_> = said.map(|line| line.trim()).collect();
+        assert_eq!(said, ["changed: what a step uses"]);
+    }
+
     #[test]
     fn a_function_or_a_commit_that_is_not_there_stops_it_and_is_named() {
         let fails = |name: &str, path: &str, commit| ask(name, path, commit).unwrap_err();

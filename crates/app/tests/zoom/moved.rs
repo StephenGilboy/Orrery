@@ -754,7 +754,7 @@ fn a_system_without_groups_can_be_moved() {
 }
 
 /// The lines around the selected thing.
-fn marks(hand: &Hand) -> Vec<Vec<Pos2>> {
+pub fn marks(hand: &Hand) -> Vec<Vec<Pos2>> {
     let marks = hand.shapes().iter().filter_map(|shape| match shape {
         Shape::Path(path)
             // Signs are as white and thinner.

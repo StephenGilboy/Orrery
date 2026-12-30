@@ -10,8 +10,10 @@ use service::open::{CameFrom, OriginKind, Origins};
 
 use super::asking::HIDDEN;
 use super::below::{SIZE, below};
-use super::inside::{made, opened, whole};
+use super::hand::Hand;
+use super::inside::{made, opened, solid_at, whole};
 use super::insides::generated_lines;
+use super::moved::marks;
 use super::told::{PAGE, items, selected_in, texts};
 use super::way::{drawn, hand_on, names, place_of};
 use super::*;
@@ -224,6 +226,38 @@ fn its_floor_on_before_is_that_of_one_that_was_there() {
     // Only the step that is new has them, and else the whole floor.
     let counts = [on_after, of_gate, all];
     assert!(counts.is_sorted_by(|one, next| one < next), "{counts:?}");
+}
+
+/// In front of its File it is a closed block, which is flat only where the Commit lacks it.
+#[test]
+fn as_a_closed_block_it_is_a_solid_on_before() {
+    let (all, screen) = solids(&EDITED, &on(FILE), PANE);
+    let it = all.iter().find(|it| it.id == id(COMES)).unwrap();
+    let top = screen.top(it);
+    let low = it.outline.iter().map(|corner| screen.at(*corner, 0.0));
+    let [top_edge, low_edge] = [top.clone(), low.collect()].map(|corners: Vec<Pos2>| {
+        let front = corners.iter().map(|corner| corner.y);
+        front.fold(0.0, f32::max)
+    });
+    let middle = Rect::from_points(&top).center().x;
+    let front = pos2(middle, (top_edge + low_edge) / 2.0);
+    for is_compared in [true, false] {
+        let make = if is_compared { compared } else { from };
+        let map = || make("comes", OriginKind::Moved, on(FILE), Side::Base);
+        let mut hand = Hand::on(map(), PANE);
+        hand.waits();
+        assert_eq!(solid_at(hand.shapes(), &top).is_some(), is_compared);
+        hand.zoom.select(Some(id(COMES)));
+        hand.waits();
+        // The line goes around all of it, or around the top alone.
+        let [line] = marks(&hand).try_into().unwrap();
+        let around = Rect::from_points(&line).bottom();
+        let off = [top_edge, low_edge].map(|edge| (edge - around).abs());
+        assert_eq!(off[1] < off[0], is_compared, "{off:?}");
+        let mut hand = Hand::on(map(), PANE);
+        let gone_into = hand.clicks(front).gone_into;
+        assert_eq!(gone_into == Some(id(COMES)), is_compared, "{gone_into:?}");
+    }
 }
 
 #[test]
