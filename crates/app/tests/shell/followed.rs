@@ -140,7 +140,7 @@ impl Window {
     }
 
     /// The number of the line at the top of the lit ones, as drawn. The text of one has it.
-    fn lit(&self) -> Option<u32> {
+    pub fn lit(&self) -> Option<u32> {
         let texts = self.lit_texts();
         let mut numbers = texts.iter().filter_map(|text| text.split("line ").nth(1));
         numbers.find_map(|number| number.parse().ok())

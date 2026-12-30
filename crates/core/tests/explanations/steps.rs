@@ -167,7 +167,7 @@ fn an_input_of_the_list_has_the_number_of_the_explained_version() {
 #[test]
 fn what_is_said_is_found_by_its_number() {
     let steps = vec![line(5), line(2)];
-    let inputs = vec![holds(2, "claims"), holds(1, "ctx")];
+    let inputs = vec![holds(2, "spec"), holds(1, "ctx")];
     let draft = ExplanationDraft {
         steps,
         inputs,

@@ -61,6 +61,20 @@ fn a_decision_on_the_way_of_a_value() {
     assert_matches_stored(shown, show, vec2(SIZE.x, 320.0), &[], "decision");
 }
 
+/// A line, what a name holds and what the end means, on their ground.
+#[test]
+fn a_decision_with_claudes_words() {
+    let (opened, said) = super::super::said::publishing_said();
+    let mut walk = opened.walk("slug", Side::Head);
+    for _ in 0..3 {
+        walk.goes_on();
+    }
+    let mut shown = Shown::new(&opened, Some(walk));
+    shown.high = 230.0;
+    shown.said = Some(said);
+    assert_matches_stored(shown, show, vec2(SIZE.x, 320.0), &[], "said");
+}
+
 #[test]
 fn the_list_of_the_others_in_a_narrow_pane() {
     let opened = takes(25);

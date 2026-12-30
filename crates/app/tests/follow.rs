@@ -1,8 +1,6 @@
 //! Following a value, with no window: APP-0034, D-184, D-190.
 #![cfg(test)]
 
-#[path = "panels/answers.rs"]
-mod answers;
 #[path = "follow/cards.rs"]
 mod cards;
 #[path = "follow/drawn.rs"]
@@ -11,6 +9,8 @@ mod drawn;
 mod edges;
 #[path = "../../core/tests/insides/mod.rs"]
 mod insides;
+#[path = "panels/made.rs"]
+mod made;
 #[path = "follow/plain.rs"]
 mod plain;
 #[path = "follow/said.rs"]

@@ -337,7 +337,7 @@ fn a_line_comes_into_the_card_and_moves_nothing_around_it() {
         let mut shapes = window.shapes();
         shapes.retain(|shape| {
             let at = shape.visual_bounding_rect();
-            at.max.y <= map.max.y || at.min.x >= map.max.x
+            at.is_positive() && (at.max.y <= map.max.y || at.min.x >= map.max.x)
         });
         assert!(shapes.len() > 100);
         (shapes, window.on_map(), window.focused(), window.lit())

@@ -495,6 +495,25 @@ fn what_is_said_of_a_step_and_of_an_input_is_for_its_own_version() {
     assert_eq!(held(Side::Head), both);
     assert_eq!(held(Side::Base), []);
     assert_eq!(answer.said.by().map(NarratorName::as_str), Some("Claude"));
-    let nothing = world.answer("a.rs", "old").said;
+}
+
+/// The last Function of a File that the head lacks, before anything is said and then.
+#[test]
+fn a_removed_function_is_explained_as_the_base_has_it() {
+    let (fixture, ends) = change(&[("a.rs", "fn f(a: u8) { g(a) }\n")], &[]);
+    let world = World::at(&fixture, &ends.head);
+    let nothing = world.answer("a.rs", "f").said;
     assert_eq!((nothing.side(), nothing.by()), (Side::Base, None));
+    assert!(!nothing.has_an_explanation());
+    world.say("a.rs", "f", lines_of(vec![line(1, "g", "It.", None)]));
+    let answer = world.answer("a.rs", "f");
+    assert!(answer.said.has_an_explanation());
+    let OpenedFunction::Whole(inside) = &*answer.function else {
+        panic!("it is not whole");
+    };
+    let of = |side| {
+        let said = answer.said.of_step(&inside.list.steps[0], side);
+        said.map(|said| said.line().to_owned())
+    };
+    assert_eq!([of(Side::Base), of(Side::Head)], [Some("It.".into()), None]);
 }
