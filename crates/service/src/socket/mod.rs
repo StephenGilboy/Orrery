@@ -20,8 +20,9 @@ pub use answer::{
 };
 pub use error::SocketError;
 pub use function_steps::{
-    CutText, FunctionSteps, FunctionStepsAnswer, InputOfFunction, StepOfFunction, StepsOrWhy,
-    UsedByStep, WayOfStep, WhatItCalls, WhatItDoes, WithinStep,
+    CutText, ExplanationInSteps, ExplanationOrWhy, FunctionSteps, FunctionStepsAnswer,
+    InputOfFunction, SaidOfInput, SaidOfStep, StepOfFunction, StepsOrWhy, UsedByStep, WayOfStep,
+    WhatItCalls, WhatItDoes, WithinStep,
 };
 pub use lines::LINE_LIMIT;
 pub use message::{Message, NamedFunction, NewAnnotation};

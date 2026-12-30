@@ -83,13 +83,6 @@ impl Service {
 }
 
 impl PullRequestState {
-    fn snapshot(&self, side: Side) -> &Snapshot {
-        match side {
-            Side::Base => &self.opened.base,
-            Side::Head => &self.opened.head,
-        }
-    }
-
     /// Reads a Function of this side.
     fn source_of(
         &self,

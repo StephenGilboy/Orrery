@@ -289,6 +289,7 @@ impl Making {
         PullRequestState {
             opened: Arc::new(opened),
             walkthrough,
+            explanations: Arc::default(),
         }
     }
 }

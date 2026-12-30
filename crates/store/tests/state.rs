@@ -1526,8 +1526,8 @@ mod damaged {
         ("keep_slots", |state| {
             state.keep_slots(&SlotTable::default())
         }),
-        ("explanation", |state| {
-            state.explanation(&marked().0, one().function()).map(drop)
+        ("explanations", |state| {
+            state.explanations(&marked().0).map(drop)
         }),
         ("count_explanations", |state| {
             state.count_explanations(&marked().0).map(drop)

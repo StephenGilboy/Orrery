@@ -81,6 +81,15 @@ impl From<NamedFunction> for FunctionId {
     }
 }
 
+impl From<&FunctionId> for NamedFunction {
+    fn from(FunctionId { path, name }: &FunctionId) -> Self {
+        Self {
+            path: path.clone(),
+            name: name.clone(),
+        }
+    }
+}
+
 /// A few lines of a File of the Step with what to say about them. The values are taken as they come
 /// and looked at by the command, so that a refusal can name the first that is wrong (D-159).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

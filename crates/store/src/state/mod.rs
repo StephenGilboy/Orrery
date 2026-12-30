@@ -18,7 +18,7 @@ use core_rules::walk::Event;
 use rusqlite::{Connection, Row, TransactionBehavior, params};
 
 pub use error::{ExplanationNotKept, StateError};
-pub use explanations::KeptExplanation;
+pub use explanations::{KeptExplanation, KeptExplanations};
 pub use recent::Recent;
 
 use crate::file::InUse;

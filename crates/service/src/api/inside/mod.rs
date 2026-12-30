@@ -35,7 +35,7 @@ pub use core_rules::inside::{
 pub use core_rules::walk::InnerPath;
 pub use core_rules::world::Presence;
 pub use error::{OpenFunctionError, StepsError};
-pub use steps::StepsOfFunction;
+pub use steps::{Explaining, StepsOfFunction};
 
 /// A Function that was opened.
 #[derive(Debug, Clone, PartialEq)]
