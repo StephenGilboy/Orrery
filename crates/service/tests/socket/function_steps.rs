@@ -211,6 +211,16 @@ function f(all) {
 
 /// The empty state: lists without anything, and nothing that has to be guessed.
 #[test]
+fn a_step_over_several_lines_has_its_first_and_its_last() {
+    let world = file("a.rs", "fn f(a: u8) {\n    keep(\n        a,\n    );\n}\n");
+    let expected = having(
+        &action(1, "keep", 2),
+        json!({"last": 4, "uses": [{"input": 1}]}),
+    );
+    assert_eq!(world.steps("a.rs", "f"), [expected]);
+}
+
+#[test]
 fn a_function_without_inputs_and_steps_has_empty_lists() {
     let world = file("a.rs", "fn f() {}\n");
     let expected = json!({"inputs": [], "gives": null, "steps": []});
@@ -488,6 +498,31 @@ mod security {
         fs::rename(checkout.join("git"), checkout.join(".git")).unwrap();
         fs::remove_file(checkout.join("left.rs")).unwrap();
         assert_eq!(world.steps("a.rs", "f").len(), 1);
+    }
+
+    #[test]
+    fn given_anything_but_a_path_and_a_name_for_the_function_then_it_is_refused() {
+        let world = file("a.rs", "fn f() { g(); }\n");
+        let whole = asking("a.rs", "f");
+        let function = &whole["function"];
+        let mut others = vec![
+            json!(null),
+            json!("f"),
+            json!([]),
+            json!(["a.rs", "f", "g"]),
+        ];
+        for field in ["side", "id", "commit", "checkout"] {
+            others.push(with(function, field, json!("base")));
+        }
+        for field in ["path", "name"] {
+            others.push(without(function, field));
+            others.push(with(function, field, json!(null)));
+            others.push(with(function, field, json!(["f"])));
+        }
+        for other in others {
+            let refusal = world.refused(&bytes(&with(&whole, "function", other.clone())));
+            assert_eq!(refusal.reason, Reason::NotAMessage, "{other}");
+        }
     }
 
     /// Line breaks, quotes and marks come as they stand in the code, inside a text of JSON. `line`

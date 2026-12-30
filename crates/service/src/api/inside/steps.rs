@@ -113,6 +113,7 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::thread;
+    use std::time::Instant;
 
     use core_rules::inside::{Inside, Opener};
     use core_rules::map::BlockId;
@@ -302,8 +303,11 @@ mod tests {
             while Arc::strong_count(&world.service.0.shown.lock().unwrap().functions) < 3 {
                 thread::yield_now();
             }
+            // The second is woken, and doesn't wait for its time to be over.
+            let since = Instant::now();
             go.send(Go::On).unwrap();
             let [first, second] = [first, second].map(|one| one.join().unwrap().unwrap());
+            assert!(since.elapsed() < LONG / 2);
             assert!(Arc::ptr_eq(&first.opened, &second.opened));
             assert_eq!(world.count(), 1);
         });
