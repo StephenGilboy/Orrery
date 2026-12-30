@@ -19,7 +19,7 @@ paths:
   - "development/threat-model.md"
   - "development/review/abuse-cases.md"
 depends_on: [SVC-0016]
-decisions: [D-53, D-92, D-164, D-165, D-185, D-186, D-198, D-201, D-206]
+decisions: [D-53, D-92, D-96, D-164, D-165, D-185, D-186, D-198, D-183, D-201, D-206, D-210]
 blocked_by_oq: []
 acceptance:
   - "Without a path and a name function_steps answers for the Function whose map is open in the window, with both; if none is open it says so; the window tells the service when a map opens and closes, and the place is held in memory only"
