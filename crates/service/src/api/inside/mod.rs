@@ -228,8 +228,9 @@ impl Read {
     /// From what the Opener said of each side, and how many bytes the Function has there.
     fn of(function: Sides<(Result<Inside, NotOpened>, usize)>) -> Self {
         let [base, head] = [function.base(), function.head()].map(|side| {
-            let steps = side.and_then(|(inside, _)| Some(inside.as_ref().ok()?.in_order().count()));
-            (steps.unwrap_or(0), side.map_or(0, |(_, bytes)| *bytes))
+            let inside = side.and_then(|(inside, _)| inside.as_ref().ok());
+            let steps = inside.map_or(0, |it| it.in_order().count());
+            (steps, side.map_or(0, |(_, bytes)| *bytes), calls(inside))
         });
         let function = OpenedFunction::of(function.map(|(inside, _)| inside));
         let uses = match &function {
@@ -245,6 +246,7 @@ impl Read {
             size: Size {
                 bytes: base.1 + head.1,
                 steps: base.0 + head.0,
+                calls: base.2 + head.2,
                 uses,
             },
         }
@@ -260,6 +262,15 @@ impl Read {
         }
         self
     }
+}
+
+/// How many calls it has, those that belong to no step too.
+fn calls(inside: Option<&Inside>) -> usize {
+    let Some(inside) = inside else {
+        return 0;
+    };
+    let of_steps = inside.in_order().map(|step| step.calls.len());
+    of_steps.sum::<usize>() + inside.left_out().len()
 }
 
 /// The id is quoted, so that a path with a line break in it stays on the one line.
@@ -321,7 +332,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use core_rules::inside::{InnerStep, InputNumber, InsideParts, Source, Way};
-    use core_rules::model::LineRange;
+    use core_rules::model::{LineNumber, LineRange};
 
     use super::*;
 
@@ -367,7 +378,12 @@ mod tests {
 
     #[test]
     fn a_size_has_the_bytes_and_steps_of_both_commits_and_the_lines_of_use_in_the_answer() {
-        let size = |bytes, steps, uses| Size { bytes, steps, uses };
+        let size = |bytes, steps, uses| Size {
+            bytes,
+            steps,
+            uses,
+            calls: 0,
+        };
         let of = |function| {
             let read = Read::of(function);
             (read.steps, read.size)
@@ -380,6 +396,40 @@ mod tests {
         assert_eq!(of(in_part), ([2, 0], size(30, 2, 3)));
         let refused = Sides::Head((Err(NotOpened::NoBody), 20));
         assert_eq!(of(refused), ([0, 0], size(20, 0, 0)));
+    }
+
+    /// Each can name a Function, in either Commit (D-213).
+    #[test]
+    fn a_size_has_the_calls_of_both_commits_with_those_that_belong_to_no_step() {
+        let with = |of_steps: u32, left_out: u32| {
+            let call = |line: u32, column| Call {
+                place: Place {
+                    line: LineNumber::new(line).unwrap(),
+                    column: Column::new(column),
+                },
+                name: CodeText::new("f"),
+                text: CodeText::new("f"),
+                called: Called::Imported,
+            };
+            let mut steps = inside(2).steps().to_vec();
+            steps[0].inside[0].calls = (0..of_steps).map(|at| call(1, at)).collect();
+            let parts = InsideParts {
+                takes: inside(1).takes().to_vec(),
+                gives: None,
+                steps,
+                left_out: (0..left_out).map(|at| call(2, at)).collect(),
+                text: CodeText::new("a"),
+            };
+            Inside::new(LineRange::new(1, 2).unwrap(), parts).unwrap()
+        };
+        let calls = |function| Read::of(function).size.calls;
+        let both = |base, head| Sides::Both { base, head };
+        assert_eq!(calls(both((Ok(with(1, 2)), 1), (Ok(with(10, 20)), 1))), 33);
+        assert_eq!(
+            calls(both((Err(NotOpened::NoBody), 1), (Ok(with(3, 0)), 1))),
+            3
+        );
+        assert_eq!(calls(Sides::Base((Ok(with(0, 4)), 1))), 4);
     }
 
     /// On the floor the lines to all ways that one band stands for are one (D-161).

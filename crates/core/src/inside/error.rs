@@ -53,7 +53,7 @@ pub enum InsideError {
         used: Source,
     },
     /// Only a cube with a call says where that leads, and with several calls that nobody knows
-    /// (D-198).
+    /// (D-198). With one it can't say something else than the call itself (D-213).
     #[error("the step on line {} can't say that of where its calls lead", line.get())]
     WrongAboutCalls {
         /// The step's first line.

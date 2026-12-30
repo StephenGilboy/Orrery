@@ -76,10 +76,11 @@ fn can_have(step: &InnerStep) -> bool {
     let Some(called) = &step.called else {
         return true;
     };
-    let fits = match step.calls.len() {
-        0 => false,
-        1 => true,
-        _ => *called == Called::NotKnown,
+    let is_known = |called: &Called| *called != Called::NotKnown;
+    let fits = match &step.calls[..] {
+        [] => false,
+        [call] => !is_known(called) || !is_known(&call.called) || *called == call.called,
+        _ => !is_known(called),
     };
     fits && step.symbol == Symbol::Cube
 }

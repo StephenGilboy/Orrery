@@ -2,7 +2,7 @@
 //! D-213).
 //!
 //! It doesn't ask which of several things a name means at a place. A name that anything in the
-//! Function binds, or anything around it, is never one of the File's, wherever it is bound.
+//! Function binds, or anything around it, is never one that its module has, wherever it is bound.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;

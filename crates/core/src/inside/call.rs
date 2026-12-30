@@ -1,4 +1,4 @@
-use super::CodeText;
+use super::{Called, CodeText};
 use crate::model::LineNumber;
 
 /// How many bytes of its line stand before something.
@@ -42,4 +42,6 @@ pub struct Call {
     /// The own text of its chain up to and with the call. Give a [`CodeText::part`] of what it
     /// stands in: with a text of its own for each call, a long chain takes all memory.
     pub text: CodeText,
+    /// Where its code is (D-213). Its step says the same, or that nobody knows.
+    pub called: Called,
 }
