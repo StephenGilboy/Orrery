@@ -3,6 +3,7 @@ id: MCP-0009
 context: mcp
 epic: MCP
 title: Claude explains the steps of a Function
+status: done
 type: security
 wave: 31
 branch: story/MCP-0009-claude-explains-a-function
