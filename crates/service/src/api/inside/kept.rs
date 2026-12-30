@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use core_rules::inside::{Giver, Line, Use};
 use core_rules::map::BlockId;
 
+use super::gate::Gate;
 use super::{ComparedWith, OpenedFunction};
 use crate::api::lock;
 
@@ -49,7 +50,12 @@ impl Size {
 
 /// The answers of one Pull request, the one asked for longest ago first.
 #[derive(Default)]
-pub(in crate::api) struct Kept(Mutex<Vec<One>>);
+pub(in crate::api) struct Kept {
+    all: Mutex<Vec<One>>,
+    /// Where one that asks over the socket waits for the one before it. It is here so that each
+    /// opening of a Pull request has its own, whatever still hangs in the one before.
+    pub(super) gate: Gate,
+}
 
 /// What is known of a Function that was opened.
 #[derive(Clone)]
@@ -67,7 +73,7 @@ struct One {
 impl Kept {
     /// The answer for this id, which is from now on the one asked for last.
     pub(super) fn get(&self, id: &BlockId) -> Option<Known> {
-        let mut all = lock(&self.0);
+        let mut all = lock(&self.all);
         let at = all.iter().position(|one| one.id == *id)?;
         let one = all.remove(at);
         let known = one.known.clone();
@@ -81,7 +87,7 @@ impl Kept {
         let weight = size.weight();
         // What goes can be large, so it is let go after the lock.
         let _gone: Vec<One> = {
-            let mut all = lock(&self.0);
+            let mut all = lock(&self.all);
             // Two who asked at once have both read it.
             let twice = all.iter().position(|one| one.id == id);
             let twice = twice.map(|at| all.remove(at));
@@ -129,7 +135,7 @@ mod tests {
 
     /// Those that are kept, the one asked for longest ago first.
     fn there(kept: &Kept) -> Vec<BlockId> {
-        lock(&kept.0).iter().map(|one| one.id.clone()).collect()
+        lock(&kept.all).iter().map(|one| one.id.clone()).collect()
     }
 
     fn ids(numbers: impl IntoIterator<Item = usize>) -> Vec<BlockId> {

@@ -22,9 +22,9 @@ pub use command::Command;
 pub use error::WalkError;
 pub use event::{Event, EventKind, EventSubject, EventTime, OpenedStep, OpenedSteps};
 pub use explanation::{
-    EntryError, Explained, ExplanationDraft, ExplanationError, ExplanationText, FunctionDraft,
-    FunctionExplanation, Functions, InputDraft, InputExplanation, RouteError, StepDraft,
-    StepExplanation, name_to_repeat,
+    EntryError, Explained, ExplainedStep, ExplanationDraft, ExplanationError, ExplanationText,
+    FunctionDraft, FunctionExplanation, Functions, InputDraft, InputExplanation, RouteError,
+    StepDraft, StepExplanation, Within, name_to_repeat,
 };
 pub use narration::{Narration, NarratorName};
 pub use place::{InnerPath, MapPlace};

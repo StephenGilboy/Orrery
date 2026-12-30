@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 
 use super::{EntryError, InputExplanation, StepExplanation};
 use crate::inside::{
-    Called, CodeText, Compared, ComparedInside, ComparedStep, InnerNumber, Input, InputNumber,
-    Leaves, Sides, StepInCommit, each_step,
+    Called, CodeText, Compared, ComparedInside, ComparedStep, Giver, InnerNumber, Input,
+    InputNumber, Leaves, ListedInput, ListedStep, Sides, Source, StepInCommit, Symbol,
 };
 use crate::model::{FunctionId, Side};
+use crate::world::Presence;
 
 /// How many characters of a name have to be given again.
 const REPEATED: usize = 100;
@@ -17,6 +18,31 @@ pub struct Explained<'a> {
     pub function: Sides<&'a FunctionId>,
     /// Its steps in both Commits.
     pub inside: &'a ComparedInside,
+}
+
+/// A step as the explained version has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExplainedStep<'a> {
+    /// The step itself. Its number is the one that an explanation has to give.
+    pub own: &'a StepInCommit,
+    /// What it does to the data.
+    pub symbol: Symbol,
+    /// Where it stands. None on the first level.
+    pub within: Option<Within>,
+    /// The answer and the end of each of its ways, in the order of the code.
+    pub ways: Vec<(&'a CodeText, Option<Leaves>)>,
+    /// What it uses, inputs first, each by its number in that version.
+    pub uses: Vec<Source>,
+}
+
+/// Which step another one is inside of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Within {
+    /// The number of that step.
+    pub step: InnerNumber,
+    /// Which of its ways it stands in, counted from 1. None if it is in a closure given to it, or
+    /// in its condition or value.
+    pub way: Option<usize>,
 }
 
 impl<'a> Explained<'a> {
@@ -44,6 +70,89 @@ impl<'a> Explained<'a> {
         let takes = takes.filter_map(move |input| input.on(side));
         (1..).filter_map(InputNumber::new).zip(takes)
     }
+
+    /// The steps there, in the order of their numbers.
+    pub fn steps(&self) -> Vec<ExplainedStep<'a>> {
+        let side = self.side();
+        let mut steps = vec![];
+        let mut became = BTreeMap::new();
+        self.each_step(&mut |listed, step| {
+            became.insert(listed, (step.own.number, steps.len()));
+            steps.push(step);
+        });
+        // An input has the place in the list of both Commits there, and its own number is another.
+        let listed = (1..).filter_map(ListedInput::new).zip(&self.inside.takes);
+        let listed = listed.filter(|(_, input)| input.sides().on(side).is_some());
+        let own = (1..).filter_map(InputNumber::new);
+        let inputs: BTreeMap<_, _> = listed.map(|(listed, _)| listed).zip(own).collect();
+
+        let elsewhere = match side {
+            Side::Base => Presence::OnlyHead,
+            Side::Head => Presence::OnlyBase,
+        };
+        for used in &self.inside.uses {
+            if used.presence == elsewhere {
+                continue;
+            }
+            let source = match used.giver {
+                Giver::Input(input) => inputs.get(&input).map(|own| Source::Input(*own)),
+                Giver::Step(step) => became.get(&step).map(|(own, _)| Source::Step(*own)),
+            };
+            let user = became
+                .get(&used.user)
+                .and_then(|(_, at)| steps.get_mut(*at));
+            if let (Some(user), Some(source)) = (user, source) {
+                user.uses.push(source);
+            }
+        }
+        for step in &mut steps {
+            step.uses.sort_unstable();
+        }
+        steps
+    }
+
+    /// Shows each step without what it uses, with its number in the list of both Commits.
+    fn each_step(&self, see: &mut impl FnMut(ListedStep, ExplainedStep<'a>)) {
+        each_on(self.side(), &self.inside.steps, None, see);
+    }
+}
+
+/// These and all in them. It calls itself, and an [`Inside`](crate::inside::Inside) is never too
+/// deep for that. Nothing in a step that the version lacks is in that version.
+fn each_on<'a>(
+    side: Side,
+    steps: &'a [ComparedStep],
+    within: Option<Within>,
+    see: &mut impl FnMut(ListedStep, ExplainedStep<'a>),
+) {
+    for step in steps {
+        let Some(own) = step.step.sides().on(side) else {
+            continue;
+        };
+        let ways = step.ways.iter();
+        let ways = ways.filter_map(|way| Some((way, *way.leaves.sides().on(side)?)));
+        let shown = ExplainedStep {
+            own,
+            symbol: step.symbol,
+            within,
+            ways: ways
+                .clone()
+                .map(|(way, leaves)| (&way.answer, leaves))
+                .collect(),
+            uses: vec![],
+        };
+        see(step.number, shown);
+        let step_at = |way| {
+            Some(Within {
+                step: own.number,
+                way,
+            })
+        };
+        each_on(side, &step.inside, step_at(None), see);
+        for (number, (way, _)) in (1..).zip(ways) {
+            each_on(side, &way.steps, step_at(Some(number)), see);
+        }
+    }
 }
 
 /// What has to be given as the name of a step or an input: its first 100 characters without white
@@ -58,22 +167,17 @@ pub fn name_to_repeat(name: &CodeText) -> &str {
 
 /// The steps and inputs of the version that is explained, by their numbers.
 pub(super) struct Version<'a> {
-    side: Side,
-    steps: BTreeMap<InnerNumber, (&'a ComparedStep, &'a StepInCommit)>,
+    steps: BTreeMap<InnerNumber, ExplainedStep<'a>>,
     inputs: BTreeMap<InputNumber, &'a Input>,
 }
 
 impl<'a> Version<'a> {
     pub fn of(explained: &Explained<'a>) -> Self {
-        let side = explained.side();
         let mut steps = BTreeMap::new();
-        each_step(&explained.inside.steps, &mut |step| {
-            if let Some(own) = step.step.sides().on(side) {
-                steps.insert(own.number, (step, own));
-            }
+        explained.each_step(&mut |_, step| {
+            steps.insert(step.own.number, step);
         });
         Self {
-            side,
             steps,
             inputs: explained.inputs().collect(),
         }
@@ -83,12 +187,13 @@ impl<'a> Version<'a> {
     /// that is called.
     pub fn step(&self, said: &StepExplanation) -> Result<(), EntryError> {
         let step = self.steps.get(&said.number());
-        let (step, own) = step.ok_or(EntryError::NoSuchNumber)?;
+        let step = step.ok_or(EntryError::NoSuchNumber)?;
+        let own = step.own;
         if name_to_repeat(&own.name) != said.name() {
             return Err(EntryError::AnotherName);
         }
-        let mut ways = step.ways.iter().map(|way| way.leaves.sides().on(self.side));
-        if said.ends().is_some() && !ways.any(|leaves| leaves == Some(&Some(Leaves::Call))) {
+        let mut ends = step.ways.iter().map(|(_, leaves)| *leaves);
+        if said.ends().is_some() && !ends.any(|leaves| leaves == Some(Leaves::Call)) {
             return Err(EntryError::NothingEnds);
         }
         if said.holds().is_some() && own.bound_to.is_none() {
@@ -103,7 +208,7 @@ impl<'a> Version<'a> {
     /// Whether Orrery knows itself which code this step calls.
     pub fn knows_call_of(&self, number: InnerNumber) -> bool {
         let step = self.steps.get(&number);
-        let called = step.and_then(|(_, own)| own.called.as_ref());
+        let called = step.and_then(|step| step.own.called.as_ref());
         match called {
             Some(Called::InFunction | Called::InFile(_)) => true,
             Some(Called::Imported | Called::NotKnown) | None => false,

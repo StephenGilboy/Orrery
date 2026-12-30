@@ -262,13 +262,12 @@ mod security {
         }
         lists.push(json!([with(&good, "first", json!(77_777_777_777_u64))]));
         let start = lines().len();
-        let words = "annotations is no list of what set_narration takes there";
         for list in lists {
             let message = with(&explain(&world, 1, &[]), "annotations", list);
             let refusal = world.refused(&bytes(&message));
             assert_eq!(
                 refusal,
-                Refusal::new(Reason::NotAMessage, words),
+                Refusal::new(Reason::NotAMessage, NOT_A_MESSAGE),
                 "{message}"
             );
         }
@@ -277,7 +276,7 @@ mod security {
         let twice = message.replacen(r#""side""#, r#""side":"base","side""#, 1);
         assert_ne!(twice, message);
         let refusal = world.refused(twice.as_bytes());
-        assert_eq!(refusal, Refusal::new(Reason::NotAMessage, words));
+        assert_eq!(refusal, Refusal::new(Reason::NotAMessage, NOT_A_MESSAGE));
         for line in lines().split_off(start) {
             assert!(!line.contains("secret") && !line.contains("7777"), "{line}");
         }

@@ -18,7 +18,7 @@ use service::socket::{
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::app::{App, AskError};
+use crate::app::{App, AskError, Missing};
 use crate::content::{Content, Part, quoted};
 use crate::tools::{Call, Tool, Unsent};
 
@@ -91,6 +91,8 @@ impl Server {
                 let own = OneFunction::of(&answer);
                 reading(tool, call, &answer.pull_request, own, &content)
             }
+            // No tool asks for it yet (MCP-0009).
+            Answer::FunctionSteps(_) => Err(Failure::Ask(AskError::NoAnswer(Missing::InWhatCame))),
             Answer::Changed(answer) => {
                 let content = Content::of_changed(&answer);
                 let done = Done {

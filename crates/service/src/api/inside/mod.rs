@@ -2,10 +2,12 @@
 //! and then kept (D-120, D-164, D-165, D-171).
 
 mod error;
+mod gate;
 mod kept;
 mod openers;
+mod steps;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -15,8 +17,8 @@ use core_rules::model::{Function, FunctionId, PullRequestId, Side, Snapshot};
 use core_rules::world::function_in_commits;
 use git::repo::Repository;
 
-use super::Service;
 use super::queries::{bytes_of, own_bytes};
+use super::{PullRequestState, Service};
 use crate::open::{OpenedPullRequest, ms};
 use kept::{Known, Size};
 
@@ -32,7 +34,8 @@ pub use core_rules::inside::{
 };
 pub use core_rules::walk::InnerPath;
 pub use core_rules::world::Presence;
-pub use error::OpenFunctionError;
+pub use error::{OpenFunctionError, StepsError};
+pub use steps::StepsOfFunction;
 
 /// A Function that was opened.
 #[derive(Debug, Clone, PartialEq)]
@@ -85,6 +88,13 @@ pub struct InsideInPlace {
     pub placed: PlacedInside,
 }
 
+/// What is open, and what is kept of its Functions, all of one moment.
+struct Open {
+    checkout: PathBuf,
+    state: PullRequestState,
+    kept: Arc<Kept>,
+}
+
 /// A Function that was read just now.
 struct Read {
     function: OpenedFunction,
@@ -106,29 +116,41 @@ impl Service {
     ///
     /// Each time it reads, it writes one line to the log.
     pub fn inside(&self, function: &BlockId) -> Result<InsideAnswer, OpenFunctionError> {
-        let (open, kept) = {
-            let shown = self.shown();
-            (shown.open(), Arc::clone(&shown.functions))
+        let open = self.open().ok_or(OpenFunctionError::NotOpen)?;
+        let known = match open.kept.get(function) {
+            Some(known) => known,
+            None => self.read(&open, function)?,
         };
-        let (checkout, state) = open.ok_or(OpenFunctionError::NotOpen)?;
-        let answer = |known: Known| InsideAnswer {
-            pull_request: state.id().clone(),
+        Ok(InsideAnswer {
+            pull_request: open.state.id().clone(),
             function: known.function,
             compared_with: known.compared_with,
-        };
-        if let Some(known) = kept.get(function) {
-            return Ok(answer(known));
-        }
+        })
+    }
+
+    fn open(&self) -> Option<Open> {
+        let shown = self.shown();
+        let (checkout, state) = shown.open()?;
+        let kept = Arc::clone(&shown.functions);
+        Some(Open {
+            checkout,
+            state,
+            kept,
+        })
+    }
+
+    /// Reads the Function, whether it is kept or not, and keeps it.
+    fn read(&self, open: &Open, function: &BlockId) -> Result<Known, OpenFunctionError> {
         let since = Instant::now();
-        let read = self.read_function(&checkout, &state.opened, function);
+        let read = self.read_function(&open.checkout, &open.state.opened, function);
         log(function, since, &read);
         let read = read?;
         let known = Known {
             function: Arc::new(read.function),
             compared_with: read.compared_with,
         };
-        kept.keep(function.clone(), known.clone(), read.size);
-        Ok(answer(known))
+        open.kept.keep(function.clone(), known.clone(), read.size);
+        Ok(known)
     }
 
     /// Reads the Function in each Commit that has it and takes it apart. No lock is held.
