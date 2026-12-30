@@ -44,10 +44,12 @@ TOOLS = {
     "steps": [],
     "step": ["step"],
     "function_source": ["side", "path", "name"],
+    "function_steps": [],
     "set_narration": ["pull_request", "step", "text", "annotations"],
+    "explain_function": ["pull_request", "path", "name", "steps", "inputs", "route"],
     "move_marker": ["pull_request", "step"],
 }
-READ_ONLY = {"pull_request", "steps", "step", "function_source"}
+READ_ONLY = {"pull_request", "steps", "step", "function_source", "function_steps"}
 
 HEADS = {
     565: "bafd1098ce6e13b98fc68b04d5afef0aec1f852b",
@@ -347,9 +349,9 @@ def check_tools(server, checks):
     checks.same("the server says who it is", server.hello["serverInfo"]["name"], "orrery")
     listed = server.wait(server.send("tools/list", {}))["tools"]
     needs = {tool["name"]: tool["inputSchema"].get("required", []) for tool in listed}
-    checks.same("it lists its six tools, with what each needs", list(needs.items()), list(TOOLS.items()))
+    checks.same("it lists its eight tools, with what each needs", list(needs.items()), list(TOOLS.items()))
     reading = {tool["name"] for tool in listed if tool["annotations"]["readOnlyHint"]}
-    checks.same("four of them only read", reading, READ_ONLY)
+    checks.same("five of them only read", reading, READ_ONLY)
 
 
 def check_reading(server, checks, checkout):
@@ -487,8 +489,9 @@ def check_restart(server, checks, id, told):
     wait_for(server, "Orrery wasn't stopped", lambda answer, error: error == NOT_RUNNING)
     calls = {
         "pull_request": {}, "steps": {}, "step": {"step": 1},
-        "function_source": {"side": "head", **FUNCTION},
+        "function_source": {"side": "head", **FUNCTION}, "function_steps": FUNCTION,
         "set_narration": {"pull_request": id, "step": 1, "text": "Nobody gets this.", "annotations": []},
+        "explain_function": {"pull_request": id, **FUNCTION, "steps": [], "inputs": [], "route": []},
         "move_marker": {"pull_request": id, "step": 3},
     }
     words = {tool: server.told(server.ask(tool, **arguments))[1] for tool, arguments in calls.items()}
