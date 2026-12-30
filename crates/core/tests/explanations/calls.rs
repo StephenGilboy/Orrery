@@ -12,6 +12,7 @@ fn calling(symbol: Symbol, calls: u32, called: Option<Called>) -> Inside {
         },
         name: text("f"),
         text: text("f"),
+        called: Called::NotKnown,
     };
     one.calls = (0..calls).map(call).collect();
     one.called = called;

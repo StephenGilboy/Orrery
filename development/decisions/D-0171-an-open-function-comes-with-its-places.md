@@ -20,3 +20,5 @@ Amends D-165 in its three numbers. Adds to D-161 and D-164.
 **Amended by D-180** (2026-12-28): a step says in each Commit what only its closures name. That is a list more in each, so a step counts 2,050 bytes, and two entries more for a line of what is used, so a line counts 52.
 
 **Amended by D-198** (2026-12-29): a step can name the Function that it calls, with up to 1,000 bytes in each Commit, so a step counts 3,100 bytes.
+
+**Amended by D-213** (2026-12-30): each call can name the Function that it calls, so a call counts 1,024 bytes in each Commit, 24 for the answer and up to 1,000 for the name, also one that belongs to no step. 50,000 calls in one step of a crafted Function whose name has 951 bytes in the File keep 54.8 MB and count as 71.3 MB.

@@ -146,6 +146,7 @@ pub fn call(number: u32, name: &str) -> core_rules::inside::Call {
         },
         name: text(name),
         text: text(name),
+        called: Called::NotKnown,
     }
 }
 

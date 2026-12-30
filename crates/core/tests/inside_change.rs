@@ -226,6 +226,7 @@ fn leaving_out(texts: impl IntoIterator<Item = CodeText>) -> InsideParts {
         },
         name: text("f"),
         text: own,
+        called: Called::NotKnown,
     };
     InsideParts {
         left_out: (0..).zip(texts).map(call).collect(),
@@ -1617,9 +1618,13 @@ fn two_steps_are_the_same_though_what_they_call_is_somewhere_else() {
         place,
         name: text("get"),
         text: text("get ( )"),
+        called: Called::NotKnown,
     };
-    let calls = |called| InnerStep {
-        calls: vec![call.clone()],
+    let calls = |called: Option<Called>| InnerStep {
+        calls: vec![Call {
+            called: called.clone().unwrap_or(Called::NotKnown),
+            ..call.clone()
+        }],
         called,
         ..cube("get")
     };
@@ -1640,6 +1645,20 @@ fn two_steps_are_the_same_though_what_they_call_is_somewhere_else() {
             assert_eq!(&step.head().unwrap().called, head);
         }
     }
+}
+
+#[test]
+fn two_left_out_calls_are_the_same_though_their_code_is_somewhere_else() {
+    let of = |called| {
+        let mut parts = leaving_out([text("f ( )")]);
+        parts.left_out[0].called = called;
+        parts
+    };
+    let list = both_of(of(Called::InFunction), of(Called::Imported));
+    assert_eq!(list.left_out.len(), 1);
+    let call = &list.left_out[0];
+    assert_eq!(call.base().unwrap().called, Called::InFunction);
+    assert_eq!(call.head().unwrap().called, Called::Imported);
 }
 
 /// By their numbers in the list, though the base had the two inputs the other way round.

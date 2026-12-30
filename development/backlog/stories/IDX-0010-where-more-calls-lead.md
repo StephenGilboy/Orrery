@@ -3,6 +3,7 @@ id: IDX-0010
 context: index
 epic: IDX
 title: Where more calls lead
+status: done
 type: domain
 wave: 30
 branch: story/IDX-0010-where-more-calls-lead
