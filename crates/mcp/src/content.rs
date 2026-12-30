@@ -2,14 +2,17 @@
 
 use std::fmt::Write;
 
+use service::api::inside::{Leaves, NotOpened};
+use service::api::queries::Side;
 use service::api::{
     FileStatus, FunctionChange, LineCount, LineNumber, NoHunks, Package, PackageKind, PackageRoot,
     RepoPath,
 };
 use service::map::FunctionEdit;
 use service::socket::{
-    Change, ChangedAnswer, FileLines, FileOfStep, FunctionSourceAnswer, Line, Mark,
-    PullRequestAnswer, StepAnswer, StepsAnswer,
+    Change, ChangedAnswer, CutText, ExplanationOrWhy, FileLines, FileOfStep, FunctionSourceAnswer,
+    FunctionSteps, FunctionStepsAnswer, InputOfFunction, Line, Mark, PullRequestAnswer, StepAnswer,
+    StepOfFunction, StepsAnswer, StepsOrWhy, UsedByStep, WayOfStep, WhatItCalls, WhatItDoes,
 };
 
 /// The most bytes of content in one part, counted as JSON writes them. Claude Code was seen to put
@@ -88,6 +91,72 @@ impl Content {
             content.0.push_str(&format!("{number} | {line}"));
         }
         content
+    }
+
+    /// A Function with a record for each input, each step and each way of a step, and last the
+    /// Functions that its explanation names. These are last because a new explanation can name
+    /// others, and then no part before them moves. Nothing of what the explanation says is in it.
+    pub fn of_function_steps(answer: &FunctionStepsAnswer) -> Self {
+        let mut content = Self::default();
+        let function = &answer.function;
+        let (name, path) = (
+            quoted(function.name.as_str()),
+            quoted(function.path.as_str()),
+        );
+        let version = match answer.side {
+            Side::Base => "removed, as it was before",
+            Side::Head => "as it is after the change",
+        };
+        content.record(&format!("Function {name} in {path}, {version}"));
+        match &answer.inside {
+            StepsOrWhy::Opened(steps) => content.steps(steps),
+            StepsOrWhy::NotOpened(why) => content.record(no_steps(*why)),
+        }
+        if let ExplanationOrWhy::Whole(explanation) = &answer.explanation {
+            for (at, named) in (1..).zip(&explanation.named) {
+                let (name, path) = (quoted(named.name.as_str()), quoted(named.path.as_str()));
+                content.record(&format!("Named {at}: {name} in {path}"));
+            }
+        }
+        content
+    }
+
+    fn steps(&mut self, steps: &FunctionSteps) {
+        for input in &steps.inputs {
+            let InputOfFunction {
+                number,
+                name,
+                written_type,
+            } = input;
+            let written = written_type.as_ref().map_or(String::new(), |written| {
+                format!(", type {}", cut_text(written))
+            });
+            self.record(&format!("Input {number}: {}{written}", cut_text(name)));
+        }
+        self.left_out(steps.inputs_left_out, "inputs");
+        if let Some(gives) = &steps.gives {
+            self.record(&format!("Gives {}", cut_text(gives)));
+        }
+        for step in &steps.steps {
+            self.record(&one_step(step));
+            for (at, way) in (1..).zip(&step.ways) {
+                let WayOfStep { answer, leaves } = way;
+                let leaves =
+                    leaves.map_or(String::new(), |leaves| format!(", {}", to_where(leaves)));
+                self.record(&format!(
+                    "Way {at} of step {}: {}{leaves}",
+                    step.number,
+                    cut_text(answer)
+                ));
+            }
+            self.left_out(step.ways_left_out, &format!("ways of step {}", step.number));
+        }
+    }
+
+    fn left_out(&mut self, count: usize, what: &str) {
+        if count > 0 {
+            self.record(&format!("Not listed: {count} more {what}"));
+        }
     }
 
     /// The Package of the Step that a command was about.
@@ -230,6 +299,93 @@ const fn no_lines(why: NoHunks) -> &'static str {
         NoHunks::Renamed => "It has no changed lines: it was moved, and its text is the same.",
         NoHunks::Mode => "It has no changed lines: only its mode changed.",
         NoHunks::Empty => "It has no lines: it is empty.",
+    }
+}
+
+fn one_step(step: &StepOfFunction) -> String {
+    let within = step.within.map_or(String::new(), |within| {
+        let way = within
+            .way
+            .map_or(String::new(), |way| format!("way {way} of "));
+        format!(" in {way}step {}", within.step)
+    });
+    let does = match step.does {
+        WhatItDoes::Decision => "decision",
+        WhatItDoes::Filter => "filter",
+        WhatItDoes::ListCall => "list call",
+        WhatItDoes::Loop => "loop",
+        WhatItDoes::Reduce => "reduce",
+        WhatItDoes::Action => "action",
+    };
+    let lines = match (step.first.get(), step.last.get()) {
+        (first, last) if first == last => format!("line {first}"),
+        (first, last) => format!("lines {first} to {last}"),
+    };
+    let mut record = format!(
+        "Step {}{within}: {does} {}, {lines}",
+        step.number,
+        cut_text(&step.name)
+    );
+    if let Some(bound_to) = &step.bound_to {
+        record.push_str(&format!(", kept as {}", cut_text(bound_to)));
+    }
+    if let Some(leaves) = step.may_leave {
+        record.push_str(&format!(", may leave {}", to_where(leaves)));
+    }
+    for (at, used) in step.uses.iter().enumerate() {
+        let before = if at == 0 { "uses " } else { "" };
+        let used = match used {
+            UsedByStep::Input(number) => format!("input {number}"),
+            UsedByStep::Step(number) => format!("step {number}"),
+        };
+        record.push_str(&format!(", {before}{used}"));
+    }
+    if step.uses_left_out > 0 {
+        record.push_str(&format!(" and {} more", step.uses_left_out));
+    }
+    match &step.calls {
+        None => {}
+        Some(WhatItCalls::InThisFunction) => record.push_str(", calls a function inside this one"),
+        Some(WhatItCalls::InThisFile(name)) => {
+            record.push_str(&format!(", calls {} in this file", quoted(name.as_str())));
+        }
+        Some(WhatItCalls::Imported) => record.push_str(", calls something imported"),
+        Some(WhatItCalls::NotKnown) => {
+            record.push_str(", calls something, and nobody knows where it is");
+        }
+    }
+    record
+}
+
+const fn to_where(leaves: Leaves) -> &'static str {
+    match leaves {
+        Leaves::Call => "to the end of the call",
+        Leaves::Callback => "to the end of the closure",
+        Leaves::Round => "to the next round",
+        Leaves::Loop => "to behind the loop",
+        Leaves::Switch => "to behind the switch",
+        Leaves::Block => "to behind the block",
+        Leaves::Catch => "to the catch",
+    }
+}
+
+const fn no_steps(why: NotOpened) -> &'static str {
+    match why {
+        NotOpened::NoSuchFunction => "It has no steps here: its file has no such function.",
+        NotOpened::NoBody => "It has no steps: it has no body.",
+        NotOpened::NotUnderstood => "It has no steps here: its code can't be understood.",
+        NotOpened::TooManySteps => "It has no steps here: it has more than 2,000.",
+        NotOpened::TooDeep => "It has no steps here: they stand in each other too deep.",
+        NotOpened::TooMuchUsed => "It has no steps here: they use too much of each other.",
+    }
+}
+
+/// In quotes, and behind them how much is missing. Claude has to give a name back without that.
+fn cut_text(text: &CutText) -> String {
+    let shown = quoted(&text.text);
+    match text.left_out {
+        0 => shown,
+        more => format!("{shown} (and {more} characters more)"),
     }
 }
 

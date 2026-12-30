@@ -1,5 +1,7 @@
 //! Claude's explanations of the steps of a Function (D-185, D-201, D-204): STO-0006.
 
+use std::sync::Arc;
+
 use super::*;
 use core_rules::model::{FunctionId, QualifiedName};
 use core_rules::walk::{ExplanationText, FunctionExplanation, NarratorName};
@@ -59,12 +61,13 @@ fn largest(name: &str, side: &str) -> FunctionExplanation {
 }
 
 fn whole(one: &FunctionExplanation) -> KeptExplanation {
-    KeptExplanation::Whole(one.clone())
+    KeptExplanation::Whole(Arc::new(one.clone()))
 }
 
 /// This one stands at its Function.
 pub fn has(state: &State, of: &PullRequestId, one: &FunctionExplanation) {
-    assert_eq!(state.explanation(of, one.function()), Ok(whole(one)));
+    let all = state.explanations(of).unwrap();
+    assert_eq!(all.get(one.function()), Some(&whole(one)));
 }
 
 fn keep(state: &mut State, of: &PullRequestId, one: &FunctionExplanation) {
@@ -90,8 +93,8 @@ fn full(state: &mut State, of: &PullRequestId) -> Vec<FunctionExplanation> {
 fn a_new_file_has_no_explanation_and_counts_none() {
     let (folder, id) = (Folder::new(), pull_request('a', 'b'));
     let state = folder.open();
-    let given = state.explanation(&id, &function("a.rs", "f"));
-    assert_eq!(given, Ok(KeptExplanation::Missing));
+    let given = state.explanations(&id).unwrap();
+    assert_eq!(given.get(&function("a.rs", "f")), None);
     assert_eq!(state.count_explanations(&id), Ok(0));
 }
 
@@ -152,8 +155,8 @@ fn each_pull_request_and_each_function_keeps_its_own() {
         assert_eq!(state.count_explanations(id), Ok(places.len()));
     }
     let other = pull_request('c', 'a');
-    let given = state.explanation(&other, &function("a.rs", "f"));
-    assert_eq!(given, Ok(KeptExplanation::Missing));
+    let given = state.explanations(&other).unwrap();
+    assert_eq!(given.get(&function("a.rs", "f")), None);
     assert_eq!(state.count_explanations(&other), Ok(0));
 }
 
@@ -192,8 +195,8 @@ fn given_200_when_one_comes_for_another_function_then_it_is_refused_and_the_200_
     for one in &all {
         has(&state, &id, one);
     }
-    let given = state.explanation(&id, more.function());
-    assert_eq!(given, Ok(KeptExplanation::Missing));
+    let given = state.explanations(&id).unwrap();
+    assert_eq!(given.get(more.function()), None);
 }
 
 #[test]
@@ -307,8 +310,12 @@ mod unreadable {
         keep(&mut state, &id, &one);
         keep(&mut state, &id, &other);
         change(&folder, sql);
-        let given = state.explanation(&id, one.function());
-        assert_eq!(given, Ok(KeptExplanation::Unreadable), "{sql}");
+        let given = state.explanations(&id).unwrap();
+        assert_eq!(
+            given.get(one.function()),
+            Some(&KeptExplanation::Unreadable),
+            "{sql}"
+        );
         let line = format!("WARN an explanation can't be read folder={:?}", folder.0);
         assert_eq!(lines_about(&folder.0), [line], "{sql}");
         has(&state, &id, &other);
@@ -365,6 +372,32 @@ mod unreadable {
         }
     }
 
+    /// Nobody can ask for one there. Those of real Functions are given as they are.
+    #[test]
+    fn given_a_row_in_a_place_that_no_function_can_have_then_the_others_are_given() {
+        for (column, to) in [
+            ("path", "'../a.rs'"),
+            ("path", "''"),
+            ("path", "CAST(x'ff' AS TEXT)"),
+            ("name", "''"),
+            ("name", "CAST(x'ff' AS TEXT)"),
+        ] {
+            listen();
+            let (folder, id) = (Folder::new(), pull_request('a', 'b'));
+            let mut state = folder.open();
+            keep(&mut state, &id, &explained("a.rs", "secret", "secret"));
+            let other = explained("a.rs", "g", "It.");
+            keep(&mut state, &id, &other);
+            let sql = format!("UPDATE explanations SET {column} = {to} WHERE name = 'secret'");
+            change(&folder, &sql);
+            let all = state.explanations(&id).unwrap();
+            assert_eq!(all, [(other.function().clone(), whole(&other))].into());
+            let line = format!("WARN an explanation can't be read folder={:?}", folder.0);
+            assert_eq!(lines_about(&folder.0), [line], "{sql}");
+            assert_eq!(state.count_explanations(&id), Ok(2));
+        }
+    }
+
     #[test]
     fn given_a_row_whose_function_was_changed_then_neither_function_gets_its_lines() {
         for (column, place) in [("path", ("b.rs", "f")), ("name", ("a.rs", "g"))] {
@@ -376,10 +409,14 @@ mod unreadable {
                 &folder,
                 &format!("UPDATE explanations SET {column} = '{to}'"),
             );
-            let was = state.explanation(&id, &function("a.rs", "f"));
-            assert_eq!(was, Ok(KeptExplanation::Missing));
-            let is = state.explanation(&id, &function(place.0, place.1));
-            assert_eq!(is, Ok(KeptExplanation::Unreadable), "{column}");
+            let was = state.explanations(&id).unwrap();
+            assert_eq!(was.get(&function("a.rs", "f")), None);
+            let is = state.explanations(&id).unwrap();
+            assert_eq!(
+                is.get(&function(place.0, place.1)),
+                Some(&KeptExplanation::Unreadable),
+                "{column}"
+            );
         }
     }
 }
@@ -443,8 +480,7 @@ proptest! {
         }
         let state = folder.open();
         prop_assert_eq!(state.count_explanations(&id), Ok(last.len()));
-        for one in last.values() {
-            has(&state, &id, one);
-        }
+        let all = last.values().map(|one| (one.function().clone(), whole(one)));
+        prop_assert_eq!(state.explanations(&id), Ok(all.collect()));
     }
 }

@@ -62,7 +62,7 @@ impl World {
         let answer = self.ask(&asking(path, name));
         let answer = &answer["answer"]["function_steps"];
         assert_eq!(answer["pull_request"], self.id(), "{path} {name}");
-        assert_eq!(answer.as_object().unwrap().len(), 4);
+        assert_eq!(answer.as_object().unwrap().len(), 5);
         answer.clone()
     }
 
@@ -225,6 +225,177 @@ fn a_function_without_inputs_and_steps_has_empty_lists() {
     let world = file("a.rs", "fn f() {}\n");
     let expected = json!({"inputs": [], "inputs_left_out": 0, "gives": null, "steps": []});
     assert_eq!(world.inside_of("a.rs", "f"), expected);
+}
+
+/// What the state file has of explanations is given with the steps.
+mod explained {
+    use super::*;
+    use core_rules::walk::FunctionExplanation;
+
+    const TWO: &str = "\
+fn f(a: u8, b: u8) -> u8 {
+    let kept = if a > 3 { return 0; } else { a };
+    b.into(kept)
+}
+fn g() { f(1, 2); }
+fn into() { g(); }
+";
+
+    /// All that one can say of `f`.
+    fn said() -> Value {
+        json!({
+            "function": {"path": "a.rs", "name": "f"}, "side": "head",
+            "steps": [
+                {"number": 2, "name": "into", "line": "Adds it.", "ends": null, "holds": null,
+                    "calls": {"path": "a.rs", "name": "into"}},
+                {"number": 1, "name": "a > 3", "line": "Keeps it.", "ends": "It is full.",
+                    "holds": "What is kept.", "calls": null},
+            ],
+            "inputs": [{"number": 2, "name": "b", "holds": "A \"book\"."}],
+            "route": [{"path": "a.rs", "name": "into"}, {"path": "a.rs", "name": "g"}],
+            "by": "Claude", "generated": true,
+        })
+    }
+
+    fn one(explanation: Value) -> FunctionExplanation {
+        serde_json::from_value(explanation).unwrap()
+    }
+
+    impl World {
+        fn data(&self) -> PathBuf {
+            let data = DataFolder::at(&self.folder.0).unwrap();
+            data.of_repository(self.repository.folder()).unwrap()
+        }
+
+        /// Puts these into the state file, as an Orrery before this one did, and opens anew.
+        fn with_kept(self, all: &[FunctionExplanation]) -> Self {
+            let mut state = State::open(&self.data(), self.repository.folder())
+                .unwrap()
+                .state;
+            for one in all {
+                state.keep_explanation(&self.id, one).unwrap();
+            }
+            self.opened()
+        }
+
+        fn explanation(&self, path: &str, name: &str) -> Value {
+            self.function(path, name)["explanation"].clone()
+        }
+    }
+
+    #[test]
+    fn all_that_it_says_comes_by_number_and_each_function_that_it_names_once() {
+        let world = file("a.rs", TWO);
+        assert_eq!(world.explanation("a.rs", "f"), "none");
+        let world = world.with_kept(&[one(said())]);
+        let expected = json!({"whole": {
+            "steps": [
+                {"number": 2, "line": "Adds it.", "ends": null, "holds": null, "calls": 1},
+                {"number": 1, "line": "Keeps it.", "ends": "It is full.",
+                    "holds": "What is kept.", "calls": null},
+            ],
+            "inputs": [{"number": 2, "holds": "A \"book\"."}],
+            "route": [1, 2],
+            "named": [{"path": "a.rs", "name": "into"}, {"path": "a.rs", "name": "g"}],
+            "by": "Claude", "generated": true,
+        }});
+        assert_eq!(world.explanation("a.rs", "f"), expected);
+        // The steps are as they were, and nothing is said of another Function.
+        assert_eq!(world.steps("a.rs", "f").len(), 2);
+        assert_eq!(world.explanation("a.rs", "g"), "none");
+    }
+
+    #[test]
+    fn one_whose_place_is_gone_is_told_as_that_with_none_of_its_lines() {
+        let with = |place: &str, value: Value| {
+            let mut changed = said();
+            *changed.pointer_mut(place).unwrap() = value;
+            changed
+        };
+        let fits = file("a.rs", TWO).with_kept(&[one(said())]);
+        assert!(
+            fits.explanation("a.rs", "f")["whole"].is_object(),
+            "{:#?}",
+            fits.steps("a.rs", "f")
+        );
+        for changed in [
+            with("/side", json!("base")),
+            with("/steps/0/number", json!(3)),
+            with("/steps/0/name", json!("onto")),
+            with("/steps/0/ends", json!("It ends.")),
+            with("/steps/0/holds", json!("A value.")),
+            with("/steps/0/calls/name", json!("onto")),
+            with("/steps/0/calls/path", json!("b.rs")),
+            with("/inputs/0/name", json!("a")),
+            with("/inputs/0/number", json!(3)),
+            with("/route/1/name", json!("h")),
+        ] {
+            let world = file("a.rs", TWO).with_kept(&[one(changed.clone())]);
+            assert_eq!(world.explanation("a.rs", "f"), "does_not_fit", "{changed}");
+        }
+    }
+
+    #[test]
+    fn one_of_a_function_that_cannot_be_taken_apart_does_not_fit() {
+        let world = file("a.rs", "trait T { fn f(); }\nfn g() {}\n");
+        let mut of_none = said();
+        of_none["function"]["name"] = json!("T::f");
+        let world = world.with_kept(&[one(of_none)]);
+        let answer = world.function("a.rs", "T::f");
+        assert_eq!(answer["inside"], json!({"not_opened": "no_body"}));
+        assert_eq!(answer["explanation"], "does_not_fit");
+    }
+
+    /// The names are looked up in the version that is explained.
+    #[test]
+    fn one_of_a_removed_function_names_those_of_the_base() {
+        let base = [FixtureFile::file("a.rs", TWO)];
+        let head = [FixtureFile::file("b.rs", "fn other() {}\n")];
+        let mut of_base = said();
+        of_base["side"] = json!("base");
+        let world = World::change(&base, &head).with_kept(&[one(of_base)]);
+        let explanation = world.explanation("a.rs", "f");
+        assert_eq!(explanation["whole"]["route"], json!([1, 2]));
+    }
+
+    #[test]
+    fn one_that_cannot_be_read_any_more_is_told_apart_and_the_others_are_whole() {
+        let mut of_g = said();
+        of_g["function"]["name"] = json!("g");
+        of_g["steps"] = json!([{"number": 1, "name": "f", "line": "Starts.", "ends": null,
+            "holds": null, "calls": null}]);
+        of_g["inputs"] = json!([]);
+        of_g["route"] = json!([]);
+        of_g["by"] = json!(null);
+        let world = file("a.rs", TWO).with_kept(&[one(said()), one(of_g)]);
+        let sqlite = rusqlite::Connection::open(world.data().join("state.sqlite")).unwrap();
+        let sql = "UPDATE explanations SET explanation = 'x' WHERE name = 'f'";
+        assert_eq!(sqlite.execute(sql, []).unwrap(), 1);
+        drop(sqlite);
+        // It was read once, when the Pull request was opened.
+        assert!(world.explanation("a.rs", "f")["whole"].is_object());
+        let world = world.opened();
+        assert_eq!(world.explanation("a.rs", "f"), "unreadable");
+        let whole = &world.explanation("a.rs", "g")["whole"];
+        assert_eq!(whole["steps"][0]["line"], "Starts.");
+        assert_eq!(whole["by"], json!(null));
+        assert_eq!(whole["named"], json!([]));
+    }
+
+    #[test]
+    fn one_of_another_pull_request_is_not_given() {
+        let world = file("a.rs", TWO).with_kept(&[]);
+        let mut state = State::open(&world.data(), world.repository.folder())
+            .unwrap()
+            .state;
+        let other = PullRequestId {
+            base: world.id.head.clone(),
+            head: world.id.head.clone(),
+        };
+        state.keep_explanation(&other, &one(said())).unwrap();
+        let world = world.opened();
+        assert_eq!(world.explanation("a.rs", "f"), "none");
+    }
 }
 
 mod which_version {

@@ -832,7 +832,7 @@ mod version {
         };
         let taken = FunctionExplanation::new(full(), "Claude", &of, &nothing()).unwrap();
         assert_eq!((taken.side(), taken.function()), (Side::Base, &function));
-        assert!(taken.fits(&of, &nothing()));
+        assert!(taken.fits(&of, |one| nothing().has(one)));
     }
 
     #[test]
@@ -934,7 +934,7 @@ mod read_again {
         let inside = Inside::new(lines(FIRST, FIRST + count - 1), inside).unwrap();
         taken.fits(
             &only_head(&claims(), &compare(Sides::Head(inside))),
-            &nothing(),
+            |one| nothing().has(one),
         )
     }
 
@@ -996,14 +996,14 @@ mod read_again {
             id("src/calls.rs", "claims"),
             id("src/other.rs", "claims_for_routed"),
         ] {
-            assert!(!taken.fits(&only_head(&other, &head), &nothing()));
+            assert!(!taken.fits(&only_head(&other, &head), |one| nothing().has(one)));
         }
         let base = compare(Sides::Base(routed()));
         let of_base = Explained {
             function: Sides::Base(&own),
             inside: &base,
         };
-        assert!(!taken.fits(&of_base, &nothing()));
+        assert!(!taken.fits(&of_base, |one| nothing().has(one)));
         let old = FunctionExplanation::new(full(), "Claude", &of_base, &nothing()).unwrap();
         let both = compare(Sides::Both {
             base: routed(),
@@ -1016,13 +1016,13 @@ mod read_again {
             },
             inside: &both,
         };
-        assert!(taken.fits(&of_both, &nothing()));
-        assert!(!old.fits(&of_both, &nothing()));
+        assert!(taken.fits(&of_both, |one| nothing().has(one)));
+        assert!(!old.fits(&of_both, |one| nothing().has(one)));
         let in_part = Explained {
             inside: &base,
             ..of_both
         };
-        assert!(!taken.fits(&in_part, &nothing()));
+        assert!(!taken.fits(&in_part, |one| nothing().has(one)));
     }
 }
 
@@ -1264,7 +1264,7 @@ mod json {
             *value.pointer_mut(at).unwrap() = other.into();
             let read = read(value).unwrap();
             let inside = compare(Sides::Head(routed()));
-            assert!(!read.fits(&only_head(&claims(), &inside), &known()));
+            assert!(!read.fits(&only_head(&claims(), &inside), |one| known().has(one)));
         }
     }
 }
@@ -1323,7 +1323,7 @@ proptest! {
         let draft = ExplanationDraft { steps, inputs, route };
         prop_assume!(!(draft.steps.is_empty() && draft.inputs.is_empty()));
         let taken = FunctionExplanation::new(draft, "Claude", &of, &nothing()).unwrap();
-        prop_assert!(taken.fits(&of, &nothing()));
+        prop_assert!(taken.fits(&of, |one| nothing().has(one)));
         let text = serde_json::to_string(&taken).unwrap();
         prop_assert_eq!(serde_json::from_str::<FunctionExplanation>(&text).unwrap(), taken);
     }

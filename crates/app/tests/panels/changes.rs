@@ -98,6 +98,7 @@ pub fn after(state: &PullRequestState, command: Command) -> PullRequestState {
     PullRequestState {
         opened: Arc::clone(&state.opened),
         walkthrough: walk.with(&event),
+        explanations: Arc::clone(&state.explanations),
     }
 }
 

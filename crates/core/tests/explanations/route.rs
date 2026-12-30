@@ -186,12 +186,12 @@ fn a_stored_one_fits_while_each_of_them_is_there() {
     let (function, inside) = (id(PAGES, "publishing"), compare(Sides::Head(routed())));
     let of = only_head(&function, &inside);
     let known = of_710();
-    assert!(taken.fits(&of, &known));
+    assert!(taken.fits(&of, |one| known.has(one)));
     assert!(known.read.borrow().is_empty());
     for gone in route {
         let mut known = of_710();
         known.texts.remove(&id(&gone.path, &gone.name)).unwrap();
-        assert!(!taken.fits(&of, &known), "{gone:?}");
+        assert!(!taken.fits(&of, |one| known.has(one)), "{gone:?}");
     }
 }
 

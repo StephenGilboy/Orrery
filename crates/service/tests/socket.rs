@@ -499,8 +499,11 @@ fn given_a_text_anywhere_in_a_line_that_is_no_message_then_no_answer_and_no_log_
             json!(-7777),
         ] {
             for line in everywhere(&message, &secret) {
-                // Words in the place of words, a path or a name are no mistake of the form.
+                // Words in the place of words, a path or a name are no mistake of the form. If they
+                // are refused for something else, that doesn't repeat them either.
                 if serde_json::from_value::<Message>(line.clone()).is_ok() {
+                    let answer = world.ask(&line).to_string();
+                    assert!(!answer.contains("secret"), "{answer}");
                     continue;
                 }
                 refused += 1;

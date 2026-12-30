@@ -84,7 +84,8 @@ impl FunctionExplanation {
     /// names are there: a later Orrery can count the steps or name a Function in another way.
     ///
     /// It asks for no text, and not whether Orrery has learned what a step calls (D-201).
-    pub fn fits(&self, of: &Explained<'_>, functions: &impl Functions) -> bool {
+    /// `has` says whether the explained version has a Function.
+    pub fn fits(&self, of: &Explained<'_>, has: impl Fn(&FunctionId) -> bool) -> bool {
         let version = Version::of(of);
         let called = self.steps.iter().filter_map(StepExplanation::calls);
         let mut named = called.chain(&self.route);
@@ -92,7 +93,7 @@ impl FunctionExplanation {
             && self.side == of.side()
             && self.steps.iter().all(|step| version.step(step).is_ok())
             && self.inputs.iter().all(|input| version.input(input).is_ok())
-            && named.all(|function| functions.has(function))
+            && named.all(has)
     }
 
     /// Looks at the form of each part, and has it looked at right after that, before the next
