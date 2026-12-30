@@ -39,7 +39,7 @@ fn cut(text: &str, left_out: usize) -> Value {
 fn action(number: u32, name: &str, line: u32) -> Value {
     json!({"number": number, "within": null, "does": "action", "name": whole(name), "first": line,
         "last": line, "bound_to": null, "may_leave": null, "uses": [], "uses_left_out": 0,
-        "calls": "not_known", "ways": []})
+        "calls": "not_known", "ways": [], "ways_left_out": 0})
 }
 
 /// The step with these fields in the place of its own.
@@ -209,7 +209,6 @@ function f(all) {
     assert_eq!(leaves, expected);
 }
 
-/// The empty state: lists without anything, and nothing that has to be guessed.
 #[test]
 fn a_step_over_several_lines_has_its_first_and_its_last() {
     let world = file("a.rs", "fn f(a: u8) {\n    keep(\n        a,\n    );\n}\n");
@@ -220,10 +219,11 @@ fn a_step_over_several_lines_has_its_first_and_its_last() {
     assert_eq!(world.steps("a.rs", "f"), [expected]);
 }
 
+/// The empty state: lists without anything, and nothing that has to be guessed.
 #[test]
 fn a_function_without_inputs_and_steps_has_empty_lists() {
     let world = file("a.rs", "fn f() {}\n");
-    let expected = json!({"inputs": [], "gives": null, "steps": []});
+    let expected = json!({"inputs": [], "inputs_left_out": 0, "gives": null, "steps": []});
     assert_eq!(world.inside_of("a.rs", "f"), expected);
 }
 
@@ -234,7 +234,7 @@ mod which_version {
     fn it_is_the_head_with_its_own_numbers_and_the_base_only_for_one_that_the_head_lacks() {
         let rest = "// A line that stays.\n".repeat(20);
         let base = format!(
-            "fn f(a: u8, b: u8) {{ old(); keep(b); }}\nfn goes(c: u8) {{ last(c); }}\n{rest}"
+            "fn f(a: u8, b: u8) {{ old(); keep(b); }}\nfn goes(c: u8) -> Gone {{ last(c); }}\n{rest}"
         );
         let head = format!("fn f(b: u8) {{ keep(b); }}\nfn comes() {{ new(); }}\n{rest}");
         let world = World::change(
@@ -253,11 +253,13 @@ mod which_version {
         assert_eq!(gone["function"], json!({"path": "old.rs", "name": "goes"}));
         let last = having(&action(1, "last", 2), json!({"uses": [{"input": 1}]}));
         assert_eq!(gone["inside"]["opened"]["steps"], json!([last]));
+        assert_eq!(gone["inside"]["opened"]["gives"], whole("Gone"));
+        assert_eq!(opened["gives"], json!(null));
 
         assert_eq!(world.function("new.rs", "comes")["side"], "head");
         for (path, name) in [("old.rs", "f"), ("new.rs", "goes"), ("old.rs", "comes")] {
             let refusal = world.refused(&bytes(&asking(path, name)));
-            let words = format!("neither Commit has a Function {name:?} in {path:?}");
+            let words = "neither Commit has a Function with this name in a File at this path";
             assert_eq!(refusal, Refusal::new(Reason::UnknownFunction, words));
         }
     }
@@ -419,8 +421,33 @@ mod limits {
         }
     }
 
-    /// As much as one answer can have of each: 2,000 steps, 100,000 lines of use, and the ways of a
-    /// File of 2 MB. The other end takes 256 MB.
+    #[test]
+    fn a_function_lists_100_inputs_and_a_step_100_ways_and_both_say_how_many_more_there_are() {
+        for (count, left_out) in [(99, 0), (100, 0), (101, 1), (250, 150)] {
+            let list = |one: fn(usize) -> String| (0..count).map(one).collect::<String>();
+            let text = format!(
+                "fn f({}) {{ match a0 {{ {} }} last(a{}); }}\n",
+                list(|at| format!("a{at}: u8,")),
+                list(|at| format!("{at} => at({at}),")),
+                count - 1,
+            );
+            let opened = file("a.rs", &text).inside_of("a.rs", "f");
+            let inputs = opened["inputs"].as_array().unwrap();
+            assert_eq!(inputs.len(), count - left_out);
+            assert_eq!(opened["inputs_left_out"], left_out);
+            let last = inputs.last().unwrap();
+            assert_eq!(last["name"], whole(&format!("a{}", inputs.len() - 1)));
+            let steps = opened["steps"].as_array().unwrap();
+            assert_eq!(steps[0]["ways"].as_array().unwrap().len(), count - left_out);
+            assert_eq!(steps[0]["ways_left_out"], left_out);
+            // What stands in a way or uses an input that isn't listed is there with its number.
+            assert_eq!(steps.len(), count + 2);
+            assert_eq!(steps[count]["within"], json!({"step": 1, "way": count}));
+            assert_eq!(steps[count + 1]["uses"], json!([{"input": count}]));
+        }
+    }
+
+    /// As much as one answer can have of each: 2,000 steps with 100 uses, or with 100 ways.
     #[test]
     fn the_largest_answers_have_all_of_it() {
         let inputs: Vec<_> = (0..50).map(|at| format!("a{at}")).collect();
@@ -438,17 +465,19 @@ mod limits {
         assert_eq!(uses.sum::<usize>(), 100_000);
         assert_eq!(steps[1_999]["number"], 2_000);
 
-        let count = 100_000;
+        // 1,990 decisions, each with as many ways as are listed.
+        let ways = "1=>{} ".repeat(100);
         let text = format!(
-            "fn f(a: u8) {{ match a {{ {} }} }}\n",
-            "1=>{} ".repeat(count)
+            "fn f(a: u8) {{ {} }}\n",
+            format!("match a {{ {ways} }}").repeat(1_990)
         );
         let world = file("a.rs", &text);
         let reply = reply_to(&world.service, &bytes(&asking("a.rs", "f")));
         let length = serde_json::to_string(&reply).unwrap().len();
-        assert!((1_000_000..20_000_000).contains(&length), "{length}");
-        let steps = world.steps("a.rs", "f");
-        assert_eq!(steps[0]["ways"].as_array().unwrap().len(), count);
+        assert!((1_000_000..12_000_000).contains(&length), "{length}");
+        for step in world.steps("a.rs", "f") {
+            assert_eq!(step["ways"].as_array().unwrap().len(), 100);
+        }
     }
 }
 

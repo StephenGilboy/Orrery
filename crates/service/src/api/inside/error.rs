@@ -23,8 +23,9 @@ pub enum OpenFunctionError {
 /// Why there are no steps for whoever asked over the socket.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum StepsError {
-    /// Neither Commit has it under this path, or the head has it under another.
-    #[error("neither Commit has a Function {:?} in {:?}", .0.name.as_str(), .0.path.as_str())]
+    /// Neither Commit has it under this path, or the head has it under another. The words don't
+    /// repeat what was sent (D-210).
+    #[error("neither Commit has a Function with this name in a File at this path")]
     UnknownFunction(FunctionId),
     /// Somebody else's was read for all the time that one waits.
     #[error("another Function is still being read")]

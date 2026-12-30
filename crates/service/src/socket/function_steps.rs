@@ -13,8 +13,8 @@ use crate::api::queries::Side;
 /// The most characters of a text that nobody has to give back.
 const LONGEST: usize = 200;
 
-/// The most things that a step lists as used.
-const MOST_USED: usize = 100;
+/// The most that is listed of one kind: inputs of a Function, and what a step uses and its ways.
+const MOST: usize = 100;
 
 /// The steps of a Function, in the version that an explanation is about.
 ///
@@ -46,8 +46,10 @@ pub enum StepsOrWhy {
 /// What goes in, what happens and what comes out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionSteps {
-    /// What goes in, in the order of the code.
+    /// What goes in, in the order of the code. At most 100.
     pub inputs: Vec<InputOfFunction>,
+    /// How many more inputs it has.
+    pub inputs_left_out: usize,
     /// The Type of what comes out as written, if it is written.
     pub gives: Option<CutText>,
     /// The steps of all levels, in the order of their numbers.
@@ -100,8 +102,10 @@ pub struct StepOfFunction {
     pub uses_left_out: usize,
     /// Where the code is that it calls. None if it calls nothing.
     pub calls: Option<WhatItCalls>,
-    /// The ways of a decision. Any other step has none.
+    /// The ways of a decision, at most 100. Any other step has none.
     pub ways: Vec<WayOfStep>,
+    /// How many more ways it has.
+    pub ways_left_out: usize,
 }
 
 /// What a step does to the data, which is a shape on the map.
@@ -165,6 +169,13 @@ pub struct WayOfStep {
     pub leaves: Option<Leaves>,
 }
 
+/// The first of these as they are sent, and how many more there are.
+fn first<T, S>(all: impl IntoIterator<Item = T>, sent: impl Fn(T) -> S) -> (Vec<S>, usize) {
+    let mut all = all.into_iter();
+    let listed = all.by_ref().take(MOST).map(sent).collect();
+    (listed, all.count())
+}
+
 impl FunctionStepsAnswer {
     pub(super) fn of(steps: &StepsOfFunction) -> Self {
         let (side, function) = steps.version();
@@ -185,15 +196,17 @@ impl FunctionStepsAnswer {
 
 impl FunctionSteps {
     fn of(explained: &Explained<'_>) -> Self {
-        let inputs = explained.inputs().map(|(number, input)| InputOfFunction {
-            number: number.get(),
-            name: CutText::to_repeat(&input.name),
-            written_type: input.written_type.as_ref().map(CutText::of),
-        });
+        let (inputs, inputs_left_out) =
+            first(explained.inputs(), |(number, input)| InputOfFunction {
+                number: number.get(),
+                name: CutText::to_repeat(&input.name),
+                written_type: input.written_type.as_ref().map(CutText::of),
+            });
         let gives = explained.inside.gives.as_ref();
         let gives = gives.and_then(|gives| gives.sides().on(explained.side()));
         Self {
-            inputs: inputs.collect(),
+            inputs,
+            inputs_left_out,
             gives: gives.map(CutText::of),
             steps: explained.steps().iter().map(StepOfFunction::of).collect(),
         }
@@ -206,7 +219,8 @@ impl StepOfFunction {
         let calls = own.called.as_ref().map(WhatItCalls::of);
         // Of a decision, a loop or a list call Orrery says nothing (D-198).
         let not_known = (!own.calls.is_empty()).then_some(WhatItCalls::NotKnown);
-        let ways = step.ways.iter().map(|(answer, leaves)| WayOfStep {
+        let (uses, uses_left_out) = first(&step.uses, UsedByStep::of);
+        let (ways, ways_left_out) = first(&step.ways, |(answer, leaves)| WayOfStep {
             answer: CutText::of(answer),
             leaves: *leaves,
         });
@@ -219,15 +233,11 @@ impl StepOfFunction {
             last: own.lines.last(),
             bound_to: own.bound_to.as_ref().map(CutText::of),
             may_leave: own.may_leave,
-            uses: step
-                .uses
-                .iter()
-                .take(MOST_USED)
-                .map(UsedByStep::of)
-                .collect(),
-            uses_left_out: step.uses.len().saturating_sub(MOST_USED),
+            uses,
+            uses_left_out,
             calls: calls.or(not_known),
-            ways: ways.collect(),
+            ways,
+            ways_left_out,
         }
     }
 }

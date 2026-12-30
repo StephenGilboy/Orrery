@@ -97,3 +97,26 @@ pub(super) mod step_number {
         StepNumber::new(number).ok_or_else(zero)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::socket::StepsOrWhy;
+
+    /// No Repository is known that leads to the first: the File has to change between two readings.
+    #[test]
+    fn each_reason_why_a_function_is_not_opened_has_its_word() {
+        for (why, word) in [
+            (NotOpened::NoSuchFunction, "no_such_function"),
+            (NotOpened::NoBody, "no_body"),
+            (NotOpened::NotUnderstood, "not_understood"),
+            (NotOpened::TooManySteps, "too_many_steps"),
+            (NotOpened::TooDeep, "too_deep"),
+            (NotOpened::TooMuchUsed, "too_much_used"),
+        ] {
+            let written = serde_json::json!({"not_opened": word});
+            let why = StepsOrWhy::NotOpened(why);
+            assert_eq!(serde_json::to_value(&why).unwrap(), written);
+        }
+    }
+}

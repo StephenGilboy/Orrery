@@ -270,7 +270,9 @@ mod tests {
             }
             assert_eq!(world.count(), 1);
             // The window isn't behind it, neither with another Function nor with the same.
+            let since = Instant::now();
             world.service.inside(&on_map("free")).unwrap();
+            assert!(since.elapsed() < Duration::from_secs(4));
             let window = scope.spawn(|| service.inside(&on_map("held")));
             let (_, windows_go) = world.next_one();
             windows_go.send(Go::On).unwrap();
