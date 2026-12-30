@@ -1,6 +1,8 @@
 //! What Claude writes about the steps of a Function (D-185, D-201): CORE-0022.
 #![cfg(test)]
 
+#[path = "explanations/called.rs"]
+mod called;
 #[path = "explanations/calls.rs"]
 mod calls;
 mod insides;
