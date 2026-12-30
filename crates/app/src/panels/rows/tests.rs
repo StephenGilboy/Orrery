@@ -409,6 +409,42 @@ fn where_a_function_came_from_counts_as_letters() {
     }
 }
 
+#[test]
+fn only_the_function_that_came_from_another_one_says_so() {
+    let mut its = file("a", &[&["+line"]]);
+    let id = |name: &str| {
+        BlockId::function(
+            &RepoPath::new("a").unwrap(),
+            &QualifiedName::new(name).unwrap(),
+        )
+    };
+    let new = ["first", "it", "last"].map(|name| function(&id(name), name, FunctionEdit::Added));
+    its.changes = new.into();
+    let diff = diff(vec![its]);
+    let from = CameFrom {
+        function: Arc::new(FunctionId {
+            path: RepoPath::new("a").unwrap(),
+            name: QualifiedName::new("old").unwrap(),
+        }),
+        kind: OriginKind::Moved,
+    };
+    let origins = Arc::new([(id("it"), from)].into_iter().collect());
+    let shown = Shown {
+        origins: Some(&origins),
+        ..ALL
+    };
+    let rows = rows_with(&diff, &[], shown, LETTERS);
+    let words = [0, 1, 2].map(|change| rows.text(&diff, Item::Change { file: 0, change }));
+    assert_eq!(
+        words,
+        [
+            "firstNew function",
+            "itNew function, moved from old",
+            "lastNew function"
+        ]
+    );
+}
+
 /// Also after a File that took all the room for letters.
 #[test]
 fn a_file_with_every_change_folded_has_all_its_lines_wherever_it_stands() {
