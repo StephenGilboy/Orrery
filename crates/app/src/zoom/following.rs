@@ -10,7 +10,7 @@ use service::world::{BlockId, Presence};
 use super::camera::Pane;
 use super::here::Way;
 use super::parts::Spot;
-use super::things::On;
+use super::things::{On, Stands};
 use super::{Opened, Zoom, hand};
 
 /// A value that is followed, as the map shows it.
@@ -49,7 +49,11 @@ impl Zoom {
     pub fn opened(&self) -> Option<(BlockId, Presence, &Opened)> {
         let function = self.going_or_here()?.thing;
         let opened = self.insides.get(&function)?.opened.as_ref()?;
-        let presence = self.function(&function)?.thing.presence;
+        let own = Stands::Function(self.function(&function)?);
+        let presence = match self.seen().compared_with(own) {
+            Some(_) => Presence::InBoth,
+            None => own.thing().presence,
+        };
         Some((function, presence, opened))
     }
 

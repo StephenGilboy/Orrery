@@ -10,7 +10,16 @@ use super::*;
 
 /// The map with the row above it.
 pub fn hand(world: &Arc<World>, camera: Camera, pane: Vec2) -> Hand {
-    let mut hand = Hand::on(zoom(world, camera, Side::Head), pane);
+    with_the_row(zoom(world, camera, Side::Head), pane)
+}
+
+/// The same of a map that is there already.
+pub fn hand_on(zoom: Zoom) -> Hand {
+    with_the_row(zoom, PANE)
+}
+
+fn with_the_row(zoom: Zoom, pane: Vec2) -> Hand {
+    let mut hand = Hand::on(zoom, pane);
     hand.has_way = true;
     hand.waits();
     hand
@@ -64,7 +73,7 @@ fn the_way_stands_above_the_map() {
     assert_draws(show, "way");
 }
 
-fn drawn(hand: &Hand) -> Vec<String> {
+pub fn drawn(hand: &Hand) -> Vec<String> {
     let texts = hand.shapes().iter().filter_map(|shape| match shape {
         Shape::Text(text) => {
             let cut = if text.galley.elided { "…" } else { "" };

@@ -7,13 +7,14 @@ use service::api::inside::{
 };
 use service::api::queries::Side;
 use service::map::FunctionEdit;
+use service::open::{CameFrom, OriginKind};
 use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
 
 use super::names::LETTERS;
 use super::parts::{Band, BandOf, CallTo, Floor, Inside, Kind as KindOfPart, Part, Sign, Steps};
 use super::pins::{Look, Pins};
-use super::things::Stands;
-use crate::look::words::{after_a_name, can_end, function};
+use super::things::{Map, Stands};
+use crate::look::words::{after_a_name, can_end, from, function};
 use crate::panels::letters::told;
 
 /// Of a thing that the shown Commit lacks.
@@ -242,8 +243,8 @@ fn count(number: usize) -> String {
 
 /// What a reader hears of a thing: what it is, what happened to it, and what else others see on the
 /// map with this Commit shown.
-pub(super) fn thing(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> String {
-    let Line { kind, rest } = heard(stands, side, pins);
+pub(super) fn thing(map: Map<'_>, stands: Stands<'_>, pins: &Pins<'_>) -> String {
+    let Line { kind, rest } = heard(map, stands, pins);
     format!("{kind}{rest}")
 }
 
@@ -263,28 +264,22 @@ pub(super) fn system(name: &str) -> Line {
     }
 }
 
-/// The same words as those of [`thing`], and what in it isn't drawn. `inside` has its steps, if
-/// they are known.
-pub(super) fn line(
-    stands: Stands<'_>,
-    side: Side,
-    pins: &Pins<'_>,
-    inside: Option<&Inside>,
-) -> Line {
-    let mut line = heard(stands, side, pins);
+/// The same words as those of [`thing`], and what in it isn't drawn.
+pub(super) fn line(map: Map<'_>, stands: Stands<'_>, pins: &Pins<'_>) -> Line {
+    let mut line = heard(map, stands, pins);
     if let Some((them, count)) = left_out(stands) {
         let are = if count == 1 { "isn't" } else { "aren't" };
         line.rest += &format!(", {them} didn't change and {are} drawn");
     }
-    line.rest += &of_steps(inside, side);
+    line.rest += &of_steps(map.insides.get(&stands.thing().id), map.side);
     line
 }
 
-fn heard(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
+fn heard(map: Map<'_>, stands: Stands<'_>, pins: &Pins<'_>) -> Line {
     let thing = stands.thing();
-    let (kind, name) = kind_and_name(stands);
+    let (kind, name) = kind_and_name(map, stands);
     let mut parts = vec![name];
-    parts.extend(what_happened(stands));
+    parts.extend(where_from(map, stands).or_else(|| what_happened(stands)));
     parts.extend(match pins.look(&thing.id, &thing.steps) {
         Look::Other => steps(&thing.steps),
         Look::Current | Look::LeftOut => Some("in this step".to_owned()),
@@ -292,7 +287,7 @@ fn heard(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
     if pins.look(&thing.id, &thing.steps) == Look::LeftOut {
         parts.push("folded".to_owned());
     }
-    if stands.is_lacking(side) {
+    if map.lacks(stands) {
         parts.push(NOT_HERE.to_owned());
     }
     Line {
@@ -302,7 +297,7 @@ fn heard(stands: Stands<'_>, side: Side, pins: &Pins<'_>) -> Line {
 }
 
 /// The kind says as much as the name of the shared packages and the root do.
-fn kind_and_name(stands: Stands<'_>) -> (Option<&'static str>, String) {
+fn kind_and_name(map: Map<'_>, stands: Stands<'_>) -> (Option<&'static str>, String) {
     let (kind, name) = match stands {
         Stands::Group(group) => match group.kind {
             GroupKind::Application => ("application", group.name.as_str()),
@@ -321,10 +316,25 @@ fn kind_and_name(stands: Stands<'_>) -> (Option<&'static str>, String) {
         }
         Stands::Function(function) => {
             let kind = if function.is_test { "test" } else { "function" };
-            (kind, function.name.as_str())
+            (kind, map.name_of(function))
         }
     };
     (Some(kind), start(name))
+}
+
+/// Of a new Function that came from another: which one that is, or which one it is now while it is
+/// shown as that other one (D-206).
+fn where_from(map: Map<'_>, stands: Stands<'_>) -> Option<String> {
+    let CameFrom { function, kind } = map.came_from(stands)?;
+    let Stands::Function(new) = stands else {
+        return None;
+    };
+    let now = || start(new.name.as_str());
+    Some(match (map.shown_as(stands), kind) {
+        (None, _) => format!("{} {}", from(*kind), start(function.name.as_str())),
+        (Some(_), OriginKind::Moved) => format!("moved to {}", now()),
+        (Some(_), OriginKind::Copied) => format!("most of its code is in {} too", now()),
+    })
 }
 
 /// None if nothing did, or if nobody can say what: of a File that is no longer text only the base

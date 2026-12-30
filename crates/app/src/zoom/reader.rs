@@ -5,28 +5,22 @@ use std::iter;
 
 use egui::accesskit::{self, Action, Live, NodeId, Role};
 use egui::{Id, Rect, Response, Ui, UiBuilder, WidgetInfo};
-use service::api::queries::Side;
-use service::world::{BlockId, FLOOR_DEPTH, FLOOR_WIDTH, Place, World};
+use service::world::{FLOOR_DEPTH, FLOOR_WIDTH, Place};
 
 use super::camera::{Camera, Lie, Pane, rounded};
 use super::here::Way;
 use super::names::Names;
-use super::parts::{Band, Insides, Spot};
+use super::parts::{Band, Spot};
 use super::pins::Pins;
 use super::things::{Map, On};
 use super::{outline, words};
 
 /// What a reader is told of.
 pub(super) struct Told<'a> {
-    pub(super) world: &'a World,
+    pub(super) map: Map<'a>,
     /// The System's name.
     pub(super) system: &'a str,
     pub(super) names: &'a Names,
-    pub(super) insides: &'a Insides,
-    /// The Function that the map is of, if it isn't of the System.
-    pub(super) only: Option<&'a BlockId>,
-    /// The Commit that is shown.
-    pub(super) side: Side,
     pub(super) selected: Option<&'a Spot>,
     pub(super) pins: Pins<'a>,
 }
@@ -46,12 +40,7 @@ pub(super) fn tell(
         return vec![];
     }
     let in_pane = pane.unwrap_or_else(|| Pane::without_room(map.rect));
-    let seen = Map {
-        world: told.world,
-        insides: told.insides,
-        side: told.side,
-        only: told.only,
-    };
+    let seen = told.map;
     let Some(way) = Way::to(seen, camera, &in_pane) else {
         return vec![];
     };
@@ -77,10 +66,10 @@ pub(super) fn tell(
     };
     let mut active = part(map.id.with("way"), Role::Label, None);
     let way = here.on_the_map().iter();
-    let mut names = way.map(|it| told.names.on_the_way(*it, told.side));
-    let first = told.only.and_then(|_| names.next());
-    let is_lacking = here.last().is_some_and(|it| it.is_lacking(told.side));
-    let inside = here.thing().and_then(|it| told.insides.get(&it.thing().id));
+    let mut names = way.map(|it| told.names.on_the_way(seen, *it));
+    let first = seen.only.and_then(|_| names.next());
+    let is_lacking = here.last().is_some_and(|it| seen.is_lacking(it));
+    let inside = here.thing().and_then(|it| seen.insides.get(&it.thing().id));
     let floor = here.floor();
     let is_in_step = here.on().step.is_some();
     let where_you_are = words::way(
@@ -89,7 +78,7 @@ pub(super) fn tell(
         is_lacking,
         inside,
         is_in_step,
-        told.side,
+        seen.side,
     );
     say(active, where_you_are);
     // It is said when it changes, wherever the reader is.
@@ -102,8 +91,8 @@ pub(super) fn tell(
         let line = part(map.id.with("empty"), Role::Label, place);
         let steps = here
             .thing()
-            .and_then(|it| told.insides.steps(&it.thing().id));
-        say(line, words::on_empty(here.thing(), steps, told.side));
+            .and_then(|it| seen.insides.steps(&it.thing().id));
+        say(line, words::on_empty(here.thing(), steps, seen.side));
         // For a Function it changes while you wait.
         map.ctx.accesskit_node_builder(line, |node| {
             node.set_live(Live::Polite);
@@ -114,7 +103,7 @@ pub(super) fn tell(
         Item {
             name: map.id.with(("thing", id)),
             spot: Some(Spot::Thing(id.clone())),
-            words: words::thing(thing, told.side, &told.pins),
+            words: words::thing(seen, thing, &told.pins),
             place: thing.thing().place,
             outline: outline::of_top(thing),
         }
@@ -123,7 +112,7 @@ pub(super) fn tell(
         let On { thing, step } = &floor.on;
         let of_part = move |number: usize| {
             let part = floor.parts.get(number)?;
-            let line = words::part(floor, number, told.side)?;
+            let line = words::part(floor, number, seen.side)?;
             Some(Item {
                 name: map.id.with(("part", thing, step, number)),
                 spot: Some(Spot::Part(floor.on.clone(), number)),
@@ -135,7 +124,7 @@ pub(super) fn tell(
         let of_band = move |(number, band): (usize, &Band)| Item {
             name: map.id.with(("band", thing, step, number)),
             spot: None,
-            words: words::told_band(band, told.side),
+            words: words::told_band(band, seen.side),
             place: Place {
                 x: band.rectangle.x,
                 y: band.rectangle.y,
