@@ -20,3 +20,5 @@ Adds to D-94, D-120 and D-140.
 *Way back:* One function in the Core and one module in the service. Nothing is stored.
 
 **Amended by D-183** (2026-12-28): the id of a new Function that comes from another one means that one in the base.
+
+**Amended by D-206** (2026-12-30): a new Function that comes from another one is never opened in part.
