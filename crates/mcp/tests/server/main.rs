@@ -600,6 +600,11 @@ fn each_reason_to_refuse_has_words_of_its_own() {
                 "This is more than Orrery takes in one message. Nothing changed.",
             ),
             (
+                Reason::NoOpenMap,
+                "No function's map is open in Orrery. Ask for one to be opened, or name the function \
+                 by its path and name.",
+            ),
+            (
                 Reason::StillReading,
                 "Orrery is still reading another function. Try again in a moment.",
             ),

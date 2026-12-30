@@ -589,6 +589,10 @@ const fn refused(reason: Reason) -> &'static str {
             "The open pull request has no such function at this path on this side. Take path and \
              name as step gives them, and side base for one that was removed."
         }
+        Reason::NoOpenMap => {
+            "No function's map is open in Orrery. Ask for one to be opened, or name the function \
+             by its path and name."
+        }
         Reason::StillReading => "Orrery is still reading another function. Try again in a moment.",
         Reason::NarrationEmpty => "The narration is empty, and nothing changed.",
         Reason::NarrationTooLong => {

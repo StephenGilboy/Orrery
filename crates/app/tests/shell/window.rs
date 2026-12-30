@@ -55,6 +55,8 @@ pub enum PaneAsk {
 pub struct Notes {
     asks: Vec<Ask>,
     of_panes: Vec<PaneAsk>,
+    /// Whose map it said is open, each time.
+    maps: Vec<Option<(PullRequestId, BlockId)>>,
     /// How many commands there were.
     commands: u64,
     /// What the computer says about motion. A map that doesn't move is where it goes at once.
@@ -62,6 +64,11 @@ pub struct Notes {
 }
 
 impl Notes {
+    /// How often it said whose map is open, and what it said last, since the last time.
+    pub fn maps(&self) -> &[Option<(PullRequestId, BlockId)>] {
+        &self.maps
+    }
+
     /// The number of the last command.
     pub fn last(&self) -> CommandNumber {
         CommandNumber(self.commands)
@@ -120,6 +127,11 @@ impl AskShell for Notes {
         self.asks.push(Ask::Inside(of.clone(), function.clone()));
     }
 
+    fn show_map(&mut self, map: Option<(&PullRequestId, &BlockId)>) {
+        let map = map.map(|(of, function)| (of.clone(), function.clone()));
+        self.maps.push(map);
+    }
+
     fn wants_less_motion(&self) -> bool {
         self.is_motion_reduced
     }
@@ -164,6 +176,7 @@ pub fn window_of(size: [f32; 2]) -> Window {
                 notes: Notes {
                     asks: vec![],
                     of_panes: vec![],
+                    maps: vec![],
                     commands: 0,
                     is_motion_reduced: true,
                 },
@@ -222,6 +235,11 @@ impl Window {
     /// What was asked for since the last time.
     pub fn asked(&mut self) -> Vec<Ask> {
         std::mem::take(&mut self.harness.state_mut().notes.asks)
+    }
+
+    /// Whose map it said is open since the last time.
+    pub fn maps_told(&mut self) -> Vec<Option<(PullRequestId, BlockId)>> {
+        std::mem::take(&mut self.harness.state_mut().notes.maps)
     }
 
     /// What the panes asked for since the last time.

@@ -144,7 +144,7 @@ fn each_thing_that_is_wrong_is_told_with_its_number_and_nothing_changes() {
     let of_steps = |value| set(&good, "/steps", value);
     for (message, reason, entry, words) in [
         (
-            nothing,
+            nothing.clone(),
             Reason::ExplanationEmpty,
             None,
             "there is nothing in it",
@@ -288,6 +288,13 @@ fn each_thing_that_is_wrong_is_told_with_its_number_and_nothing_changes() {
             None,
             "neither Commit has a Function with this name in a File at this path",
         ),
+        // The Function is looked for before anything is said about the rest.
+        (
+            set(&nothing, "/function", at("h")),
+            Reason::UnknownFunction,
+            None,
+            "neither Commit has a Function with this name in a File at this path",
+        ),
     ] {
         let refusal = world.refused(&bytes(&message));
         let expected = Refusal {
@@ -405,6 +412,29 @@ fn what_it_names_can_stand_in_other_files_and_is_read_there() {
         there("c.rs", "first"),
     )));
     assert_eq!(refusal.reason, Reason::NamesNoFunction);
+}
+
+/// It is prose, and can say anything.
+#[test]
+fn a_name_in_the_doc_comment_above_a_signature_does_not_count() {
+    let text = |g: &str| format!("function f(a) {{\n  a.go();\n}}\n{g}  b,\n) {{\n  b.go();\n}}\n");
+    for (g, is_taken) in [
+        ("/** Calls f. */\nfunction g(\n", false),
+        ("/** Calls it. */\nfunction g(\n  c = f(1),\n", true),
+    ] {
+        let world = World::change(&[], &[FixtureFile::file("a.ts", text(g))]);
+        let there = |name: &str| json!({"path": "a.ts", "name": name});
+        let message = json!({"message": "explain_function", "pull_request": world.id(),
+            "function": there("f"), "steps": [], "inputs": [], "route": [there("g")],
+            "by": "Claude"});
+        if is_taken {
+            assert!(world.ask(&message)["answer"].is_object(), "{g}");
+        } else {
+            let refusal = world.refused(&bytes(&message));
+            assert_eq!(refusal.reason, Reason::NotNamedBefore, "{g}");
+            assert_eq!(refusal.entry, Some(Entry::Route(2)));
+        }
+    }
 }
 
 /// The text of a Function starts with its signature, which can stand on several lines and have a
@@ -604,6 +634,21 @@ mod limits {
         let mut client = world.connect();
         client.send(format!("{line}\n").as_bytes());
         assert_eq!(client.reason(), "line_too_long");
+        assert_eq!(world.said_of("f"), "none");
+    }
+
+    /// A path has no limit of its own.
+    #[test]
+    fn a_path_can_be_as_long_as_the_line_allows() {
+        let world = world();
+        let _serving = world.serve();
+        let mut client = world.connect();
+        for (letters, reason) in [(120_000, "names_no_function"), (132_000, "line_too_long")] {
+            let there = json!({"path": "a".repeat(letters), "name": "g"});
+            let message = set(&whole(&world), "/route/0", there);
+            client.send(format!("{message}\n").as_bytes());
+            assert_eq!(client.reason(), reason);
+        }
         assert_eq!(world.said_of("f"), "none");
     }
 }

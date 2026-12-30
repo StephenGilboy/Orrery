@@ -268,6 +268,10 @@ impl AskShell for Wire {
         self.insides.put((of.clone(), function.clone()));
     }
 
+    fn show_map(&mut self, map: Option<(&PullRequestId, &BlockId)>) {
+        self.service.show_map(map);
+    }
+
     fn wants_less_motion(&self) -> bool {
         zoom::wants_less_motion()
     }
@@ -365,6 +369,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use service::api::inside::StepsError;
     use service::api::queries::Side;
     use service::api::{LineRange, Lines};
     use service::fixtures::PullRequestFixture;
@@ -457,6 +462,21 @@ mod tests {
         quiet("orrery-wire10", |mut wire, _, id, _| {
             wire.inside(id, &BlockId::parse("function:a.rs//f").unwrap());
             drop(wire.answers.recv_timeout(LIMIT).unwrap());
+        });
+    }
+
+    /// It isn't sent to a thread, where it could come after a later question of the Narrator.
+    #[test]
+    fn whose_map_is_open_is_known_once_it_is_told() {
+        quiet("orrery-wire12", |mut wire, service, id, _| {
+            let function = BlockId::parse("function:crates/lending/src/loans.rs//fee").unwrap();
+            for _ in 0..50 {
+                wire.show_map(Some((id, &function)));
+                let open = service.steps_of_open_map().unwrap();
+                assert_eq!(open.version().1.name.as_str(), "fee");
+                wire.show_map(None);
+                assert_eq!(service.steps_of_open_map(), Err(StepsError::NoOpenMap));
+            }
         });
     }
 

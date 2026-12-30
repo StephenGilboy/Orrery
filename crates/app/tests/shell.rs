@@ -18,6 +18,8 @@ mod inside;
 mod insides;
 #[path = "shell/open.rs"]
 mod open;
+#[path = "shell/open_map.rs"]
+mod open_map;
 #[path = "shell/opening.rs"]
 mod opening;
 #[path = "shell/reopening.rs"]

@@ -189,6 +189,8 @@ mod tests {
     struct World {
         service: Service,
         next: CommitId,
+        /// On the same base as the open one.
+        beside: CommitId,
         folder: PathBuf,
         _repository: Fixture,
     }
@@ -205,12 +207,15 @@ mod tests {
             let head = repository.commit(&[&base], "head", &file(text)).unwrap();
             let more = file("fn f() {}\nfn g() { f(); }\nfn h() {}\n");
             let next = repository.commit(&[&head], "next", &more).unwrap();
+            let other = file("fn f() {}\nfn g() { f(); f(); }\n");
+            let beside = repository.commit(&[&base], "beside", &other).unwrap();
             let service = Service::new(DataFolder::at(&folder).unwrap(), || ());
             service.open_repository(repository.folder()).unwrap();
             service.open_pull_request(&head).unwrap();
             Self {
                 service,
                 next,
+                beside,
                 folder,
                 _repository: repository,
             }
@@ -244,18 +249,20 @@ mod tests {
     fn given_another_pull_request_that_was_opened_meanwhile_then_it_is_refused_and_not_in_that() {
         let world = World::new("orrery-explain-other");
         let first = world.service.pull_request().unwrap().id().head.clone();
-        let open = |before| {
-            if before == Before::Storing {
-                world.service.open_pull_request(&world.next).unwrap();
-            }
-        };
-        assert_eq!(world.explain(&open), Err(ExplainError::NotOpen));
-        let state = world.service.pull_request().unwrap();
-        assert_eq!(state.id().head, world.next);
-        assert!(state.explanations.is_empty());
-        // Nor is it stored for the first one.
-        let state = world.service.open_pull_request(&first).unwrap();
-        assert!(state.explanations.is_empty());
+        for other in [&world.next, &world.beside] {
+            let open = |before| {
+                if before == Before::Storing {
+                    world.service.open_pull_request(other).unwrap();
+                }
+            };
+            assert_eq!(world.explain(&open), Err(ExplainError::NotOpen));
+            let state = world.service.pull_request().unwrap();
+            assert_eq!(state.id().head, *other);
+            assert!(state.explanations.is_empty());
+            // Nor is it stored for the first one.
+            let state = world.service.open_pull_request(&first).unwrap();
+            assert!(state.explanations.is_empty());
+        }
     }
 
     /// Whoever holds the lock keeps your marks waiting. That it is free while the Function itself is

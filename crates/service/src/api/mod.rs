@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use core_rules::inside::Opener;
+use core_rules::map::BlockId;
 use core_rules::model::{Side, Snapshot};
 use store::state::State;
 
@@ -54,6 +55,9 @@ struct Shared {
     turn: Mutex<Turn>,
     /// Only written by who has `turn`, and only held to copy or swap.
     shown: Mutex<Shown>,
+    /// The Function whose map is open in the window, and of which Pull request. It is only held to
+    /// copy or swap, and with none of the others (D-211).
+    map: Mutex<Option<(PullRequestId, BlockId)>>,
 }
 
 /// Opens a Pull request, from the checkout, the head and the Repository's folder.
@@ -167,12 +171,20 @@ impl Service {
                 kept: None,
             }),
             shown: Mutex::default(),
+            map: Mutex::default(),
         }))
     }
 
     /// The Pull request that is open. It never waits for one that is being opened, nor for a disk.
     pub fn pull_request(&self) -> Option<PullRequestState> {
         self.shown().pull_request.clone()
+    }
+
+    /// Tells whose map is open in the window, or that none is (D-211). It is only kept in memory,
+    /// and never waits for a command or a disk. The listener isn't called.
+    pub fn show_map(&self, map: Option<(&PullRequestId, &BlockId)>) {
+        let map = map.map(|(of, function)| (of.clone(), function.clone()));
+        let _before = std::mem::replace(&mut *lock(&self.0.map), map);
     }
 
     fn turn(&self) -> MutexGuard<'_, Turn> {

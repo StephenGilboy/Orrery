@@ -35,8 +35,11 @@ pub enum Message {
     },
     /// The steps of a Function, as an explanation of them goes by them.
     FunctionSteps {
-        /// Which one, by what it is called in the head, or in the base if the head lacks it.
-        function: NamedFunction,
+        /// Which one, by what it is called in the head, or in the base if the head lacks it. None
+        /// for the one whose map is open in the window (D-211).
+        // Named, so that serde refuses one that is missing and doesn't read it as none.
+        #[serde(deserialize_with = "Option::deserialize")]
+        function: Option<NamedFunction>,
     },
     /// Explains a Step, in place of what was said about it before.
     SetNarration {

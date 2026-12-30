@@ -109,7 +109,7 @@ impl Window {
 
     /// Puts the map of this Function in the room of the list, or in that of the one that is open
     /// (D-199). The diff stays where it is. While a value is followed there is no button for it.
-    fn open_map(&mut self, function: BlockId) {
+    fn put_map(&mut self, function: BlockId) {
         let Some(file) = self.panes.file_of(&function) else {
             return;
         };
@@ -121,6 +121,12 @@ impl Window {
             change: function,
             file,
         });
+    }
+
+    /// The Function whose map is there, and of which Pull request.
+    pub(super) fn open_map(&self) -> Option<(&PullRequestId, &BlockId)> {
+        let map = self.on_map.as_ref()?;
+        Some((&self.id, &map.change))
     }
 
     /// Puts the list back, at the Function whose map was there, which ends following.
@@ -267,7 +273,7 @@ fn show_things_and_diff(
         window.back_to_list();
     }
     if let Some(function) = map_of.or(led.map_of) {
-        window.open_map(function);
+        window.put_map(function);
     }
     if window.on_map.is_some() {
         window.ask_inside(ask);
