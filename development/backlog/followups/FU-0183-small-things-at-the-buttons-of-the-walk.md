@@ -1,7 +1,7 @@
 ---
 id: FU-0183
 picked_up_by: "APP-0035"
-status: "open"
+status: "done"
 ---
 
 Four small things that review round 2 of the last part of APP-0034 found and didn't block on. APP-0035 works in the same files.

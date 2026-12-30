@@ -107,7 +107,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 26 | IDX-0009 Names taken from Promise.all stand at their steps | IDX-0007 and PLAT-0010 merged | yes |
 | 26 | SVC-0017 The code of a whole Function, before and after, for the window | CORE-0021 merged | yes |
 | 27 | APP-0032 From a Function in the list or the diff to its map, and back | APP-0031 merged | yes |
-| 27 | APP-0035 Calls to other code and where a call can end stand out | APP-0034 and IDX-0008 merged | no |
+| 27 | APP-0035 Calls to other code and where a call can end stand out | APP-0034 and IDX-0008 merged | yes |
 | 27 | CORE-0022 An explanation of a Function's steps | IDX-0008 and CORE-0016 merged | yes |
 | 28 | APP-0028 The steps of a note light up on the Function's map | APP-0034, APP-0032, APP-0033, APP-0030 and APP-0027 merged | no |
 | 28 | STO-0006 Explanations of Functions in the state file | CORE-0022 and STO-0004 merged | yes |

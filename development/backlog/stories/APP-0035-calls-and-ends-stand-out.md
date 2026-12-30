@@ -3,6 +3,7 @@ id: APP-0035
 context: app
 epic: APP
 title: Calls to other code and where a call can end stand out
+status: done
 type: shell
 wave: 27
 branch: story/APP-0035-calls-and-ends-stand-out

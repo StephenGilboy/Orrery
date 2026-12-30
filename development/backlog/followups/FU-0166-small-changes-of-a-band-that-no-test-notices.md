@@ -1,7 +1,7 @@
 ---
 id: FU-0166
 picked_up_by: "APP-0035"
-status: "open"
+status: "done"
 ---
 
 The review of the last part of APP-0023 broke the code of a decision's bands in 51 ways, and no test noticed five of them. The code is right in all five: a way that the shown version lacks says whether it leaves in the other one, a band's words get paler beside a step that opens, they stand in the part of a cut band that you see, and they take no room while they can't be seen. The fifth is code that never runs: the words for one more way, since the last band stands for two at least.
