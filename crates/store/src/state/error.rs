@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+use super::State;
+
 /// Why the state file can't be used.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum StateError {
@@ -26,4 +28,15 @@ pub enum StateError {
     /// out again.
     #[error("another Orrery gave a slot in the meantime")]
     SlotsChanged,
+}
+
+/// Why an explanation of a Function isn't kept. What is there stays as it was.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ExplanationNotKept {
+    /// It is for one Function more than a Pull request can have explanations of.
+    #[error("{max} Functions of the Pull request have an explanation, and that is the most", max = State::MOST_EXPLANATIONS)]
+    TooMany,
+    /// The state file can't be used.
+    #[error(transparent)]
+    State(#[from] StateError),
 }

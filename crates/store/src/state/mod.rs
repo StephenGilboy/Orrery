@@ -1,10 +1,11 @@
-//! Walkthrough events, the slot each Package and each group keeps, and what was opened last. They
-//! are never rebuilt.
+//! Walkthrough events, explanations of Functions, the slot each Package and each group keeps, and
+//! what was opened last. They are never rebuilt.
 //!
 //! What an event replaces and what a slot table may hold is the Core's to say (D-10, D-82).
 
 mod aside;
 mod error;
+mod explanations;
 mod file;
 mod recent;
 
@@ -16,7 +17,8 @@ use core_rules::model::PullRequestId;
 use core_rules::walk::Event;
 use rusqlite::{Connection, Row, TransactionBehavior, params};
 
-pub use error::StateError;
+pub use error::{ExplanationNotKept, StateError};
+pub use explanations::KeptExplanation;
 pub use recent::Recent;
 
 use crate::file::InUse;

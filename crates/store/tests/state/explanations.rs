@@ -2,7 +2,7 @@
 
 use super::*;
 use core_rules::model::{FunctionId, QualifiedName};
-use core_rules::walk::{ExplanationText, FunctionExplanation};
+use core_rules::walk::{ExplanationText, FunctionExplanation, NarratorName};
 use serde_json::{Value, json};
 use store::state::{ExplanationNotKept, KeptExplanation};
 
@@ -23,7 +23,7 @@ fn stored(path: &str, name: &str, words: &str) -> Value {
     json!({
         "function": {"path": path, "name": name}, "side": "head", "steps": [step],
         "inputs": [{"number": 3, "name": words, "holds": words}],
-        "route": [{"path": path, "name": format!("{name} {words}")}], "by": words,
+        "route": [{"path": path, "name": format!("{name} {words}")}], "by": NarratorName::new(words),
         "generated": true,
     })
 }
