@@ -1744,7 +1744,7 @@ mod another_version {
     const ADD_REPOSITORY: &str = "CREATE TABLE repository (path TEXT NOT NULL) STRICT";
     const RENAME: &str = "UPDATE repository SET path = '/repo'";
 
-    /// What every migration ends with, before the number.
+    /// What every migration ends with, before the number, to the letter.
     const EXPLANATIONS: &str = "CREATE TABLE explanations (
     base TEXT NOT NULL,
     head TEXT NOT NULL,
@@ -1862,6 +1862,22 @@ mod another_version {
             drop(folder.open());
             assert_eq!(version(&folder), 5);
             assert_eq!(changes(&folder), before + 1, "{}", older.version);
+        }
+    }
+
+    /// Opening compares the text of each table to the letter. Another one in a later Orrery would
+    /// set every file of this version aside, so a change to it is a new version.
+    #[test]
+    fn the_table_of_explanations_never_changes_its_text() {
+        let migrated = OLDER.map(|older| with_file(older.bytes));
+        for folder in [Folder::new()].into_iter().chain(migrated) {
+            drop(folder.open());
+            let text = "SELECT sql FROM sqlite_schema WHERE name = 'explanations'";
+            let text: String = folder
+                .sqlite()
+                .query_row(text, [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(text, EXPLANATIONS);
         }
     }
 
