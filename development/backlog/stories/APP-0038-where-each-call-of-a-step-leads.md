@@ -12,7 +12,7 @@ paths:
   - "crates/app/src/zoom/**"
   - "crates/app/tests/**"
 depends_on: [IDX-0010, APP-0036]
-decisions: [D-186, D-198, D-203]
+decisions: [D-186, D-198, D-203, D-213]
 blocked_by_oq: []
 acceptance:
   - "The card of a step with several calls names each that is known with where it leads, such as next_page, in this file, and counts the others in one row"
