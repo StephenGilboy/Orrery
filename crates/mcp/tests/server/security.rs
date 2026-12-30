@@ -47,6 +47,9 @@ fn given_text_that_reads_like_an_instruction_then_it_is_in_the_content_and_nowhe
             if tool == "function_source" {
                 arguments = json!({"side": "head", "path": path, "name": "a"});
             }
+            if tool == "function_steps" {
+                arguments = json!({"path": path, "name": "a"});
+            }
             let answer = claude.ask(tool, &arguments).await;
             let content = answer["repository_content"].as_str().unwrap();
             assert!(content.contains(ORDER), "{tool}");
@@ -177,7 +180,9 @@ fn given_arguments_that_do_not_fit_then_nothing_is_asked_and_they_are_not_repeat
                 arguments[field] = value;
                 wrong.push(arguments);
             }
-            for field in arguments.as_object().unwrap().keys() {
+            // function_steps can do without each, and has words of its own for one alone.
+            let needed = arguments.as_object().unwrap().keys();
+            for field in needed.filter(|_| tool != "function_steps") {
                 let mut arguments = arguments.clone();
                 arguments.as_object_mut().unwrap().remove(field);
                 wrong.push(arguments);
@@ -265,14 +270,14 @@ fn given_a_narration_that_the_app_can_not_have_then_it_is_no_answer() {
 }
 
 /// The same with something changed.
-fn with(value: &Value, field: &str, to: Value) -> Value {
+pub fn with(value: &Value, field: &str, to: Value) -> Value {
     let mut value = value.clone();
     value[field] = to;
     value
 }
 
 /// The line with an answer of this kind.
-fn answered(kind: &str, answer: &Value) -> Vec<u8> {
+pub fn answered(kind: &str, answer: &Value) -> Vec<u8> {
     format!("{}\n", json!({"answer": {kind: answer}})).into_bytes()
 }
 
@@ -429,7 +434,7 @@ fn given_a_refusal_for_an_annotation_that_nobody_sent_then_it_is_no_answer() {
 }
 
 /// What a tool says if this is why the app refuses.
-async fn told_by(refused: &Value, tool: &str, arguments: &Value) -> String {
+pub async fn told_by(refused: &Value, tool: &str, arguments: &Value) -> String {
     let line = format!("{}\n", json!({"refused": refused}));
     let app = Impostor::new(vec![line.into_bytes()], true);
     app.claude(PATIENCE).await.told(tool, arguments).await
@@ -483,6 +488,9 @@ fn given_a_good_answer_to_another_tool_then_it_is_no_answer() {
             "lines": {"doc": null, "signature": null, "body": {"first": 1, "last": 1}}});
         let source = json!({"pull_request": no_id(), "side": "head", "function": function,
             "text": "a"});
+        let inside = json!({"pull_request": no_id(), "side": "head",
+            "function": {"path": super::LOANS, "name": "fee"}, "inside": {"not_opened": "no_body"},
+            "explanation": "none"});
         let step = json!({"number": 1, "title": "t", "package": null, "marker": true,
             "understood": false, "annotations": 0, "narration": null});
         let changed = json!({"pull_request": no_id(), "step": step});
@@ -494,6 +502,7 @@ fn given_a_good_answer_to_another_tool_then_it_is_no_answer() {
                 answered("function_source", &source),
                 vec!["function_source"],
             ),
+            (answered("function_steps", &inside), vec!["function_steps"]),
             (
                 answered("changed", &changed),
                 vec!["set_narration", "move_marker"],

@@ -128,6 +128,10 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
         calls.push(json!({"name": "function_source", "arguments": path}));
         let path = json!({"side": "head", "path": format!("../{SECRET}"), "name": "a"});
         calls.push(json!({"name": "function_source", "arguments": path}));
+        calls
+            .push(json!({"name": "function_steps", "arguments": {"path": SECRET, "name": SECRET}}));
+        calls.push(json!({"name": "function_steps", "arguments": {"path": SECRET}}));
+        calls.push(json!({"name": "function_steps", "arguments": {"part": 2}}));
         call(&folder, calls).await;
         call(&file, vec![json!({"name": name})]).await;
     });
@@ -158,6 +162,9 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
         ("set_narration", "not running", "-"),
         ("function_source", "not running", "-"),
         ("function_source", "no such function", "-"),
+        ("function_steps", "not running", "-"),
+        ("function_steps", "half a function", "-"),
+        ("function_steps", "a part of the open map", "-"),
         ("pull_request", "unreachable", &unusable),
     ] {
         let line = lines.next().unwrap();

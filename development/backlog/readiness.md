@@ -118,7 +118,7 @@ The table is made from the story files. Change the story, then run `python3 -I d
 | 31 | APP-0022 The code of a Function that a step calls | APP-0036 merged | no |
 | 31 | APP-0036 Claude's words at each step, and how a call gets here | APP-0035, SVC-0016 and SVC-0018 merged | no |
 | 31 | APP-0038 Where each call of a step leads | IDX-0010 and APP-0036 merged | no |
-| 31 | MCP-0009 Claude explains the steps of a Function | SVC-0016, SVC-0018 and MCP-0006 merged | no |
+| 31 | MCP-0009 Claude explains the steps of a Function | SVC-0016 and MCP-0006 merged | no |
 | 32 | CORE-0017 Questions about lines | CORE-0016, IDX-0007, PLAT-0010, APP-0022, APP-0028, MCP-0008 and MCP-0009 merged | no |
 | 33 | STO-0005 Questions in the state file | CORE-0017 and STO-0004 merged | no |
 | 34 | SVC-0013 Questions over the socket | STO-0005 and SVC-0012 merged | no |

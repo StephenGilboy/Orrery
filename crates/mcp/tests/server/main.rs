@@ -1,6 +1,7 @@
 //! What Claude can do with the tools, what it is told when one doesn't work, and what it can't do.
 #![cfg(test)]
 
+mod function_steps;
 mod security;
 mod steps;
 mod world;
@@ -21,7 +22,7 @@ use world::{CLAUDE, Claude, Folder, Impostor, LOANS, PATIENCE, World, id, run};
 
 /// The tools and arguments that fit them for the Pull request of the fixture or another of these
 /// two Commits, one call each.
-pub fn calls(of: &PullRequestId) -> [(&'static str, Value); 6] {
+pub fn calls(of: &PullRequestId) -> [(&'static str, Value); 7] {
     let of = id(of);
     [
         ("pull_request", json!({})),
@@ -31,6 +32,7 @@ pub fn calls(of: &PullRequestId) -> [(&'static str, Value); 6] {
             "function_source",
             json!({"side": "head", "path": LOANS, "name": "fee"}),
         ),
+        ("function_steps", json!({"path": LOANS, "name": "fee"})),
         (
             "set_narration",
             json!({"pull_request": of, "step": 2, "text": "The tests.", "annotations": []}),
@@ -67,7 +69,7 @@ const NOTHING_OPEN: &str =
     "No pull request is open. Ask for one to be opened in Orrery, then try again.";
 
 #[test]
-fn listing_the_tools_gives_exactly_six_each_with_an_input_schema() {
+fn listing_the_tools_gives_exactly_seven_each_with_an_input_schema() {
     run(async {
         let world = World::new();
         let claude = world.claude().await;
@@ -96,6 +98,11 @@ fn listing_the_tools_gives_exactly_six_each_with_an_input_schema() {
                 json!({"side": {"type": "string", "enum": ["base", "head"]}, "path": text,
                     "name": text, "part": part}),
                 json!(["side", "path", "name"]),
+            ),
+            (
+                "function_steps",
+                json!({"path": text, "name": text, "part": part}),
+                json!(null),
             ),
             (
                 "set_narration",
@@ -152,6 +159,10 @@ const D_154: &str = include_str!(
     "../../../../development/decisions/D-0154-what-claude-is-asked-for-annotations.md"
 );
 
+const D_215: &str = include_str!(
+    "../../../../development/decisions/D-0215-what-claude-is-asked-for-at-the-steps-of-a-function.md"
+);
+
 /// The quotes of a decision, with their line breaks.
 fn quotes(decision: &str) -> Vec<String> {
     let mut quotes = vec![];
@@ -187,18 +198,23 @@ fn form() -> String {
 
 /// The second cell of the row of D-154 that starts with this, without its code marks.
 fn row(start: &str) -> &'static str {
-    let mut rows = D_154.lines().filter_map(|line| line.strip_prefix("| "));
-    let row = rows.find_map(|row| row.strip_prefix(start)).unwrap();
-    let cell = row
-        .strip_prefix(" | ")
-        .and_then(|row| row.strip_suffix(" |"));
-    cell.unwrap().trim_matches('`')
+    row_of(D_154, start)
+}
+
+fn row_of(decision: &'static str, start: &str) -> &'static str {
+    let mut rows = decision.lines().filter_map(|line| line.strip_prefix("| "));
+    let row = rows
+        .find_map(|row| row.strip_prefix(start)?.strip_prefix(" | "))
+        .unwrap();
+    row.strip_suffix(" |").unwrap().trim_matches('`')
 }
 
 /// A model reads them as if we had said them to it, so each change shows here.
 #[test]
 fn the_descriptions_are_these_words() {
     let form = form();
+    let function_steps = quotes(D_215).remove(0);
+    assert!(function_steps.starts_with("Reads what happens inside one function"));
     let annotations = quotes(D_154).remove(1);
     assert!(annotations.starts_with("As few as show how it works, often three to six"));
     assert!(form.starts_with("Shows an explanation beside one step in Orrery, in place of "));
@@ -261,6 +277,7 @@ fn the_descriptions_are_these_words() {
                  `starts_inside_a_line` is true, the first line goes on with the last one of the \
                  part before and has no number, whatever it looks like."
             }
+            Tool::FunctionSteps => function_steps.as_str(),
             Tool::SetNarration => form.as_str(),
             Tool::MoveMarker => {
                 "Puts the marker on one step in Orrery, so that the user's window shows that step. \
@@ -273,6 +290,9 @@ fn the_descriptions_are_these_words() {
         assert_eq!(listed.description.as_deref(), Some(words));
         for (name, argument) in listed.input_schema["properties"].as_object().unwrap() {
             let words = match name.as_str() {
+                "path" | "name" if tool == Tool::FunctionSteps => {
+                    row_of(D_215, &format!("`{name}` of function_steps"))
+                }
                 "part" => part,
                 "step" => step,
                 "side" => {
@@ -598,15 +618,6 @@ fn each_reason_to_refuse_has_words_of_its_own() {
             (
                 Reason::LineTooLong,
                 "This is more than Orrery takes in one message. Nothing changed.",
-            ),
-            (
-                Reason::NoOpenMap,
-                "No function's map is open in Orrery. Ask for one to be opened, or name the function \
-                 by its path and name.",
-            ),
-            (
-                Reason::StillReading,
-                "Orrery is still reading another function. Try again in a moment.",
             ),
             (
                 Reason::NotKept,

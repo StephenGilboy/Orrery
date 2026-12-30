@@ -1,6 +1,6 @@
 # Add Orrery to the Claude app
 
-HUMAN-03, for Stephen, on the Mac mini. It takes about five minutes, the build not counted. At the end Claude has Orrery's six tools.
+HUMAN-03, for Stephen, on the Mac mini. It takes about five minutes, the build not counted. At the end Claude has Orrery's seven tools.
 
 You add one entry to the Claude app's settings file. That file can hold the keys of other servers, so two things matter:
 
@@ -89,7 +89,7 @@ Go on only after **Ready**, with the same number of other servers as before. If 
 
 ## 6. Open the app
 
-Open the Claude app. In a new chat click “+” below the text, then Connectors. `orrery` is there with six tools: `pull_request`, `steps`, `step`, `function_source`, `set_narration` and `move_marker`. The servers you had before are there too.
+Open the Claude app. In a new chat click “+” below the text, then Connectors. `orrery` is there with seven tools: `pull_request`, `steps`, `step`, `function_source`, `function_steps`, `set_narration` and `move_marker`. The servers you had before are there too.
 
 ## 7. Ask for one full part
 
@@ -171,6 +171,6 @@ if pgrep -a -x Claude > /dev/null; then echo "The Claude app is still open"; eli
 tail -n 20 ~/Library/Logs/Claude/mcp-server-orrery.log
 ```
 
-**Claude writes no notes at the lines, or doesn't know something else that is new.** Claude learns what the tools can do when the Claude app starts its servers. So after you got a newer Orrery and built it as in step 2, quit the app with Cmd-Q, open it again and begin a new chat.
+**Claude writes no notes at the lines, or doesn't know something else that is new.** Claude learns what the tools can do when the Claude app starts its servers. So after you got a newer Orrery and built it as in step 2, quit the app with Cmd-Q, open it again and begin a new chat. The app asks once more for a tool that is new.
 
 **Take Orrery out again.** Quit the app, delete the entry from `"orrery"` to its last `}` with the comma after it, and save. `check` then says **Not ready**, with only one point: there is no entry for Orrery.
