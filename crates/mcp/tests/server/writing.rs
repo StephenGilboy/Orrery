@@ -605,7 +605,7 @@ mod security {
     }
 
     #[test]
-    fn given_all_six_tools_then_none_marks_a_step_as_understood() {
+    fn given_every_tool_then_none_marks_a_step_as_understood() {
         run(async {
             let world = World::new();
             let claude = world.claude().await;
