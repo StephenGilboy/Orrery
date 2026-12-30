@@ -850,7 +850,7 @@ mod conditions {
             "#[cfg(unix)]",
             "#[cfg_attr(a, cfg(b))]",
             "#[some::macro_of_mine]",
-            "#[cfg(unix)] #[allow(unused)]",
+            "#[cfg(unix)] #[deprecated]",
         ] {
             let file = format!(
                 "fn get() {{}}\nmod tests {{ /*{condition}*/ use super::*; fn f() {{ get(); }} }}"
@@ -858,7 +858,7 @@ mod conditions {
             check_change(&file, "tests::f", GET, IMPORTED);
         }
         check_change(
-            "fn get() {}\nmod tests { /*#[allow(unused)]*/ use super::*; fn f() { get(); } }",
+            "fn get() {}\nmod tests { /*#[deprecated]*/ use super::*; fn f() { get(); } }",
             "tests::f",
             GET,
             GET,
