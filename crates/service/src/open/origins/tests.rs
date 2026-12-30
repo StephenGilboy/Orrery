@@ -81,12 +81,15 @@ const COPIED: &str = "fn publishing() {\n    read_page();\n    check_page();\n  
 #[test]
 fn an_opened_pull_request_says_which_function_a_moved_one_and_a_copy_came_from() {
     let (_repository, opened) = open(
-        &[("a.rs", PAGE), ("b.rs", PAGE)],
-        &[("a.rs", MOVED), ("b.rs", COPIED)],
+        &[("a.rs", PAGE), ("b.rs", PAGE), ("tests/c.rs", PAGE)],
+        &[("a.rs", MOVED), ("b.rs", COPIED), ("tests/c.rs", MOVED)],
     );
+    // The File of tests is in a Step of its own.
+    assert_eq!(opened.steps.as_slice().len(), 2);
     let expected = [
         "function:a.rs//publishing <- a.rs//publish_page Moved",
         "function:b.rs//publishing <- b.rs//publish_page Copied",
+        "function:tests/c.rs//publishing <- tests/c.rs//publish_page Moved",
     ];
     assert_eq!(shown(&opened.origins), expected);
     let from = opened.origins.of(&function("b.rs", "publishing")).unwrap();
