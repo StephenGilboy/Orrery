@@ -492,11 +492,17 @@ mod around_the_function {
             "fn a(/*get: G*/) { fn f() { get(); } }",
             "fn a/*<get>*/() { fn f() { get(); } }",
             "fn a() { /*let get = 1;*/ fn f() { get(); } }",
-            "fn a() { fn f() { get(); } /*fn get() {}*/ }",
+            "fn a() { fn f() { get(); } /*#[cfg(unix)] fn get() {}*/ }",
+            "fn a() { fn f() { get(); } /*#[test] fn get() {}*/ }",
+            "fn a() { fn f() { get(); } /*{ fn get() {} }*/ }",
+            "fn a() { /*let get = || 1;*/ fn f() { get(); } }",
+            "fn a() { /*fn get() {} let get = 1;*/ fn f() { get(); } }",
+            "fn a() { /*{ let get = 1; } fn get() {}*/ fn f() { get(); } }",
+            "fn a() { /*{ fn get() {} }*/ fn f() { get(); } }",
+            "fn a() { /*fn get() {} { fn get() {} }*/ fn f() { get(); } }",
             "fn a() { /*use other::get;*/ fn f() { get(); } }",
             "fn a() { /*use other::*;*/ fn f() { get(); } }",
             "fn a() { /*const get: G = b;*/ fn f() { get(); } }",
-            "fn a() { { /*fn get() {}*/ fn f() { get(); } } }",
             "fn a() { for (b/*, get*/) in v { fn f() { get(); } } }",
             "fn a() { v.a(|b/*, get*/| { fn f() { get(); } }); }",
             "fn a() { match v { S { b/*, get*/ } => { fn f() { get(); } } } }",
@@ -529,6 +535,81 @@ mod around_the_function {
             "in this File, get",
             "S::f",
         );
+    }
+
+    /// An inner `fn` that a Function around has, by its name in the File (D-213, B).
+    #[test]
+    fn a_function_that_is_bound_once_around_it_is_in_this_file() {
+        for (around, name, expected) in [
+            ("fn a() { fn get() {} fn f() { get(); } }", "a::f", "a::get"),
+            ("fn a() { fn f() { get(); } fn get() {} }", "a::f", "a::get"),
+            ("fn a() { fn f() { f(); } }", "a::f", "a::f"),
+            ("fn a() { a(); fn f() { a(); } }", "a::f", "a"),
+            (
+                "fn a() { { fn get() {} fn f() { get(); } } }",
+                "a::f",
+                "a::get",
+            ),
+            (
+                "fn a() { fn get() {} { fn f() { get(); } } }",
+                "a::f",
+                "a::get",
+            ),
+            (
+                "fn a() { fn get() {} impl S { fn f() { get(); } } }",
+                "a::S::f",
+                "a::get",
+            ),
+            (
+                "fn a() { fn get() {} fn b() { fn f() { get(); } } }",
+                "a::b::f",
+                "a::get",
+            ),
+            (
+                "fn a() { #[inline] fn get() {} fn f() { r#get(); } }",
+                "a::f",
+                "a::get",
+            ),
+            (
+                "mod m { fn a() { fn get() {} fn f() { get(); } } }",
+                "m::a::f",
+                "m::a::get",
+            ),
+            (
+                "#[cfg(test)] fn a() { #[cfg(test)] fn get() {} fn f() { get(); } }",
+                "a::f",
+                "a::get",
+            ),
+            (
+                "impl S { fn a() { fn get() {} fn f() { get(); } } }",
+                "S::a::f",
+                "S::a::get",
+            ),
+        ] {
+            for file in [
+                around.to_owned(),
+                format!("fn get() {{}}\nuse other::*;\n{around}"),
+            ] {
+                let inside = open(&RustOpener, "src/lib.rs", &file, name);
+                let said = answers(&inside).pop().unwrap();
+                assert_eq!(
+                    said.split_once(": ").unwrap().1,
+                    format!("in this File, {expected}"),
+                    "in\n{file}"
+                );
+            }
+        }
+        // Only the bare name calls it.
+        let file = "fn a() { fn get() {} fn f() { get::b(); } }";
+        let inside = open(&RustOpener, "src/lib.rs", file, "a::f");
+        assert_eq!(answers(&inside), ["get::b: not known"]);
+        // What the Function binds itself goes before it, and not what one beside it binds.
+        let file = "fn a() { fn get() {} fn b() { fn get() {} } fn f() { fn get() {} get(); } }";
+        let inside = open(&RustOpener, "src/lib.rs", file, "a::f");
+        assert_eq!(answers(&inside), ["get: in this Function"]);
+        let file = "fn a() { fn get() {} fn b() { fn get() {} } fn f() { get(); } }";
+        let inside = open(&RustOpener, "src/lib.rs", file, "a::f");
+        assert_eq!(answers(&inside), ["get: in this File, a::get"]);
     }
 
     #[test]
