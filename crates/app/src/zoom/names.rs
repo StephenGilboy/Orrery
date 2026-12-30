@@ -5,17 +5,19 @@ use std::ops::Range;
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Color32, Pos2, Rect, Stroke, Ui, Vec2, pos2, vec2};
+use service::api::inside::CanEnd;
 use service::api::queries::Side;
 use service::world::{Area, BlockId, File, Group, World};
 
 use super::camera::{Point, rounded};
-use super::parts::{Part, Spot};
+use super::parts::{CallTo, Part, Spot};
 use super::scene::{Answer, Empty, Hit, Piece, Scene, corners_of};
 use super::things::{Holds, On, Stands};
-use super::words::Also;
+use super::words::{self, Also};
 use super::{looks, outline};
 use crate::look;
 use crate::look::marks;
+use crate::look::words::can_end;
 use crate::panels::letters::Letters;
 
 /// How high letters are, and how low where a name finds room only then.
@@ -199,6 +201,42 @@ struct Laid {
 }
 
 impl Laid {
+    /// Puts below it where a call leads and that the call can end there, on one row or, if that is
+    /// too wide, on two. None if there is nothing to say, or if a row of these is too wide.
+    fn says(
+        &mut self,
+        ui: &Ui,
+        (call, end): (Option<CallTo>, Option<CanEnd>),
+        size: f32,
+        width: f32,
+        there: f64,
+    ) -> Option<()> {
+        let call = call.map(|call| (words::call_to(call), looks::BOUND_TO));
+        let end = end.map(|end| (can_end(end), looks::CAN_END));
+        // Not in the letters of code, so that no name can pass for it.
+        let font = look::text(size);
+        let row = |parts: &[(&str, Color32)]| {
+            let mut job = LayoutJob::default();
+            for (words, colour) in parts {
+                let colour = colour.gamma_multiply(there as f32);
+                job.append(words, 0.0, TextFormat::simple(font.clone(), colour));
+            }
+            let wide = ui.fonts_mut(|fonts| fonts.layout_job(job.clone())).size().x;
+            (wide <= width).then_some((job, wide))
+        };
+        let rows = match (call, end) {
+            (None, None) => return None,
+            (Some(one), None) | (None, Some(one)) => vec![row(&[one])?],
+            (Some(call), Some(end)) => match row(&[call, (", ", call.1), end]) {
+                Some(both) => vec![both],
+                None => vec![row(&[call])?, row(&[end])?],
+            },
+        };
+        self.rows.extend(rows);
+        self.row = self.row.max(ui.fonts_mut(|fonts| fonts.row_height(&font)));
+        Some(())
+    }
+
     fn size(&self) -> Vec2 {
         let width = self
             .rows
@@ -238,7 +276,7 @@ impl Names {
         } = scene;
         let mut room = Room::new(pane, solids);
         let on_top = selected.as_ref();
-        let on_top = on_top.and_then(|selected| self.selected(ui, pane, selected));
+        let mut on_top = on_top.and_then(|selected| self.selected(ui, pane, selected, false));
         room.taken.extend(on_top.iter().map(|(ground, _)| *ground));
         let lines = empty.iter().filter_map(|it| on_empty(ui, it, &mut room));
         let mut pieces: Vec<_> = lines.collect();
@@ -252,12 +290,34 @@ impl Names {
             Of::Thing(_) | Of::Part(_) => 2,
             Of::Area(_) => 3,
         });
-        for it in named {
-            let name = self.one(ui, it, &mut room);
+        let mut on_parts = vec![];
+        for it in named.iter() {
+            let name = match it.of {
+                Of::Part(part) => match self.of_part(ui, it, part, &mut room) {
+                    Some(Written::Below(name)) => {
+                        // What it says below its name comes once every name has its place.
+                        on_parts.push((it, part, name));
+                        continue;
+                    }
+                    Some(Written::OnTop(name)) => name,
+                    None => vec![],
+                },
+                Of::Thing(_) | Of::Area(_) => self.one(ui, it, &mut room),
+            };
             if !name.is_empty() {
                 hits.extend(room.taken.last().and_then(|place| hit(it, *place)));
             }
             pieces.extend(name);
+        }
+        for (it, part, name) in on_parts {
+            let InRoom { laid, place, .. } = self.with_words(ui, it, part, name, &mut room);
+            hits.extend(hit(it, place));
+            pieces.extend(texts(laid, place));
+        }
+        if let (Some(it), Some((ground, name))) = (selected.as_ref(), &mut on_top)
+            && let Some(more) = self.selected_with_words(ui, it, &room)
+        {
+            (*ground, *name) = more;
         }
         if let Some((ground, name)) = on_top {
             hits.extend(selected.as_ref().and_then(|it| hit(it, ground)));
@@ -269,12 +329,9 @@ impl Names {
 
     /// The name of one thing where it has room, as large as it can be there.
     fn one(&mut self, ui: &Ui, it: &Named<'_>, room: &mut Room<'_>) -> Vec<Piece> {
-        let is_wide = it.width >= named_from(it.of);
+        let is_wide = it.width >= NAMED_FROM;
         if !is_wide && !(it.is_changed() && it.width >= CHANGED_NAMED_FROM) {
             return vec![];
-        }
-        if let Of::Part(part) = it.of {
-            return self.of_part(ui, it, part, room);
         }
         let (width, rows) = match it.of {
             Of::Area(_) => (it.width - BESIDE_AREA, 1),
@@ -318,12 +375,16 @@ impl Names {
         it: &Named<'_>,
         part: NamedPart<'_>,
         room: &mut Room<'_>,
-    ) -> Vec<Piece> {
+    ) -> Option<Written> {
+        if it.width < CHANGED_NAMED_FROM || it.width < PART_NAMED_FROM && !it.is_changed() {
+            return None;
+        }
         let at = pos2(it.at[0] as f32, it.at[1] as f32 + BELOW);
         let least = vec2(1.0, height(ui, SIZES[SIZES.len() - 1]));
         if !room.is_free(under(at, least)) {
             // No name is smaller, and there can be hundreds without room.
-            return self.on_top(ui, it, part, room);
+            let name = self.on_top(ui, it, part, room);
+            return (!name.is_empty()).then_some(Written::OnTop(name));
         }
         let width = (it.width * ROW_OF_PART) as f32;
         let mut name = self.signs(ui, &part.part.name(part.side));
@@ -359,15 +420,102 @@ impl Names {
             laid.filter(|laid| laid.is_at_words == at_words)
         });
         let cut = || laid(ui, &name, SIZES[SIZES.len() - 1], width, 1, true, colour);
+        let whole = whole.map(|laid| (laid, false));
         let is_wide = it.width >= PART_NAMED_FROM;
-        for laid in whole.chain(is_wide.then(cut).flatten()) {
+        let cut = is_wide.then(cut).flatten().map(|laid| (laid, true));
+        for (laid, is_cut) in whole.chain(cut) {
             let place = under(at, laid.size());
             if room.is_free(place) {
                 room.taken.push(place);
-                return texts(laid, place);
+                return Some(Written::Below(InRoom {
+                    laid,
+                    place,
+                    is_cut,
+                    taken: room.taken.len() - 1,
+                }));
             }
         }
-        vec![]
+        None
+    }
+
+    /// The name of a part with where its call leads and whether the call can end there below it, if
+    /// that finds room beside all other names, and else as it stands. The name is as whole as it was.
+    /// First the letters get smaller, then what the value is bound to is cut and left out, then where
+    /// the call leads (D-203).
+    fn with_words(
+        &mut self,
+        ui: &Ui,
+        it: &Named<'_>,
+        part: NamedPart<'_>,
+        name: InRoom,
+        room: &mut Room<'_>,
+    ) -> InRoom {
+        let NamedPart { part, side, .. } = part;
+        let (call, end) = (part.calls(side), part.ends(side));
+        if name.is_cut || call.is_none() && end.is_none() {
+            return name;
+        }
+        // It may be larger, so its own place is free for it.
+        if let Some(own) = room.taken.get_mut(name.taken) {
+            *own = Rect::NOTHING;
+        }
+        let at = pos2(it.at[0] as f32, it.at[1] as f32 + BELOW);
+        let width = (it.width * ROW_OF_PART) as f32;
+        let mut signs = self.signs(ui, &part.name(side));
+        signs.end_words_as_code_does();
+        let with = part.with(side).map(|with| self.signs(ui, &with));
+        let [colour, paler] =
+            [look::ON_MAP, looks::BOUND_TO].map(|colour| colour.gamma_multiply(it.there as f32));
+
+        let said = [(call, end), (None, end)].into_iter();
+        let said = said.take(if call.is_some() && end.is_some() {
+            2
+        } else {
+            1
+        });
+        let below = [Some(false), Some(true), None].into_iter();
+        let below = below.filter(|below| below.is_none() || with.is_some());
+        let tries = said.flat_map(|said| {
+            let sizes = move |below| SIZES.map(|size| (said, below, size));
+            below.clone().flat_map(sizes)
+        });
+        for (said, below, size) in tries {
+            let least = 2 + usize::from(below.is_some());
+            let least = vec2(1.0, least as f32 * height(ui, size));
+            if !room.is_free(under(at, least)) {
+                continue;
+            }
+            let laid = || {
+                let mut all = laid(ui, &signs, size, width, ROWS_OF_PART, false, colour)?;
+                if name.laid.is_at_words && !all.is_at_words {
+                    return None;
+                }
+                if let Some(is_cut) = below {
+                    let row = laid(ui, with.as_ref()?, size, width, 1, is_cut, paler)?;
+                    all.rows.extend(row.rows);
+                }
+                all.says(ui, said, size, width.max(LEAST_ROW as f32), it.there)?;
+                Some(all)
+            };
+            let Some(laid) = laid() else {
+                continue;
+            };
+            let place = under(at, laid.size());
+            if room.is_free(place) {
+                if let Some(own) = room.taken.get_mut(name.taken) {
+                    *own = place;
+                }
+                return InRoom {
+                    laid,
+                    place,
+                    ..name
+                };
+            }
+        }
+        if let Some(own) = room.taken.get_mut(name.taken) {
+            *own = name.place;
+        }
+        name
     }
 
     /// The name of a sheet on its top, as large as it can be there on one row, and cut if it is too
@@ -409,7 +557,13 @@ impl Names {
 
     /// The whole name of the selected thing or part, as near its place as the pane lets it, and the
     /// ground that it stands on.
-    fn selected(&mut self, ui: &Ui, pane: Rect, it: &Named<'_>) -> Option<(Rect, Vec<Piece>)> {
+    fn selected(
+        &mut self,
+        ui: &Ui,
+        pane: Rect,
+        it: &Named<'_>,
+        with_words: bool,
+    ) -> Option<(Rect, Vec<Piece>)> {
         let text = match it.of {
             Of::Thing(stands) => whole(stands),
             Of::Part(part) => part.whole(),
@@ -422,11 +576,31 @@ impl Names {
         let rows = rows.min(ROWS_OF_SELECTED);
         let width = pane.width() - BESIDE_SELECTED;
         let whole = laid(ui, &signs, size, width, rows, false, look::ON_MAP);
-        let laid = whole.or_else(|| laid(ui, &signs, size, width, rows, true, look::ON_MAP))?;
+        let mut laid = whole.or_else(|| laid(ui, &signs, size, width, rows, true, look::ON_MAP))?;
+        if with_words {
+            let Of::Part(NamedPart { part, side, .. }) = it.of else {
+                return None;
+            };
+            laid.says(ui, (part.calls(side), part.ends(side)), size, width, 1.0)?;
+        }
         let at = pos2(it.at[0] as f32, it.at[1] as f32 + BELOW + GROUND.y);
         let ground = under(at, laid.size()).expand2(GROUND);
         let ground = moved_into(ground, pane);
         Some((ground, texts(laid, ground.shrink2(GROUND))))
+    }
+
+    /// The same with what is said below the name of a part, if that covers no other name.
+    fn selected_with_words(
+        &mut self,
+        ui: &Ui,
+        it: &Named<'_>,
+        room: &Room<'_>,
+    ) -> Option<(Rect, Vec<Piece>)> {
+        let all = self.selected(ui, room.pane, it, true)?;
+        // The first place is that of the name without it.
+        let mut others = room.taken.iter().skip(1);
+        let is_free = !others.any(|taken| taken.intersects(all.0));
+        (is_free && room.pane.contains_rect(all.0)).then_some(all)
     }
 
     /// What something is called on the way there: as on the map, but a Function by its whole name.
@@ -553,13 +727,6 @@ pub(super) fn whole(stands: Stands<'_>) -> String {
         Stands::Group(group) => group.name.clone(),
         Stands::File(file) => file.path.to_string(),
         Stands::Function(function) => function.name.to_string(),
-    }
-}
-
-fn named_from(of: Of<'_>) -> f64 {
-    match of {
-        Of::Part(_) => PART_NAMED_FROM,
-        Of::Thing(_) | Of::Area(_) => NAMED_FROM,
     }
 }
 
@@ -758,6 +925,22 @@ enum Said {
     Behind,
     /// Without it.
     Alone(usize, bool),
+}
+
+/// The name of a part as it found room.
+enum Written {
+    Below(InRoom),
+    /// That of a sheet, on its top.
+    OnTop(Vec<Piece>),
+}
+
+/// One below its part.
+struct InRoom {
+    laid: Laid,
+    place: Rect,
+    is_cut: bool,
+    /// Which of the places in the room that are taken this is.
+    taken: usize,
 }
 
 /// What is left of the pane for names.

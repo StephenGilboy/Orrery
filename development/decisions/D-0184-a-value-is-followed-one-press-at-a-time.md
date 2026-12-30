@@ -63,3 +63,5 @@ Following with every step inside in one row was not chosen: `readR2` has 32 step
 **Amended by D-193** (2026-12-29): which names are lit.
 
 **Amended by D-194** (2026-12-29): the card speaks of steps where a value isn't used.
+
+**Amended by D-203** (2026-12-29): the end in the title of the card, and no row for a `?` that can end the call.

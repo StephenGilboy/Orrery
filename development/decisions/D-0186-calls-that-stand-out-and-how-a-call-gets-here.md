@@ -52,3 +52,5 @@ IDX-0008 counted with the rule itself how often it isn't known, in the same thre
 | Rust, #565 | 2 of 4 | 31 of 38 |
 
 That is 26.0% in TypeScript, where the rough count had 25.5%, and 50.7% in Rust, where it had 49.4%. It is a little more because a name that something else in the Function binds too is never said to be the File's.
+
+**Amended by D-203** (2026-12-29): the second blue is `#5B93E8`, and what the card says of several calls.
