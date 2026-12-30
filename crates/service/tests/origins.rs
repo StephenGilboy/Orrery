@@ -62,6 +62,24 @@ impl Indexer for TakesAway {
 /// A folder of the test's own, removed with it.
 struct Folder(PathBuf);
 
+impl Folder {
+    fn new() -> Self {
+        // An earlier run that was stopped may have left some.
+        let mut numbers = 0_u32..;
+        loop {
+            let name = format!("orrery-gone{}", numbers.next().unwrap());
+            let path = std::env::temp_dir().join(name);
+            match fs::create_dir(&path) {
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                made => {
+                    made.unwrap();
+                    return Self(path);
+                }
+            }
+        }
+    }
+}
+
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -90,9 +108,7 @@ fn a_file_that_cannot_be_read_any_more_has_no_origins_and_a_warning_and_the_rest
     let object = repository.folder().join(".git/objects");
     let object = object.join(&blob[..2]).join(&blob[2..]);
 
-    let data = std::env::temp_dir().join(format!("orrery-gone{}", std::process::id()));
-    fs::create_dir_all(&data).unwrap();
-    let data = Folder(data);
+    let data = Folder::new();
     let indexer = TakesAway(object);
     let limits = Limits::default();
     let opened =
