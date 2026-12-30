@@ -47,9 +47,18 @@ One line per round, then the findings, then `#### Not checked`:
 
 A script reads this line, so keep its form to the letter (D-110): `###` at the start of the line, and nothing after the bracket. After an ESCALATE that amended the plan it is `### Amendment, round <n>: ...`. Mention a verdict anywhere else in a sentence that starts neither with it nor with its round.
 
-`commit <sha>` is the commit you reviewed. The APPROVE covers that commit and nothing pushed after it, apart from the commit that records your verdict.
+`commit <sha>` is the commit you reviewed. The APPROVE covers that commit and what D-208 lets follow it: records, such as your verdict or the gate's result, and merges of `main` that settle nothing by hand. What you wrote stays word for word as it is.
 
-A file outside the story's `paths:` and the files every story may change (`AGENTS.md`) is a finding, and so is a path added to the story after the first code commit without a reason you accept. If you accept one, name the file and the reason in the verdict.
+A file outside the story's `paths:` and the files every story may change (`AGENTS.md`) is a finding, and so is a path added to the story after the first code commit without a reason you accept. Hold the story as the branch changed it after the plan's APPROVE against the plan's own table: nobody else looks at a path that only the branch added.
+
+If you accept such a file, list it below your verdict, one whole path to an item and always with the reason. The merge script lets in what the last APPROVE lists and nothing else (D-208), so a later round repeats the list:
+
+```text
+#### Accepted outside the paths
+- `<path/of/file>`: <why the plan didn't name it, and why it belongs here>
+```
+
+What only Stephen merges stays his, listed or not.
 
 Keep earlier rounds. Write each CHANGES finding so a different session can check it next round without asking you. At most two CHANGES rounds, then ESCALATE.
 

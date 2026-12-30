@@ -13,6 +13,8 @@ VERDICT = re.compile(
     r"(Amendment, r|R)ound ([1-9][0-9]?)(?: \(([^()]+)\))?: (APPROVE|CHANGES|ESCALATE)"
     r" \((top|mid|cheaper) tier, ([0-9]{4}-[0-9]{2}-[0-9]{2}), commit ([0-9a-f]{7,40})\)"
 )
+# The list of files that a code review accepts though the story doesn't name them (D-208).
+ACCEPTED = "Accepted outside the paths"
 WORD = re.compile(r"(?<![A-Za-z])(?:APPROVE|CHANGES|ESCALATE)(?![A-Za-z])")
 # A line of text that gives a verdict: behind any marks it opens with the word, or with a round
 # and has the word later.
@@ -55,8 +57,9 @@ class Verdict:
     tier: str
     date: str
     commit: str
-    # The lines of the Not checked list below it. They don't make it another verdict.
+    # The lines of two lists below it. They don't make it another verdict.
     not_checked: tuple[Line, ...] = field(default=(), compare=False)
+    accepted: tuple[Line, ...] = field(default=(), compare=False)
 
 
 def lines_of(text):
@@ -118,18 +121,19 @@ def all_verdicts(found, name):
             if other != name and not line.quoted and (VERDICT.search(line.text) or HEADED.match(line.text)):
                 raise Unreadable(f"a verdict outside ## {name}: {line.text.strip()}")
     read, listing = [], None
+    names = ("Not checked", ACCEPTED)
     for line in found.get(name, ()):
         if not line.quoted and (line.level == 3 or STRAY.match(line.text) or HEADED.match(line.text)):
             if len(set(WORD.findall(line.text))) > 1:
                 raise Unreadable(f"ambiguous, two verdicts on one line: {line.text.strip()}")
             if line.level != 3 or not (parts := VERDICT.fullmatch(line.title)):
                 raise Unreadable(f"not a verdict of the form {FORM}: {line.text.strip()}")
-            read.append((parts, []))
-            listing = False
+            read.append((parts, {name: [] for name in names}))
+            listing = None
         elif line.level:
-            listing = line.title == "Not checked"
+            listing = line.title if line.title in names else None
         elif listing and read:
-            read[-1][1].append(line)
+            read[-1][1][listing].append(line)
     return [
-        Verdict(int(parts[2]), parts[1] != "R", *parts.groups()[2:], tuple(items)) for parts, items in read
+        Verdict(int(parts[2]), parts[1] != "R", *parts.groups()[2:], *(tuple(lists[name]) for name in names)) for parts, lists in read
     ]
