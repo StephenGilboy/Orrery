@@ -6,7 +6,7 @@ use index::inside::rust::RustOpener;
 
 use super::*;
 use crate::ask::{Asked, asked};
-use crate::inside::{Opened, every, one, report, unlike};
+use crate::inside::{Opened, every, one, open, report, unlike};
 use crate::missing::ADVICE;
 use crate::written::{Shown, WrittenInside};
 
@@ -383,6 +383,39 @@ mod one_that_is_asked_for {
                 "No calls were left out",
             ]
         );
+    }
+
+    /// One that says by itself if it hides something, and by its edit if the base has it too.
+    #[test]
+    fn a_new_one_that_came_from_another_is_printed_beside_it_and_says_what_is_hidden() {
+        let of = |name: &str, gives: u32| {
+            format!(
+                "fn {name}() -> u32 {{\n    a();\n    b();\n    c();\n    d();\n    {gives}\n}}\n"
+            )
+        };
+        let hidden = "changed: something that isn't drawn here";
+        for (gives, is_hidden) in [(1, false), (2, true)] {
+            let world = World::of(&[(LOANS, &of("old", 1))], &[(LOANS, &of("new", gives))]);
+            let (path, name) = (RepoPath::new(LOANS), QualifiedName::new("new"));
+            let answer = open(&world.service, &path.unwrap(), &name.unwrap(), "#1");
+            let lines = answer.unwrap().unwrap().lines;
+            let compared = "New, and compared with loans.rs//old, which it came from";
+            assert_eq!(lines[1], compared);
+            assert_eq!(lines[2], "Steps on its floor: 4 before, 4 after");
+            assert_eq!(lines.iter().any(|line| line.contains(hidden)), is_hidden);
+
+            let mut rows = vec!["same: cube a [a]", "same: cube b [b]"];
+            rows.extend(["same: cube c [c]", "same: cube d [d]", "same: gives u32"]);
+            rows.extend(is_hidden.then_some(hidden));
+            let written = WrittenInside {
+                path: LOANS,
+                name: "new",
+                shown: Shown::All,
+                rows: rows.leak(),
+            };
+            let none: [String; 0] = [];
+            assert_eq!(unlike(&written, &every(&world.service).unwrap()), none);
+        }
     }
 
     #[test]
