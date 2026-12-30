@@ -30,6 +30,15 @@ const SLOTS: &str = "CREATE TABLE slots (
     PRIMARY KEY (parent, child),
     UNIQUE (parent, slot)
 ) STRICT";
+/// One row for each explanation of a Function.
+const EXPLANATIONS: &str = "CREATE TABLE explanations (
+    base TEXT NOT NULL,
+    head TEXT NOT NULL,
+    path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    explanation TEXT NOT NULL,
+    PRIMARY KEY (base, head, path, name)
+) STRICT";
 /// One row, for a person who looks at the folder. Nothing reads it.
 const REPOSITORY: &str = "CREATE TABLE repository (path TEXT NOT NULL) STRICT";
 
@@ -53,10 +62,22 @@ const THIRD: Schema = Schema {
     parts: SECOND.parts,
 };
 /// Its Narrations can have Annotations, which the version before would leave out without a word.
-/// Whatever that can't read in full is a new version, with a migration (D-84, D-144).
-const SCHEMA: Schema = Schema {
+const FOURTH: Schema = Schema {
     version: 4,
     parts: SECOND.parts,
+};
+/// It has the explanations of Functions (D-204). Whatever the version before can't read in full is
+/// a new version, with a migration (D-84, D-144).
+const SCHEMA: Schema = Schema {
+    version: 5,
+    parts: &[
+        EVENTS,
+        EVENTS_BY_PULL_REQUEST,
+        EVENTS_BY_SUBJECT,
+        SLOTS,
+        REPOSITORY,
+        EXPLANATIONS,
+    ],
 };
 
 /// What a file that is there turns out to be.
@@ -130,7 +151,7 @@ fn judge(
     if version > i64::from(SCHEMA.version) {
         return Ok(Found::Newer(version));
     }
-    let older = [FIRST, SECOND, THIRD]
+    let older = [FIRST, SECOND, THIRD, FOURTH]
         .into_iter()
         .find(|schema| version == i64::from(schema.version));
     let schema = older.unwrap_or(SCHEMA);
@@ -149,6 +170,7 @@ fn judge(
         transaction.execute(rename, [repository])?;
     }
     if schema.version < SCHEMA.version {
+        transaction.execute_batch(EXPLANATIONS)?;
         transaction.pragma_update(None, "user_version", SCHEMA.version)?;
     }
     transaction.commit()?;
