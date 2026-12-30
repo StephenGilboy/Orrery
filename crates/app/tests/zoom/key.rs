@@ -228,6 +228,10 @@ fn it_is_there_as_long_as_you_are_in_the_function() {
         let mut zoom = at(camera, &opened, Side::Head);
         assert_eq!(drawn(&mut zoom, SIZE).says(), expected);
     }
+    // Selecting it isn't going into it.
+    let mut outside = at(on("system:"), &opened, Side::Head);
+    outside.select(Some(id(&claims())));
+    assert_eq!(drawn(&mut outside, SIZE).says(), [""; 0]);
     // Also while its steps aren't known.
     let mut zoom = zoom(&OF_565, on(&claims()), Side::Head);
     assert_eq!(drawn(&mut zoom, SIZE).says(), [""; 0]);

@@ -192,6 +192,10 @@ fn place_of_the_focus(window: &Window) -> Rect {
 #[test]
 fn the_list_scrolls_to_what_has_the_focus() {
     let mut window = Window::new(&takes(100), None, SIZE);
+    // What egui moves by itself takes longer here than a frame does.
+    window.harness.ctx.all_styles_mut(|style| {
+        style.scroll_animation = egui::style::ScrollAnimation::duration(2.0);
+    });
     let names = window.names();
     let more = &names[names.len() - 2];
     window.click(more);

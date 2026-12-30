@@ -395,3 +395,20 @@ fn p_at_the_first_stop_leaves_the_focus_on_the_way_in() {
     // That was the last stop, and has no way in.
     assert_eq!(window.focus().as_deref(), Some("From the start"));
 }
+
+/// With a stop before it `P` leads away from the button, so the focus goes to `Next`.
+#[test]
+fn p_on_the_way_in_leads_to_next_at_a_stop_without_one() {
+    let opened = Opened::new(function(
+        "a",
+        "1 cube g <- a\n2 map m <- a\n  3 cube f <- a\n",
+    ));
+    let mut walk = opened.walk("a", Side::Head);
+    walk.goes_on();
+    assert!(walk.can_go_back());
+    let mut window = Window::new(&opened, Some(walk), SIZE);
+    window.focus_on("Go into it: 1 step with a");
+    window.press(Key::P);
+    goes(&mut window);
+    assert_eq!(window.focus().as_deref(), Some("Next"));
+}
