@@ -1087,10 +1087,16 @@ mod with_the_service_alone {
     }
 
     fn call(call: &Call) -> String {
-        let Call { place, name, text } = call;
+        let Call {
+            place,
+            name,
+            text,
+            called,
+        } = call;
         let Place { line, column } = *place;
         let (line, column): (LineNumber, Column) = (line, column);
         assert!(!text.as_str().is_empty() && column.get() > 0);
+        assert!(!leads(called).is_empty());
         format!("{name} {}", line.get())
     }
 

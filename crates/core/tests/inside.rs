@@ -72,6 +72,7 @@ fn call_at(name: &str, at: u32, column: u32) -> Call {
         },
         name: text(name),
         text: text("f ( )"),
+        called: Called::NotKnown,
     }
 }
 
@@ -125,6 +126,63 @@ fn a_cube_says_where_its_only_call_leads_and_of_several_that_nobody_knows() {
                 assert_eq!(last, expected, "{calls} calls, {called:?}");
             }
         }
+    }
+}
+
+#[test]
+fn a_cube_says_nothing_else_than_its_only_call_unless_one_of_them_does_not_know() {
+    let other = Called::InFile(QualifiedName::new("Store::set").unwrap());
+    let all = [&all_called()[..], &[other]].concat();
+    for of_call in &all {
+        for of_step in &all {
+            let one = |called| InnerStep {
+                calls: vec![Call {
+                    called: of_call.clone(),
+                    ..call_at("f", 10, 0)
+                }],
+                called,
+                ..cube(1)
+            };
+            let fits = of_call == of_step || [of_call, of_step].contains(&&Called::NotKnown);
+            let made = made(parts(vec![one(Some(of_step.clone()))]));
+            let expected = match fits {
+                true => Ok(of_call.clone()),
+                false => Err(InsideError::WrongAboutCalls { line: line(10) }),
+            };
+            let said = made.map(|it| it.steps()[0].calls[0].called.clone());
+            assert_eq!(
+                said, expected,
+                "{of_step:?} with a call that is {of_call:?}"
+            );
+            assert!(self::made(parts(vec![one(None)])).is_ok());
+        }
+    }
+}
+
+/// Each keeps its own answer, in a step that says that nobody knows, and left out.
+#[test]
+fn each_of_several_calls_says_where_it_leads() {
+    let calls = |at| {
+        let all = all_called().into_iter().zip(0..);
+        let all = all.map(|(called, column)| Call {
+            called,
+            ..call_at("f", at, column)
+        });
+        all.collect::<Vec<_>>()
+    };
+    let step = InnerStep {
+        calls: calls(10),
+        called: Some(Called::NotKnown),
+        ..cube(1)
+    };
+    let of = InsideParts {
+        left_out: calls(20),
+        ..parts(vec![step])
+    };
+    let inside = made(of).unwrap();
+    for calls in [&inside.steps()[0].calls[..], inside.left_out()] {
+        let said: Vec<_> = calls.iter().map(|call| call.called.clone()).collect();
+        assert_eq!(said, all_called());
     }
 }
 

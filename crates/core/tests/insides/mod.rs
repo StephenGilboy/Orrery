@@ -104,6 +104,7 @@ pub fn call_in(
         },
         name: text(name),
         text: of.part(start..start + chain.len()).unwrap(),
+        called: Called::NotKnown,
     }
 }
 
@@ -145,7 +146,10 @@ pub fn claims_for_routed() -> InsideParts {
                     leaves: Some(Leaves::Call),
                     steps: vec![InnerStep {
                         text: missing_scope.clone(),
-                        calls: vec![chain(468, "missing_scope", &missing_scope, "( spec )")],
+                        calls: vec![Call {
+                            called: Called::InFile(QualifiedName::new("missing_scope").unwrap()),
+                            ..chain(468, "missing_scope", &missing_scope, "( spec )")
+                        }],
                         called: Some(Called::InFile(QualifiedName::new("missing_scope").unwrap())),
                         uses: [spec].into(),
                         ..step(2, Symbol::Cube, "missing_scope", 468)
@@ -203,7 +207,10 @@ pub fn claims_for_routed() -> InsideParts {
         InnerStep {
             text: new.clone(),
             lines: lines(482, 491),
-            calls: vec![call(482, "ScopeClaims::new", &new, new.as_str())],
+            calls: vec![Call {
+                called: Called::Imported,
+                ..call(482, "ScopeClaims::new", &new, new.as_str())
+            }],
             called: Some(Called::Imported),
             uses: [ctx, spec, now, from_step(3), from_step(5)].into(),
             ..step(6, Symbol::Cube, "ScopeClaims::new", 482)
@@ -282,6 +289,7 @@ impl Counted {
             },
             name: text(name),
             text: text(&format!("{name} ( )")),
+            called: Called::NotKnown,
         }
     }
 

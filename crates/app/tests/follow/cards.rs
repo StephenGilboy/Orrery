@@ -594,5 +594,6 @@ fn call(at: usize) -> Call {
         },
         name: text("get"),
         text: text("get()"),
+        called: Called::NotKnown,
     }
 }

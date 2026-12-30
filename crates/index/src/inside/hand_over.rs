@@ -98,7 +98,7 @@ impl Writer<'_> {
         called: &dyn Fn(&By) -> Called,
     ) -> Option<InsideParts> {
         let written = |node: Node| self.tokens.written(&node.byte_range());
-        let left_out = rule.left_out.iter().map(|call| self.call(call));
+        let left_out = rule.left_out.iter().map(|call| self.call(call, called));
         let left_out = left_out.collect::<Option<_>>()?;
         Some(InsideParts {
             takes: of
@@ -141,7 +141,8 @@ impl Writer<'_> {
                 steps: of(way.steps, &mut done),
             });
             let ways = ways.collect();
-            let calls = found.calls.iter().map(|call| self.call(call));
+            let calls = found.calls.iter().map(|call| self.call(call, called));
+            let calls: Vec<Call> = calls.collect::<Option<_>>()?;
             let Uses {
                 all,
                 only_in_closures,
@@ -154,13 +155,13 @@ impl Writer<'_> {
                 text: region.text.clone(),
                 lines: lines(region.rows.0, region.rows.1)?,
                 may_leave: region.may_leave,
-                calls: calls.collect::<Option<_>>()?,
-                called: match (found.symbol, &found.name, &found.calls[..]) {
+                called: match (found.symbol, &found.name, &calls[..]) {
                     (Symbol::Cube, _, []) => None,
-                    (Symbol::Cube, Name::Calls(_), [call]) => Some(called(&call.by)),
+                    (Symbol::Cube, Name::Calls(_), [call]) => Some(call.called.clone()),
                     (Symbol::Cube, ..) => Some(Called::NotKnown),
                     _ => None,
                 },
+                calls,
                 uses: all,
                 only_in_closures,
                 ways,
@@ -223,7 +224,7 @@ impl Writer<'_> {
         }
     }
 
-    fn call(&self, call: &ChainCall) -> Option<Call> {
+    fn call(&self, call: &ChainCall, called: &dyn Fn(&By) -> Called) -> Option<Call> {
         let (row, column) = call.place;
         Some(Call {
             place: Place {
@@ -232,6 +233,7 @@ impl Writer<'_> {
             },
             name: self.call_name(&call.name),
             text: self.texts.of_call(call.chain, call.end, self.tokens),
+            called: called(&call.by),
         })
     }
 }

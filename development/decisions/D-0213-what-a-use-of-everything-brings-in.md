@@ -18,11 +18,11 @@ D-198 says exactly when the names in a File settle where the code of a call is. 
 
 **B. A name that is bound around the Function**, and nowhere in it, in both languages. It is “in this File” if it is bound once there, to an inner Function or to a `const` closure, by the same words as “in this Function” (D-198, 2); if the call stands where that name is bound; and if the Indexer gives that Function a name, by which the window opens it. Else it isn't known. A Function that calls itself is one of them. It amends D-198, 3.
 
-**C. Each call.** Every call of a Function has an answer by the same rule: those of any step, of a cube with an operator, a decision, a loop or a list call, and those that are left out. The answer of a step keeps its rule. The core refuses a step that says something else than its one call does, if both say something.
+**C. Each call.** Every call of a Function has an answer by the same rule: those of any step, of a cube with an operator, a decision, a loop or a list call, and those that are left out. In a `mod` that is written in the Function, such as in a `const` there, only `crate::…` is known, since a `mod` sees none of the names around it. The answer of a step keeps its rule. The core refuses a step that says something else than its one call does, if both say something.
 
 **Where it can be wrong**, beside what D-198 says:
 - A `use` is read as Rust does since 2018. In a package of 2015 `use helpers::*` starts at its top.
-- What a derive or another attribute that is a macro declares isn't seen, and neither is what a macro in the Function declares. With a `use …::*` its call is said to be “imported” or in the module around. A macro beside the Function can declare an `fn` with the name of a module that a `use` brings in, and so can one in a module that a `use …::*` leads into; the call is said to be “imported”.
+- What a derive or another attribute that is a macro declares isn't seen, and neither is what a macro in the Function declares. With a `use …::*` its call is said to be “imported” or in the module around. The same holds for one that a macro in a Function around declares, nearer than the one that B finds. A macro beside the Function can declare an `fn` with the name of a module that a `use` brings in, and so can one in a module that a `use …::*` leads into; the call is said to be “imported”.
 - A path goes to the package, or to a Type of the language, if a `use` brings its first name in only as something else: `use tempfile::tempfile; tempfile::tempdir()`, and `use std::u32; u32::from(1u8)`. It is “imported”.
 - A `macro_rules! proptest` of someone's own isn't told from the known one.
 

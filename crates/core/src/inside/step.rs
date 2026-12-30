@@ -73,7 +73,7 @@ pub struct InnerStep {
     /// The calls that belong to it, in the order in which they run.
     pub calls: Vec<Call>,
     /// Where the code is that a cube calls. None if it calls nothing, and for any other symbol
-    /// (D-198).
+    /// (D-198). Each of its calls says it for itself, also with others.
     pub called: Option<Called>,
     /// Where the values it uses come from (D-119, D-172).
     pub uses: BTreeSet<Source>,

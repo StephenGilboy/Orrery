@@ -24,6 +24,10 @@ const OF_A_BYTE: u64 = 100;
 /// 1,000 bytes (D-198).
 const OF_A_STEP: u64 = 3_100;
 
+/// What it may take for each call in a Commit beside that: its answer, and the name in it, which has
+/// up to 1,000 bytes (D-213).
+const OF_A_CALL: u64 = 1_024;
+
 /// What it takes for each line of what is used: one in the list, one on the floor, and in each
 /// Commit one more in the step if only its closures name it.
 const OF_A_USE: u64 = (size_of::<Use>() + size_of::<Line>() + 2 * size_of::<Giver>()) as u64;
@@ -35,6 +39,8 @@ pub(super) struct Size {
     /// The bytes of the lines that the Function stands on.
     pub(super) bytes: usize,
     pub(super) steps: usize,
+    /// The calls of the steps, and those that belong to none.
+    pub(super) calls: usize,
     /// The lines of what is used.
     pub(super) uses: usize,
 }
@@ -44,6 +50,7 @@ impl Size {
         let of = |count: usize, each: u64| (count as u64).saturating_mul(each);
         of(self.bytes, OF_A_BYTE)
             .saturating_add(of(self.steps, OF_A_STEP))
+            .saturating_add(of(self.calls, OF_A_CALL))
             .saturating_add(of(self.uses, OF_A_USE))
     }
 }
@@ -143,13 +150,19 @@ mod tests {
     }
 
     #[test]
-    fn a_size_weighs_100_a_byte_3100_a_step_and_52_a_line_of_use() {
-        let size = |bytes, steps, uses| Size { bytes, steps, uses };
-        assert_eq!(size(1, 0, 0).weight(), 100);
-        assert_eq!(size(0, 1, 0).weight(), 3_100);
-        assert_eq!(size(0, 0, 1).weight(), 52);
-        assert_eq!(size(100, 10, 3).weight(), 41_156);
-        assert_eq!(size(usize::MAX, 1, 1).weight(), u64::MAX);
+    fn a_size_weighs_100_a_byte_3100_a_step_1024_a_call_and_52_a_line_of_use() {
+        let size = |bytes, steps, calls, uses| Size {
+            bytes,
+            steps,
+            calls,
+            uses,
+        };
+        assert_eq!(size(1, 0, 0, 0).weight(), 100);
+        assert_eq!(size(0, 1, 0, 0).weight(), 3_100);
+        assert_eq!(size(0, 0, 1, 0).weight(), 1_024);
+        assert_eq!(size(0, 0, 0, 1).weight(), 52);
+        assert_eq!(size(100, 10, 2, 3).weight(), 43_204);
+        assert_eq!(size(usize::MAX, 1, 1, 1).weight(), u64::MAX);
     }
 
     /// An input of one letter takes a byte and the comma behind it. If these grow, the 100 has to
@@ -167,6 +180,7 @@ mod tests {
         let longest = 1_000;
         assert_eq!(size_of::<Option<Called>>(), 24);
         assert!(2_050 + 24 + longest <= OF_A_STEP);
+        assert_eq!(size_of::<Called>() as u64 + longest, OF_A_CALL);
     }
 
     #[test]
