@@ -73,7 +73,9 @@ pub(crate) fn can_refuse(message: &Message, refusal: &Refusal) -> bool {
         Message::SetNarration { annotations, .. } => annotations.len(),
         _ => 0,
     };
-    match refusal.reason {
+    // Only what is wrong with an explanation is ever about a part of it.
+    let is_wrong = wrong(message, refusal.reason, refusal.entry).is_some();
+    let can_be = match refusal.reason {
         Reason::TooManyAnnotations => sent > Narration::MOST_ANNOTATIONS,
         Reason::AnnotationWords
         | Reason::AnnotationLines
@@ -103,19 +105,19 @@ pub(crate) fn can_refuse(message: &Message, refusal: &Refusal) -> bool {
         | Reason::NamesNoFunction
         | Reason::RouteThroughItself
         | Reason::NotNamedBefore
-        | Reason::TooManyExplanations => wrong(message, refusal.reason, refusal.entry).is_some(),
+        | Reason::TooManyExplanations => is_wrong,
         Reason::NarrationEmpty | Reason::NarrationTooLong => {
-            matches!(message, Message::SetNarration { .. }) && refusal.entry.is_none()
+            matches!(message, Message::SetNarration { .. })
         }
         Reason::UnknownStep => {
             matches!(
                 message,
                 Message::Step { .. } | Message::SetNarration { .. } | Message::MoveMarker { .. }
-            ) && refusal.entry.is_none()
+            )
         }
-        // None of these is about a part of an explanation.
-        _ => refusal.entry.is_none(),
-    }
+        _ => true,
+    };
+    can_be && (refusal.entry.is_none() || is_wrong)
 }
 
 /// Only a Narration has Annotations, and only so many.

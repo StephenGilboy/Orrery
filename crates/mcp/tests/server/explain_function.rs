@@ -631,6 +631,7 @@ mod security {
                 (&good, "no_steps", step(2), false),
                 (&good, "too_many_explanations", none(), true),
                 (&good, "still_reading", none(), true),
+                (&good, "still_reading", step(99), false),
                 (&good, "no_open_map", none(), false),
                 (&good, "given_twice", step(2), false),
                 (&steps, "given_twice", step(2), true),
@@ -642,6 +643,8 @@ mod security {
                 (&again, "given_twice", route(1), false),
                 (&again, "given_twice", route(2), false),
                 (&again, "given_twice", route(3), true),
+                // One name in two Files.
+                (&itself, "given_twice", route(2), false),
                 (&good, "given_twice", route(3), false),
                 (&good, "explanation_words", step(1), true),
                 (&good, "explanation_words", step(3), false),
