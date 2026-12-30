@@ -87,7 +87,7 @@ fn sign_on(shapes: &[Shape], place: Place) -> Option<CanEnd> {
         })
     };
     let ring = shapes.iter().any(|shape| {
-        matches!(shape, Shape::Path(it) if it.fill == Color32::TRANSPARENT && it.points.len() > 8
+        matches!(shape, Shape::Path(it) if it.fill == Color32::TRANSPARENT && it.points.len() > 8 && it.stroke.width == 1.6
             && it.stroke.color == egui::epaint::ColorMode::Solid(SIGN) && is_there(&it.points))
     });
     match (filled(SIGN), filled(BAR), ring) {
@@ -471,15 +471,18 @@ fn an_end_further_in_is_told_from_one_here_however_deep() {
 /// A step that opens has the floor of its own top.
 #[test]
 fn the_floor_in_a_call_to_other_code_is_of_the_new_blue() {
-    for (called, top) in [(in_file("a"), CUBE), (Called::NotKnown, ELSEWHERE)] {
-        let opened = same(alone(InnerStep {
+    let calling = |called| {
+        alone(InnerStep {
             calls: vec![call(1, "asking")],
             called: Some(called),
             inside: vec![step(2, Symbol::Cube, "b", 2)],
             ..step(1, Symbol::Cube, "asking", 1)
-        }));
+        })
+    };
+    let opened = whole(calling(in_file("a")), calling(Called::NotKnown));
+    for (side, top) in [(Side::Base, CUBE), (Side::Head, ELSEWHERE)] {
         let camera = in_step(&[1]);
-        let shapes = shapes(&mut at(camera, &opened, Side::Head), PANE);
+        let shapes = shapes(&mut at(camera, &opened, side), PANE);
         let darker = |part: u8| (f32::from(part) * 0.34).round() as u8;
         let floor = Color32::from_rgb(darker(top.r()), darker(top.g()), darker(top.b()));
         let is_floor = |it: &Shape| matches!(it, Shape::Path(path) if path.fill == floor);
@@ -557,6 +560,65 @@ fn the_words_never_cost_a_part_its_name_and_never_stand_on_another() {
         }
     }
     assert!(with_room > 100, "{with_room}");
+}
+
+/// Seen from so far away that a row of words is wider than its step has room for.
+#[test]
+fn the_words_of_two_steps_side_by_side_never_meet() {
+    let mut with_room = BTreeSet::new();
+    for names in [
+        ["a", "b", "c"],
+        ["get_it_all", "b", "c"],
+        ["a", "get_it_all", "c"],
+        ["get_it_all", "get_it_all", "c"],
+        ["get_them_or_not", "b", "get_it_all"],
+    ] {
+        let mut parts = made(0, &names.map(|name| (Symbol::Cube, name)), false);
+        for (at, step) in parts.steps.iter_mut().enumerate() {
+            step.may_leave = Some(Leaves::Call);
+            step.calls = vec![call(at as u32 + 1, "get")];
+            step.called = Some(Called::Imported);
+        }
+        let opened = same(parts);
+        for hundredth in 20..140 {
+            let camera = Camera {
+                size: f64::from(hundredth) / 100.0,
+                ..on(&claims())
+            };
+            let shapes = shapes(&mut from(camera, &opened, Side::Head), PANE);
+            let all = rows(&shapes);
+            for (at, row) in all.iter().enumerate() {
+                for other in &all[at + 1..] {
+                    let [one, other] = [row, other].map(|it| it.at.shrink2(vec2(0.1, 1.5)));
+                    assert!(!one.intersects(other), "{hundredth} {names:?} {all:?}");
+                }
+            }
+            with_room.insert(said(&shapes).len());
+        }
+    }
+    // Some of the steps have room for theirs and some don't.
+    assert!(with_room.len() > 3, "{with_room:?}");
+}
+
+/// Both on one row if that is no wider than the name may be, and else on two.
+#[test]
+fn both_are_on_one_row_where_it_is_wide_enough() {
+    let opened = same(alone(InnerStep {
+        may_leave: Some(Leaves::Call),
+        called: Some(Called::Imported),
+        calls: vec![call(1, "get")],
+        ..step(1, Symbol::Cube, "get", 1)
+    }));
+    let at_size = |size| {
+        let camera = Camera {
+            size,
+            ..on(&claims())
+        };
+        let shapes = shapes(&mut from(camera, &opened, Side::Head), PANE);
+        said(&shapes).iter().map(Row::text).collect::<Vec<_>>()
+    };
+    assert_eq!(at_size(0.6), ["imported", "can end here"]);
+    assert_eq!(at_size(1.4), ["imported, can end here"]);
 }
 
 /// One step with everything to say goes down to the edge of the pane.
@@ -703,7 +765,7 @@ fn the_sign_lies_on_the_top_and_goes_with_its_size() {
     }));
     let place = steps_of(&opened)[0].1;
     let mut widths = vec![];
-    for size in [0.4, 0.5, 0.7, 1.0, 1.5] {
+    for size in [0.05, 0.1, 0.4, 0.5, 0.7, 1.0, 1.5] {
         let camera = Camera {
             size,
             ..on(&claims())
@@ -719,13 +781,74 @@ fn the_sign_lies_on_the_top_and_goes_with_its_size() {
         });
         let discs: Vec<_> = discs.collect();
         assert!(discs.iter().all(|it| around.contains_rect(*it)));
+        assert!(
+            discs.iter().all(|it| it.width() >= 3.0),
+            "{size}: {discs:?}"
+        );
         widths.push(discs.first().map_or(0.0, |it| it.width() / around.width()));
         assert!(line_around(&shapes, &top).is_some() || size < 1.0);
     }
+    assert_eq!(widths[0], 0.0);
     assert!(
-        widths[3] > 0.1 && (widths[3] - widths[4]).abs() < 0.01,
+        widths[5] > 0.1 && (widths[5] - widths[6]).abs() < 0.01,
         "{widths:?}"
     );
+}
+
+/// Beside a step that opens a sign gets as pale as the step under it, and the ring is thicker than
+/// the edge of a top.
+#[test]
+fn a_sign_goes_with_its_step_when_another_one_opens() {
+    let holding = InnerStep {
+        inside: vec![step(2, Symbol::Cube, "b", 2)],
+        ..step(1, Symbol::Funnel, "each", 1)
+    };
+    let ends = (3..9).map(|number| InnerStep {
+        may_leave: Some(Leaves::Call),
+        ..step(number, Symbol::Cube, "get", number)
+    });
+    let opened = same(InsideParts {
+        steps: [holding].into_iter().chain(ends).collect(),
+        ..made(0, &[], false)
+    });
+    let mut paler_words = 0;
+    for hundredth in 28..60 {
+        let camera = Camera {
+            size: f64::from(hundredth) / 100.0,
+            ..in_step(&[1])
+        };
+        let shapes = shapes(&mut at(camera, &opened, Side::Head), PANE);
+        // The name of a step is as pale as that.
+        let names = names(&shapes).into_iter().flat_map(|row| row.parts);
+        let get = names.filter(|(text, _)| text == "get").map(|it| it.1.a());
+        let Some(there) = get.min() else {
+            continue;
+        };
+        let pale = |colour: Color32| colour.gamma_multiply(f32::from(there) / 255.0);
+        let is_near = |one: Color32, other: Color32| {
+            let pairs = one.to_array().into_iter().zip(other.to_array());
+            pairs
+                .into_iter()
+                .all(|(one, other)| one.abs_diff(other) <= 1)
+        };
+        for colour in [SIGN, BAR] {
+            let is_there = shapes.iter().any(|shape| match shape {
+                Shape::Path(it) => is_near(it.fill, pale(colour)),
+                // What lets the floor through is drawn as one.
+                Shape::Mesh(it) => is_near(it.vertices[0].color, pale(colour)),
+                _ => false,
+            });
+            assert!(is_there, "{hundredth} {there} {colour:?}");
+        }
+        for (words, colour) in said(&shapes).into_iter().flat_map(|row| row.parts) {
+            assert!(
+                is_near(colour, pale(PINK)),
+                "{hundredth} {words} {colour:?}"
+            );
+            paler_words += usize::from(there < 230);
+        }
+    }
+    assert!(paler_words > 0);
 }
 
 mod security {
