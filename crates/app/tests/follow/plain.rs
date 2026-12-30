@@ -249,7 +249,7 @@ fn press(walk: &mut Walk, press: &Press, steps: &[Vec<u32>]) {
 
 /// All that can be seen of where you are.
 fn seen(walk: &Walk) -> impl PartialEq + std::fmt::Debug {
-    let card = written(&Card::of(walk));
+    let card = written(&Card::of(walk, None));
     let path = [walk.floor(), walk.step()].map(numbers);
     (walk.side(), path, walk.is_beside(), walk.number(), card)
 }

@@ -270,7 +270,7 @@ fn check(opened: &Opened, trees: &[Option<InsideParts>; 2]) -> Result<(), TestCa
                 if walk.step().map(|it| numbers(Some(it))) != Some(id.clone()) {
                     walk.is_clicked(&at(&id));
                 }
-                let card = Card::of(&walk);
+                let card = Card::of(&walk, None);
                 let floor = &id[..id.len() - 1];
                 let stops = list.follow(*value, side, path(floor).as_ref());
                 prop_assert!(has_value || stops.is_empty());

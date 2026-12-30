@@ -1,5 +1,7 @@
 //! What is drawn around the map, and what the mouse, the keys and a reader do there.
 
+use std::sync::Arc;
+
 use app::follow::below::{self, Below, Pressed};
 use app::follow::inputs::{Inputs, Pick};
 use app::look;
@@ -7,6 +9,8 @@ use egui::accesskit::{Live, Role, Toggled};
 use egui::{Key, Modifiers, Rect, UiBuilder, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+
+use service::api::inside::SaidOfFunction;
 
 use super::*;
 
@@ -22,6 +26,7 @@ struct Shown {
     /// How high the room for it is.
     high: f32,
     walk: Option<Walk>,
+    said: Option<Arc<SaidOfFunction>>,
     /// How high the inputs are.
     above: f32,
     chosen: Vec<Pick>,
@@ -40,6 +45,7 @@ impl Shown {
             below: Below::default(),
             high: below::HEIGHT,
             walk,
+            said: None,
             above: 0.0,
             chosen: vec![],
             pressed: vec![],
@@ -67,7 +73,9 @@ fn show(ui: &mut egui::Ui, shown: &mut Shown) {
     if let Some(walk) = &shown.walk {
         let below = UiBuilder::new().max_rect(all.with_min_y(all.max.y - shown.high));
         let mut below = ui.new_child(below.id_salt("below"));
-        shown.pressed.extend(shown.below.show(&mut below, walk));
+        shown
+            .pressed
+            .extend(shown.below.show(&mut below, walk, shown.said.as_ref()));
     }
 }
 
@@ -247,5 +255,7 @@ mod around;
 mod code;
 #[path = "drawn/inputs.rs"]
 mod inputs;
+#[path = "drawn/said.rs"]
+mod said;
 #[path = "drawn/stored.rs"]
 mod stored;
