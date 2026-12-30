@@ -23,7 +23,7 @@ use super::*;
 
 const CALL: Option<Leaves> = Some(Leaves::Call);
 
-fn way(answer: &str, leaves: Option<Leaves>, steps: Vec<InnerStep>) -> Way {
+pub fn way(answer: &str, leaves: Option<Leaves>, steps: Vec<InnerStep>) -> Way {
     Way {
         answer: text(answer),
         leaves,
@@ -493,7 +493,51 @@ fn a_band_is_paler_beside_a_step_that_opens() {
             .iter()
             .filter(|shape| matches!(shape, Shape::Path(path) if path.fill == ground));
         assert_eq!(grounds.count(), 2, "{size}");
+        // Its words stay in the part of it that is seen, and are as pale.
+        let answer = rows(&shapes).into_iter().find(|row| row.text == "yes");
+        let answer = answer.unwrap();
+        assert_eq!(answer.alpha, (255.0 * there).round() as u8, "{size}");
     }
+}
+
+/// The band goes out of the pane at each side, and its words stay in what is left of it.
+#[test]
+fn the_words_of_a_cut_band_stand_in_the_part_that_you_see() {
+    let ways = vec![
+        way("yes", CALL, vec![cube("does1")]),
+        way("no", None, vec![cube("does2")]),
+    ];
+    let opened = same(with_ways(vec![], ways));
+    let mut cut = 0;
+    for x in [50.0, 40.0, 30.0, 20.0] {
+        for y in [30.0, 20.0, 10.0] {
+            let camera = Camera {
+                x,
+                y,
+                size: 2.0,
+                ..in_step(&[2])
+            };
+            let mut zoom = at(camera, &opened, Side::Head);
+            let drawn = shapes(&mut zoom, PANE);
+            let pane = Rect::from_min_size(Pos2::ZERO, PANE);
+            let white = Color32::from_rgba_unmultiplied_const(0xFF, 0xFF, 0xFF, 0x18);
+            let grounds = drawn.iter().filter_map(|shape| match shape {
+                Shape::Path(path) if path.fill == white => Some(Rect::from_points(&path.points)),
+                _ => None,
+            });
+            let grounds: Vec<_> = grounds.collect();
+            for row in rows(&drawn) {
+                if !["yes", "no"].contains(&row.text.as_str()) {
+                    continue;
+                }
+                let seen = grounds.iter().map(|it| it.intersect(pane));
+                let mut of_row = seen.filter(|it| it.contains_rect(row.at));
+                assert!(of_row.next().is_some(), "{x} {y} {grounds:?} {}", row.at);
+                cut += usize::from(grounds.iter().any(|it| !pane.contains_rect(*it)));
+            }
+        }
+    }
+    assert!(cut > 3, "{cut}");
 }
 
 // What is said.

@@ -17,14 +17,14 @@ use super::told::items;
 use super::tree::{self, PUBLISHING, READ_R2};
 use super::*;
 
-const CUBE: Color32 = Color32::from_rgb(0x68, 0x80, 0xA0);
-const ELSEWHERE: Color32 = Color32::from_rgb(0x5B, 0x93, 0xE8);
+pub const CUBE: Color32 = Color32::from_rgb(0x68, 0x80, 0xA0);
+pub const ELSEWHERE: Color32 = Color32::from_rgb(0x5B, 0x93, 0xE8);
 const FUNNEL: Color32 = Color32::from_rgb(0x54, 0xB8, 0xE2);
 const RHOMB_TOP: Color32 = Color32::from_rgb(0xD6, 0x6C, 0xA0);
 const PALER: Color32 = Color32::from_rgb(0xA9, 0xBB, 0xD1);
 const PINK: Color32 = Color32::from_rgb(0xF0, 0xA6, 0xC8);
-const SIGN: Color32 = Color32::from_rgb(0xE8, 0xEE, 0xF6);
-const BAR: Color32 = Color32::from_rgb(0x0E, 0x1A, 0x2B);
+pub const SIGN: Color32 = Color32::from_rgb(0xE8, 0xEE, 0xF6);
+pub const BAR: Color32 = Color32::from_rgb(0x0E, 0x1A, 0x2B);
 
 /// A row of text on the map: its words with the colour of each, and whether they are in the letters
 /// of code.
@@ -138,7 +138,7 @@ fn tree_with((takes, rows): (&str, &str), called: impl Fn(&str) -> Option<Called
     parts
 }
 
-fn call(number: u32, name: &str) -> core_rules::inside::Call {
+pub fn call(number: u32, name: &str) -> core_rules::inside::Call {
     core_rules::inside::Call {
         place: core_rules::inside::Place {
             line: core_rules::model::LineNumber::new(number).unwrap(),
@@ -149,12 +149,12 @@ fn call(number: u32, name: &str) -> core_rules::inside::Call {
     }
 }
 
-fn in_file(name: &str) -> Called {
+pub fn in_file(name: &str) -> Called {
     Called::InFile(core_rules::model::QualifiedName::new(name).unwrap())
 }
 
 /// As `page-tools.ts` of #710 has them.
-fn publishing() -> OpenedFunction {
+pub fn publishing() -> OpenedFunction {
     same(tree_with(PUBLISHING, |name| match name {
         "ready" | "indexOf" | "bytesFor" | "generationOf" | "signAndSwap" => Some(in_file(name)),
         "publishPageIndex"
@@ -285,7 +285,7 @@ fn way(answer: &str, leaves: Option<Leaves>, steps: Vec<InnerStep>) -> Way {
 }
 
 /// One step of a Function with room around it, and after it nothing.
-fn alone(step: InnerStep) -> InsideParts {
+pub fn alone(step: InnerStep) -> InsideParts {
     InsideParts {
         steps: vec![step],
         ..made(0, &[], false)
@@ -908,7 +908,14 @@ fn a_step_too_small_for_a_sign_has_none() {
                     assert!(disc.width() >= 4.95, "{hundredth} {disc}");
                     with_one += 1;
                 }
-                None => without += usize::from(solid_at(&shapes, &top).is_some()),
+                None if solid_at(&shapes, &top).is_some() => {
+                    let ends =
+                        corners_from(&camera, place, &[[0.0, 0.5], [1.0, 0.5]], place.height);
+                    let wide = (ends[1].x - ends[0].x) * (0.54 * place.depth / place.width) as f32;
+                    assert!(wide < 5.05, "{hundredth} {wide}");
+                    without += 1;
+                }
+                None => {}
             }
         }
         assert!(
@@ -1035,6 +1042,33 @@ fn a_ring_goes_when_its_step_opens() {
         seen.push(before);
     }
     assert!(seen[0] == 255 && before < 60 && with_name > 0, "{seen:?}");
+}
+
+/// A loop with this one step in it, in which the call can end.
+fn ends_inside(number: u32) -> InnerStep {
+    InnerStep {
+        inside: vec![InnerStep {
+            may_leave: Some(Leaves::Call),
+            ..step(number + 1, Symbol::Cube, "b", number)
+        }],
+        ..step(number, Symbol::Funnel, "get", number)
+    }
+}
+
+/// Also where the step has nothing to do with the value that is followed.
+#[test]
+fn a_ring_is_as_faint_as_its_step() {
+    let opened = same(InsideParts {
+        steps: vec![ends_inside(1), ends_inside(3)],
+        ..made(0, &[], false)
+    });
+    let mut zoom = with(&opened, Side::Head);
+    zoom.follow(super::followed::following(&[&[2]]));
+    let lines = lines_of_rings(&shapes(&mut zoom, PANE));
+    assert_eq!(lines[..2], [BAR, SIGN]);
+    assert!(super::followed::is_part_of(lines[2], BAR), "{lines:?}");
+    assert!(super::followed::is_part_of(lines[3], SIGN), "{lines:?}");
+    assert_eq!(lines.len(), 4);
 }
 
 mod security {

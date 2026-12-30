@@ -180,6 +180,14 @@ fn the_rest_is_in_a_list_of_its_own() {
     assert_ne!(window.focus(), Some(more));
 }
 
+fn place_of_the_focus(window: &Window) -> Rect {
+    let focus = window.focus();
+    let mut told = window.buttons().into_iter();
+    told.find(|told| Some(&told.name) == focus.as_ref())
+        .unwrap()
+        .at
+}
+
 /// Ten rows of the list are seen, and the focus is always on one of them.
 #[test]
 fn the_list_scrolls_to_what_has_the_focus() {
@@ -202,7 +210,9 @@ fn the_list_scrolls_to_what_has_the_focus() {
         window.harness.step();
         window.harness.step();
         shows(&window);
+        let at_once = place_of_the_focus(&window);
         window.harness.run();
+        assert_eq!(place_of_the_focus(&window), at_once);
     }
     let last = format!("in{} T{0}", names.len() - 2 + 40);
     assert_eq!(window.focus(), Some(last));

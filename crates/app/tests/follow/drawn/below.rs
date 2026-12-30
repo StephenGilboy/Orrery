@@ -244,23 +244,25 @@ fn a_long_card_scrolls_and_the_next_starts_at_its_top() {
     let scrolled = title(&window, "decision");
     assert!(scrolled.is_none_or(|at| at < 0.0), "{scrolled:?}");
     // By the keys of the diff too, from the button that has the focus.
-    window.focus_on("Next");
-    for _ in 0..3 {
-        window.press(Key::PageUp);
-    }
-    for (key, is_at_the_top) in [
-        (Key::PageUp, true),
-        (Key::ArrowDown, false),
-        (Key::ArrowUp, true),
-        (Key::PageDown, false),
-    ] {
-        window.press(key);
-        assert_eq!(
-            title(&window, "decision") == Some(top),
-            is_at_the_top,
-            "{key:?}"
-        );
-        assert_eq!(window.focus().as_deref(), Some("Next"));
+    for button in ["Next", "Back", into.name.as_str()] {
+        window.focus_on(button);
+        for _ in 0..3 {
+            window.press(Key::PageUp);
+        }
+        for (key, is_at_the_top) in [
+            (Key::PageUp, true),
+            (Key::ArrowDown, false),
+            (Key::ArrowUp, true),
+            (Key::PageDown, false),
+        ] {
+            window.press(key);
+            assert_eq!(
+                title(&window, "decision") == Some(top),
+                is_at_the_top,
+                "{button} {key:?}"
+            );
+            assert_eq!(window.focus().as_deref(), Some(button));
+        }
     }
     assert_eq!(window.pressed(), []);
     let walk = window.harness.state_mut().walk.as_mut().unwrap();
@@ -343,4 +345,53 @@ fn long_rows_wrap_in_a_narrow_pane() {
         words("yes: ends the call, with generationOf, nextRefusedAnswer")
     );
     assert!(at.height() > 30.0);
+}
+
+/// What became of a step is in the colour of a change, and that the call can end there isn't.
+#[test]
+fn the_title_says_the_end_in_the_grey_of_its_text() {
+    let opened = publishing();
+    let mut walk = opened.walk("slug", Side::Head);
+    walk.goes_on();
+    let window = Window::new(&opened, Some(walk), SIZE);
+    let mut shapes = window.harness.output().shapes.iter();
+    let title = shapes.find_map(|clipped| match &clipped.shape {
+        egui::Shape::Text(text) if text.galley.text().starts_with("decision ") => {
+            Some(text.galley.job.clone())
+        }
+        _ => None,
+    });
+    let title = title.unwrap();
+    let pieces = title.sections.iter().map(|part| {
+        let text = &title.text[part.byte_range.start.0..part.byte_range.end.0];
+        (text, part.format.color)
+    });
+    let last: Vec<_> = pieces.collect();
+    let expected = [
+        (", new", look::MAIN_BUTTON),
+        (", can end here", look::SECONDARY_TEXT),
+    ];
+    assert_eq!(last[last.len() - 2..], expected);
+    assert_eq!(last[0], ("decision ", look::SECONDARY_TEXT));
+}
+
+/// At the first stop there is none before it, so `P` does nothing and the focus stays.
+#[test]
+fn p_at_the_first_stop_leaves_the_focus_on_the_way_in() {
+    let opened = Opened::new(function(
+        "a",
+        "1 map m <- a\n  2 cube f <- a\n3 cube g <- a\n",
+    ));
+    let walk = opened.walk("a", Side::Head);
+    assert!(!walk.can_go_back());
+    let mut window = Window::new(&opened, Some(walk), SIZE);
+    let into = "Go into it: 1 step with a";
+    window.focus_on(into);
+    window.press(Key::P);
+    goes(&mut window);
+    assert_eq!(window.focus().as_deref(), Some(into));
+    window.press(Key::N);
+    goes(&mut window);
+    // That was the last stop, and has no way in.
+    assert_eq!(window.focus().as_deref(), Some("From the start"));
 }
