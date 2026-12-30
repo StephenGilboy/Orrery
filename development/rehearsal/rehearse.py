@@ -5,7 +5,8 @@
 
 Orrery has to run already, with ORRERY_DATA_FOLDER set to the same data folder and that Pull request
 of Polyphony open. #565, the usual one, is held against what is written below, and gets a Narration
-for each Step, the first with three Annotations. Of #538, a larger one, every part of every Step is read.
+for each Step, the first with three Annotations, and an explanation of one function's steps. Of #538,
+a larger one, every part of every Step is read.
 With --restart it then asks for Orrery to be stopped and started again, and goes on by itself. It
 never stops a program that it didn't start. The server's log goes to standard error.
 It refuses the data folder that Orrery uses otherwise, so nothing of this shows up in your walk.
@@ -131,6 +132,40 @@ GIVEN_BACK = [
 ]
 NO_SUCH_LINES = "Annotation 2 names lines that no file of this step has on that side. Read the step again. " \
     "Nothing was changed."
+
+# What stands inside the function, and what is said about it, by step and by input.
+INSIDE = """\
+Function "claims_for_routed" in "crates/counterpoint/src/calls.rs", as it is after the change
+Input 1: "ctx", type "&CallContext"
+Input 2: "spec", type "&ToolSpec"
+Input 3: "now", type "UnixSeconds"
+Gives "Result<ScopeClaims, CounterpointError>"
+Step 1: decision "!ctx.token_scopes.allows(required)", line 469, uses input 1, input 2, calls something, \
+and nobody knows where it is
+Way 1 of step 1: "yes", to the end of the call
+Way 2 of step 1: "no"
+Step 2 in way 1 of step 1: action "missing_scope", line 470, uses input 2, calls "missing_scope" in this file
+Step 3: action "checked_add · and_then", lines 473 to 477, kept as "expires_at", may leave to the end of the call, \
+uses input 3, calls something, and nobody knows where it is
+Step 4: action "std::iter::once", line 483, uses input 2, calls something, and nobody knows where it is
+Step 5: action "ScopeClaims::new", lines 478 to 487, uses input 1, input 2, input 3, step 3, step 4, calls something \
+imported
+"""
+NEW_CLAIMS = {"path": "crates/counterpoint/src/claims.rs", "name": "ScopeClaims::new"}
+LINES = [
+    {"number": 1, "name": "!ctx.token_scopes.allows(required)", "line": "Step 1 asks.", "ends": "Step 1 says no."},
+    {"number": 2, "name": "missing_scope", "line": "Step 2 says why."},
+    {"number": 3, "name": "checked_add · and_then", "line": "Step 3 counts.", "holds": "what step 3 counted"},
+    {"number": 4, "name": "std::iter::once", "line": "Step 4 takes one."},
+    {"number": 5, "name": "ScopeClaims::new", "line": "Step 5 puts it together.", "calls": NEW_CLAIMS},
+]
+INPUTS = [
+    {"number": 1, "name": "ctx", "holds": "input 1"},
+    {"number": 2, "name": "spec", "holds": "input 2"},
+    {"number": 3, "name": "now", "holds": "input 3"},
+]
+OTHER_NAME = "Step 2 has another name. Take number and name from the same record of function_steps, and undo JSON's " \
+    "escapes in the name. Nothing was changed."
 
 
 class CannotGoOn(Exception):
@@ -399,18 +434,26 @@ class Kept:
         self.file = data / "repositories" / key / "state.sqlite"
         self.commits = tuple(commits.values())
 
-    def event(self, subject):
-        """The newest event about this, or None."""
+    def one(self, query, *about):
+        """The JSON in the one row that has this, or None."""
         try:
             connection = sqlite3.connect(f"{self.file.as_uri()}?mode=ro", uri=True, timeout=0.05)
             try:
-                query = "SELECT event FROM events WHERE base = ? AND head = ? AND subject = ?"
-                found = connection.execute(query, (*self.commits, subject)).fetchone()
+                found = connection.execute(query, (*self.commits, *about)).fetchone()
             finally:
                 connection.close()
         except sqlite3.OperationalError:
             return None  # The app is writing, or there is no file yet. The next look tells.
-        return json.loads(found[0])["kind"] if found else None
+        return json.loads(found[0]) if found else None
+
+    def event(self, subject):
+        """The newest event about this, or None."""
+        event = self.one("SELECT event FROM events WHERE base = ? AND head = ? AND subject = ?", subject)
+        return event and event["kind"]
+
+    def explanation(self, path, name):
+        return self.one("SELECT explanation FROM explanations WHERE base = ? AND head = ? AND path = ? AND name = ?",
+                        path, name)
 
     def narration(self, key):
         event = self.event(f"narration:{key}") or {}
@@ -471,6 +514,45 @@ def check_writing(server, checks, kept, id):
     return told
 
 
+def explanation_of(server):
+    return server.call("function_steps", **FUNCTION)["explanation"]
+
+
+def check_explaining(server, checks, kept, id):
+    """The steps of the function that changed, and a line for each. Gives what function_steps says of them then."""
+    # Of an earlier run there can be an explanation, and then the content names a function more.
+    answer = server.call("function_steps", **FUNCTION)
+    inside = answer["repository_content"].split("Named 1: ")[0]
+    checks.same("function_steps has the steps of claims_for_routed, as they are in the head",
+                (answer["side"], inside), ("head", INSIDE))
+    explain = {"pull_request": id, **FUNCTION, "steps": LINES, "inputs": INPUTS, "route": []}
+    answer = server.call("explain_function", **explain)
+    checks.same("explain_function took five steps and three inputs", answer,
+                {"pull_request": id, "explained": {"steps": 5, "inputs": 3, "route": 0}})
+    whole = [{"ends": None, "holds": None, "calls": None, **line} for line in LINES]
+    stored = {"function": FUNCTION, "side": "head", "steps": whole, "inputs": INPUTS, "route": [], "by": WRITER,
+              "generated": True}
+    soon(checks, "the state file has the explanation", lambda: kept.explanation(**FUNCTION), stored)
+
+    def without_name(one):
+        return {key: value for key, value in one.items() if key != "name"}
+
+    # The function that step 5 calls is the first in the content that is named.
+    lines = [{**without_name(line), "calls": line["calls"] and 1} for line in whole]
+    told = {"steps": lines, "inputs": [without_name(one) for one in INPUTS], "route": [], "by": WRITER,
+            "generated": True}
+    soon(checks, "function_steps gives it back", lambda: explanation_of(server), told)
+    named = f"Named 1: {json.dumps(NEW_CLAIMS['name'])} in {json.dumps(NEW_CLAIMS['path'])}\n"
+    content = server.call("function_steps", **FUNCTION)["repository_content"]
+    checks.same("and names the function that step 5 calls", content, INSIDE + named)
+    wrong = [{**one, "number": one["number"] + 1, "line": "Nobody gets this."} for one in LINES]
+    asked = server.ask("explain_function", **{**explain, "steps": wrong})
+    checks.same("one in which every number is one too high is refused by its first step", server.told(asked)[1],
+                OTHER_NAME)
+    checks.same("and the function keeps what it had", explanation_of(server), told)
+    return told
+
+
 def wait_for(server, what, done):
     """Asks the server, with a tool that only reads, until it says what is waited for."""
     end = time.monotonic() + PATIENCE
@@ -482,7 +564,7 @@ def wait_for(server, what, done):
     raise CannotGoOn(f"{what} in {PATIENCE} seconds; the last answer was {short(error or 'a pull request')}")
 
 
-def check_restart(server, checks, id, told):
+def check_restart(server, checks, id, told, explained):
     """The app is stopped and started again by somebody else, while this server goes on."""
     before = server.call("pull_request")
     print("NOW STOP ORRERY", flush=True)
@@ -510,6 +592,7 @@ def check_restart(server, checks, id, told):
     for step, wanted in enumerate(told, 1):
         checks.same(f"the narration of step {step} is still there", narration_of(server, step), wanted)
     checks.same("the marker is still on step 2", server.call("steps")["marker"], 2)
+    checks.same("the explanation of claims_for_routed is still there", explanation_of(server), explained)
 
 
 def check_parts(server, checks, checkout):
@@ -576,9 +659,11 @@ def rehearse(arguments, checks):
         check_parts(server, checks, checkout)
     else:
         check_reading(server, checks, checkout)
-        told = check_writing(server, checks, Kept(data, repository, id), id)
+        kept = Kept(data, repository, id)
+        told = check_writing(server, checks, kept, id)
+        explained = check_explaining(server, checks, kept, id)
         if arguments.restart:
-            check_restart(server, checks, id, told)
+            check_restart(server, checks, id, told, explained)
     checks.same("the server ends when its input is closed", server.end(), 0)
 
 
