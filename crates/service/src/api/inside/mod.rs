@@ -5,6 +5,7 @@ mod error;
 mod gate;
 mod kept;
 mod openers;
+mod said;
 mod steps;
 
 use std::path::{Path, PathBuf};
@@ -32,10 +33,11 @@ pub use core_rules::inside::{
     Line, ListedInput, ListedStep, NotOpened, Opener, Place, PlacedInside, PlacedStep, Sheet,
     Sides, StepFloor, StepInCommit, Symbol, Use, places_of,
 };
-pub use core_rules::walk::InnerPath;
+pub use core_rules::walk::{CalledFunction, InnerPath, ToldBy};
 pub use core_rules::world::Presence;
 pub use error::{OpenFunctionError, StepsError};
-pub use steps::{Explaining, StepsOfFunction};
+pub use said::{Explaining, SaidOfFunction};
+pub use steps::StepsOfFunction;
 
 /// A Function that was opened.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +50,8 @@ pub struct InsideAnswer {
     /// of this one before. None if the base has this Function itself, and if one of the two can't
     /// be taken apart, since then all is as for a new one (D-206).
     pub compared_with: Option<Arc<ComparedWith>>,
+    /// Its explanation, as it is once the Function is read, and which Functions its steps call.
+    pub said: Arc<SaidOfFunction>,
 }
 
 /// The Function of the base that a new one was compared with.
@@ -121,11 +125,31 @@ impl Service {
             Some(known) => known,
             None => self.read(&open, function)?,
         };
+        let OpenedPullRequest {
+            base, head, steps, ..
+        } = &*open.state.opened;
+        let unknown = || OpenFunctionError::UnknownFunction(function.clone());
+        let in_commits = function_in_commits(function, base, head, steps).ok_or_else(unknown)?;
+        let said = SaidOfFunction::of(
+            in_commits.map(|function| function.id.clone()),
+            &known.function,
+            known.compared_with.as_deref(),
+            &self.newest(&open),
+        );
         Ok(InsideAnswer {
             pull_request: open.state.id().clone(),
+            said: Arc::new(said),
             function: known.function,
             compared_with: known.compared_with,
         })
+    }
+
+    /// The state as it is now, or as it was if something else was opened since. Something may have
+    /// been said while a Function was read or waited for.
+    fn newest(&self, open: &Open) -> PullRequestState {
+        let now = self.pull_request();
+        let now = now.filter(|now| Arc::ptr_eq(&now.opened, &open.state.opened));
+        now.unwrap_or_else(|| open.state.clone())
     }
 
     pub(in crate::api) fn open(&self) -> Option<Open> {

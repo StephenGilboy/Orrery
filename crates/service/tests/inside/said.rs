@@ -1,0 +1,364 @@
+//! What Claude said comes with an opened Function, and which Functions its steps call (SVC-0018,
+//! D-211).
+
+use core_rules::walk::{ExplanationDraft, FunctionDraft, StepDraft};
+use service::api::FunctionId;
+use service::api::inside::{Explaining, SaidOfFunction, ToldBy};
+
+use super::*;
+
+/// `f` calls what is in it, what is in this File and what Orrery doesn't know. A call gets to it
+/// from `into`.
+const FILE: &str = "\
+fn f(b: u8) {
+    let own = || 1;
+    own();
+    last();
+    b.into();
+}
+fn into() { f(1); }
+fn last() {}
+";
+
+fn function(path: &str, name: &str) -> FunctionId {
+    FunctionId {
+        path: RepoPath::new(path).unwrap(),
+        name: QualifiedName::new(name).unwrap(),
+    }
+}
+
+fn draft(path: &str, name: &str) -> FunctionDraft {
+    FunctionDraft {
+        path: path.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+/// A line for this step, with the Function that it calls.
+fn line(number: u32, name: &str, line: &str, calls: Option<FunctionDraft>) -> StepDraft {
+    StepDraft {
+        number,
+        name: name.to_owned(),
+        line: line.to_owned(),
+        ends: None,
+        holds: None,
+        calls,
+    }
+}
+
+fn lines_of(steps: Vec<StepDraft>) -> ExplanationDraft {
+    ExplanationDraft {
+        steps,
+        ..ExplanationDraft::default()
+    }
+}
+
+/// All that is said of `f` in these tests.
+fn of_f(says: &str) -> ExplanationDraft {
+    ExplanationDraft {
+        route: vec![draft("a.rs", "into")],
+        ..lines_of(vec![line(3, "into", says, Some(draft("a.rs", "into")))])
+    }
+}
+
+/// What a step is called, and the path, the name and who says so.
+type Row = (String, Option<(String, String, ToldBy)>);
+
+fn row(name: &str, called: Option<(&str, &str, ToldBy)>) -> Row {
+    let called = called.map(|(path, name, by)| (path.to_owned(), name.to_owned(), by));
+    (name.to_owned(), called)
+}
+
+/// The steps of the first level that this Commit has.
+fn calls(answer: &InsideAnswer, side: Side) -> Vec<Row> {
+    let (OpenedFunction::Whole(inside) | OpenedFunction::InPart { inside, .. }) = &*answer.function
+    else {
+        return vec![];
+    };
+    let rows = inside.list.steps.iter().filter_map(|step| {
+        let sides = step.step.sides();
+        let own = match side {
+            Side::Base => sides.base(),
+            Side::Head => sides.head(),
+        };
+        let called = answer.said.called(step, side);
+        let called = called.map(|it| (it.path.to_string(), it.name.to_string(), it.by));
+        Some((own?.name.to_string(), called))
+    });
+    rows.collect()
+}
+
+/// The lines of an explanation that fits, by their steps.
+fn said(said: &SaidOfFunction) -> Vec<(u32, String)> {
+    let Explaining::Fits(whole) = said.explanation() else {
+        panic!("{:?}", said.explanation());
+    };
+    let lines = whole.steps().iter();
+    let lines = lines.map(|step| (step.number().get(), step.line().to_string()));
+    lines.collect()
+}
+
+impl World {
+    fn say(&self, path: &str, name: &str, draft: ExplanationDraft) {
+        let id = self.service.pull_request().unwrap().id().clone();
+        let function = function(path, name);
+        let said = self
+            .service
+            .explain_function(&id, &function, draft, "Claude");
+        said.unwrap();
+    }
+
+    fn answer(&self, path: &str, name: &str) -> InsideAnswer {
+        self.service.inside(&id(path, name)).unwrap()
+    }
+
+    /// The same data folder and Pull request, as another start finds them.
+    fn started_again(&self, repository: &Fixture, make: fn(DataFolder) -> Service) -> Service {
+        let service = make(DataFolder::at(&self._folder.0).unwrap());
+        service.open_repository(repository.folder()).unwrap();
+        let head = self.service.pull_request().unwrap().id().head.clone();
+        service.open_pull_request(&head).unwrap();
+        service
+    }
+}
+
+#[test]
+fn it_is_there_with_who_says_what_each_step_calls_and_the_route() {
+    let (fixture, ends) = change(&[], &[("a.rs", FILE)]);
+    let world = World::at(&fixture, &ends.head);
+    let last = Some(("a.rs", "last", ToldBy::Orrery));
+    let before = world.answer("a.rs", "f");
+    assert_eq!(before.said.explanation(), &Explaining::Missing);
+    let expected = [row("own", None), row("last", last), row("into", None)];
+    assert_eq!(calls(&before, Side::Head), expected);
+
+    world.say("a.rs", "f", of_f("Adds it."));
+    let after = world.answer("a.rs", "f");
+    assert_eq!(said(&after.said), [(3, "Adds it.".to_owned())]);
+    let into = Some(("a.rs", "into", ToldBy::Narrator));
+    let expected = [row("own", None), row("last", last), row("into", into)];
+    assert_eq!(calls(&after, Side::Head), expected);
+    assert_eq!(calls(&after, Side::Base), []);
+    let Explaining::Fits(whole) = after.said.explanation() else {
+        unreachable!();
+    };
+    assert_eq!(whole.route(), [function("a.rs", "into")]);
+    // The steps are the same, and nothing is said of another Function.
+    assert!(Arc::ptr_eq(&after.function, &before.function));
+    let other = world.answer("a.rs", "into");
+    assert_eq!(other.said.explanation(), &Explaining::Missing);
+}
+
+/// What Claude says of one Function changes nothing at another.
+#[test]
+fn the_newest_one_is_given_and_the_others_are_as_they_were() {
+    let (fixture, ends) = change(&[], &[("a.rs", FILE)]);
+    let world = World::at(&fixture, &ends.head);
+    world.say("a.rs", "f", of_f("First."));
+    let of_into = lines_of(vec![line(1, "f", "Other.", None)]);
+    world.say("a.rs", "into", of_into);
+    let before = world.answer("a.rs", "into").said;
+    world.say("a.rs", "f", of_f("Second."));
+    let of_f = world.answer("a.rs", "f").said;
+    assert_eq!(said(&of_f), [(3, "Second.".to_owned())]);
+    assert_eq!(world.answer("a.rs", "into").said, before);
+    assert_eq!(said(&before), [(1, "Other.".to_owned())]);
+}
+
+/// Nothing of it is given then, and what Orrery knows is still there.
+#[test]
+fn one_that_does_not_fit_or_cannot_be_read_is_told_as_that() {
+    let (fixture, ends) = change(&[], &[("a.rs", FILE)]);
+    let last = Some(("a.rs", "last", ToldBy::Orrery));
+    for (sql, expected) in [
+        (
+            r#"replace(explanation, '"name":"into","line"', '"name":"onto","line"')"#,
+            Explaining::DoesNotFit,
+        ),
+        ("'x'", Explaining::Unreadable),
+    ] {
+        let world = World::at(&fixture, &ends.head);
+        world.say("a.rs", "f", of_f("Adds it."));
+        let data = DataFolder::at(&world._folder.0).unwrap();
+        let file = data.of_repository(fixture.folder()).unwrap();
+        let sqlite = rusqlite::Connection::open(file.join("state.sqlite")).unwrap();
+        let old: String = sqlite
+            .query_row("SELECT explanation FROM explanations", [], |row| row.get(0))
+            .unwrap();
+        let sql = format!("UPDATE explanations SET explanation = {sql} WHERE explanation = ?1");
+        assert_eq!(sqlite.execute(&sql, [&old]).unwrap(), 1);
+        let new: String = sqlite
+            .query_row("SELECT explanation FROM explanations", [], |row| row.get(0))
+            .unwrap();
+        assert_ne!(new, old);
+        drop(sqlite);
+        let again = world.started_again(&fixture, |data| Service::new(data, || ()));
+        let answer = again.inside(&id("a.rs", "f")).unwrap();
+        assert_eq!(answer.said.explanation(), &expected);
+        let rows = [row("own", None), row("last", last), row("into", None)];
+        assert_eq!(calls(&answer, Side::Head), rows);
+    }
+}
+
+/// `f` is in both Commits. In the head it has a 2, in the base a 1.
+#[test]
+fn only_a_version_that_opens_has_one() {
+    let (fixture, ends) = change(
+        &[("a.rs", "fn f() { 1 }\n"), ("old.rs", "fn f() { 1 }\n")],
+        &[("a.rs", "fn f() { 2 }\nfn g() { f(); }\n")],
+    );
+    let world = World::with(&fixture, &ends.head, Says::default());
+    let nothing = |words: &[(&'static str, Option<NotOpened>)], path| {
+        let world = World::with(&fixture, &ends.head, Says::new(words));
+        world.answer(path, "f").said.explanation().clone()
+    };
+    for path in ["a.rs", "old.rs"] {
+        world.say(path, "f", lines_of(vec![line(1, "f", "It.", None)]));
+        assert_eq!(said(&world.answer(path, "f").said), [(1, "It.".to_owned())]);
+    }
+    let with = |make| world.started_again(&fixture, make);
+    let no_base = with(|data| refusing(data, &["1"]));
+    let no_head = with(|data| refusing(data, &["2"]));
+    let neither = with(|data| refusing(data, &["1", "2"]));
+    let of = |service: &Service, path| service.inside(&id(path, "f")).unwrap();
+
+    // The head is what is explained, so it doesn't matter that the base can't be opened.
+    let answer = of(&no_base, "a.rs");
+    assert!(matches!(
+        &*answer.function,
+        OpenedFunction::InPart {
+            missing: Side::Base,
+            ..
+        }
+    ));
+    assert_eq!(said(&answer.said), [(1, "It.".to_owned())]);
+    // The steps that are there have the same number and name, and it isn't about them.
+    let answer = of(&no_head, "a.rs");
+    assert!(matches!(
+        &*answer.function,
+        OpenedFunction::InPart {
+            missing: Side::Head,
+            ..
+        }
+    ));
+    assert_eq!(answer.said.explanation(), &Explaining::DoesNotFit);
+    let answer = of(&neither, "a.rs");
+    assert!(matches!(&*answer.function, OpenedFunction::Refused(_)));
+    assert_eq!(answer.said.explanation(), &Explaining::DoesNotFit);
+    // One that was removed is explained as the base had it.
+    assert_eq!(said(&of(&no_head, "old.rs").said), [(1, "It.".to_owned())]);
+    let answer = of(&no_base, "old.rs");
+    assert_eq!(answer.said.explanation(), &Explaining::DoesNotFit);
+
+    // Not even one that says nothing of a step.
+    let route = vec![draft("a.rs", "g")];
+    let only_route = ExplanationDraft {
+        route,
+        ..ExplanationDraft::default()
+    };
+    world.say("a.rs", "f", only_route);
+    assert_eq!(said(&world.answer("a.rs", "f").said), []);
+    let answer = of(&with(|data| refusing(data, &["2"])), "a.rs");
+    assert_eq!(answer.said.explanation(), &Explaining::DoesNotFit);
+
+    let why = Some(NotOpened::TooDeep);
+    for words in [&[("1", why)][..], &[("2", why)], &[("1", why), ("2", why)]] {
+        assert_eq!(nothing(words, "a.rs"), Explaining::Missing);
+        assert_eq!(nothing(words, "old.rs"), Explaining::Missing);
+    }
+}
+
+fn refusing(data: DataFolder, words: &[&'static str]) -> Service {
+    let words = words.iter().map(|word| (*word, Some(NotOpened::TooDeep)));
+    let opener = Says::new(&words.collect::<Vec<_>>());
+    Service::with_opener(data, || (), opener)
+}
+
+/// The code of `f` or what it became, which calls something in its File and something else.
+fn code(name: &str, more: &str) -> String {
+    let calls = "    a();\n    b();\n    c();\n    d();\n    e();\n    g();\n    h();\n    i();\n";
+    format!("fn {name}() {{\n    last();\n{calls}{more}}}\nfn last() {{}}\n")
+}
+
+/// Its steps before are those of the Function that it came from, in the File of that one.
+#[test]
+fn what_the_old_steps_of_a_moved_function_call_is_in_the_file_that_it_came_from() {
+    let (base, head) = (code("old", ""), code("new", "    j();\n"));
+    let (fixture, ends) = change(&[("a.rs", &base)], &[("b.rs", &head)]);
+    let world = World::at(&fixture, &ends.head);
+    let calls_last = Some(draft("b.rs", "last"));
+    world.say(
+        "b.rs",
+        "new",
+        lines_of(vec![line(2, "a", "Starts.", calls_last)]),
+    );
+    let answer = world.answer("b.rs", "new");
+    let old = answer.compared_with.as_ref().unwrap();
+    assert_eq!(*old.function, function("a.rs", "old"));
+    assert_eq!(said(&answer.said), [(2, "Starts.".to_owned())]);
+    let at = |side| calls(&answer, side)[..3].to_vec();
+    let orrery = |path| Some((path, "last", ToldBy::Orrery));
+    let expected = [row("last", orrery("a.rs")), row("a", None), row("b", None)];
+    assert_eq!(at(Side::Base), expected);
+    let claude = Some(("b.rs", "last", ToldBy::Narrator));
+    let expected = [
+        row("last", orrery("b.rs")),
+        row("a", claude),
+        row("b", None),
+    ];
+    assert_eq!(at(Side::Head), expected);
+}
+
+#[test]
+fn a_function_in_the_same_file_has_the_path_that_the_file_has_in_each_commit() {
+    let (base, head) = (code("f", ""), code("f", "    j();\n"));
+    let (fixture, ends) = change(&[("old.rs", &base)], &[("new.rs", &head)]);
+    let world = World::at(&fixture, &ends.head);
+    let answer = world.answer("new.rs", "f");
+    assert_eq!(answer.compared_with, None);
+    for (side, path) in [(Side::Base, "old.rs"), (Side::Head, "new.rs")] {
+        let last = Some((path, "last", ToldBy::Orrery));
+        assert_eq!(calls(&answer, side)[0], row("last", last));
+    }
+}
+
+/// Two steps with one name, one in a way of a decision and one behind it.
+#[test]
+fn a_step_in_a_way_has_its_own_line_and_call() {
+    let text = "\
+fn f(b: u8) {
+    if b > 1 {
+        b.into();
+        last();
+    }
+    b.into();
+}
+fn into() {}
+fn other() {}
+fn last() {}
+";
+    let (fixture, ends) = change(&[], &[("a.rs", text)]);
+    let world = World::at(&fixture, &ends.head);
+    let into = |number, name| line(number, "into", name, Some(draft("a.rs", name)));
+    world.say(
+        "a.rs",
+        "f",
+        lines_of(vec![into(2, "other"), into(4, "into")]),
+    );
+    let answer = world.answer("a.rs", "f");
+    let OpenedFunction::Whole(inside) = &*answer.function else {
+        panic!("it is not whole");
+    };
+    let [decision, behind] = &inside.list.steps[..] else {
+        panic!("{:?}", inside.list.steps);
+    };
+    let of = |step| {
+        let called = answer.said.called(step, Side::Head)?;
+        Some((called.name.to_string(), called.by))
+    };
+    let inner: Vec<_> = decision.ways[0].steps.iter().map(of).collect();
+    let claude = |name: &str| Some((name.to_owned(), ToldBy::Narrator));
+    let last = Some(("last".to_owned(), ToldBy::Orrery));
+    assert_eq!(inner, [claude("other"), last]);
+    assert_eq!([of(decision), of(behind)], [None, claude("into")]);
+}

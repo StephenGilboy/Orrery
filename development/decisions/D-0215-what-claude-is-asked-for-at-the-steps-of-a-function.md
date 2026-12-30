@@ -103,10 +103,10 @@ And what the server says of itself:
 As in D-162, for an answer with steps:
 
 - It is of the Function that was asked for, if one was.
-- Inputs and steps are numbered from 1 without a gap, with at most 2,000 steps. A step stands in an earlier one, in a way that this one has. What a step uses is there. A list has at most 100 entries, and says that more are left out only if it has 100.
-- The name of a step or an input has at most 100 characters. A cut one can be shorter, since D-201 drops white space where it is cut. So it doesn't end in white space, and has more than 100 characters with those that are left out.
-- Any other text that is cut has 200 characters, and one that isn't has no more. The names that D-210 never cuts have no such limit: those of Functions, and their paths.
-- The Core reads the explanation back from the form of D-201. Its steps are there, its inputs are among those listed or left out, and its places are in `named`, each of which is used.
+- Inputs and steps are numbered from 1 without a gap, with at most 2,000 steps. A step stands in an earlier one, in a way that this one has. What a step uses is an input or an earlier step. Ways stand at a decision, and only there. Where a call leads is only said of an action. A list has at most 100 entries, and says that more are left out only if it has 100.
+- The name of a step or an input has 1 to 100 characters. A cut one can be shorter, since D-201 drops white space where it is cut. So it doesn't end in white space, and has more than 100 characters with those that are left out.
+- Any other text that is cut has 200 characters, and one that isn't has 1 to 200. The names that D-210 never cuts have no such limit: those of Functions, and their paths.
+- The Core reads the explanation back from the form of D-201. Its steps are there, `ends`, `holds` and `calls` stand only at a step that can have them, its inputs are among those listed or left out, and its places are in `named`, where each is used and there once. If ways are left out, the one that ends the call may be among them.
 
 A refusal for a step, an input or a place that nobody sent is none either. One place is there without being sent: the explained Function stands right behind the last of a route that isn't empty, for the one reason that its name isn't in the code. `no_open_map` can only be said to a call without a Function, `still_reading` only to these two tools, and counts other than what was sent are no answer.
 

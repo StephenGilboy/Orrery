@@ -1,5 +1,6 @@
 //! What the Narrator writes about the steps of a Function (D-185, D-201).
 
+mod called;
 mod entry;
 mod error;
 mod explained;
@@ -17,6 +18,7 @@ use explained::Version;
 use look::{InVersion, Look};
 use stored::StoredExplanation;
 
+pub use called::{CalledFunction, ToldBy, called_function};
 pub use entry::{FunctionDraft, InputDraft, InputExplanation, StepDraft, StepExplanation};
 pub use error::{EntryError, ExplanationError, ExplanationText, RouteError};
 pub use explained::{Explained, ExplainedStep, Within, name_to_repeat};
