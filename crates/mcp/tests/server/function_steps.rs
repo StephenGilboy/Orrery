@@ -609,6 +609,9 @@ mod security {
                 let answer = of(json!({"opened": many}), steps(count));
                 assert_eq!(is_given_on(&answer).await, wanted, "{count}");
             }
+            // The steps are held against their own rules beside it too.
+            let gap = second("number", json!(3));
+            assert!(!is_given_on(&of(json!({"opened": gap}), input(1))).await);
             let not_opened = json!({"not_opened": "too_deep"});
             assert!(!is_given_on(&of(not_opened.clone(), explanation())).await);
             assert!(is_given_on(&of(not_opened, json!("does_not_fit"))).await);
