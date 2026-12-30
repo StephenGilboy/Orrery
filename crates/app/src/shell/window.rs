@@ -1,10 +1,11 @@
 //! The window with a Pull request open: the bar, the steps, the map and the diff.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use egui::accesskit::Role;
 use egui::{Id, Rect, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
-use service::api::inside::OpenFunctionError;
+use service::api::inside::{OpenFunctionError, SaidOfFunction};
 use service::api::queries::StepDiff;
 use service::api::{Command, PullRequestId, PullRequestState};
 use service::open::OpenWarning;
@@ -12,7 +13,7 @@ use service::world::BlockId;
 
 use super::bar::{self, Facts};
 use super::following::{Around, BEGIN};
-use super::{AskShell, Focus, Press, Shell, diagnostics, take_focus, warnings, words};
+use super::{AskShell, Focus, Press, SaidNumber, Shell, diagnostics, take_focus, warnings, words};
 use crate::look;
 use crate::panels::draw::{self, Look};
 use crate::panels::{Ask, CommandNumber, DiffAsk, Led, Panes};
@@ -34,6 +35,8 @@ const IN_TITLE: f32 = 8.0;
 /// What is shown of the Pull request that is open.
 pub(super) struct Window {
     pub(super) id: PullRequestId,
+    /// The newest state, a copy of which is cheap.
+    now: PullRequestState,
     /// What went wrong beside it, in the order in which it is told.
     pub(super) warnings: Vec<OpenWarning>,
     facts: Facts,
@@ -45,6 +48,9 @@ pub(super) struct Window {
     on_map: Option<LedTo>,
     /// What the diff was led to when the list was last told.
     told: Option<LedTo>,
+    /// The ask for what is said now of the Function on the open map, until its answer is there
+    /// or a map is opened.
+    awaits_said: Option<SaidNumber>,
 }
 
 impl Window {
@@ -69,6 +75,8 @@ impl Window {
             around: Around::default(),
             on_map: None,
             told: None,
+            awaits_said: None,
+            now: state.clone(),
             panes: Panes::new(state).with_whole_file(is_whole_file),
         }
     }
@@ -82,6 +90,7 @@ impl Window {
         let marker = state.walkthrough.marker();
         self.map.go_to(marker);
         self.list.go_to(marker);
+        self.now = state.clone();
         self.panes.update(state);
         if self.tell_led_to()
             && let Some(led_to) = &self.told
@@ -117,6 +126,7 @@ impl Window {
             return;
         }
         self.map.take_the_focus();
+        self.awaits_said = None;
         self.on_map = Some(LedTo {
             change: function,
             file,
@@ -159,6 +169,35 @@ impl Window {
     fn ask_inside(&mut self, ask: &mut dyn AskShell) {
         if let Some(function) = self.map.wants_inside() {
             ask.inside(&self.id, &function);
+        }
+    }
+
+    pub(super) fn said_on_map(&self) -> Option<&Arc<SaidOfFunction>> {
+        self.map.said(&self.on_map.as_ref()?.change)
+    }
+
+    /// Asks for what is said of the Function on the map if the newest state has something else than
+    /// is shown. One ask is on its way at a time, however often Claude says something.
+    fn ask_said(&mut self, ask: &mut dyn AskShell) {
+        let Some(map) = self.on_map.as_ref().filter(|_| self.awaits_said.is_none()) else {
+            return;
+        };
+        if let Some(old) = self.said_on_map().filter(|old| !old.is_as_in(&self.now)) {
+            self.awaits_said = Some(ask.said(&map.change, old, &self.now));
+        }
+    }
+
+    /// Takes what is said of a Function now. The answer for one that you left is there when you come
+    /// back to it.
+    pub(super) fn said(
+        &mut self,
+        number: SaidNumber,
+        function: &BlockId,
+        said: Option<SaidOfFunction>,
+    ) {
+        self.awaits_said.take_if(|awaited| *awaited == number);
+        if let Some(said) = said {
+            self.map.say(function, Arc::new(said));
         }
     }
 }
@@ -277,6 +316,7 @@ fn show_things_and_diff(
     }
     if window.on_map.is_some() {
         window.ask_inside(ask);
+        window.ask_said(ask);
     }
 }
 

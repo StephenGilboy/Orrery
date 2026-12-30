@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use service::api::commands::{CommandError, OpenPullRequestError, OpenRepositoryError};
-use service::api::inside::OpenFunctionError;
+use service::api::inside::{OpenFunctionError, SaidOfFunction};
 use service::api::queries::{CommitsError, LastRun, ReadError, StepDiff};
 use service::api::{CommitId, HistoryEntry, PullRequestId, PullRequestState};
 use service::socket::SocketError;
@@ -11,8 +11,8 @@ use service::world::BlockId;
 
 use super::window::Window;
 use super::{
-    AskShell, Asked, Focus, List, NoChooser, OpenPullRequest, OpenRepository, Place, Shell, Wanted,
-    words,
+    AskShell, Asked, Focus, List, NoChooser, OpenPullRequest, OpenRepository, Place, SaidNumber,
+    Shell, Wanted, words,
 };
 use crate::panels::{CommandNumber, DiffAsk};
 use crate::zoom::ReadInside;
@@ -263,6 +263,21 @@ impl Shell {
         let open = self.pull_request.as_mut();
         if let Some(open) = open.filter(|open| open.window.id == *of) {
             open.window.inside(function, answer);
+        }
+    }
+
+    /// Takes what is said of a Function of this Pull request now, or none if it was asked for with a
+    /// state of another one. Only the answer to the last ask ends the waiting.
+    pub fn said(
+        &mut self,
+        number: SaidNumber,
+        of: &PullRequestId,
+        function: &BlockId,
+        said: Option<SaidOfFunction>,
+    ) {
+        let open = self.pull_request.as_mut();
+        if let Some(open) = open.filter(|open| open.window.id == *of) {
+            open.window.said(number, function, said);
         }
     }
 

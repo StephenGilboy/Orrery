@@ -495,9 +495,79 @@ fn the_theme_is_the_same_whatever_the_system_has() {
     assert_eq!(ours, Theme::Dark);
 }
 
+/// Neither the thread that reads Functions nor a command that hangs holds it up (D-211).
+#[test]
+fn what_claude_says_of_the_function_on_the_open_map_reaches_it_past_all_that_hangs() {
+    let world = World::opened();
+    let mut window = world.start_on_step_1();
+    window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
+    let (reading, command) = (Arc::<Hold>::default(), Arc::<Hold>::default());
+    window.hang_on_the_next(INSIDE, reading.clone());
+    window.click("Open the map of fee");
+    reading.wait_until_reached(1);
+    window.until(|window| !window.things().is_empty());
+    assert_eq!(window.said_of_the_map(), None);
+    window.hang_on_the_next(ASKS, command.clone());
+    window.click("Understood");
+    command.wait_until_reached(1);
+    let mut claude = world.claude();
+    for line in ["It counts the weeks.", "It counts each week that began."] {
+        claude.explains_fee(line);
+        window.until(|window| window.said_of_the_map().as_deref() == Some(line));
+    }
+    assert!(window.is_map());
+    // Then nothing more is asked for, and nothing drawn.
+    let woken = window.wakes_in(Duration::from_millis(300));
+    assert_eq!(woken, 0);
+    reading.let_go();
+    command.let_go();
+    window.until(|window| window.tells("Understood 1 of 3"));
+}
+
 /// `development/review/abuse-cases.md`, “Flooding” and “Marking for you”.
 mod security {
     use super::*;
+
+    #[test]
+    fn a_flood_of_explanations_leaves_the_open_map_answering_and_then_shows_the_last() {
+        let world = World::opened();
+        let mut window = world.start_on_step_1();
+        window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
+        window.click("Open the map of fee");
+        window.until(|window| !window.things().is_empty());
+        let is_over = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let end = OnDrop(&is_over);
+            let clients = [(); 4].map(|()| world.claude());
+            let clients = clients.map(|mut claude| {
+                let is_over = &is_over;
+                scope.spawn(move || {
+                    let mut count = 0_u32;
+                    while !is_over.load(Ordering::SeqCst) || count < 100 {
+                        count += 1;
+                        claude.explains_fee(&format!("Line {count}."));
+                    }
+                })
+            });
+            for _ in 0..5 {
+                window.click("Understood");
+                window.until(|window| window.tells("Understood 1 of 3"));
+                window.click("Understood");
+                window.until(|window| window.tells("Understood 0 of 3"));
+                window.click("What was touched");
+                assert!(!window.is_map());
+                window.click("Open the map of fee");
+                window.until(|window| window.is_map() && window.said_of_the_map().is_some());
+            }
+            drop(end);
+            for client in clients {
+                client.join().unwrap();
+            }
+        });
+        let last = "The last word.";
+        world.claude().explains_fee(last);
+        window.until(|window| window.said_of_the_map().as_deref() == Some(last));
+    }
 
     #[test]
     fn a_flood_over_the_socket_leaves_the_window_answering_and_showing_the_newest_state() {
@@ -657,6 +727,7 @@ mod world {
     use egui_kittest::{Harness, Node};
     use git::fixtures::{Fixture, FixtureFile};
     use serde_json::{Value, json};
+    use service::api::inside::Explaining;
     use service::api::{Recent, Service};
     use service::fixtures::PullRequestFixture;
     use service::folder::DataFolder;
@@ -974,6 +1045,20 @@ mod world {
             self.annotates(1, "Look.", &json!([one]));
         }
 
+        /// Says this of the first step of `fee`.
+        pub fn explains_fee(&mut self, line: &str) {
+            let fee = json!({"path": "crates/lending/src/loans.rs", "name": "fee"});
+            let steps = self.asks(&json!({"message": "function_steps", "function": fee}));
+            let step = &steps["answer"]["function_steps"]["inside"]["opened"]["steps"][0];
+            let step = json!({"number": step["number"], "name": step["name"]["text"], "line": line,
+                "ends": null, "holds": null, "calls": null});
+            let of = &self.id;
+            self.says(
+                &json!({"message": "explain_function", "pull_request": of, "function": fee,
+                "steps": [step], "inputs": [], "route": [], "by": "Claude"}),
+            );
+        }
+
         fn annotates(&mut self, step: u32, text: &str, annotations: &Value) {
             let of = &self.id;
             self.says(
@@ -1154,6 +1239,15 @@ mod world {
             let mut rows = self.harness.query_all_by_role(Role::TreeItem);
             let is_it = |row: &Node<'_>| row.accesskit_node().is_selected() == Some(true);
             rows.find(is_it)?.accesskit_node().label()
+        }
+
+        /// What the window has of what is said of the first step of the Function on the open map.
+        pub fn said_of_the_map(&self) -> Option<String> {
+            let said = self.harness.state().shell().said_on_map()?;
+            match said.explanation() {
+                Explaining::Fits(whole) => Some(whole.steps()[0].line().to_string()),
+                _ => None,
+            }
         }
 
         pub fn is_map(&self) -> bool {

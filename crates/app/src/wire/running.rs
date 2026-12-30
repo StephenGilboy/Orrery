@@ -54,6 +54,11 @@ impl Running {
         self.shell.show(ui, &mut self.wire);
     }
 
+    /// The window as it is now.
+    pub fn shell(&self) -> &Shell {
+        &self.shell
+    }
+
     /// Claude can't connect any more, and the socket's file is gone.
     pub fn end(&mut self) {
         self.serving = None;
