@@ -466,7 +466,13 @@ fn a_name_that_is_bound_around_the_function_is_not_known() {
     for around in [
         "function a(/*get*/) { function f() { get(); } }",
         "function a() { /*const get = 1;*/ function f() { get(); } }",
-        "function a() { function f() { get(); } /*function get() {}*/ }",
+        "function a() { function f() { get(); } /*{ function get() {} }*/ }",
+        "function a() { function f() { get(); } /*let get = () => 1;*/ }",
+        "function a() { /*{ let get = 1; } const get = () => 1;*/ function f() { get(); } }",
+        "function a() { /*{ const get = () => 1; }*/ function f() { get(); } }",
+        "function a() { function f() { get(); } /*const get = wrap(() => 1);*/ }",
+        "function a() { function f() { get(); } /*const get: G = () => 1, b = 1; { const get = 1; }*/ }",
+        "function a(b = { f() { get(); } }) { /*function get() {}*/ }",
         "function a() { { /*let get = 1;*/ } function f() { get(); } }",
         "function a() { { /*var get = 1;*/ } function f() { get(); } }",
         "function a() { for (const b of c) { /*var get = 1;*/ } function f() { get(); } }",
@@ -502,6 +508,118 @@ fn a_name_that_is_bound_around_the_function_is_not_known() {
             "in\n{around}"
         );
     }
+}
+
+/// What a Function around binds, by its name in the File (D-213, B).
+#[test]
+fn a_function_that_is_bound_once_around_it_is_in_this_file() {
+    for (around, name, expected) in [
+        (
+            "function a() { function get() {} function f() { get(); } }",
+            "a.f",
+            "a.get",
+        ),
+        (
+            "function a() { function f() { get(); } function get() {} }",
+            "a.f",
+            "a.get",
+        ),
+        (
+            "function a() { const get = () => 1; const f = () => { get(); }; }",
+            "a.f",
+            "a.get",
+        ),
+        (
+            "function a() { const f = () => { get(); }; const get = async () => 1; }",
+            "a.f",
+            "a.get",
+        ),
+        ("function a() { const f = () => { f(); }; }", "a.f", "a.f"),
+        ("function a() { function f() { a(); } }", "a.f", "a"),
+        (
+            "function a() { function get() {} return { f() { get(); } }; }",
+            "a.f",
+            "a.get",
+        ),
+        (
+            "function a() { function get() {} b(() => { function f() { get(); } }); }",
+            "a.f",
+            "a.get",
+        ),
+        (
+            "function a() { const get = () => 1; function b() { function f() { get(); } } }",
+            "a.b.f",
+            "a.get",
+        ),
+        (
+            "class S { a() { const get = () => 1; const f = () => { get(); }; } }",
+            "S.a.f",
+            "S.a.get",
+        ),
+        (
+            "function a() { if (b) { const get = () => 1; const f = () => { get(); }; } }",
+            "a.f",
+            "a.get",
+        ),
+        (
+            "namespace N { function a() { function get() {} function f() { get(); } } }",
+            "N.a.f",
+            "N.a.get",
+        ),
+    ] {
+        for file in [around.to_owned(), format!("function get() {{}}\n{around}")] {
+            assert_eq!(
+                last(&file, name),
+                format!("in this File, {expected}"),
+                "in\n{file}"
+            );
+        }
+    }
+    for (file, name, expected) in [
+        (
+            "function a() { function get() {} function f() { get.b(); } }",
+            "a.f",
+            "not known",
+        ),
+        (
+            "function a() { function get() {} function f() { new get(); } }",
+            "a.f",
+            "not known",
+        ),
+        (
+            "function a() { function get() {} function f() { const get = () => 1; get(); } }",
+            "a.f",
+            "in this Function",
+        ),
+        (
+            "function a() { function get() {} function b(get) {} function f() { get(); } }",
+            "a.f",
+            "in this File, a.get",
+        ),
+        // Another Function of the File gives it another value.
+        (
+            "function a() { function get() {} function b() { (get as any) = 1; } function f() { get(); } }",
+            "a.f",
+            "not known",
+        ),
+    ] {
+        assert_eq!(last(file, name), expected, "in\n{file}");
+    }
+}
+
+/// The window opens a Function by its name, so that is what decides.
+#[test]
+fn a_function_around_it_has_the_name_that_the_file_gives_it_or_is_not_known() {
+    let file = "function get() {}\nb(() => { const get = () => 1; function f() { get(); } });";
+    assert_eq!(last(file, "f"), "in this File, get#2");
+    let long = "b".repeat(999);
+    let file = |name: &str| {
+        format!("function a() {{ const {name} = () => 1; function f() {{ {name}(); }} }}")
+    };
+    assert_eq!(last(&file(&long), "a.f"), "not known");
+    let short = "b".repeat(998);
+    let expected = format!("in this File, a.{short}");
+    assert_eq!(last(&file(&short), "a.f"), expected);
 }
 
 /// A cast lets the compiler do it, also in another Function of the File.
@@ -796,6 +914,16 @@ mod limits {
         let known = opened(&format!("function f() {{ {names} {} }}", calls(2_000))).unwrap();
         assert_eq!(known.len(), 2_000);
         assert_eq!(known[1_999], "n1999: not known");
+    }
+
+    /// `f` stands beside them, in the same Function (D-213, B).
+    #[test]
+    fn given_50000_functions_around_it_when_opened_then_an_answer_comes_back() {
+        let calls = many(2_000, |at| format!("n{at}();"));
+        let each = many(50_000, |at| format!("function n{at}() {{}}\n"));
+        let file = format!("b(() => {{ function f() {{ {calls} }}\n{each} }});");
+        let known = opened(&file).unwrap();
+        assert_eq!(known[1_999], "n1999: in this File, n1999");
     }
 
     #[test]
