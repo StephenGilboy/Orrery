@@ -1,6 +1,6 @@
 # Add Orrery to the Claude app
 
-HUMAN-03, for Stephen, on the Mac mini. It takes about five minutes, the build not counted. At the end Claude has Orrery's seven tools.
+HUMAN-03, for Stephen, on the Mac mini. It takes about five minutes, the build not counted. At the end Claude has Orrery's eight tools.
 
 You add one entry to the Claude app's settings file. That file can hold the keys of other servers, so two things matter:
 
@@ -89,7 +89,7 @@ Go on only after **Ready**, with the same number of other servers as before. If 
 
 ## 6. Open the app
 
-Open the Claude app. In a new chat click “+” below the text, then Connectors. `orrery` is there with seven tools: `pull_request`, `steps`, `step`, `function_source`, `function_steps`, `set_narration` and `move_marker`. The servers you had before are there too.
+Open the Claude app. In a new chat click “+” below the text, then Connectors. `orrery` is there with eight tools: `pull_request`, `steps`, `step`, `function_source`, `function_steps`, `set_narration`, `explain_function` and `move_marker`. The servers you had before are there too.
 
 ## 7. Ask for one full part
 

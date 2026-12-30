@@ -49,6 +49,7 @@
 | `name` of an input | `The name of the input in the same record, with JSON's escapes undone.` |
 | `holds` of an input | `60 characters at most: what this input is, such as "the page that is shown now".` |
 | `route` | `How a call gets to this function, for the user who asks where it comes from: from the function where a call enters the program to the last one before this one, 8 at most, each by path and whole name. Give it only if you have read them. The name of each but the first, and that of this function, has to stand in the code of one before it. So give an empty list if you don't know the way, or if it goes through a constructor such as new Page(), a function that is imported under another name, or a call without a name, such as .into() or +.` |
+| An entry of `route` | `One function on the way.` |
 | `path` of a named function | `The path of its file in the same version as the explained function.` |
 | `name` of a named function | `Its whole name, as function_source takes it.` |
 
@@ -112,5 +113,7 @@ A refusal for a step, an input or a place that nobody sent is none either. One p
 Adds to D-99, D-162, D-185 and D-210. Amends D-154 at the end of `set_narration`, and D-99 in what the server says of itself.
 
 *Why:* A wrong line can't be found by a machine, and both wrong ones in the trial of D-185 came from a called Function that nobody had read. `function_source` reads any Function of both Snapshots, so the words send Claude there, and make it easy to leave a step out. The names are escaped in the content so that none can end a record, and the Core compares them as the code has them: of 1,234 names in three pull requests 84 have a quote or a backslash. The end of `set_narration` leaves alone what is there, since you may have asked for that.
+
+*The trial (2026-12-30):* Eight fresh Claudes of two models explained four Functions of 5 to 68 steps with these words. Each explanation was taken at the first try. A fresh reader and the reviewer held all 324 texts against the code: eight were wrong or misleading, so the words stay as they are. Four of them are an `ends` that has to do for several reasons behind one way. The notes of MCP-0009 have them, and FU-0209 has what was unclear.
 
 *Way back:* The words are constants in `crates/mcp`, and nothing is stored.

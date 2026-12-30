@@ -50,6 +50,10 @@ fn given_text_that_reads_like_an_instruction_then_it_is_in_the_content_and_nowhe
             if tool == "function_steps" {
                 arguments = json!({"path": path, "name": "a"});
             }
+            if tool == "explain_function" {
+                // Its answer has no text.
+                continue;
+            }
             let answer = claude.ask(tool, &arguments).await;
             let content = answer["repository_content"].as_str().unwrap();
             assert!(content.contains(ORDER), "{tool}");
@@ -494,6 +498,7 @@ fn given_a_good_answer_to_another_tool_then_it_is_no_answer() {
         let step = json!({"number": 1, "title": "t", "package": null, "marker": true,
             "understood": false, "annotations": 0, "narration": null});
         let changed = json!({"pull_request": no_id(), "step": step});
+        let explained = json!({"pull_request": no_id(), "steps": 0, "inputs": 1, "route": 0});
         for (answer, fits) in [
             (answered("pull_request", &summary), vec!["pull_request"]),
             (answered("steps", &steps), vec!["steps"]),
@@ -503,6 +508,7 @@ fn given_a_good_answer_to_another_tool_then_it_is_no_answer() {
                 vec!["function_source"],
             ),
             (answered("function_steps", &inside), vec!["function_steps"]),
+            (answered("explained", &explained), vec!["explain_function"]),
             (
                 answered("changed", &changed),
                 vec!["set_narration", "move_marker"],

@@ -88,6 +88,7 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
         refused("nothing_open"),
         refused("failed"),
         long,
+        json!({"refused": {"reason": "another_name", "words": SECRET, "entry": {"step": 7}}}),
         json!(SECRET),
     ];
 
@@ -114,12 +115,18 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
             }
         });
         let name = "pull_request";
-        let mut calls = vec![json!({"name": name}); 6];
+        let id = json!({"base": "1".repeat(40), "head": "2".repeat(40)});
+        let mut calls = vec![json!({"name": name}); 7];
         calls[1] = json!({"name": name, "arguments": {"part": 2}});
+        let line = json!({"number": 7, "name": SECRET, "line": SECRET, "ends": SECRET,
+            "holds": SECRET, "calls": {"path": SECRET, "name": SECRET}});
+        let explain = json!({"pull_request": id, "path": SECRET, "name": SECRET, "steps": [line],
+            "inputs": [{"number": 1, "name": SECRET, "holds": SECRET}],
+            "route": [{"path": SECRET, "name": SECRET}]});
+        calls[5] = json!({"name": "explain_function", "arguments": explain});
         calls.push(json!({"name": name}));
         calls.push(json!({"name": name, "arguments": {SECRET: SECRET}}));
         calls.push(json!({"name": SECRET, "arguments": {}}));
-        let id = json!({"base": "1".repeat(40), "head": "2".repeat(40)});
         let told = json!({"pull_request": id, "step": 1, "text": SECRET,
             "annotations": [{"side": "head", "path": SECRET, "first": 1, "last": 1,
                 "part": SECRET, "words": SECRET}]});
@@ -155,6 +162,7 @@ fn each_call_is_one_line_with_the_outcome_and_no_text_of_anybody() {
         ("pull_request", "refused NothingOpen", "-"),
         ("pull_request", "refused Failed", shown),
         ("pull_request", "refused NotKept", &cut),
+        ("explain_function", "refused AnotherName", "-"),
         ("pull_request", "no answer InWhatCame", "-"),
         ("pull_request", "not running", "-"),
         ("pull_request", "wrong arguments", "-"),

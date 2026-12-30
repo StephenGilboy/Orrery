@@ -14,6 +14,8 @@ use service::socket::{
     WhatItCalls, WhatItDoes, WithinStep,
 };
 
+use crate::explaining::wrong;
+
 /// Any that a File can have. The path of an Annotation isn't in an answer, so it isn't looked at.
 const SOME_PATH: &str = "file";
 
@@ -45,6 +47,21 @@ pub(crate) fn fits(message: &Message, answer: &Answer) -> bool {
         (Message::SetNarration { .. } | Message::MoveMarker { .. }, Answer::Changed(answer)) => {
             count(&answer.step)
         }
+        (
+            Message::ExplainFunction {
+                pull_request,
+                steps,
+                inputs,
+                route,
+                ..
+            },
+            Answer::Explained(answer),
+        ) => {
+            // All of it is taken or nothing.
+            let sent = (steps.len(), inputs.len(), route.len());
+            *pull_request == answer.pull_request
+                && (answer.steps, answer.inputs, answer.route) == sent
+        }
         _ => false,
     }
 }
@@ -66,8 +83,38 @@ pub(crate) fn can_refuse(message: &Message, refusal: &Refusal) -> bool {
             .annotation
             .is_some_and(|number| (1..=sent).contains(&number)),
         Reason::NoOpenMap => matches!(message, Message::FunctionSteps { function: None }),
-        Reason::StillReading => matches!(message, Message::FunctionSteps { .. }),
-        _ => true,
+        Reason::StillReading => matches!(
+            message,
+            Message::FunctionSteps { .. } | Message::ExplainFunction { .. }
+        ),
+        Reason::NoSteps
+        | Reason::ExplanationEmpty
+        | Reason::TooManySteps
+        | Reason::TooManyInputs
+        | Reason::RouteTooLong
+        | Reason::GivenTwice
+        | Reason::ExplanationWords
+        | Reason::UnknownNumber
+        | Reason::AnotherName
+        | Reason::NothingEnds
+        | Reason::NothingNamed
+        | Reason::CallsNothing
+        | Reason::CallIsKnown
+        | Reason::NamesNoFunction
+        | Reason::RouteThroughItself
+        | Reason::NotNamedBefore
+        | Reason::TooManyExplanations => wrong(message, refusal.reason, refusal.entry).is_some(),
+        Reason::NarrationEmpty | Reason::NarrationTooLong => {
+            matches!(message, Message::SetNarration { .. }) && refusal.entry.is_none()
+        }
+        Reason::UnknownStep => {
+            matches!(
+                message,
+                Message::Step { .. } | Message::SetNarration { .. } | Message::MoveMarker { .. }
+            ) && refusal.entry.is_none()
+        }
+        // None of these is about a part of an explanation.
+        _ => refusal.entry.is_none(),
     }
 }
 
