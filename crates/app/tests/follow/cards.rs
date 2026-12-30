@@ -1,5 +1,7 @@
 //! The cards as they are read, written out.
 
+use core_rules::inside::{Call, Column, Place};
+use core_rules::model::{LineNumber, QualifiedName};
 use service::api::inside::CodeText;
 
 use super::*;
@@ -38,7 +40,7 @@ fn slug_goes_through_13_cards_in_publishing() {
             "Gives `text`",
         ],
         &[
-            "decision `typeof text !== \"string\"`, new",
+            "decision `typeof text !== \"string\"`, new, can end here",
             "Uses `text`, made by `bytesFor`, from `slug`",
             "`yes`: ends the call",
             "`no`: no steps",
@@ -50,14 +52,14 @@ fn slug_goes_through_13_cards_in_publishing() {
             "Gives `next`",
         ],
         &[
-            "decision `!next.ok`, new",
+            "decision `!next.ok`, new, can end here",
             "Uses `next`, made by `publishPageIndex`, from `slug`",
             "`yes`: ends the call, with `generationOf`, `nextRefusedAnswer`",
             "`no`: no steps",
             "[Go into it: 1 step with `slug`]",
         ],
         &[
-            "decision `next.value.status.unchanged`, new",
+            "decision `next.value.status.unchanged`, new, can end here",
             "Uses `next`, made by `publishPageIndex`, from `slug`",
             "`yes`: ends the call, with `pagePublishedAnswer`",
             "`no`: no steps",
@@ -73,7 +75,7 @@ fn slug_goes_through_13_cards_in_publishing() {
             "Gives `stop`",
         ],
         &[
-            "decision `stop !== undefined`, new",
+            "decision `stop !== undefined`, new, can end here",
             "Uses `stop`, made by `gate`, from `slug`",
             "`yes`: ends the call",
             "`no`: no steps",
@@ -86,7 +88,7 @@ fn slug_goes_through_13_cards_in_publishing() {
             "[Go into it: 1 step with `slug`]",
         ],
         &[
-            "decision `typeof done !== \"number\"`, new",
+            "decision `typeof done !== \"number\"`, new, can end here",
             "Uses `done`, made by `signAndSwap`, from `slug`",
             "`yes`: ends the call",
             "`no`: no steps",
@@ -125,7 +127,7 @@ fn gate_has_two_cards_and_the_version_before_says_that_it_lacks_it() {
     is(&written(&Card::of(&walk)), &of_gate);
     walk.goes_on();
     let of_stop = [
-        "decision `stop !== undefined`, new",
+        "decision `stop !== undefined`, new, can end here",
         "Uses `stop`, made by `gate`, from `gate`",
         "`yes`: ends the call",
         "`no`: no steps",
@@ -188,7 +190,7 @@ fn a_question_mark_leaves_the_call_or_a_callback_and_only_sometimes() {
     let cards = all(&mut opened.walk("a", Side::Head));
     is(
         &cards[0],
-        &["step `load`, new", "Uses `a`, goes in", "can end the call"],
+        &["step `load`, new, can end here", "Uses `a`, goes in"],
     );
     let in_callback = [
         "step `map`, new",
@@ -197,15 +199,14 @@ fn a_question_mark_leaves_the_call_or_a_callback_and_only_sometimes() {
     ];
     is(&cards[1], &in_callback);
     let checked = [
-        "decision `check(a)?`, new",
+        "decision `check(a)?`, new, can end here",
         "Uses `a`, goes in",
-        "can end the call",
         "`yes`: ends the call",
         "`no`: no steps",
     ];
     is(&cards[2], &checked);
     let inside = [
-        "decision `a.b`, new",
+        "decision `a.b`, new, can end inside",
         "Uses `a`, goes in",
         "`Some(x)`: can end inside, with `load`",
         "`None`: `other`",
@@ -232,7 +233,7 @@ fn beside_the_way_a_decision_speaks_of_its_steps() {
     let mut walk = opened.walk("a", Side::Head);
     walk.is_clicked(&at(&[2]));
     let decision = [
-        "decision `gone`, new",
+        "decision `gone`, new, can end here",
         "no step in it uses `a`",
         "`yes`: ends the call",
         "`no`: no steps",
@@ -264,7 +265,7 @@ fn a_way_says_what_it_leaves_and_never_that_it_goes_on() {
   = 9
 ";
     let expected = [
-        "decision `a`, new",
+        "decision `a`, new, can end here",
         "Uses `a`, goes in",
         "`1`: ends the call",
         "`2`: ends this callback",
@@ -514,4 +515,84 @@ fn a_name_can_not_pass_for_words_of_orrery() {
     walk.goes_on();
     let long = format!("{}…", "x".repeat(199));
     assert_eq!(Card::of(&walk).rows[0].pieces[0], Piece::Code(long));
+}
+
+/// The table of D-203, in the version that is shown.
+#[test]
+fn a_cube_says_where_the_code_is_that_it_calls() {
+    let answer = |called: Option<Called>, count: usize| {
+        let mut parts = function("a", "1 cube(x) f <- a\n");
+        parts.steps[0].calls = (0..count).map(call).collect();
+        parts.steps[0].called = called;
+        parts
+    };
+    let in_file = |name: &str| Some(Called::InFile(QualifiedName::new(name).unwrap()));
+    let long = "a".repeat(300);
+    let cut = format!("Calls `{}…`, in this file", "a".repeat(199));
+    let not_known = "Calls Orrery doesn't know where its code is.";
+    let imported = "Calls imported. Orrery doesn't know where it leads.";
+    let table = [
+        (
+            in_file("Store::load"),
+            1,
+            Some("Calls `Store::load`, in this file"),
+        ),
+        (in_file(&long), 1, Some(cut.as_str())),
+        (Some(Called::InFunction), 1, Some("Calls in this function")),
+        (Some(Called::Imported), 1, Some(imported)),
+        (Some(Called::NotKnown), 1, Some(not_known)),
+        (
+            Some(Called::NotKnown),
+            3,
+            Some("Calls 3 calls. Orrery doesn't know where their code is."),
+        ),
+        (
+            Some(Called::NotKnown),
+            1_200,
+            Some("Calls 1,200 calls. Orrery doesn't know where their code is."),
+        ),
+        // Nothing is known of what it calls, or it calls nothing.
+        (None, 2, None),
+        (None, 0, None),
+    ];
+    for (called, count, words) in &table {
+        for (other, other_count, other_words) in &table {
+            let base = answer(called.clone(), *count);
+            let opened = Opened::both(base, answer(other.clone(), *other_count));
+            for (side, words) in [(Side::Base, words), (Side::Head, other_words)] {
+                let walk = opened.walk("a", side);
+                let card = Card::of(&walk);
+                let says = written(&card).split_off(1);
+                let uses = ["Uses `a`, goes in"].into_iter();
+                let end = ["Gives `x`", "No step after this uses `a` by name."];
+                let expected: Vec<_> = uses.chain(*words).chain(end).collect();
+                assert_eq!(says, expected);
+                if let Some(words) = words {
+                    let (label, words) = words.split_once(' ').unwrap();
+                    let heard = format!("{label}: {}", words.replace('`', ""));
+                    assert!(card.told().contains(&heard), "{}", card.told());
+                }
+            }
+        }
+    }
+    // Beside the way of the value it says so too.
+    let mut parts = function("a, b", "1 cube f <- a\n2 cube g <- b\n");
+    parts.steps[1].calls = vec![call(1)];
+    parts.steps[1].called = Some(Called::Imported);
+    let opened = Opened::new(parts);
+    let mut walk = opened.walk("a", Side::Head);
+    walk.is_clicked(&at(&[2]));
+    let beside = ["step `g`, new", "doesn't use `a`", imported];
+    is(&written(&Card::of(&walk)), &beside);
+}
+
+fn call(at: usize) -> Call {
+    Call {
+        place: Place {
+            line: LineNumber::new(1).unwrap(),
+            column: Column::new(at as u32),
+        },
+        name: text("get"),
+        text: text("get()"),
+    }
 }

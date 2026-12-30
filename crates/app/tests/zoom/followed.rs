@@ -19,7 +19,7 @@ use super::*;
 
 const FAINT: f32 = 0.22;
 
-fn following(faint: &[&[u32]]) -> Option<Following> {
+pub fn following(faint: &[&[u32]]) -> Option<Following> {
     Some(Following {
         function: id(&claims()),
         faint: faint.iter().map(|step| path(step)).collect(),
@@ -54,7 +54,7 @@ fn chain() -> OpenedFunction {
     ]))
 }
 
-fn is_part_of(faint: Color32, whole: Color32) -> bool {
+pub fn is_part_of(faint: Color32, whole: Color32) -> bool {
     let near = |a: u8, b: u8| (f32::from(a) - f32::from(b) * FAINT).abs() <= 2.0;
     (0..4).all(|at| near(faint.to_array()[at], whole.to_array()[at]))
 }

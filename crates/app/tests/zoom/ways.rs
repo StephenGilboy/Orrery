@@ -23,7 +23,7 @@ use super::*;
 
 const CALL: Option<Leaves> = Some(Leaves::Call);
 
-fn way(answer: &str, leaves: Option<Leaves>, steps: Vec<InnerStep>) -> Way {
+pub fn way(answer: &str, leaves: Option<Leaves>, steps: Vec<InnerStep>) -> Way {
     Way {
         answer: text(answer),
         leaves,
@@ -493,7 +493,51 @@ fn a_band_is_paler_beside_a_step_that_opens() {
             .iter()
             .filter(|shape| matches!(shape, Shape::Path(path) if path.fill == ground));
         assert_eq!(grounds.count(), 2, "{size}");
+        // Its words stay in the part of it that is seen, and are as pale.
+        let answer = rows(&shapes).into_iter().find(|row| row.text == "yes");
+        let answer = answer.unwrap();
+        assert_eq!(answer.alpha, (255.0 * there).round() as u8, "{size}");
     }
+}
+
+/// The band goes out of the pane at each side, and its words stay in what is left of it.
+#[test]
+fn the_words_of_a_cut_band_stand_in_the_part_that_you_see() {
+    let ways = vec![
+        way("yes", CALL, vec![cube("does1")]),
+        way("no", None, vec![cube("does2")]),
+    ];
+    let opened = same(with_ways(vec![], ways));
+    let mut cut = 0;
+    for x in [50.0, 40.0, 30.0, 20.0] {
+        for y in [30.0, 20.0, 10.0] {
+            let camera = Camera {
+                x,
+                y,
+                size: 2.0,
+                ..in_step(&[2])
+            };
+            let mut zoom = at(camera, &opened, Side::Head);
+            let drawn = shapes(&mut zoom, PANE);
+            let pane = Rect::from_min_size(Pos2::ZERO, PANE);
+            let white = Color32::from_rgba_unmultiplied_const(0xFF, 0xFF, 0xFF, 0x18);
+            let grounds = drawn.iter().filter_map(|shape| match shape {
+                Shape::Path(path) if path.fill == white => Some(Rect::from_points(&path.points)),
+                _ => None,
+            });
+            let grounds: Vec<_> = grounds.collect();
+            for row in rows(&drawn) {
+                if !["yes", "no"].contains(&row.text.as_str()) {
+                    continue;
+                }
+                let seen = grounds.iter().map(|it| it.intersect(pane));
+                let mut of_row = seen.filter(|it| it.contains_rect(row.at));
+                assert!(of_row.next().is_some(), "{x} {y} {grounds:?} {}", row.at);
+                cut += usize::from(grounds.iter().any(|it| !pane.contains_rect(*it)));
+            }
+        }
+    }
+    assert!(cut > 3, "{cut}");
 }
 
 // What is said.
@@ -869,4 +913,37 @@ fn an_answer_has_less_and_less_said_where_there_is_less_room() {
         let of_first: Vec<_> = of_first.collect();
         assert_eq!(of_first.join("|"), expected, "{count} {width}");
     }
+}
+
+/// A decision that begins to open has no words on its bands yet. A name behind it that may stand
+/// over it, since it has nothing to do with the followed value, keeps all of its rows.
+#[test]
+fn words_of_a_band_that_are_not_there_yet_take_no_room() {
+    let long = "a name that goes on and on over all of its rows, and then still further than \
+                anybody would ever want to read in one go on a map, because it was written by a \
+                machine that had no reason at all to stop";
+    let behind = InnerStep {
+        bound_to: Some(text("something")),
+        may_leave: CALL,
+        ..cube(long)
+    };
+    let ways = vec![
+        way("Answer0", None, vec![]),
+        way("Answer1", None, vec![cube("z")]),
+    ];
+    let outer = vec![
+        way("way0", None, vec![behind]),
+        way("way1", None, vec![deciding(vec![], ways)]),
+        way("way2", None, vec![cube("last")]),
+    ];
+    let camera = Camera {
+        x: 24.0,
+        y: 12.0,
+        size: 2.3,
+        ..in_step(&[2])
+    };
+    let mut zoom = at(camera, &same(with_ways(vec![], outer)), Side::Head);
+    zoom.follow(super::followed::following(&[&[2, 2]]));
+    let rows = rows(&shapes(&mut zoom, PANE));
+    assert!(rows.iter().any(|row| row.text == "something"));
 }

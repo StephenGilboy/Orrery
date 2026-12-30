@@ -23,6 +23,8 @@ mod in_and_out;
 mod inside;
 #[path = "../../core/tests/insides/mod.rs"]
 mod insides;
+#[path = "zoom/key.rs"]
+mod key;
 #[path = "zoom/moved.rs"]
 mod moved;
 #[path = "zoom/named_parts.rs"]

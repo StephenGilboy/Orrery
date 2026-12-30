@@ -83,6 +83,34 @@ impl CallTo {
     }
 }
 
+/// What the colour of a cube or the sign on a step stands for. The key below the map has them (D-203).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sign {
+    CallsThisFile,
+    CallsElsewhere,
+    CanEnd(CanEnd),
+}
+
+impl Sign {
+    /// In the order of the key.
+    const ALL: [Self; 4] = [
+        Self::CallsThisFile,
+        Self::CallsElsewhere,
+        Self::CanEnd(CanEnd::Here),
+        Self::CanEnd(CanEnd::Inside),
+    ];
+
+    /// Whether this part has it in the Commit on this side.
+    fn is_on(self, part: &Part, side: Side) -> bool {
+        let is_elsewhere = || part.calls(side).map(CallTo::is_elsewhere);
+        match self {
+            Self::CallsThisFile => is_elsewhere() == Some(false),
+            Self::CallsElsewhere => is_elsewhere() == Some(true),
+            Self::CanEnd(end) => part.ends(side) == Some(end),
+        }
+    }
+}
+
 /// How many lines a part has in one Commit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Lines {
@@ -312,6 +340,8 @@ pub(super) struct Inside {
     pub(super) hides_a_changed_input: bool,
     /// Whether the Function changed and nothing that is drawn says so.
     pub(super) hides_a_change: bool,
+    /// The signs that its steps have in the base and in the head, however deep they are.
+    signs: [Vec<Sign>; 2],
     /// The Commit that couldn't be taken apart, if the other could, and why.
     missing: Option<(Side, NotOpened)>,
     /// What it was read from.
@@ -340,12 +370,18 @@ impl ReadInside {
     /// Reads what came of opening this Function.
     pub fn of(function: BlockId, opened: Arc<OpenedFunction>) -> Self {
         let steps = match &*opened {
-            OpenedFunction::Whole(inside) => Steps::Known(Inside::of(&function, inside, None)),
+            OpenedFunction::Whole(inside) => {
+                Steps::Known(Box::new(Inside::of(&function, inside, None)))
+            }
             OpenedFunction::InPart {
                 inside,
                 missing,
                 reason,
-            } => Steps::Known(Inside::of(&function, inside, Some((*missing, *reason)))),
+            } => Steps::Known(Box::new(Inside::of(
+                &function,
+                inside,
+                Some((*missing, *reason)),
+            ))),
             OpenedFunction::Refused(reasons) => Steps::Refused(reasons.clone()),
         };
         Self {
@@ -631,6 +667,16 @@ impl Inside {
             };
             floor.with_counted_lines(from_hidden)
         };
+        let signs = {
+            let floors = || reading.steps.values().chain([&own]);
+            [Side::Base, Side::Head].map(|side| {
+                let is_there = |sign: &Sign| {
+                    let mut parts = floors().flat_map(|floor| &floor.parts);
+                    parts.any(|part| sign.is_on(part, side))
+                };
+                Sign::ALL.into_iter().filter(is_there).collect()
+            })
+        };
         let steps = reading.steps.into_iter();
         Self {
             function: finished(own, &from_hidden),
@@ -641,9 +687,15 @@ impl Inside {
             // The World knows more of it.
             hides_a_change: false,
             hides_a_changed_input: missing.is_none() && placed.hides_a_changed_input(list),
+            signs,
             missing,
             opened: None,
         }
+    }
+
+    /// What the key below the map says of this Commit.
+    pub(super) fn signs(&self, side: Side) -> &[Sign] {
+        on(&self.signs, side)
     }
 
     /// Whether this Commit can't be shown while the other can.
@@ -772,7 +824,7 @@ fn both<T, U>(it: &Compared<T>, read: impl Fn(&T) -> U) -> [Option<U>; 2] {
 pub(super) enum Steps {
     /// They were asked for.
     Awaited,
-    Known(Inside),
+    Known(Box<Inside>),
     /// Why there are none, for each Commit that has the Function.
     Refused(Sides<NotOpened>),
     /// Why they can't be read this time.

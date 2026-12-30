@@ -2,13 +2,15 @@
 //! them.
 
 use service::api::StepNumber;
-use service::api::inside::{Change, Inside as Opened, Leaves, NotOpened, OpenFunctionError, Sides};
+use service::api::inside::{
+    CanEnd, Change, Inside as Opened, Leaves, NotOpened, OpenFunctionError, Sides,
+};
 use service::api::queries::Side;
 use service::map::FunctionEdit;
 use service::world::{Changed, GroupKind, Kind, LeftOut, Presence};
 
 use super::names::LETTERS;
-use super::parts::{Band, BandOf, CallTo, Floor, Inside, Kind as KindOfPart, Part, Steps};
+use super::parts::{Band, BandOf, CallTo, Floor, Inside, Kind as KindOfPart, Part, Sign, Steps};
 use super::pins::{Look, Pins};
 use super::things::Stands;
 use crate::look::words::{after_a_name, can_end, function};
@@ -113,6 +115,16 @@ pub(super) fn call_to(call: CallTo) -> &'static str {
     }
 }
 
+/// What a colour or a sign stands for, in the key below the map (D-203).
+pub(super) fn sign(of: Sign) -> &'static str {
+    match of {
+        Sign::CallsThisFile => "calls code in this file",
+        Sign::CallsElsewhere => "calls other code, or Orrery doesn't know where",
+        Sign::CanEnd(CanEnd::Here) => "the call can end here",
+        Sign::CanEnd(CanEnd::Inside) => "it can end inside",
+    }
+}
+
 /// What else there is to say of a band.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Also {
@@ -173,11 +185,8 @@ pub(super) fn band(band: &Band, side: Side) -> (String, Option<Also>) {
             (start(&answer.shown()), more)
         }
         BandOf::More { ways, is_changed } => {
-            let more = match ways {
-                1 => "something in it changed",
-                _ => "something in them changed",
-            };
-            let more = changed(more.to_owned()).filter(|_| *is_changed);
+            // It stands for two at least.
+            let more = changed("something in them changed".to_owned()).filter(|_| *is_changed);
             (format!("{} more", count(*ways)), more)
         }
     }
@@ -189,7 +198,6 @@ pub(super) fn told_band(it: &Band, side: Side) -> String {
     let (name, change) = match &it.of {
         BandOf::Asked => (format!("{name}, before it decides"), Change::Same),
         BandOf::Way { change, .. } => (format!("way {name}"), *change),
-        BandOf::More { ways: 1, .. } => (format!("{name} way"), Change::Same),
         BandOf::More { .. } => (format!("{name} ways"), Change::Same),
     };
     let mut parts = vec![name];
