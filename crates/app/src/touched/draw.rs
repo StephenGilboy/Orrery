@@ -355,9 +355,8 @@ fn say_thing(ui: &Ui, fonts: &mut Fonts, thing: &Thing, width: f32, has_button: 
         && wide(job) < LEAST_OF_OTHER
     {
         other = None;
-        if from.is_some() {
-            happened = Some(ours(words::MOVED));
-        }
+        let short = thing.happened.as_ref().filter(|it| it.from.is_some());
+        happened = short.map(|it| ours(it.short)).or(happened);
     }
     if wide(&name) + of_word(&happened) > room {
         is_cut = true;

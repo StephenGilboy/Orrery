@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use app::look;
 use app::panels::{Ask, AskedLines, CommandNumber, DiffAsk, Panes};
+use core_rules::model::{FunctionId, QualifiedName};
 use core_rules::walk::{Command, WalkError};
 use egui::accesskit::{Live, Role, Toggled};
 use egui::{Key, Modifiers, Rect, Stroke, Theme, UiBuilder, pos2};
@@ -30,6 +31,7 @@ use service::api::commands::CommandError;
 use service::api::queries::{ReadError, StepDiff};
 use service::api::{DiffGaps, PullRequestId, PullRequestState, StateError};
 use service::map::BlockId;
+use service::open::{CameFrom, OriginKind};
 
 use answers::{CALLS, CALLS_TOLD, Made, Making, pull_request_565, without_lines};
 use changes::{after, step, wanted};

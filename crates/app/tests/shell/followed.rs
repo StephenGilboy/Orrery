@@ -577,7 +577,18 @@ fn there_moved(is_compared: bool) -> Window {
     };
     let of = state.id().clone();
     let mut window = with(&state);
-    window.serve_diff();
+    window.serve_diff_of(&making);
+    // The list and the diff say it as the map does.
+    let rows = window.touched_rows();
+    let its = rows.iter().find(|row| row.starts_with("function is_alone"));
+    assert_eq!(
+        its.unwrap(),
+        "function is_alone, moved from was_there, +3 −0, in this step"
+    );
+    assert!(window.has(
+        Role::Button,
+        "function is_alone, new function, moved from was_there, +3 −0"
+    ));
     window.open_map("is_alone");
     window.asked();
     let steps = if is_compared {
@@ -602,7 +613,7 @@ fn there_moved(is_compared: bool) -> Window {
 fn of_a_function_that_moved_before_has_the_one_it_came_from() {
     let mut window = there_moved(true);
     assert_eq!(window.here(), "is_alone");
-    assert!(window.tells_part("moved from was_there"));
+    assert!(window.tells_part("function is_alone, moved from was_there"));
     window.walks(FOLLOW);
     window.walks("Next");
     assert!(window.draws("Head line 5"));
@@ -619,7 +630,7 @@ fn of_a_function_that_moved_before_has_the_one_it_came_from() {
 #[test]
 fn of_one_that_could_not_be_compared_before_shows_neither_steps_nor_code() {
     let mut window = there_moved(false);
-    assert!(window.tells_part("moved from was_there"));
+    assert!(window.tells_part("function is_alone, moved from was_there"));
     for is_followed in [false, true] {
         if is_followed {
             window.walks(FOLLOW);

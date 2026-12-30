@@ -3,13 +3,22 @@
 use std::collections::BTreeSet;
 
 use app::look::pictures::Picture;
-use app::touched::{Key, Opened, Row, Rows, Thing, others, rows, way_to};
+use app::touched::{Key, Opened, Row, Rows, Thing, others, way_to};
 use core_rules::model::{Kind, PackageRoot, QualifiedName};
 use core_rules::touched::Touched;
 use proptest::prelude::*;
 use service::map::BlockId;
+use service::open::{OriginKind, Origins};
+use service::steps::StepNumber;
 
-use super::made::{EVERY_KIND, PULL_REQUEST_538, path, step, touched};
+use super::made::{EVERY_KIND, PULL_REQUEST_538, from, path, step, touched};
+
+const DESIGN: &str = include_str!("../../../../development/design/pull-request-view.md");
+
+/// The rows of what has no Function that came from another one.
+fn rows(touched: &Touched, current: StepNumber, opened: &Opened) -> Rows {
+    app::touched::rows(touched, &Origins::default(), current, opened)
+}
 
 /// A row as text: two blanks for each step in, `v` if it is open and `>` if it is closed, `*` if
 /// something in it changed, then its words. One of the current Step has `|` before it.
@@ -231,6 +240,28 @@ mod what_stands_there {
             told_at_first(&touched(EVERY_KIND), 1)[2],
             "package core, core-rules, changed, 3 files, +7 −10, in steps 2 and 4"
         );
+    }
+
+    /// Nothing else of the list is another.
+    #[test]
+    fn a_new_function_has_where_it_came_from() {
+        let touched = touched(EVERY_KIND);
+        let without = at_first(&touched, 2);
+        for (kind, words) in [
+            (OriginKind::Moved, "moved from was_there"),
+            (
+                OriginKind::Copied,
+                "new, most of its code is from was_there",
+            ),
+        ] {
+            let origins = from("crates/core/src/a.rs", "first", "was_there", kind);
+            let its = app::touched::rows(&touched, &origins, step(2), &Opened::default());
+            let mut expected = told(&touched, &without);
+            assert_eq!(expected[3], "function first, new, +4 −0, in this step");
+            expected[3] = format!("function first, {words}, +4 −0, in this step");
+            assert_eq!(told(&touched, &its), expected);
+            assert!(DESIGN.contains(&format!("`{}`", words.replace("was_there", "publishPage"))));
+        }
     }
 
     /// From its second Step, with all that the first has of it open.
@@ -977,6 +1008,20 @@ mod security {
             assert_eq!(told[2], format!("Not touched: {heard}"));
             let shown = &all_at_first(&touched, 1)[2];
             assert_eq!(*shown, format!("Not touched: {name}"));
+        }
+    }
+
+    #[test]
+    fn an_old_name_with_marks_or_10_001_letters_is_heard_as_any_name_is() {
+        let touched = touched(EVERY_KIND);
+        for (old, heard) in [
+            ("a\u{202E}b, new", "a[U+202E]b[U+002C] new".to_owned()),
+            (&"x".repeat(10_001), format!("{}…", "x".repeat(10_000))),
+        ] {
+            let origins = from("crates/core/src/a.rs", "first", old, OriginKind::Moved);
+            let its = app::touched::rows(&touched, &origins, step(2), &Opened::default());
+            let words = format!("function first, moved from {heard}, +4 −0, in this step");
+            assert_eq!(told(&touched, &its)[3], words);
         }
     }
 

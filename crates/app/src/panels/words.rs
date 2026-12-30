@@ -1,12 +1,14 @@
 //! What the panes say in words. The design page, `development/design/pull-request-view.md`, has
 //! the list.
 
+use std::borrow::Cow;
+
 use service::api::commands::CommandError;
 use service::api::queries::Side;
 use service::api::{
     ChangeInFile, ChangedPart, DiffGaps, FileStatus, LineCount, Lines, NoHunks, RepoPath,
 };
-use service::open::Summary;
+use service::open::{CameFrom, OriginKind, Origins, Summary};
 use service::steps::StepNumber;
 
 use crate::look::pictures::Picture;
@@ -130,6 +132,27 @@ pub(super) fn change(changes: &[ChangeInFile], change: usize) -> (&str, &'static
         Some(ChangedPart::Outside { .. }) => ("", happened::REST),
         None => ("", ""),
     }
+}
+
+/// The same with where a new Function came from, if it came from another one (D-183).
+pub(super) fn change_from<'a>(
+    changes: &'a [ChangeInFile],
+    at: usize,
+    origins: &Origins,
+) -> (&'a str, Cow<'static, str>) {
+    let (name, words) = change(changes, at);
+    let from = changes.get(at).and_then(|change| origins.of(&change.id));
+    let Some(CameFrom { function, kind }) = from else {
+        return (name, words.into());
+    };
+    let its = happened::from(*kind);
+    let old = function.name.as_str();
+    let words = match kind {
+        OriginKind::Moved => format!("{words}, {its} {old}"),
+        // As a sentence of its own.
+        OriginKind::Copied => format!("{words}. {} {old}", happened::as_a_sentence(its)),
+    };
+    (name, words.into())
 }
 
 /// What a change or a File is called away from its own row (D-112), and what it looks like.

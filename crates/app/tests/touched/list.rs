@@ -13,8 +13,9 @@ use egui_kittest::wgpu::{WgpuTestRenderer, create_render_state, default_wgpu_set
 use egui_kittest::{Harness, HarnessBuilder, Node};
 use image::RgbaImage;
 use service::map::BlockId;
+use service::open::OriginKind;
 
-use super::made::{EVERY_KIND, PULL_REQUEST_538, path, step, touched};
+use super::made::{EVERY_KIND, PULL_REQUEST_538, from, path, step, touched};
 
 /// The room of the map in a window of 1440 by 900, below the title of the list.
 const PANE: Vec2 = vec2(580.0, 800.0);
@@ -446,6 +447,32 @@ mod by_pointer {
                 drawn.iter().any(|(text, _)| text.contains('\n'))
             );
         }
+    }
+}
+
+/// The marks in it are in the letters of the Repository, and the row isn't higher.
+#[test]
+fn an_old_name_that_was_cut_is_there_whole_at_the_pointer() {
+    let mut window = window_of(EVERY_KIND, 2, vec2(300.0, 400.0));
+    let row = window.row("function first").rect();
+    for kind in [OriginKind::Moved, OriginKind::Copied] {
+        let old = format!("a\u{202E}b{}", "_c".repeat(30));
+        let origins = from("crates/core/src/a.rs", "first", &old, kind);
+        window
+            .harness
+            .state_mut()
+            .list
+            .name_origins(Arc::new(origins));
+        window.harness.hover_at(row.center());
+        window.harness.run_steps(60);
+        assert_eq!(window.row("function first").rect(), row);
+        let words = match kind {
+            OriginKind::Moved => "moved from",
+            OriginKind::Copied => "new, most of its code is from",
+        };
+        let whole = format!("first\n{words} a[U+202E]b{}", "_c".repeat(30));
+        let drawn = window.drawn();
+        assert!(drawn.iter().any(|(text, _)| *text == whole), "{drawn:?}");
     }
 }
 
@@ -2116,6 +2143,56 @@ mod how_it_looks {
             before = count;
         }
         assert_eq!(before, 1);
+    }
+
+    /// The old name goes before our words and our words before the new name, and then they are the
+    /// short ones: `new` for a copy, since the old one is where it was.
+    #[test]
+    fn where_a_function_came_from_gives_way_in_a_narrow_pane() {
+        for (kind, words, short) in [
+            (OriginKind::Moved, "moved from", "moved"),
+            (OriginKind::Copied, "new, most of its code is from", "new"),
+        ] {
+            let row = |width: f32| {
+                let mut window = window_of(EVERY_KIND, 2, vec2(width, 400.0));
+                let old = "a_rather_long_old_name";
+                let origins = from("crates/core/src/a.rs", "first", old, kind);
+                let list = &mut window.harness.state_mut().list;
+                list.name_origins(Arc::new(origins));
+                window.harness.run();
+                let its = in_row(&window, "function first");
+                let its = its.into_iter().map(|(text, _)| text);
+                let is_ours = |text: &String| !["Open its map", "Map"].contains(&&**text);
+                its.filter(is_ours).collect::<Vec<_>>()
+            };
+            let whole = "a_rather_long_old_name";
+            let mut seen = vec![];
+            for width in (28_u8..=80).rev() {
+                let its = row(f32::from(width) * 10.0);
+                let is_cut = its.len() == 4 && its[2] != whole;
+                match its.len() {
+                    4 => assert_eq!(its[1], words),
+                    3 => assert_eq!(its[1], short),
+                    _ => assert_eq!(its, ["first", "+4 −0"]),
+                }
+                if is_cut {
+                    assert!(
+                        its[2].starts_with('…') && its[2].ends_with("ame"),
+                        "{its:?}"
+                    );
+                }
+                let its = match (its.len(), is_cut) {
+                    (4, false) => "whole",
+                    (4, true) => "cut",
+                    (3, _) => "short",
+                    _ => "none",
+                };
+                seen.push(its);
+            }
+            seen.dedup();
+            assert_eq!(seen, ["whole", "cut", "short", "none"]);
+            assert_eq!(row(800.0), ["first", words, whole, "+4 −0"]);
+        }
     }
 
     /// What is drawn in this row, from the left.

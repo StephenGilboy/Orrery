@@ -15,7 +15,7 @@ use service::api::queries::{FileDiff, ReadError};
 use service::api::{ChangedPart, Command, Extent, FunctionChange, RepoPath, Service, StepNumber};
 use service::fixtures::PullRequestFixture;
 use service::folder::DataFolder;
-use service::touched::{BlockId, Kind, Touched, TouchedPackage};
+use service::touched::{BlockId, Kind, Presence, Touched, TouchedPackage};
 
 /// A folder of the test's own, removed with it.
 struct Folder(PathBuf);
@@ -283,6 +283,62 @@ mod ways {
         }
         assert_eq!(answer.file(&path("old.rs")), None);
         assert!(answer.file(&path("to.rs")).is_some());
+    }
+
+    /// A deleted File has its row and those of its Functions, also in a Package that went, and so has
+    /// a File in a Package that came.
+    #[test]
+    fn what_was_deleted_and_a_package_that_came_or_went_have_their_rows() {
+        let manifest = |name: &str| {
+            // Lines of its own, or git would take the one that came for the one that went.
+            let own = format!("# About {name}.\n").repeat(9);
+            let text = format!("[package]\nname = \"{name}\"\n{own}");
+            FixtureFile::file(&format!("crates/{name}/Cargo.toml"), text)
+        };
+        let code = |path: &str, name: &str| {
+            FixtureFile::file(path, format!("fn {name}() {{\n    {name}();\n}}\n"))
+        };
+        let workspace = "[workspace]\nmembers = [\"crates/*\"]\n";
+        let root = || FixtureFile::file("Cargo.toml", workspace);
+        let stays = || {
+            [
+                root(),
+                manifest("stays"),
+                code("crates/stays/src/lib.rs", "kept"),
+            ]
+        };
+        let [mut base, mut head] = [Vec::from(stays()), Vec::from(stays())];
+        base.push(code("crates/stays/src/gone.rs", "gone"));
+        base.extend([manifest("went"), code("crates/went/src/lib.rs", "left")]);
+        head.extend([manifest("came"), code("crates/came/src/lib.rs", "new")]);
+        let (_repository, _folder, service) = opened(&base, &head);
+        // The two manifests have no Functions.
+        assert_eq!(agree(&service), (5, 3, 0));
+
+        let answer = service.touched().unwrap();
+        for (file, name, package) in [
+            (
+                "crates/stays/src/gone.rs",
+                "gone",
+                ("stays", Presence::InBoth),
+            ),
+            (
+                "crates/went/src/lib.rs",
+                "left",
+                ("went", Presence::OnlyBase),
+            ),
+            (
+                "crates/came/src/lib.rs",
+                "new",
+                ("came", Presence::OnlyHead),
+            ),
+        ] {
+            let function = id(&format!("function:{file}//{name}"));
+            let (found, _) = answer.function(&function).unwrap();
+            assert_eq!(found.file.path, path(file));
+            let name = &found.package.name.folder;
+            assert_eq!((name.as_str(), found.package.presence), package, "{file}");
+        }
     }
 
     /// The Kind of the File decides, not whether the Function is a test.

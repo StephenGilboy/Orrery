@@ -11,6 +11,7 @@ use std::sync::Arc;
 use service::api::queries::{FileDiff, FileLines, StepDiff};
 use service::api::{ChangeInFile, ChangedPart, DiffLine, LineCount, LineRun, NoHunks};
 use service::map::BlockId;
+use service::open::Origins;
 
 use super::{choice, words};
 use crate::look::words as happened;
@@ -109,6 +110,8 @@ pub(super) struct Shown<'a> {
     /// Whether the diff has its lines by change, so that they stand right under each. Otherwise
     /// those of a File stand once below all its changes.
     pub is_by_change: bool,
+    /// Where the new Functions came from, if there is one that came from another.
+    pub origins: Option<&'a Arc<Origins>>,
 }
 
 /// All rows of a Step.
@@ -127,6 +130,8 @@ pub(super) struct Rows {
     is_folded: Vec<bool>,
     /// How many of the items are notes.
     notes: usize,
+    /// Where the new Functions came from.
+    origins: Arc<Origins>,
 }
 
 impl Rows {
@@ -148,6 +153,7 @@ impl Rows {
             is_by_change: shown.is_by_change,
             is_folded: Vec::new(),
             notes: 0,
+            origins: shown.origins.cloned().unwrap_or_default(),
         };
         let mut sizes = Sizes::new(measure);
         let mut left = Some(letters);
@@ -163,7 +169,7 @@ impl Rows {
             rows.push(diff, Item::Path(file), widths, &mut sizes);
             let happened = happened::file(&its.status);
             let paths = its.path.as_str().len() + happened.as_ref().map_or(0, String::len);
-            let names = (0..its.changes.len()).map(|change| words::change(&its.changes, change));
+            let names = (0..its.changes.len()).map(|change| rows.change(its, change));
             // Without a name the words are short, and counted with the line.
             let names = names.map(|(name, words)| match name {
                 "" => LINE,
@@ -303,11 +309,11 @@ impl Rows {
     fn push(&mut self, diff: &StepDiff, item: Item, widths: Widths, sizes: &mut Sizes<'_>) {
         self.items.push((self.starts.len(), item));
         if let Item::Change { file, change } = item {
-            let changes = diff.files.get(file).map_or(&[][..], |file| &file.changes);
-            let (name, words) = words::change(changes, change);
+            let its = diff.files.get(file).map(|file| self.change(file, change));
+            let (name, words) = its.unwrap_or_default();
             if !name.is_empty() {
                 sizes.wrap(name, 0, widths.name, &mut self.starts);
-                sizes.wrap(words, name.len(), widths.words, &mut self.starts);
+                sizes.wrap(&words, name.len(), widths.words, &mut self.starts);
                 return;
             }
         }
@@ -494,6 +500,15 @@ impl Rows {
         })
     }
 
+    /// The name of a change of this File, if it has one, and what is said of it.
+    pub(super) fn change<'a>(
+        &self,
+        file: &'a FileDiff,
+        change: usize,
+    ) -> (&'a str, Cow<'static, str>) {
+        words::change_from(&file.changes, change, &self.origins)
+    }
+
     /// What an item says, before any character of it is replaced.
     pub(super) fn text<'a>(&self, diff: &'a StepDiff, item: Item) -> Cow<'a, str> {
         match item {
@@ -519,7 +534,7 @@ impl Rows {
                 let Some(file) = diff.files.get(file) else {
                     return "".into();
                 };
-                let (name, words) = words::change(&file.changes, change);
+                let (name, words) = self.change(file, change);
                 format!("{name}{words}").into()
             }
             Item::Missing { added, removed, .. } => words::missing(added, removed).into(),

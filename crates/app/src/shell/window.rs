@@ -55,6 +55,8 @@ impl Window {
         let mut map = Zoom::new(state.opened.world.clone(), "");
         map.go_to(state.walkthrough.marker());
         map.name_origins(state.opened.origins.clone());
+        let mut list = List::new(state.opened.touched.clone(), state.walkthrough.marker());
+        list.name_origins(state.opened.origins.clone());
         Self {
             id: summary.id.clone(),
             warnings: warnings::sorted(&state.opened.warnings),
@@ -62,7 +64,7 @@ impl Window {
                 number: number.map(|number| format!("PR #{number}")),
                 commits: words::commits(&summary.id),
             },
-            list: List::new(state.opened.touched.clone(), state.walkthrough.marker()),
+            list,
             map,
             around: Around::default(),
             on_map: None,

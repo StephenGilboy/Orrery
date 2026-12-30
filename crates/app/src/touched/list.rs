@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use egui::accesskit::{Action, Role};
 use egui::{Id, Key as Pressable, Rect, Response, Sense, Tooltip, Ui, UiBuilder, WidgetInfo};
+use service::open::Origins;
 use service::steps::StepNumber;
 use service::touched::{BlockId, Touched};
 
@@ -42,6 +43,8 @@ pub struct Pressed {
 /// The list of what one Pull request touched.
 pub struct List {
     touched: Arc<Touched>,
+    /// Where the new Functions came from.
+    origins: Arc<Origins>,
     step: StepNumber,
     opened: Opened,
     /// What there is now with that open.
@@ -84,8 +87,9 @@ impl List {
     pub fn new(touched: Arc<Touched>, step: StepNumber) -> Self {
         let opened = Opened::default();
         Self {
-            rows: rows(&touched, step, &opened),
+            rows: rows(&touched, &Origins::default(), step, &opened),
             touched,
+            origins: Arc::default(),
             step,
             opened,
             selected: None,
@@ -103,6 +107,12 @@ impl List {
             fitted: None,
             are_new: true,
         }
+    }
+
+    /// Says of the new Functions from where they came, if they came from another one (D-183).
+    pub fn name_origins(&mut self, origins: Arc<Origins>) {
+        self.origins = origins;
+        self.make_rows();
     }
 
     /// Makes this Step the current one. Its rows open and come into view, and those that only the
@@ -189,7 +199,7 @@ impl List {
 
     /// Makes them anew. If the selected one is gone, the nearest one around it is selected.
     fn make_rows(&mut self) {
-        self.rows = rows(&self.touched, self.step, &self.opened);
+        self.rows = rows(&self.touched, &self.origins, self.step, &self.opened);
         self.are_new = true;
         if let Some(selected) = &self.selected {
             let way = way_to(&self.touched, self.step, selected);
