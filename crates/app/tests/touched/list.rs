@@ -1,5 +1,6 @@
 //! The list by itself, used by hand and by a reader.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -2166,31 +2167,28 @@ mod how_it_looks {
                 its.filter(is_ours).collect::<Vec<_>>()
             };
             let whole = "a_rather_long_old_name";
-            let mut seen = vec![];
-            for width in (28_u8..=80).rev() {
-                let its = row(f32::from(width) * 10.0);
-                let is_cut = its.len() == 4 && its[2] != whole;
-                match its.len() {
-                    4 => assert_eq!(its[1], words),
-                    3 => assert_eq!(its[1], short),
-                    _ => assert_eq!(its, ["first", "+4 −0"]),
-                }
-                if is_cut {
-                    assert!(
-                        its[2].starts_with('…') && its[2].ends_with("ame"),
-                        "{its:?}"
-                    );
-                }
-                let its = match (its.len(), is_cut) {
-                    (4, false) => "whole",
-                    (4, true) => "cut",
-                    (3, _) => "short",
-                    _ => "none",
-                };
-                seen.push(its);
+            // From 480 on the button is longer, so the name has less room there than just below it.
+            let mut seen = BTreeSet::new();
+            for widths in [48_u8..=80, 28..=47] {
+                let ranks = widths.map(|width| {
+                    let its = row(f32::from(width) * 10.0);
+                    let its: Vec<_> = its.iter().map(String::as_str).collect();
+                    match its[..] {
+                        ["first", "+4 −0"] => 0,
+                        ["first", ours, "+4 −0"] if ours == short => 1,
+                        ["first", ours, old, "+4 −0"] if ours == words && old == whole => 3,
+                        ["first", ours, old, "+4 −0"] if ours == words => {
+                            assert!(old.starts_with('…') && old.ends_with("ame"), "{old}");
+                            2
+                        }
+                        _ => panic!("{width}: {its:?}"),
+                    }
+                });
+                let ranks: Vec<_> = ranks.collect();
+                assert!(ranks.is_sorted(), "{ranks:?}");
+                seen.extend(ranks);
             }
-            seen.dedup();
-            assert_eq!(seen, ["whole", "cut", "short", "none"]);
+            assert_eq!(seen, [0, 1, 2, 3].into());
             assert_eq!(row(800.0), ["first", words, whole, "+4 −0"]);
         }
     }
