@@ -495,7 +495,10 @@ impl Zoom {
         let does = failed
             .as_ref()
             .map_or(elsewhere, |_| Some(Does::TriesAgain));
-        let button = below::show(ui, &line, self.only.is_some(), does);
+        let inside = self.going_or_here().map(|on| on.thing);
+        let inside = inside.and_then(|function| self.insides.get(&function));
+        let signs = inside.map_or(&[][..], |inside| inside.signs(self.side));
+        let button = below::show(ui, &line, signs, self.only.is_some(), does);
         let is_pressed = button.as_ref().is_some_and(|button| button.is_pressed);
         if let Some(failed) = failed.filter(|_| is_pressed) {
             self.insides.forget(&failed);

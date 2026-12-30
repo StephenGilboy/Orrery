@@ -107,7 +107,11 @@ impl Below {
             let does = draw::is_pressed(ui, button).then_some(Pressed::Into);
             does.or(self.by_key(ui, button))
         });
-        let is_from_there = pressed.is_some();
+        let is_from_there = match pressed {
+            // Nothing happens, so the button is still there.
+            Some(Pressed::Back) => walk.can_go_back(),
+            pressed => pressed.is_some(),
+        };
         ui.painter()
             .hline(all.x_range(), all.min.y, (1.0, look::SECONDARY_TEXT));
         ui.painter().hline(all.x_range(), line, (1.0, look::CODE));
@@ -247,6 +251,10 @@ fn words(ui: &mut Ui, names: &mut Letters, card: &Card) {
         add(ui, names, &mut job, name, look::TEXT);
         for became in became {
             add(ui, names, &mut job, became, look::MAIN_BUTTON);
+        }
+        // Not in the colour of a change, since it says nothing of one.
+        if let Some(end) = &card.end {
+            add(ui, names, &mut job, end, look::SECONDARY_TEXT);
         }
         jobs.push(job);
     }

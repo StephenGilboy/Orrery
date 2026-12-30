@@ -5,11 +5,13 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use service::api::inside::{
-    CanEnd, Change, CodeText, ComparedStep, ComparedWay, Each, Giver, Leaves, ListedStep, Symbol,
+    Called, CanEnd, Change, CodeText, ComparedStep, ComparedWay, Each, Giver, Leaves, ListedStep,
+    StepInCommit, Symbol,
 };
 use service::api::queries::Side;
 
 use super::walk::{NoStop, Walk};
+use crate::look::words::can_end;
 use crate::panels::letters::told;
 use crate::panels::words::grouped;
 
@@ -41,11 +43,13 @@ pub struct Row {
 pub struct Card {
     /// The kind of the step, its name and what became of it. Empty without a step.
     pub title: Vec<Piece>,
+    /// Whether the call can end in it, which stands behind the title.
+    pub end: Option<Piece>,
     /// What it uses, gives and does, or why there is no stop here.
     pub rows: Vec<Row>,
     /// What the button into the step says, if anything in it belongs to the value.
     pub into: Option<Vec<Piece>>,
-    /// The number of the stop and what else a reader hears before the rows.
+    /// The number of the stop, the title and the end: what a reader hears before the rows.
     heard: Vec<Piece>,
 }
 
@@ -74,14 +78,14 @@ impl Card {
             heard.push(text(format!("{} of {}, ", grouped(number), grouped(all))));
         }
         heard.extend(title.iter().cloned());
-        heard.extend(step.can_end(side).map(|end| match end {
-            CanEnd::Here => text(", can end here"),
-            CanEnd::Inside => text(", can end inside"),
-        }));
+        let end = step.can_end(side);
+        let end = end.map(|end| text(format!(", {}", can_end(end))));
+        heard.extend(end.clone());
         Self {
             rows: says.rows(step),
             into: says.way_in(),
             title,
+            end,
             heard,
         }
     }
@@ -134,13 +138,14 @@ impl Says<'_> {
     fn rows(&self, step: &ComparedStep) -> Vec<Row> {
         let mut rows = self.uses(step);
         let of_side = step.step.sides().on(self.side);
+        rows.extend(of_side.and_then(calls));
         if let Some(gives) = of_side.and_then(|step| step.bound_to.as_ref()) {
             rows.push(row("Gives", vec![code(gives)]));
         }
         rows.extend(match of_side.and_then(|step| step.may_leave) {
-            Some(Leaves::Call) => Some(row("", vec![text("can end the call")])),
+            // The title says the first.
+            Some(Leaves::Call) | None => None,
             Some(_) => Some(row("", vec![text("can end this callback")])),
-            None => None,
         });
         let ways = step.ways.iter();
         let ways = ways.filter_map(|way| Some((way, *way.leaves.sides().on(self.side)?)));
@@ -227,7 +232,9 @@ impl Says<'_> {
         let mut pieces = vec![code(&way.answer), text(": ")];
         let does = match leaves {
             Some(leaves) => Some(leaving(leaves)),
-            None => way.can_end_inside(self.side).then_some("can end inside"),
+            None => way
+                .can_end_inside(self.side)
+                .then(|| can_end(CanEnd::Inside)),
         };
         let names = way.steps.iter().filter_map(|step| self.step_name(step));
         let names: Vec<_> = names.collect();
@@ -272,6 +279,26 @@ impl Says<'_> {
     fn step_name(&self, step: &ComparedStep) -> Option<Piece> {
         Some(code(&step.step.sides().on(self.side)?.name))
     }
+}
+
+/// Where the code is that a step calls (D-203). None if it calls nothing, and if nothing is known.
+fn calls(step: &StepInCommit) -> Option<Row> {
+    let pieces = match step.called.as_ref()? {
+        Called::InFile(function) => vec![
+            code(&CodeText::new(function.as_str())),
+            text(", in this file"),
+        ],
+        Called::InFunction => vec![text("in this function")],
+        Called::Imported => vec![text("imported. Orrery doesn't know where it leads.")],
+        Called::NotKnown => vec![match step.calls.len() {
+            0 | 1 => text("Orrery doesn't know where its code is."),
+            calls => text(format!(
+                "{} calls. Orrery doesn't know where their code is.",
+                grouped(calls)
+            )),
+        }],
+    };
+    Some(row("Calls", pieces))
 }
 
 /// Why there is no stop. None where the floor says it.
