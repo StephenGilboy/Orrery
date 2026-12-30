@@ -524,6 +524,23 @@ fn what_claude_says_of_the_function_on_the_open_map_reaches_it_past_all_that_han
     window.until(|window| window.tells("Understood 1 of 3"));
 }
 
+/// The name in the row leads to the code of whoever calls it, and back to the diff (D-218).
+#[test]
+fn the_code_of_a_caller_that_claude_names_is_read_beside_the_map() {
+    let world = World::opened();
+    let mut window = world.start_on_step_1();
+    window.until(|window| window.tells(SHOWN) && window.has_diff_of(1));
+    window.click("Open the map of fee");
+    window.until(|window| !window.things().is_empty());
+    world.claude().routes_fee();
+    window.until(|window| window.has_a_button("fee in lib.rs"));
+    window.click("fee in lib.rs");
+    window.until(|window| window.draws("lending::fee(days_late)"));
+    assert!(window.is_map() && !window.has_diff_of(1));
+    window.click("Close");
+    window.until(|window| window.has_diff_of(1));
+}
+
 /// `development/review/abuse-cases.md`, “Flooding” and “Marking for you”.
 mod security {
     use super::*;
@@ -1047,6 +1064,16 @@ mod world {
 
         /// Says this of the first step of `fee`.
         pub fn explains_fee(&mut self, line: &str) {
+            self.says_of_fee(line, &json!([]));
+        }
+
+        /// The same with the one that calls it.
+        pub fn routes_fee(&mut self) {
+            let one = json!({"path": "crates/lending-wasm/src/lib.rs", "name": "fee"});
+            self.says_of_fee("It counts.", &json!([one]));
+        }
+
+        fn says_of_fee(&mut self, line: &str, route: &Value) {
             let fee = json!({"path": "crates/lending/src/loans.rs", "name": "fee"});
             let steps = self.asks(&json!({"message": "function_steps", "function": fee}));
             let step = &steps["answer"]["function_steps"]["inside"]["opened"]["steps"][0];
@@ -1055,7 +1082,7 @@ mod world {
             let of = &self.id;
             self.says(
                 &json!({"message": "explain_function", "pull_request": of, "function": fee,
-                "steps": [step], "inputs": [], "route": [], "by": "Claude"}),
+                "steps": [step], "inputs": [], "route": route, "by": "Claude"}),
             );
         }
 

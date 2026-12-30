@@ -61,7 +61,7 @@ pub fn in_place(sides: Sides<InsideParts>) -> InsideInPlace {
     InsideInPlace { list, placed }
 }
 
-fn whole() -> OpenedFunction {
+pub fn whole() -> OpenedFunction {
     OpenedFunction::Whole(in_place(Sides::Both {
         base: without_gate(),
         head: publishing(),
@@ -93,7 +93,7 @@ pub fn source_from(of: &PullRequestId, side: Side, first: u32, text: String) -> 
     }
 }
 
-fn sources(of: &PullRequestId) -> Sides<FunctionSource> {
+pub fn sources(of: &PullRequestId) -> Sides<FunctionSource> {
     Sides::Both {
         base: source(of, Side::Base),
         head: source(of, Side::Head),

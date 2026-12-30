@@ -164,6 +164,37 @@ fn an_input_of_the_list_has_the_number_of_the_explained_version() {
     assert_eq!(only_head(&function, &inside).number_of(none), None);
 }
 
+/// A step that only the other version has is none.
+#[test]
+fn whether_there_is_any_goes_by_the_explained_version() {
+    let function = claims();
+    let of = |steps: Vec<InnerStep>| {
+        let parts = InsideParts {
+            steps,
+            ..plain(&[])
+        };
+        Inside::new(generated_lines(), parts).unwrap()
+    };
+    let one = || of(vec![step(1, Symbol::Cube, "send", 1)]);
+    let none = || of(vec![]);
+    for (base, head, expected) in [
+        (one(), none(), false),
+        (none(), one(), true),
+        (one(), one(), true),
+        (none(), none(), false),
+    ] {
+        let of = Explained {
+            function: Sides::Both {
+                base: &function,
+                head: &function,
+            },
+            inside: &compare(Sides::Both { base, head }),
+        };
+        assert_eq!(of.has_steps(), expected);
+        assert_eq!(of.steps().is_empty(), !expected);
+    }
+}
+
 #[test]
 fn what_is_said_is_found_by_its_number() {
     let steps = vec![line(5), line(2)];

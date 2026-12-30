@@ -143,6 +143,10 @@ fn it_is_there_with_who_says_what_each_step_calls_and_the_route() {
         unreachable!();
     };
     assert_eq!(whole.route(), [function("a.rs", "into")]);
+    // It leads to the version that is explained, and there is none before it is said.
+    assert_eq!(after.said.route(Side::Head), whole.route());
+    assert_eq!(after.said.route(Side::Base), []);
+    assert_eq!(before.said.route(Side::Head), []);
     // The steps are the same, and nothing is said of another Function.
     assert!(Arc::ptr_eq(&after.function, &before.function));
     let other = world.answer("a.rs", "into");
@@ -195,6 +199,8 @@ fn one_that_does_not_fit_or_cannot_be_read_is_told_as_that() {
         let again = world.started_again(&fixture, |data| Service::new(data, || ()));
         let answer = again.inside(&id("a.rs", "f")).unwrap();
         assert_eq!(answer.said.explanation(), &expected);
+        assert_eq!(answer.said.route(Side::Head), []);
+        assert!(answer.said.can_be_explained());
         let rows = [row("own", None), row("last", last), row("into", None)];
         assert_eq!(calls(&answer, Side::Head), rows);
     }
@@ -497,17 +503,52 @@ fn what_is_said_of_a_step_and_of_an_input_is_for_its_own_version() {
     assert_eq!(answer.said.by().map(NarratorName::as_str), Some("Claude"));
 }
 
+/// It has a step in the version that an explanation is about, whether Claude said anything or not.
+#[test]
+fn a_function_with_a_step_can_be_explained() {
+    let (fixture, ends) = change(
+        &[
+            ("a.rs", "fn lost() { g(); }\nfn got() {}\nfn none() {}\n"),
+            ("old.rs", "fn f() { g(1); }\n"),
+        ],
+        &[(
+            "a.rs",
+            "fn lost() {}\nfn got() { g(); }\nfn none() { }\nfn new() { g(2); }\n",
+        )],
+    );
+    let world = World::at(&fixture, &ends.head);
+    let all = |service: &Service| {
+        let of = |path, name| service.inside(&id(path, name)).unwrap().said;
+        let own = ["lost", "got", "none", "new"].map(|name| of("a.rs", name));
+        let own = own.map(|said| said.can_be_explained());
+        (own, of("old.rs", "f").can_be_explained())
+    };
+    let whole = world.started_again(&fixture, |data| Service::new(data, || ()));
+    assert_eq!(all(&whole), ([false, true, false, true], true));
+    // Neither File can be taken apart as it is explained.
+    let neither = world.started_again(&fixture, |data| refusing(data, &["1", "2"]));
+    assert_eq!(all(&neither), ([false; 4], false));
+}
+
 /// The last Function of a File that the head lacks, before anything is said and then.
 #[test]
 fn a_removed_function_is_explained_as_the_base_has_it() {
-    let (fixture, ends) = change(&[("a.rs", "fn f(a: u8) { g(a) }\n")], &[]);
+    let (fixture, ends) = change(
+        &[("a.rs", "fn f(a: u8) { g(a) }\nfn caller() { f(1) }\n")],
+        &[],
+    );
     let world = World::at(&fixture, &ends.head);
     let nothing = world.answer("a.rs", "f").said;
     assert_eq!((nothing.side(), nothing.by()), (Side::Base, None));
     assert!(!nothing.has_an_explanation());
-    world.say("a.rs", "f", lines_of(vec![line(1, "g", "It.", None)]));
+    let mut all = lines_of(vec![line(1, "g", "It.", None)]);
+    all.route = vec![draft("a.rs", "caller")];
+    world.say("a.rs", "f", all);
     let answer = world.answer("a.rs", "f");
-    assert!(answer.said.has_an_explanation());
+    assert!(answer.said.has_an_explanation() && answer.said.can_be_explained());
+    let route = [function("a.rs", "caller")];
+    assert_eq!(answer.said.route(Side::Base), route);
+    assert_eq!(answer.said.route(Side::Head), []);
     let OpenedFunction::Whole(inside) = &*answer.function else {
         panic!("it is not whole");
     };
