@@ -3,6 +3,7 @@ id: SVC-0015
 context: service
 epic: SVC
 title: A moved Function is opened beside where it came from, and named so
+status: done
 type: shell
 wave: 28
 branch: story/SVC-0015-a-moved-function-opened-and-named
